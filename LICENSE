@@ -1,0 +1,183 @@
+PharmaFlow Free Self-Hosting License (FPSL)
+Version 1.0 — 23 December 2026
+
+IMPORTANT: This is a custom source-available license, not an OSI-approved
+Open Source License. It is a draft for review by qualified legal counsel
+before public release.
+
+Copyright (c) 2026 [COPYRIGHT HOLDER]
+All rights reserved, subject to the permissions below.
+
+1. DEFINITIONS
+
+"Software" means the PharmaFlow software distributed by the Copyright Holder
+under this License, including source code, object code, scripts,
+documentation, and assets expressly identified as licensed under it.
+
+"You" means the individual or legal entity exercising rights under this
+License.
+
+"Pharmacy Operator" means an individual or legal entity that owns, operates,
+or is legally responsible for one or more pharmacies and uses the Software
+solely for its own pharmacy business operations.
+
+"Self-Hosted Use" means installing and running the Software on infrastructure
+controlled by You, including premises or a cloud account contracted and
+controlled by You.
+
+"Third Party" means a person or legal entity other than You and Your employees
+acting within the scope of their employment.
+
+"Commercial Service" means a service supplied to a Third Party for payment or
+other commercial consideration where a material part of the service is
+selling, licensing, sublicensing, hosting, providing access to, deploying,
+installing, production-configuring, operating, or managing the Software.
+
+"Commercial Exploitation" means: (a) selling, licensing, sublicensing,
+renting, leasing, or commercially distributing the Software or a derivative;
+(b) offering it as hosted software, SaaS, application service, or managed
+service to a Third Party for consideration; (c) charging a Third Party to
+install, deploy, implement, production-configure, or operate it; (d) bundling
+it with a product or service where a fee is charged for the Software or access
+to or deployment of it; or (e) using it as a material part of a Commercial
+Service.
+
+2. GRANT OF RIGHTS TO PHARMACY OPERATORS
+
+Subject to compliance with this License, the Copyright Holder grants You a
+worldwide, perpetual, non-exclusive, royalty-free, non-transferable license
+to:
+
+(a) download, install, reproduce, and run the Software for Your own internal
+pharmacy operations;
+(b) use it for commercial pharmacy activities, including retail sales,
+inventory management, purchasing, dispensing workflows, and multi-branch
+operations;
+(c) use it at an unlimited number of branches, locations, terminals, and user
+accounts operated by You;
+(d) modify it and create derivative works for Your own internal use;
+(e) make backup copies and move it between infrastructure under Your control;
+and
+(f) permit Your employees to use it on Your behalf.
+
+There is no per-branch, per-user, per-terminal, or per-transaction license
+fee under this License.
+
+3. LIMITED RIGHT TO SHARE
+
+You may share an unmodified copy or Your modifications with another Pharmacy
+Operator only if: (a) You do not charge for the Software, copy, or right to
+use it; (b) the recipient receives this License and all applicable copyright
+and attribution notices; and (c) You do not provide the copy as part of a
+Commercial Service. The recipient's rights are governed by this License.
+You may not impose additional restrictions on the recipient.
+
+4. RESTRICTIONS
+
+Except for the express permissions in Sections 2 and 3, You must not,
+directly or indirectly:
+
+(a) sell, rent, lease, sublicense, or commercially redistribute the Software
+or a derivative work;
+(b) offer it as SaaS, hosted software, application service, or managed access
+to a Third Party for consideration;
+(c) charge a Third Party for installation, deployment, implementation,
+production configuration, or operation of the Software;
+(d) provide a Commercial Service using the Software;
+(e) remove or obscure copyright, license, or attribution notices; or
+(f) state or imply that the Copyright Holder endorses You, Your service, or
+Your product without prior written permission.
+
+For clarity, a Pharmacy Operator may earn revenue from its ordinary pharmacy
+business while using the Software. Such ordinary pharmacy activities are not
+Commercial Exploitation.
+
+5. EMPLOYEES AND INDEPENDENT CONTRACTORS
+
+A Pharmacy Operator may authorize employees to install, maintain, and use
+the Software as part of their employment duties.
+
+A Pharmacy Operator may engage an independent contractor for general IT,
+hardware, network, database, security, or infrastructure assistance.
+However, this License does not permit that contractor to charge for a
+service that includes installing, deploying, implementing,
+production-configuring, hosting, or operating the Software for the Pharmacy
+Operator. Such paid Software-specific service requires separate prior
+written permission from the Copyright Holder.
+
+6. MODIFICATIONS AND NOTICES
+
+If You share a modified version under Section 3, You must clearly identify
+that it was modified, include the date and a reasonable description of the
+changes, retain all copyright and license notices, and distribute it under
+this License. You are not required to publish modifications kept solely for
+Your internal use.
+
+7. THIRD-PARTY COMPONENTS
+
+Third-party software, libraries, fonts, images, and other materials are
+governed by their own licenses and notices. This License does not replace,
+supersede, or change any third-party license. You are responsible for
+reviewing and complying with those licenses.
+
+8. TRADEMARKS
+
+This License does not grant permission to use the names "PharmaFlow", the
+PharmaFlow logo, or other project trademarks except as reasonably necessary
+to identify an unmodified copy of the Software. Other use requires prior
+written permission.
+
+9. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE,
+AND NON-INFRINGEMENT. THE ENTIRE RISK AS TO QUALITY AND PERFORMANCE IS WITH
+YOU.
+
+THE SOFTWARE IS NOT A SUBSTITUTE FOR PROFESSIONAL PHARMACEUTICAL, CLINICAL,
+REGULATORY, ACCOUNTING, OR LEGAL JUDGMENT. YOU ARE RESPONSIBLE FOR VALIDATING
+THE SOFTWARE, CONFIGURING IT SAFELY, PROTECTING PATIENT AND CUSTOMER DATA,
+AND ENSURING COMPLIANCE WITH APPLICABLE LAWS AND PROFESSIONAL REQUIREMENTS.
+
+10. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT WILL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES, OR FOR LOSS OF DATA, PROFITS,
+REVENUE, BUSINESS, OR GOODWILL, ARISING OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THIS LICENSE, EVEN IF ADVISED OF THE POSSIBILITY.
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE TOTAL LIABILITY OF
+THE COPYRIGHT HOLDER AND CONTRIBUTORS FOR ALL CLAIMS RELATING TO THE SOFTWARE
+OR THIS LICENSE WILL NOT EXCEED THE AMOUNT, IF ANY, THAT YOU PAID DIRECTLY
+TO THE COPYRIGHT HOLDER FOR THE SOFTWARE DURING THE TWELVE MONTHS BEFORE THE
+EVENT GIVING RISE TO THE CLAIM.
+
+11. TERMINATION
+
+The rights granted under this License terminate automatically if You
+materially breach it and fail to cure the breach within thirty (30) days
+after receiving written notice describing it. Upon termination, You must
+stop uses outside the permissions granted. Provisions that by their nature
+should survive termination will survive.
+
+12. RESERVATION OF RIGHTS
+
+All rights not expressly granted under this License are reserved by the
+Copyright Holder.
+
+13. GOVERNING LAW
+
+The governing law and dispute-resolution venue must be specified by the
+Copyright Holder before publication. This section is intentionally left for
+legal review and does not select a governing law.
+
+14. ENTIRE AGREEMENT
+
+This License is the entire agreement between You and the Copyright Holder
+concerning the Software, except for separate written agreements signed by
+the Copyright Holder. If any provision is held unenforceable, it will be
+modified to the minimum extent necessary to make it enforceable, and the
+remaining provisions will remain in effect.
+
+END OF TERMS AND CONDITIONS
