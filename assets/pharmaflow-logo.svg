@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">PharmaFlow pharmacy management</title>
+  <desc id="logo-desc">A modern pharmacy mark combining a medical cross, a capsule, and a storefront roof, followed by the PharmaFlow wordmark.</desc>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0FBA8A"/><stop offset="1" stop-color="#087F8C"/></linearGradient>
+    <linearGradient id="capsule" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#DDFBF1"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#0B3B36" flood-opacity=".12"/></filter>
+  </defs>
+  <g transform="translate(28 22)" filter="url(#shadow)">
+    <rect x="8" y="8" width="224" height="224" rx="58" fill="url(#brand)"/>
+    <path d="M48 91 120 43l72 48" fill="none" stroke="#E8FFF7" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M61 94v91c0 8 6 14 14 14h90c8 0 14-6 14-14V94" fill="none" stroke="#E8FFF7" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="105" y="91" width="30" height="82" rx="9" fill="#FFFFFF"/>
+    <rect x="79" y="117" width="82" height="30" rx="9" fill="#FFFFFF"/>
+    <g transform="translate(153 155) rotate(-38)"><rect x="0" y="0" width="57" height="25" rx="12.5" fill="url(#capsule)" stroke="#087F8C" stroke-width="3"/><path d="M28.5 1v23" stroke="#0FBA8A" stroke-width="3"/></g>
+    <circle cx="48" cy="54" r="6" fill="#B9F5DE" opacity=".9"/><circle cx="190" cy="48" r="4" fill="#B9F5DE" opacity=".8"/>
+  </g>
+  <text x="300" y="139" font-family="Inter, Avenir Next, Montserrat, Arial, sans-serif" font-size="91" font-weight="760" letter-spacing="-4" fill="#102A36">Pharma<tspan fill="#0B9B7A">Flow</tspan></text>
+  <text x="307" y="190" font-family="Inter, Avenir Next, Arial, sans-serif" font-size="25" font-weight="650" letter-spacing="4.4" fill="#527078">PHARMACY MANAGEMENT SYSTEM</text>
+  <text x="307" y="229" font-family="Inter, Avenir Next, Arial, sans-serif" font-size="21" font-weight="450" letter-spacing=".3" fill="#7A9298">Manage Smarter. Serve Better.</text>
+</svg>
