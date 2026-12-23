@@ -15,7 +15,7 @@
 ## สินค้า
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
 - **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, fda_track_flag, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
-- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, shelf_location, default_supplier_id, suspended
+- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, shelf_location, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
 - **product_price_tier** (ต่อสาขา): shop_id, product_unit_id, tier (1–5), price · **product_qty_price** (ต่อสาขา): shop_id, product_id, min_qty_base, unit_price, total_price
 - **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในองค์กร) · **product_image**
@@ -85,5 +85,5 @@
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
 - **content_acceptance**: organization_id, content_type (ฉลาก/คำเตือน/ยาตีกัน/ประเภทยา), content_id, content_hash, decision (ยอมรับ/แก้แล้วยอมรับ/ไม่ใช้), edited_content, pharmacist_id, license_no, shop_id ที่ตรวจ, accepted_at, revoked_at
-- ฐานยาแจกเป็นไฟล์ แล้วนำเข้า schema แยก (`drug_ref`) ที่โปรแกรมอ่านอย่างเดียว มีรุ่นของตัวเอง สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
+- ฐานยาอยู่ใน schema แยก (`drug_ref`) งานขายอ่านได้อย่างเดียว มีสองส่วนและรุ่นแยกกัน คือเนื้อหาของโครงการซึ่งอ้างด้วยชื่อตัวยา กับรายการ TMT ที่ร้านนำเข้าเอง ผลจับคู่สร้างในเซิร์ฟเวอร์ของร้าน ([ADR 0019](../adr/0019-shop-imports-tmt.md)) สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
 - ค่าที่ร้านยืนยัน (ประเภทยา บาร์โค้ด ฉลาก) ชนะค่าจากฐานยา · ยาที่เลิกใช้ไม่ถูกลบ แต่ขึ้นรายการให้ตรวจพร้อมรหัสแทน
