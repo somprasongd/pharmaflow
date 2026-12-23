@@ -1,7 +1,10 @@
 # PharmaFlow
 
 <div align="center">
-  <img src="assets/pharmaflow-logo.svg" alt="PharmaFlow logo" width="520" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pharmaflow-logo-dark.svg" />
+    <img src="assets/pharmaflow-logo.svg" alt="PharmaFlow logo" width="520" />
+  </picture>
   <p><strong>Pharmacy Management System</strong></p>
   <p>Manage Smarter. Serve Better.</p>
   <p>Free self-hosted pharmacy software for independent pharmacies and multi-branch operators.</p>
