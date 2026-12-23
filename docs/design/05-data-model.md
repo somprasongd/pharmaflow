@@ -48,7 +48,8 @@
 - **referral_note**, **counselling_note**, **follow_up**, **adverse_event**, **quality_issue**
 
 ## ขาย
-- **shift**: device_id, opened_by, closed_by, opening_float, expected_cash, counted_cash, diff_reason · **cash_movement**: type, amount, ref
+- **shift_cutoff**: shop_id, time, weekdays, active · โหมด เตือนล่วงหน้า และเวลาแจ้งเจ้าของอยู่ใน `shop_setting`
+- **shift**: device_id, status (open, awaiting_count, closed), opened_at, cutoff_at, counted_at, auto_opened, prev_shift_id, opened_by, closed_by, opening_float, expected_cash, counted_cash?, counted_with_shift_id?, cash_removed, diff_reason · **cash_movement**: type, amount, ref
 - **sale**: bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
 - **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash, gates, drug_db_version
