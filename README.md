@@ -33,6 +33,10 @@ The intended grant permits pharmacies to use the software for their own commerci
 
 These are project goals, not a claim that all features are implemented.
 
+## Documentation
+
+- [Product design (Thai)](docs/design/README.md): features, workflows, permissions, legal requirements, data model, offline operation, and self-hosting
+
 ## Status
 
 Pre-development / project foundation.
