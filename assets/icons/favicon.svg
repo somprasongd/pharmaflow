@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 224 224" role="img" aria-labelledby="t">
+  <title id="t">PharmaFlow</title>
+  <style>.tile{fill:#4A1638}@media (prefers-color-scheme:dark){.tile{fill:#73335D}}</style>
+  <rect class="tile" x="8" y="8" width="224" height="224" rx="50" fill="#4A1638"/>
+  <path d="M36 104 120 45l84 59" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M57 104v79c0 8 6 14 14 14h98c8 0 14-6 14-14v-79" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M120 92v84M78 134h84" fill="none" stroke="#CDEB45" stroke-width="28"/>
+</svg>
