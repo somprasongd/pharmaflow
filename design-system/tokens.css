@@ -1,0 +1,251 @@
+/*
+ * PharmaFlow design tokens: แหล่งค่าเดียวของสี ตัวอักษร ขนาด และเงา
+ *
+ * ชั้นที่ 1  สีดิบ (plum, leaf, neutral, red, amber, green)   ใช้ตั้งค่าชั้นที่ 2 เท่านั้น
+ * ชั้นที่ 2  สีตามหน้าที่ (primary, action, block, warn ...)  ใช้ในหน้าจอ
+ *
+ * ชื่อชั้นที่ 2 ตรงกับ shadcn/ui และเพิ่มสถานะของร้านยา: action, block, warn, unknown, done
+ */
+
+@theme static {
+  /* ปิดชุดสีเดิมของ Tailwind เพื่อไม่ให้มีสีนอก CI หลุดเข้ามา */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* ม่วงมังคุด · 800 คือสี CI */
+  --color-plum-50: #faf5f8;
+  --color-plum-100: #f3e8ef;
+  --color-plum-200: #e6cfdd;
+  --color-plum-300: #d0a8c0;
+  --color-plum-400: #b0759a;
+  --color-plum-500: #8e4b76;
+  --color-plum-600: #73335d;
+  --color-plum-700: #5e234a;
+  --color-plum-800: #4a1638;
+  --color-plum-900: #380f2a;
+  --color-plum-950: #24081a;
+
+  /* เขียวตอง · 300 คือสี CI */
+  --color-leaf-50: #f9fde6;
+  --color-leaf-100: #f1fac4;
+  --color-leaf-200: #e4f58c;
+  --color-leaf-300: #cdeb45;
+  --color-leaf-400: #b9da2e;
+  --color-leaf-500: #94b31a;
+  --color-leaf-600: #728b12;
+  --color-leaf-700: #576a12;
+  --color-leaf-800: #465413;
+  --color-leaf-900: #3b4714;
+
+  /* เทาอมม่วง */
+  --color-neutral-50: #fbf9fa;
+  --color-neutral-100: #f5f1f3;
+  --color-neutral-200: #e9e2e6;
+  --color-neutral-300: #d6cbd1;
+  --color-neutral-400: #ad9da6;
+  --color-neutral-500: #857580;
+  --color-neutral-600: #685a63;
+  --color-neutral-700: #4f434b;
+  --color-neutral-800: #352b32;
+  --color-neutral-900: #241a20;
+
+  /* แดง: กั้นการขายเท่านั้น */
+  --color-red-50: #fef2f1;
+  --color-red-100: #fde1df;
+  --color-red-300: #f3a29c;
+  --color-red-600: #c81e1e;
+  --color-red-700: #a51616;
+  --color-red-800: #851414;
+
+  /* เหลือง: เตือนเท่านั้น */
+  --color-amber-50: #fff9e8;
+  --color-amber-100: #ffefc2;
+  --color-amber-300: #ffd466;
+  --color-amber-400: #f5b82e;
+  --color-amber-700: #8a5a00;
+  --color-amber-800: #6b4500;
+
+  /* เขียวเข้ม: งานของระบบเสร็จแล้วเท่านั้น */
+  --color-green-50: #eef8f2;
+  --color-green-100: #d5eedf;
+  --color-green-600: #1c7c4c;
+  --color-green-700: #155f3a;
+
+  /* ตัวอักษร */
+  --font-sans: "IBM Plex Sans Thai Looped", "Leelawadee UI", Tahoma, sans-serif;
+  --font-display: "IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* ความสูงบรรทัดเผื่อสระและวรรณยุกต์ไทย */
+  --text-*: initial;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.625rem;
+  --text-amount: 2.75rem;
+  --text-amount--line-height: 3.25rem;
+
+  /* มุม */
+  --radius-*: initial;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 999px;
+
+  /* เงา: ใช้เฉพาะของที่ลอยเหนือหน้า */
+  --shadow-*: initial;
+  --shadow-raised: 0 1px 2px rgb(36 8 26 / 0.08);
+  --shadow-overlay: 0 4px 10px rgb(36 8 26 / 0.08), 0 18px 44px rgb(36 8 26 / 0.18);
+
+  /* การเคลื่อนไหว */
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ชั้นที่ 2: สีตามหน้าที่ */
+@theme inline static {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-foreground: var(--action-foreground);
+
+  --color-block: var(--block);
+  --color-block-surface: var(--block-surface);
+  --color-block-border: var(--block-border);
+  --color-block-foreground: var(--block-foreground);
+  --color-warn: var(--warn);
+  --color-warn-surface: var(--warn-surface);
+  --color-warn-border: var(--warn-border);
+  --color-warn-foreground: var(--warn-foreground);
+  --color-unknown-surface: var(--unknown-surface);
+  --color-unknown-border: var(--unknown-border);
+  --color-unknown-foreground: var(--unknown-foreground);
+  --color-done: var(--done);
+  --color-done-surface: var(--done-surface);
+  --color-done-foreground: var(--done-foreground);
+
+  /* ความสูงของปุ่มและช่องกรอก: h-control-sm, h-control, h-control-lg */
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control: var(--control);
+  --spacing-control-lg: var(--control-lg);
+}
+
+:root {
+  --background: var(--color-white);
+  --foreground: var(--color-neutral-900);
+  --card: var(--color-white);
+  --card-foreground: var(--color-neutral-900);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-neutral-900);
+  --primary: var(--color-plum-800);
+  --primary-hover: var(--color-plum-700);
+  --primary-foreground: var(--color-white);
+  --secondary: var(--color-plum-100);
+  --secondary-foreground: var(--color-plum-800);
+  --muted: var(--color-neutral-100);
+  --muted-foreground: var(--color-neutral-600);
+  --accent: var(--color-plum-50);
+  --accent-foreground: var(--color-plum-800);
+  --border: var(--color-neutral-200);
+  --input: var(--color-neutral-500);
+  --ring: var(--color-plum-600);
+
+  /* ปุ่มสำคัญที่สุดของหน้า หน้าละหนึ่งปุ่ม */
+  --action: var(--color-leaf-300);
+  --action-hover: var(--color-leaf-400);
+  --action-foreground: var(--color-plum-800);
+
+  /* กั้นการขาย */
+  --block: var(--color-red-600);
+  --block-surface: var(--color-red-50);
+  --block-border: var(--color-red-300);
+  --block-foreground: var(--color-red-800);
+  /* shadcn ใช้ชื่อนี้กับช่องกรอกที่ผิด ให้เป็นสีเดียวกับกั้น */
+  --destructive: var(--block);
+
+  /* เตือน แต่ขายต่อได้ */
+  --warn: var(--color-amber-400);
+  --warn-surface: var(--color-amber-50);
+  --warn-border: var(--color-amber-300);
+  --warn-foreground: var(--color-amber-800);
+
+  /* ตรวจไม่ได้ ไม่มีข้อมูล: ห้ามเป็นสีเขียว */
+  --unknown-surface: var(--color-neutral-100);
+  --unknown-border: var(--color-neutral-500);
+  --unknown-foreground: var(--color-neutral-700);
+
+  /* งานของระบบเสร็จ เช่น บันทึกบิลแล้ว */
+  --done: var(--color-green-600);
+  --done-surface: var(--color-green-50);
+  --done-foreground: var(--color-green-700);
+
+  --control-sm: 2.25rem;
+  --control: 2.75rem;
+  --control-lg: 3.5rem;
+}
+
+/* จอสัมผัสได้ปุ่มใหญ่ขึ้นเอง · บังคับได้ด้วย data-density */
+@media (pointer: coarse) {
+  :root:not([data-density="mouse"]) {
+    --control-sm: 2.75rem;
+    --control: 3.25rem;
+    --control-lg: 4rem;
+  }
+}
+:root[data-density="touch"],
+[data-density="touch"] {
+  --control-sm: 2.75rem;
+  --control: 3.25rem;
+  --control-lg: 4rem;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3, h4, button { font-family: var(--font-display); }
+  button:not(:disabled), summary, [role="tab"] { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  /* บนพื้นม่วง วงโฟกัสต้องเป็นเขียวตองจึงจะเห็น */
+  .on-plum :focus-visible { outline-color: var(--action); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
+}

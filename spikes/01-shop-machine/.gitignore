@@ -1,0 +1,9 @@
+/dist/
+/build/
+node_modules/
+/internal/app/web/*
+!/internal/app/web/.keep
+/cmd/setup/payload.zip
+/test/out/
+/vps/.env
+/sandbox/out/

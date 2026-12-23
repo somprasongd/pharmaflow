@@ -1,0 +1,8 @@
+{
+  "name": "shop-machine-spike",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build", "check": "tsc --noEmit" },
+  "dependencies": { "@fontsource/sarabun": "5.3.1", "dexie": "4.4.7", "react": "19.3.1", "react-dom": "19.3.1" },
+  "devDependencies": { "@types/react": "^19", "@types/react-dom": "^19", "@vitejs/plugin-react": "6.4.0", "playwright-core": "1.66.1", "typescript": "7.1.2", "vite": "8.4.5", "vite-plugin-pwa": "2.0.0", "workbox-window": "7.4.1" }
+}

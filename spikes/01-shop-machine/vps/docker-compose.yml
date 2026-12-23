@@ -1,0 +1,33 @@
+# Spike only. There is no login yet, so everything is bound to this computer: do not open it to the internet.
+name: pharmaflow-spike
+services:
+  db:
+    image: postgres:${PG_VERSION:-19}-alpine
+    environment:
+      POSTGRES_USER: pharmaflow
+      POSTGRES_DB: pharmaflow
+      POSTGRES_PASSWORD: ${PF_DB_PASSWORD:?copy .env.example to .env first}
+    volumes: [db:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U pharmaflow]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  app:
+    build: { context: .., dockerfile: vps/Dockerfile, args: { PG_VERSION: "${PG_VERSION:-19}" } }
+    environment:
+      PF_DATABASE_URL: postgres://pharmaflow:${PF_DB_PASSWORD}@db:5432/pharmaflow?sslmode=disable
+      PF_LISTEN: 0.0.0.0:8480
+      PF_PUBLIC_ORIGIN: ${PF_PUBLIC_ORIGIN:-https://localhost:8443}
+      PF_BACKUP_DIR: /data/backup
+      PF_BACKUP_RECIPIENT: ${PF_BACKUP_RECIPIENT:?run "pharmaflow keygen" first}
+    volumes: [data:/data]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:${PF_PORT:-8443}:8443"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy:/data]
+    depends_on: [app]
+    restart: unless-stopped
+volumes: { db: {}, data: {}, caddy: {} }

@@ -1,0 +1,73 @@
+// สร้าง dist/index.html: ไฟล์เดียว เปิดได้โดยไม่ต้องต่อเน็ต
+// อ่านค่าจาก tokens.css แล้วหยุดทันทีถ้าคู่สีใดชัดไม่พอ
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { page } from './page.mjs'
+import { resolve, vars } from './tokens.mjs'
+
+const root = import.meta.dirname
+const read = (p) => readFileSync(`${root}/${p}`, 'utf8')
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+// [ตัวหน้า, พื้น, ขั้นต่ำ, ใช้กับ] · ตัวอักษร 4.5 · เส้นขอบและวงโฟกัส 3
+const pairs = [
+  ['--foreground', '--background', 4.5, 'เนื้อหา'],
+  ['--muted-foreground', '--background', 4.5, 'ข้อความรอง'],
+  ['--muted-foreground', '--muted', 4.5, 'ข้อความรองบนพื้นเทา'],
+  ['--primary-foreground', '--primary', 4.5, 'ปุ่มหลัก แถบบน'],
+  ['--primary-foreground', '--primary-hover', 4.5, 'ปุ่มหลักตอนชี้'],
+  ['--action-foreground', '--action', 4.5, 'ปุ่มรับเงิน'],
+  ['--action-foreground', '--action-hover', 4.5, 'ปุ่มรับเงินตอนชี้'],
+  ['--action', '--primary', 4.5, 'เขียวตองบนพื้นม่วง'],
+  ['--secondary-foreground', '--secondary', 4.5, 'ปุ่มรอง แถวที่เลือก'],
+  ['--primary-foreground', '--block', 4.5, 'ป้ายกั้นขาย'],
+  ['--block-foreground', '--block-surface', 4.5, 'กล่องกั้นขาย'],
+  ['--block', '--background', 4.5, 'ข้อความช่องกรอกผิด'],
+  ['--warn-foreground', '--warn-surface', 4.5, 'กล่องเตือน'],
+  ['--warn-foreground', '--warn', 4.5, 'ป้ายเตือน'],
+  ['--unknown-foreground', '--unknown-surface', 4.5, 'กล่องตรวจไม่ได้'],
+  ['--done-foreground', '--done-surface', 4.5, 'กล่องเสร็จแล้ว'],
+  ['--input', '--background', 3, 'ขอบช่องกรอก'],
+  ['--ring', '--background', 3, 'วงโฟกัส'],
+  ['--unknown-border', '--unknown-surface', 3, 'ขอบกล่องตรวจไม่ได้'],
+].map(([fg, bg, min, use]) => ({ fg, bg, min, use, value: ratio(resolve(fg), resolve(bg)) }))
+
+const failed = pairs.filter((p) => p.value < p.min)
+if (failed.length) {
+  for (const p of failed) console.error(`ชัดไม่พอ: ${p.use} ${p.fg} บน ${p.bg} = ${p.value.toFixed(2)} ต้อง ${p.min}`)
+  process.exit(1)
+}
+
+const scale = (name) => Object.keys(vars).filter((k) => k.startsWith(`--color-${name}-`))
+  .map((k) => ({ step: k.split('-').at(-1), name: k.slice(8), hex: vars[k], dark: luminance(vars[k]) < 0.3 }))
+
+const fontFaces = ['ibm-plex-sans-thai', 'ibm-plex-sans-thai-looped'].flatMap((family) => ['400', '600'].flatMap((weight) => {
+  const dir = `node_modules/@fontsource/${family}`
+  return read(`${dir}/${weight}.css`).split('@font-face').slice(1)
+    .filter((f) => new RegExp(`${family}-(thai|latin)-${weight}`).test(f))
+    .map((f) => '@font-face' + f.replace(/\/\*[\s\S]*?\*\//g, '').replace(/src:[^;]+;/, () => {
+      const file = f.match(/files\/[\w-]+\.woff2/)[0]
+      return `src:url(data:font/woff2;base64,${readFileSync(`${root}/${dir}/${file}`).toString('base64')}) format('woff2');`
+    }))
+})).join('')
+
+mkdirSync(`${root}/.build`, { recursive: true })
+mkdirSync(`${root}/dist`, { recursive: true })
+const body = page({ scale, pairs, resolve, vars })
+writeFileSync(`${root}/.build/page.html`, body)
+writeFileSync(`${root}/.build/input.css`, `@import "tailwindcss" source(none);\n@import "../tokens.css";\n@source "./page.html";\n`)
+execFileSync(process.execPath, [`${root}/node_modules/@tailwindcss/cli/dist/index.mjs`, '-i', '.build/input.css', '-o', '.build/out.css', '--minify'], { cwd: root, stdio: 'inherit' })
+
+writeFileSync(`${root}/dist/index.html`, body.replace('<!--css-->', () =>
+  `<!-- IBM Plex Sans Thai, IBM Plex Sans Thai Looped · Copyright IBM Corp. · SIL Open Font License 1.1 · ดู FONT-LICENSE.txt -->\n<style>${fontFaces}</style>\n<style>${read('.build/out.css')}</style>`))
+writeFileSync(`${root}/dist/FONT-LICENSE.txt`, read('node_modules/@fontsource/ibm-plex-sans-thai/LICENSE'))
+console.log(`ผ่าน ${pairs.length} คู่สี · ชัดน้อยสุด ${Math.min(...pairs.filter((p) => p.min === 4.5).map((p) => p.value)).toFixed(1)}:1 (ตัวอักษร) · dist/index.html ${(readFileSync(`${root}/dist/index.html`).length / 1024).toFixed(0)} KB`)
