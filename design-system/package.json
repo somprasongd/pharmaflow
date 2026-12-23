@@ -1,0 +1,16 @@
+{
+  "name": "@pharmaflow/design-system",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "lint": "node lint.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-sans-thai": "^5.3.1",
+    "@fontsource/ibm-plex-sans-thai-looped": "^5.3.1",
+    "@google/design.md": "^0.5.0",
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}
