@@ -1,4 +1,4 @@
-# PostgreSQL for development only. Shops get it from the installer; a VPS uses deploy/vps/.
+# PostgreSQL for development only. Shops get it from deploy/docker/ or the Windows installer.
 name: pharmaflow-dev
 services:
   db:

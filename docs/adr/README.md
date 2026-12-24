@@ -15,7 +15,7 @@
 | เลข | เรื่อง | สถานะ |
 |---|---|---|
 | [0001](0001-self-hosted-no-central-server.md) | ร้านติดตั้งและเก็บข้อมูลเอง ไม่มีเซิร์ฟเวอร์กลาง | ตัดสินแล้ว |
-| [0002](0002-postgresql-only.md) | ใช้ PostgreSQL อย่างเดียว | ตัดสินแล้ว |
+| [0002](0002-postgresql-only.md) | ใช้ PostgreSQL อย่างเดียว | ตัดสินแล้ว ส่วนที่ฝังมากับตัวติดตั้งใช้เฉพาะแบบตัวติดตั้ง ดู [0033](0033-docker-first-unsigned-installer.md) |
 | [0003](0003-shared-and-per-branch-data.md) | สินค้าและลูกค้าใช้ร่วม ราคาและสต็อกแยกสาขา | ตัดสินแล้ว ส่วนลูกค้าถูกแทนด้วย [0028](0028-legal-entity-between-group-and-branch.md) |
 | [0004](0004-pharmacist-accepts-drug-content.md) | เนื้อหายาเป็นร่างจนกว่าเภสัชกรของร้านยอมรับ | ตัดสินแล้ว |
 | [0005](0005-brand-colours-and-tokens.md) | สีม่วงมังคุดกับเขียวตอง และ token ชุดเดียว | ตัดสินแล้ว |
@@ -24,10 +24,10 @@
 | [0008](0008-approval-decided-by-server.md) | เซิร์ฟเวอร์ตัดสินการอนุมัติของเภสัชกร | ถูกแทนด้วย [0031](0031-approval-proof-and-lost-devices.md) |
 | [0009](0009-go-modular-monolith.md) | เซิร์ฟเวอร์เป็น Go โปรแกรมเดียว | ตัดสินแล้ว |
 | [0010](0010-react-pwa.md) | หน้าเว็บเป็น React แบบ PWA | ตัดสินแล้ว |
-| [0011](0011-no-extra-services.md) | ไม่มีบริการอื่นนอกจากโปรแกรมกับ PostgreSQL | ตัดสินแล้ว |
-| [0012](0012-windows-installer-in-shop.md) | ในร้านใช้ตัวติดตั้ง Windows ไม่ใช้ Docker | ตัดสินแล้ว |
+| [0011](0011-no-extra-services.md) | ไม่มีบริการอื่นนอกจากโปรแกรมกับ PostgreSQL | ตัดสินแล้ว ส่วนที่ในร้านมี service เดียวใช้เฉพาะแบบตัวติดตั้ง ดู [0033](0033-docker-first-unsigned-installer.md) |
+| [0012](0012-windows-installer-in-shop.md) | ในร้านใช้ตัวติดตั้ง Windows ไม่ใช้ Docker | ตัดสินแล้ว ส่วนที่ไม่ใช้ Docker และส่วนใบรับรองถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
 | [0013](0013-shop-https-by-name.md) | HTTPS ในร้านด้วยใบรับรองและชื่อของร้านเอง | ตัดสินแล้ว |
-| [0014](0014-print-helper-and-image-labels.md) | พิมพ์ผ่านโปรแกรมช่วยพิมพ์ และส่งฉลากเป็นภาพ | เสนอ |
+| [0014](0014-print-helper-and-image-labels.md) | พิมพ์ผ่านโปรแกรมช่วยพิมพ์ และส่งฉลากเป็นภาพ | เสนอ · แยกโครงการแล้วตาม [0034](0034-separate-open-source-pos-agent.md) |
 | [0015](0015-encrypted-tested-backups.md) | สำรองด้วย pg_dump ทดสอบกู้ก่อนเข้ารหัส | ตัดสินแล้ว |
 | [0016](0016-upgrade-on-a-copy.md) | อัปเดตในสำเนาแล้วค่อยสลับ | ตัดสินแล้ว |
 | [0017](0017-file-storage.md) | ไฟล์แนบอยู่ในโฟลเดอร์หรือที่เก็บแบบ S3 | ตัดสินแล้ว |
@@ -36,7 +36,7 @@
 | [0020](0020-unreviewed-label-translations.md) | คำแปลบนฉลากที่ยังไม่มีคนตรวจ พิมพ์ได้พร้อมบอกผู้ป่วย | ตัดสินแล้ว |
 | [0021](0021-shop-colour-themes.md) | ร้านเลือกธีมสีได้ 11 ชุด สีเตือนเหมือนกันทุกธีม | ตัดสินแล้ว |
 | [0022](0022-strict-defaults-for-unconfirmed-topics.md) | เรื่องที่ยังไม่มีคนยืนยัน เริ่มแบบเข้ม เปิดเองได้พร้อมป้ายเตือน | ตัดสินแล้ว |
-| [0023](0023-one-repo-modules-by-business-area.md) | repo เดียว แบ่งโค้ดตามงานของร้าน | ตัดสินแล้ว |
+| [0023](0023-one-repo-modules-by-business-area.md) | repo เดียว แบ่งโค้ดตามงานของร้าน | ตัดสินแล้ว ส่วนโปรแกรมช่วยพิมพ์ถูกแทนด้วย [0034](0034-separate-open-source-pos-agent.md) |
 | [0024](0024-drug-content-packs.md) | เนื้อหายาออกเป็นแพ็กเกจ CSV แยกจาก migration | ตัดสินแล้ว |
 | [0025](0025-ingredient-is-the-link.md) | เนื้อหายาเชื่อมด้วยเลขตัวยาของโครงการ | ตัดสินแล้ว |
 | [0026](0026-ai-does-the-work-owner-decides.md) | AI ทำงานทุกขั้น คนตัดสินใจ และ merge เมื่อผ่านด่านที่เครื่อง | ตัดสินแล้ว |
@@ -45,7 +45,9 @@
 | [0029](0029-small-shop-payroll.md) | คิดค่าแรงร้านเล็กในระบบ ไม่ทำระบบบุคคลเต็มรูป | ตัดสินแล้ว |
 | [0030](0030-entity-transaction-reads-all-writes-one.md) | งานที่แตะหลายสาขาอ่านได้ทุกสาขา แต่เขียนได้ทีละสาขา | ตัดสินแล้ว |
 | [0031](0031-approval-proof-and-lost-devices.md) | พิสูจน์ว่าใครอนุมัติและใครขาย และรับมือเครื่องหาย | ตัดสินแล้ว |
-| [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ตัดสินแล้ว |
+| [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
+| [0033](0033-docker-first-unsigned-installer.md) | แนะนำให้ติดตั้งผ่าน Docker และไม่เซ็นชื่อตัวติดตั้ง Windows | ตัดสินแล้ว |
+| [0034](0034-separate-open-source-pos-agent.md) | โปรแกรมที่เครื่องขายเป็นโครงการ open source แยก (POS agent) | ตัดสินแล้ว |
 
 ## เพิ่มหรือเปลี่ยน
 
