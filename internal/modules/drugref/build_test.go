@@ -272,6 +272,8 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S5 code in a reason", "changes.csv", noChanges + "1,ING-00001,urgent," + code + "\n", "reason"},
 		{"OPS-06/S5 code after a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ซ้ำกับ ALI-00002 " + code + "\n", "reason"},
 		{"OPS-06/S5 code stuck to a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + code + "\n", "reason"},
+		{"OPS-06/S5 more digits than a number of the project has", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + code[:4] + "\n", "reason"},
+		{"OPS-06/S5 shorter barcode as an article", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + barcode[:12] + "\n", "source"},
 		{"OPS-06/S5 Thai digits stuck to a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + strings.Repeat("๑", 7) + "\n", "reason"},
 		{"OPS-06/S5 barcode as an article", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + barcode + "\n", "source"},
 		{"OPS-06/S5 number of the project in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up ING-00002,เอกสารสมมติ\n", "name"},
@@ -360,7 +362,7 @@ func TestWrongContent(t *testing.T) {
 
 	for _, text := range []string{
 		"TMT รอบสมมติ", "จากTMT รอบสมมติ", "อ้างอิงTMT", "รายการยาTMTรอบสมมติ", "tmt2569", "TMTID สมมติ", "T.M.T.", "T M T", "สมมติ(TMT)",
-		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
+		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ตามสมสทรอบสมมติ", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
 	} {
 		t.Run("OPS-06/S5 from TMT: "+text, func(t *testing.T) {
 			for _, row := range []string{"ING-00004,Made-up X,,," + text, "ING-00004," + text + ",,,x", "ING-00004,," + text + ",,x"} {
