@@ -1,5 +1,5 @@
 // The web tests for make verify. Remembers each test file on its own.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { resolve } from './impact.mjs'
@@ -53,7 +53,9 @@ export async function webTests(root, memory, since, parts, vitest = realVitest) 
   return [`รัน ${results.size} ไฟล์ · ใช้ผลเดิม ${keys.size - left.length} ไฟล์`, ...kept, ...shaky.map((test) => `${test}: ${unstable}`)].join('\n')
 }
 
-export async function realVitest(root, tests, since) {
+export async function realVitest(at, tests, since) {
+  // Vitest finds and names files by where they really are, so a link in the path would match none of them.
+  const root = realpathSync.native(at)
   const dir = mkdtempSync(join(tmpdir(), 'pf-vitest-'))
   try {
     const report = join(dir, 'report.json')
@@ -61,8 +63,16 @@ export async function realVitest(root, tests, since) {
     const args = [bin('vitest'), 'run', ...tests.map(path), ...(since ? ['--changed', since] : []), '--passWithNoTests', '--reporter=default', `--reporter=${join(here, 'tools/web-reporter.mjs').replaceAll('\\', '/')}`]
     const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
     if (!existsSync(report)) throw failure ?? new Error('Vitest ไม่ได้เขียนผล')
-    const { files, errors } = JSON.parse(readFileSync(report, 'utf8'))
-    return { failure, errors, results: new Map(files.map(([f, state, tests]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), tests > 0 && ['passed', 'skipped'].includes(state)])) }
+    const { files, found, errors } = JSON.parse(readFileSync(report, 'utf8'))
+    const name = (f) => f.replaceAll('\\', '/').slice(path('.').length + 1)
+    // No files run is fine when Vitest looked at every test and none has to do with the change, not when it did not see them.
+    const known = new Set(found.map(name))
+    const lost = tests.filter((test) => !known.has(test))
+    return {
+      failure: failure ?? (lost.length ? new Error(`Vitest หาไฟล์ทดสอบไม่พบ: ${lost.join(', ')}`) : undefined),
+      errors,
+      results: new Map(files.map(([f, state, tests]) => [name(f), tests > 0 && ['passed', 'skipped'].includes(state)])),
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

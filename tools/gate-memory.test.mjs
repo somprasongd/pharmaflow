@@ -1,6 +1,6 @@
 // Tests of when an earlier result must not be used. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
@@ -118,4 +118,33 @@ test('gate/S14 Vitest reports errors outside the tests', async (t) => {
   r.write('web/b.test.ts', `${head}test('b', () => {})\n`)
   const empty = await realVitest(r.root, tests)
   assert.deepEqual([...empty.results].sort(), [['web/a.test.ts', false], ['web/b.test.ts', true]], 'a file without tests did not pass')
+})
+
+test('gate/S24 a web test that was not found does not count as passed', async (t) => {
+  const r = repo(t)
+  symlinkSync(join(root, 'node_modules'), join(r.root, 'node_modules'), 'junction')
+  const link = `${r.root}-link`
+  symlinkSync(r.root, link, 'junction')
+  t.after(() => rmSync(link))
+  const tests = ['web/a.test.ts']
+  r.write('web/a.test.ts', "import { expect, test } from 'vitest'\nimport { a } from './a'\ntest('a', () => { expect(a).toBe(1) })\n")
+  r.write('web/a.ts', 'export const a = 1\n')
+  r.commit('a')
+  const since = r.git('rev-parse', 'HEAD').trim()
+  const ran = async (root) => { const { failure, results } = await realVitest(root, tests, since); return [failure?.message, [...results]] }
+
+  r.write('web/b.ts', 'export {}\n')
+  for (const at of [r.root, link]) assert.deepEqual(await ran(at), [undefined, []], 'no test has to do with the change')
+
+  r.write('web/a.ts', 'export const a = 2\n')
+  for (const at of [r.root, link]) {
+    const [failure, results] = await ran(at)
+    assert.deepEqual(results, [['web/a.test.ts', false]], at)
+    assert.ok(failure, at)
+  }
+
+  r.write('web/vitest.config.mjs', "export default { test: { exclude: ['**/a.test.ts'] } }\n")
+  const [failure, results] = await ran(r.root)
+  assert.deepEqual(results, [])
+  assert.match(failure ?? 'passed', /หาไฟล์ทดสอบไม่พบ: web\/a\.test\.ts/)
 })
