@@ -11,7 +11,7 @@ import { scenarioProblems } from './scenarios.mjs'
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
-const alsoRead = { 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/ }
+const alsoRead = { 'tools/gate-memory.test.mjs': /^package-lock\.json$/, 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/ }
 const isTest = (f) => /\.test\.mjs$/.test(f)
 
 export const reads = {

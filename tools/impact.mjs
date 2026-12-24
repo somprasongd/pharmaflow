@@ -1,6 +1,6 @@
 // What a change touches, and so what has to be tested (docs/design/11-ai-sdlc.md section 5).
-// Go picks its own tests through its cache and Vitest through its import graph. This file
-// decides the rest: which gates run, which screens, and how risky the change is.
+// Go picks its own tests through its cache, and web-tests.mjs those of the web through their imports.
+// This file decides the rest: which gates run, which screens, and how risky the change is.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
