@@ -216,6 +216,40 @@ test('gate/S20 words in a message are not an option of a test', () => {
   assert.deepEqual(change('web/src/a.test.ts', "test('a', { skip: false }, () => {"), []) // change(
 })
 
+test('gate/S27 a skip while the test runs is listed, whatever holds it', () => {
+  const change = (file, line) => weakened([{ file, removed: [], added: [line], deleted: false }])
+  for (const [file, line] of [
+    ['web/src/a.test.ts', "test('a', ({ skip }) => skip())"], // change(
+    ['web/src/a.test.ts', "test('a', async ({ task, skip }) => {"], // change(
+    ['web/src/a.test.ts', "  skip('later')"], // change(
+    ['web/src/a.test.ts', '  skip?.()'], // change(
+    ['web/src/a.test.ts', '  skip,'], // change(
+    ['web/src/a.test.ts', '  ctx.skip()'], // change(
+    ['web/src/a.test.ts', '  ctx?.skip(offline)'], // change(
+    ['web/src/a.test.ts', '  offline && later(ctx.skip)'], // change(
+    ['web/src/a.test.ts', "  ctx['skip']()"], // change(
+    ['web/src/a.test.ts', "test.concurrent.skip('a', () => {"], // change(
+    ['web/src/a.test.ts', "test.concurrent.only('a', () => {"], // change(
+    ['web/src/test/later.ts', 'export const later = (ctx) => ctx.skip()'], // change(
+    ['internal/a_test.go', '	tb.Skip("later")'], // change(
+    ['internal/a_test.go', '	f.SkipNow()'], // change(
+    ['internal/a_test.go', '	later(tb.Skip)'], // change(
+    ['web/src/test/later.ts', '  ctx.skip?.()'], // change(
+    ['internal/testdb/testdb.go', '	tb.Skipf("no %s", name)'], // change(
+  ]) assert.deepEqual(change(file, line), [`${file}: ข้ามการทดสอบ 1 บรรทัด`], line)
+  const node = change('tools/a.test.mjs', "test('a', (ctx) => ctx.skip())") // change(
+  assert.ok(node.some((l) => l.includes('ข้ามการทดสอบ')), node.join())
+  for (const [file, line] of [
+    ['web/src/a.ts', '  const { skip, take } = page'], // change(
+    ['web/src/a.ts', '  return row.only || skip(row)'], // change(
+    ['web/src/a.test.ts', "test('ui/S1 the menu can skip to the page', () => {"],
+    ['web/src/a.test.ts', "  expect(link).toHaveAttribute('href', '#skipped')"],
+    ['web/src/a.test.ts', '  expect(skipped(rows)).toEqual([])'],
+    ['internal/a.go', '	opts.SkipRows = 2'],
+    ['internal/a_test.go', '	rows := skipped(list)'],
+  ]) assert.deepEqual(change(file, line), [], line)
+})
+
 test('gate/S6 forbidden files and private names', () => {
   const no = ['a.xlsx', 'a.ods', 'x/TMTRFull.csv', 'web/.env', '.env.local', 'keys/a.pem', 'sub/.gitleaksignore']
   assert.deepEqual(forbiddenFiles([...no, '.env.example', 'b.md', 'src/env.ts']), no)

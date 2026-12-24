@@ -6,8 +6,10 @@ import { parseScenarios } from './scenarios.mjs'
 const off = [
   ['ปิดกติกา lint', /\/[/*]\s*nolint|#nosec|(oxlint|eslint)-disable|@ts-(ignore|expect-error|nocheck)/],
   ['ปิดการสแกนรหัสผ่าน', /gitleaks:allow/],
-  ['ข้ามการทดสอบ', /\bt\.(Skip(f|Now)?|skip|todo)\(|\b(test|it|describe)\.(skip|only|todo|fixme|skipIf|runIf)\b/],
+  ['ข้ามการทดสอบ', /\.(Skip(f|Now)?|skip|todo)\s*(\?\.\s*)?\(|\b(test|it|describe)\.(skip|only|todo|fixme|skipIf|runIf)\b/],
 ]
+// In a test file nothing else has that name. A test may take it out of what it is given, or hand it on.
+const inTest = /\.(Skip(f|Now)?|skip|only|todo|fixme|skipIf|runIf)\b|\[\s*['"`](skip|only|todo)['"`]|(?<![\w$.])skip\s*(\?\.\s*)?\(|[{,]\s*skip\s*(?=[,}=])|^\s*skip\s*,?\s*$/
 // The same as an option of a test, or as a field in a table of cases.
 const option = /\b(skip|todo|only):\s*(?!false\b)[^\s,}]/
 // Outside the tests a message can hold the same words. A test file is never excused: a line alone does
@@ -44,7 +46,7 @@ export function weakened(diff) {
     if (!isGenerated(file) && added.some((l) => generated.test(l))) add('อ้างว่าเป็นโค้ดที่สร้างอัตโนมัติ lint จะไม่ตรวจ')
     if (!file.endsWith('.md')) {
       for (const [what, rule] of off) {
-        const isOff = (l) => rule.test(l) || (what === 'ข้ามการทดสอบ' && skipsByOption(file, l))
+        const isOff = (l) => rule.test(l) || (what === 'ข้ามการทดสอบ' && ((isTest(file) && inTest.test(l)) || skipsByOption(file, l)))
         const lines = added.filter((l) => isOff(l) && !example(l, isOff)).length
         if (lines) add(`${what} ${lines} บรรทัด`)
       }

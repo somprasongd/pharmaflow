@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
-import { root } from './run.mjs'
+import { bin, root, run } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
 import { readsOfTests, realVitest, webTests } from './web-tests.mjs'
@@ -120,31 +120,98 @@ test('gate/S14 Vitest reports errors outside the tests', async (t) => {
   assert.deepEqual([...empty.results].sort(), [['web/a.test.ts', false], ['web/b.test.ts', true]], 'a file without tests did not pass')
 })
 
-test('gate/S24 a web test that was not found does not count as passed', async (t) => {
+// A repository that Vitest can run in. changed: runs the web tests as make verify does for a change since its last commit.
+function vitestRepo(t, files) {
   const r = repo(t)
   symlinkSync(join(root, 'node_modules'), join(r.root, 'node_modules'), 'junction')
+  r.write('.gitignore', '/.verify/\nnode_modules\n')
+  for (const [f, text] of Object.entries(files)) r.write(f, text)
+  r.commit('files')
+  const since = r.git('rev-parse', 'HEAD').trim()
+  return { ...r, since, changed: (at = r.root, parts = []) => webTests(at, memory(at, r.change().tree), since, parts) }
+}
+const checksA = "import { expect, test } from 'vitest'\nimport { a } from './a'\ntest('a', () => { expect(a).toBe(1) })\n"
+
+test('gate/S24 a web test that was not found does not count as passed', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n', 'web/src/c.test.ts': checksA.replace('./a', './c'), 'web/src/c.ts': 'export const a = 1\n' })
   const link = `${r.root}-link`
   symlinkSync(r.root, link, 'junction')
   t.after(() => rmSync(link))
-  const tests = ['web/a.test.ts']
-  r.write('web/a.test.ts', "import { expect, test } from 'vitest'\nimport { a } from './a'\ntest('a', () => { expect(a).toBe(1) })\n")
-  r.write('web/a.ts', 'export const a = 1\n')
-  r.commit('a')
-  const since = r.git('rev-parse', 'HEAD').trim()
-  const ran = async (root) => { const { failure, results } = await realVitest(root, tests, since); return [failure?.message, [...results]] }
-
-  r.write('web/b.ts', 'export {}\n')
-  for (const at of [r.root, link]) assert.deepEqual(await ran(at), [undefined, []], 'no test has to do with the change')
-
-  r.write('web/a.ts', 'export const a = 2\n')
   for (const at of [r.root, link]) {
-    const [failure, results] = await ran(at)
-    assert.deepEqual(results, [['web/a.test.ts', false]], at)
-    assert.ok(failure, at)
+    r.write('web/src/b.ts', 'export {}\n')
+    assert.equal(await r.changed(at), 'รัน 0 ไฟล์ · ใช้ผลเดิม 0 ไฟล์', 'no test has to do with the change')
+    r.write('web/src/a.ts', 'export const a = 2\n')
+    const parts = []
+    await assert.rejects(r.changed(at, parts), /a\.test\.ts/)
+    assert.deepEqual(parts.map((p) => p.ok), [false], at)
+    r.write('web/src/a.ts', 'export const a = 1\n')
   }
 
   r.write('web/vitest.config.mjs', "export default { test: { exclude: ['**/a.test.ts'] } }\n")
-  const [failure, results] = await ran(r.root)
-  assert.deepEqual(results, [])
-  assert.match(failure ?? 'passed', /หาไฟล์ทดสอบไม่พบ: web\/a\.test\.ts/)
+  await assert.rejects(r.changed(), /หาไฟล์ทดสอบไม่พบ: web\/src\/a\.test\.ts$/)
+  r.write('web/src/c.ts', 'export const a = 2\n')
+  await assert.rejects(r.changed(), (e) => /FAIL +src\/c\.test\.ts/.test(e.message) && /หาไฟล์ทดสอบไม่พบ: web\/src\/a\.test\.ts$/.test(e.message))
+})
+
+test('gate/S24 a test that the names of the run do not match is not found', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
+  const report = join(r.root, '.verify-report.json')
+  const found = async (name) => {
+    await run(join(r.root, 'web'), process.execPath, [bin('vitest'), 'run', name, '--passWithNoTests', `--reporter=${join(root, 'tools/web-reporter.mjs')}`], { env: { ...process.env, PF_WEB_REPORT: report } })
+    return JSON.parse(readFileSync(report, 'utf8')).found.length
+  }
+  assert.deepEqual([await found('a.test.ts'), await found('elsewhere/a.test.ts')], [1, 0])
+})
+
+test('gate/S25 a web test that reads files in another way than by import runs when one of them changes', async (t) => {
+  const says = (read, file) => `import { readFileSync } from 'node:fs'\nimport { expect, test } from 'vitest'\ntest('a', () => { expect(${read}).not.toContain('bad') })\n`.replace('FILE', file)
+  const read = "readFileSync(new URL('FILE', import.meta.url), 'utf8')"
+  const files = {
+    'web/index.html': 'good\n',
+    'web/src/styles.css': '.a { color: red }\n',
+    'design-system/tokens.css': '.b { color: red }\n',
+    'api/openapi.yaml': 'good\n',
+    'web/src/part.css': '.c { color: red }\n',
+    'web/src/whole.css': "@import './part.css';\n",
+    'web/src/index.test.ts': says(read, '../index.html'),
+    'web/src/tokens.test.ts': says(read, '../../design-system/tokens.css'),
+    'web/src/api.test.ts': says(read, '../../api/openapi.yaml'),
+    'web/src/source.test.ts': `import { expect, test } from 'vitest'\nconst files = import.meta.glob(['/index.html', '/src/*.css'], { query: '?raw', import: 'default', eager: true })\ntest('a', () => { expect(Object.values(files).join()).toMatch('color'); expect(Object.values(files).join()).not.toContain('bad') })\n`,
+    'web/src/whole.test.ts': "import { expect, test } from 'vitest'\nimport css from './whole.css?inline'\ntest('a', () => { expect(css).not.toContain('bad') })\n",
+    'web/src/saved.txt': 'good\n',
+    'web/src/saved.test.ts': "import { expect, test } from 'vitest'\ntest('a', async () => { await expect('good\\n').toMatchFileSnapshot('./saved.txt') })\n",
+    'web/vitest.config.mjs': 'export default { test: { css: true } }\n',
+  }
+  const r = vitestRepo(t, files)
+  // Results from before the change, as an earlier run today leaves them.
+  const before = []
+  await r.changed(r.root, before)
+  for (const { key, ok } of before) memory(r.root, r.change().tree).keep(key, ok)
+  for (const [file, tests] of [
+    ['web/index.html', ['index', 'source']],
+    ['web/src/styles.css', ['source']],
+    ['design-system/tokens.css', ['tokens']],
+    ['web/src/part.css', ['source', 'whole']],
+    ['api/openapi.yaml', ['api']],
+    ['web/src/saved.txt', ['saved']],
+  ]) {
+    r.write(file, `${files[file]}.bad { color: red }\n`)
+    const parts = []
+    await assert.rejects(r.changed(r.root, parts), /Failed Tests/, file)
+    const remember = memory(r.root, r.change().tree)
+    const keys = new Map([...readsOfTests(r.root, remember.files)].map(([test, reads]) => [remember.key(test, reads), test]))
+    assert.deepEqual(parts.filter((p) => !p.ok).map((p) => keys.get(p.key)).sort(), tests.map((n) => `web/src/${n}.test.ts`), file)
+    r.write(file, files[file])
+  }
+})
+
+test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.ts': 'export const a = 1\n' })
+  const body = '{ expect(a).toBe(2) }'
+  for (const text of [`test('a', ({ skip }) => { skip(); expect(a).toBe(2) })`, `test('a', (ctx) => { ctx.skip(); expect(a).toBe(2) })`, `test.skip('a', () => ${body})`, `describe.skip('a', () => { test('a', () => ${body}) })`, "test.todo('a')", `beforeEach((ctx) => ctx.skip())\ntest('a', () => ${body})`]) {
+    r.write('web/src/a.test.ts', `import { beforeEach, describe, expect, test } from 'vitest'\nimport { a } from './a'\n${text}\n`)
+    for (const since of [r.since, undefined]) await assert.rejects(webTests(r.root, memory(r.root, r.change().tree), since, []), /ข้ามทั้งไฟล์.*web\/src\/a\.test\.ts/, text)
+  }
+  r.write('web/src/a.test.ts', `${checksA}test.skip('b', () => {})\n`)
+  assert.match(await r.changed(), /^รัน 1 ไฟล์/, 'one test ran, and the skipped one is on the list for the owner')
 })
