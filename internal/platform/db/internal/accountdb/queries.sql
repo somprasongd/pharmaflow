@@ -33,8 +33,21 @@ select session_user = sqlc.arg(name)::text;
 select exists (select from pg_catalog.pg_roles where rolname = sqlc.arg(name)::text);
 
 -- name: IsMigrated :one
--- False too when the migration that lets this account look at the version did not run yet.
+-- False too when the migration that lets this account look at the version did not run yet, and in a copy
+-- where this account may create temporary types: Migrate takes that away.
 select exists (
   select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relname = 'goose_db_version' and has_table_privilege(c.oid, 'select')
+    and not has_database_privilege(current_database(), 'temporary')
 );
+
+-- name: IsOwner :one
+-- Whether the tables belong to this account, or there are none yet. Another one, even an administrator, may not
+-- change rows without saying why (platform.trace), so its upgrade would stop halfway.
+select not exists (
+  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
+);
+
+-- name: CloseDatabase :exec
+select platform.close_database();

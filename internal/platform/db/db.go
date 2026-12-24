@@ -22,6 +22,7 @@ var (
 	ErrOwner  = errors.New("บัญชีใน PF_DATABASE_URL มีสิทธิ์มากเกินไป ร้านหนึ่งอาจเห็นข้อมูลของอีกร้าน ให้ใช้บัญชี pharmaflow_app ที่ไม่ได้เป็นเจ้าของสิ่งใด ไม่มีสิทธิ์พิเศษ และไม่อยู่ในกลุ่มของบัญชีอื่น")
 	ErrNotApp = errors.New("บัญชีใน PF_DATABASE_URL ต้องเป็น pharmaflow_app")
 
+	ErrNotOwner    = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ไม่ใช่เจ้าของตาราง ให้ใช้บัญชีที่เคยปรับฐานนี้")
 	ErrAppMigrates = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ต้องเป็นบัญชีเจ้าของตาราง ไม่ใช่ pharmaflow_app")
 )
 
@@ -63,8 +64,20 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	if err := notAhead(ctx, p); err != nil {
 		return 0, err
 	}
+	if pending, err := p.HasPending(ctx); err != nil {
+		return 0, err
+	} else if pending {
+		if owner, err := account.IsOwner(ctx); err != nil {
+			return 0, err
+		} else if !owner {
+			return 0, ErrNotOwner
+		}
+	}
 	done, err := p.Up(ctx)
-	return len(done), err
+	if err != nil {
+		return len(done), err
+	}
+	return len(done), account.CloseDatabase(ctx) // also when nothing was missing: this may be a copy
 }
 
 // Check is what the server asks before it starts. It reports ErrOwner or ErrNotApp when row security

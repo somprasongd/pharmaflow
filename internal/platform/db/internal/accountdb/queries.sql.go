@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const closeDatabase = `-- name: CloseDatabase :exec
+select platform.close_database()
+`
+
+func (q *Queries) CloseDatabase(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, closeDatabase)
+	return err
+}
+
 const hasAccount = `-- name: HasAccount :one
 select exists (select from pg_catalog.pg_roles where rolname = $1::text)
 `
@@ -35,15 +44,33 @@ const isMigrated = `-- name: IsMigrated :one
 select exists (
   select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relname = 'goose_db_version' and has_table_privilege(c.oid, 'select')
+    and not has_database_privilege(current_database(), 'temporary')
 )
 `
 
-// False too when the migration that lets this account look at the version did not run yet.
+// False too when the migration that lets this account look at the version did not run yet, and in a copy
+// where this account may create temporary types: Migrate takes that away.
 func (q *Queries) IsMigrated(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, isMigrated)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const isOwner = `-- name: IsOwner :one
+select not exists (
+  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
+)
+`
+
+// Whether the tables belong to this account, or there are none yet. Another one, even an administrator, may not
+// change rows without saying why (platform.trace), so its upgrade would stop halfway.
+func (q *Queries) IsOwner(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, isOwner)
+	var not_exists bool
+	err := row.Scan(&not_exists)
+	return not_exists, err
 }
 
 const isTooStrong = `-- name: IsTooStrong :one

@@ -4,7 +4,8 @@
 //
 // A migration that creates a table puts the trigger platform.trace on it and names the columns whose
 // values an entry may hold. Name none with a secret, the number of an ID card, or anything about the
-// health, name or wages of a person: an entry stays for ever. Tests in this package check both.
+// health, name or wages of a person: an entry stays for ever. Tests in this package check both, and that
+// each column is either named or left out for a reason.
 package audit
 
 import (
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit/internal/auditdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -19,7 +21,7 @@ import (
 
 var (
 	ErrAction = errors.New("audit: an action is written in small letters, such as shop.renamed")
-	ErrReason = errors.New("audit: the reason is blank")
+	ErrReason = errors.New("audit: the reason is blank or longer than 500 characters")
 	ErrRow    = errors.New("audit: an event is about a table and the id of a row, or about none")
 	ErrSaid   = errors.New("audit: this transaction already said what it does")
 )
@@ -49,6 +51,9 @@ type Row struct {
 
 // Event writes down something that changes no row, such as a wrong PIN or an export. It has no values.
 // About is Row{} when it is not about one row.
+//
+// It is lost when the transaction fails. A command that refuses, as for a wrong PIN, returns nil from the
+// function in db.Write and gives its refusal after Write has saved the event. Its test looks for the event.
 func Event(ctx context.Context, tx *db.Tx, action, reason string, about Row) error {
 	if err := check(action, reason); err != nil {
 		return err
@@ -63,7 +68,7 @@ func check(action, reason string) error {
 	if !actions.MatchString(action) {
 		return ErrAction
 	}
-	if reason != "" && strings.TrimSpace(reason) == "" {
+	if reason != "" && strings.TrimSpace(reason) == "" || utf8.RuneCountInString(reason) > 500 {
 		return ErrReason
 	}
 	return nil
