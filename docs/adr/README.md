@@ -27,7 +27,7 @@
 | [0011](0011-no-extra-services.md) | ไม่มีบริการอื่นนอกจากโปรแกรมกับ PostgreSQL | ตัดสินแล้ว ส่วนที่ในร้านมี service เดียวใช้เฉพาะแบบตัวติดตั้ง ดู [0033](0033-docker-first-unsigned-installer.md) |
 | [0012](0012-windows-installer-in-shop.md) | ในร้านใช้ตัวติดตั้ง Windows ไม่ใช้ Docker | ตัดสินแล้ว ส่วนที่ไม่ใช้ Docker และส่วนใบรับรองถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
 | [0013](0013-shop-https-by-name.md) | HTTPS ในร้านด้วยใบรับรองและชื่อของร้านเอง | ตัดสินแล้ว |
-| [0014](0014-print-helper-and-image-labels.md) | พิมพ์ผ่านโปรแกรมช่วยพิมพ์ และส่งฉลากเป็นภาพ | เสนอ · แยกโครงการแล้วตาม [0034](0034-separate-open-source-pos-agent.md) |
+| [0014](0014-print-helper-and-image-labels.md) | พิมพ์ผ่านโปรแกรมช่วยพิมพ์ และส่งฉลากเป็นภาพ | เสนอ · แยกโครงการแล้วตาม [0034](0034-separate-open-source-pos-agent.md) · สร้างก่อนรู้ผลเครื่องจริงได้ตาม [0035](0035-build-before-human-checks.md) |
 | [0015](0015-encrypted-tested-backups.md) | สำรองด้วย pg_dump ทดสอบกู้ก่อนเข้ารหัส | ตัดสินแล้ว |
 | [0016](0016-upgrade-on-a-copy.md) | อัปเดตในสำเนาแล้วค่อยสลับ | ตัดสินแล้ว |
 | [0017](0017-file-storage.md) | ไฟล์แนบอยู่ในโฟลเดอร์หรือที่เก็บแบบ S3 | ตัดสินแล้ว |
@@ -48,6 +48,7 @@
 | [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
 | [0033](0033-docker-first-unsigned-installer.md) | แนะนำให้ติดตั้งผ่าน Docker และไม่เซ็นชื่อตัวติดตั้ง Windows | ตัดสินแล้ว |
 | [0034](0034-separate-open-source-pos-agent.md) | โปรแกรมที่เครื่องขายเป็นโครงการ open source แยก (POS agent) | ตัดสินแล้ว |
+| [0035](0035-build-before-human-checks.md) | เขียนโค้ดก่อน แล้วให้เภสัชกรและเครื่องจริงตรวจก่อนร้านนำร่อง | ตัดสินแล้ว |
 
 ## เพิ่มหรือเปลี่ยน
 
