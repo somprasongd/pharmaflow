@@ -15,14 +15,13 @@
 
 ```
 pharmaflow/
-├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (โปรแกรมช่วยพิมพ์)
-├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), helper/ (ช่วยพิมพ์), setup/ (ตัวติดตั้ง)
+├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (สำเนาสัญญาของ POS agent)
+├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
 │  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, auth, audit, files, jobs, log, money, thaidate
 │  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
 │  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
-│  ├─ helper/               พิมพ์ ลิ้นชัก จับคู่ สำเนาคิว
 │  └─ setup/                ติดตั้ง เปลี่ยนรุ่น ถอน
 ├─ db/migrations/           โครงฐานข้อมูล ลำดับเดียว ฝังในเซิร์ฟเวอร์
 ├─ web/                     หน้าเว็บ PWA (ข้อ 5)
@@ -151,7 +150,7 @@ packages/rules/src/
 | เรื่องที่หน่วยงานตอบแล้ว | คำตอบใน `shop_option` ([ADR 0022](../adr/0022-strict-defaults-for-unconfirmed-topics.md)) | กติกาอื่น |
 | ข้อความยา คำเตือน ยาตีกัน | `drug-content` แล้วออกแพ็กเกจรุ่นใหม่ | โปรแกรม · ร้านใช้ฉบับที่ยอมรับไว้ต่อจนกว่าเภสัชกรยอมรับฉบับใหม่ |
 | วิธีรับเงินใหม่ | `rules` ถ้ามีผลต่อยอด, `sale`, หน้ารับเงิน | สต็อก ฉลาก ขย. |
-| เครื่องพิมพ์รุ่นใหม่ | `internal/helper` | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
+| เครื่องพิมพ์รุ่นใหม่ | repo ของ POS agent | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
 | รายงานใหม่ | `report` และหน้าใน `features/report` | ส่วนที่บันทึกข้อมูล |
 | สีหรือธีม | `design-system` | หน้าจอแต่ละหน้า |
 | เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ | ส่วนอื่น |
@@ -207,7 +206,7 @@ packages/rules/src/
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
 | shadcn/ui | `web/src/ui` | หน้าจอไม่เปลี่ยน |
-| เครื่องพิมพ์ ลิ้นชัก | `internal/helper` | เว็บไม่เปลี่ยน |
+| เครื่องพิมพ์ ลิ้นชัก | repo ของ POS agent | เว็บไม่เปลี่ยน |
 
 - เพิ่มไลบรารีใหม่ต้องตอบได้ว่าเขียนเองไม่คุ้มเพราะอะไร และจดใน [THIRD-PARTY-NOTICES](../../THIRD-PARTY-NOTICES.md)
 - อัปเดตไลบรารีเป็นรอบ เสนอเดือนละครั้ง แยกจากงานฟีเจอร์ · ช่องโหว่ความปลอดภัยทำทันที
@@ -220,7 +219,7 @@ packages/rules/src/
 |---|---|---|
 | `make setup` | ลงของที่ต้องใช้ | มีแล้ว |
 | `make check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system | มีแล้ว |
-| `make build` | design system → เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ | มีแล้ว ยกเว้นโปรแกรมช่วยพิมพ์ |
+| `make build` | design system → เว็บ → เซิร์ฟเวอร์ | มีแล้ว |
 | `make dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ | มีแล้ว |
 | `make gen` | สร้างโค้ดจาก `api/` และ `queries.sql` | มีแล้ว |
 | `make test` | กติกา เว็บ และ Go กับ PostgreSQL จริง | มีแล้ว ยกเว้นกติกา |
@@ -243,7 +242,7 @@ packages/rules/src/
 | `db/migrations` + `queries.sql` | sqlc หนึ่งแพ็กเกจต่อหนึ่งส่วน | `internal/<ส่วน>db` |
 
 - โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
-- `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
+- `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 19 · build Windows และ Linux · เบราว์เซอร์ · `compat` · ชุด Compose: เปิด ขาย ฆ่า สำรอง และกู้ (ยังไม่ได้สร้าง)
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
 - `drug-content.yml` สร้างแพ็กเกจเนื้อหายาจาก tag ของเนื้อหา แล้วลง GitHub Pages ร้านกดโหลดเอง ([ADR 0024](../adr/0024-drug-content-packs.md)) · ยังไม่ได้สร้าง
 
@@ -255,13 +254,13 @@ packages/rules/src/
 |---|---|
 | P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) `test` (scenarios, e2e) |
 | P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
-| P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `helper` `web/src/local` `web/src/device` |
+| P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `web/src/local` `web/src/device` |
 | P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |
 | P1.5 ขย. อุณหภูมิ รายงาน | `law` และหน้ายอดขายใน `report` |
 | P1.6 สำรอง อัปเดต พร้อมแจก | ส่วนที่เหลือของ `ops` และ `test/compat` ตั้งแต่รุ่นแรกที่แจก |
 | P2.1 ขึ้นไป | `finance` และส่วนเพิ่มในโฟลเดอร์เดิม |
 
-โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → `helper` · `cmd/setup` → `setup` · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
+โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → repo ของ POS agent · `cmd/setup` → `setup` · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
 
 ## 11. ทดลองแล้ว และยังไม่ได้พิสูจน์
 
