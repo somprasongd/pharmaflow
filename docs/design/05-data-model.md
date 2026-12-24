@@ -8,7 +8,7 @@
 
 ## ร้านและผู้ใช้
 - **organization**: name · **shop** (หนึ่งแถว = หนึ่งสาขา): organization_id, code, name, address_short, tax_address, license_no, tax_id, tax_branch, phone, pharmacist_name, vat_registered, vat_rate, logo, currency
-- **shop_setting**: key, value · **device**: code, name, layout, theme, shortcuts, printer/label/receipt/drawer settings
+- **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
 - **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
 - **staff_shop**: staff_id, shop_id, role (พนักงานหนึ่งคนอยู่ได้หลายสาขา)
 

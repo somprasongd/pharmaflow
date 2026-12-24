@@ -19,23 +19,23 @@ const base = 'inline-flex items-center justify-center gap-2 rounded-md font-semi
 const btn = {
   action: `${base} h-control-lg px-6 text-lg bg-action text-action-foreground hover:bg-action-hover`,
   primary: `${base} h-control px-5 bg-primary text-primary-foreground hover:bg-primary-hover`,
-  secondary: `${base} h-control px-5 bg-secondary text-secondary-foreground hover:bg-plum-200`,
+  secondary: `${base} h-control px-5 bg-secondary text-secondary-foreground hover:bg-secondary-hover`,
   outline: `${base} h-control px-5 border border-input bg-background text-foreground hover:bg-accent`,
-  ghost: `${base} h-control px-4 text-primary hover:bg-accent`,
+  ghost: `${base} h-control px-4 text-link hover:bg-accent`,
   small: `${base} h-control-sm px-3 text-sm border border-input bg-background text-foreground hover:bg-accent`,
-  icon: `${base} size-control text-muted-foreground hover:bg-accent hover:text-primary`,
+  icon: `${base} size-control text-muted-foreground hover:bg-accent hover:text-link`,
 }
 const field = 'h-control w-full rounded-md border border-input bg-background px-3 text-base placeholder:text-muted-foreground disabled:bg-muted disabled:text-muted-foreground'
 const label = 'mb-1 block font-display text-sm font-semibold'
 const kbd = (k, c = 'border-current/40') => `<kbd class="rounded-sm border ${c} px-1.5 font-mono text-xs font-normal">${k}</kbd>`
 const pill = 'inline-flex h-7 items-center gap-1.5 rounded-sm px-2 font-display text-sm font-semibold whitespace-nowrap'
 const badge = {
-  danger: `<span class="${pill} bg-plum-100 text-plum-800">ยาอันตราย</span>`,
-  control: `<span class="${pill} bg-plum-800 text-white">ควบคุมพิเศษ</span>`,
+  danger: `<span class="${pill} bg-secondary text-secondary-foreground">ยาอันตราย</span>`,
+  control: `<span class="${pill} bg-primary text-primary-foreground">ควบคุมพิเศษ</span>`,
   notDrug: `<span class="${pill} border border-border text-muted-foreground">ไม่ใช่ยา</span>`,
   unset: `<span class="${pill} border border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground">ยังไม่ระบุประเภท</span>`,
-  block: `<span class="${pill} bg-block text-white">${icon.block('size-4')}กั้นขาย</span>`,
-  warn: `<span class="${pill} bg-warn text-warn-foreground">${icon.warn('size-4')}ใกล้หมดอายุ</span>`,
+  block: `<span class="${pill} bg-block text-block-solid-foreground">${icon.block('size-4')}กั้นขาย</span>`,
+  warn: `<span class="${pill} bg-warn text-warn-solid-foreground">${icon.warn('size-4')}ใกล้หมดอายุ</span>`,
   unknown: `<span class="${pill} border border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground">${icon.unknown('size-4')}ตรวจไม่ได้</span>`,
   done: `<span class="${pill} bg-done-surface text-done-foreground">${icon.done('size-4')}บันทึกแล้ว</span>`,
 }
@@ -69,7 +69,7 @@ const notice = {
 
 // ---------- โครงหน้า ----------
 const section = (id, title, lead, body) => `<section id="${id}" class="scroll-mt-6 border-t border-border py-14">
-<h2 class="text-2xl font-semibold text-primary">${title}</h2>
+<h2 class="text-2xl font-semibold text-link">${title}</h2>
 <p class="mt-1 max-w-[65ch] text-muted-foreground">${lead}</p>
 <div class="mt-8 space-y-10">${body}</div>
 </section>`
@@ -77,12 +77,12 @@ const h3 = (t, d = '') => `<h3 class="text-lg font-semibold">${t}</h3>${d ? `<p 
 const demo = (title, desc, html, wrap = 'flex flex-wrap items-center gap-3') => `<div>
 ${h3(title, desc)}
 <div class="mt-3 rounded-lg border border-border p-5"><div class="${wrap}">${html}</div></div>
-<details class="mt-2 text-sm"><summary class="w-fit rounded-sm font-display font-semibold text-primary">ดูโค้ด</summary>
+<details class="mt-2 text-sm"><summary class="w-fit rounded-sm font-display font-semibold text-link">ดูโค้ด</summary>
 <div class="relative mt-2"><button type="button" data-copy-code class="${btn.small} absolute top-2 right-2">คัดลอก</button><pre class="max-h-80 overflow-auto rounded-md bg-muted p-4 pr-28 font-mono text-xs"><code>${esc(html.replace(/<svg[\s\S]*?<\/svg>/g, '<Icon />').trim())}</code></pre></div></details>
 </div>`
 
 const nav = [
-  ['หลักการ', 'principles'], ['สี', 'color'], ['ตัวอักษร', 'type'], ['ขนาดและระยะ', 'size'], ['ปุ่ม', 'button'], ['ช่องกรอก', 'form'],
+  ['หลักการ', 'principles'], ['สี', 'color'], ['ธีมของร้าน', 'theme'], ['ตัวอักษร', 'type'], ['ขนาดและระยะ', 'size'], ['ปุ่ม', 'button'], ['ช่องกรอก', 'form'],
   ['ป้ายสถานะ', 'badge'], ['คำเตือนยา', 'safety'], ['ตาราง', 'table'], ['กล่องโต้ตอบ', 'dialog'], ['เมนู', 'nav'], ['หน้าขาย', 'sale'], ['นำไปใช้', 'usage'],
 ]
 
@@ -107,7 +107,7 @@ const line = (n, name, unit, qty, price, meta, extra = '') => `<li class="border
 </li>`
 
 const sale = `<div class="overflow-x-auto rounded-lg border border-border"><div class="min-w-[60rem] bg-background" id="sale-demo">
-<div class="on-plum flex h-14 items-center gap-6 bg-primary px-4 text-sm text-primary-foreground">
+<div class="on-plum flex h-14 items-center gap-6 bg-bar px-4 text-sm text-bar-foreground">
 <span class="font-display text-lg font-semibold">PharmaFlow</span>
 <span data-net>ออนไลน์</span><span>รอบขายเปิด 09:02</span><span>เภสัชกร: สมมติ ใจดี</span><span class="ml-auto">เครื่อง A</span>
 </div>
@@ -130,7 +130,7 @@ ${line(2, 'ครีมกันแดด 50 มล.', 'หลอด', 1, 45, `$
 <dl class="mt-auto space-y-1 border-t border-border pt-4 tabular-nums">
 <div class="flex justify-between"><dt>รวม</dt><dd data-total></dd></div>
 <div class="flex justify-between"><dt>ส่วนลด</dt><dd>0.00</dd></div>
-<div class="flex items-end justify-between pt-2"><dt class="font-display font-semibold">ต้องชำระ</dt><dd class="font-display text-amount font-semibold text-primary" data-total></dd></div>
+<div class="flex items-end justify-between pt-2"><dt class="font-display font-semibold">ต้องชำระ</dt><dd class="font-display text-amount font-semibold text-link" data-total></dd></div>
 </dl>
 <button type="button" data-show="ok warn offline" class="${btn.action} w-full">รับเงิน ${kbd('F4')}</button>
 <button type="button" data-show="block" hidden data-open="pin" class="${btn.primary} h-control-lg w-full text-lg">เภสัชกรยืนยัน</button>
@@ -143,11 +143,17 @@ const table = `<table class="w-full min-w-[42rem] text-left">
 <tbody class="tabular-nums">
 <tr class="h-control-lg border-b border-border hover:bg-accent"><td class="pr-4 font-semibold">อะม็อกซีซิลลิน 500 มก.</td><td class="pr-4">A12</td><td class="pr-4">08/70</td><td class="pr-4 text-right">48</td><td class="text-muted-foreground">ปกติ</td></tr>
 <tr class="h-control-lg border-b border-border bg-secondary" aria-selected="true"><td class="pr-4 font-semibold">ครีมกันแดด 50 มล.</td><td class="pr-4">C03</td><td class="pr-4">02/70</td><td class="pr-4 text-right">6</td><td>${badge.warn}</td></tr>
-<tr class="h-control-lg border-b border-border hover:bg-accent"><td class="pr-4 font-semibold">น้ำเกลือล้างจมูก</td><td class="pr-4">B07</td><td class="pr-4">11/69</td><td class="pr-4 text-right">3</td><td><span class="${pill} bg-block text-white">${icon.block('size-4')}หมดอายุ ห้ามขาย</span></td></tr>
+<tr class="h-control-lg border-b border-border hover:bg-accent"><td class="pr-4 font-semibold">น้ำเกลือล้างจมูก</td><td class="pr-4">B07</td><td class="pr-4">11/69</td><td class="pr-4 text-right">3</td><td><span class="${pill} bg-block text-block-solid-foreground">${icon.block('size-4')}หมดอายุ ห้ามขาย</span></td></tr>
 <tr class="h-control-lg border-b border-border hover:bg-accent"><td class="pr-4 font-semibold">สินค้าใหม่ รอตรวจ</td><td class="pr-4 text-muted-foreground">ไม่ทราบ</td><td class="pr-4 text-muted-foreground">ไม่ทราบ</td><td class="pr-4 text-right">12</td><td>${badge.unset}</td></tr>
 </tbody></table>`
 
-export const page = ({ scale, pairs, resolve }) => `<!doctype html>
+// ตัวอย่างย่อของธีม: data-theme กับ data-mode ใส่ที่กรอบใดก็ได้ ไม่ต้องอยู่ที่ html
+const themeSample = (id, mode) => `<div data-theme="${id}" data-mode="${mode}" class="overflow-hidden rounded-lg border border-border bg-background text-foreground">
+<div class="on-plum flex h-control items-center justify-between bg-bar px-3 font-display text-sm text-bar-foreground"><span>${mode === 'dark' ? 'มืด' : 'สว่าง'}</span><span class="rounded-sm bg-bar-hover px-2 py-1 font-semibold text-action">ขาย</span></div>
+<div class="space-y-3 p-3"><div class="rounded-md border border-border bg-card p-3 text-card-foreground"><p class="flex justify-between"><span>ยาตัวอย่าง ก</span><span class="tabular-nums">90.00</span></p><p class="text-sm text-muted-foreground">Lot A12</p><p class="mt-2 flex flex-wrap gap-2">${badge.block}${badge.warn}${badge.unknown}</p></div>
+<div class="flex flex-wrap items-center justify-between gap-2"><span class="${base} h-control px-4 bg-primary text-primary-foreground">พักบิล</span><span class="${base} h-control px-4 bg-action text-action-foreground">รับเงิน</span></div></div></div>`
+
+export const page = ({ scale, pairs, resolve, themed, themes }) => `<!doctype html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
@@ -158,13 +164,13 @@ export const page = ({ scale, pairs, resolve }) => `<!doctype html>
 <body class="text-base antialiased">
 <a href="#main" class="sr-only focus:not-sr-only">ข้ามไปเนื้อหา</a>
 <div class="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-<header class="on-plum bg-primary text-primary-foreground lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-<div class="p-6"><p class="font-display text-xl font-semibold">PharmaFlow</p><p class="font-display text-action">Design System</p><p class="mt-1 text-sm text-plum-200">ร่าง 1 · 23 ธ.ค. 2569</p></div>
-<nav aria-label="หัวข้อ" class="flex gap-1 overflow-x-auto px-3 pb-3 lg:block lg:pb-6">${nav.map(([t, id]) => `<a href="#${id}" class="block rounded-md px-3 py-2 font-display whitespace-nowrap text-plum-100 hover:bg-plum-700 aria-[current=true]:bg-plum-700 aria-[current=true]:font-semibold aria-[current=true]:text-action">${t}</a>`).join('')}</nav>
+<header class="on-plum bg-bar text-bar-foreground lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
+<div class="p-6"><p class="font-display text-xl font-semibold">PharmaFlow</p><p class="font-display text-action">Design System</p><p class="mt-1 text-sm">ร่าง 1 · 23 ธ.ค. 2569</p></div>
+<nav aria-label="หัวข้อ" class="flex gap-1 overflow-x-auto px-3 pb-3 lg:block lg:pb-6">${nav.map(([t, id]) => `<a href="#${id}" class="block rounded-md px-3 py-2 font-display whitespace-nowrap hover:bg-bar-hover aria-[current=true]:bg-bar-hover aria-[current=true]:font-semibold aria-[current=true]:text-action">${t}</a>`).join('')}</nav>
 </header>
 <main id="main" class="mx-auto w-full max-w-6xl px-5 pb-24 sm:px-10">
 <div class="flex flex-wrap items-end justify-between gap-6 py-12">
-<div><h1 class="text-3xl font-semibold text-primary">ระบบออกแบบของ PharmaFlow</h1><p class="mt-2 max-w-[60ch] text-muted-foreground">สี ตัวอักษร และชิ้นส่วนที่ทุกหน้าใช้ร่วมกัน เขียนด้วย Tailwind และตั้งชื่อให้ใช้กับ shadcn/ui ได้ ชื่อสินค้าและคนในหน้านี้เป็นตัวอย่างสมมติ</p></div>
+<div><h1 class="text-3xl font-semibold text-link">ระบบออกแบบของ PharmaFlow</h1><p class="mt-2 max-w-[60ch] text-muted-foreground">สี ตัวอักษร และชิ้นส่วนที่ทุกหน้าใช้ร่วมกัน เขียนด้วย Tailwind และตั้งชื่อให้ใช้กับ shadcn/ui ได้ ชื่อสินค้าและคนในหน้านี้เป็นตัวอย่างสมมติ</p></div>
 <fieldset class="flex items-center gap-2"><legend class="sr-only">ขนาดชิ้นส่วน</legend>${[['mouse', 'เมาส์'], ['touch', 'จอสัมผัส']].map(([v, t], i) => `<label class="cursor-pointer rounded-md border border-input px-4 py-2 font-display font-semibold has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"><input type="radio" name="density" value="${v}" class="sr-only"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>
 </div>
 
@@ -181,6 +187,8 @@ ${section('color', 'สี', 'ในหน้าจอให้ใช้สี�
 <div>${h3('สีตามหน้าที่')}<div class="mt-3 grid grid-cols-2 gap-4 md:grid-cols-4">${roles.map(([n, d, c]) => `<button type="button" data-copy="${c}" class="text-left"><span class="block h-20 rounded-md border border-border ${c}"></span><span class="mt-2 block font-mono text-sm">${n}</span><span class="block font-sans text-sm text-muted-foreground">${d}</span><span class="block font-mono text-xs text-muted-foreground">${resolve('--' + n)}</span></button>`).join('')}</div></div>
 <div class="space-y-4"><div>${h3('สีดิบ', 'ม่วงมังคุดขั้น 800 และเขียวตองขั้น 300 คือสี CI')}</div>${[['plum', 'ม่วงมังคุด'], ['leaf', 'เขียวตอง'], ['neutral', 'เทาอมม่วง'], ['red', 'แดง'], ['amber', 'เหลือง'], ['green', 'เขียวเข้ม']].map(([n, t]) => `<div><p class="mb-1 font-display text-sm font-semibold">${t} <span class="font-mono font-normal text-muted-foreground">${n}</span></p>${swatches(scale(n))}</div>`).join('')}</div>
 <div>${h3('ความชัด', 'ตรวจทุกครั้งที่สร้างหน้านี้ ถ้าคู่ใดต่ำกว่าเกณฑ์ ตัวสร้างจะหยุด ตัวอักษรต้องได้ 4.5 เส้นขอบต้องได้ 3')}<div class="mt-3 grid gap-x-10 md:grid-cols-2">${pairs.map((p) => `<div class="flex items-center gap-3 border-b border-border py-2"><span class="flex h-9 w-14 items-center justify-center rounded-sm border border-border font-display font-semibold" style="background:${resolve(p.bg)};color:${resolve(p.fg)}">กข</span><span class="flex-1 text-sm">${p.use}</span><span class="font-mono text-sm tabular-nums">${p.value.toFixed(1)}</span></div>`).join('')}</div></div>`)}
+
+${section('theme', 'ธีมของร้าน', 'ร้านเลือกได้ 11 ชุด แต่ละเครื่องเลือกสว่างหรือมืด สีกั้น เตือน ตรวจไม่ได้ และเสร็จแล้ว เหมือนกันทุกธีม', `<div class="divide-y divide-border border-y border-border">${themes.map((t) => `<div class="grid gap-4 py-5 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"><div>${h3(t.name, t.use)}<p class="mt-2 font-mono text-sm">${t.id}</p><p class="font-mono text-sm text-muted-foreground">${resolve('--primary', themed(t.id, 'light'))}<br>${resolve('--action', themed(t.id, 'light'))}</p></div>${themeSample(t.id, 'light')}${themeSample(t.id, 'dark')}</div>`).join('')}</div>`)}
 
 ${section('type', 'ตัวอักษร', 'หัวข้อ ปุ่ม และตัวเลขใหญ่ใช้แบบไม่มีหัว ชื่อยา เนื้อหา และตารางใช้แบบมีหัว', `
 <div class="divide-y divide-border border-y border-border">${[
@@ -227,16 +235,17 @@ ${section('table', 'ตาราง', 'ตัวเลขชิดขวา ค�
 
 ${section('dialog', 'กล่องโต้ตอบ', 'ใช้เมื่อต้องหยุดตัดสินใจจริง ๆ รวมทุกเรื่องไว้กล่องเดียว ไม่เด้งซ้อนกัน', `<div class="flex flex-wrap gap-3"><button type="button" data-open="pin" class="${btn.primary}">เปิดกล่องยืนยันของเภสัชกร</button><button type="button" data-open="void" class="${btn.outline}">เปิดกล่องยกเลิกบิล</button><button type="button" data-toast class="${btn.outline}">แสดงข้อความแจ้งผล</button></div>`)}
 
-${section('nav', 'เมนู', 'แปดกลุ่ม พื้นม่วง กลุ่มที่เปิดอยู่ใช้ตัวอักษรเขียวตองและพื้นสว่างขึ้น', demo('เมนูหลัก', '', `<nav aria-label="ตัวอย่างเมนูหลัก" class="on-plum w-64 rounded-md bg-primary p-3 font-display text-primary-foreground">
-${['วันนี้', 'ขาย', 'สินค้า', 'คลังและซื้อ', 'ลูกค้า', 'กฎหมาย', 'รายงานและการเงิน', 'ตั้งค่า'].map((t, i) => `  <a href="#nav"${i === 1 ? ' aria-current="page"' : ''} class="flex h-control items-center justify-between rounded-md px-3 hover:bg-plum-700 aria-[current=page]:bg-plum-700 aria-[current=page]:font-semibold aria-[current=page]:text-action">${t}${i === 0 ? '<span class="rounded-sm bg-plum-100 px-2 text-sm text-plum-800">ค้าง 3</span>' : ''}</a>`).join('\n')}
+${section('nav', 'เมนู', 'แปดกลุ่ม พื้นม่วง กลุ่มที่เปิดอยู่ใช้ตัวอักษรเขียวตองและพื้นสว่างขึ้น', demo('เมนูหลัก', '', `<nav aria-label="ตัวอย่างเมนูหลัก" class="on-plum w-64 rounded-md bg-bar p-3 font-display text-bar-foreground">
+${['วันนี้', 'ขาย', 'สินค้า', 'คลังและซื้อ', 'ลูกค้า', 'กฎหมาย', 'รายงานและการเงิน', 'ตั้งค่า'].map((t, i) => `  <a href="#nav"${i === 1 ? ' aria-current="page"' : ''} class="flex h-control items-center justify-between rounded-md px-3 hover:bg-bar-hover aria-[current=page]:bg-bar-hover aria-[current=page]:font-semibold aria-[current=page]:text-action">${t}${i === 0 ? '<span class="rounded-sm bg-secondary px-2 text-sm text-secondary-foreground">ค้าง 3</span>' : ''}</a>`).join('\n')}
 </nav>`))}
 
 ${section('sale', 'หน้าขาย', 'ชิ้นส่วนทั้งหมดเมื่ออยู่ด้วยกัน เลือกสถานการณ์เพื่อดูว่าหน้าจอเปลี่ยนอย่างไร', `<div>
 <fieldset class="mb-4 flex flex-wrap gap-2"><legend class="sr-only">สถานการณ์</legend>${[['ok', 'ขายได้'], ['warn', 'มีคำเตือน'], ['block', 'กั้นขาย'], ['offline', 'เน็ตหลุด']].map(([v, t], i) => `<label class="cursor-pointer rounded-md border border-input px-4 py-2 font-display font-semibold has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"><input type="radio" name="case" value="${v}" class="sr-only"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>${sale}</div>`)}
 
-${section('usage', 'นำไปใช้', 'tokens.css คือแหล่งค่าเดียว แก้ที่นั่นแล้วทุกหน้าเปลี่ยนตาม', `
+${section('usage', 'นำไปใช้', 'tokens.css คือค่าเริ่มต้น themes.css คือธีมของร้านและโหมดมืด แก้สองไฟล์นี้แล้วทุกหน้าเปลี่ยนตาม', `
 <div>${h3('ในโปรเจกต์ React', 'วางไว้ในไฟล์ CSS หลัก ชิ้นส่วนของ shadcn/ui จะได้สี CI ทันที')}<pre class="mt-3 overflow-x-auto rounded-md bg-muted p-4 font-mono text-sm">@import "tailwindcss";
-@import "../../design-system/tokens.css";</pre></div>
+@import "../../design-system/tokens.css";
+@import "../../design-system/themes.css";</pre></div>
 <div class="grid gap-8 md:grid-cols-2"><div>${h3('ทำ')}<ul class="mt-2 list-disc space-y-1 pl-5"><li>ใช้ <code class="font-mono text-sm">bg-action</code> กับปุ่มสำคัญที่สุดหนึ่งปุ่ม</li><li>ใช้ <code class="font-mono text-sm">h-control</code> กับปุ่มและช่องกรอก</li><li>ใส่คลาส <code class="font-mono text-sm">on-plum</code> ที่กรอบพื้นม่วง วงโฟกัสจะเป็นเขียวตอง</li></ul></div><div>${h3('ไม่ทำ')}<ul class="mt-2 list-disc space-y-1 pl-5"><li>ใช้ <code class="font-mono text-sm">text-action</code> บนพื้นขาว อ่านไม่ออก</li><li>ใส่รหัสสีตรง ๆ เช่น <code class="font-mono text-sm">bg-[#4a1638]</code></li><li>ใช้สี <code class="font-mono text-sm">done</code> กับผลตรวจยา</li></ul></div></div>`)}
 </main>
 </div>

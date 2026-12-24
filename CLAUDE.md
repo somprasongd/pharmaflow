@@ -52,7 +52,7 @@ npm run build    สร้าง dist/index.html และตรวจควา�
 npm run lint     ตรวจ DESIGN.md เทียบกับ tokens.css
 ```
 
-แก้ `tokens.css` แล้วต้องแก้ `DESIGN.md` ให้ตรง และรันทั้งสองคำสั่งให้ผ่าน
+แก้ `tokens.css` แล้วต้องแก้ `DESIGN.md` ให้ตรง ธีมของร้านและโหมดมืดอยู่ใน `themes.css` แก้ไฟล์ใดก็ต้องรันทั้งสองคำสั่งให้ผ่าน
 
 โค้ดทดลองมีวิธีรันอยู่ใน [README ของ spike 01](spikes/01-shop-machine/README.md) ใช้เป็นหลักฐานและที่ดูตัวอย่าง ห้ามคัดลอกไปเป็นโค้ดจริงโดยไม่ทบทวน เพราะไม่มีการเข้าใช้และไม่มีสิทธิ์ ส่วน SQLite ในนั้นเลิกใช้แล้ว ([ADR 0002](docs/adr/0002-postgresql-only.md))
 
@@ -68,4 +68,4 @@ npm run lint     ตรวจ DESIGN.md เทียบกับ tokens.css
 
 - commit และ push เมื่อเจ้าของโครงการสั่งเท่านั้น และแตก branch จาก `main` ก่อน
 - ข้อความ commit เป็นภาษาอังกฤษ ขึ้นต้นด้วยคำกริยา เช่น "Add license FAQ"
-- โลโก้ตัดสินแล้ว ไฟล์อยู่ใน [assets](assets) เลือกไฟล์ตาม [09](docs/design/09-brand-ci.md) ข้อ 4 อย่าแก้รูปหรือสีเอง
+- โลโก้ตัดสินแล้ว ไฟล์อยู่ใน [assets](assets) เลือกไฟล์ตาม [09](docs/design/09-brand-ci.md) ข้อ 5 อย่าแก้รูปหรือสีเอง

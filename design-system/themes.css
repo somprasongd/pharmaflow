@@ -1,0 +1,641 @@
+/*
+ * ธีมสีของร้าน: 11 ชุด ชุดละโหมดสว่างและมืด
+ *
+ *   <html data-theme="pandan" data-mode="dark">
+ *
+ * data-theme  ร้านเลือก ใช้ทุกเครื่องในสาขา · ไม่ใส่หรือ mangosteen = ค่าใน tokens.css
+ * data-mode   เลือกต่อเครื่อง · ไม่ใส่หรือ light = สว่าง
+ *
+ * ไฟล์นี้ทับเฉพาะสีตามหน้าที่ (ชั้นที่ 2) ห้ามใส่สีสถานะ block warn unknown done ในธีมใด
+ * เพราะต้องเหมือนกันทุกร้าน · npm run lint ตรวจข้อนี้ และ npm run build ตรวจความชัดทุกชุด
+ */
+
+/* โหมดมืด: สีสถานะของทุกธีม และสีมังคุดซึ่งเป็นค่าเริ่มต้น */
+[data-mode="dark"] {
+  color-scheme: dark;
+
+  --block: #ff8a80;
+  --block-solid-foreground: #3a1414;
+  --block-surface: #3a1414;
+  --block-border: #8c3a36;
+  --block-foreground: #ffc9c4;
+  --destructive: var(--block);
+  --warn: #f5b82e;
+  --warn-solid-foreground: #352506;
+  --warn-surface: #352506;
+  --warn-border: #8a6414;
+  --warn-foreground: #ffdf8f;
+  --unknown-surface: #2b1723;
+  --unknown-border: #9a8491;
+  --unknown-foreground: #f7eff4;
+  --done: #6fcf9b;
+  --done-surface: #10301f;
+  --done-foreground: #a8e6c4;
+
+  --background: #170b13;
+  --foreground: #f7eff4;
+  --card: #211019;
+  --card-foreground: #f7eff4;
+  --popover: #211019;
+  --popover-foreground: #f7eff4;
+  --primary: #8e4b76;
+  --primary-hover: #a05a88;
+  --primary-foreground: #ffffff;
+  --link: #e0bbd1;
+  --secondary: #3d1b30;
+  --secondary-hover: #553a49;
+  --secondary-foreground: #f3e8ef;
+  --muted: #2b1723;
+  --muted-foreground: #c0adb8;
+  --accent: #2b1723;
+  --accent-foreground: #f3e8ef;
+  --border: #3d2633;
+  --input: #9a8491;
+  --ring: #cdeb45;
+  --bar: #24081a;
+  --bar-hover: #5e234a;
+  --bar-foreground: #ffffff;
+  --action: var(--color-leaf-300);
+  --action-hover: var(--color-leaf-400);
+  --action-foreground: var(--color-plum-800);
+}
+
+/* ใบเตย · ร้านป้ายเขียว ร้านสมุนไพร */
+[data-theme="pandan"] {
+  --background: #ffffff;
+  --foreground: #18201c;
+  --card: #ffffff;
+  --card-foreground: #18201c;
+  --popover: #ffffff;
+  --popover-foreground: #18201c;
+  --primary: #0f4430;
+  --primary-hover: #22543f;
+  --primary-foreground: #ffffff;
+  --link: #0f4430;
+  --secondary: #e6eeea;
+  --secondary-hover: #cadcd2;
+  --secondary-foreground: #0f4430;
+  --muted: #f0f3f2;
+  --muted-foreground: #57625c;
+  --accent: #f4f8f6;
+  --accent-foreground: #0f4430;
+  --border: #e1e6e3;
+  --input: #717e77;
+  --ring: #1c5a42;
+  --bar: #0f4430;
+  --bar-hover: #22543f;
+  --bar-foreground: #ffffff;
+  --action: #c9ee6b;
+  --action-hover: #b4db44;
+  --action-foreground: #241a20;
+}
+[data-theme="pandan"][data-mode="dark"] {
+  --background: #08120d;
+  --foreground: #edf3f0;
+  --card: #0c1a13;
+  --card-foreground: #edf3f0;
+  --popover: #0c1a13;
+  --popover-foreground: #edf3f0;
+  --primary: #367359;
+  --primary-hover: #428166;
+  --primary-foreground: #ffffff;
+  --link: #b3d0c1;
+  --secondary: #102f22;
+  --secondary-hover: #34493f;
+  --secondary-foreground: #e6eeea;
+  --muted: #12231b;
+  --muted-foreground: #a9b7b0;
+  --accent: #12231b;
+  --accent-foreground: #e6eeea;
+  --border: #20332a;
+  --input: #7f9087;
+  --ring: #c9ee6b;
+  --bar: #01190f;
+  --bar-hover: #22543f;
+  --bar-foreground: #ffffff;
+  --action: #c9ee6b;
+  --action-hover: #b4db44;
+  --action-foreground: #241a20;
+}
+
+/* น้ำทะเล · ร้านสีเขียวน้ำทะเล คลินิก */
+[data-theme="sea"] {
+  --background: #ffffff;
+  --foreground: #171f21;
+  --card: #ffffff;
+  --card-foreground: #171f21;
+  --popover: #ffffff;
+  --popover-foreground: #171f21;
+  --primary: #0a4550;
+  --primary-hover: #205561;
+  --primary-foreground: #ffffff;
+  --link: #0a4550;
+  --secondary: #e5eef0;
+  --secondary-hover: #c8dbdf;
+  --secondary-foreground: #0a4550;
+  --muted: #f0f3f4;
+  --muted-foreground: #566164;
+  --accent: #f4f7f8;
+  --accent-foreground: #0a4550;
+  --border: #e0e5e7;
+  --input: #707d81;
+  --ring: #105764;
+  --bar: #0a4550;
+  --bar-hover: #205561;
+  --bar-foreground: #ffffff;
+  --action: #8fe8dc;
+  --action-hover: #6ad7ca;
+  --action-foreground: #241a20;
+}
+[data-theme="sea"][data-mode="dark"] {
+  --background: #071114;
+  --foreground: #edf3f5;
+  --card: #0a191c;
+  --card-foreground: #edf3f5;
+  --popover: #0a191c;
+  --popover-foreground: #edf3f5;
+  --primary: #2e707e;
+  --primary-hover: #397d8b;
+  --primary-foreground: #ffffff;
+  --link: #b0ced5;
+  --secondary: #0c2e35;
+  --secondary-hover: #31484d;
+  --secondary-foreground: #e5eef0;
+  --muted: #102226;
+  --muted-foreground: #a8b6ba;
+  --accent: #102226;
+  --accent-foreground: #e5eef0;
+  --border: #1e3236;
+  --input: #7d8f93;
+  --ring: #8fe8dc;
+  --bar: #00181e;
+  --bar-hover: #205561;
+  --bar-foreground: #ffffff;
+  --action: #8fe8dc;
+  --action-hover: #6ad7ca;
+  --action-foreground: #241a20;
+}
+
+/* ฟ้าใส · ร้านป้ายฟ้า */
+[data-theme="sky"] {
+  --background: #ffffff;
+  --foreground: #161f27;
+  --card: #ffffff;
+  --card-foreground: #161f27;
+  --popover: #ffffff;
+  --popover-foreground: #161f27;
+  --primary: #0b4a78;
+  --primary-hover: #215b8a;
+  --primary-foreground: #ffffff;
+  --link: #0b4a78;
+  --secondary: #e3edf6;
+  --secondary-hover: #c5d9ed;
+  --secondary-foreground: #0b4a78;
+  --muted: #f0f3f6;
+  --muted-foreground: #54606c;
+  --accent: #f3f7fb;
+  --accent-foreground: #0b4a78;
+  --border: #dfe5eb;
+  --input: #6e7c8a;
+  --ring: #025185;
+  --bar: #0b4a78;
+  --bar-hover: #215b8a;
+  --bar-foreground: #ffffff;
+  --action: #a6dcfb;
+  --action-hover: #88caef;
+  --action-foreground: #241a20;
+}
+[data-theme="sky"][data-mode="dark"] {
+  --background: #06111b;
+  --foreground: #ecf3f9;
+  --card: #081825;
+  --card-foreground: #ecf3f9;
+  --popover: #081825;
+  --popover-foreground: #ecf3f9;
+  --primary: #216aa3;
+  --primary-hover: #2f78b5;
+  --primary-foreground: #ffffff;
+  --link: #abccea;
+  --secondary: #052b47;
+  --secondary-hover: #2e465c;
+  --secondary-foreground: #e3edf6;
+  --muted: #0d2031;
+  --muted-foreground: #a5b6c5;
+  --accent: #0d2031;
+  --accent-foreground: #e3edf6;
+  --border: #1b3043;
+  --input: #7b8ea0;
+  --ring: #a6dcfb;
+  --bar: #00152a;
+  --bar-hover: #215b8a;
+  --bar-foreground: #ffffff;
+  --action: #a6dcfb;
+  --action-hover: #88caef;
+  --action-foreground: #241a20;
+}
+
+/* กรมท่า · ร้านป้ายน้ำเงิน ร้านหลายสาขา */
+[data-theme="navy"] {
+  --background: #ffffff;
+  --foreground: #1a1d27;
+  --card: #ffffff;
+  --card-foreground: #1a1d27;
+  --popover: #ffffff;
+  --popover-foreground: #1a1d27;
+  --primary: #1d2c5e;
+  --primary-hover: #2b3c70;
+  --primary-foreground: #ffffff;
+  --link: #1d2c5e;
+  --secondary: #e7ecf6;
+  --secondary-hover: #ced6ed;
+  --secondary-foreground: #1d2c5e;
+  --muted: #f1f2f6;
+  --muted-foreground: #595f6c;
+  --accent: #f5f7fb;
+  --accent-foreground: #1d2c5e;
+  --border: #e2e4eb;
+  --input: #747a8a;
+  --ring: #354987;
+  --bar: #1d2c5e;
+  --bar-hover: #2b3c70;
+  --bar-foreground: #ffffff;
+  --action: #b9cbff;
+  --action-hover: #a2b7f4;
+  --action-foreground: #241a20;
+}
+[data-theme="navy"][data-mode="dark"] {
+  --background: #0b0f1b;
+  --foreground: #eef2f9;
+  --card: #101625;
+  --card-foreground: #eef2f9;
+  --popover: #101625;
+  --popover-foreground: #eef2f9;
+  --primary: #4b62a3;
+  --primary-hover: #5a72b6;
+  --primary-foreground: #ffffff;
+  --link: #b9c7ea;
+  --secondary: #1c2747;
+  --secondary-hover: #39435c;
+  --secondary-foreground: #e7ecf6;
+  --muted: #171e31;
+  --muted-foreground: #acb3c5;
+  --accent: #171e31;
+  --accent-foreground: #e7ecf6;
+  --border: #252e43;
+  --input: #838ba0;
+  --ring: #b9cbff;
+  --bar: #0a122d;
+  --bar-hover: #2b3c70;
+  --bar-foreground: #ffffff;
+  --action: #b9cbff;
+  --action-hover: #a2b7f4;
+  --action-foreground: #241a20;
+}
+
+/* อัญชัน · ร้านสีม่วง */
+[data-theme="butterfly"] {
+  --background: #ffffff;
+  --foreground: #1d1c28;
+  --card: #ffffff;
+  --card-foreground: #1d1c28;
+  --popover: #ffffff;
+  --popover-foreground: #1d1c28;
+  --primary: #42308a;
+  --primary-hover: #51429d;
+  --primary-foreground: #ffffff;
+  --link: #42308a;
+  --secondary: #eaeaf8;
+  --secondary-hover: #d4d3f0;
+  --secondary-foreground: #42308a;
+  --muted: #f2f2f6;
+  --muted-foreground: #5d5d6f;
+  --accent: #f6f6fc;
+  --accent-foreground: #42308a;
+  --border: #e3e3ec;
+  --input: #79788d;
+  --ring: #4b3e90;
+  --bar: #42308a;
+  --bar-hover: #51429d;
+  --bar-foreground: #ffffff;
+  --action: #d9ccff;
+  --action-hover: #c7b7f3;
+  --action-foreground: #241a20;
+}
+[data-theme="butterfly"][data-mode="dark"] {
+  --background: #0f0d1d;
+  --foreground: #f1f1fb;
+  --card: #151328;
+  --card-foreground: #f1f1fb;
+  --popover: #151328;
+  --popover-foreground: #f1f1fb;
+  --primary: #6256ac;
+  --primary-hover: #7166c1;
+  --primary-foreground: #ffffff;
+  --link: #c4c2f0;
+  --secondary: #27214c;
+  --secondary-hover: #413f60;
+  --secondary-foreground: #eaeaf8;
+  --muted: #1d1b34;
+  --muted-foreground: #b1b1c8;
+  --accent: #1d1b34;
+  --accent-foreground: #eaeaf8;
+  --border: #2d2a46;
+  --input: #8988a3;
+  --ring: #d9ccff;
+  --bar: #130c30;
+  --bar-hover: #51429d;
+  --bar-foreground: #ffffff;
+  --action: #d9ccff;
+  --action-hover: #c7b7f3;
+  --action-foreground: #241a20;
+}
+
+/* กลีบบัว · ร้านสีชมพู ร้านที่ขายความงามด้วย */
+[data-theme="lotus"] {
+  --background: #ffffff;
+  --foreground: #261920;
+  --card: #ffffff;
+  --card-foreground: #261920;
+  --popover: #ffffff;
+  --popover-foreground: #261920;
+  --primary: #8a1f62;
+  --primary-hover: #9e3373;
+  --primary-foreground: #ffffff;
+  --link: #8a1f62;
+  --secondary: #f6e7ee;
+  --secondary-hover: #ebcddc;
+  --secondary-foreground: #8a1f62;
+  --muted: #f6f1f3;
+  --muted-foreground: #6c5962;
+  --accent: #fbf5f8;
+  --accent-foreground: #8a1f62;
+  --border: #ebe1e6;
+  --input: #89737e;
+  --ring: #7d285b;
+  --bar: #8a1f62;
+  --bar-hover: #9b3070;
+  --bar-foreground: #ffffff;
+  --action: #ffc4e1;
+  --action-hover: #f2adcf;
+  --action-foreground: #241a20;
+}
+[data-theme="lotus"][data-mode="dark"] {
+  --background: #190912;
+  --foreground: #f9eef3;
+  --card: #230e1a;
+  --card-foreground: #f9eef3;
+  --popover: #230e1a;
+  --popover-foreground: #f9eef3;
+  --primary: #994174;
+  --primary-hover: #ad5084;
+  --primary-foreground: #ffffff;
+  --link: #e8b7cf;
+  --secondary: #421630;
+  --secondary-hover: #593749;
+  --secondary-foreground: #f6e7ee;
+  --muted: #2e1523;
+  --muted-foreground: #c4abb7;
+  --accent: #2e1523;
+  --accent-foreground: #f6e7ee;
+  --border: #412333;
+  --input: #9f8290;
+  --ring: #ffc4e1;
+  --bar: #28041a;
+  --bar-hover: #9b3070;
+  --bar-foreground: #ffffff;
+  --action: #ffc4e1;
+  --action-hover: #f2adcf;
+  --action-foreground: #241a20;
+}
+
+/* ทับทิม · ร้านป้ายแดง */
+[data-theme="ruby"] {
+  --background: #ffffff;
+  --foreground: #27191a;
+  --card: #ffffff;
+  --card-foreground: #27191a;
+  --popover: #ffffff;
+  --popover-foreground: #27191a;
+  --primary: #5f1522;
+  --primary-hover: #722731;
+  --primary-foreground: #ffffff;
+  --link: #5f1522;
+  --secondary: #f7e7e8;
+  --secondary-hover: #eecdcf;
+  --secondary-foreground: #5f1522;
+  --muted: #f6f1f1;
+  --muted-foreground: #6d595a;
+  --accent: #fcf5f5;
+  --accent-foreground: #5f1522;
+  --border: #ece2e2;
+  --input: #8b7475;
+  --ring: #832937;
+  --bar: #5f1522;
+  --bar-hover: #722731;
+  --bar-foreground: #ffffff;
+  --action: #f6cfe0;
+  --action-hover: #e9b8ce;
+  --action-foreground: #241a20;
+}
+[data-theme="ruby"][data-mode="dark"] {
+  --background: #1b0a0b;
+  --foreground: #faeeef;
+  --card: #250f10;
+  --card-foreground: #faeeef;
+  --popover: #250f10;
+  --popover-foreground: #faeeef;
+  --primary: #a0434e;
+  --primary-hover: #b4525c;
+  --primary-foreground: #ffffff;
+  --link: #ecb8bb;
+  --secondary: #45171d;
+  --secondary-hover: #5c383a;
+  --secondary-foreground: #f7e7e8;
+  --muted: #301517;
+  --muted-foreground: #c6acad;
+  --accent: #301517;
+  --accent-foreground: #f7e7e8;
+  --border: #432426;
+  --input: #a18284;
+  --ring: #f6cfe0;
+  --bar: #2a040a;
+  --bar-hover: #722731;
+  --bar-foreground: #ffffff;
+  --action: #f6cfe0;
+  --action-hover: #e9b8ce;
+  --action-foreground: #241a20;
+}
+
+/* อบเชย · ร้านป้ายส้ม ทอง เหลือง น้ำตาล */
+[data-theme="cinnamon"] {
+  --background: #ffffff;
+  --foreground: #231c18;
+  --card: #ffffff;
+  --card-foreground: #231c18;
+  --popover: #ffffff;
+  --popover-foreground: #231c18;
+  --primary: #5a3322;
+  --primary-hover: #6c4332;
+  --primary-foreground: #ffffff;
+  --link: #5a3322;
+  --secondary: #f2eae6;
+  --secondary-hover: #e4d2cb;
+  --secondary-foreground: #5a3322;
+  --muted: #f4f2f0;
+  --muted-foreground: #675c58;
+  --accent: #faf6f4;
+  --accent-foreground: #5a3322;
+  --border: #e8e3e1;
+  --input: #847772;
+  --ring: #6f402b;
+  --bar: #5a3322;
+  --bar-hover: #6c4332;
+  --bar-foreground: #ffffff;
+  --action: #f1cfbd;
+  --action-hover: #e5b9a1;
+  --action-foreground: #241a20;
+}
+[data-theme="cinnamon"][data-mode="dark"] {
+  --background: #160d09;
+  --foreground: #f6f0ee;
+  --card: #1f130e;
+  --card-foreground: #f6f0ee;
+  --popover: #1f130e;
+  --popover-foreground: #f6f0ee;
+  --primary: #895742;
+  --primary-hover: #9b6750;
+  --primary-foreground: #ffffff;
+  --link: #ddc1b5;
+  --secondary: #3a2117;
+  --secondary-hover: #523e36;
+  --secondary-foreground: #f2eae6;
+  --muted: #291a14;
+  --muted-foreground: #beb0aa;
+  --accent: #291a14;
+  --accent-foreground: #f2eae6;
+  --border: #3b2a23;
+  --input: #988780;
+  --ring: #f1cfbd;
+  --bar: #220e06;
+  --bar-hover: #6c4332;
+  --bar-foreground: #ffffff;
+  --action: #f1cfbd;
+  --action-hover: #e5b9a1;
+  --action-foreground: #241a20;
+}
+
+/* กราไฟต์ · ร้านที่โลโก้หลายสี */
+[data-theme="graphite"] {
+  --background: #ffffff;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #2a2d33;
+  --primary-hover: #393c43;
+  --primary-foreground: #ffffff;
+  --link: #2a2d33;
+  --secondary: #ebeced;
+  --secondary-hover: #d5d7da;
+  --secondary-foreground: #2a2d33;
+  --muted: #f2f2f3;
+  --muted-foreground: #5e5f61;
+  --accent: #f6f7f7;
+  --accent-foreground: #2a2d33;
+  --border: #e4e4e5;
+  --input: #797a7d;
+  --ring: #484e58;
+  --bar: #2a2d33;
+  --bar-hover: #393c43;
+  --bar-foreground: #ffffff;
+  --action: #cdeb45;
+  --action-hover: #b9da2e;
+  --action-foreground: #241a20;
+}
+[data-theme="graphite"][data-mode="dark"] {
+  --background: #0e1012;
+  --foreground: #f1f2f3;
+  --card: #151619;
+  --card-foreground: #f1f2f3;
+  --popover: #151619;
+  --popover-foreground: #f1f2f3;
+  --primary: #606671;
+  --primary-hover: #6f7580;
+  --primary-foreground: #ffffff;
+  --link: #c4c8ce;
+  --secondary: #26292e;
+  --secondary-hover: #414448;
+  --secondary-foreground: #ebeced;
+  --muted: #1d1f22;
+  --muted-foreground: #b2b3b6;
+  --accent: #1d1f22;
+  --accent-foreground: #ebeced;
+  --border: #2c2e32;
+  --input: #8a8b8f;
+  --ring: #cdeb45;
+  --bar: #121419;
+  --bar-hover: #393c43;
+  --bar-foreground: #ffffff;
+  --action: #cdeb45;
+  --action-hover: #b9da2e;
+  --action-foreground: #241a20;
+}
+
+/* คมชัดสูง · คนสายตาไม่ดี จอเก่า ร้านแสงจ้า */
+[data-theme="contrast"] {
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #000000;
+  --primary-hover: #333333;
+  --primary-foreground: #ffffff;
+  --link: #00308f;
+  --secondary: #e6e6e6;
+  --secondary-hover: #d0d0d0;
+  --secondary-foreground: #000000;
+  --muted: #f0f0f0;
+  --muted-foreground: #333333;
+  --accent: #f5f5f5;
+  --accent-foreground: #000000;
+  --border: #767676;
+  --input: #000000;
+  --ring: #00308f;
+  --bar: #000000;
+  --bar-hover: #3d3d3d;
+  --bar-foreground: #ffffff;
+  --action: #cdeb45;
+  --action-hover: #b9da2e;
+  --action-foreground: #000000;
+}
+[data-theme="contrast"][data-mode="dark"] {
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #0d0d0d;
+  --card-foreground: #ffffff;
+  --popover: #0d0d0d;
+  --popover-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-hover: #d9d9d9;
+  --primary-foreground: #000000;
+  --link: #9fd0ff;
+  --secondary: #333333;
+  --secondary-hover: #4d4d4d;
+  --secondary-foreground: #ffffff;
+  --muted: #1f1f1f;
+  --muted-foreground: #d9d9d9;
+  --accent: #1f1f1f;
+  --accent-foreground: #ffffff;
+  --border: #8a8a8a;
+  --input: #ffffff;
+  --ring: #cdeb45;
+  --bar: #000000;
+  --bar-hover: #3d3d3d;
+  --bar-foreground: #ffffff;
+  --action: #cdeb45;
+  --action-hover: #b9da2e;
+  --action-foreground: #000000;
+}

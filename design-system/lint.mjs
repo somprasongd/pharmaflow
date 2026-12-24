@@ -2,10 +2,11 @@
 //   1. ค่าทุกตัวตรงกับ tokens.css และไม่มีสีตกหล่น
 //   2. ชิ้นส่วนใน YAML กับคำอธิบายใน Components ตรงกันหนึ่งต่อหนึ่ง
 //   3. {token} ที่อ้างในข้อความมีอยู่จริง
+//   4. ทุกธีมใน themes.css มีครบทั้งสว่างและมืด และไม่แตะสีสถานะ
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { lint } from '@google/design.md/linter'
-import { css, resolve, touchVars, vars } from './tokens.mjs'
+import { css, resolve, themeBlocks, themes, touchVars, vars } from './tokens.mjs'
 
 const root = import.meta.dirname
 const file = process.argv[2] ?? `${root}/../DESIGN.md`
@@ -59,8 +60,24 @@ for (const [, group, name] of prose.matchAll(/\{(\w+)\.([\w.-]+)\}/g)) {
   if (!groups[group]?.has(name)) problems.push(`[ข้อความ] อ้าง {${group}.${name}} แต่ไม่มี token นี้`)
 }
 
+// 4. ธีมของร้าน
+const dark = '[data-mode="dark"]'
+const isStatus = (k) => /^--(block|warn|unknown|done|destructive)/.test(k)
+const roles = Object.keys(themeBlocks[dark]).filter((k) => !isStatus(k)).sort().join(' ')
+const expected = [dark]
+for (const { id } of themes.slice(1)) {
+  for (const selector of [`[data-theme="${id}"]`, `[data-theme="${id}"]${dark}`]) {
+    expected.push(selector)
+    const names = Object.keys(themeBlocks[selector] ?? {})
+    if (names.some(isStatus)) problems.push(`[themes.css] ${selector} ห้ามเปลี่ยนสีสถานะ`)
+    if (names.filter((k) => !isStatus(k)).sort().join(' ') !== roles) problems.push(`[themes.css] ${selector} มีชื่อสีไม่ครบหรือเกินจากชุดมืดของมังคุด`)
+  }
+}
+for (const selector of Object.keys(themeBlocks)) if (!expected.includes(selector)) problems.push(`[themes.css] ${selector} ไม่อยู่ในรายชื่อธีมของ tokens.mjs`)
+for (const k of [...roles.split(' '), ...Object.keys(themeBlocks[dark])]) if (!vars[k]) problems.push(`[themes.css] ${k} ไม่มีใน tokens.css`)
+
 if (problems.length) {
   console.error(problems.join('\n') + `\n\nไม่ผ่าน ${problems.length} ข้อ`)
   process.exit(1)
 }
-console.log(`ผ่าน · linter ${summary.errors} error ${summary.warnings} warning · ${colors.size} สี ${typography.size} ระดับตัวอักษร ${components.size} ชิ้นส่วน ตรงกับ tokens.css`)
+console.log(`ผ่าน · linter ${summary.errors} error ${summary.warnings} warning · ${colors.size} สี ${typography.size} ระดับตัวอักษร ${components.size} ชิ้นส่วน ตรงกับ tokens.css · ${themes.length} ธีมครบสองโหมด`)
