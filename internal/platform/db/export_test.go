@@ -2,8 +2,13 @@ package db
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"testing/fstest"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	files "github.com/somprasongd/pharmaflow/db"
 )
 
 // SetApp changes the name of the server's account until the returned function is called.
@@ -13,20 +18,51 @@ func SetApp(name string) func() {
 	return func() { app = old }
 }
 
-// MigrateSlowly stops after every version except the newest, as shops that upgraded each time did,
-// and calls at there. It returns the newest version.
-func MigrateSlowly(ctx context.Context, pool *pgxpool.Pool, at func(version int64)) (int64, error) {
+// FirstExtra is the version of the first migration that AddMigrations adds. The next one is one higher.
+const FirstExtra = 90001
+
+// AddMigrations adds migrations after the real ones until the returned function is called.
+func AddMigrations(up ...string) (func(), error) {
+	all := fstest.MapFS{}
+	real, err := fs.Glob(files.Migrations, "migrations/*")
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range real {
+		text, err := files.Migrations.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		all[name] = &fstest.MapFile{Data: text}
+	}
+	for i, sql := range up {
+		all[fmt.Sprintf("migrations/%d_test.sql", FirstExtra+i)] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql + ";")}
+	}
+	migrations = all
+	return func() { migrations = files.Migrations }, nil
+}
+
+// Versions returns every version, oldest first.
+func Versions(pool *pgxpool.Pool) ([]int64, error) {
 	p, err := provider(pool)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer p.Close()
-	all := p.ListSources()
-	for _, one := range all[:len(all)-1] {
-		if _, err := p.UpTo(ctx, one.Version); err != nil {
-			return 0, err
-		}
-		at(one.Version)
+	var all []int64
+	for _, one := range p.ListSources() {
+		all = append(all, one.Version)
 	}
-	return all[len(all)-1].Version, nil
+	return all, nil
+}
+
+// MigrateTo stops at the given version, as a shop that did not upgrade yet.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
+	p, err := provider(pool)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	_, err = p.UpTo(ctx, version)
+	return err
 }
