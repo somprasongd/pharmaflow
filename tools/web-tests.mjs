@@ -1,5 +1,5 @@
 // The web tests for make verify. Remembers each test file on its own.
-import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { bin, Refused, root as here, run } from './run.mjs'
@@ -19,15 +19,21 @@ export const anything = () => true
  */
 export function readsOfTests(root, files) {
   const text = (f) => readFileSync(join(root, f), 'utf8')
-  const code = new Set(files.filter((f) => /^web\/src\/.*\.[cm]?[jt]sx?$/.test(f) && !lstatSync(join(root, f)).isSymbolicLink()))
-  const packages = files.includes('web/package.json') ? JSON.parse(text('web/package.json')).dependencies ?? {} : {}
+  const json = (f) => (files.includes(f) ? JSON.parse(text(f)) : {})
+  const place = realpathSync.native(root)
+  // Behind a link is a file that has another name here.
+  const code = new Set(files.filter((f) => /^web\/src\/.*\.[cm]?[jt]sx?$/.test(f) && realpathSync.native(join(root, f)) === join(place, f)))
+  const { dependencies = {} } = json('web/package.json')
+  const { packages = {} } = json('package-lock.json')
+  // A package of our own is a link in the lockfile, whatever version web/package.json asks for.
+  const outside = (name) => name in dependencies && /^https:/.test((packages[`web/node_modules/${name}`] ?? packages[`node_modules/${name}`])?.resolved)
   const setup = files.some((f) => /^web\/vite(st)?\.config\.\w+$/.test(f) && /setupFiles|globalSetup|automock|src\/|['"`]\.{1,2}\//.test(text(f)))
   const seen = new Map()
   // The files that a file imports, or undefined when it may read others.
   const imports = (file) => {
     const names = []
     if (other.test(text(file).replace(imported, (_, quote, name) => { names.push(name); return '' }))) return undefined
-    const found = names.filter((n) => n !== 'vitest' && !/^[\^~]?\d/.test(packages[/^(@[^/]+\/)?[^/]+/.exec(n)?.[0]])).map((n) => {
+    const found = names.filter((n) => n !== 'vitest' && !outside(/^(@[^/]+\/)?[^/]+/.exec(n)?.[0])).map((n) => {
       const path = n.startsWith('@/') ? `web/src/${n.slice(2)}` : /^\.{1,2}(\/|$)/.test(n) ? posix.join(posix.dirname(file), n) : undefined
       const at = path ? files.filter((f) => f.startsWith(path) && /^((\/index)?\.([cm]?[jt]sx?|json))?$/.test(f.slice(path.length))) : []
       return at.length === 1 ? at[0] : undefined

@@ -9,7 +9,7 @@ import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
-import { readsOfTests, realVitest, webTests } from './web-tests.mjs'
+import { anything, readsOfTests, realVitest, webTests } from './web-tests.mjs'
 
 const quiet = () => {}
 
@@ -170,7 +170,14 @@ test('gate/S24 a web test that did not run does not count as passed', async (t) 
 test('gate/S25 a web test that may read files in another way than by plain imports runs every time', async (t) => {
   const r = repo(t)
   const start = {
-    'web/package.json': '{ "dependencies": { "react-dom": "19.3.1", "react": "19.3.1", "@pharmaflow/design-system": "*" }, "devDependencies": { "vite": "8.4.5" } }\n',
+    'web/package.json': JSON.stringify({ dependencies: { 'react-dom': '19.3.1', react: '^19.3.1', '@pharmaflow/design-system': '*', '@pharmaflow/rules': '1.0.0' }, devDependencies: { vite: '8.4.5' } }),
+    'package-lock.json': JSON.stringify({ packages: {
+      'node_modules/react-dom': { version: '19.3.1', resolved: 'https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz' },
+      'web/node_modules/react': { version: '19.3.1', resolved: 'https://registry.npmjs.org/react/-/react-19.3.1.tgz' },
+      'node_modules/vite': { version: '8.4.5', resolved: 'https://registry.npmjs.org/vite/-/vite-8.4.5.tgz' },
+      'node_modules/@pharmaflow/design-system': { resolved: 'design-system', link: true },
+      'node_modules/@pharmaflow/rules': { resolved: 'packages/rules', link: true },
+    } }),
     'web/src/plain.test.tsx': "import { expect, test, vi } from 'vitest'\nimport { renderToStaticMarkup } from 'react-dom/server'\nimport type { A } from './types'\nimport { b } from '@/b'\nexport * from './folder'\nvi.fn(Array.from('x'))\n",
     'web/src/types.ts': '', 'web/src/b.ts': "import 'react'\n", 'web/src/folder/index.tsx': '', 'web/src/other.ts': '',
   }
@@ -187,6 +194,7 @@ test('gate/S25 a web test that may read files in another way than by plain impor
     build: "import { build } from 'vite'\nawait build({ logLevel: 'silent' })",
     unknown: "import { glob } from 'some-reader'",
     workspace: "import '@pharmaflow/design-system/tokens.css'",
+    pinned: "import '@pharmaflow/rules'",
     sheet: "import './a.css'",
     raw: "import text from './other.ts?raw'",
     json: "import data from './data.json'",
@@ -206,8 +214,11 @@ test('gate/S25 a web test that may read files in another way than by plain impor
     r.write(`web/src/${name}.test.ts`, name === 'glob' ? `import './deep/${name}'\n` : `${text}\n`)
     if (name === 'glob') r.write(`web/src/deep/${name}.ts`, `${text}\n`)
   }
-  symlinkSync(join('..', '..', 'docs', 'a.md'), join(r.root, 'web/src/linked.ts'))
-  r.write('web/src/link.test.ts', "import './linked'\n")
+  // Any account may link a folder on Windows, but not a file. The list names what is behind the link, which Git does not do everywhere.
+  symlinkSync(join(r.root, 'docs'), join(r.root, 'web/src/linked'), 'junction')
+  r.write('docs/b.ts', '')
+  r.write('web/src/link.test.ts', "import './linked/b'\n")
+  assert.equal(readsOfTests(r.root, ['web/src/link.test.ts', 'web/src/linked/b.ts']).get('web/src/link.test.ts'), anything)
   r.write('docs/a.md', 'a\n')
   r.commit('files')
   r.git('branch', '--force', 'main')
