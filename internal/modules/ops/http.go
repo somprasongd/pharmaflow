@@ -2,13 +2,13 @@ package ops
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/ops/internal/opsapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 type handlers struct{ s *Service }
@@ -23,7 +23,7 @@ func (h handlers) GetHealth(ctx context.Context, _ opsapi.GetHealthRequestObject
 	defer cancel()
 	v, err := h.s.Health(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "health: database does not answer", "error", err)
+		log.Error(ctx, "health: database does not answer", log.Err(err))
 		return opsapi.GetHealthdefaultJSONResponse{
 			StatusCode: http.StatusServiceUnavailable,
 			Body:       opsapi.Problem{Code: "database_unavailable", Message: "ติดต่อฐานข้อมูลไม่ได้"},
