@@ -1,0 +1,380 @@
+package drugref
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"hash/crc32"
+	"io"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// notRead expects a refusal that says want, and no content at all.
+func notRead(t *testing.T, file []byte, want string) {
+	t.Helper()
+	p, err := ReadPack(file, Release{}, nil)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want an error with %q, got %v", want, err)
+	}
+	if p != nil {
+		t.Fatal("a refused pack gave content")
+	}
+}
+
+func unzip(t *testing.T, file []byte) map[string][]byte {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files[f.Name], err = io.ReadAll(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
+}
+
+type entry struct {
+	name string
+	data []byte
+}
+
+func zipped(t *testing.T, entries ...entry) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for _, e := range entries {
+		f, err := w.Create(e.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(e.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func entries(files map[string][]byte) (list []entry) {
+	for name, data := range files {
+		list = append(list, entry{name, data})
+	}
+	return list
+}
+
+func sum(data []byte) string {
+	s := sha256.Sum256(data)
+	return hex.EncodeToString(s[:])
+}
+
+// repack changes a pack the way somebody would who knows the format: every checksum is right again.
+func repack(t *testing.T, file []byte, change func(files map[string][]byte)) []byte {
+	t.Helper()
+	files := unzip(t, file)
+	change(files)
+	var m map[string]any
+	if err := json.Unmarshal(files["manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	sums := map[string]string{}
+	for name, data := range files {
+		if name != "manifest.json" {
+			sums[name] = sum(data)
+		}
+	}
+	m["files"] = sums
+	files["manifest.json"], _ = json.Marshal(m)
+	return zipped(t, entries(files)...)
+}
+
+func setManifest(t *testing.T, files map[string][]byte, key string, value any) {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(files["manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	m[key] = value
+	files["manifest.json"], _ = json.Marshal(m)
+}
+
+func TestDamaged(t *testing.T) {
+	file, latest, err := BuildPack(source("1", "", "", ""), nil)
+	if err != nil {
+		t.Fatal("OPS-06/S7", err)
+	}
+	says, err := ParseLatest(latest)
+	if err != nil {
+		t.Fatal("OPS-06/S7", err)
+	}
+	whole := read(t, file)
+
+	t.Run("OPS-06/S7 any byte changed", func(t *testing.T) {
+		for i := range file {
+			damaged := bytes.Clone(file)
+			damaged[i] ^= 0x41
+			if p, err := ReadPack(damaged, Release{}, &says); err == nil || p != nil {
+				t.Fatalf("byte %d: downloaded and accepted", i)
+			}
+			p, err := ReadPack(damaged, Release{}, nil)
+			if (err == nil) == (p == nil) {
+				t.Fatalf("byte %d: got %v and %v", i, p, err)
+			}
+			if err != nil {
+				continue
+			}
+			p.Release = whole.Release
+			if !reflect.DeepEqual(p, whole) {
+				t.Fatalf("byte %d: accepted other content", i)
+			}
+		}
+	})
+	t.Run("OPS-06/S7 cut off", func(t *testing.T) {
+		for n := range file {
+			if p, err := ReadPack(file[:n], Release{}, nil); err == nil || p != nil {
+				t.Fatalf("accepted the first %d bytes", n)
+			}
+		}
+	})
+	t.Run("OPS-06/S7 not the announced file", func(t *testing.T) {
+		other, _, err := BuildPack(source("1", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := ReadPack(other, Release{}, &says); err == nil || p != nil {
+			t.Error("accepted")
+		}
+	})
+	t.Run("OPS-06/S7 not the announced version", func(t *testing.T) {
+		wrong := says
+		wrong.Version = 2
+		if p, err := ReadPack(file, Release{}, &wrong); err == nil || p != nil {
+			t.Error("accepted")
+		}
+	})
+	for _, name := range []string{"ingredients.csv", "aliases.csv", "changes.csv", "manifest.json"} {
+		t.Run("OPS-06/S7 without "+name, func(t *testing.T) {
+			files := unzip(t, file)
+			delete(files, name)
+			notRead(t, zipped(t, entries(files)...), name)
+			if name != "manifest.json" {
+				notRead(t, repack(t, file, func(files map[string][]byte) { delete(files, name) }), name)
+			}
+		})
+	}
+	t.Run("OPS-06/S7 content changed inside", func(t *testing.T) {
+		files := unzip(t, file)
+		files["aliases.csv"] = []byte(strings.Replace(aliases, "ALI-00002,ING-00002", "ALI-00002,ING-00001", 1))
+		notRead(t, zipped(t, entries(files)...), "SHA-256")
+	})
+	t.Run("OPS-06/S7 not a zip", func(t *testing.T) { notRead(t, []byte("<html>404</html>"), "zip") })
+	t.Run("OPS-06/S7 empty", func(t *testing.T) { notRead(t, nil, "zip") })
+
+	t.Run("OPS-06/S10 wrong in the last row", func(t *testing.T) {
+		p, err := ReadPack(repack(t, file, func(files map[string][]byte) {
+			files["changes.csv"] = []byte(noChanges + "1,ING-00001,urgent,เหตุผลสมมติ\n1,ING-00002,urgent,\n")
+		}), Release{}, nil)
+		if err == nil || p != nil {
+			t.Errorf("got %+v and %v", p, err)
+		}
+	})
+}
+
+func TestVersions(t *testing.T) {
+	first := build(t, nil, source("1", "", "", ""))
+	second := build(t, first, source("2", "", "", ""))
+	one, two := read(t, first).Release, read(t, second).Release
+
+	t.Run("OPS-06/S8 older", func(t *testing.T) {
+		if p, err := ReadPack(first, two, nil); !errors.Is(err, ErrOlder) || p != nil {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("OPS-06/S8 newer", func(t *testing.T) {
+		if _, err := ReadPack(second, one, &two); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("OPS-06/S8 same version", func(t *testing.T) {
+		if _, err := ReadPack(second, two, nil); err != nil {
+			t.Error(err)
+		}
+		other := build(t, first, source("2", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""))
+		if p, err := ReadPack(other, two, nil); err == nil || p != nil {
+			t.Error("accepted other content with the same number")
+		}
+	})
+	t.Run("OPS-06/S8 newer format", func(t *testing.T) {
+		file := repack(t, second, func(files map[string][]byte) {
+			setManifest(t, files, "format", Format+1)
+			setManifest(t, files, "more", "x")
+			files["something_new.csv"] = []byte("id\n")
+		})
+		notRead(t, file, "ต้องอัปเดตโปรแกรมก่อน")
+		if _, err := ReadPack(file, Release{}, nil); !errors.Is(err, ErrNewerFormat) {
+			t.Errorf("got %v", err)
+		}
+		announced, err := ParseLatest([]byte(`{"version":9,"format":2,"file":"drug-content-9.zip","sha256":"` + two.SHA256 + `","more":1}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := ReadPack(file, Release{}, &announced); !errors.Is(err, ErrNewerFormat) || p != nil {
+			t.Errorf("got %v", err)
+		}
+	})
+	for name, value := range map[string]any{"zero": 0, "negative": -1, "text": "1", "nothing": nil} {
+		t.Run("OPS-06/S8 format "+name, func(t *testing.T) {
+			notRead(t, repack(t, second, func(files map[string][]byte) { setManifest(t, files, "format", value) }), "manifest.json")
+		})
+		t.Run("OPS-06/S8 version "+name, func(t *testing.T) {
+			notRead(t, repack(t, second, func(files map[string][]byte) { setManifest(t, files, "version", value) }), "manifest.json")
+		})
+	}
+}
+
+func TestHostile(t *testing.T) {
+	good := build(t, nil, source("1", "", "", ""))
+	files := unzip(t, good)
+
+	for _, name := range []string{"../aliases.csv", "/etc/aliases.csv", `..\aliases.csv`, `C:\aliases.csv`, "a/b.csv", "folder/", "ALIASES.CSV", "aliases.csv\x00.exe", "run.exe", "extra.csv", ""} {
+		t.Run("OPS-06/S9 name "+name, func(t *testing.T) {
+			notRead(t, zipped(t, append(entries(files), entry{name, nil})...), "ไฟล์")
+			notRead(t, repack(t, good, func(files map[string][]byte) { files[name] = []byte{} }), "ไฟล์")
+		})
+	}
+	t.Run("OPS-06/S9 same name twice", func(t *testing.T) {
+		notRead(t, zipped(t, append(entries(files), entry{"aliases.csv", files["aliases.csv"]})...), "ซ้ำ")
+	})
+	t.Run("OPS-06/S9 many files", func(t *testing.T) {
+		list := entries(files)
+		for i := range 5000 {
+			list = append(list, entry{"f" + strings.Repeat("x", i%50) + ".csv", nil})
+		}
+		notRead(t, zipped(t, list...), "ไฟล์")
+	})
+	t.Run("OPS-06/S9 manifest that says it twice", func(t *testing.T) {
+		notRead(t, zipped(t, append(entries(without(files, "manifest.json")),
+			entry{"manifest.json", bytes.Replace(files["manifest.json"], []byte(`{`), []byte(`{"version":7,`), 1)})...), "manifest.json")
+	})
+	t.Run("OPS-06/S9 too large to look at", func(t *testing.T) {
+		notRead(t, append(bytes.Clone(good), make([]byte, MaxPackSize)...), "ใหญ่")
+	})
+
+	// Two hundred megabytes of zeros become two hundred kilobytes.
+	zeros := make([]byte, 200<<20)
+	t.Run("OPS-06/S9 grows when opened", func(t *testing.T) {
+		bomb := zipped(t, append(entries(without(files, "aliases.csv")), entry{"aliases.csv", zeros})...)
+		sparing(t, func() { notRead(t, bomb, "ใหญ่") })
+	})
+	t.Run("OPS-06/S9 grows and hides it", func(t *testing.T) {
+		var out bytes.Buffer
+		w := zip.NewWriter(&out)
+		for _, e := range entries(without(files, "aliases.csv")) {
+			f, _ := w.Create(e.name)
+			_, _ = f.Write(e.data)
+		}
+		z, err := zip.NewReader(bytes.NewReader(zipped(t, entry{"aliases.csv", zeros})), int64(len(zipped(t, entry{"aliases.csv", zeros}))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := z.File[0].OpenRaw()
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed, err := io.ReadAll(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := w.CreateRaw(&zip.FileHeader{Name: "aliases.csv", Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(zeros), CompressedSize64: uint64(len(packed)), UncompressedSize64: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(packed); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		sparing(t, func() { notRead(t, out.Bytes(), "aliases.csv") })
+	})
+	t.Run("OPS-06/S9 more rows than there are numbers", func(t *testing.T) {
+		rows := noChanges + strings.Repeat("1,ING-00001,urgent,x\n", 100_001)
+		notRead(t, repack(t, good, func(files map[string][]byte) { files["changes.csv"] = []byte(rows) }), "แถว")
+	})
+
+	t.Run("OPS-06/S9 long text in a message", func(t *testing.T) {
+		long := strings.Repeat("x", 1<<20)
+		for name, change := range map[string]func(files map[string][]byte){
+			"name": func(files map[string][]byte) { files[long[:60000]+".csv"] = []byte{} },
+			"number": func(files map[string][]byte) {
+				files["aliases.csv"] = []byte(aliases + "ALI-00003," + long + ",Made-up X,x\n")
+			},
+			"duplicate": func(files map[string][]byte) {
+				files["ingredients.csv"] = []byte(ingredients + "ING-00004,Made-up X,," + long + ",x\n")
+			},
+			"manifest": func(files map[string][]byte) { setManifest(t, files, long, 1) },
+		} {
+			_, err := ReadPack(repack(t, good, change), Release{}, nil)
+			if err == nil || len(err.Error()) > 1000 {
+				t.Errorf("%s: accepted, or repeats what the file says", name)
+			}
+		}
+	})
+
+	hash := strings.Repeat("a", 64)
+	for name, text := range map[string]string{
+		"another address":  `{"version":1,"format":1,"file":"https://example.org/drug-content-1.zip","sha256":"` + hash + `"}`,
+		"another folder":   `{"version":1,"format":1,"file":"../drug-content-1.zip","sha256":"` + hash + `"}`,
+		"another version":  `{"version":1,"format":1,"file":"drug-content-2.zip","sha256":"` + hash + `"}`,
+		"no checksum":      `{"version":1,"format":1,"file":"drug-content-1.zip"}`,
+		"short checksum":   `{"version":1,"format":1,"file":"drug-content-1.zip","sha256":"aa"}`,
+		"version zero":     `{"version":0,"format":1,"file":"drug-content-0.zip","sha256":"` + hash + `"}`,
+		"format zero":      `{"version":1,"format":0,"file":"drug-content-1.zip","sha256":"` + hash + `"}`,
+		"a web page":       `<html>`,
+		"more after it":    `{"version":1,"format":1,"file":"drug-content-1.zip","sha256":"` + hash + `"}{}`,
+		"version twice":    `{"version":1,"version":1,"format":1,"file":"drug-content-1.zip","sha256":"` + hash + `"}`,
+		"longer than long": `{"version":1,"format":1,"file":"drug-content-1.zip","sha256":"` + hash + `","x":"` + strings.Repeat("x", 1<<16) + `"}`,
+	} {
+		t.Run("OPS-06/S9 latest.json with "+name, func(t *testing.T) {
+			if r, err := ParseLatest([]byte(text)); err == nil || r != (Release{}) {
+				t.Errorf("got %+v and %v", r, err)
+			}
+		})
+	}
+}
+
+func without(files map[string][]byte, name string) map[string][]byte {
+	rest := map[string][]byte{}
+	for n, data := range files {
+		if n != name {
+			rest[n] = data
+		}
+	}
+	return rest
+}
+
+// sparing fails when f takes more memory than an honest pack needs.
+func sparing(t *testing.T, f func()) {
+	t.Helper()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > maxExpanded {
+		t.Errorf("took %d MB", used>>20)
+	}
+}
