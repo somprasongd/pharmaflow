@@ -48,6 +48,7 @@
 | [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
 | [0033](0033-docker-first-unsigned-installer.md) | แนะนำให้ติดตั้งผ่าน Docker และไม่เซ็นชื่อตัวติดตั้ง Windows | ตัดสินแล้ว |
 | [0034](0034-separate-open-source-pos-agent.md) | โปรแกรมที่เครื่องขายเป็นโครงการ open source แยก (POS agent) | ตัดสินแล้ว |
+| [0035](0035-build-before-human-checks.md) | เขียนโค้ดก่อน แล้วให้เภสัชกรและเครื่องจริงตรวจก่อนร้านนำร่อง | ตัดสินแล้ว |
 
 ## เพิ่มหรือเปลี่ยน
 
