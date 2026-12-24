@@ -33,7 +33,7 @@ func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string,
 }
 
 func TestServer(t *testing.T) {
-	pool := dbtest.New(t)
+	pool := dbtest.New(t).App
 	for _, c := range []struct {
 		name, path string
 		web        fs.FS
@@ -58,7 +58,7 @@ func TestServer(t *testing.T) {
 }
 
 func TestHealthWithoutDatabase(t *testing.T) {
-	pool := dbtest.New(t)
+	pool := dbtest.New(t).App
 	pool.Close()
 	status, _, body := get(t, pool, built, "/api/health")
 	if status != 503 || !strings.Contains(body, `"code":"database_unavailable"`) {
