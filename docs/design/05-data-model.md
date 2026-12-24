@@ -14,16 +14,18 @@
 
 ## สินค้า
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
-- **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, fda_track_flag, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
-- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, shelf_location, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
-- **product_unit**: name, factor_to_base, is_default_purchase · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
+- **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, tramadol_type (สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, ว่าง = ไม่ใช่), tablets_per_base (null = ไม่ทราบ), narrow_therapeutic, infant_formula, print_name, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
+- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
+- **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
 - **product_price_tier** (ต่อสาขา): shop_id, product_unit_id, tier (1–5), price · **product_qty_price** (ต่อสาขา): shop_id, product_id, min_qty_base, unit_price, total_price
 - **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในองค์กร) · **product_image**
 - **active_ingredient**, **ingredient_alias**, **product_ingredient**: strength, strength_unit, source, confirmed_by
 - **bundle**: code, barcode, name, price_mode, fixed_price · **bundle_item**: product, unit, qty
 
+- **shop_room** (ต่อสาขา): width_cm, depth_cm, height_cm · **shop_fixture**: shop_id, code (ไม่ซ้ำในสาขา), name, kind, shelf_count, แล้วขนาดกับตำแหน่งที่ว่างได้จนกว่าจะวาดผัง: x_cm, y_cm, width_cm, depth_cm, height_cm, base_cm, rotation
+
 ## สต็อก
-- **lot**: product_id, lot_no, mfg_date, exp_date, unit_cost (null = ไม่ทราบ), supplier_id, receipt_line_id, note
+- **lot** (หนึ่งแถวต่อการรับหนึ่งบรรทัด เลขล็อตเดียวกันรับสองครั้งเป็นสองแถว เพราะ ขย.10/11 แยกแผ่นตามการรับ): product_id, lot_no, mfg_date, exp_date, unit_cost (null = ไม่ทราบ), supplier_id, receipt_line_id, note
 - **stock_balance**: lot_id, status (ขายได้/กัก/รอทำลาย), qty (≥ 0)
 - **stock_movement** (เพิ่มอย่างเดียว ห้ามแก้): lot_id, status, qty_delta, type (receive, sale, return, void, adjust, count, quarantine_in/out, destroy, supplier_return, transfer_in/out), ref, reason
 - **recall_case**: lot, เหตุผล, ผู้ซื้อที่ติดต่อแล้ว
@@ -32,15 +34,16 @@
 - **disposal** (DS-…) + lines: method, witness · **transfer** + lines: from/to, status, sent_by ≠ received_by, override_reason
 
 ## ซื้อ
-- **supplier**: name, tax_id, phone, contact, address, credit_days · **supplier_license**: เลขที่, วันหมดอายุ, ไฟล์
-- **purchase_request**, **purchase_order** + lines: status, reason, needed_by, approved_by
+- **supplier**: name, tax_id, phone, contact, address, credit_days, fda_partner_type, fda_partner_code · **supplier_license**: เลขที่, วันหมดอายุ, ไฟล์
+- **purchase_request**, **purchase_order** + lines: status, reason, needed_by, approved_by, pharmacist_signed_by/at (ทรามาดอล)
 - **goods_receipt**: supplier_id, bill_no, received_date, tax_mode, vat_rate, bill_discount, due_date, status, void_reason
 - **goods_receipt_line**: product, unit, qty, free_qty, line_total, line_discount, unit_cost_net, new_retail_price, lot_no, mfg, exp, anomaly_confirmed_by
 - **supplier_payment**, **supplier_payment_drawer**: shift_id, amount · **supplier_return** + lines: type (refund/exchange), destination, cause
 
 ## ลูกค้า
 - **customer**: name, phone, sex, birth_date, id_last4, id_hash, address, tax_id, tax_branch, tax_address, is_wholesale, buyer_license_no, buyer_license_expiry, price_tier, credit_days, credit_limit, member_tier_id, tier_locked, special_group_id, note
-- **customer_health** (แยกตาราง คุมสิทธิ์): weight, pregnant, gestation_weeks, breastfeeding, kidney, liver, conditions, dialysis, warfarin, inr, g6pd_*, พร้อมวันที่บันทึก · **lab_result**: type (SCr, eGFR, INR), value, date
+- **customer_health** (แยกตาราง คุมสิทธิ์): weight, height, pregnant, gestation_weeks, breastfeeding, kidney, liver, conditions, dialysis, warfarin, inr_low/inr_high (ช่วงที่แพทย์กำหนด), inr_next_date, g6pd_*, พร้อมวันที่บันทึก · **lab_result** (เก็บทุกครั้ง ไม่ทับ): type (SCr, eGFR, CrCl 24 ชั่วโมง, INR), value, date, formula (เมื่อคำนวณเอง)
+- **warfarin_event**: customer_id, type (ปรับขนาด/เริ่มยาอื่น/หยุดยาอื่น), date
 - **customer_condition**: customer_id, topic_id (รหัสเดียวกับหัวข้อคำเตือนในฐานยา), answer (yes/no, ไม่มีแถว = ไม่ทราบ), recorded_at/by
 - **customer_allergy**: ingredient_id หรือ drug_group, reaction, severity, certainty, source, raw_text, matched_by
 - **consent**: เรื่อง, รุ่นข้อความ, ให้/ถอนเมื่อไร · **health_access_log** · **data_request**
@@ -53,18 +56,20 @@
 - **sale**: bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
 - **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash, gates, drug_db_version
+- **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
 - **sale_payment**: method, amount, tendered, change, reference, platform, confirmed_by/at · **sale_warning**: type, detail, override_reason, acknowledged_by
-- **sale_return** + lines: refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
+- **sale_return** + lines + **sale_return_line_lot** (lot_id, qty_base): refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
 - **quotation** + lines · **delivery_note** + lines: source, show_price, status, sale_id
 - **receivable** + **receivable_payment**, **billing_note** · **promotion**: type, value, scope, category, min_total, start, end
 - **document_sequence**: device_id, prefix, period, next_no (แยกต่อเครื่องเพื่อขายออฟไลน์)
 - **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, created_at, received_at, status, conflict_note
 
 ## ฉลาก กฎหมาย การเงิน
-- **label_template**: product_id, audience (adult/child), indication, route, dose, …, reviewed_by · **label_profile** · **label_phrase** + translations · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง, printed_by/at
+- **label_template**: product_id, audience (adult/child), indication, route, dose, …, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
 - **receipt_template**: channel, layout_json
 - **legal_rule** (มีวันเริ่ม/สิ้นสุด): substance_id, dosage_forms, single_ingredient_only, legal_class, ky_forms, effective_from, effective_to, source_url · ใช้กติกา ณ วันที่ขาย
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
+- **tt_event** สร้างจากเอกสาร ไม่คีย์ซ้ำ: type (ยอดยกมา ซื้อ รับคืน ขาย ทำลาย คืนผู้ขาย ไม่มีการขาย), ref, lot_id, package_code, qty, batch_id · **tt_batch**: group (ซื้อ/อื่น), status, file_sha256, created_by, uploaded_at, confirmed_at · **tt_round**: ช่วง 4 เดือน, receipt_no, approved_by
 - **temp_point**, **temp_reading**: date, slot, temp, humidity, source, history · **pharmacist_duty**: staff_id, device_id, start_at, end_at · **substitute_pharmacist_form** · **staff_document** · **period_lock**
 - **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of
 - **time_clock**, **roster** · **alert_rule**, **alert_event**
@@ -82,6 +87,7 @@
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0
 5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
+7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
