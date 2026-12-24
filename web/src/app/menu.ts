@@ -1,0 +1,62 @@
+import { BookOpen, ChartColumn, FileText, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+
+// The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show.
+const rights = ['sell', 'edit-products', 'view-cost', 'receive-goods', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
+export type Right = (typeof rights)[number]
+export const allRights: ReadonlySet<Right> = new Set(rights)
+
+export type MenuPage = {
+  path: string
+  title: string
+  icon: LucideIcon
+  /** One of these is enough. Everyone who is signed in may open a page without rights. */
+  rights?: Right[]
+}
+export type MenuGroup = { title: string; pages: MenuPage[] }
+
+// The 19 pages of phase 1. The server uses /api and /assets, so no page may start with those.
+const groups: MenuGroup[] = [
+  { title: 'วันนี้', pages: [
+    { path: '/dashboard', title: 'Dashboard', icon: LayoutDashboard },
+    { path: '/tasks', title: 'งานค้าง', icon: ListTodo },
+  ] },
+  { title: 'ขาย', pages: [
+    { path: '/sale', title: 'ขายยา', icon: ShoppingCart, rights: ['sell'] },
+    { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['view-customers', 'view-cost'] },
+    { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell'] },
+  ] },
+  { title: 'สินค้า', pages: [
+    { path: '/catalog/products', title: 'รายการสินค้า', icon: Package, rights: ['sell'] },
+    { path: '/catalog/labels', title: 'ฉลากยา', icon: Tag, rights: ['sell'] },
+    { path: '/catalog/data-tools', title: 'เครื่องมือข้อมูล', icon: Wrench, rights: ['edit-products'] },
+  ] },
+  { title: 'คลังและซื้อ', pages: [
+    { path: '/stock/receive', title: 'รับเข้า', icon: PackagePlus, rights: ['receive-goods'] },
+    { path: '/stock/receipts', title: 'ใบรับและเจ้าหนี้', icon: FileText, rights: ['receive-goods', 'pay-suppliers'] },
+    { path: '/stock/suppliers', title: 'ผู้ขาย', icon: Store, rights: ['receive-goods', 'pay-suppliers'] },
+    { path: '/stock/lots', title: 'Lot และวันหมดอายุ', icon: Layers, rights: ['receive-goods'] },
+  ] },
+  { title: 'ลูกค้า', pages: [
+    { path: '/customers', title: 'ลูกค้าและสมาชิก', icon: Users, rights: ['view-customers'] },
+  ] },
+  { title: 'กฎหมาย', pages: [
+    { path: '/law/registers', title: 'ขย.', icon: BookOpen, rights: ['view-drug-register'] },
+    { path: '/law/track-and-trace', title: 'Track and Trace', icon: Send, rights: ['track-and-trace'] },
+    { path: '/law/temperature', title: 'อุณหภูมิ', icon: Thermometer, rights: ['count-stock'] },
+  ] },
+  { title: 'รายงานและการเงิน', pages: [
+    { path: '/reports/sales', title: 'ยอดขาย', icon: ChartColumn, rights: ['view-sales-report', 'sell'] },
+  ] },
+  { title: 'ตั้งค่า', pages: [
+    { path: '/settings/shop', title: 'ร้าน เครื่อง และระบบ', icon: Settings, rights: ['manage-shop'] },
+    { path: '/settings/staff', title: 'พนักงาน', icon: UserCog, rights: ['manage-shop'] },
+  ] },
+]
+
+/** What this person sees. Hiding a page protects nothing: the server checks every request itself. */
+export const menuFor = (held: ReadonlySet<Right>): MenuGroup[] =>
+  groups
+    .map((group) => ({ ...group, pages: group.pages.filter((page) => !page.rights || page.rights.some((right) => held.has(right))) }))
+    .filter((group) => group.pages.length > 0)
+
+export const pageExists = (path: string) => groups.some((group) => group.pages.some((page) => page.path === path))

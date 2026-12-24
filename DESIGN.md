@@ -2,18 +2,19 @@
 version: alpha
 name: PharmaFlow
 description: >-
-  โปรแกรมบริหารร้านยาที่คนหน้าร้านใช้ทั้งวัน พื้นขาวสะอาด แถบบนและปุ่มหลักสีม่วงมังคุด
+  โปรแกรมบริหารร้านยาที่คนหน้าร้านใช้ทั้งวัน การ์ดขาวบนพื้นอ่อน แถบบนและปุ่มหลักสีม่วงมังคุด
   และมีปุ่มเขียวตองหน้าละหนึ่งปุ่มบอกขั้นต่อไป แดงกับเหลืองสงวนไว้ให้การกั้นและการเตือน
   แบ่งพื้นที่ด้วยเส้นบาง ไม่ใช้เงา เรื่องที่ระบบไม่รู้ต้องบอกว่าไม่รู้
 colors:
-  background: "#ffffff"
+  background: "#fbf9fa"
   foreground: "#241a20"
+  card: "#ffffff"
   muted: "#f5f1f3"
   muted-foreground: "#685a63"
   primary: "#4a1638"
   primary-hover: "#5e234a"
   primary-foreground: "#ffffff"
-  link: "#4a1638"
+  link: "#73335d"
   secondary: "#f3e8ef"
   secondary-hover: "#e6cfdd"
   secondary-foreground: "#4a1638"
@@ -24,7 +25,7 @@ colors:
   bar-foreground: "#ffffff"
   action: "#cdeb45"
   action-hover: "#b9da2e"
-  action-foreground: "#4a1638"
+  action-foreground: "#241a20"
   border: "#e9e2e6"
   input: "#857580"
   ring: "#73335d"
@@ -51,9 +52,9 @@ typography:
     lineHeight: 3.25rem
   page-title:
     fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
-    fontSize: 1.875rem
+    fontSize: 1.5rem
     fontWeight: 600
-    lineHeight: 2.625rem
+    lineHeight: 2.125rem
   section-title:
     fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
     fontSize: 1.5rem
@@ -94,6 +95,11 @@ typography:
     fontSize: 1rem
     fontWeight: 600
     lineHeight: 1.625rem
+  body-md:
+    fontFamily: '"IBM Plex Sans Thai Looped", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 0.9375rem
+    fontWeight: 400
+    lineHeight: 1.4375rem
   body-sm:
     fontFamily: '"IBM Plex Sans Thai Looped", "Leelawadee UI", Tahoma, sans-serif'
     fontSize: 0.875rem
@@ -134,10 +140,10 @@ components:
   button-action:
     backgroundColor: "{colors.action}"
     textColor: "{colors.action-foreground}"
-    typography: "{typography.subheading}"
+    typography: "{typography.dialog-title}"
     rounded: "{rounded.md}"
     height: "{spacing.control-lg}"
-    padding: 0 24px
+    padding: 0 20px
   button-action-hover:
     backgroundColor: "{colors.action-hover}"
     textColor: "{colors.action-foreground}"
@@ -147,7 +153,7 @@ components:
     typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
-    padding: 0 20px
+    padding: 0 16px
   button-primary-hover:
     backgroundColor: "{colors.primary-hover}"
     textColor: "{colors.primary-foreground}"
@@ -157,32 +163,32 @@ components:
     typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
-    padding: 0 20px
+    padding: 0 16px
   button-secondary-hover:
     backgroundColor: "{colors.secondary-hover}"
     textColor: "{colors.secondary-foreground}"
   button-outline:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
     typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
-    padding: 0 20px
+    padding: 0 16px
   button-outline-hover:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.foreground}"
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.secondary-foreground}"
   button-ghost:
     backgroundColor: "{colors.background}"
-    textColor: "{colors.link}"
+    textColor: "{colors.foreground}"
     typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
     padding: 0 16px
   button-ghost-hover:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-foreground}"
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.secondary-foreground}"
   button-small:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.md}"
@@ -198,7 +204,7 @@ components:
     rounded: "{rounded.sm}"
     padding: 0 6px
   input:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
     typography: "{typography.body}"
     rounded: "{rounded.md}"
@@ -208,7 +214,7 @@ components:
     backgroundColor: "{colors.input}"
     height: 1px
   input-error-text:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.block}"
     typography: "{typography.body-sm}"
   input-disabled:
@@ -216,7 +222,7 @@ components:
     textColor: "{colors.muted-foreground}"
     typography: "{typography.body}"
   search-field:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
     typography: "{typography.body-lg}"
     rounded: "{rounded.md}"
@@ -242,7 +248,7 @@ components:
     height: 28px
     padding: 0 8px
   badge-not-drug:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.sm}"
@@ -279,36 +285,36 @@ components:
   notice-block:
     backgroundColor: "{colors.block-surface}"
     textColor: "{colors.block-foreground}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.body-md}"
     rounded: "{rounded.md}"
-    padding: 16px
+    padding: 10px 12px
   notice-block-border:
     backgroundColor: "{colors.block-border}"
     height: 1px
   notice-warn:
     backgroundColor: "{colors.warn-surface}"
     textColor: "{colors.warn-foreground}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.body-md}"
     rounded: "{rounded.md}"
-    padding: 16px
+    padding: 10px 12px
   notice-warn-border:
     backgroundColor: "{colors.warn-border}"
     height: 1px
   notice-unknown:
     backgroundColor: "{colors.unknown-surface}"
     textColor: "{colors.unknown-foreground}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.body-md}"
     rounded: "{rounded.md}"
-    padding: 16px
+    padding: 10px 12px
   notice-unknown-border:
     backgroundColor: "{colors.unknown-border}"
     height: 1px
   notice-none:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.body-md}"
     rounded: "{rounded.md}"
-    padding: 16px
+    padding: 10px 12px
   status-bar:
     backgroundColor: "{colors.bar}"
     textColor: "{colors.bar-foreground}"
@@ -318,22 +324,26 @@ components:
   menu-item:
     backgroundColor: "{colors.bar}"
     textColor: "{colors.bar-foreground}"
+    typography: "{typography.body-md}"
     rounded: "{rounded.md}"
-    height: "{spacing.control}"
+    height: "{spacing.control-sm}"
     padding: 0 12px
   menu-item-active:
     backgroundColor: "{colors.bar-hover}"
     textColor: "{colors.action}"
     typography: "{typography.button}"
   table-header:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
     typography: "{typography.label}"
   table-row:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
-    typography: "{typography.body}"
-    height: "{spacing.control-lg}"
+    typography: "{typography.body-md}"
+    padding: 10px 12px
+  table-row-hover:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-foreground}"
   table-row-selected:
     backgroundColor: "{colors.secondary}"
     textColor: "{colors.foreground}"
@@ -345,11 +355,11 @@ components:
     textColor: "{colors.link}"
     typography: "{typography.amount}"
   dialog:
-    backgroundColor: "{colors.background}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
     typography: "{typography.body}"
     rounded: "{rounded.xl}"
-    padding: 24px
+    padding: 16px 20px
 ---
 
 # PharmaFlow
@@ -384,16 +394,17 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 ### แบรนด์และปุ่ม
 
 - **ม่วงมังคุด** (`{colors.primary}`): ปุ่มหลัก ตอนชี้ใช้ `{colors.primary-hover}` ตัวอักษรบนม่วงใช้ `{colors.primary-foreground}`
-- **แถบบนและเมนู** (`{colors.bar}` คู่ `{colors.bar-foreground}`): เมนูที่ชี้หรือเปิดอยู่ใช้ `{colors.bar-hover}` โหมดสว่างเป็นสีเดียวกับ primary แต่โหมดมืดเป็นคนละสี ห้ามใช้แทนกัน
+- **แถบบนและ Menu** (`{colors.bar}` คู่ `{colors.bar-foreground}`): Menu ที่ชี้หรือเปิดอยู่ใช้ `{colors.bar-hover}` โหมดสว่างเป็นสีเดียวกับ primary แต่โหมดมืดเป็นคนละสี ห้ามใช้แทนกัน
 - **ตัวอักษรสีหลัก** (`{colors.link}`): หัวข้อ ลิงก์ ยอดเงิน ห้ามใช้ `text-primary` เพราะโหมดมืดอ่านไม่ออก
 - **เขียวตอง** (`{colors.action}`): ปุ่มสำคัญที่สุดของหน้า และจุดเน้นบนพื้นม่วง ตอนชี้ใช้ `{colors.action-hover}` ตัวอักษรบนเขียวตองใช้ `{colors.action-foreground}` ห้ามใช้เป็นตัวอักษรบนพื้นขาว เพราะชัดแค่ 1.3:1
-- **ม่วงจาง** (`{colors.secondary}` คู่ `{colors.secondary-foreground}`): ปุ่มรอง แถวที่เลือก ป้ายยาอันตราย ปุ่มรองตอนชี้ใช้ `{colors.secondary-hover}`
-- **ม่วงจางมาก** (`{colors.accent}` คู่ `{colors.accent-foreground}`): พื้นตอนชี้
+- **ม่วงจาง** (`{colors.secondary}` คู่ `{colors.secondary-foreground}`): ปุ่มรอง แถวที่เลือก ป้ายยาอันตราย และปุ่มขอบตอนชี้ ปุ่มรองตอนชี้ใช้ `{colors.secondary-hover}`
+- **ม่วงจางมาก** (`{colors.accent}` คู่ `{colors.accent-foreground}`): แถวตอนชี้
 
 ### พื้นและตัวอักษร
 
 - **พื้นหน้า** (`{colors.background}`) และ **ตัวอักษรหลัก** (`{colors.foreground}`): ดำอมม่วง อ่านนานแล้วสบายตากว่าดำสนิท
-- **พื้นรอง** (`{colors.muted}`) และ **ตัวอักษรรอง** (`{colors.muted-foreground}`): ล็อต วันหมดอายุ หน่วย คำอธิบาย
+- **การ์ด** (`{colors.card}`): ขาว ใช้เป็นพื้นของกรอบเนื้อหา ตาราง ช่องกรอก และกล่องโต้ตอบ พื้นหน้าอ่อนกว่าการ์ดเล็กน้อยจึงแยกกรอบได้โดยไม่ใช้เงา
+- **พื้นรอง** (`{colors.muted}`) และ **ตัวอักษรรอง** (`{colors.muted-foreground}`): Lot วันหมดอายุ หน่วย คำอธิบาย
 
 ### เส้น
 
@@ -420,7 +431,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ### ชื่อที่มีใน tokens.css แต่ไม่อยู่ในรายการบน
 
-- `card` `card-foreground` `popover` `popover-foreground`: ค่าเดียวกับ background และ foreground มีไว้ให้ชิ้นส่วนของ shadcn/ui
+- `card-foreground` `popover` `popover-foreground`: ค่าเดียวกับ card และ foreground มีไว้ให้ชิ้นส่วนของ shadcn/ui
 - `destructive`: ค่าเดียวกับ block มีไว้ให้ shadcn/ui ใช้กับช่องกรอกที่ผิด ห้ามใช้ทำปุ่มลบสีแดง
 - `done`: เขียวเข้มตัวเต็ม ยังไม่มีชิ้นส่วนใดใช้
 
@@ -434,16 +445,17 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 | ระดับ | ใช้กับ | คลาส |
 |---|---|---|
 | `{typography.amount}` | ยอดต้องชำระ | `text-amount` |
-| `{typography.page-title}` | ชื่อหน้า | `text-3xl` |
+| `{typography.page-title}` | ชื่อหน้า | `text-2xl` |
 | `{typography.section-title}` | หัวข้อใหญ่ | `text-2xl` |
-| `{typography.dialog-title}` | หัวกล่องโต้ตอบ | `text-xl` |
-| `{typography.subheading}` | หัวข้อย่อย ปุ่มรับเงิน | `text-lg` |
+| `{typography.dialog-title}` | หัวกล่องโต้ตอบ ปุ่มสำคัญที่สุดของหน้า | `text-xl` |
+| `{typography.subheading}` | หัวข้อย่อย | `text-lg` |
 | `{typography.button}` | ปุ่มทั่วไป หัวกล่องเตือน | `text-base` |
 | `{typography.label}` | ชื่อช่อง ป้าย หัวตาราง | `text-sm` |
-| `{typography.body-lg}` | ช่องยิงบาร์โค้ด | `text-lg` |
-| `{typography.body}` | เนื้อหา ตาราง | `text-base` |
-| `{typography.body-strong}` | ชื่อยาในตะกร้าและตาราง | `text-base` |
-| `{typography.body-sm}` | ล็อต วันหมดอายุ คำอธิบาย | `text-sm` |
+| `{typography.body-lg}` | ช่องยิง Barcode | `text-lg` |
+| `{typography.body}` | เนื้อหา ช่องกรอก | `text-base` |
+| `{typography.body-md}` | ตาราง Menu กล่องคำเตือน | `text-md` |
+| `{typography.body-strong}` | ชื่อยาในตะกร้า | `text-base` |
+| `{typography.body-sm}` | Lot วันหมดอายุ คำอธิบาย | `text-sm` |
 | `{typography.shortcut}` | คีย์ลัด เล็กสุดที่ใช้ได้ | `text-xs` |
 
 - ความสูงบรรทัดกว้างกว่าฟอนต์อังกฤษ เพราะต้องเผื่อสระและวรรณยุกต์ ห้ามบีบ
@@ -459,7 +471,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ความสูงของปุ่มและช่องกรอกมีสามขนาด ใช้คลาส `h-control-sm` `h-control` `h-control-lg` ห้ามใส่ตัวเลขเอง เพราะค่าจะเปลี่ยนเองบนจอสัมผัส
 
-หน้าขายแบ่งสองคอลัมน์ ซ้ายคือช่องยิงบาร์โค้ด ตะกร้า และผลตรวจยา ขวากว้าง 22rem คือลูกค้า คำเตือน ยอดเงิน และปุ่มรับเงิน ยอดเงินกับปุ่มรับเงินอยู่ล่างขวาเสมอ มือจะได้จำตำแหน่ง กติกาหน้าขายอยู่ที่ `@docs/design/03-screens-permissions.md`
+หน้าขายแบ่งสองคอลัมน์ ซ้ายคือช่องยิง Barcode ตะกร้า และผลตรวจยา ขวากว้าง 22rem คือลูกค้า คำเตือน ยอดเงิน และปุ่มรับเงิน ยอดเงินกับปุ่มรับเงินอยู่ล่างขวาเสมอ มือจะได้จำตำแหน่ง กติกาหน้าขายอยู่ที่ `@docs/design/03-screens-permissions.md`
 
 ## Elevation & Depth
 
@@ -501,14 +513,14 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`button-secondary`**: งานเสริมในหน้า เช่น เพิ่มสินค้า
 - **`button-secondary-hover`**: เข้มขึ้นหนึ่งขั้น
 - **`button-outline`**: ทางเลือก รวมถึงลบและยกเลิก มีขอบ `input-border` ปุ่มลบไม่เป็นสีแดง แต่ถามยืนยันพร้อมบอกผลที่จะเกิด
-- **`button-outline-hover`**: พื้นม่วงจางมาก
+- **`button-outline-hover`**: พื้นม่วงจาง
 - **`button-ghost`**: งานเบาที่สุด เช่น ดูประวัติ
-- **`button-ghost-hover`**: พื้นม่วงจางมาก
+- **`button-ghost-hover`**: พื้นม่วงจาง
 - **`button-small`**: ใช้ในตารางและแถวปุ่มย่อย มีขอบ `input-border`
 - **`button-icon`**: ต้องมี `aria-label` ทุกปุ่ม
 - **`shortcut-key`**: คีย์ลัดท้ายปุ่มที่ใช้บ่อย เช่น F4 เลี่ยง F1 F3 F5 F11 F12 เพราะเบราว์เซอร์ใช้อยู่
 
-ปุ่มที่กดไม่ได้ต้องเขียนเหตุผลไว้ข้างปุ่ม
+ปุ่มที่กดไม่ได้ใช้พื้น `{colors.muted}` ตัวอักษร `{colors.muted-foreground}` และต้องเขียนเหตุผลไว้ข้างปุ่ม
 
 ### ช่องกรอก
 
@@ -516,7 +528,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`input-border`**: ขอบ 1px ถ้ากรอกผิดเปลี่ยนเป็น 2px สี `{colors.block}`
 - **`input-error-text`**: อยู่ใต้ช่อง บอกวิธีแก้
 - **`input-disabled`**: พื้นเทา ค่าที่ไม่รู้เขียนว่าไม่ทราบ
-- **`search-field`**: ช่องค้นหาและยิงบาร์โค้ดของหน้าขาย ใหญ่กว่าช่องอื่นเพราะใช้ทุกบิล
+- **`search-field`**: ช่องค้นหาและยิง Barcodeของหน้าขาย ใหญ่กว่าช่องอื่นเพราะใช้ทุกบิล
 - **`focus-ring`**: เส้น 2px ห่างจากขอบ 2px
 - **`focus-ring-on-plum`**: บนพื้นม่วงใช้เขียวตอง ใส่คลาส `on-plum` ที่กรอบ
 
@@ -544,15 +556,16 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ### โครงหน้า
 
-- **`status-bar`**: แถบบนหน้าขาย บอกออนไลน์ รอบขาย เภสัชกร และเครื่อง
-- **`menu-item`**: เมนู 8 กลุ่มบนพื้นม่วง
+- **`status-bar`**: แถบบน บอก Online/Offline รอบขาย เภสัชกร และเครื่อง
+- **`menu-item`**: Menu 8 กลุ่มบนพื้นม่วง ชื่อกลุ่มเป็นหัวข้อเล็ก หน้าอยู่ใต้กลุ่มและมีไอคอน ไม่ต้องกางหรือหุบ
 - **`menu-item-active`**: พื้นสว่างขึ้นและตัวอักษรเขียวตอง
 - **`table-header`**: เส้นล่างเข้มกว่าเส้นแบ่งแถว
-- **`table-row`**: ชื่อสินค้าใช้ `{typography.body-strong}`
+- **`table-row`**: แถวสูงตามเนื้อหา
+- **`table-row-hover`**: พื้นม่วงจางมาก
 - **`table-row-selected`**: พื้นม่วงจาง
 - **`divider`**: เส้นแบ่ง 1px
 - **`total-amount`**: ยอดต้องชำระ ตัวใหญ่ที่สุดในหน้า
-- **`dialog`**: ใช้เมื่อต้องหยุดตัดสินใจจริง รวมทุกเรื่องไว้กล่องเดียว กด Enter ไปที่ปุ่มยืนยัน กด Esc ปิด
+- **`dialog`**: ใช้เมื่อต้องหยุดตัดสินใจจริง รวมทุกเรื่องไว้กล่องเดียว กด Enter ไปที่ปุ่มยืนยัน กด Esc ปิด · หัวกล่องมีปุ่มปิด ปุ่มยืนยันอยู่ขวาล่าง · จอแคบกว่า 640px กล่องชิดขอบล่างและปุ่มเต็มความกว้าง
 
 ## Do's and Don'ts
 
@@ -578,7 +591,15 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 | ทั่วไป | `{spacing.control}` (44px) | `{spacing.touch.control}` (52px) |
 | ใหญ่ | `{spacing.control-lg}` (56px) | `{spacing.touch.control-lg}` (64px) |
 
-หน้าขายสองคอลัมน์ต้องกว้างอย่างน้อย 60rem (960px) ตารางที่กว้างกว่าจอเลื่อนด้านข้างในกรอบของตัวเอง ไม่ดันทั้งหน้า
+โครงหน้าเปลี่ยนตามความกว้าง
+
+| กว้าง | Menu |
+|---|---|
+| 1180px ขึ้นไป | แถบซ้ายพร้อมชื่อ ยกเว้นหน้าขายที่เหลือเฉพาะไอคอน |
+| 768 ถึง 1179px | แถบซ้ายเฉพาะไอคอน ชื่อขึ้นตอนชี้ |
+| ต่ำกว่า 768px | แถบล่าง 5 ปุ่ม ปุ่มสุดท้ายเปิด Menu ทั้งหมดจากด้านซ้าย |
+
+หน้าขายสองคอลัมน์ต้องกว้างอย่างน้อย 60rem (960px) ตารางที่กว้างกว่าจอเลื่อนด้านข้างในกรอบของตัวเอง ไม่ดันทั้งหน้า ต่ำกว่า 768px แต่ละแถวของตารางเรียงเป็นบรรทัด ชื่อช่องอยู่หน้าค่า
 
 ## Known Gaps
 
@@ -587,6 +608,5 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - โหมดมืดยังไม่ได้ลองบนจอจริงในร้าน และเงายังเป็นค่าของโหมดสว่าง
 - หน้าขายบนจอแคบกว่า 960px
 - กราฟและสีของกราฟในรายงาน
-- หน้าว่างและหน้ารอโหลด
-- ตัวอย่างใน design system ยังใช้คำทับศัพท์ที่เขียนเป็นไทย เช่น ล็อต ให้ยึดกติกาใน Voice
-- สีที่ยังไม่มีชื่อตามหน้าที่: ตัวอักษรปุ่มที่กดไม่ได้ใช้ `neutral-500` ข้อความแจ้งผลและม่านหลังกล่องใช้ `plum-950` สามจุดนี้จึงยังไม่เปลี่ยนตามธีม
+- หน้ารอโหลด
+- สีที่ยังไม่มีชื่อตามหน้าที่: ข้อความแจ้งผลและม่านหลังกล่องใช้ `plum-950` สองจุดนี้จึงยังไม่เปลี่ยนตามธีม

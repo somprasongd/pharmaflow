@@ -1,5 +1,7 @@
 import type { Health } from '@/api/api.gen.schemas'
 import { type getHealthResponse, useGetHealth } from '@/api/ops'
+import { Notice } from '@/ui/notice'
+import { Page } from '@/ui/page'
 
 export type Status = { kind: 'loading' } | { kind: 'ready'; health: Health } | { kind: 'failed'; message: string }
 
@@ -17,24 +19,21 @@ export function toStatus(res: getHealthResponse | undefined, unreachable: boolea
 
 export function SystemStatusView({ status }: { status: Status }) {
   return (
-    <section aria-live="polite">
-      <h1 className="font-display text-xl font-semibold">สถานะระบบ</h1>
-      {status.kind === 'loading' && <p className="mt-4 text-muted-foreground">กำลังตรวจ…</p>}
-      {status.kind === 'failed' && (
-        <p className="mt-4 rounded-md border border-warn-border bg-warn-surface p-4 text-warn-foreground">
-          {status.message} ระบบจะลองใหม่เอง
-        </p>
-      )}
-      {status.kind === 'ready' && (
-        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-          <dt className="text-muted-foreground">เซิร์ฟเวอร์</dt>
-          <dd>พร้อมใช้งาน</dd>
-          <dt className="text-muted-foreground">รุ่นโปรแกรม</dt>
-          <dd>{status.health.version}</dd>
-          <dt className="text-muted-foreground">รุ่น PostgreSQL</dt>
-          <dd>{status.health.databaseVersion}</dd>
-        </dl>
-      )}
-    </section>
+    <Page title="สถานะระบบ">
+      <section aria-live="polite">
+        {status.kind === 'loading' && <p className="text-muted-foreground">กำลังตรวจ…</p>}
+        {status.kind === 'failed' && <Notice kind="warn" title={status.message}>ระบบจะลองใหม่เอง</Notice>}
+        {status.kind === 'ready' && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-lg border border-border bg-card p-4">
+            <dt className="text-muted-foreground">เซิร์ฟเวอร์</dt>
+            <dd>พร้อมใช้งาน</dd>
+            <dt className="text-muted-foreground">รุ่นโปรแกรม</dt>
+            <dd>{status.health.version}</dd>
+            <dt className="text-muted-foreground">รุ่น PostgreSQL</dt>
+            <dd>{status.health.databaseVersion}</dd>
+          </dl>
+        )}
+      </section>
+    </Page>
   )
 }

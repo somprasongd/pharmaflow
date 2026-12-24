@@ -13,6 +13,7 @@
     "@fontsource/ibm-plex-sans-thai-looped": "5.3.1",
     "@pharmaflow/design-system": "*",
     "@tanstack/react-query": "5.108.9",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

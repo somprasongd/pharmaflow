@@ -49,6 +49,7 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | @fontsource/ibm-plex-sans-thai-looped | 5.3.1 | OFL-1.1 |
 | @tanstack/query-core | 5.108.9 | MIT |
 | @tanstack/react-query | 5.108.9 | MIT |
+| lucide-react | 1.96.0 | ISC |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |

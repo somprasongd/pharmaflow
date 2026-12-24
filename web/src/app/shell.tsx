@@ -1,0 +1,118 @@
+import { Menu, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import logo from '../../../assets/pharmaflow-logo-dark.svg'
+import mark from '../../../assets/pharmaflow-mark-dark.svg'
+import { IconButton } from '@/ui/button'
+import { openDialog } from '@/ui/confirm-dialog'
+import { navigate, opensHere } from './location'
+import type { MenuGroup, MenuPage } from './menu'
+
+// Below 1180px (73.75rem) only the icons fit. The sale page keeps that width, to leave room for the basket.
+const looks = {
+  full: { group: '', heading: 'px-3 pt-3.5 pb-1', item: 'h-control px-3', text: '' },
+  icons: { group: 'not-first:mt-1.5 not-first:border-t not-first:border-bar-hover not-first:pt-1.5', heading: 'sr-only', item: 'h-control justify-center', text: 'sr-only' },
+  wide: {
+    group: 'max-[73.75rem]:not-first:mt-1.5 max-[73.75rem]:not-first:border-t max-[73.75rem]:not-first:border-bar-hover max-[73.75rem]:not-first:pt-1.5',
+    heading: 'max-[73.75rem]:sr-only min-[73.75rem]:px-3 min-[73.75rem]:pt-3.5 min-[73.75rem]:pb-1',
+    item: 'max-[73.75rem]:h-control max-[73.75rem]:justify-center min-[73.75rem]:h-control-sm min-[73.75rem]:px-3',
+    text: 'max-[73.75rem]:sr-only',
+  },
+}
+
+type MenuProps = { groups: MenuGroup[]; path: string; onOpen?: () => void }
+
+function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '' }: { page: MenuPage; current: string; onOpen?: () => void; className: string; text?: string; textClass?: string }) {
+  return (
+    <a
+      href={path}
+      title={title}
+      aria-current={path === current ? 'page' : undefined}
+      onClick={(event) => {
+        if (!opensHere(event)) return
+        event.preventDefault()
+        navigate(path)
+        onOpen?.()
+      }}
+      className={`aria-[current=page]:font-semibold aria-[current=page]:text-action ${className}`}
+    >
+      <Icon className="size-5 shrink-0" />
+      <span className={textClass}>{text}</span>
+    </a>
+  )
+}
+
+function MainMenu({ groups, path, onOpen, look }: MenuProps & { look: keyof typeof looks }) {
+  const { group, heading, item, text } = looks[look]
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    nav.current?.querySelector(`[href="${path}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [path])
+  return (
+    <nav ref={nav} aria-label="Menu หลัก" className="px-2 pb-4">
+      {groups.map(({ title, pages }) => (
+        <div key={title} className={group}>
+          <h2 className={`font-display text-xs font-semibold text-bar-foreground/70 ${heading}`}>{title}</h2>
+          <ul>
+            {pages.map((page) => (
+              <li key={page.path}>
+                <PageLink page={page} current={path} onOpen={onOpen} textClass={text} className={`flex items-center gap-3 rounded-md font-display text-md transition-colors hover:bg-bar-hover aria-[current=page]:bg-bar-hover ${item}`} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+function MenuDrawer({ groups, path, onClose }: MenuProps & { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => (ref.current ? openDialog(ref.current) : undefined), [])
+  return (
+    <dialog ref={ref} closedby="any" aria-label="Menu" onCancel={onClose} className="on-plum h-dvh max-h-none w-[min(20rem,88vw)] max-w-none bg-bar text-bar-foreground shadow-overlay [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin] backdrop:bg-plum-950/50">
+      <div className="flex h-14 items-center justify-between pr-2 pl-5">
+        <img src={logo} alt="PharmaFlow" className="h-8.5" />
+        <IconButton label="ปิด Menu" onBar onClick={onClose}><X className="size-5" /></IconButton>
+      </div>
+      <MainMenu groups={groups} path={path} look="full" onOpen={onClose} />
+    </dialog>
+  )
+}
+
+// The pages with a button of their own at the bottom of a small screen, and the short name there.
+const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้', '/tasks': 'งานค้าง', '/sale': 'ขายยา', '/catalog/products': 'สินค้า' }
+const bottomItem = 'flex h-control-lg flex-col items-center justify-center gap-0.5 font-display text-xs font-semibold -outline-offset-2 hover:text-bar-foreground'
+
+export function Shell({ groups, path, children }: { groups: MenuGroup[]; path: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  const shown = useRef(path)
+  useEffect(() => {
+    if (shown.current === path) return
+    shown.current = path
+    main.current?.scrollTo(0, 0)
+    main.current?.focus({ preventScroll: true })
+  }, [path])
+
+  const onSale = path === '/sale'
+  return (
+    <div className={`grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-bar text-bar-foreground md:grid-cols-[4.25rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] ${onSale ? '' : 'min-[73.75rem]:grid-cols-[14.75rem_minmax(0,1fr)]'}`}>
+      <header className="on-plum col-span-full flex h-14 items-center gap-2 pr-2 pl-4">
+        <a href="#main" className="absolute top-2 left-2 z-10 rounded-md bg-action px-4 py-2 font-display font-semibold text-action-foreground not-focus:sr-only">ข้ามไปเนื้อหา</a>
+        <IconButton label="เปิด Menu" onBar aria-haspopup="dialog" onClick={() => setOpen(true)}><Menu className="size-5" /></IconButton>
+        <img src={mark} alt="PharmaFlow" className="size-8 md:hidden" />
+        <img src={logo} alt="PharmaFlow" className="h-8.5 max-md:hidden" />
+      </header>
+      {/* relative: without it the hidden names stretch the whole page. The same for main. */}
+      <div className="on-plum relative overflow-y-auto [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin] max-md:hidden"><MainMenu groups={groups} path={path} look={onSale ? 'icons' : 'wide'} /></div>
+      <main id="main" ref={main} tabIndex={-1} className="relative overflow-auto bg-background text-foreground -outline-offset-2 md:rounded-tl-lg">{children}</main>
+      <nav aria-label="Menu ล่าง" className="on-plum grid auto-cols-fr grid-flow-col text-bar-foreground/80 md:hidden">
+        {groups.flatMap((group) => group.pages).filter((page) => page.path in bottomPages).map((page) => (
+          <PageLink key={page.path} page={page} current={path} text={bottomPages[page.path]} className={bottomItem} />
+        ))}
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={bottomItem}><Menu className="size-5" />Menu</button>
+      </nav>
+      {open && <MenuDrawer groups={groups} path={path} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}

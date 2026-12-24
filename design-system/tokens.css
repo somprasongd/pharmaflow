@@ -86,6 +86,8 @@
   --text-xs--line-height: 1.25rem;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.375rem;
+  --text-md: 0.9375rem;
+  --text-md--line-height: 1.4375rem;
   --text-base: 1rem;
   --text-base--line-height: 1.625rem;
   --text-lg: 1.125rem;
@@ -173,7 +175,8 @@
 }
 
 :root {
-  --background: var(--color-white);
+  /* พื้นหน้าต่างจากการ์ดเล็กน้อย กรอบเนื้อหาจึงแยกออกโดยไม่ต้องใช้เงา */
+  --background: var(--color-neutral-50);
   --foreground: var(--color-neutral-900);
   --card: var(--color-white);
   --card-foreground: var(--color-neutral-900);
@@ -183,7 +186,7 @@
   --primary-hover: var(--color-plum-700);
   --primary-foreground: var(--color-white);
   /* ตัวอักษรที่ใช้สีหลัก แยกจาก primary เพราะโหมดมืดต้องสว่างกว่าพื้นปุ่ม */
-  --link: var(--color-plum-800);
+  --link: var(--color-plum-600);
   --secondary: var(--color-plum-100);
   --secondary-hover: var(--color-plum-200);
   --secondary-foreground: var(--color-plum-800);
@@ -203,7 +206,7 @@
   /* ปุ่มสำคัญที่สุดของหน้า หน้าละหนึ่งปุ่ม */
   --action: var(--color-leaf-300);
   --action-hover: var(--color-leaf-400);
-  --action-foreground: var(--color-plum-800);
+  --action-foreground: var(--color-neutral-900);
 
   /* กั้นการขาย */
   --block: var(--color-red-600);
