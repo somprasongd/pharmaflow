@@ -46,7 +46,7 @@
 ## ซื้อ
 - **supplier**: name, tax_id, phone, contact, address, credit_days, fda_partner_type, fda_partner_code · **supplier_license**: เลขที่, วันหมดอายุ, ไฟล์
 - **purchase_request**, **purchase_order** + lines: status, reason, needed_by, approved_by, pharmacist_signed_by/at (ทรามาดอล และยาในประกาศ 15 ก.ค. 2558 ทุกตัว), fda_approval_ref (ซื้อเกินเพดาน)
-- **goods_receipt**: supplier_id, bill_no, received_date, tax_mode, vat_rate, bill_discount, due_date, status, void_reason
+- **goods_receipt**: supplier_id, bill_no, received_date, tax_mode, vat_rate, bill_discount, due_date, status, void_reason, pharmacist_signed_by/at และ fda_approval_ref (ระยะ 1 บันทึกที่นี่ เพราะใบสั่งซื้ออยู่ระยะ 2)
 - **goods_receipt_line**: product, unit, qty, free_qty, line_total, line_discount, unit_cost_net, new_retail_price, lot_no, mfg, exp, anomaly_confirmed_by
 - **supplier_payment**, **supplier_payment_drawer**: shift_id, amount · **supplier_return** + lines: type (refund/exchange), destination, cause
 
