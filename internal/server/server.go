@@ -5,15 +5,15 @@ package server
 import (
 	"errors"
 	"io/fs"
-	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/recover"
+	fiberlog "github.com/gofiber/fiber/v3/log"
 	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 type problem struct {
@@ -23,8 +23,9 @@ type problem struct {
 
 // New builds the HTTP server. web holds the built web app; without index.html only the API works.
 func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
+	fiberlog.SetOutput(log.Library())
 	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: onError})
-	app.Use(recover.New())
+	app.Use(numbered, caught)
 
 	ops.New(version, pool).Register(app)
 
@@ -43,7 +44,31 @@ func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 		c.Set(fiber.HeaderCacheControl, "no-cache")
 		return c.Type("html", "utf-8").Send(page)
 	})
+	for _, r := range app.GetRoutes() {
+		log.Routes(r.Path)
+	}
 	return app
+}
+
+const requestID = "X-Request-Id"
+
+// numbered gives every request the number that its lines in the log carry. A number that the caller
+// sends is ignored: it could hold anything.
+func numbered(c fiber.Ctx) error {
+	c.SetContext(log.WithRequest(c.Context()))
+	c.Set(requestID, log.RequestID(c.Context()))
+	return c.Next()
+}
+
+// caught turns a panic into an error. The recover package of Fiber would lose where it happened, and
+// with its stack trace on it prints the value, which can hold a customer.
+func caught(c fiber.Ctx) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = log.Caught(r)
+		}
+	}()
+	return c.Next()
 }
 
 // onError logs the cause and tells the caller only what they can act on.
@@ -51,6 +76,6 @@ func onError(c fiber.Ctx, err error) error {
 	if e, ok := errors.AsType[*fiber.Error](err); ok && e.Code < http.StatusInternalServerError {
 		return c.Status(e.Code).JSON(problem{"bad_request", "คำขอไม่ถูกต้อง"})
 	}
-	slog.ErrorContext(c, "request failed", "method", c.Method(), "route", c.Route().Path, "error", err)
+	log.Error(c.Context(), "request failed", log.Route(c.Method(), c.Route().Path), log.Err(err))
 	return c.Status(http.StatusInternalServerError).JSON(problem{"internal", "ระบบขัดข้อง ลองใหม่อีกครั้ง"})
 }
