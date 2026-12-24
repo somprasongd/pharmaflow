@@ -3,6 +3,7 @@
  *
  * ชั้นที่ 1  สีดิบ (plum, leaf, neutral, red, amber, green)   ใช้ตั้งค่าชั้นที่ 2 เท่านั้น
  * ชั้นที่ 2  สีตามหน้าที่ (primary, action, block, warn ...)  ใช้ในหน้าจอ
+ * ธีมอื่นของร้านและโหมดมืดทับชั้นที่ 2 ใน themes.css
  *
  * ชื่อชั้นที่ 2 ตรงกับ shadcn/ui และเพิ่มสถานะของร้านยา: action, block, warn, unknown, done
  */
@@ -127,7 +128,9 @@
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
   --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
@@ -138,15 +141,21 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  --color-bar: var(--bar);
+  --color-bar-hover: var(--bar-hover);
+  --color-bar-foreground: var(--bar-foreground);
+
   --color-action: var(--action);
   --color-action-hover: var(--action-hover);
   --color-action-foreground: var(--action-foreground);
 
   --color-block: var(--block);
+  --color-block-solid-foreground: var(--block-solid-foreground);
   --color-block-surface: var(--block-surface);
   --color-block-border: var(--block-border);
   --color-block-foreground: var(--block-foreground);
   --color-warn: var(--warn);
+  --color-warn-solid-foreground: var(--warn-solid-foreground);
   --color-warn-surface: var(--warn-surface);
   --color-warn-border: var(--warn-border);
   --color-warn-foreground: var(--warn-foreground);
@@ -173,7 +182,10 @@
   --primary: var(--color-plum-800);
   --primary-hover: var(--color-plum-700);
   --primary-foreground: var(--color-white);
+  /* ตัวอักษรที่ใช้สีหลัก แยกจาก primary เพราะโหมดมืดต้องสว่างกว่าพื้นปุ่ม */
+  --link: var(--color-plum-800);
   --secondary: var(--color-plum-100);
+  --secondary-hover: var(--color-plum-200);
   --secondary-foreground: var(--color-plum-800);
   --muted: var(--color-neutral-100);
   --muted-foreground: var(--color-neutral-600);
@@ -183,6 +195,11 @@
   --input: var(--color-neutral-500);
   --ring: var(--color-plum-600);
 
+  /* แถบบนและเมนู แยกจาก primary เพราะโหมดมืดเป็นคนละสี */
+  --bar: var(--color-plum-800);
+  --bar-hover: var(--color-plum-700);
+  --bar-foreground: var(--color-white);
+
   /* ปุ่มสำคัญที่สุดของหน้า หน้าละหนึ่งปุ่ม */
   --action: var(--color-leaf-300);
   --action-hover: var(--color-leaf-400);
@@ -190,6 +207,7 @@
 
   /* กั้นการขาย */
   --block: var(--color-red-600);
+  --block-solid-foreground: var(--color-white);
   --block-surface: var(--color-red-50);
   --block-border: var(--color-red-300);
   --block-foreground: var(--color-red-800);
@@ -198,6 +216,7 @@
 
   /* เตือน แต่ขายต่อได้ */
   --warn: var(--color-amber-400);
+  --warn-solid-foreground: var(--color-amber-800);
   --warn-surface: var(--color-amber-50);
   --warn-border: var(--color-amber-300);
   --warn-foreground: var(--color-amber-800);
@@ -242,7 +261,7 @@
   h1, h2, h3, h4, button { font-family: var(--font-display); }
   button:not(:disabled), summary, [role="tab"] { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-  /* บนพื้นม่วง วงโฟกัสต้องเป็นเขียวตองจึงจะเห็น */
+  /* บนแถบและเมนู วงโฟกัสต้องเป็นสีของปุ่มสำคัญจึงจะเห็น */
   .on-plum :focus-visible { outline-color: var(--action); }
 }
 

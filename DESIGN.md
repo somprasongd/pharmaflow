@@ -13,10 +13,15 @@ colors:
   primary: "#4a1638"
   primary-hover: "#5e234a"
   primary-foreground: "#ffffff"
+  link: "#4a1638"
   secondary: "#f3e8ef"
+  secondary-hover: "#e6cfdd"
   secondary-foreground: "#4a1638"
   accent: "#faf5f8"
   accent-foreground: "#4a1638"
+  bar: "#4a1638"
+  bar-hover: "#5e234a"
+  bar-foreground: "#ffffff"
   action: "#cdeb45"
   action-hover: "#b9da2e"
   action-foreground: "#4a1638"
@@ -24,10 +29,12 @@ colors:
   input: "#857580"
   ring: "#73335d"
   block: "#c81e1e"
+  block-solid-foreground: "#ffffff"
   block-surface: "#fef2f1"
   block-border: "#f3a29c"
   block-foreground: "#851414"
   warn: "#f5b82e"
+  warn-solid-foreground: "#6b4500"
   warn-surface: "#fff9e8"
   warn-border: "#ffd466"
   warn-foreground: "#6b4500"
@@ -151,6 +158,9 @@ components:
     rounded: "{rounded.md}"
     height: "{spacing.control}"
     padding: 0 20px
+  button-secondary-hover:
+    backgroundColor: "{colors.secondary-hover}"
+    textColor: "{colors.secondary-foreground}"
   button-outline:
     backgroundColor: "{colors.background}"
     textColor: "{colors.foreground}"
@@ -163,7 +173,7 @@ components:
     textColor: "{colors.foreground}"
   button-ghost:
     backgroundColor: "{colors.background}"
-    textColor: "{colors.primary}"
+    textColor: "{colors.link}"
     typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
@@ -240,14 +250,14 @@ components:
     padding: 0 8px
   badge-block:
     backgroundColor: "{colors.block}"
-    textColor: "{colors.primary-foreground}"
+    textColor: "{colors.block-solid-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.sm}"
     height: 28px
     padding: 0 8px
   badge-warn:
     backgroundColor: "{colors.warn}"
-    textColor: "{colors.warn-foreground}"
+    textColor: "{colors.warn-solid-foreground}"
     typography: "{typography.label}"
     rounded: "{rounded.sm}"
     height: 28px
@@ -300,19 +310,19 @@ components:
     rounded: "{rounded.md}"
     padding: 16px
   status-bar:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.primary-foreground}"
+    backgroundColor: "{colors.bar}"
+    textColor: "{colors.bar-foreground}"
     typography: "{typography.body-sm}"
     height: 56px
     padding: 0 16px
   menu-item:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.primary-foreground}"
+    backgroundColor: "{colors.bar}"
+    textColor: "{colors.bar-foreground}"
     rounded: "{rounded.md}"
     height: "{spacing.control}"
     padding: 0 12px
   menu-item-active:
-    backgroundColor: "{colors.primary-hover}"
+    backgroundColor: "{colors.bar-hover}"
     textColor: "{colors.action}"
     typography: "{typography.button}"
   table-header:
@@ -332,7 +342,7 @@ components:
     height: 1px
   total-amount:
     backgroundColor: "{colors.background}"
-    textColor: "{colors.primary}"
+    textColor: "{colors.link}"
     typography: "{typography.amount}"
   dialog:
     backgroundColor: "{colors.background}"
@@ -346,7 +356,7 @@ components:
 
 ร่าง 1 · 23 ธ.ค. 2569 · อ่านไฟล์นี้ก่อนเขียนหน้าจอทุกครั้ง
 
-ค่าจริงอยู่ที่ `@design-system/tokens.css` ถ้าแก้ค่าที่นั่นต้องแก้ไฟล์นี้ให้ตรง แล้วรัน `npm run lint` ใน `design-system/` ตัวอย่างที่เปิดดูได้อยู่ที่ `@design-system/dist/index.html`
+ค่าจริงอยู่ที่ `@design-system/tokens.css` ส่วนธีมอื่นของร้านและโหมดมืดอยู่ที่ `@design-system/themes.css` ถ้าแก้ค่าใน tokens.css ต้องแก้ไฟล์นี้ให้ตรง แล้วรัน `npm run lint` ใน `design-system/` ตัวอย่างที่เปิดดูได้อยู่ที่ `@design-system/dist/index.html`
 
 ## Overview
 
@@ -369,11 +379,15 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ชื่อสีบอกหน้าที่ ใช้ชื่อเหล่านี้ในโค้ด เช่น `bg-primary` ไม่ใช้สีดิบ เช่น `bg-plum-800` ชื่อส่วนใหญ่ตรงกับ shadcn/ui
 
+ค่าในไฟล์นี้คือธีมมังคุดโหมดสว่าง ซึ่งเป็นค่าเริ่มต้น ร้านเลือกธีมอื่นได้ คำว่าม่วงและเขียวตองในไฟล์นี้จึงหมายถึงสีหลักและสีปุ่มสำคัญของธีมที่ร้านใช้อยู่ ดูหัวข้อ "ธีมของร้าน"
+
 ### แบรนด์และปุ่ม
 
-- **ม่วงมังคุด** (`{colors.primary}`): แถบบน เมนู ปุ่มหลัก ยอดเงิน ตอนชี้ใช้ `{colors.primary-hover}` ตัวอักษรบนม่วงใช้ `{colors.primary-foreground}`
+- **ม่วงมังคุด** (`{colors.primary}`): ปุ่มหลัก ตอนชี้ใช้ `{colors.primary-hover}` ตัวอักษรบนม่วงใช้ `{colors.primary-foreground}`
+- **แถบบนและเมนู** (`{colors.bar}` คู่ `{colors.bar-foreground}`): เมนูที่ชี้หรือเปิดอยู่ใช้ `{colors.bar-hover}` โหมดสว่างเป็นสีเดียวกับ primary แต่โหมดมืดเป็นคนละสี ห้ามใช้แทนกัน
+- **ตัวอักษรสีหลัก** (`{colors.link}`): หัวข้อ ลิงก์ ยอดเงิน ห้ามใช้ `text-primary` เพราะโหมดมืดอ่านไม่ออก
 - **เขียวตอง** (`{colors.action}`): ปุ่มสำคัญที่สุดของหน้า และจุดเน้นบนพื้นม่วง ตอนชี้ใช้ `{colors.action-hover}` ตัวอักษรบนเขียวตองใช้ `{colors.action-foreground}` ห้ามใช้เป็นตัวอักษรบนพื้นขาว เพราะชัดแค่ 1.3:1
-- **ม่วงจาง** (`{colors.secondary}` คู่ `{colors.secondary-foreground}`): ปุ่มรอง แถวที่เลือก ป้ายยาอันตราย
+- **ม่วงจาง** (`{colors.secondary}` คู่ `{colors.secondary-foreground}`): ปุ่มรอง แถวที่เลือก ป้ายยาอันตราย ปุ่มรองตอนชี้ใช้ `{colors.secondary-hover}`
 - **ม่วงจางมาก** (`{colors.accent}` คู่ `{colors.accent-foreground}`): พื้นตอนชี้
 
 ### พื้นและตัวอักษร
@@ -389,10 +403,20 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ### ความหมาย
 
-- **กั้น** (`{colors.block}` `{colors.block-surface}` `{colors.block-border}` `{colors.block-foreground}`): ไปต่อไม่ได้ เช่น กั้นการขาย หรือกรอกผิดจนบันทึกไม่ได้
-- **เตือน** (`{colors.warn}` `{colors.warn-surface}` `{colors.warn-border}` `{colors.warn-foreground}`): ควรรู้ แต่ขายต่อได้
+- **กั้น** (`{colors.block}` `{colors.block-surface}` `{colors.block-border}` `{colors.block-foreground}`): ไปต่อไม่ได้ เช่น กั้นการขาย หรือกรอกผิดจนบันทึกไม่ได้ ตัวอักษรบนพื้น `block` ใช้ `{colors.block-solid-foreground}`
+- **เตือน** (`{colors.warn}` `{colors.warn-surface}` `{colors.warn-border}` `{colors.warn-foreground}`): ควรรู้ แต่ขายต่อได้ ตัวอักษรบนพื้น `warn` ใช้ `{colors.warn-solid-foreground}`
 - **ตรวจไม่ได้** (`{colors.unknown-surface}` `{colors.unknown-border}` `{colors.unknown-foreground}`): ไม่มีข้อมูล ใช้เทากับเส้นประ ห้ามเป็นเขียว เพราะไม่รู้ไม่ได้แปลว่าผ่าน
 - **เสร็จแล้ว** (`{colors.done-surface}` `{colors.done-foreground}`): งานของระบบเสร็จ เช่น บันทึกบิลแล้ว ห้ามใช้กับผลตรวจยา
+
+### ธีมของร้าน
+
+มี 11 ธีม ทุกธีมมีโหมดสว่างและมืด รายชื่อและเหตุผลอยู่ใน `@docs/design/09-brand-ci.md` ข้อ 2
+
+- ใส่ `data-theme="pandan"` และ `data-mode="dark"` ที่แท็ก html ไม่ใส่คือมังคุดโหมดสว่าง
+- หน้าจอเรียกสีตามหน้าที่อย่างเดียว ห้ามเขียนเงื่อนไขตามชื่อธีม และห้ามใช้ `dark:` เพื่อเปลี่ยนสี
+- สีกั้น เตือน ตรวจไม่ได้ และเสร็จแล้ว เหมือนกันทุกธีม ห้ามทับในธีมใด
+- ฉลากยา ใบเสร็จ และโลโก้ PharmaFlow ไม่เปลี่ยนตามธีม
+- เพิ่มธีม: เพิ่มสองชุดใน themes.css และหนึ่งบรรทัดใน `tokens.mjs` แล้วรัน `npm run build` กับ `npm run lint` ห้ามใช้แดงสดหรือเหลืองสดเป็นสีหลัก
 
 ### ชื่อที่มีใน tokens.css แต่ไม่อยู่ในรายการบน
 
@@ -475,6 +499,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`button-primary`**: งานหลักที่ไม่ใช่การรับเงิน เช่น บันทึกใบรับ เภสัชกรยืนยัน
 - **`button-primary-hover`**: ม่วงสว่างขึ้นหนึ่งขั้น
 - **`button-secondary`**: งานเสริมในหน้า เช่น เพิ่มสินค้า
+- **`button-secondary-hover`**: เข้มขึ้นหนึ่งขั้น
 - **`button-outline`**: ทางเลือก รวมถึงลบและยกเลิก มีขอบ `input-border` ปุ่มลบไม่เป็นสีแดง แต่ถามยืนยันพร้อมบอกผลที่จะเกิด
 - **`button-outline-hover`**: พื้นม่วงจางมาก
 - **`button-ghost`**: งานเบาที่สุด เช่น ดูประวัติ
@@ -535,7 +560,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - Do เขียนข้อความกำกับทุกสถานะ
 - Do ใช้ `h-control` กับปุ่มและช่องกรอก
 - Do บอกว่าไม่รู้ เมื่อไม่มีข้อมูล
-- Do ใช้โลโก้จาก `assets/` แถบบนสีม่วงใช้ไฟล์ที่ลงท้าย `-dark`
+- Do ใช้โลโก้จาก `assets/` แถบบนของทุกธีมใช้ไฟล์ที่ลงท้าย `-dark`
 - Don't ใช้เขียวตองเป็นตัวอักษรบนพื้นขาว
 - Don't ใช้แดงหรือเหลืองตกแต่ง หรือทำปุ่มลบสีแดง
 - Don't ใช้สีเขียวหรือคำว่า "ปลอดภัย" กับผลตรวจยา
@@ -559,9 +584,9 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 เรื่องต่อไปนี้ยังไม่ได้ออกแบบ ให้ถามก่อน อย่าเดา
 
-- โหมดมืดของหน้าจอ (โลโก้มีแบบพื้นมืดแล้ว)
+- โหมดมืดยังไม่ได้ลองบนจอจริงในร้าน และเงายังเป็นค่าของโหมดสว่าง
 - หน้าขายบนจอแคบกว่า 960px
 - กราฟและสีของกราฟในรายงาน
 - หน้าว่างและหน้ารอโหลด
 - ตัวอย่างใน design system ยังใช้คำทับศัพท์ที่เขียนเป็นไทย เช่น ล็อต ให้ยึดกติกาใน Voice
-- สีที่ยังไม่มีชื่อตามหน้าที่: ปุ่มรองตอนชี้ใช้ `plum-200` ตัวอักษรปุ่มที่กดไม่ได้ใช้ `neutral-500` ข้อความแจ้งผลและม่านหลังกล่องใช้ `plum-950`
+- สีที่ยังไม่มีชื่อตามหน้าที่: ตัวอักษรปุ่มที่กดไม่ได้ใช้ `neutral-500` ข้อความแจ้งผลและม่านหลังกล่องใช้ `plum-950` สามจุดนี้จึงยังไม่เปลี่ยนตามธีม
