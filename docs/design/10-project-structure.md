@@ -1,0 +1,237 @@
+# 10 · โครงสร้างโปรเจกต์
+
+ร่าง 2 · 24 ธ.ค. 2569 · **โครงตัดสินแล้ว ยังไม่มีโค้ดจริง** เครื่องมือบางตัวยังเป็นข้อเสนอ · ต่อจาก [08 Tech stack](08-tech-stack.md) และ [05 โมเดลข้อมูล](05-data-model.md) · เหตุผลที่เลือกอยู่ใน [ADR 0023](../adr/0023-one-repo-modules-by-business-area.md)
+
+## 1. เป้าหมาย และสิ่งที่ทำให้ได้
+
+| เป้าหมาย | วิธี |
+|---|---|
+| แยกเรื่องชัดเจน | แบ่งตามงานของร้าน ตารางหนึ่งมีเจ้าของเดียว เรียกกันได้ทิศเดียว (ข้อ 3) |
+| แก้ได้เร็ว | เรื่องที่เปลี่ยนบ่อยแยกเป็นไฟล์หรือข้อมูลของตัวเอง และมีตารางบอกว่าแก้ที่ไหน (ข้อ 6) |
+| ไม่กระทบงานเดิม | เครื่องตรวจขอบเขตให้ และทดสอบกับข้อมูลของทุกรุ่นที่แจกไปแล้ว (ข้อ 7) |
+| ดูแลได้หลายปี | ไลบรารีแต่ละตัวถูกเรียกจากที่เดียว เปลี่ยนได้โดยไม่รื้อทั้งระบบ (ข้อ 8) |
+
+## 2. โฟลเดอร์
+
+```
+pharmaflow/
+├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (โปรแกรมช่วยพิมพ์)
+├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), helper/ (ช่วยพิมพ์), setup/ (ตัวติดตั้ง)
+├─ internal/
+│  ├─ modules/              งานของร้าน 14 ส่วน และ report (ข้อ 3)
+│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, auth, audit, files, jobs, log, money, thaidate
+│  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
+│  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
+│  ├─ helper/               พิมพ์ ลิ้นชัก จับคู่ สำเนาคิว
+│  └─ setup/                ติดตั้ง เปลี่ยนรุ่น ถอน
+├─ db/migrations/           โครงฐานข้อมูล ลำดับเดียว ฝังในเซิร์ฟเวอร์
+├─ web/                     หน้าเว็บ PWA (ข้อ 5)
+├─ packages/rules/          กติกาขาย TypeScript ล้วน (ข้อ 5)
+├─ design-system/           สี ตัวอักษร ธีม (มีแล้ว)
+├─ drug-content/            ต้นฉบับเนื้อหายาของโครงการ ออกรุ่นแยกจากโปรแกรม ไม่มี TMT
+├─ test/
+│  ├─ cases/                กรณีทดสอบกลาง Go และ TypeScript ใช้ไฟล์เดียวกัน
+│  ├─ compat/               ข้อมูลจากทุกรุ่นที่แจกแล้ว (ข้อ 7)
+│  └─ e2e/ shop/ random/    เบราว์เซอร์ · Windows Sandbox · สุ่มขายและคืน
+├─ deploy/                  windows/, vps/ (Compose, Caddy)
+├─ tools/                   รวมไฟล์ตัวติดตั้ง และ boundaries/ ตรวจขอบเขต
+├─ docs/ assets/ spikes/    มีแล้ว · spikes เป็นหลักฐาน ห้าม import
+├─ .github/workflows/       ci.yml, release.yml · ไม่มี deploy อัตโนมัติ
+├─ compose.yaml             PostgreSQL สำหรับคนพัฒนาเท่านั้น ไม่ใช้พอร์ต 5432
+├─ .env.example
+├─ go.mod                   Go module เดียว
+└─ package.json             npm workspaces: web, packages/*, design-system
+```
+
+ข้อมูลทดสอบทั้งหมดใช้ชื่อสมมติ · สร้างโฟลเดอร์เมื่อมีงานจริง ไม่สร้างโฟลเดอร์เปล่ารอไว้ (ข้อ 10)
+
+## 3. ส่วนงานฝั่งเซิร์ฟเวอร์
+
+แต่ละส่วนคือหนึ่งโฟลเดอร์ใน `internal/modules/` เรียกได้เฉพาะส่วนในช่อง "เรียกใช้" ทุกส่วนใช้ `platform` ได้ และไม่มีส่วนใดเรียกย้อนขึ้น
+
+| ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
+|:-:|---|---|---|---|
+| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, shop, shop_option, shop_setting, device, staff, staff_permission, staff_shop, staff_document, time_clock, roster, period_lock | – |
+| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | schema `drug_ref`, active_ingredient, ingredient_alias, content_acceptance | org |
+| 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
+| 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
+| 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
+| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, bundle, bundle_item, promotion | org, drugref |
+| 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
+| 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
+| 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, pharmacist_duty, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
+| 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
+| 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
+| 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, purchase_request, purchase_order, goods_receipt, goods_receipt_line, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
+| 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
+| 6 | `law` | ขย. Track and Trace อุณหภูมิ เภสัชกรแทน เรียกคืนยา | ky_view, tt_event, tt_batch, tt_round, temp_point, temp_reading, substitute_pharmacist_form, recall_case | org, catalog, customer, stock, purchase, sale, care |
+
+`platform` เป็นเจ้าของ audit_log, file_object และตารางของ River
+
+**รายงาน แดชบอร์ด งานค้าง และค้นหารวม** ต้องอ่านข้ามทุกส่วน จึงอยู่ใน `internal/modules/report` ชั้นบนสุด อ่านผ่าน view ที่แต่ละส่วนเปิดให้เท่านั้น เขียนตารางของใครไม่ได้ และไม่มีส่วนใดเรียก `report`
+
+### จุดที่แยกยาก และทางที่เลือก
+
+| เรื่อง | วิธี |
+|---|---|
+| บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | `sale` เปิดธุรกรรมเดียว แล้วส่งธุรกรรมนั้นให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
+| รับของเข้าแล้วต้องล้างค้างรับเข้าของบิลเก่า | `backorder` อยู่ใน `stock` ทั้งขายและรับเข้าเรียก `stock` ไม่ต้องเรียกกันเอง |
+| ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น บิล รอบขาย อุณหภูมิ |
+| งานที่ทำหลังบันทึก เช่น แจ้งเตือน | สร้างงาน River ในธุรกรรมเดียวกัน ไม่เรียกออกไปข้างนอกระหว่างธุรกรรม |
+| ตารางล่างอ้างแถวของส่วนบน เช่น `backorder.sale_line_id` | มี foreign key ได้ แต่โค้ดของ `stock` ไม่อ่านตารางของ `sale` |
+
+## 4. ข้างในหนึ่งส่วน
+
+```
+internal/modules/sale/
+├─ sale.go                 สิ่งที่ส่วนอื่นเรียกได้ ต้นไฟล์บอกว่าดูแลอะไรและไม่ดูแลอะไร
+├─ http.go                 รับคำขอ ตรวจสิทธิ์ เรียกงาน
+├─ sync.go                 รับบิลจากเครื่องขาย
+├─ post.go  return.go      หนึ่งไฟล์ต่อหนึ่งงาน มีไฟล์ทดสอบคู่กัน
+└─ internal/
+   ├─ saledb/              queries.sql ที่เขียนเอง และโค้ดที่ sqlc สร้าง
+   └─ saleapi/             โค้ดที่ oapi-codegen สร้าง
+```
+
+- ส่วนอื่นเห็นแค่ `sale.go` ข้างในจึงรื้อเขียนใหม่ได้โดยไม่ต้องแก้ที่อื่น
+- ไม่แบ่งเป็นชั้น controller, service, repository และไม่สร้าง interface เผื่อไว้ สร้างเมื่อมีของจริงสองแบบ
+- เข้าฐานข้อมูลทางเดียวคือ `platform/db` ซึ่งตั้ง `organization_id` และ `shop_id` ให้ทุกธุรกรรม สิทธิ์รายแถวจึงกันได้แม้โค้ดลืมกรอง
+- ทดสอบกับ PostgreSQL จริง ไม่จำลองฐานข้อมูล
+
+## 5. หน้าเว็บและกติกาขาย
+
+```
+web/
+├─ embed.go                ฝัง dist/ เข้าเซิร์ฟเวอร์
+└─ src/
+   ├─ app/                 เส้นทาง เมนู กันหน้าตามสิทธิ์
+   ├─ features/            หน้าจอ ชื่อเดียวกับส่วนฝั่ง Go: sale/ stock/ catalog/ …
+   ├─ ui/                  ปุ่ม ฟอร์ม ตาราง แถบกั้น/เตือน/ไม่ทราบ
+   ├─ local/               ข้อมูลในเครื่อง คิวบิล ซิงก์ PIN ออฟไลน์
+   ├─ device/              โปรแกรมช่วยพิมพ์ และวาดฉลากเป็นภาพ
+   ├─ api/                 โค้ดที่ Orval สร้าง ห้ามแก้มือ
+   └─ sw.ts                service worker และการเปลี่ยนรุ่น
+
+packages/rules/src/
+├─ price/                  ลำดับราคาและส่วนลด หนึ่งไฟล์ต่อหนึ่งขั้น
+├─ gates/                  ด่านก่อนรับเงิน หนึ่งไฟล์ต่อหนึ่งด่าน และรายการบอกลำดับ
+├─ lots/                   เลือกล็อตตามวันหมดอายุ
+├─ checks/                 แพ้ยา ยาซ้ำ ยาตีกัน คำเตือนตามผู้ป่วย
+└─ dose/                   ค่าไต ยาน้ำเด็ก (ระยะ 2)
+```
+
+- `features` ไม่เรียกกันเอง ลบหรือเขียนใหม่ทีละหน้าได้
+- **หน้าขายห้ามเรียก `api` ตรง** อ่านและเขียนผ่าน `local` เสมอ ทางออนไลน์กับออฟไลน์จึงเป็นทางเดียวกัน ([ADR 0006](../adr/0006-sell-through-local-queue.md))
+- `rules` รับข้อมูลเข้า คืนผลออก ไม่รู้จักหน้าจอ เน็ต ฐานข้อมูล หรือนาฬิกา และมีเลขรุ่นที่บิลทุกใบเก็บไว้ ([ADR 0007](../adr/0007-sale-rules-on-terminal.md))
+- ผลตรวจมี 4 แบบ: กั้น เตือน ไม่พบคำเตือนจากข้อมูลที่มี และตรวจไม่ได้ ไม่มีค่าที่แปลว่า "ปลอดภัย"
+- กรณีทดสอบอยู่ใน `test/cases/` ฝั่ง TypeScript ตรวจผลเต็ม ฝั่ง Go ตรวจยอดรวม สิทธิ์ สต็อก และการยืนยัน · เภสัชกรเพิ่มกรณีได้ในไฟล์ชุดเดียวกัน
+
+## 6. จะเปลี่ยนเรื่องนี้ แก้ที่ไหน
+
+| จะเปลี่ยน | แก้ที่ | ไม่ต้องแตะ |
+|---|---|---|
+| เพิ่มหรือแก้ด่านก่อนขาย | ไฟล์เดียวใน `rules/gates` + กรณีทดสอบ · ถ้าเซิร์ฟเวอร์ต้องตรวจด้วย เพิ่มใน `sale/sync.go` | หน้าขาย เพราะแสดงผลจากรายการด่าน |
+| กฎหมายเปลี่ยนประเภทยา | เพิ่มแถว `legal_rule` พร้อมวันเริ่มมีผล | โค้ด · บิลเก่ายังใช้กติกา ณ วันที่ขาย |
+| แบบ ขย. หรือไฟล์ Track and Trace เปลี่ยน | เพิ่มแบบใหม่ใน `law` คู่กับแบบเดิม เลือกตามวันที่ | การขาย · เอกสารเก่าพิมพ์ซ้ำได้ตามแบบเดิม |
+| เรื่องที่หน่วยงานตอบแล้ว | คำตอบใน `shop_option` ([ADR 0022](../adr/0022-strict-defaults-for-unconfirmed-topics.md)) | กติกาอื่น |
+| ข้อความยา คำเตือน ยาตีกัน | `drug-content` แล้วออกแพ็กเกจรุ่นใหม่ | โปรแกรม · ร้านใช้ฉบับที่ยอมรับไว้ต่อจนกว่าเภสัชกรยอมรับฉบับใหม่ |
+| วิธีรับเงินใหม่ | `rules` ถ้ามีผลต่อยอด, `sale`, หน้ารับเงิน | สต็อก ฉลาก ขย. |
+| เครื่องพิมพ์รุ่นใหม่ | `internal/helper` | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
+| รายงานใหม่ | `report` และหน้าใน `features/report` | ส่วนที่บันทึกข้อมูล |
+| สีหรือธีม | `design-system` | หน้าจอแต่ละหน้า |
+| เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ | ส่วนอื่น |
+| งานเรื่องใหม่ทั้งเรื่อง | โฟลเดอร์ใหม่ใน `modules` และ `features` + ลงทะเบียนใน `server` และ `tools/boundaries` | ส่วนเดิม เว้นแต่ต้องเรียกใช้ |
+
+- ด่าน ตัวรับซิงก์ งานเบื้องหลัง และแหล่งงานค้าง ต่อเพิ่มด้วย**รายการที่เขียนไว้ชัดในไฟล์เดียว** ไม่ลงทะเบียนตัวเองแบบซ่อน จึงไล่อ่านได้ว่าอะไรทำงานบ้าง
+- **สัญญาณว่าแบ่งผิด**: แก้เรื่องเดียวแต่ต้องแตะเกิน 3 ส่วนบ่อย ๆ ให้ทบทวนขอบเขต ไม่ใช่เพิ่มทางลัด
+
+## 7. เปลี่ยนแล้วงานเดิมไม่พัง
+
+**ของที่แจกไปแล้วเปลี่ยนไม่ได้ เพิ่มได้อย่างเดียว**
+
+| ของ | กติกา | เพราะ |
+|---|---|---|
+| migration | แจกแล้วห้ามแก้ไฟล์เดิม ต้องอัปเดตได้จากทุกรุ่นที่เคยแจก | ร้านอาจข้ามหลายรุ่น |
+| บิลจากเครื่องขาย (`api/sync/`) | มีเลขรุ่นทุกชนิด เซิร์ฟเวอร์รับ**ทุกรุ่นที่เคยแจก** โดยแปลงขึ้นทีละรุ่น | เครื่องที่ปิดไว้นานอาจมีบิลค้าง บิลห้ามหาย |
+| API อื่น | หน้าเว็บรุ่นก่อนหน้าหนึ่งรุ่นยังใช้ได้ | หน้าเว็บเปลี่ยนตามเซิร์ฟเวอร์เอง ([07](07-self-hosting.md) ข้อ 4) |
+| ข้อมูลในเครื่องขาย | เปลี่ยนโครงแล้วบิลค้างต้องอยู่ครบ | เหมือนบิลจากเครื่องขาย |
+| ไฟล์สำรอง | รุ่นใหม่กู้ไฟล์ของรุ่นเก่าได้ | ใช้ตอนเครื่องเสีย |
+
+ลบหรือเปลี่ยนชื่อคอลัมน์ใน migration เดียวได้ ไม่ต้องทำเป็นหลายรุ่น เพราะอัปเดตทำในสำเนา และรุ่นเดิมกลับไปใช้ฐานเดิม ([ADR 0016](../adr/0016-upgrade-on-a-copy.md))
+
+**`test/compat/`** ทุกครั้งที่ออกรุ่น เก็บไฟล์สำรองของร้านสมมติ บิลทุกชนิด และข้อมูลในเครื่องขายของรุ่นนั้นไว้ CI ลองอัปเดต กู้ และส่งบิลจากทุกรุ่น ถ้ารุ่นใดใช้ไม่ได้ ออกรุ่นใหม่ไม่ได้
+
+**ขอบเขตที่เครื่องตรวจให้ ไม่ต้องอาศัยความจำ**
+
+| กติกา | ตรวจด้วย | สถานะ |
+|---|---|---|
+| ไม่เรียก SQL หรือโค้ดภายในของส่วนอื่น | ตัวแปลภาษา Go | ทดลองแล้ว |
+| เรียกได้เฉพาะส่วนในตารางข้อ 3 และส่วนใหม่ต้องลงทะเบียน | `tools/boundaries` อ่านรายการ import | ทดลองแล้ว |
+| เขียนได้เฉพาะตารางของตัวเอง | `tools/boundaries` อ่าน `queries.sql` | ยังไม่ลอง |
+| หน้าขายไม่เรียก `api`, `features` ไม่เรียกกันเอง, `rules` ไม่ import ของอื่น | กติกา import ของ ESLint | ยังไม่ลอง |
+| โค้ดที่สร้างอัตโนมัติตรงกับต้นทาง | CI สร้างใหม่แล้วเทียบ | ยังไม่ลอง |
+| ไม่มีชื่อต้องห้ามหรือไฟล์ TMT ใน repo | CI | ยังไม่ลอง |
+
+เมื่อเริ่มเขียนโค้ด `tools/boundaries` เป็นต้นทางของตารางข้อ 3 เอกสารกับโค้ดจึงไม่ต่างกัน
+
+## 8. ไลบรารีแต่ละตัวอยู่ที่เดียว
+
+| ของภายนอก | เรียกได้จาก | ถ้าต้องเปลี่ยน |
+|---|---|---|
+| Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
+| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` | แก้ทีละส่วนได้ |
+| River | `platform/jobs` | แก้ที่เดียว |
+| โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
+| Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
+| shadcn/ui | `web/src/ui` | หน้าจอไม่เปลี่ยน |
+| เครื่องพิมพ์ ลิ้นชัก | `internal/helper` | เว็บไม่เปลี่ยน |
+
+- เพิ่มไลบรารีใหม่ต้องตอบได้ว่าเขียนเองไม่คุ้มเพราะอะไร และจดใน [THIRD-PARTY-NOTICES](../../THIRD-PARTY-NOTICES.md)
+- อัปเดตไลบรารีเป็นรอบ เสนอเดือนละครั้ง แยกจากงานฟีเจอร์ · ช่องโหว่ความปลอดภัยทำทันที
+
+## 9. คำสั่ง โค้ดที่สร้าง และ CI
+
+ใช้ npm ที่ราก repo เป็นทางเข้าเดียว ใช้ได้เหมือนกันบน Windows และ Linux
+
+| คำสั่ง | ทำอะไร |
+|---|---|
+| `npm run dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ |
+| `npm run gen` | สร้างโค้ดจาก `api/` และ `queries.sql` |
+| `npm run check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system |
+| `npm test` | กติกา เว็บ และ Go กับ PostgreSQL จริง |
+| `npm run build` | เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ → ตัวติดตั้ง |
+
+| ต้นทาง | เครื่องมือ | ได้ |
+|---|---|---|
+| `api/openapi.yaml` | oapi-codegen แยกตาม tag, Orval | `internal/<ส่วน>api`, `web/src/api` |
+| `api/sync/`, `api/helper.yaml` | เครื่องมือเดียวกัน เฉพาะชนิดข้อมูล | ฝั่งรับและฝั่งส่ง |
+| `db/migrations` + `queries.sql` | sqlc หนึ่งแพ็กเกจต่อหนึ่งส่วน | `internal/<ส่วน>db` |
+
+- โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
+- `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 18 · Go กับ 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
+- `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
+
+**วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `npm run check` และ `npm test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
+
+## 10. สร้างส่วนไหนเมื่อไร
+
+| ช่วงใน [แผน](https://github.com/somprasongd/pharmaflow/milestones) | เริ่มมี |
+|---|---|
+| P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `db` `deploy` `tools` `.github` `web` (app, ui) |
+| P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
+| P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `helper` `web/src/local` `web/src/device` |
+| P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |
+| P1.5 ขย. อุณหภูมิ รายงาน | `law` และหน้ายอดขายใน `report` |
+| P1.6 สำรอง อัปเดต พร้อมแจก | `ops` และ `test/compat` ตั้งแต่รุ่นแรกที่แจก |
+| P2.1 ขึ้นไป | `finance` และส่วนเพิ่มในโฟลเดอร์เดิม |
+
+โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → `helper` · `cmd/setup` → `setup` · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
+
+## 11. ยังไม่ได้พิสูจน์
+
+1. oapi-codegen [รองรับ OpenAPI 3.1 และ Fiber v3](https://github.com/oapi-codegen/oapi-codegen) ตามเอกสาร แต่ยังไม่ได้ลองสร้างแยกตาม tag หลายแพ็กเกจจากไฟล์เดียว · ถ้าไม่ได้ผล ใช้แพ็กเกจ API เดียวแล้วให้ `internal/server` ส่งต่อ โครงส่วนอื่นไม่เปลี่ยน
+2. sqlc [ตั้งหลายแพ็กเกจและตัดชนิดที่ไม่ใช้ได้](https://docs.sqlc.dev/en/latest/reference/config.html) ตามเอกสาร ยังไม่ได้ลองกับ migration ชุดเดียวที่มีหลาย schema
+3. ให้เว็บดึง token จาก `design-system` ผ่าน npm workspaces ต้องย้าย lockfile มาที่ราก และแก้คำสั่งใน [CLAUDE.md](../../CLAUDE.md)
+4. การรับบิลจากทุกรุ่นที่เคยแจก ใน spike ลองแค่ย้อนหนึ่งรุ่น
+
+ข้อ 1–3 ลองใน[งานโครงโปรเจกต์](https://github.com/somprasongd/pharmaflow/issues/13) ก่อนเขียนส่วนงานแรก

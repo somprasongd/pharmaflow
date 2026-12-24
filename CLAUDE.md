@@ -10,6 +10,7 @@
 |---|---|
 | เรื่องใดก็ตามเป็นครั้งแรก | [docs/design/README.md](docs/design/README.md) หลัก 7 ข้อและลำดับการสร้าง |
 | เลือกหรือเปลี่ยนเทคโนโลยี | [docs/adr/README.md](docs/adr/README.md) |
+| วางไฟล์ใหม่ หรือเพิ่มตาราง | [10](docs/design/10-project-structure.md) |
 | หน้าจอ | [DESIGN.md](DESIGN.md) และ [03](docs/design/03-screens-permissions.md) |
 | ขาย ราคา คืน รับเข้า | [02](docs/design/02-flows-rules.md) |
 | ฐานข้อมูล | [05](docs/design/05-data-model.md) |
