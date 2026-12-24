@@ -27,9 +27,43 @@ type Reader interface {
 	Actor() Actor
 }
 
+// base shows only what a Reader needs. usable, when set, says why the holder may not be used now.
 type base struct {
-	pgx.Tx
-	who Actor
+	tx     pgx.Tx
+	who    Actor
+	usable func() error
+}
+
+type failedRow struct{ err error }
+
+func (r failedRow) Scan(...any) error { return r.err }
+
+func (b base) check() error {
+	if b.usable == nil {
+		return nil
+	}
+	return b.usable()
+}
+
+func (b base) Exec(ctx context.Context, q string, a ...any) (pgconn.CommandTag, error) {
+	if err := b.check(); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return b.tx.Exec(ctx, q, a...)
+}
+
+func (b base) Query(ctx context.Context, q string, a ...any) (pgx.Rows, error) {
+	if err := b.check(); err != nil {
+		return nil, err
+	}
+	return b.tx.Query(ctx, q, a...)
+}
+
+func (b base) QueryRow(ctx context.Context, q string, a ...any) pgx.Row {
+	if err := b.check(); err != nil {
+		return failedRow{err}
+	}
+	return b.tx.QueryRow(ctx, q, a...)
 }
 
 func (b base) Actor() Actor { return b.who }
@@ -47,9 +81,15 @@ type inTx struct{}
 func InTx(ctx context.Context) bool { return ctx.Value(inTx{}) != nil }
 
 func (d *DB) Write(ctx context.Context, who Actor, fn func(context.Context, *Tx) error) error {
+	return retry(func() error {
+		return d.run(ctx, who, pgx.TxOptions{}, func(ctx context.Context, b base) error { return fn(ctx, &Tx{b}) })
+	})
+}
+
+func retry(fn func() error) error {
 	var err error
 	for try := range 3 {
-		err = d.run(ctx, who, pgx.TxOptions{}, func(ctx context.Context, b base) error { return fn(ctx, &Tx{b}) })
+		err = fn()
 		var pg *pgconn.PgError
 		if !errors.As(err, &pg) || (pg.Code != "40P01" && pg.Code != "40001") {
 			return err
@@ -72,9 +112,9 @@ func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(contex
 		return ErrNoActor
 	}
 	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select set_config('pf.organization_id',$1,true), set_config('pf.shop_id',$2,true)`, who.Org, who.Shop); err != nil {
+		if _, err := tx.Exec(ctx, `select set_config('pf.organization_id',$1,true), set_config('pf.shop_id',$2,true), set_config('pf.shop_ids',array[$2]::text,true)`, who.Org, who.Shop); err != nil {
 			return err
 		}
-		return fn(context.WithValue(ctx, inTx{}, true), base{tx, who})
+		return fn(context.WithValue(ctx, inTx{}, true), base{tx: tx, who: who})
 	})
 }
