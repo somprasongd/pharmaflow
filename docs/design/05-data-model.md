@@ -15,12 +15,12 @@
 
 ## สินค้า
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
-- **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, tramadol_type (สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, ว่าง = ไม่ใช่), tablets_per_base (null = ไม่ทราบ), narrow_therapeutic, infant_formula, print_name, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
+- **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้ ซ้ำได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, tramadol_type (สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, ว่าง = ไม่ใช่), tablets_per_base (null = ไม่ทราบ), narrow_therapeutic, infant_formula, print_name, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
 - **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
 - **product_price_tier** (ต่อสาขา): shop_id, product_unit_id, tier (1–5), price · **product_qty_price** (ต่อสาขา): shop_id, product_id, min_qty_base, unit_price, total_price
-- **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในองค์กร) · **product_image**
-- **active_ingredient**, **ingredient_alias**, **product_ingredient**: strength, strength_unit, source, confirmed_by
+- **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในองค์กร), confirmed_by/at · **product_image**
+- **active_ingredient**: code (ถาวร ไม่ใช้ซ้ำ `ING-…` ของโครงการ ของร้านใช้ชุดแยก), name_en, name_th, merged_into_id · **ingredient_alias**: ingredient_id, name, source · **tmt_substance_match** (คู่ที่ร้านจำไว้ ไม่แจก): tmt_substance_id, ingredient_id, matched_by (ชื่อตรง/เภสัชกร), confirmed_by/at · **product_ingredient**: product_id, ingredient_id, strength, strength_unit, source, confirmed_by
 - **bundle**: code, barcode, name, price_mode, fixed_price · **bundle_item**: product, unit, qty
 
 - **shop_room** (ต่อสาขา): width_cm, depth_cm, height_cm · **shop_fixture**: shop_id, code (ไม่ซ้ำในสาขา), name, kind, shelf_count, แล้วขนาดกับตำแหน่งที่ว่างได้จนกว่าจะวาดผัง: x_cm, y_cm, width_cm, depth_cm, height_cm, base_cm, rotation
@@ -66,7 +66,7 @@
 - **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, created_at, received_at, status, conflict_note
 
 ## ฉลาก กฎหมาย การเงิน
-- **label_template**: product_id, audience (adult/child), indication, route, dose, …, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
+- **label_template**: product_id, audience (adult/child), indication, route, dose, …, source_content_id?, source_version?, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
 - **receipt_template**: channel, layout_json
 - **legal_rule** (มีวันเริ่ม/สิ้นสุด): substance_id, dosage_forms, single_ingredient_only, legal_class, ky_forms, effective_from, effective_to, source_url · ใช้กติกา ณ วันที่ขาย
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
@@ -93,6 +93,8 @@
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
-- **content_acceptance**: organization_id, content_type (ฉลาก/คำเตือน/ยาตีกัน/ประเภทยา), content_id, content_hash, decision (ยอมรับ/แก้แล้วยอมรับ/ไม่ใช้), edited_content, pharmacist_id, license_no, shop_id ที่ตรวจ, accepted_at, revoked_at
-- ฐานยาอยู่ใน schema แยก (`drug_ref`) งานขายอ่านได้อย่างเดียว มีสองส่วนและรุ่นแยกกัน คือเนื้อหาของโครงการซึ่งอ้างด้วยชื่อตัวยา กับรายการ TMT ที่ร้านนำเข้าเอง ผลจับคู่สร้างในเซิร์ฟเวอร์ของร้าน ([ADR 0019](../adr/0019-shop-imports-tmt.md)) สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
+- **content_acceptance**: organization_id, content_type (ฉลาก/คำเตือน/ยาตีกัน/ประเภทยา), content_id, base_version, **base_content** (ฉบับโครงการที่เภสัชกรเห็น เก็บทั้งฉบับ), decision (ยอมรับ/แก้แล้วยอมรับ/ไม่ใช้), edited_content, reason, pharmacist_id, license_no, shop_id ที่ตรวจ, accepted_at, revoked_at
+- ฐานยาอยู่ใน schema แยก (`drug_ref`) งานขายอ่านได้อย่างเดียว มีสองส่วนและรุ่นแยกกัน คือเนื้อหาของโครงการซึ่งอ้างด้วยเลขตัวยา ([ADR 0025](../adr/0025-ingredient-is-the-link.md)) กับรายการ TMT ที่ร้านนำเข้าเอง ผลจับคู่สร้างในเซิร์ฟเวอร์ของร้าน ([ADR 0019](../adr/0019-shop-imports-tmt.md)) สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
+- หนึ่งข้อที่ยอมรับ = ข้อความฉลากหนึ่งชุด หรือกติกาหนึ่งข้อพร้อมคู่ยาและตัวยาในนั้น · การเตือนใช้เนื้อหาใน `content_acceptance` ไม่ใช่ฉบับล่าสุดในฐานยา
+- `drug_ref` เก็บเนื้อหารุ่นปัจจุบันกับรุ่นก่อนหน้า นำเข้าด้วยแพ็กเกจ ไม่ใช่ migration ([ADR 0024](../adr/0024-drug-content-packs.md))
 - ค่าที่ร้านยืนยัน (ประเภทยา บาร์โค้ด ฉลาก) ชนะค่าจากฐานยา · ยาที่เลิกใช้ไม่ถูกลบ แต่ขึ้นรายการให้ตรวจพร้อมรหัสแทน

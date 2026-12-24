@@ -28,7 +28,7 @@ pharmaflow/
 ├─ web/                     หน้าเว็บ PWA (ข้อ 5)
 ├─ packages/rules/          กติกาขาย TypeScript ล้วน (ข้อ 5)
 ├─ design-system/           สี ตัวอักษร ธีม (มีแล้ว)
-├─ drug-content/            ต้นฉบับเนื้อหายาของโครงการ ออกรุ่นแยกจากโปรแกรม ไม่มี TMT
+├─ drug-content/            ต้นฉบับเนื้อหายาของโครงการเป็น CSV ออกรุ่นแยกจากโปรแกรม ไม่มี TMT
 ├─ test/
 │  ├─ cases/                กรณีทดสอบกลาง Go และ TypeScript ใช้ไฟล์เดียวกัน
 │  ├─ compat/               ข้อมูลจากทุกรุ่นที่แจกแล้ว (ข้อ 7)
@@ -36,7 +36,7 @@ pharmaflow/
 ├─ deploy/                  windows/, vps/ (Compose, Caddy)
 ├─ tools/                   รวมไฟล์ตัวติดตั้ง และ boundaries/ ตรวจขอบเขต
 ├─ docs/ assets/ spikes/    มีแล้ว · spikes เป็นหลักฐาน ห้าม import
-├─ .github/workflows/       ci.yml, release.yml · ไม่มี deploy อัตโนมัติ
+├─ .github/workflows/       ci.yml, release.yml, drug-content.yml · ไม่มี deploy อัตโนมัติ
 ├─ compose.yaml             PostgreSQL สำหรับคนพัฒนาเท่านั้น ไม่ใช้พอร์ต 5432
 ├─ .env.example
 ├─ Makefile                 รวมคำสั่งทั้งหมด (ข้อ 9)
@@ -54,7 +54,7 @@ pharmaflow/
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
 | 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, shop, shop_option, shop_setting, device, staff, staff_permission, staff_shop, staff_document, time_clock, roster, period_lock | – |
-| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | schema `drug_ref`, active_ingredient, ingredient_alias, content_acceptance | org |
+| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | schema `drug_ref`, active_ingredient, ingredient_alias, tmt_substance_match, content_acceptance | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
@@ -157,6 +157,8 @@ packages/rules/src/
 | บิลจากเครื่องขาย (`api/sync/`) | มีเลขรุ่นทุกชนิด เซิร์ฟเวอร์รับ**ทุกรุ่นที่เคยแจก** โดยแปลงขึ้นทีละรุ่น | เครื่องที่ปิดไว้นานอาจมีบิลค้าง บิลห้ามหาย |
 | API อื่น | หน้าเว็บรุ่นก่อนหน้าหนึ่งรุ่นยังใช้ได้ | หน้าเว็บเปลี่ยนตามเซิร์ฟเวอร์เอง ([07](07-self-hosting.md) ข้อ 4) |
 | ข้อมูลในเครื่องขาย | เปลี่ยนโครงแล้วบิลค้างต้องอยู่ครบ | เหมือนบิลจากเครื่องขาย |
+| แพ็กเกจเนื้อหายา | มีเลขรูปแบบ โปรแกรมใหม่อ่านรูปแบบเก่าได้ โปรแกรมเก่าไม่รับรูปแบบที่ใหม่กว่า · ไม่ใส่เนื้อหาใน migration ([ADR 0024](../adr/0024-drug-content-packs.md)) | ร้านอัปเดตโปรแกรมกับเนื้อหาไม่พร้อมกัน |
+| เลขของตัวยาและเนื้อหา | ไม่เปลี่ยน ไม่ใช้ซ้ำ ถอนได้แต่ต้องประกาศ | การยอมรับของร้านอ้างเลขเหล่านี้ |
 | ไฟล์สำรอง | รุ่นใหม่กู้ไฟล์ของรุ่นเก่าได้ | ใช้ตอนเครื่องเสีย |
 
 ลบหรือเปลี่ยนชื่อคอลัมน์ใน migration เดียวได้ ไม่ต้องทำเป็นหลายรุ่น เพราะอัปเดตทำในสำเนา และรุ่นเดิมกลับไปใช้ฐานเดิม ([ADR 0016](../adr/0016-upgrade-on-a-copy.md))
@@ -223,6 +225,7 @@ packages/rules/src/
 - โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
 - `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
+- `drug-content.yml` สร้างแพ็กเกจเนื้อหายาจาก tag ของเนื้อหา แล้วลง GitHub Pages ร้านกดโหลดเอง ([ADR 0024](../adr/0024-drug-content-packs.md)) · ยังไม่ได้สร้าง
 
 **วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `make check` และ `make test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
 
