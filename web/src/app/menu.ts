@@ -1,7 +1,7 @@
 import { BookOpen, ChartColumn, FileText, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show.
-const rights = ['sell', 'edit-products', 'view-cost', 'receive-goods', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
+const rights = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
 export type Right = (typeof rights)[number]
 export const allRights: ReadonlySet<Right> = new Set(rights)
 
@@ -22,19 +22,19 @@ const groups: MenuGroup[] = [
   ] },
   { title: 'ขาย', pages: [
     { path: '/sale', title: 'ขายยา', icon: ShoppingCart, rights: ['sell'] },
-    { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['view-customers', 'view-cost'] },
-    { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell'] },
+    { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'refund', 'view-customers', 'view-cost'] },
+    { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash'] },
   ] },
   { title: 'สินค้า', pages: [
-    { path: '/catalog/products', title: 'รายการสินค้า', icon: Package, rights: ['sell'] },
-    { path: '/catalog/labels', title: 'ฉลากยา', icon: Tag, rights: ['sell'] },
-    { path: '/catalog/data-tools', title: 'เครื่องมือข้อมูล', icon: Wrench, rights: ['edit-products'] },
+    { path: '/catalog/products', title: 'รายการสินค้า', icon: Package, rights: ['sell', 'edit-products', 'edit-prices', 'classify-drugs'] },
+    { path: '/catalog/labels', title: 'ฉลากยา', icon: Tag, rights: ['sell', 'classify-drugs'] },
+    { path: '/catalog/data-tools', title: 'เครื่องมือข้อมูล', icon: Wrench, rights: ['edit-products', 'classify-drugs', 'manage-shop'] },
   ] },
   { title: 'คลังและซื้อ', pages: [
     { path: '/stock/receive', title: 'รับเข้า', icon: PackagePlus, rights: ['receive-goods'] },
     { path: '/stock/receipts', title: 'ใบรับและเจ้าหนี้', icon: FileText, rights: ['receive-goods', 'pay-suppliers'] },
     { path: '/stock/suppliers', title: 'ผู้ขาย', icon: Store, rights: ['receive-goods', 'pay-suppliers'] },
-    { path: '/stock/lots', title: 'Lot และวันหมดอายุ', icon: Layers, rights: ['receive-goods'] },
+    { path: '/stock/lots', title: 'Lot และวันหมดอายุ', icon: Layers, rights: ['receive-goods', 'adjust-stock'] },
   ] },
   { title: 'ลูกค้า', pages: [
     { path: '/customers', title: 'ลูกค้าและสมาชิก', icon: Users, rights: ['view-customers'] },

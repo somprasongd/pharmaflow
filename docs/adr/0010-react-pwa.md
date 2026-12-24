@@ -30,4 +30,13 @@ React, TypeScript และ Vite แบบ PWA ฝังในไฟล์เซ
 
 ## หลักฐาน
 
-React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind และ TanStack Query ใช้ในโครงโปรเจกต์จริงแล้ว · shadcn/ui และส่วนอื่นของ TanStack ยังไม่ได้ลอง · โครงโปรเจกต์ยังไม่มี PWA และ Dexie · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))
+React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind และ TanStack Query ใช้ในโครงโปรเจกต์จริงแล้ว · โครงโปรเจกต์ยังไม่มี PWA และ Dexie · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))
+
+ใช้ shadcn/ui กับ TanStack Table ในชุดส่วนประกอบจริงแล้ว (25 ธ.ค. 2569, `web/src/ui`)
+
+- shadcn/ui แบบ `base-nova` บน Base UI 1.10.0 ทำปุ่ม ช่องกรอก รายการเลือก ช่องกา ชุดปุ่มเลือก กล่อง และแผง Menu · TanStack Table 9.3.7 ทำตาราง ทุกตัวเป็น MIT
+- เลือก Base UI แทน Radix เพราะเป็นค่าเริ่มต้นของ shadcn/ui ตอนนี้ และชิ้นชุดเดียวกันใช้ 9 แพ็กเกจ เทียบกับราว 33
+- ไฟล์ที่ CLI เขียนต้องแก้ก่อนใช้: เปลี่ยนชื่อสีและขนาดเป็นของ `tokens.css` และตัด `cn`, `class-variance-authority` และ `tw-animate-css` ออก เพราะยังไม่มีชิ้นใดต้องใช้
+- ขนาดเว็บหลังบีบอัด: JavaScript จาก 87.4 เป็น 107.3 kB · CSS จาก 10.0 เป็น 9.9 kB ตอนนี้หน้าจริงใช้แค่ปุ่มและแผง Menu ถ้าใช้ครบทุกชิ้นราว 113 kB
+- ลองไฟล์ที่ build แล้วใน Chromium ภายใต้ CSP ที่ไม่มี `unsafe-inline` ทั้งสคริปต์และสไตล์ เปิดกล่องและแผง Menu ได้ ไม่มีรายการถูกกั้น
+- ยังไม่ได้ลอง: เครื่องสเปกต่ำจริง เครื่องยิง Barcode จริง จอสัมผัสจริง Edge บน Windows และโปรแกรมอ่านจอ

@@ -1,13 +1,15 @@
+// @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
-import { AppView } from './app'
+import { click, find, mount, press } from '@/ui/testing'
+import { App, AppView } from './app'
 import { opensHere } from './location'
 import { allRights, menuFor, type Right } from './menu'
 
 // The rows of the table in docs/design/03-screens-permissions.md section 3 that decide which pages show.
-const owner: Right[] = ['sell', 'edit-products', 'view-cost', 'receive-goods', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'manage-shop']
-const pharmacist: Right[] = ['sell', 'edit-products', 'view-cost', 'receive-goods', 'count-stock', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace']
+const owner: Right[] = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'view-cost', 'adjust-stock', 'receive-goods', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'manage-shop']
+const pharmacist: Right[] = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'adjust-stock', 'receive-goods', 'count-stock', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace']
 const assistant: Right[] = ['sell', 'receive-goods', 'count-stock', 'view-customers', 'view-sales-report']
 const accountant: Right[] = ['view-cost', 'pay-suppliers', 'view-sales-report', 'view-drug-register']
 
@@ -75,6 +77,12 @@ test('menu/S8 a typed address does not get around the menu', () => {
   expect(mainOf(show('/nowhere', allRights))).toContain('ไม่พบหน้านี้')
 })
 
+test('menu/S8 a slash at the end opens the same page', () => {
+  expect(show('/stock/receive/', allRights)).toBe(show('/stock/receive', allRights))
+  expect(show('/sale/', allRights)).toBe(show('/sale', allRights))
+  expect(mainOf(show('/', allRights))).toContain('สถานะระบบ')
+})
+
 test('menu/S9 a page without a screen says so', () => {
   const main = mainOf(show('/stock/receive', allRights))
   expect(main).toContain('>รับเข้า</h1>')
@@ -84,15 +92,20 @@ test('menu/S9 a page without a screen says so', () => {
 const navOf = (html: string, name: string) => new RegExp(`<nav aria-label="${name}".*?</nav>`).exec(html)?.[0] ?? ''
 
 test('menu/S10 the current page is marked, not only by colour', () => {
-  const menu = navOf(show('/sale/bills', allRights), 'Menu หลัก')
-  expect(menu.match(/aria-current="page"/g)).toHaveLength(1)
-  expect(menu).toMatch(/<a href="\/sale\/bills"[^>]*aria-current="page"/)
+  for (const [path, name] of [['/sale/bills', 'Menu หลัก'], ['/sale', 'Menu หลัก'], ['/sale', 'Menu ล่าง']] as const) {
+    const links = [...navOf(show(path, allRights), name).matchAll(/<a [^>]*>/g)].map(([link]) => link)
+    const current = links.filter((link) => link.includes(' aria-current="page"'))
+    expect(current).toHaveLength(1)
+    expect(current[0]).toContain(`href="${path}"`)
+    // A line, for the places where the name is not there or is bold on every page.
+    expect(current[0]).toMatch(/aria-\[current=page\]:border-[lt]-current/)
+  }
 })
 
 test('menu/S11 only a plain click stays in the app', () => {
-  const click = { button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }
-  expect(opensHere(click)).toBe(true)
-  for (const other of [{ button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) expect(opensHere({ ...click, ...other })).toBe(false)
+  const plain = { button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }
+  expect(opensHere(plain)).toBe(true)
+  for (const other of [{ button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) expect(opensHere({ ...plain, ...other })).toBe(false)
 })
 
 const bottom = (rights: Iterable<Right>) => [...navOf(show('/', rights), 'Menu ล่าง').matchAll(/<(?:a href="([^"]*)"|button)[^>]*>.*?<\/svg>(?:<span[^>]*>)?([^<]*)/g)].map(([, path, name]) => [name, path])
@@ -105,4 +118,63 @@ test('menu/S13 the bar at the bottom has only pages this person may open, and th
 test('menu/S13 a menu of icons still names every page', () => {
   const menu = navOf(show('/sale', allRights), 'Menu หลัก')
   for (const page of menuFor(allRights).flatMap((group) => group.pages)) expect(menu).toMatch(new RegExp(`<a href="${page.path}" title="${page.title}"[^>]*>.*?<span class="sr-only">${page.title}</span>`))
+})
+
+const app = (rights: Iterable<Right>) => <QueryClientProvider client={new QueryClient()}><App rights={new Set(rights)} /></QueryClientProvider>
+const link = (path: string) => find<HTMLAnchorElement>(`nav[aria-label="Menu หลัก"] a[href="${path}"]`)
+
+test('menu/S11 a link changes the page without loading the app again', async () => {
+  history.replaceState(null, '', '/dashboard')
+  await mount(app(allRights))
+  let stopped = false
+  const listen = (event: Event) => {
+    stopped = event.defaultPrevented
+    event.preventDefault()
+  }
+  addEventListener('click', listen)
+  try {
+    await click(link('/sale/bills'), { ctrlKey: true })
+    expect([stopped, location.pathname]).toEqual([false, '/dashboard'])
+    await click(link('/sale/bills'))
+    expect([stopped, location.pathname]).toEqual([true, '/sale/bills'])
+  } finally {
+    removeEventListener('click', listen)
+  }
+  expect(find('main h1').textContent).toBe('บิล')
+  expect(link('/sale/bills').getAttribute('aria-current')).toBe('page')
+  expect(document.title).toBe('บิล · PharmaFlow')
+  expect(document.activeElement).toBe(find('main'))
+})
+
+test('menu/S13 the whole menu opens above the page, and closes when a page is chosen', async () => {
+  history.replaceState(null, '', '/dashboard')
+  await mount(app(allRights))
+  const opener = find('nav[aria-label="Menu ล่าง"] button')
+  opener.focus()
+  await press('Enter')
+  const drawer = find('[role=dialog][aria-label=Menu]')
+  expect(drawer.querySelectorAll('a[href]')).toHaveLength(19)
+  expect(drawer.contains(document.activeElement)).toBe(true)
+  await press('Escape')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(document.activeElement).toBe(opener)
+
+  await press('Enter')
+  await click(find('[role=dialog] a[href="/tasks"]'))
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(location.pathname).toBe('/tasks')
+  // The next Tab is in the page, not on the button that opened the menu.
+  await expect.poll(() => document.activeElement).toBe(find('main'))
+})
+
+const only = (right: Right) => pagesFor([right]).slice(2)
+test('menu/S14 one right is enough for every page where it does its work', () => {
+  expect(only('sell')).toEqual(['ขายยา', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'])
+  expect(only('refund')).toEqual(['บิล'])
+  expect(only('manage-cash')).toEqual(['รอบขาย'])
+  expect(only('edit-products')).toEqual(['รายการสินค้า', 'เครื่องมือข้อมูล'])
+  expect(only('edit-prices')).toEqual(['รายการสินค้า'])
+  expect(only('classify-drugs')).toEqual(['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'])
+  expect(only('adjust-stock')).toEqual(['Lot และวันหมดอายุ'])
+  expect(only('view-cost')).toEqual(['บิล'])
 })

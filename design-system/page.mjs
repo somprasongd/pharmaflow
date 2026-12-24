@@ -192,8 +192,8 @@ ${section('theme', 'ธีมของร้าน', 'ร้านเลือ�
 
 ${section('type', 'ตัวอักษร', 'หัวข้อ ปุ่ม และตัวเลขใหญ่ใช้แบบไม่มีหัว ชื่อยา เนื้อหา และตารางใช้แบบมีหัว', `
 <div class="divide-y divide-border border-y border-border">${[
-  ['text-amount', 'font-display font-semibold', '1,250.50', 'ยอดต้องชำระ'], ['text-2xl', 'font-display font-semibold', 'Lot และวันหมดอายุ', 'ชื่อหน้า'], ['text-xl', 'font-display font-semibold', 'ยกเลิกบิลนี้?', 'หัวกล่องโต้ตอบ ปุ่มสำคัญที่สุด'],
-  ['text-lg', 'font-display font-semibold', 'ยังไม่เปิดรอบขาย', 'หัวข้อย่อย'], ['text-base', '', 'Demo Drug A 500 mg เหลือ 48 แผง', 'เนื้อหา ชื่อยา'], ['text-md', '', 'Demo Drug A 500 mg', 'ตาราง Menu กล่องคำเตือน'], ['text-sm', '', 'Lot A12 หมดอายุ 08/70', 'ข้อมูลรอง'], ['text-xs', '', 'F4', 'คีย์ลัด เล็กสุดที่ใช้ได้'],
+  ['text-amount', 'font-display font-semibold', '1,250.50', 'ยอดต้องชำระ'], ['text-2xl', 'font-display font-semibold', 'Lot และวันหมดอายุ', 'ชื่อหน้า'], ['text-xl', 'font-display font-semibold', 'รับเงิน 135.00', 'ปุ่มสำคัญที่สุดของหน้า'],
+  ['text-lg', 'font-display font-semibold', 'ยังไม่เปิดรอบขาย', 'หัวกล่องโต้ตอบ หัวข้อย่อย'], ['text-base', '', 'Demo Drug A 500 mg เหลือ 48 แผง', 'เนื้อหา ชื่อยา'], ['text-md', '', 'Demo Drug A 500 mg', 'ตาราง Menu กล่องคำเตือน'], ['text-sm', '', 'Lot A12 หมดอายุ 08/70', 'ข้อมูลรอง'], ['text-xs', '', 'F4', 'คีย์ลัด หัวตาราง คำอธิบายใต้ช่อง เล็กสุดที่ใช้ได้'],
 ].map(([c, w, t, u]) => `<div class="grid items-baseline gap-x-6 py-3 md:grid-cols-[7rem_minmax(0,1fr)_12rem]"><span class="font-mono text-sm text-muted-foreground">${c}</span><span class="${c} ${w}">${t}</span><span class="text-sm text-muted-foreground">${u}</span></div>`).join('')}</div>
 <div class="grid gap-8 md:grid-cols-2"><div>${h3('ตัวเลขในตาราง', 'ใส่ tabular-nums และชิดขวา หลักจะตรงกัน')}<div class="mt-3 w-40 text-right text-lg tabular-nums"><p>1,111.00</p><p>848.50</p><p>90.00</p></div></div><div>${h3('ตัวที่สับสนง่าย', 'ตรวจชื่อยาและเลข Lot ด้วยตัวเหล่านี้')}<p class="mt-3 text-2xl">ด ค ต · ถ ภ · ผ ฝ พ ฟ</p><p class="text-2xl">0 O · 1 l I · 5 S · 8 B</p></div></div>`)}
 

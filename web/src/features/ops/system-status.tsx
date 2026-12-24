@@ -22,7 +22,7 @@ export function SystemStatusView({ status }: { status: Status }) {
     <Page title="สถานะระบบ">
       <section aria-live="polite">
         {status.kind === 'loading' && <p className="text-muted-foreground">กำลังตรวจ…</p>}
-        {status.kind === 'failed' && <Notice kind="warn" title={status.message}>ระบบจะลองใหม่เอง</Notice>}
+        {status.kind === 'failed' && <Notice kind="warn" quiet title={status.message}>ระบบจะลองใหม่เอง</Notice>}
         {status.kind === 'ready' && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-lg border border-border bg-card p-4">
             <dt className="text-muted-foreground">เซิร์ฟเวอร์</dt>

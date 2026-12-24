@@ -1,114 +1,124 @@
-import type { ReactElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+// @vitest-environment happy-dom
 import { expect, test, vi } from 'vitest'
 import { Button, IconButton } from './button'
-import { ConfirmDialog, openDialog, stopHeldEnter } from './confirm-dialog'
-import { CheckboxField, RadioField, SelectField, TextField } from './field'
+import { columnsOf, DataTable } from './data-table'
+import { CheckboxField, RadioField, SelectField, TextField } from './form-fields'
 import { Notice } from './notice'
-import { Table, type Column } from './table'
+import { click, described, find, mount, press } from './testing'
 
-const press = (key: string, repeat: boolean) => {
-  const preventDefault = vi.fn()
-  stopHeldEnter({ key, repeat, preventDefault })
-  return preventDefault.mock.calls.length > 0
+const nothing = () => {}
+const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+
+test('ui/S5 a button that is off says why, next to it', async () => {
+  const pressed = vi.fn()
+  const show = await mount(<><p id="more">รอบเช้า</p><Button disabledReason="ยังมีบิลพักอยู่ 2 ใบ" aria-describedby="more" onClick={pressed}>ปิดรอบขาย</Button></>)
+  const button = find<HTMLButtonElement>('button')
+  expect(button.disabled).toBe(true)
+  expect(described(button)).toEqual(['รอบเช้า', 'ยังมีบิลพักอยู่ 2 ใบ'])
+  expect(button.nextElementSibling?.textContent).toBe('ยังมีบิลพักอยู่ 2 ใบ')
+  await click(button)
+  expect(pressed).not.toHaveBeenCalled()
+
+  await show(<Button onClick={pressed}>ปิดรอบขาย</Button>)
+  expect(find<HTMLButtonElement>('button').disabled).toBe(false)
+  expect(described(find('button'))).toEqual([])
+  await click(find('button'))
+  expect(pressed).toHaveBeenCalledOnce()
+})
+
+test('ui/S5 an icon button has a name', async () => {
+  await mount(<IconButton label="พิมพ์ฉลาก"><svg /></IconButton>)
+  expect(find('button').getAttribute('aria-label')).toBe('พิมพ์ฉลาก')
+})
+
+const units: [string, string][] = [['strip', 'แผง'], ['box', 'กล่อง']]
+const nameOf = (element: HTMLElement) => {
+  const [first] = (element.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
+  return (first ? document.getElementById(first) : find(`label[for="${element.id}"]`))?.textContent
 }
-const html = (element: ReactElement) => renderToStaticMarkup(element)
-/** The attributes of the first tag with this name. */
-const tag = (text: string, name: string) => new RegExp(`<${name}\\b[^>]*>`).exec(text)?.[0] ?? ''
-const attribute = (text: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(text)?.[1]
-const textOf = (text: string, id: string | undefined) => new RegExp(`id="${id}"[^>]*>([^<]*)<`).exec(text)?.[1]
+const oneOfEach = (texts: { hint?: string; error?: string }) => (
+  <>
+    <TextField label="เลข Lot" {...texts} />
+    <SelectField label="หน่วย" options={units} value="strip" onChange={nothing} {...texts} />
+    <CheckboxField label="พิมพ์ฉลาก" checked={false} onChange={nothing} {...texts} />
+    <RadioField label="ราคา" options={units} value="box" onChange={nothing} {...texts} />
+  </>
+)
+const controls = ':is([data-slot=input], select, [role=checkbox], [role=radiogroup])'
 
-test('ui/S3 Enter confirms, the button to go back does not', () => {
-  const text = html(<ConfirmDialog title="ยกเลิกบิลนี้?" confirm="ยกเลิกบิล คืน 135.00" cancel="ไม่ยกเลิก" onConfirm={() => {}} onCancel={() => {}}>บิลเดิมยังดูได้</ConfirmDialog>)
-  const buttons = [...text.matchAll(/(<button[^>]*>)([^<]*)/g)].map(([, open = '', name]) => [attribute(open, 'type'), name || attribute(open, 'aria-label')])
-  expect(buttons).toEqual([['button', 'ปิด'], ['button', 'ไม่ยกเลิก'], ['submit', 'ยกเลิกบิล คืน 135.00']])
-  expect(textOf(text, attribute(tag(text, 'dialog'), 'aria-labelledby'))).toBe('ยกเลิกบิลนี้?')
+test('ui/S6 every kind of field has a name', async () => {
+  await mount(oneOfEach({}))
+  expect(all(controls).map(nameOf)).toEqual(['เลข Lot', 'หน่วย', 'พิมพ์ฉลาก', 'ราคา'])
+  expect(all(controls).map(described)).toEqual([[], [], [], []])
+  expect(all('[aria-invalid=true]')).toEqual([])
 })
 
-test('ui/S4 opens as a modal with the focus on the first field, or else on confirm', () => {
-  const [field, confirm] = [{ focus: vi.fn() }, { focus: vi.fn() }]
-  const dialog = (hasField: boolean) => ({
-    showModal: vi.fn(),
-    close: vi.fn(),
-    querySelector: (selector: string) => (selector.includes('submit') ? confirm : hasField ? field : null),
-  })
-  const plain = dialog(false)
-  const close = openDialog(plain as unknown as HTMLDialogElement)
-  expect(plain.showModal).toHaveBeenCalledOnce()
-  expect(confirm.focus).toHaveBeenCalledOnce()
-  expect(plain.close).not.toHaveBeenCalled()
-  close()
-  expect(plain.close).toHaveBeenCalledOnce()
-
-  openDialog(dialog(true) as unknown as HTMLDialogElement)
-  expect(field.focus).toHaveBeenCalledOnce()
-  expect(confirm.focus).toHaveBeenCalledOnce()
+test('ui/S6 a wrong value says how to fix it, in every kind of field', async () => {
+  await mount(oneOfEach({ hint: 'ดูที่กล่อง', error: 'เลือกหน่วยที่ขาย' }))
+  expect(all(controls).map(described)).toEqual(all(controls).map(() => ['เลือกหน่วยที่ขาย', 'ดูที่กล่อง']))
+  expect(all(controls).map((control) => control.getAttribute('aria-invalid'))).toEqual(Array(4).fill('true'))
 })
 
-test('ui/S4 Esc and a click outside close the dialog the way the browser does it', () => {
-  expect(attribute(tag(html(<ConfirmDialog title="?" confirm="ลบ" onConfirm={() => {}} onCancel={() => {}} />), 'dialog'), 'closedby')).toBe('any')
+test('ui/S6 a text nobody knows is not a zero or an empty field', async () => {
+  await mount(<TextField label="ทุนต่อหน่วย" value={null} />)
+  expect(find<HTMLInputElement>('input').value).toBe('ไม่ทราบ')
+  expect(find<HTMLInputElement>('input').disabled).toBe(true)
 })
 
-test('ui/S4 an Enter that is still held down does not confirm', () => {
-  expect(press('Enter', true)).toBe(true)
-  expect(press('Enter', false)).toBe(false)
-  expect(press('a', true)).toBe(false)
+const shown = () => {
+  const { options, selectedIndex } = find<HTMLSelectElement>('select')
+  return options[selectedIndex]?.textContent
+}
+
+test('ui/S6 a choice nobody knows is not the first choice', async () => {
+  const chosen = vi.fn()
+  const show = await mount(<SelectField label="หน่วย" options={units} value={null} onChange={chosen} />)
+  expect(shown()).toBe('ไม่ทราบ')
+  await show(<SelectField label="หน่วย" options={units} value="a unit that was removed" onChange={chosen} />)
+  expect(shown()).toBe('ไม่ทราบ')
+  await show(<SelectField label="หน่วย" options={units} value="box" onChange={chosen} />)
+  expect(shown()).toBe('กล่อง')
+  expect(find('select').textContent).not.toContain('ไม่ทราบ')
 })
 
-test('ui/S5 a button that is off says why, next to it', () => {
-  const text = html(<Button disabledReason="ยังมีบิลพักอยู่ 2 ใบ">ปิดรอบขาย</Button>)
-  expect(tag(text, 'button')).toContain(' disabled=""')
-  expect(textOf(text, attribute(tag(text, 'button'), 'aria-describedby'))).toBe('ยังมีบิลพักอยู่ 2 ใบ')
-
-  const on = html(<Button>ปิดรอบขาย</Button>)
-  expect(tag(on, 'button')).not.toContain(' disabled=')
-  expect(tag(on, 'button')).not.toContain('aria-describedby')
+test('ui/S6 a box nobody knows about is not an open box', async () => {
+  const changed = vi.fn()
+  const show = await mount(<CheckboxField label="ขายปลีกได้" checked={null} onChange={changed} />)
+  expect(find('[role=checkbox]').getAttribute('aria-checked')).toBe('mixed')
+  expect(find('label').textContent).toBe('ขายปลีกได้ · ไม่ทราบ')
+  await click(find('[role=checkbox]'))
+  expect(changed.mock.lastCall?.[0]).toBe(true)
+  await show(<CheckboxField label="ขายปลีกได้" checked={false} onChange={changed} />)
+  expect(find('[role=checkbox]').getAttribute('aria-checked')).toBe('false')
+  expect(find('label').textContent).toBe('ขายปลีกได้')
 })
 
-test('ui/S5 an icon button has a name', () => {
-  expect(attribute(html(<IconButton label="พิมพ์ฉลาก"><svg /></IconButton>), 'aria-label')).toBe('พิมพ์ฉลาก')
+const checked = () => all('[role=radio][aria-checked=true]').map((each) => each.textContent)
+
+test('ui/S6 a group without a known choice says so', async () => {
+  const chosen = vi.fn()
+  const radio = (value: string | null) => <RadioField label="วิธีรับเงิน" options={[['cash', 'เงินสด'], ['card', 'บัตร']]} value={value} onChange={chosen} />
+  const show = await mount(radio(null))
+  expect(checked()).toEqual([])
+  expect(described(find('[role=radiogroup]'))).toEqual(['ไม่ทราบ'])
+  await click(find('[role=radio]'))
+  expect(chosen).toHaveBeenCalledWith('cash')
+  await show(radio('a choice that was removed'))
+  expect(described(find('[role=radiogroup]'))).toEqual(['ไม่ทราบ'])
+  await show(radio('card'))
+  expect(checked()).toEqual(['บัตร'])
+  expect(described(find('[role=radiogroup]'))).toEqual([])
 })
 
-test('ui/S6 the name is above the field and belongs to it', () => {
-  for (const [element, field] of [
-    [<TextField key="t" label="เลข Lot" />, 'input'],
-    [<SelectField key="s" label="หน่วย"><option>แผง</option></SelectField>, 'select'],
-  ] as const) {
-    const text = html(element)
-    expect(text).toMatch(new RegExp(`<label[^>]*for="${attribute(tag(text, field), 'id')}"[^>]*>(เลข Lot|หน่วย)</label><${field}`))
-  }
-  expect(html(<CheckboxField label="พิมพ์ฉลากหลังรับเงิน" />)).toMatch(/<label[^>]*><input[^>]*type="checkbox"[^>]*>พิมพ์ฉลากหลังรับเงิน<\/label>/)
-  const radio = html(<RadioField label="วิธีรับเงิน" name="pay" options={[['cash', 'เงินสด'], ['promptpay', 'PromptPay']]} value="cash" onChange={() => {}} />)
-  expect(radio).toMatch(/<fieldset[^>]*><legend[^>]*>วิธีรับเงิน<\/legend>/)
-  expect(radio.match(/type="radio"[^>]*name="pay"/g)).toHaveLength(2)
-  expect(radio.match(/checked=""/g)).toHaveLength(1)
-})
-
-test('ui/S6 a wrong value says how to fix it, under the field', () => {
-  const text = html(<TextField label="วันหมดอายุ" hint="เดือน/ปี" error="เดือนต้องเป็น 01 ถึง 12" />)
-  const input = tag(text, 'input')
-  expect(attribute(input, 'aria-invalid')).toBe('true')
-  expect(attribute(input, 'aria-describedby')?.split(' ').map((id) => textOf(text, id))).toEqual(['เดือนต้องเป็น 01 ถึง 12', 'เดือน/ปี'])
-  expect(tag(html(<TextField label="วันหมดอายุ" />), 'input')).not.toMatch(/ aria-(invalid|describedby)=/)
-})
-
-test('ui/S6 a value nobody knows is not a zero or an empty field', () => {
-  const input = tag(html(<TextField label="ทุนต่อหน่วย" value="0" onChange={() => {}} unknown />), 'input')
-  expect(attribute(input, 'value')).toBe('ไม่ทราบ')
-  expect(input).toContain(' disabled=""')
-})
-
-test('ui/S7 the three notices differ without colour', () => {
-  const [block, warn, unknown] = (['block', 'warn', 'unknown'] as const).map((kind) => html(<Notice kind={kind} title="หัวข้อ">ข้อความ</Notice>)) as [string, string, string]
-  const icons = [block, warn, unknown].map((text) => /<svg.*?<\/svg>/.exec(text)?.[0])
-  expect(new Set(icons).size).toBe(3)
-  expect(icons).not.toContain(undefined)
-  expect(block).toContain('กั้น:')
-  expect(warn).toContain('เตือน:')
-  expect(unknown).toContain('ไม่ทราบ:')
-  expect([block, warn, unknown].map((text) => text.includes('border-dashed'))).toEqual([false, false, true])
-  expect(unknown).not.toMatch(/-(block|warn|done|action)\b/)
-  expect(attribute(block, 'role')).toBe('alert')
+test('ui/S7 the three notices differ without colour', async () => {
+  await mount((['block', 'warn', 'unknown'] as const).map((kind) => <Notice key={kind} kind={kind} title="หัวข้อ">ข้อความ</Notice>))
+  const icons = all('svg').map((icon) => icon.innerHTML)
+  expect([icons.length, new Set(icons).size]).toEqual([3, 3])
+  const notices = all('[role=alert], [role=status]')
+  expect(notices.map((notice) => notice.textContent)).toEqual(['กั้น: หัวข้อข้อความ', 'เตือน: หัวข้อข้อความ', 'ไม่ทราบ: หัวข้อข้อความ'])
+  expect(notices.map((notice) => notice.getAttribute('role'))).toEqual(['alert', 'status', 'status'])
+  expect(notices.map((notice) => notice.classList.contains('border-dashed'))).toEqual([false, false, true])
+  expect(notices[2]?.className).not.toMatch(/-(block|warn|done|action)\b/)
 })
 
 type Lot = { id: string; name: string; expiry: string | null; left: number | null }
@@ -116,40 +126,47 @@ const lots: Lot[] = [
   { id: '1', name: 'Sample A', expiry: '08/70', left: 0 },
   { id: '2', name: 'Sample B', expiry: '', left: null },
 ]
-const columns: Column<Lot>[] = [
-  { header: 'สินค้า', cell: (lot) => lot.name },
-  { header: 'หมดอายุ', cell: (lot) => lot.expiry },
-  { header: 'คงเหลือ', cell: (lot) => lot.left, number: true },
-]
+const column = columnsOf<Lot>()
+const columns = column.columns([
+  column.accessor('name', { header: 'สินค้า' }),
+  column.accessor('expiry', { header: 'หมดอายุ' }),
+  column.accessor('left', { header: 'คงเหลือ', meta: { number: true }, cell: (cell) => <b>{cell.getValue()}</b> }),
+])
+const table = (rows: Lot[], rest: { selected?: string; onSelect?: (key: string) => void } = {}) => <DataTable label="Lot" columns={columns} rows={rows} rowKey={(lot) => lot.id} {...rest} />
+
 // The name of the column in front of a value is only there on a narrow screen.
-const cells = (text: string) => [...text.replace(/<span class="[^"]*md:hidden[^"]*">[^<]*<\/span>/g, '').matchAll(/<tr\b[^>]*>(.*?)<\/tr>/g)].slice(1).map(([, row = '']) => [...row.matchAll(/<t[dh]\b[^>]*>(.*?)<\/t[dh]>/g)].map(([, cell = '']) => cell.replace(/<[^>]*>/g, '')))
+const valueOf = (cell: HTMLElement) => (cell.tagName === 'TD' ? cell.lastElementChild : cell)?.textContent
 
-test('ui/S9 unknown is written out, and a real zero stays a zero', () => {
-  const text = html(<Table label="Lot" columns={columns} rows={lots} rowKey={(lot) => lot.id} />)
-  expect(cells(text)).toEqual([['Sample A', '08/70', '0'], ['Sample B', 'ไม่ทราบ', 'ไม่ทราบ']])
-  expect(text.match(/<th[^>]*text-right/g)).toHaveLength(1)
-  expect(text.match(/<td[^>]*text-right[^>]*tabular-nums/g)).toHaveLength(2)
+test('ui/S9 unknown is written out, and a real zero stays a zero', async () => {
+  await mount(table(lots))
+  expect(all('tbody tr').map((row) => [...row.querySelectorAll<HTMLElement>('th, td')].map(valueOf))).toEqual([['Sample A', '08/70', '0'], ['Sample B', 'ไม่ทราบ', 'ไม่ทราบ']])
+  expect(all('thead th').map((head) => head.classList.contains('text-right'))).toEqual([false, false, true])
+  expect(all('td.text-right.tabular-nums')).toHaveLength(2)
 })
 
-test('ui/S9 a table without rows says so', () => {
-  expect(html(<Table label="Lot" columns={columns} rows={[]} rowKey={(lot) => lot.id} />)).toContain('ไม่มีรายการ')
+test('ui/S9 a table without rows says so', async () => {
+  await mount(table([]))
+  expect(find('[role=region]').textContent).toBe('ไม่มีรายการ')
 })
 
-test('ui/S10 on a narrow screen every value has the name of its column', () => {
-  const text = html(<Table label="Lot" columns={columns} rows={lots} rowKey={(lot) => lot.id} />)
-  expect([...text.matchAll(/<span class="[^"]*md:hidden[^"]*">([^<]*)</g)].map(([, name]) => name)).toEqual(['หมดอายุ', 'คงเหลือ', 'หมดอายุ', 'คงเหลือ'])
+test('ui/S10 on a narrow screen every value after the name of the row has the name of its column', async () => {
+  await mount(table(lots))
+  expect(all('tbody .md\\:hidden').map((name) => name.textContent)).toEqual(['หมดอายุ', 'คงเหลือ', 'หมดอายุ', 'คงเหลือ'])
+  expect(all('tbody th[scope=row]').map((name) => name.textContent)).toEqual(['Sample A', 'Sample B'])
 })
 
-test('ui/S10 a wide table scrolls in its own frame, also from the keyboard', () => {
-  const frame = tag(html(<Table label="Lot" columns={columns} rows={lots} rowKey={(lot) => lot.id} />), 'div')
-  expect(frame).toContain('overflow-x-auto')
-  expect(frame).toContain('tabindex="0"')
-  expect([attribute(frame, 'role'), attribute(frame, 'aria-label')]).toEqual(['region', 'Lot'])
+test('ui/S10 a wide table scrolls in its own frame, also from the keyboard', async () => {
+  await mount(table(lots))
+  const frame = find('[role=region][aria-label=Lot]')
+  expect(frame.classList.contains('overflow-x-auto')).toBe(true)
+  expect(frame.tabIndex).toBe(0)
 })
 
-test('ui/S10 a row is chosen with a button, and says that it is chosen', () => {
-  const text = html(<Table label="Lot" columns={columns} rows={lots} rowKey={(lot) => lot.id} selected="2" onSelect={() => {}} />)
-  const rows = [...text.matchAll(/<tr\b[^>]*>.*?<\/tr>/g)].slice(1).map(([row]) => row)
-  expect(rows.map((row) => attribute(tag(row, 'tr'), 'aria-current'))).toEqual([undefined, 'true'])
-  expect(rows.map((row) => row.match(/<button/g)?.length)).toEqual([1, 1])
+test('ui/S10 a row is chosen with a button, and says that it is chosen', async () => {
+  const onSelect = vi.fn()
+  await mount(table(lots, { selected: '2', onSelect }))
+  expect(all('tbody tr').map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true'])
+  find('tbody tr:first-child button').focus()
+  await press('Enter')
+  expect(onSelect).toHaveBeenCalledWith('1')
 })

@@ -22,3 +22,8 @@ test('an unreachable server never shows the last good answer', () => {
   expect(html).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้')
   expect(html).not.toContain('พร้อมใช้งาน')
 })
+
+test('a problem is read out once, not twice', () => {
+  const html = text(undefined, true)
+  expect(html.match(/ (aria-live|role)="(polite|status|alert)"/g)).toEqual([' aria-live="polite"'])
+})

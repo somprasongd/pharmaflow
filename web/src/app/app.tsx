@@ -14,7 +14,9 @@ export function App({ rights }: AppProps) {
   return <AppView path={usePath()} rights={rights} />
 }
 
-export function AppView({ path, rights }: AppProps & { path: string }) {
+export function AppView({ path: typed, rights }: AppProps & { path: string }) {
+  // Somebody may type /sale/ for /sale.
+  const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
   const page = groups.flatMap((group) => group.pages).find((each) => each.path === path)
   useEffect(() => {
@@ -28,7 +30,7 @@ export function AppView({ path, rights }: AppProps & { path: string }) {
     if (!pageExists(path)) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>
     return (
       <Page>
-        <Empty icon={Lock} action={<Button kind="primary" onClick={() => navigate('/dashboard')}>กลับ Dashboard</Button>}>
+        <Empty icon={Lock} action={<Button onClick={() => navigate('/dashboard')}>กลับ Dashboard</Button>}>
           <p className="font-semibold">ไม่มีสิทธิ์เปิดหน้านี้</p>
           <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
         </Empty>

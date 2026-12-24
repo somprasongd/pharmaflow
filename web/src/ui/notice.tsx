@@ -11,12 +11,19 @@ const kinds = {
   unknown: { word: 'ไม่ทราบ', role: 'status', Icon: CircleQuestionMark, look: 'border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground' },
 }
 
-type NoticeProps = { kind: keyof typeof kinds; title: string; children?: ReactNode; actions?: ReactNode }
+type NoticeProps = {
+  kind: keyof typeof kinds
+  title: string
+  children?: ReactNode
+  actions?: ReactNode
+  /** Inside a part of the page that is already read out when it changes. Otherwise it is read twice. */
+  quiet?: boolean
+}
 
-export function Notice({ kind, title, children, actions }: NoticeProps) {
+export function Notice({ kind, title, children, actions, quiet }: NoticeProps) {
   const { word, role, Icon, look } = kinds[kind]
   return (
-    <div role={role} className={`flex gap-2.5 rounded-md border px-3 py-2.5 text-md ${look}`}>
+    <div role={quiet ? undefined : role} className={`flex gap-2.5 rounded-md border px-3 py-2.5 text-md ${look}`}>
       <Icon className="mt-0.5 size-5 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="font-display font-semibold"><span className="sr-only">{word}: </span>{title}</p>

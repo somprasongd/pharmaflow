@@ -62,6 +62,11 @@ typography:
     lineHeight: 2.125rem
   dialog-title:
     fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 1.125rem
+    fontWeight: 600
+    lineHeight: 1.75rem
+  button-lg:
+    fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
     fontSize: 1.25rem
     fontWeight: 600
     lineHeight: 1.875rem
@@ -105,6 +110,16 @@ typography:
     fontSize: 0.875rem
     fontWeight: 400
     lineHeight: 1.375rem
+  table-header:
+    fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 0.8125rem
+    fontWeight: 600
+    lineHeight: 1.25rem
+  caption:
+    fontFamily: '"IBM Plex Sans Thai Looped", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 0.8125rem
+    fontWeight: 400
+    lineHeight: 1.25rem
   shortcut:
     fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace'
     fontSize: 0.8125rem
@@ -140,7 +155,7 @@ components:
   button-action:
     backgroundColor: "{colors.action}"
     textColor: "{colors.action-foreground}"
-    typography: "{typography.dialog-title}"
+    typography: "{typography.button-lg}"
     rounded: "{rounded.md}"
     height: "{spacing.control-lg}"
     padding: 0 20px
@@ -216,7 +231,7 @@ components:
   input-error-text:
     backgroundColor: "{colors.card}"
     textColor: "{colors.block}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.caption}"
   input-disabled:
     backgroundColor: "{colors.muted}"
     textColor: "{colors.muted-foreground}"
@@ -335,7 +350,7 @@ components:
   table-header:
     backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
-    typography: "{typography.label}"
+    typography: "{typography.table-header}"
   table-row:
     backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
@@ -447,10 +462,13 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 | `{typography.amount}` | ยอดต้องชำระ | `text-amount` |
 | `{typography.page-title}` | ชื่อหน้า | `text-2xl` |
 | `{typography.section-title}` | หัวข้อใหญ่ | `text-2xl` |
-| `{typography.dialog-title}` | หัวกล่องโต้ตอบ ปุ่มสำคัญที่สุดของหน้า | `text-xl` |
+| `{typography.button-lg}` | ปุ่มสำคัญที่สุดของหน้า | `text-xl` |
+| `{typography.dialog-title}` | หัวกล่องโต้ตอบ | `text-lg` |
 | `{typography.subheading}` | หัวข้อย่อย | `text-lg` |
 | `{typography.button}` | ปุ่มทั่วไป หัวกล่องเตือน | `text-base` |
-| `{typography.label}` | ชื่อช่อง ป้าย หัวตาราง | `text-sm` |
+| `{typography.label}` | ชื่อช่อง ป้าย | `text-sm` |
+| `{typography.table-header}` | หัวตาราง ชื่อกลุ่มใน Menu | `text-xs` |
+| `{typography.caption}` | คำอธิบายและวิธีแก้ใต้ช่องกรอก | `text-xs` |
 | `{typography.body-lg}` | ช่องยิง Barcode | `text-lg` |
 | `{typography.body}` | เนื้อหา ช่องกรอก | `text-base` |
 | `{typography.body-md}` | ตาราง Menu กล่องคำเตือน | `text-md` |
@@ -504,7 +522,11 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 รูปแบบนี้ไม่มีช่องสำหรับสีเส้นขอบ จึงเขียนเส้นเป็นชิ้นส่วนแยกที่สูง 1px หรือ 2px โค้ดจริงของแต่ละชิ้นกด "ดูโค้ด" ได้ใน `@design-system/dist/index.html`
 
+ส่วนประกอบของโปรแกรมอยู่ใน `web/src/ui` ปุ่ม ช่องกรอก ตาราง และกล่องสร้างจาก shadcn/ui บน Base UI ตารางใช้ TanStack Table ลองทุกชิ้นได้ที่หน้าตัวอย่างตอนพัฒนา `/samples.html`
+
 ### ปุ่ม
+
+ใน `Button` เลือกแบบด้วย `variant`: `action` · `default` คือ `button-primary` · `secondary` · `outline` · `ghost` ส่วน `size="sm"` คือ `button-small` และ `IconButton` คือ `button-icon`
 
 - **`button-action`**: ขั้นสำคัญที่สุดของหน้า เช่น รับเงิน สูงกว่าปุ่มอื่นเพื่อให้กดง่าย
 - **`button-action-hover`**: เขียวเข้มขึ้นหนึ่งขั้น
@@ -520,7 +542,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`button-icon`**: ต้องมี `aria-label` ทุกปุ่ม
 - **`shortcut-key`**: คีย์ลัดท้ายปุ่มที่ใช้บ่อย เช่น F4 เลี่ยง F1 F3 F5 F11 F12 เพราะเบราว์เซอร์ใช้อยู่
 
-ปุ่มที่กดไม่ได้ใช้พื้น `{colors.muted}` ตัวอักษร `{colors.muted-foreground}` และต้องเขียนเหตุผลไว้ข้างปุ่ม
+ปุ่มที่กดไม่ได้ใช้พื้น `{colors.muted}` ตัวอักษร `{colors.muted-foreground}` และต้องเขียนเหตุผลไว้ข้างปุ่ม · ระหว่างบันทึก ปุ่มกดซ้ำไม่ได้และบอกว่ากำลังบันทึก
 
 ### ช่องกรอก
 
@@ -528,6 +550,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`input-border`**: ขอบ 1px ถ้ากรอกผิดเปลี่ยนเป็น 2px สี `{colors.block}`
 - **`input-error-text`**: อยู่ใต้ช่อง บอกวิธีแก้
 - **`input-disabled`**: พื้นเทา ค่าที่ไม่รู้เขียนว่าไม่ทราบ
+- **ค่าที่ไม่รู้ในตัวเลือก**: รายการเลือกและชุดปุ่มเขียนว่าไม่ทราบและไม่เลือกค่าแรกให้ ช่องกามีขีดกลางและคำว่าไม่ทราบ ไม่ใช่ช่องว่าง
 - **`search-field`**: ช่องค้นหาและยิง Barcodeของหน้าขาย ใหญ่กว่าช่องอื่นเพราะใช้ทุกบิล
 - **`focus-ring`**: เส้น 2px ห่างจากขอบ 2px
 - **`focus-ring-on-plum`**: บนพื้นม่วงใช้เขียวตอง ใส่คลาส `on-plum` ที่กรอบ
@@ -558,14 +581,20 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 - **`status-bar`**: แถบบน บอก Online/Offline รอบขาย เภสัชกร และเครื่อง
 - **`menu-item`**: Menu 8 กลุ่มบนพื้นม่วง ชื่อกลุ่มเป็นหัวข้อเล็ก หน้าอยู่ใต้กลุ่มและมีไอคอน ไม่ต้องกางหรือหุบ
-- **`menu-item-active`**: พื้นสว่างขึ้นและตัวอักษรเขียวตอง
-- **`table-header`**: เส้นล่างเข้มกว่าเส้นแบ่งแถว
+- **`menu-item-active`**: พื้นสว่างขึ้น ตัวอักษรเขียวตองและหนา · Menu ที่เหลือแต่ไอคอนมีขีด 3px ด้านซ้าย แถบล่างของจอแคบมีขีด 3px ด้านบน เพื่อไม่ใช้สีอย่างเดียว
+- **`table-header`**: ตัวเล็กสีเทา เส้นล่างเหมือนเส้นแบ่งแถว
 - **`table-row`**: แถวสูงตามเนื้อหา
 - **`table-row-hover`**: พื้นม่วงจางมาก
 - **`table-row-selected`**: พื้นม่วงจาง
 - **`divider`**: เส้นแบ่ง 1px
 - **`total-amount`**: ยอดต้องชำระ ตัวใหญ่ที่สุดในหน้า
-- **`dialog`**: ใช้เมื่อต้องหยุดตัดสินใจจริง รวมทุกเรื่องไว้กล่องเดียว กด Enter ไปที่ปุ่มยืนยัน กด Esc ปิด · หัวกล่องมีปุ่มปิด ปุ่มยืนยันอยู่ขวาล่าง · จอแคบกว่า 640px กล่องชิดขอบล่างและปุ่มเต็มความกว้าง
+- **`dialog`**: ใช้เมื่อต้องหยุดตัดสินใจจริง รวมทุกเรื่องไว้กล่องเดียว กด Esc ปิด · หัวกล่องมีปุ่มปิด ปุ่มยืนยันอยู่ขวาล่าง · จอแคบกว่า 640px กล่องชิดขอบล่างและปุ่มเต็มความกว้าง
+
+กล่องเปิดแล้วโฟกัสอยู่ที่ช่องกรอกแรก กด Enter ในช่องคือยืนยัน ถ้าไม่มีช่องกรอก โฟกัสอยู่ที่ตัวกล่อง ต้องกด Tab ไปที่ปุ่มยืนยันก่อน Enter จึงยืนยัน
+
+**เครื่องยิง Barcode ห้ามยืนยันกล่อง** เพราะเครื่องยิงพิมพ์รหัสเร็วแล้วกด Enter ให้เอง กล่องจึงไม่รับ Enter ที่ตามหลังคีย์ก่อนหน้าไม่ถึง 50 มิลลิวินาที และไม่รับ Enter ที่กดค้าง กฎนี้กันไม่ได้เมื่อเครื่องยิงช้ากว่านั้นหรือตั้งให้เว้นจังหวะก่อน Enter และรหัสที่ยิงยังเข้าไปอยู่ในช่องที่โฟกัสอยู่
+
+ระหว่างบันทึก กล่องอยู่ที่เดิม ปิดและกดซ้ำไม่ได้ ถ้าบันทึกไม่สำเร็จกล่องยังเปิดอยู่ให้ลองใหม่
 
 ## Do's and Don'ts
 
