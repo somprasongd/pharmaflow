@@ -53,12 +53,12 @@ function standing(root, work, who, before) {
 // way, by itself or with others as in ./internal/..., and with the backslashes of Windows, which code
 // writes twice.
 function namesOf(file) {
-  if (!/\.go$|^db\//.test(file)) return [basename(file)]
+  if (!/\.go$|^(cmd|internal|db)\//.test(file)) return [basename(file)]
   const parts = dirname(file).split('/')
   const found = [basename(file), './...', 'pharmaflow/...']
   // A folder of one word, like db, is a word in much else.
-  if (parts.length > 1) found.push(dirname(file))
-  if (parts[0] === 'db') found.push('./db')
+  found.push(parts.length > 1 ? dirname(file) : `pharmaflow/${dirname(file)}`)
+  if (parts[0] === 'db') found.push('./db', 'pharmaflow/db')
   for (let i = 0; i < parts.length; i++) {
     found.push(`./${parts.slice(i).join('/')}`)
     for (let j = i + 1; j <= parts.length; j++) found.push(`${i ? './' : ''}${parts.slice(i, j).join('/')}/...`)
@@ -82,7 +82,8 @@ export function touches(root, { base, changed, callers }, since) {
   const words = [...new Set(changed.flatMap(namesOf))].map((w) => w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&'))
   const text = execFileSync('git', ['cat-file', '--batch', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 29, input: `${code.join('\0')}\0` })
   // Git says of a file that is not there: <commit>:<file> missing.
-  return new RegExp(`(?<![\\w-])(${words.join('|')})(?![\\w-])`).test(text.replace(/^[0-9a-f]+:.* missing$/gm, ''))
+  const missing = new Set(code.map((f) => `${f} missing`))
+  return new RegExp(`(?<![\\w-])(${words.join('|')})(?![\\w-])`).test(text.split('\n').filter((l) => !missing.has(l)).join('\n'))
 }
 
 /**

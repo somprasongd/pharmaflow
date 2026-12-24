@@ -75,6 +75,14 @@ test('merge/S5 what main may change without another review', async (t) => {
   assert.ok(since('go run ./internal/modules/sale', 'true', ['internal/modules/sale/sale.go']))
   assert.ok(since('true', 'go test ./db/...', ['db/migrations/00005_sale_lines.sql']))
   assert.ok(since('true', 'go test ./db', ['db/migrations/00005_sale_lines.sql']))
+  for (const [file, use] of [
+    ['web/embed.go', 'go vet github.com/somprasongd/pharmaflow/web'],
+    ['db/migrations.go', 'go vet github.com/somprasongd/pharmaflow/db'],
+    ['db/migrations/00005_sale_lines.sql', 'go vet github.com/somprasongd/pharmaflow/db'],
+    ['internal/modules/sale/queries.sql', 'go test ./internal/modules/sale'],
+    ['internal/modules/sale/sale.go', 'ab: sale.go missing'],
+  ]) assert.ok(since('true', use, [file]), use)
+  assert.ok(!since('true', 'npm run web', ['web/embed.go']))
   // A folder of one word is a word in much else.
   assert.ok(!since('true', "import '@/api/client'", ['api/openapi.yaml']))
   assert.ok(since('true', 'lint api/openapi.yaml', ['api/openapi.yaml']))
