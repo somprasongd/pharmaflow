@@ -6,7 +6,7 @@
 #  - CI calls these same targets.
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev gen check test build verify
+.PHONY: help setup dev gen check test build verify review
 
 help:
 	$(info make setup   Install dependencies (needs Go and Node.js))
@@ -16,6 +16,7 @@ help:
 	$(info make test    Run all tests with a real PostgreSQL)
 	$(info make build   Build everything into bin/)
 	$(info make verify  Run what this change needs before a merge, and write the pass)
+	$(info make review  Print what a reviewer needs, after make verify has passed)
 	@exit 0
 
 setup:
@@ -41,3 +42,6 @@ build:
 
 verify:
 	node tools/verify.mjs
+
+review:
+	@node tools/review.mjs
