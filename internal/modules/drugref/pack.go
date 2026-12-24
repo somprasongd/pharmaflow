@@ -22,7 +22,6 @@ const Format = 1
 const (
 	MaxPackSize = 8 << 20  // of the zip; whoever receives a file stops reading here
 	maxExpanded = 32 << 20 // of all files in it together
-	maxFiles    = 100
 	maxAbout    = 16 << 10 // of manifest.json and latest.json
 	maxRows     = 100_000  // of one file: there are no more numbers
 	maxName     = 300      // letters in a cell

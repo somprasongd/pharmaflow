@@ -28,10 +28,7 @@ type manifest struct {
 	Files   map[string]string `json:"files"` // name → SHA-256
 }
 
-var (
-	plainName = regexp.MustCompile(`^[a-z][a-z0-9_]*\.(csv|json)$`)
-	hexSum    = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
+var hexSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func fileName(version int) string { return fmt.Sprintf("drug-content-%d.zip", version) }
 
@@ -110,15 +107,9 @@ func unpack(file []byte) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("เปิดไฟล์ zip ไม่ได้: %w", err)
 	}
-	if len(z.File) > maxFiles {
-		return nil, errors.New("มีไฟล์ในแพ็กเกจมากผิดปกติ")
-	}
 	left := int64(maxExpanded)
 	files := map[string][]byte{}
 	for _, f := range z.File {
-		if !plainName.MatchString(f.Name) {
-			return nil, fmt.Errorf("ชื่อไฟล์ %.40q ในแพ็กเกจไม่ถูก", f.Name)
-		}
 		if _, twice := files[f.Name]; twice {
 			return nil, fmt.Errorf("ไฟล์ %.40q ในแพ็กเกจซ้ำ", f.Name)
 		}
@@ -177,7 +168,7 @@ func readManifest(files map[string][]byte) (manifest, error) {
 	if m.Format < 1 || m.Version < 1 {
 		return m, fmt.Errorf("%s: เลขรูปแบบหรือเลขรุ่นไม่ถูก", manifestFile)
 	}
-	for name := range files {
+	for name := range files { // also refuses every path that leads somewhere else
 		if columns[name] == nil && name != manifestFile {
 			return m, fmt.Errorf("ไม่รู้จักไฟล์ %.40q ในแพ็กเกจ", name)
 		}

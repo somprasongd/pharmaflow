@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"reflect"
@@ -274,10 +275,18 @@ func TestHostile(t *testing.T) {
 		notRead(t, append(bytes.Clone(good), make([]byte, MaxPackSize)...), "ใหญ่")
 	})
 
-	// Two hundred megabytes of zeros become two hundred kilobytes.
-	zeros := make([]byte, 200<<20)
+	// Four hundred megabytes of zeros become four hundred kilobytes.
+	zeros := make([]byte, 400<<20)
 	t.Run("OPS-06/S9 grows when opened", func(t *testing.T) {
 		bomb := zipped(t, append(entries(without(files, "aliases.csv")), entry{"aliases.csv", zeros})...)
+		sparing(t, func() { notRead(t, bomb, "ใหญ่") })
+	})
+	t.Run("OPS-06/S9 grows a little in every file", func(t *testing.T) {
+		list := entries(files)
+		for i := range 30 {
+			list = append(list, entry{fmt.Sprintf("f%d.csv", i), zeros[:maxExpanded/2]})
+		}
+		bomb := zipped(t, list...)
 		sparing(t, func() { notRead(t, bomb, "ใหญ่") })
 	})
 	t.Run("OPS-06/S9 grows and hides it", func(t *testing.T) {
@@ -367,14 +376,15 @@ func without(files map[string][]byte, name string) map[string][]byte {
 	return rest
 }
 
-// sparing fails when f takes more memory than an honest pack needs.
+// sparing fails when f takes much more memory than the largest pack that is allowed. A buffer that
+// grows is counted at every size it had.
 func sparing(t *testing.T, f func()) {
 	t.Helper()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	f()
 	runtime.ReadMemStats(&after)
-	if used := after.TotalAlloc - before.TotalAlloc; used > maxExpanded {
+	if used := after.TotalAlloc - before.TotalAlloc; used > 6*maxExpanded {
 		t.Errorf("took %d MB", used>>20)
 	}
 }

@@ -1,6 +1,7 @@
 package drugref
 
 import (
+	"archive/zip"
 	"bytes"
 	"os"
 	"strings"
@@ -117,6 +118,18 @@ func TestBuild(t *testing.T) {
 		})
 	}
 
+	t.Run("OPS-06/S1 says nothing about when it was made", func(t *testing.T) {
+		z, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range z.File {
+			if f.Modified.Year() >= 1980 || len(f.Extra) > 0 {
+				t.Errorf("%s has a time", f.Name)
+			}
+		}
+	})
+
 	fewer := strings.SplitAfterN(aliases, "\n", 3)
 	t.Run("OPS-06/S2 a row is gone", func(t *testing.T) {
 		notBuilt(t, first, source("2", "", fewer[0]+fewer[1], ""), "ALI-00002")
@@ -189,6 +202,8 @@ func TestWrongContent(t *testing.T) {
 	good := build(t, nil, source("1", "", "", ""))
 	code, barcode := strings.Repeat("1", 7), strings.Repeat("9", 13) // not real codes, and not written out
 	for _, c := range []struct{ name, file, content, want string }{
+		{"OPS-06/S3 new number twice", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,เอกสารสมมติ\nALI-00003,ING-00002,Made-up Y,เอกสารสมมติ\n", "ALI-00003"},
+		{"OPS-06/S3 new ingredient twice", "ingredients.csv", ingredients + "ING-00004,Made-up X,,,เอกสารสมมติ\nING-00004,Made-up Y,,,เอกสารสมมติ\n", "ING-00004"},
 		{"OPS-06/S4 other name of nothing", "aliases.csv", aliases + "ALI-00003,ING-00009,Made-up X,เอกสารสมมติ\n", "ING-00009"},
 		{"OPS-06/S4 duplicate of nothing", "ingredients.csv", ingredients + "ING-00004,Made-up X,,ING-00009,เอกสารสมมติ\n", "ING-00009"},
 		{"OPS-06/S4 duplicate of itself", "ingredients.csv", ingredients + "ING-00004,Made-up X,,ING-00004,เอกสารสมมติ\n", "ING-00004"},
