@@ -25,7 +25,7 @@
 | [0009](0009-go-modular-monolith.md) | เซิร์ฟเวอร์เป็น Go โปรแกรมเดียว | ตัดสินแล้ว |
 | [0010](0010-react-pwa.md) | หน้าเว็บเป็น React แบบ PWA | ตัดสินแล้ว |
 | [0011](0011-no-extra-services.md) | ไม่มีบริการอื่นนอกจากโปรแกรมกับ PostgreSQL | ตัดสินแล้ว |
-| [0012](0012-windows-installer-in-shop.md) | ในร้านใช้ตัวติดตั้ง Windows ไม่ใช้ Docker | ตัดสินแล้ว |
+| [0012](0012-windows-installer-in-shop.md) | ในร้านใช้ตัวติดตั้ง Windows ไม่ใช้ Docker | ตัดสินแล้ว ส่วนที่ไม่ใช้ Docker และส่วนใบรับรองถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
 | [0013](0013-shop-https-by-name.md) | HTTPS ในร้านด้วยใบรับรองและชื่อของร้านเอง | ตัดสินแล้ว |
 | [0014](0014-print-helper-and-image-labels.md) | พิมพ์ผ่านโปรแกรมช่วยพิมพ์ และส่งฉลากเป็นภาพ | เสนอ |
 | [0015](0015-encrypted-tested-backups.md) | สำรองด้วย pg_dump ทดสอบกู้ก่อนเข้ารหัส | ตัดสินแล้ว |
@@ -45,7 +45,8 @@
 | [0029](0029-small-shop-payroll.md) | คิดค่าแรงร้านเล็กในระบบ ไม่ทำระบบบุคคลเต็มรูป | ตัดสินแล้ว |
 | [0030](0030-entity-transaction-reads-all-writes-one.md) | งานที่แตะหลายสาขาอ่านได้ทุกสาขา แต่เขียนได้ทีละสาขา | ตัดสินแล้ว |
 | [0031](0031-approval-proof-and-lost-devices.md) | พิสูจน์ว่าใครอนุมัติและใครขาย และรับมือเครื่องหาย | ตัดสินแล้ว |
-| [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ตัดสินแล้ว |
+| [0032](0032-sign-installer-as-individual.md) | เซ็นชื่อตัวติดตั้ง Windows ในชื่อบุคคล ด้วยใบรับรองที่เซ็นบนคลาวด์ | ถูกแทนด้วย [0033](0033-docker-first-unsigned-installer.md) |
+| [0033](0033-docker-first-unsigned-installer.md) | แนะนำให้ติดตั้งผ่าน Docker และไม่เซ็นชื่อตัวติดตั้ง Windows | ตัดสินแล้ว |
 
 ## เพิ่มหรือเปลี่ยน
 
