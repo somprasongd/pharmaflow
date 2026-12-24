@@ -5,17 +5,32 @@ linters:
   enable:
     - bodyclose
     - errorlint
+    - forbidigo
     - gosec
     - nolintlint
     - rowserrcheck
     - sqlclosecheck
   settings:
+    # gosec does not see SQL that is put together by hand and run with pgx, so running SQL from
+    # Go code is refused as a whole: write it in queries.sql, where sqlc keeps values apart.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: \.(Exec|ExecParams|ExecPrepared|ExecStatement|Query|QueryRow|Queue|QueuedQuery|SendBatch|BeginQuery|CommitQuery|Prepare|CopyFrom|CopyTo|SendQuery\w+|SendPrepare|(Exec|Query|QueryRow|Prepare)Context)$
+          pkg: ^(github\.com/jackc/pgx/v5|github\.com/pressly/goose/v3|database/sql)(/|$)
+          msg: write the SQL in queries.sql and call what sqlc generates
+        - pattern: \.(Exec|ExecParams|ExecPrepared|ExecStatement|Query|QueryRow|SendBatch|CopyFrom|CopyTo|SendQuery\w+|SendPrepare|(Exec|Query|QueryRow|Prepare)Context)$ # an interface of ours around a connection
+          pkg: ^github\.com/somprasongd/pharmaflow(/|$)
+          msg: write the SQL in queries.sql and call what sqlc generates
     nolintlint:
       require-explanation: true
       require-specific: true
   exclusions:
     presets:
       - std-error-handling # defer x.Close() without looking at the error
+    rules:
+      - path: _test\.go$ # tests prepare their data with SQL of their own
+        linters: [forbidigo]
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

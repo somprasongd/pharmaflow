@@ -74,6 +74,24 @@ func CheckImports(m Modules, packages []string) (problems []string) {
 	return problems
 }
 
+// CheckSeen takes the same lines for ./... and refuses imports of our own code that is not among
+// them: testdata, folders that start with _ or . and what go.mod ignores. Lint never reads those.
+func CheckSeen(packages []string) (problems []string) {
+	seen := map[string]bool{}
+	for _, line := range packages {
+		name, _, _ := strings.Cut(line, " ")
+		seen[strings.TrimSpace(name)] = true
+	}
+	for _, line := range packages {
+		for i, name := range strings.Fields(line) {
+			if i > 0 && strings.HasPrefix(name, repo) && !seen[name] {
+				problems = append(problems, fmt.Sprintf("%s: no lint or test looks into %s", strings.Fields(line)[0], name))
+			}
+		}
+	}
+	return problems
+}
+
 func moduleOf(pkg string) (string, bool) {
 	rest, ok := strings.CutPrefix(pkg, "internal/modules/")
 	name, _, _ := strings.Cut(rest, "/")

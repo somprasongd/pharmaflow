@@ -58,7 +58,7 @@ func admin(t testing.TB, url, sql string) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, sql); err != nil {
+	if _, err := conn.Exec(ctx, sql); err != nil { //nolint:forbidigo // creates and drops databases that only the tests use
 		t.Fatal(err)
 	}
 }

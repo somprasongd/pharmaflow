@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { saysGenerated } from './claimed.mjs'
 import { parseDiff, weakened } from './guard.mjs'
 import { impact, isGenerated, readGoImports, readWebImports } from './impact.mjs'
 import { govulncheck } from './pinned.mjs'
@@ -255,6 +256,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
     return { ok }
   }
   const needs = impact(change.changed, { goImports: readGoImports(root), webImports: readWebImports(root) })
+  needs.generate ||= change.changed.some((f) => !f.startsWith('spikes/') && saysGenerated(root, f))
   const weaker = weakened(parseDiff(git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])))
   const { screens } = needs
   log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันชุดเต็ม' : 'รันเฉพาะที่กระทบ'}`)

@@ -15,7 +15,7 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, problems := ParseModules(string(text))
-	list := exec.Command("go", "list", "-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}`, "./internal/...")
+	list := exec.Command("go", "list", "-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}`, "./...")
 	list.Dir = "../.."
 	list.Stderr = os.Stderr
 	out, err := list.Output()
@@ -23,6 +23,7 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	problems = append(problems, CheckImports(m, strings.Split(string(out), "\n"))...)
+	problems = append(problems, CheckSeen(strings.Split(string(out), "\n"))...)
 	problems = append(problems, CheckSQL(m, os.DirFS("../.."))...)
 	for _, p := range problems {
 		t.Error(p)
@@ -59,6 +60,14 @@ func TestCheckImports(t *testing.T) {
 		{"server uses modules", p + "server " + p + "modules/sale", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) { expect(t, CheckImports(m, []string{c.line}), c.want) })
+	}
+}
+
+func TestCheckSeen(t *testing.T) {
+	main, server := repo+"cmd/pharmaflow", repo+"internal/server"
+	expect(t, CheckSeen([]string{main + " fmt " + server, server + " fmt", ""}), "")
+	for _, hidden := range []string{"cmd/pharmaflow/testdata/x", "internal/server/_x", "spikes/y"} {
+		expect(t, CheckSeen([]string{main + " " + server + " " + repo + hidden, server}), "no lint or test looks into "+repo+hidden)
 	}
 }
 

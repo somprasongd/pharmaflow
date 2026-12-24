@@ -10,13 +10,13 @@ const repo = 'github.com/somprasongd/pharmaflow/'
 const isDoc = (f) => /^(docs|spikes|test\/(scenarios|manual))\//.test(f) || /^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f)
 // What an AI is told to do. Claude reads these files in every folder, and Windows ignores their case.
 export const isOrders = (f) => /(^|\/)(\.claude(\/|$)|(claude(\.local)?|review|agents)\.md$)/i.test(f) || f === 'docs/design/11-ai-sdlc.md'
-// The gate itself and everything that decides how code is built.
+// The gate itself and everything that decides how code is built, with the names that a tool reads instead of ours.
 export const isTooling = (f) =>
   isOrders(f) ||
   /^(tools|\.github)\//.test(f) ||
-  /^(Makefile|go\.(mod|sum)|package(-lock)?\.json|compose\.yaml|sqlc\.yaml|\.golangci\.yml|\.gitleaks\.toml|\.gitattributes|\.gitignore)$/.test(f) ||
+  /^((GNU)?Makefile|go\.(mod|sum|work|work\.sum)|package(-lock)?\.json|npm-shrinkwrap\.json|\.npmrc|compose\.yaml|sqlc\.(ya?ml|json)|\.golangci\.\w+|\.gitleaks\.toml|\.gitattributes|\.gitignore)$/i.test(f) ||
   /^design-system\/[^/]+\.mjs$/.test(f) ||
-  /^(web|design-system|packages\/[^/]+)\/(package\.json|tsconfig\.json|\.oxlintrc\.json|[^/]+\.config\.ts)$/.test(f)
+  /^(web|design-system|packages\/[^/]+)\/(package\.json|\.npmrc|tsconfig[^/]*\.json|\.?oxlint[^/]*|[^/]+\.(config|workspace)\.\w+)$/i.test(f)
 const isWeb = (f) => /^(web|assets|design-system|packages)\//.test(f)
 // Behind or around every screen: the server that serves them all, and the web app outside its features.
 const isShared = (f) => /^(cmd\/pharmaflow|internal\/server|design-system|web\/public|web\/src\/app)\//.test(f) || /^web\/[^/]+$/.test(f)
