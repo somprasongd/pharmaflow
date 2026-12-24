@@ -46,12 +46,15 @@ ADR ที่สถานะเป็น "เสนอ" ยังไม่ได
 
 ## คำสั่ง
 
-รันใน `design-system/` ต้องมี Node ครั้งแรกรัน `npm ci` ก่อน
+รันที่ราก repo ต้องมี Node และ GNU Make พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
 
 ```
-npm run build    สร้าง dist/index.html และตรวจความชัดของสี
-npm run lint     ตรวจ DESIGN.md เทียบกับ tokens.css
+make setup    ลงของที่ต้องใช้ ครั้งแรกครั้งเดียว
+make build    สร้าง design-system/dist/index.html และตรวจความชัดของสี
+make check    ตรวจ DESIGN.md เทียบกับ tokens.css
 ```
+
+ไม่มี `make` ให้รัน `npm ci`, `npm run build` และ `npm run lint` ใน `design-system/` แทน · เพิ่มคำสั่งใหม่ใน [Makefile](Makefile) เมื่อใช้ได้จริงเท่านั้น
 
 แก้ `tokens.css` แล้วต้องแก้ `DESIGN.md` ให้ตรง ธีมของร้านและโหมดมืดอยู่ใน `themes.css` แก้ไฟล์ใดก็ต้องรันทั้งสองคำสั่งให้ผ่าน
 

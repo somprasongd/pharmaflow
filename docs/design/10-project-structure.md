@@ -39,6 +39,7 @@ pharmaflow/
 ├─ .github/workflows/       ci.yml, release.yml · ไม่มี deploy อัตโนมัติ
 ├─ compose.yaml             PostgreSQL สำหรับคนพัฒนาเท่านั้น ไม่ใช้พอร์ต 5432
 ├─ .env.example
+├─ Makefile                 รวมคำสั่งทั้งหมด (ข้อ 9)
 ├─ go.mod                   Go module เดียว
 └─ package.json             npm workspaces: web, packages/*, design-system
 ```
@@ -191,15 +192,24 @@ packages/rules/src/
 
 ## 9. คำสั่ง โค้ดที่สร้าง และ CI
 
-ใช้ npm ที่ราก repo เป็นทางเข้าเดียว ใช้ได้เหมือนกันบน Windows และ Linux
+[Makefile](../../Makefile) ที่ราก repo เป็นทางเข้าเดียว คนพัฒนากับ CI เรียกคำสั่งเดียวกัน พิมพ์ `make` เพื่อดูว่าตอนนี้มีอะไรใช้ได้
 
-| คำสั่ง | ทำอะไร |
-|---|---|
-| `npm run dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ |
-| `npm run gen` | สร้างโค้ดจาก `api/` และ `queries.sql` |
-| `npm run check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system |
-| `npm test` | กติกา เว็บ และ Go กับ PostgreSQL จริง |
-| `npm run build` | เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ → ตัวติดตั้ง |
+| คำสั่ง | ทำอะไร | เริ่มมี |
+|---|---|---|
+| `make setup` | ลงของที่ต้องใช้ | มีแล้ว (design system) |
+| `make check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system | มีแล้ว (design system) |
+| `make build` | design system → เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ | มีแล้ว (design system) |
+| `make dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ | P1.1 |
+| `make gen` | สร้างโค้ดจาก `api/` และ `queries.sql` | P1.1 |
+| `make test` | กติกา เว็บ และ Go กับ PostgreSQL จริง | P1.1 |
+| `make migration name=…` | สร้างไฟล์ migration ลำดับถัดไป | P1.1 |
+| `make installer` | รวมเป็นตัวติดตั้ง Windows | P1.1 |
+| `make e2e` | ทดสอบในเบราว์เซอร์ | P1.3 |
+| `make compat` | ทดสอบกับข้อมูลทุกรุ่นที่แจกแล้ว | P1.6 |
+
+- เพิ่มคำสั่งเมื่อใช้ได้จริงเท่านั้น
+- แต่ละคำสั่งเรียกเครื่องมือตรง ๆ และใช้ได้ทั้งใน cmd และ sh งานที่ต้องเขียนหลายขั้นอยู่ใน `tools/` ไม่เขียนใน Makefile
+- Windows ไม่มี `make` มาให้ ลงด้วย `winget install ezwinports.make` · ร้านไม่ต้องใช้ เพราะมีไว้สำหรับคนพัฒนา
 
 | ต้นทาง | เครื่องมือ | ได้ |
 |---|---|---|
@@ -211,7 +221,7 @@ packages/rules/src/
 - `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 18 · Go กับ 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
 
-**วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `npm run check` และ `npm test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
+**วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `make check` และ `make test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
 
 ## 10. สร้างส่วนไหนเมื่อไร
 
