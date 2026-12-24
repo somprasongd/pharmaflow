@@ -8,6 +8,7 @@
 
 ## ร้านและผู้ใช้
 - **organization**: name · **shop** (หนึ่งแถว = หนึ่งสาขา): organization_id, code, name, address_short, tax_address, license_no, tax_id, tax_branch, phone, pharmacist_name, vat_registered, vat_rate, logo, currency
+- **shop_option** (เรื่องที่ยังไม่ยืนยัน): shop_id, key, enabled, enabled_by, enabled_at, reason, answer (ทำได้/มีเงื่อนไข/ทำไม่ได้), answered_by, answer_ref, answer_date, condition, file_object_id · ไม่มีแถว = ปิด · เปลี่ยนทุกครั้งลง `audit_log`
 - **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
 - **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
 - **staff_shop**: staff_id, shop_id, role (พนักงานหนึ่งคนอยู่ได้หลายสาขา)
@@ -76,7 +77,7 @@
 - **audit_log**: actor, device, action, entity, before, after, reason
 
 ## ไฟล์แนบ
-- **file_object**: organization_id, shop_id (ว่าง = ใช้ร่วม), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้), storage_key, sha256, mime, size, is_health_data, encrypted, deleted_at
+- **file_object**: organization_id, shop_id (ว่าง = ใช้ร่วม), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน), storage_key, sha256, mime, size, is_health_data, encrypted, deleted_at
 - ตารางที่มีรูปหรือไฟล์อ้าง `file_object_id` ไม่เก็บตัวไฟล์ในฐานข้อมูล ([08](08-tech-stack.md) ข้อ 11)
 
 ## กติกาที่ต้องบังคับในฐานข้อมูลหรือเซิร์ฟเวอร์
@@ -88,6 +89,7 @@
 5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
 7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log
+8. เซิร์ฟเวอร์อ่าน `shop_option` เองทุกครั้งที่ตรวจบิล ไม่เชื่อค่าจากเครื่อง และตรวจสิทธิ์ผู้เปิดตามเรื่อง
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
