@@ -67,7 +67,7 @@
 - **shift**: device_id, status (open, awaiting_count, closed), opened_at, cutoff_at, counted_at, auto_opened, prev_shift_id, opened_by, closed_by, opening_float, expected_cash, counted_cash?, counted_with_shift_id?, cash_removed, diff_reason · **cash_movement**: type, amount, ref
 - **sale**: legal_entity_id, bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, staff_unlock_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
-- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, approved_hash (ค่าแฮชของทุกช่องที่การอนุมัติครอบ), gates, method (PIN/ตั๋ว), result, drug_db_version · **approval_ticket**: event_id, device_id, pharmacist_id, token_hash, expires_at, used_at, cancelled_at · **single_pin_consent**: shop_id, staff_id, accepted_at, revoked_at, revoked_by
+- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, approved_hash (ค่าแฮชของทุกช่องที่การอนุมัติครอบ), gates, method (PIN/ตั๋ว), result, drug_db_version · **approval_ticket**: event_id, device_id, pharmacist_id, token_hash, viewed_hash (บิลตอนขอดู ยกเว้นเหตุผล), approved_hash, expires_at, used_at, cancelled_at · **single_pin_consent**: shop_id, staff_id, accepted_at, revoked_at, revoked_by
 - **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
 - **sale_payment**: method, amount, tendered, change, reference, platform, confirmed_by/at · **sale_warning**: type, detail, override_reason, acknowledged_by
 - **sale_return** + lines + **sale_return_line_lot** (lot_id, qty_base): refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
@@ -121,7 +121,7 @@
    - เลขล็อต วันผลิต และวันหมดอายุ ใน `lot` และ `goods_receipt_line` (STK-11)
    - ทุนใน `lot` และ `sale_line_lot` เมื่อแก้ใบรับ (BUY-05)
    - `paid_at` และ `reversed_by_id` ของค่าใช้จ่าย (กติกา 14)
-   - `locked_at` และ `result` ของ `staff_unlock` กับ `result` ของ `dispense_approval` เติมเมื่อล็อกจอหรือตรวจแล้ว · `used_at` และ `cancelled_at` ของ `approval_ticket` · `revoked_at` และ `revoked_by` ของ `single_pin_consent`
+   - `locked_at` และ `result` ของ `staff_unlock` กับ `result` ของ `dispense_approval` เติมเมื่อล็อกจอหรือตรวจแล้ว · `approved_hash`, `used_at` และ `cancelled_at` ของ `approval_ticket` · `revoked_at` และ `revoked_by` ของ `single_pin_consent`
    - PIN ที่เข้ารหัสใน `sync_event.payload` ลบเมื่อตรวจแล้ว ข้อนี้ข้อเดียวที่**ไม่เก็บค่าเดิม**
    - ค่าใน `temp_reading` (LAW-04) ค่าเดิมอยู่ใน `history`
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
