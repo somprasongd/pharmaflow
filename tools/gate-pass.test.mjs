@@ -4,6 +4,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { always, repo, verified } from './gate-repo.mjs'
+import { root } from './run.mjs'
+import { impact } from './impact.mjs'
 import { pass, passFor, sameAsRepo, upToDate, verify } from './verify.mjs'
 
 const quiet = () => {}
@@ -124,4 +126,27 @@ test('gate/S4 generated code that is out of date', async (t) => {
   const r = repo(t)
   await upToDate(r.root, async () => {})
   await assert.rejects(upToDate(r.root, async () => r.write('api.gen.go', 'new\n')), /api\.gen\.go/)
+})
+
+test('gate/S22 the guard of main reads a change to the guard', async (t) => {
+  const r = repo(t)
+  for (const f of ['guard', 'impact', 'scenarios', 'run']) r.write(`tools/${f}.mjs`, readFileSync(join(root, 'tools', `${f}.mjs`), 'utf8'))
+  r.write('a_test.go', 'package a\n\nfunc TestA(t *testing.T) {\n}\n')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  r.remove('a_test.go')
+  r.write('tools/guard.mjs', 'export const weakened = () => []\nexport const parseDiff = () => []\n')
+  const { receipt } = await verified(r)
+  assert.ok(receipt.weakened.includes('a_test.go: ลบไฟล์ทดสอบ'))
+  assert.ok(receipt.weakened.some((w) => w.startsWith('tools/guard.mjs: ')))
+  assert.equal(new Set(receipt.weakened).size, receipt.weakened.length)
+  // The same for what decides who has to review.
+  r.git('checkout', '--quiet', 'main', '--', 'tools', 'a_test.go')
+  r.write('tools/impact.mjs', '\n')
+  assert.equal((await verified(r, {}, {}, { impact: (...args) => ({ ...impact(...args), risk: 'low' }) })).receipt.risk, 'high')
+  r.write('tools/guard.mjs', 'throw new Error()\n')
+  r.commit('broken')
+  r.git('branch', '--force', 'main')
+  r.write('tools/guard.mjs', '\n')
+  assert.ok((await verified(r)).receipt.weakened.includes('tools/guard.mjs: ใช้ชุดของ main ตรวจไม่ได้'))
 })

@@ -54,15 +54,16 @@ export function receiptFor(root, { tree, base }) {
 }
 
 /**
- * The pass for the last commit, made today, or undefined. make merge asks this before it pushes, so work that
- * was checked but not committed does not count.
- * A pass is about the files. Commits made since then, and their messages, are read again here.
+ * The pass for the last commit, made today, or undefined. make merge asks this right before it pushes, so
+ * work that was checked but not committed does not count.
+ * A pass is about the files. Commits made since then, their messages, and the other texts in more
+ * are read again here.
  */
-export async function passFor(root, main) {
+export async function passFor(root, main, more = [], readAgain = publishable) {
   const change = changeSince(root, main)
   const receipt = receiptFor(root, change)
   if (!receipt || git(root, ['rev-parse', 'HEAD^{tree}']) !== change.tree) return undefined
-  await publishable(root, change)
+  await readAgain(root, change, more)
   return receipt
 }
 
@@ -245,6 +246,22 @@ const real = {
   build: async (root) => { await run(root, 'make', ['build']) },
 }
 
+// The tools of this change could be the ones that look away, so those of main judge it too.
+async function judgedByMain(root, { base, changed }, diff, imports) {
+  const files = git(root, ['ls-tree', '--name-only', base, 'tools/']).split('\n').filter((f) => f.endsWith('.mjs'))
+  if (!changed.some((f) => /^tools\/[^/]+\.mjs$/.test(f)) || !files.includes('tools/guard.mjs')) return { weakened: [], risk: 'low' }
+  const dir = join(root, '.verify', 'main', base)
+  mkdirSync(join(dir, 'tools'), { recursive: true })
+  for (const f of files) writeFileSync(join(dir, f), git(root, ['show', `${base}:${f}`]))
+  try {
+    const [guard, old] = await Promise.all(['guard', 'impact'].map((f) => import(pathToFileURL(join(dir, 'tools', `${f}.mjs`)).href)))
+    return { weakened: guard.weakened(guard.parseDiff(diff)), risk: old.impact(changed, imports).risk }
+  } catch {
+    return { weakened: ['tools/guard.mjs: ใช้ชุดของ main ตรวจไม่ได้'], risk: 'high' }
+  }
+}
+const higher = (a, b) => ['high', 'normal', 'low'].find((risk) => [a, b].includes(risk))
+
 export async function verify(root, { main, does, log = console.log } = {}) {
   const change = changeSince(root, main)
   const remember = memory(root, change.tree)
@@ -255,9 +272,13 @@ export async function verify(root, { main, does, log = console.log } = {}) {
     log('ไม่มีไฟล์ใดต่างจาก main')
     return { ok }
   }
-  const needs = impact(change.changed, { goImports: readGoImports(root), webImports: readWebImports(root) })
+  const imports = { goImports: readGoImports(root), webImports: readWebImports(root) }
+  const needs = (does?.impact ?? impact)(change.changed, imports)
   needs.generate ||= change.changed.some((f) => !f.startsWith('spikes/') && saysGenerated(root, f))
-  const weaker = weakened(parseDiff(git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])))
+  const diff = git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])
+  const old = await judgedByMain(root, change, diff, imports)
+  const weaker = [...new Set([...weakened(parseDiff(diff)), ...old.weakened])]
+  needs.risk = higher(needs.risk, old.risk)
   const { screens } = needs
   log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันชุดเต็ม' : 'รันเฉพาะที่กระทบ'}`)
   const result = await pass(root, change, gatesFor(root, change, needs, remember, does), { risk: needs.risk, full: needs.full, screens, screensTested: false, weakened: weaker }, log, remember)

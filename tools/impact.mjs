@@ -7,7 +7,7 @@ import { posix } from 'node:path'
 
 const repo = 'github.com/somprasongd/pharmaflow/'
 
-const isDoc = (f) => /^(docs|spikes|test\/(scenarios|manual))\//.test(f) || /^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f)
+export const isDoc = (f) => /^(docs|spikes|test\/(scenarios|manual))\//.test(f) || /^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f)
 // What an AI is told to do. Claude reads these files in every folder, and Windows ignores their case.
 export const isOrders = (f) => /(^|\/)(\.claude(\/|$)|(claude(\.local)?|review|agents)\.md$)/i.test(f) || f === 'docs/design/11-ai-sdlc.md'
 // The gate itself and everything that decides how code is built, with the names that a tool reads instead of ours.
@@ -121,13 +121,16 @@ function callersOf(start, imports) {
 }
 
 export function readGoImports(root) {
-  const out = execFileSync('go', ['list', '-e', '-f', '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}', './...'], { cwd: root, encoding: 'utf8' })
+  // Go leaves out the files that are not for the system it looks at, and a shop runs the server on either.
+  const out = ['windows', 'linux'].map((GOOS) => execFileSync('go', ['list', '-e', '-f', '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}', './...'], { cwd: root, encoding: 'utf8', env: { ...process.env, GOOS } })).join('\n')
   const ours = (p) => p.startsWith(repo)
   const strip = (p) => p.slice(repo.length)
-  return new Map(out.split(/\r?\n/).filter(ours).map((line) => {
+  const found = new Map()
+  for (const line of out.split(/\r?\n/).filter(ours)) {
     const [from, ...to] = line.split(/\s+/)
-    return [strip(from), to.filter(ours).map(strip)]
-  }))
+    found.set(strip(from), [...new Set([...(found.get(strip(from)) ?? []), ...to.filter(ours).map(strip)])])
+  }
+  return found
 }
 
 export function readGoFiles(root) {

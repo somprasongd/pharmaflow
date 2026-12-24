@@ -6,8 +6,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { generateAll } from './claimed.mjs'
 import { repo, verified } from './gate-repo.mjs'
+import { readGoImports } from './impact.mjs'
 import { golangciLint } from './pinned.mjs'
 import { root } from './run.mjs'
+import { checks, lintGo, systems } from './steps.mjs'
 
 test('gate/S19 Go code does not run SQL of its own', async () => {
   const folder = 'tools/testdata/sql'
@@ -17,9 +19,28 @@ test('gate/S19 Go code does not run SQL of its own', async () => {
   const { error, stdout, stderr } = spawnSync(await golangciLint(), ['run', '--allow-parallel-runners', '--output.json.path=stdout', '--show-stats=false', `./${folder}`], { cwd: root, encoding: 'utf8' })
   assert.ifError(error)
   assert.ok(stdout.startsWith('{'), stdout + stderr)
-  const found = JSON.parse(stdout.split('\n')[0]).Issues.filter((i) => i.FromLinter === 'forbidigo').map((i) => i.Pos.Line)
+  const found = JSON.parse(stdout.split('\n')[0]).Issues.filter((i) => i.FromLinter === 'forbidigo' && i.Pos.Filename.endsWith('sql.go')).map((i) => i.Pos.Line)
   assert.ok(want.length > 15)
   assert.deepEqual([...new Set(found)].sort((a, b) => a - b), want)
+})
+
+test('gate/S23 files for one system are linted on every machine', async () => {
+  for (const system of systems) {
+    const { full } = await lintGo(root, system, './tools/testdata/sql').then(() => assert.fail('passed'), (e) => e)
+    assert.match(full, new RegExp(`only_${system}\\.go:10:.*forbidden`))
+  }
+  const names = checks(root).map((c) => c.name)
+  for (const system of ['windows', 'linux']) assert.ok(names.includes(`lint โค้ด Go สำหรับ ${system}`), system)
+})
+
+test('gate/S23 what a file for one system imports is seen on every machine', (t) => {
+  const r = repo(t)
+  const from = (p) => `package a\n\nimport _ "github.com/somprasongd/pharmaflow/internal/${p}"\n`
+  r.write('internal/a/a.go', 'package a\n')
+  r.write('internal/a/a_linux.go', from('l'))
+  r.write('internal/a/a_windows.go', from('w'))
+  for (const p of ['l', 'w']) r.write(`internal/${p}/x.go`, `package ${p}\n`)
+  assert.deepEqual(readGoImports(r.root).get('internal/a').sort(), ['internal/l', 'internal/w'])
 })
 
 test('gate/S21 a file that only says it is generated', async (t) => {

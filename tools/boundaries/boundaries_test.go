@@ -15,15 +15,19 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, problems := ParseModules(string(text))
-	list := exec.Command("go", "list", "-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}`, "./...")
-	list.Dir = "../.."
-	list.Stderr = os.Stderr
-	out, err := list.Output()
-	if err != nil {
-		t.Fatal(err)
+	// Go leaves out the files that are not for the system it looks at, and a shop runs the server on either.
+	for _, system := range []string{"windows", "linux"} {
+		list := exec.Command("go", "list", "-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}`, "./...")
+		list.Dir = "../.."
+		list.Env = append(os.Environ(), "GOOS="+system)
+		list.Stderr = os.Stderr
+		out, err := list.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems = append(problems, CheckImports(m, strings.Split(string(out), "\n"))...)
+		problems = append(problems, CheckSeen(strings.Split(string(out), "\n"))...)
 	}
-	problems = append(problems, CheckImports(m, strings.Split(string(out), "\n"))...)
-	problems = append(problems, CheckSeen(strings.Split(string(out), "\n"))...)
 	problems = append(problems, CheckSQL(m, os.DirFS("../.."))...)
 	for _, p := range problems {
 		t.Error(p)
