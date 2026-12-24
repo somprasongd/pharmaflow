@@ -38,6 +38,12 @@ func (b brokenDisk) Open(name string) (fs.File, error) {
 	return nil, fs.ErrNotExist
 }
 
+// asksTooMuch is an error with a bug: it breaks when there is nothing in it.
+type asksTooMuch struct{ inner error }
+
+func (a *asksTooMuch) Error() string { return a.inner.Error() }
+func (a *asksTooMuch) Unwrap() error { return a.inner }
+
 // logged opens the log in a new folder. The function it returns closes it and gives all that was
 // written there and to stderr.
 func logged(t *testing.T) func() string {
@@ -181,13 +187,16 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 			_ = res.Body.Close()
 			_ = conn.Close()
 			private(t, string(body))
+			if res.StatusCode == 500 && res.Header.Get("X-Request-Id") == "" {
+				t.Errorf("no number for %q", c.text)
+			}
 			if want := c.status; res.StatusCode != want && (want != 501 || res.StatusCode != 500) {
 				t.Errorf("%d for %q", res.StatusCode, c.text)
 			}
 		}
 		text := all()
 		private(t, text)
-		has(t, text, "request failed")
+		has(t, text, "request failed", `"status":501`)
 	})
 
 	// These two add an address to the real server, because no module keeps customers yet.
@@ -241,6 +250,62 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 		text := all()
 		private(t, text)
 		has(t, text, `"string"`, `"server_test.customer"`, `"*errors.errorString"`, `"map[string]string"`, "log_test.go:")
+	})
+
+	t.Run("log/S9 an error that breaks or that Fiber would answer with 400", func(t *testing.T) {
+		var none *asksTooMuch
+		for _, c := range []struct {
+			name string
+			fail func() error
+			want string
+		}{
+			{"panic with a nil error", func() error { panic(none) }, `"panic":"*server_test.asksTooMuch","stack":["github.com/somprasongd/pharmaflow/internal/server_test.`},
+			{"panic with an error of Fiber", func() error { panic(fiber.NewError(400, everything)) }, `"panic":"*fiber.Error","stack":["github.com/somprasongd/pharmaflow/internal/server_test.`},
+			{"return a nil error", func() error { return none }, `"types":["*server_test.asksTooMuch"]`},
+			{"return a nil error of Fiber", func() error { var e *fiber.Error; return e }, `"types":["*fiber.Error"]`},
+		} {
+			all := logged(t)
+			app := server.New("1.2.3", data.App, built)
+			app.Post("/test/*", func(fiber.Ctx) error { return c.fail() })
+			req := request(t, http.MethodPost, everything)
+			req.URL.Path = "/test/x"
+			status, header, body := send(t, app, req)
+			if status != 500 || !strings.Contains(body, `"code":"internal"`) {
+				t.Error(c.name, status, body)
+			}
+			private(t, body)
+			again := request(t, http.MethodGet, "")
+			again.URL.Path = "/api/health"
+			if status, _, _ := send(t, app, again); status != 200 {
+				t.Error(c.name, "the next request got", status)
+			}
+			text := all()
+			private(t, text)
+			has(t, text, c.want, header.Get("X-Request-Id"))
+		}
+	})
+
+	t.Run("log/S15 the same bad request again and again", func(t *testing.T) {
+		all := logged(t)
+		app := server.New("1.2.3", data.App, built)
+		app.Post("/test/*", func(fiber.Ctx) error { return fiber.ErrBadGateway })
+		app.Post("/other/*", func(fiber.Ctx) error { panic(everything) })
+		for n := range 61 {
+			req := request(t, http.MethodPost, everything)
+			req.URL.Path = "/test/" + everything
+			if n == 60 {
+				req.URL.Path = "/other/x"
+			}
+			if status, _, _ := send(t, app, req); status != 500 {
+				t.Error(status)
+			}
+		}
+		text := all()
+		private(t, text)
+		has(t, text, `"leftOut":55`, `"panic":"string"`)
+		if n := strings.Count(text, `"msg":"request failed"`); n != 6 {
+			t.Errorf("%d lines:\n%s", n, text)
+		}
 	})
 
 	t.Run("log/S10 Fiber writes a line of its own", func(t *testing.T) {

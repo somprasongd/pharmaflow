@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,6 +92,36 @@ func TestRotation(t *testing.T) {
 		}
 		newest(t, lines, "a", 300, 10)
 	})
+	for _, planted := range []string{"pharmaflow-999999999.log", "pharmaflow-999999998.log", "pharmaflow-999999999999.log", "PHARMAFLOW-000004.LOG"} {
+		t.Run("log/S1 somebody puts a file with an absurd number there "+planted, func(t *testing.T) {
+			dir, stderr := t.TempDir(), &bytes.Buffer{}
+			f := newFiles(dir, 1000, 5000, stderr)
+			defer f.Close()
+			write100(t, f, "a", 0, 25)
+			full := bytes.Repeat([]byte("x"), 1000)
+			if err := os.WriteFile(filepath.Join(dir, planted), full, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			write100(t, f, "a", 25, 300)
+			if err := os.WriteFile(filepath.Join(dir, planted), nil, 0o600); err != nil { // so that it is no line
+				t.Fatal(err)
+			}
+			lines, size := kept(t, dir)
+			if size > 5000 {
+				t.Errorf("%d bytes", size)
+			}
+			newest(t, lines, "a", 299, 30)
+			names, _ := fs.Glob(os.DirFS(dir), "pharmaflow-*.log")
+			for _, name := range names {
+				if name != planted && !fileName.MatchString(name) {
+					t.Errorf("%s does not count for the limit", name)
+				}
+			}
+			if stderr.Len() > 0 {
+				t.Errorf("stderr: %s", stderr)
+			}
+		})
+	}
 	t.Run("log/S1 the limit of a shop is 50 MB", func(t *testing.T) {
 		if maxFile != 5<<20 || maxTotal != 50<<20 {
 			t.Error("docs/design/07-self-hosting.md section 8 says 10 files of 5 MB")
@@ -130,6 +161,15 @@ func TestManyWriters(t *testing.T) {
 		f := newFiles(t.TempDir(), 2000, 2*all, &bytes.Buffer{})
 		defer f.Close()
 		run(t, f)
+		files, err := fs.ReadDir(os.DirFS(f.folder), ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if info, err := file.Info(); err != nil || info.Size() > 2000 {
+				t.Errorf("%s is too big: %v %v", file.Name(), info, err)
+			}
+		}
 	})
 	t.Run("log/S2 two programs in one folder", func(t *testing.T) {
 		dir := t.TempDir()
@@ -152,6 +192,70 @@ func TestManyWriters(t *testing.T) {
 		write100(t, a, "a", 1, 2)
 		if lines, _ := kept(t, dir); !slices.Contains(lines, line("a", 1)) {
 			t.Error("the line is gone")
+		}
+	})
+}
+
+func TestOtherProgramIsFirst(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		lines, times int
+		into         string
+	}{
+		{"log/S2 another program makes the next file first", 1, 1, "pharmaflow-000003.log"},
+		{"log/S2 another program makes the next file first and fills it, again and again", 10, 20, "pharmaflow-000023.log"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, stderr := t.TempDir(), &bytes.Buffer{}
+			f := newFiles(dir, 1000, 2000, stderr)
+			defer f.Close()
+			write100(t, f, "a", 0, 20)
+			next := 3
+			f.remove = func(root *os.Root, name string) error { // the last thing before a new file is made
+				if err := root.Remove(name); err != nil || next == 3+c.times {
+					return err
+				}
+				theirs := fmt.Sprintf("pharmaflow-%06d.log", next)
+				next++
+				return root.WriteFile(theirs, []byte(strings.Repeat(line("b", 0), c.lines)), 0o600)
+			}
+			write100(t, f, "a", 20, 21)
+			text, err := fs.ReadFile(os.DirFS(dir), c.into)
+			if err != nil || !strings.HasSuffix(string(text), line("a", 20)) || len(text) > 1000 || stderr.Len() > 0 {
+				t.Errorf("%s: %q %v, stderr: %s", c.into, text, err, stderr)
+			}
+		})
+	}
+}
+
+func TestLineAfterTheEnd(t *testing.T) {
+	t.Run("log/S15 no line is held back when nobody would count it any more", func(t *testing.T) {
+		var text bytes.Buffer
+		s := newSink(&text)
+		s.close()
+		for range 20 {
+			s.write(slog.LevelError, "it failed", "", nil)
+		}
+		if n := strings.Count(text.String(), "it failed"); n != 20 {
+			t.Errorf("%d lines", n)
+		}
+	})
+}
+
+func TestFolderIsMadeAnew(t *testing.T) {
+	t.Run("log/S2 the name leads to another file than the one that is open", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "logs")
+		a, b := newFiles(dir, 1000, 5000, &bytes.Buffer{}), newFiles(dir, 1000, 5000, &bytes.Buffer{})
+		defer a.Close()
+		defer b.Close()
+		write100(t, a, "a", 0, 1)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		write100(t, b, "b", 0, 1)
+		write100(t, a, "a", 1, 2)
+		if lines, _ := kept(t, dir); !slices.Equal(lines, []string{line("b", 0), line("a", 1)}) {
+			t.Errorf("%q", lines)
 		}
 	})
 }
@@ -198,6 +302,67 @@ func TestFolderThatCannotBeWritten(t *testing.T) {
 		if notices(stderr) != 1 || !strings.Contains(stderr.String(), line("a", 3)+line("a", 4)) {
 			t.Errorf("stderr: %s", stderr)
 		}
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		write100(t, f, "a", 5, 6)
+		f.Close()
+		if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		write100(t, f, "a", 6, 8)
+		if notices(stderr) != 2 {
+			t.Errorf("the second time needs a notice too: %s", stderr)
+		}
+	})
+	t.Run("log/S3 a short trouble", func(t *testing.T) {
+		dir, stderr := t.TempDir(), &bytes.Buffer{}
+		f := newFiles(dir, 1000, 1000, stderr) // room for one file, so the old one has to go each time
+		defer f.Close()
+		calls := 0
+		f.remove = func(*os.Root, string) error { return errors.New("in use") }
+		f.empty = func(root *os.Root, name string) error {
+			if calls++; calls%2 == 0 {
+				return empty(root, name)
+			}
+			return errors.New("in use")
+		}
+		write100(t, f, "a", 0, 300)
+		if calls == 0 || stderr.Len() > 0 {
+			t.Errorf("%d calls, stderr: %s", calls, stderr)
+		}
+		lines, _ := kept(t, dir)
+		newest(t, lines, "a", 299, 10)
+	})
+	t.Run("log/S3 the newest file belongs to another account", func(t *testing.T) {
+		dir, stderr := t.TempDir(), &bytes.Buffer{}
+		theirs := filepath.Join(dir, "pharmaflow-000001.log")
+		if err := os.WriteFile(theirs, []byte(line("a", 0)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(theirs, 0); err != nil {
+			t.Fatal(err)
+		}
+		open, err := os.DirFS(dir).Open("pharmaflow-000001.log")
+		closed := err != nil // root and Windows can open it all the same, and then it is just a file with room
+		if !closed {
+			_ = open.Close()
+		}
+		f := newFiles(dir, 1000, 2050, stderr)
+		defer f.Close()
+		write100(t, f, "a", 1, 11)
+		if _, err := os.Stat(theirs); err != nil {
+			t.Error("there was room for it:", err)
+		}
+		write100(t, f, "a", 11, 12) // two full files and theirs are too much
+		if _, err := os.Stat(theirs); err == nil && closed {
+			t.Error("its size does not count")
+		}
+		if stderr.Len() > 0 {
+			t.Errorf("stderr: %s", stderr)
+		}
+		lines, _ := kept(t, dir)
+		newest(t, lines, "a", 11, 11)
 	})
 	t.Run("log/S3 somebody deletes the files while it runs", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "logs")
@@ -245,6 +410,29 @@ func TestOldFileThatCannotBeRemoved(t *testing.T) {
 			t.Errorf("%d bytes", size)
 		}
 		newest(t, lines, "a", 299, 30)
+		if stderr.Len() > 0 {
+			t.Errorf("stderr: %s", stderr)
+		}
+	})
+	t.Run("log/S4 one file can neither be removed nor emptied", func(t *testing.T) {
+		dir, stderr := t.TempDir(), &bytes.Buffer{}
+		f := newFiles(dir, 1000, 5000, stderr)
+		defer f.Close()
+		stuck := func(do func(*os.Root, string) error) func(*os.Root, string) error {
+			return func(root *os.Root, name string) error {
+				if name == "pharmaflow-000001.log" {
+					return errors.New("in use")
+				}
+				return do(root, name)
+			}
+		}
+		f.remove, f.empty = stuck(f.remove), stuck(f.empty)
+		write100(t, f, "a", 0, 300)
+		lines, size := kept(t, dir)
+		if size > 5000 {
+			t.Errorf("%d bytes", size)
+		}
+		newest(t, lines[10:], "a", 299, 20) // the first ten are in the file that stays
 		if stderr.Len() > 0 {
 			t.Errorf("stderr: %s", stderr)
 		}
@@ -318,7 +506,7 @@ func TestOtherFiles(t *testing.T) {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(dir, "pharmaflow-000037.log")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, "pharmaflow-000031.log")); err != nil {
 			t.Error("the lines must go to numbered files:", err)
 		}
 	})

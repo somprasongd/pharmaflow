@@ -52,48 +52,68 @@ func Listen(address string) Attr {
 	return Attr{slog.String("listen", address)}
 }
 
-var routes sync.Map
+// Routes are the patterns of a server, such as /api/products/:id. They do not change once the server
+// is made.
+type Routes struct{ patterns map[string]bool }
 
-// Routes tells which patterns the server has, such as /api/products/:id.
-func Routes(patterns ...string) {
+var routePattern = regexp.MustCompile(`^[/*][A-Za-z0-9/:*+?._-]{0,199}$`)
+
+// NewRoutes takes the patterns that the router knows, never the address of a request. One that does not
+// look like a pattern is left out.
+func NewRoutes(patterns ...string) Routes {
+	known := map[string]bool{}
 	for _, p := range patterns {
-		routes.Store(p, true)
+		if routePattern.MatchString(p) {
+			known[p] = true
+		}
 	}
+	return Routes{known}
 }
 
 // Route is the pattern that a request matched, never its address: that can hold a name.
-func Route(method, pattern string) Attr {
+func (r Routes) Route(method, pattern string) Attr {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
 	default:
 		method = unknown
 	}
-	if _, ok := routes.Load(pattern); !ok {
+	if !r.patterns[pattern] {
 		pattern = unknown
 	}
 	return Attr{slog.String("route", method+" "+pattern)}
 }
 
-// fixed holds errors whose text is written in source code and holds no value.
+// Status is a status of HTTP.
+func Status(code int) Attr {
+	if code < 100 || code > 599 {
+		code = 0
+	}
+	return Attr{slog.Int("status", code)}
+}
+
+// fixed holds the errors that Err can name, each with a text from source code.
 var fixed = struct {
 	sync.RWMutex
-	errs []error
-}{errs: []error{
-	context.Canceled, context.DeadlineExceeded,
-	io.EOF, io.ErrUnexpectedEOF, io.ErrClosedPipe, net.ErrClosed,
-	fs.ErrNotExist, fs.ErrExist, fs.ErrPermission, fs.ErrClosed,
-	sql.ErrNoRows, pgx.ErrTooManyRows, pgx.ErrTxClosed, pgx.ErrTxCommitRollback,
-}}
+	texts map[error]string
+}{texts: map[error]string{}}
 
-// Known adds errors of our own, declared once with errors.New, so that Err can show their text.
-func Known(errs ...error) {
+func init() {
+	for _, err := range []error{
+		context.Canceled, context.DeadlineExceeded,
+		io.EOF, io.ErrUnexpectedEOF, io.ErrClosedPipe, net.ErrClosed,
+		fs.ErrNotExist, fs.ErrExist, fs.ErrPermission, fs.ErrClosed,
+		sql.ErrNoRows, pgx.ErrTooManyRows, pgx.ErrTxClosed, pgx.ErrTxCommitRollback,
+	} {
+		fixed.texts[err] = err.Error()
+	}
+}
+
+// Known lets Err name an error of our own that is declared once with errors.New. The log shows text and
+// not what the error says.
+func Known(err error, text message) {
 	fixed.Lock()
 	defer fixed.Unlock()
-	for _, err := range errs {
-		if !slices.Contains(fixed.errs, err) {
-			fixed.errs = append(fixed.errs, err)
-		}
-	}
+	fixed.texts[err] = string(text)
 }
 
 var (
@@ -118,11 +138,12 @@ func Err(err error) Attr {
 		fixed.RLock()
 		defer fixed.RUnlock()
 		var texts []string
-		for _, f := range fixed.errs {
+		for f, text := range fixed.texts {
 			if errors.Is(err, f) {
-				texts = append(texts, f.Error())
+				texts = append(texts, text)
 			}
 		}
+		slices.Sort(texts)
 		if texts != nil {
 			attrs = append(attrs, slog.Any("texts", texts))
 		}
@@ -173,18 +194,18 @@ type caught struct {
 	stack []string
 }
 
-func (c *caught) Error() string { return "panic" }
+func (c *caught) Error() string { return "panic: " + strings.Join(c.stack[:min(1, len(c.stack))], "") }
 func (c *caught) Unwrap() error { err, _ := c.value.(error); return err }
 
 // Caught turns what recover returned into an error that remembers where it happened. Call it in the
 // deferred function itself.
-func Caught(value any) error { return &caught{value, stack()} }
+func Caught(value any) error { return &caught{value, stack(true)} }
 
-func at() Attr { return Attr{slog.Any("at", stack())} }
+func at() Attr { return Attr{slog.Any("at", stack(false))} }
 
-// stack returns the places in the code that led here, without values: from the panic if there is one.
-// What this package and the packages for logging do themselves is left out.
-func stack() []string {
+// stack returns the places in the code that led here, or to the last panic, without values. What this
+// package and the packages for logging do themselves is left out.
+func stack(panicked bool) []string {
 	pc := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pc[:runtime.Callers(2, pc)])
 	var places []string
@@ -192,10 +213,11 @@ func stack() []string {
 		var f runtime.Frame
 		f, more = frames.Next()
 		if f.Function == "runtime.gopanic" {
-			places = nil
+			// The first one is the panic that recover returned. Below it may be one that it replaced.
+			panicked = false
 			continue
 		}
-		if places == nil && ownFrame(f.Function) {
+		if panicked || places == nil && ownFrame(f.Function) {
 			continue
 		}
 		if len(places) < deepest {

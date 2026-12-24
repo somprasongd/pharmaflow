@@ -3,8 +3,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,28 +41,45 @@ const usage = `วิธีใช้: pharmaflow <คำสั่ง>
 `
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+// run is the whole program. It returns the exit code.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	command := ""
+	if len(args) == 1 {
+		command = args[0]
+	}
 	var err error
-	switch os.Args[1] {
+	switch command {
 	case "serve":
-		err = serve(ctx)
+		err = serve(ctx, start)
 	case "migrate":
-		err = migrate(ctx)
+		err = guarded(func() error { return migrate(ctx, stdout) })
 	case "version":
-		fmt.Println(version)
+		_, err = fmt.Fprintln(stdout, version)
 	default:
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ผิดพลาด:", explain(err))
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, "ผิดพลาด:", explain(err))
+		return 1
 	}
+	return 0
+}
+
+// guarded turns a panic into an error. Go would print the value, which can hold a row.
+func guarded(work func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = log.Caught(r)
+		}
+	}()
+	return work()
 }
 
 // missing is a setting that is not there. The log shows the name of this type.
@@ -70,19 +87,44 @@ type missing string
 
 func (m missing) Error() string { return "ยังไม่ได้ตั้ง " + string(m) }
 
-// explain is what a person at the screen reads, and what Docker keeps. The message of PostgreSQL
-// stays only for errors about the connection, the account, the structure or the machine: any other
-// can quote a value from a row.
+// spoken are the classes of PostgreSQL errors whose message is about the connection, the account, the
+// structure or the machine. A message of any other class can quote a value from a row. A migration can
+// put a value into these too, so it may not: docs/design/07-self-hosting.md section 8.
+var spoken = []string{"08", "0A", "0L", "0P", "25", "28", "2B", "3D", "3F", "40", "42", "53", "54", "55", "57", "58", "XX"}
+
+// explain is what a person at the screen reads, and what Docker keeps.
 func explain(err error) string {
-	pg, ok := errors.AsType[*pgconn.PgError](err)
-	if !ok || len(pg.Code) == 5 && slices.Contains([]string{"08", "28", "3D", "3F", "42", "53", "55", "57", "58"}, pg.Code[:2]) {
-		return err.Error()
+	text := err.Error()
+	for _, pg := range refusals(err) {
+		if len(pg.Code) == 5 && slices.Contains(spoken, pg.Code[:2]) {
+			continue
+		}
+		short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + pg.Code
+		if pg.ConstraintName != "" {
+			short += " constraint " + pg.ConstraintName
+		}
+		short += " (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)"
+		text = strings.ReplaceAll(text, pg.Error(), short)
+		if pg.Message != "" && strings.Contains(text, pg.Message) {
+			return short // somebody wrote the message in another way
+		}
 	}
-	short := "ฐานข้อมูลไม่รับข้อมูล รหัส " + pg.Code
-	if pg.ConstraintName != "" {
-		short += " constraint " + pg.ConstraintName
+	return text
+}
+
+// refusals returns every error of PostgreSQL inside err.
+func refusals(err any) (all []*pgconn.PgError) {
+	switch e := err.(type) {
+	case *pgconn.PgError:
+		all = append(all, e)
+	case interface{ Unwrap() error }:
+		all = refusals(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			all = append(all, refusals(inner)...)
+		}
 	}
-	return strings.ReplaceAll(err.Error(), pg.Error(), short)
+	return all
 }
 
 func logFolder() string {
@@ -105,7 +147,7 @@ func open(ctx context.Context, setting string) (*pgxpool.Pool, error) {
 	return db.Open(ctx, url)
 }
 
-func migrate(ctx context.Context) error {
+func migrate(ctx context.Context, stdout io.Writer) error {
 	pool, err := open(ctx, "PF_OWNER_DATABASE_URL")
 	if err != nil {
 		return err
@@ -115,20 +157,31 @@ func migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
-	return nil
+	_, err = fmt.Fprintf(stdout, "ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
+	return err
 }
 
-func serve(ctx context.Context) (err error) {
-	log.Known(db.ErrBehind, db.ErrAhead, db.ErrNoApp, db.ErrOwner, db.ErrNotApp, db.ErrNested, db.ErrNoActor, db.ErrNoShop)
+// serve runs work, which is the server, with the log open until the last line.
+func serve(ctx context.Context, work func(context.Context) error) error {
+	log.Known(db.ErrBehind, "db: the structure is older than this program, run migrate")
+	log.Known(db.ErrAhead, "db: the structure is newer than this program")
+	log.Known(db.ErrNoApp, "db: there is no account pharmaflow_app")
+	log.Known(db.ErrOwner, "db: the account has too many rights")
+	log.Known(db.ErrNotApp, "db: the account is not pharmaflow_app")
+	log.Known(db.ErrNested, "db: a transaction inside another one")
+	log.Known(db.ErrNoActor, "db: no actor")
+	log.Known(db.ErrNoShop, "db: no such shop")
 	defer log.Open(logFolder())()
-	defer func() {
-		if err != nil {
-			log.Error(ctx, "server stopped with an error", log.Err(err))
-		} else {
-			log.Info(ctx, "server stopped")
-		}
-	}()
+	err := guarded(func() error { return work(ctx) })
+	if err != nil {
+		log.Error(ctx, "server stopped with an error", log.Err(err))
+	} else {
+		log.Info(ctx, "server stopped")
+	}
+	return err
+}
+
+func start(ctx context.Context) error {
 	pool, err := open(ctx, "PF_DATABASE_URL")
 	if err != nil {
 		return err

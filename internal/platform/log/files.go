@@ -20,13 +20,13 @@ const (
 	maxTotal = 10 * maxFile
 )
 
-const attempts = 3
+const attempts = 3 // for one line, when another program changes the folder at the same moment
 
 // files writes lines to numbered files and removes the oldest ones. A file never gets another name:
 // Windows does not allow that while a program has it open. The highest number is the newest.
 //
-// Two programs may use one folder, as during an upgrade (ADR 0016): the system puts each line at the
-// end in one piece, and before each line files looks at what is really there.
+// Two programs may use one folder for a moment, when an upgrade or a restart overlaps: the system puts
+// each line at the end in one piece, and before each line files looks at what is really there.
 type files struct {
 	folder            string
 	maxFile, maxTotal int64
@@ -53,7 +53,7 @@ func (f *files) Write(line []byte) (int, error) {
 	defer f.mu.Unlock()
 	err := f.append(line)
 	for try := 1; err != nil && try < attempts; try++ {
-		err = f.append(line) // looks at the folder anew: another program may have changed it just now
+		err = f.append(line) // looks at the folder anew
 	}
 	if err != nil {
 		if !f.failing {
@@ -101,7 +101,10 @@ func (f *files) fits(size int64) bool {
 	return err == nil && os.SameFile(now, f.info) && now.Size()+size <= f.maxFile
 }
 
-var fileName = regexp.MustCompile(`^pharmaflow-(\d{6,12})\.log$`)
+// last is the highest number that a file can have, so that every name we make is one that list finds.
+const last = 999_999_999
+
+var fileName = regexp.MustCompile(`(?i)^pharmaflow-(\d{6,9})\.log$`) // macOS and Windows do not tell A from a
 
 type numbered struct {
 	name string
@@ -119,24 +122,43 @@ func (f *files) open(size int64) error {
 		return err
 	}
 	defer root.Close()
-	old, highest, err := list(root)
-	if err != nil {
-		return err
+	for range 100 { // far more than two programs need, but it has an end
+		old, next, err := list(root)
+		if err != nil {
+			return err
+		}
+		// The newest file may belong to another account. Then it counts as an old one.
+		if n := len(old) - 1; n >= 0 && old[n].size+size <= f.maxFile && f.use(root, old[n].name, 0, old[:n]) == nil {
+			return nil
+		}
+		if next <= last {
+			// Without O_EXCL macOS sometimes says that there is no such file when two programs make it at
+			// the same moment.
+			err := f.use(root, fmt.Sprintf("pharmaflow-%06d.log", next), os.O_CREATE|os.O_EXCL, old)
+			if errors.Is(err, fs.ErrExist) {
+				continue // the other program was first: look at what is there now
+			}
+			return err
+		}
+		// Writing alone never gets this far: somebody put a file with such a number here. Without the
+		// high numbers the next one follows our own again.
+		for _, o := range old {
+			if o.no > last/2 {
+				if err := f.discard(root, o.name); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	name, flag := fmt.Sprintf("pharmaflow-%06d.log", highest+1), os.O_CREATE|os.O_EXCL
-	if n := len(old) - 1; n >= 0 && old[n].no == highest && old[n].size+size <= f.maxFile {
-		name, flag, old = old[n].name, 0, old[:n]
-	}
+	return errors.New("หาเลขไฟล์ log ถัดไปไม่ได้")
+}
+
+// use makes room next to the old files and opens the one with this name.
+func (f *files) use(root *os.Root, name string, flag int, old []numbered) error {
 	if err := f.makeRoom(root, old); err != nil {
 		return err
 	}
-	const write = os.O_RDWR | os.O_APPEND
-	file, err := root.OpenFile(name, flag|write, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		// The other program was first. Without O_EXCL macOS sometimes answers that there is no such
-		// file when two programs make it at the same moment.
-		file, err = root.OpenFile(name, write, 0o600)
-	}
+	file, err := root.OpenFile(name, flag|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -151,13 +173,14 @@ func (f *files) open(size int64) error {
 	return nil
 }
 
-// list returns our files, oldest first, and the highest number in use. Anything else in the folder is
-// not ours to remove.
-func list(root *os.Root) (found []numbered, highest int64, err error) {
+// list returns our files, oldest first, and the next free number. Anything else in the folder is not
+// ours to remove, also when it is a folder or a link with such a name.
+func list(root *os.Root) (found []numbered, next int64, err error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, 0, err
 	}
+	taken := map[int64]bool{}
 	for _, e := range entries {
 		m := fileName.FindStringSubmatch(e.Name())
 		if m == nil {
@@ -167,24 +190,24 @@ func list(root *os.Root) (found []numbered, highest int64, err error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		highest = max(highest, no)
+		taken[no] = true
 		info, err := root.Lstat(e.Name())
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // the other program has just removed it
-		}
 		if err != nil {
 			return nil, 0, err
 		}
 		if info.Mode().IsRegular() {
 			found = append(found, numbered{e.Name(), no, info.Size()})
+			next = max(next, no)
 		}
 	}
+	for next++; taken[next]; next++ {
+	}
 	slices.SortFunc(found, func(a, b numbered) int { return cmp.Compare(a.no, b.no) })
-	return found, highest, nil
+	return found, next, nil
 }
 
-// makeRoom removes the oldest files until a full new one fits under the limit. One that cannot be
-// removed, because another program has it open, is emptied, and if that fails too the next one goes.
+// makeRoom removes the oldest files until a full new one fits under the limit. One that can be neither
+// removed nor emptied stays, and the next one goes.
 func (f *files) makeRoom(root *os.Root, old []numbered) error {
 	total := f.maxFile
 	for _, o := range old {
@@ -195,12 +218,9 @@ func (f *files) makeRoom(root *os.Root, old []numbered) error {
 		if total <= f.maxTotal {
 			return nil
 		}
-		err := f.remove(root, o.name)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			if err = f.empty(root, o.name); err != nil {
-				failed = errors.Join(failed, err)
-				continue
-			}
+		if err := f.discard(root, o.name); err != nil {
+			failed = errors.Join(failed, err)
+			continue
 		}
 		total -= o.size
 	}
@@ -208,6 +228,14 @@ func (f *files) makeRoom(root *os.Root, old []numbered) error {
 		return fmt.Errorf("ลบไฟล์ log เก่าไม่ได้: %w", failed)
 	}
 	return nil
+}
+
+// discard removes a file, or empties it when it cannot be removed because another program has it open.
+func (f *files) discard(root *os.Root, name string) error {
+	if err := f.remove(root, name); err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return f.empty(root, name)
 }
 
 func empty(root *os.Root, name string) error {

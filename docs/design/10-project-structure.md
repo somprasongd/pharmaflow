@@ -201,7 +201,7 @@ packages/rules/src/
 | ของภายนอก | เรียกได้จาก | ถ้าต้องเปลี่ยน |
 |---|---|---|
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
-| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ชนิดข้อผิดพลาดของ pgx | แก้ทีละส่วนได้ |
+| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` และ `cmd/pharmaflow` ใช้แค่ข้อผิดพลาดของ pgx คือชนิด `pgconn.PgError` และค่าอย่าง `pgx.ErrTxClosed` ไม่สั่ง SQL | แก้ทีละส่วนได้ |
 | River | `platform/jobs` | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |

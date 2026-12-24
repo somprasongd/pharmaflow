@@ -12,7 +12,11 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -64,8 +68,12 @@ func (b *broken) Unwrap() error { return b.inner }
 
 func TestErr(t *testing.T) {
 	refused := &pgconn.PgError{Severity: "ERROR", Code: "23505", Message: private, Detail: "Key (name)=(" + private + ")", Where: private, ConstraintName: "customer_name_key"}
-	known := errors.New("db: there is no such shop")
-	log.Known(known)
+	known := errors.New(private) // the log shows the text from the source code, not this one
+	log.Known(known, "there is no such shop")
+	deep := errors.New(private)
+	for range 100 {
+		deep = fmt.Errorf("%s: %w", private, deep)
+	}
 	for _, c := range []struct {
 		name string
 		err  error
@@ -76,7 +84,9 @@ func TestErr(t *testing.T) {
 		{"log/S8 any other error", errors.New(private), []string{"*errors.errorString"}},
 		{"log/S8 several errors", errors.Join(errors.New(private), fmt.Errorf("%s %w", private, context.DeadlineExceeded)), []string{"*errors.joinError", "context deadline exceeded"}},
 		{"log/S8 a file with a name in its path", &fs.PathError{Op: "open", Path: private, Err: fs.ErrNotExist}, []string{"*fs.PathError", "file does not exist"}},
-		{"log/S8 an error of our own with a fixed text", fmt.Errorf("%s: %w", private, known), []string{"db: there is no such shop"}},
+		{"log/S8 an error of our own with a fixed text", fmt.Errorf("%s: %w", private, known), []string{"there is no such shop"}},
+		{"log/S8 the operating system refuses", &fs.PathError{Op: "open", Path: private, Err: syscall.Errno(2)}, []string{`"errno":2`, `"system":"`}},
+		{"log/S8 a very deep error", deep, []string{"*fmt.wrapError"}},
 		{"log/S8 an error that breaks", (*broken)(nil), []string{"*log_test.broken"}},
 		{"log/S8 no error", nil, []string{`"error"`}},
 	} {
@@ -85,6 +95,9 @@ func TestErr(t *testing.T) {
 			clean(t, text)
 			if len(lines) != 1 || lines[0]["msg"] != "it failed" || lines[0]["level"] != "ERROR" {
 				t.Error(text)
+			}
+			if strings.Count(text, "wrapError") > 20 {
+				t.Error("the line grows with the error:", text)
 			}
 			for _, w := range c.want {
 				if !strings.Contains(text, w) {
@@ -124,6 +137,129 @@ func TestCaught(t *testing.T) {
 	}
 }
 
+func breaksAgain() {
+	defer func() {
+		var p *patient
+		_ = p.Name // breaks while the first panic is on its way
+	}()
+	panic(private)
+}
+
+func TestTwoPanics(t *testing.T) {
+	t.Run("log/S9 a panic inside a panic", func(t *testing.T) {
+		var err error
+		func() {
+			defer func() { err = log.Caught(recover()) }()
+			breaksAgain()
+		}()
+		text, _ := written(t, func() { log.Error(t.Context(), "it broke", log.Err(err)) })
+		clean(t, text)
+		if !strings.Contains(text, `"panic":"runtime.errorString"`) && !strings.Contains(text, `"panic":"runtime.errorAddressString"`) || !strings.Contains(text, `"stack":["`+"github.com/somprasongd/pharmaflow/internal/platform/log_test.breaksAgain.func1 ") {
+			t.Errorf("the type and the first place must be those of the second panic: %s", text)
+		}
+	})
+	t.Run("log/S10 a line while a panic is on its way", func(t *testing.T) {
+		text, _ := written(t, func() {
+			defer func() { _ = recover() }()
+			defer func() { slog.Error(private) }()
+			panic(private)
+		})
+		clean(t, text)
+		if !strings.Contains(text, `"at":["github.com/somprasongd/pharmaflow/internal/platform/log_test.TestTwoPanics.func2.1.2 `) {
+			t.Errorf("the first place must be the one that wrote: %s", text)
+		}
+	})
+}
+
+func TestSameLineAgain(t *testing.T) {
+	odd := func(n int) log.Attr { return log.Err(&pgconn.PgError{Code: fmt.Sprintf("%05d", n)}) }
+	count := func(lines []map[string]any, msg string) (n int) {
+		for _, l := range lines {
+			if l["msg"] == msg {
+				n++
+			}
+		}
+		return n
+	}
+	left := func(lines []map[string]any) (all []any) {
+		for _, l := range lines {
+			if l["leftOut"] != nil {
+				all = append(all, l["like"], l["leftOut"], l["level"], l["error"].(map[string]any)["code"])
+			}
+		}
+		return all
+	}
+	t.Run("log/S15 the count comes when the program ends", func(t *testing.T) {
+		_, lines := written(t, func() {
+			for range 100 {
+				log.Error(log.WithRequest(t.Context()), "it failed", odd(1))
+			}
+			log.Error(t.Context(), "it failed", odd(2))
+			log.Info(t.Context(), "something else")
+		})
+		if count(lines, "it failed") != 6 || count(lines, "something else") != 1 || !slices.Equal(left(lines), []any{"it failed", 95.0, "ERROR", "00001"}) {
+			t.Error(lines)
+		}
+	})
+	t.Run("log/S15 the count comes when the minute ends", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			defer log.Open(dir)()
+			read := func() (lines []map[string]any) {
+				text, err := fs.ReadFile(os.DirFS(dir), "pharmaflow-000001.log")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for l := range strings.Lines(string(text)) {
+					var m map[string]any
+					if err := json.Unmarshal([]byte(l), &m); err != nil {
+						t.Fatal(err)
+					}
+					lines = append(lines, m)
+				}
+				return lines
+			}
+			for range 8 {
+				log.Error(t.Context(), "it failed", odd(1))
+			}
+			time.Sleep(59 * time.Second)
+			synctest.Wait()
+			if lines := read(); len(lines) != 5 {
+				t.Error("too early:", lines)
+			}
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if lines := read(); len(lines) != 6 || !slices.Equal(left(lines), []any{"it failed", 3.0, "ERROR", "00001"}) {
+				t.Error(lines)
+			}
+			for range 5 { // the next minute starts anew
+				log.Error(t.Context(), "it failed", odd(1))
+			}
+			time.Sleep(2 * time.Minute)
+			synctest.Wait()
+			if lines := read(); len(lines) != 11 {
+				t.Error(lines)
+			}
+		})
+	})
+	t.Run("log/S15 many at the same time", func(t *testing.T) {
+		_, lines := written(t, func() {
+			var wg sync.WaitGroup
+			for range 20 {
+				wg.Go(func() {
+					for range 50 {
+						log.Error(t.Context(), "it failed", odd(1))
+					}
+				})
+			}
+			wg.Wait()
+		})
+		if count(lines, "it failed") != 5 || !slices.Equal(left(lines), []any{"it failed", 995.0, "ERROR", "00001"}) {
+			t.Error(lines)
+		}
+	})
+}
+
 func TestAroundTheLog(t *testing.T) {
 	for name, write := range map[string]func(){
 		"slog":    func() { slog.Error(private, "name", private, private, 1) },
@@ -158,26 +294,27 @@ func TestOnlyFixedText(t *testing.T) {
 		}
 	})
 	t.Run("log/S11 a value that is not what it should be", func(t *testing.T) {
-		log.Routes("/api/customers/:id")
+		routes := log.NewRoutes("/api/customers/:id", "/"+private, private)
 		for _, a := range []log.Attr{
 			log.Version(private), log.Version("0812345678"), log.Version("1.2.3 " + private),
 			log.Listen(private), log.Listen("Madeup-Name:80"), log.Listen("127.0.0.1:Madeup"),
-			log.Route("GET", "/api/customers/"+private), log.Route(private, "/api/customers/:id"), {},
+			routes.Route("GET", "/api/customers/"+private), routes.Route(private, "/api/customers/:id"), routes.Route("GET", "/"+private), routes.Route("GET", private),
+			log.Status(812345678), {},
 		} {
 			text, lines := written(t, func() { log.Info(t.Context(), "started", a) })
 			clean(t, text)
-			if len(lines) != 1 || strings.Contains(text, "0812345678") {
+			if len(lines) != 1 || strings.Contains(text, "812345678") {
 				t.Error(text)
 			}
 		}
 	})
 	t.Run("log/S11 a value that is right", func(t *testing.T) {
-		log.Routes("/api/customers/:id")
+		routes := log.NewRoutes("/api/customers/:id")
 		text, _ := written(t, func() {
-			log.Info(t.Context(), "started", log.Version("1.2.3-rc.1"), log.Listen("127.0.0.1:8080"), log.Route("GET", "/api/customers/:id"))
+			log.Info(t.Context(), "started", log.Version("1.2.3-rc.1"), log.Listen("127.0.0.1:8080"), routes.Route("GET", "/api/customers/:id"), log.Status(501))
 			log.Info(t.Context(), "started", log.Version("dev"), log.Listen(":8443"), log.Listen("localhost:80"), log.Listen("[::1]:80"))
 		})
-		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`} {
+		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`, `"status":501`} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s is not in %s", want, text)
 			}
