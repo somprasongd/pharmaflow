@@ -17,8 +17,8 @@
 - **legal_entity** (ผู้รับอนุญาตและผู้เสียภาษี): organization_id, kind (บุคคลธรรมดา/นิติบุคคล), name, tax_id (ไม่ซ้ำ ว่าง = ยังไม่กรอก), vat_registered, vat_rate
 - **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, province (ใช้หาค่าจ้างขั้นต่ำ), license_no, tax_branch, phone, pharmacist_name, logo, currency, closed_at (ว่าง = ยังเปิด) · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
 - **shop_option** (เรื่องที่ยังไม่ยืนยัน): shop_id, key, enabled, enabled_by, enabled_at, reason, answer (ทำได้/มีเงื่อนไข/ทำไม่ได้), answered_by, answer_ref, answer_date, condition, file_object_id · ไม่มีแถว = ปิด · เปลี่ยนทุกครั้งลง `audit_log`
-- **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
-- **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
+- **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings, revoked_at, revoked_by
+- **staff**: name, role, license_no, active, sales_scope (all/own) · **staff_pin** (เพิ่มอย่างเดียว): staff_id, hash, hint_salt, hint (8 บิต ชุดเดียวต่อหนึ่ง PIN ใช้เหมือนกันทุกเครื่อง), valid_from · **pin_attempt** (เพิ่มอย่างเดียว ไม่เก็บ PIN): staff_id, device_id, source, result, at · **staff_unlock**: staff_id, device_id, device_seq, unlocked_at, locked_at, online, result · **staff_permission**: staff_id, permission, allowed
 - **staff_shop**: staff_id, shop_id, role, valid_until (ว่าง = ไม่มีกำหนด ตั้งให้เองเมื่อบันทึกวันออกจากงาน) (พนักงานหนึ่งคนอยู่ได้หลายสาขา)
 
 ## สินค้า
@@ -65,9 +65,9 @@
 ## ขาย
 - **shift_cutoff**: shop_id, time, weekdays, active · โหมด เตือนล่วงหน้า และเวลาแจ้งเจ้าของอยู่ใน `shop_setting`
 - **shift**: device_id, status (open, awaiting_count, closed), opened_at, cutoff_at, counted_at, auto_opened, prev_shift_id, opened_by, closed_by, opening_float, expected_cash, counted_cash?, counted_with_shift_id?, cash_removed, diff_reason · **cash_movement**: type, amount, ref
-- **sale**: legal_entity_id, bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
+- **sale**: legal_entity_id, bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, staff_unlock_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
-- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash (รวมชื่อผู้รับยาและด่านที่ข้าม), gates, drug_db_version
+- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, approved_hash (ค่าแฮชของทุกอย่างที่เภสัชกรเห็นตอนยืนยัน), gates, result, drug_db_version
 - **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
 - **sale_payment**: method, amount, tendered, change, reference, platform, confirmed_by/at · **sale_warning**: type, detail, override_reason, acknowledged_by
 - **sale_return** + lines + **sale_return_line_lot** (lot_id, qty_base): refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
@@ -75,7 +75,7 @@
 - **quotation** + lines · **delivery_note** + lines: source, show_price, status, sale_id
 - **receivable** + **receivable_payment**, **billing_note** · **promotion**: type, value, scope, category, min_total, start, end
 - **document_sequence**: device_id, prefix, period, next_no (แยกต่อเครื่องเพื่อขายออฟไลน์)
-- **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, created_at, received_at, status, conflict_note
+- **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, payload_hash, created_at, received_at, status (รวม "กักไว้" ของเครื่องที่ถูกเพิกถอน), conflict_note · PIN ที่เข้ารหัสถูกลบออกจาก payload เมื่อตรวจแล้ว ค่าแฮชคิดจากเนื้อหาเดิมจึงยังจับบิลที่ส่งซ้ำได้
 
 ## ฉลาก กฎหมาย การเงิน
 - **label_template**: legal_entity_id, product_id, audience (adult/child), indication, route, dose, …, source_content_id?, source_version?, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
@@ -112,7 +112,7 @@
 0. ตรวจ `organization_id`, `legal_entity_id` และ `shop_id` ทุกคำขอ พนักงานเข้าถึงได้เฉพาะสาขาที่มีสิทธิ์ และเปิดสิทธิ์รายแถวของ PostgreSQL เป็นด่านที่สอง โปรแกรมต้องใช้บัญชีที่ไม่ใช่เจ้าของตาราง เพราะ PostgreSQL ข้ามสิทธิ์รายแถวให้เจ้าของ · foreign key ระหว่างตารางของสาขามี `shop_id` ด้วย เพราะ foreign key ไม่ผ่านสิทธิ์รายแถว · เอกสารที่อ้างลูกค้ามี `legal_entity_id` และอ้าง `customer_access` ไม่ใช่ `customer` ตรง ๆ ฐานข้อมูลจึงปฏิเสธบิลที่อ้างลูกค้าของนิติบุคคลอื่น
 1. ผลรวม `stock_movement` ต่อล็อตและสถานะ = `stock_balance.qty` และไม่ติดลบ
 2. ขาย/รับ/คืนทำในธุรกรรมเดียว ล็อกต่อสินค้าต่อร้านก่อน (เรียงตามเลขสินค้า) เพราะตอนของหมดไม่มีแถวล็อตให้ล็อก แล้วล็อกแถวล็อตด้วย `SELECT … FOR UPDATE` เรียงตาม id เสมอเพื่อกันล็อกไขว้ และมี idempotency key กันบันทึกซ้ำ
-3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (shop, device, prefix, period, no)
+3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (shop, device, prefix, period, no) และขึ้นงานค้างเมื่อ `device_seq` หรือเลขบิลของเครื่องขาดช่วง
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0
 5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log ([ADR 0018](../adr/0018-append-only-records.md)) · เปลี่ยนในแถวเดิมได้เฉพาะช่องต่อไปนี้ และเก็บค่าเดิมทุกครั้ง
    - `status` ของเอกสาร ตามขั้นตอนของเอกสารนั้น และ `void_reason` ของใบรับ
