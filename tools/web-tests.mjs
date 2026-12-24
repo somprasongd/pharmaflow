@@ -9,6 +9,22 @@ import { reads } from './steps.mjs'
 // first does not find it is found by the second.
 const imported = /\b(?:from|import)\s*(['"])([^'"\n]+)\1/g
 const other = /(?<!\.\s*)\bfrom\s*[/'"`]|\bimport\b(?!\s+[\w${*])|\b(require|process|happyDOM|mock|doMock|unmock|doUnmock|importActual|importMock|toMatchFileSnapshot)\b|@vitest-environment\s+[./]|@jsx/
+// Settings of Vite can lead an import to any file, or read one, and can be written in too many ways to look for that.
+// So these lines are the only ones that are known not to. Any other line makes every web test run every time.
+const settings = new Set([
+  '', '})',
+  "import tailwindcss from '@tailwindcss/vite'",
+  "import react from '@vitejs/plugin-react'",
+  "import { defineConfig } from 'vite'",
+  "import { defineConfig } from 'vitest/config'",
+  'export default defineConfig({',
+  'plugins: [react(), tailwindcss()],',
+  "resolve: { alias: { '@': `${import.meta.dirname}/src` } },",
+  'build: { assetsInlineLimit: 0 },',
+  'test: { css: true },',
+  "server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: { '/api': 'http://127.0.0.1:8080' } },",
+])
+const known = (text) => text.split('\n').map((line) => line.trim()).every((line) => settings.has(line) || /^\/\/.*$/.test(line))
 /** A test that may read any file. It runs in every make verify, and an earlier result is never used. */
 export const anything = () => true
 
@@ -27,7 +43,7 @@ export function readsOfTests(root, files) {
   const { packages = {} } = json('package-lock.json')
   // A package of our own is a link in the lockfile, whatever version web/package.json asks for.
   const outside = (name) => name in dependencies && /^https:/.test((packages[`web/node_modules/${name}`] ?? packages[`node_modules/${name}`])?.resolved)
-  const setup = files.some((f) => /^web\/vite(st)?\.config\.\w+$/.test(f) && /setupFiles|globalSetup|automock|src\/|['"`]\.{1,2}\//.test(text(f)))
+  const setup = files.some((f) => /^web\/vite(st)?\.config\.\w+$/.test(f) && !known(text(f)))
   const seen = new Map()
   // The files that a file imports, or undefined when it may read others.
   const imports = (file) => {

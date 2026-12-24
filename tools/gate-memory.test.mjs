@@ -167,6 +167,18 @@ test('gate/S24 a web test that did not run does not count as passed', async (t) 
   assert.ok(!both.ok && /FAIL +src\/c\.test\.ts/.test(both.text) && missing.test(both.text), both.text)
 })
 
+const settings = `import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@': \`\${import.meta.dirname}/src\` } },
+  // Why this is here.
+  test: { css: true },
+})
+`
+
 test('gate/S25 a web test that may read files in another way than by plain imports runs every time', async (t) => {
   const r = repo(t)
   const start = {
@@ -179,6 +191,7 @@ test('gate/S25 a web test that may read files in another way than by plain impor
       'node_modules/@pharmaflow/rules': { resolved: 'packages/rules', link: true },
     } }),
     'web/src/plain.test.tsx': "import { expect, test, vi } from 'vitest'\nimport { renderToStaticMarkup } from 'react-dom/server'\nimport type { A } from './types'\nimport { b } from '@/b'\nexport * from './folder'\nvi.fn(Array.from('x'))\n",
+    'web/vite.config.ts': settings,
     'web/src/types.ts': '', 'web/src/b.ts': "import 'react'\n", 'web/src/folder/index.tsx': '', 'web/src/other.ts': '',
   }
   // What the test, or a file that it imports, holds.
@@ -214,9 +227,9 @@ test('gate/S25 a web test that may read files in another way than by plain impor
     r.write(`web/src/${name}.test.ts`, name === 'glob' ? `import './deep/${name}'\n` : `${text}\n`)
     if (name === 'glob') r.write(`web/src/deep/${name}.ts`, `${text}\n`)
   }
-  // Any account may link a folder on Windows, but not a file. The list names what is behind the link, which Git does not do everywhere.
-  symlinkSync(join(r.root, 'docs'), join(r.root, 'web/src/linked'), 'junction')
-  r.write('docs/b.ts', '')
+  // Any account may link a folder on Windows, but not a file. Git may list what is behind the link, so nothing else is there.
+  r.write('docs/linked/b.ts', '')
+  symlinkSync(join(r.root, 'docs/linked'), join(r.root, 'web/src/linked'), 'junction')
   r.write('web/src/link.test.ts', "import './linked/b'\n")
   assert.equal(readsOfTests(r.root, ['web/src/link.test.ts', 'web/src/linked/b.ts']).get('web/src/link.test.ts'), anything)
   r.write('docs/a.md', 'a\n')
@@ -242,6 +255,41 @@ test('gate/S25 a web test that may read files in another way than by plain impor
   r.write('web/vite.config.ts', "export default { test: { environment: './src/other.ts' } }\n")
   assert.ok((await ran()).includes('plain.test.tsx'))
   assert.ok((await ran()).includes('plain.test.tsx'), 'the settings may read anything')
+})
+
+test('gate/S25 settings that may lead outside the web make every web test run every time', async (t) => {
+  const r = vitestRepo(t, {
+    'web/package.json': JSON.stringify({ dependencies: { react: '19.3.1' } }),
+    'package-lock.json': JSON.stringify({ packages: { 'node_modules/react': { resolved: 'https://registry.npmjs.org/react/-/react-19.3.1.tgz' } } }),
+    'web/src/library.test.ts': checksA.replace('./a', 'react'),
+    'web/src/ours.test.ts': checksA.replace('./a', '@/a'),
+    'web/src/a.ts': 'export const a = 1\n',
+    'web/a.ts': 'export const a = 1\n',
+    'api/a.ts': 'export const a = 1\n',
+  })
+  const alias = {
+    library: "{ react: `${import.meta.dirname}/../api/a.ts`, '@': `${import.meta.dirname}/src` }",
+    ours: "{ react: `${import.meta.dirname}/a.ts`, '@': join(import.meta.dirname, '..', 'api') }",
+  }
+  for (const [name, to] of Object.entries(alias)) {
+    r.write('web/vitest.config.mjs', `import { join } from 'node:path'\nexport default { resolve: { alias: ${to} } }\n`)
+    r.write('api/a.ts', 'export const a = 1\n')
+    r.commit(name)
+    r.git('branch', '--force', 'main')
+    r.write('docs/a.md', `${name}\n`)
+    const good = await r.web()
+    assert.ok(good.ok, good.text)
+    r.write('api/a.ts', 'export const a = 2\n')
+    const { ok, text } = await r.web()
+    assert.ok(!ok && text.includes(`src/${name}.test.ts`) && /FAIL/.test(text), `${name}: ${text}`)
+  }
+
+  const files = ['web/vite.config.ts', 'web/src/ours.test.ts', 'web/src/a.ts']
+  const open = (text) => { r.write(files[0], text); return readsOfTests(r.root, files).get(files[1]) === anything }
+  assert.equal(open(settings), false)
+  assert.equal(open(settings.replaceAll('\n', '\r\n')), false)
+  const line = "resolve: { alias: { '@': `${import.meta.dirname}/src` } },"
+  for (const other of ["resolve: { alias: { '@': dirname(import.meta.dirname) } },", "resolve: { alias: { '@': '\\x2e\\x2e/api' } },", "resolve: { alias: { '@': '/api' } },", 'resolve: { tsconfigPaths: true },', `${line} define: { a: read('a') },`, `// why\u2028${line}`]) assert.ok(open(settings.replace(line, () => other)), other)
 })
 
 test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
