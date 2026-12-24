@@ -53,9 +53,12 @@ function standing(root, work, who, before) {
 // way, by itself or with others as in ./internal/..., and with the backslashes of Windows, which code
 // writes twice.
 function namesOf(file) {
-  if (!/\.go$|^(db|api|cmd|internal)\//.test(file)) return [basename(file)]
+  if (!/\.go$|^db\//.test(file)) return [basename(file)]
   const parts = dirname(file).split('/')
-  const found = [basename(file), dirname(file), './...', 'pharmaflow/...']
+  const found = [basename(file), './...', 'pharmaflow/...']
+  // A folder of one word, like db, is a word in much else.
+  if (parts.length > 1) found.push(dirname(file))
+  if (parts[0] === 'db') found.push('./db')
   for (let i = 0; i < parts.length; i++) {
     found.push(`./${parts.slice(i).join('/')}`)
     for (let j = i + 1; j <= parts.length; j++) found.push(`${i ? './' : ''}${parts.slice(i, j).join('/')}/...`)
@@ -74,14 +77,12 @@ export function touches(root, { base, changed, callers }, since) {
   if (changed.some(among(callersIn(root, moved)))) return true
   // Commands, settings and SQL name a file or its package without importing it, now or when it was reviewed.
   // Documents may.
-  const code = new Set(moved.filter((f) => !isDoc(f) || isOrders(f)))
-  const words = [...new Set(changed.flatMap(namesOf))].map((w) => `(^|[^[:alnum:]_-])${w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&')}($|[^[:alnum:]_-])`)
-  try {
-    return names(git(root, ['grep', '--name-only', '--text', '-z', '-E', ...words.flatMap((w) => ['-e', w]), since, base])).some((f) => code.has(f.slice(f.indexOf(':') + 1)))
-  } catch (e) {
-    // 1 is Git's way to say that nothing was found.
-    return e.status !== 1
-  }
+  const code = moved.filter((f) => !isDoc(f) || isOrders(f)).flatMap((f) => [`${since}:${f}`, `${base}:${f}`])
+  if (!code.length) return false
+  const words = [...new Set(changed.flatMap(namesOf))].map((w) => w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&'))
+  const text = execFileSync('git', ['cat-file', '--batch', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 29, input: `${code.join('\0')}\0` })
+  // Git says of a file that is not there: <commit>:<file> missing.
+  return new RegExp(`(?<![\\w-])(${words.join('|')})(?![\\w-])`).test(text.replace(/^[0-9a-f]+:.* missing$/gm, ''))
 }
 
 /**
@@ -101,7 +102,7 @@ function changeIn(root, base, tree, file) {
   // One character for each byte, so that no two files read the same.
   const bytes = (...args) => execFileSync('git', args, { cwd: root, encoding: 'latin1', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] })
   const before = (quietly(() => bytes('cat-file', 'blob', `${base}:${file}`)) ?? '').split('\n')
-  const [head, ...parts] = bytes('diff', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', base, tree, '--', `:(literal)${file}`).split(/(?<=\n)(?=@@ )/)
+  const [head, ...parts] = bytes('-c', 'diff.suppressBlankEmpty=false', 'diff', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', base, tree, '--', `:(literal)${file}`).split(/(?<=\n)(?=@@ )/)
   return [head.replace(/(?<=\n)index [^\n]*\n/, ''), ...parts.map((part) => {
     const [at, ...lines] = part.split('\n')
     const start = Number(/^@@ -(\d+)/.exec(at)[1]) - 1

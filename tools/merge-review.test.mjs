@@ -74,6 +74,12 @@ test('merge/S5 what main may change without another review', async (t) => {
   }
   assert.ok(since('go run ./internal/modules/sale', 'true', ['internal/modules/sale/sale.go']))
   assert.ok(since('true', 'go test ./db/...', ['db/migrations/00005_sale_lines.sql']))
+  assert.ok(since('true', 'go test ./db', ['db/migrations/00005_sale_lines.sql']))
+  // A folder of one word is a word in much else.
+  assert.ok(!since('true', "import '@/api/client'", ['api/openapi.yaml']))
+  assert.ok(since('true', 'lint api/openapi.yaml', ['api/openapi.yaml']))
+  // More names than fit in one command of Windows.
+  assert.ok(!since('true', 'echo', Array.from({ length: 60 }, (_, i) => `internal/modules/${'long'.repeat(10)}${i}/a/b/c.go`)))
   assert.ok(!since('true', 'go test ./cmd/...', ['db/migrations/00005_sale_lines.sql']))
 })
 

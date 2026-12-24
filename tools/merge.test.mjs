@@ -99,6 +99,10 @@ test('merge/S3 the word of the owner is about what the work changes', async (t) 
   // Another place like it, and the change now there: the number of such places tells them apart.
   const two = Object.fromEntries(lines.map((_, i) => [i, i < 10 ? `line ${i}` : jobs[i]]))
   assert.notEqual(ask(two, { 15: '' }), ask(jobs, { 5: '' }), 'main added a place that looks the same')
+  // Git may be set to write an empty line of the file in another way.
+  w.git('config', 'diff.suppressBlankEmpty', 'true')
+  const blank = Object.fromEntries(lines.map((_, i) => [i, i % 10 === 4 ? '' : jobs[i]]))
+  assert.notEqual(ask(blank, { 15: 'x' }), ask(blank, { 25: 'x' }), 'the same change in another place, next to an empty line')
   assert.notEqual(ask({}, { 20: 'a\r@@ -1 b' }), ask({}, { 20: 'a\r@@ -1 c' }), 'a line of the change that looks like the start of a part')
   assert.equal(ask({ ...jobs, 10: 'job(a):' }, { 15: '' }), ask(jobs, { 15: '' }), 'main changed the line that names this part')
   assert.notEqual(ask({}, { 20: 'mine', 30: 'more' }), first)
