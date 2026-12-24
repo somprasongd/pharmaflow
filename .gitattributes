@@ -1,0 +1,11 @@
+# Tools compare these files byte by byte, so every machine gets LF.
+*.go    text eol=lf
+go.mod  text eol=lf
+go.sum  text eol=lf
+*.sql   text eol=lf
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.mjs   text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+Makefile text eol=lf

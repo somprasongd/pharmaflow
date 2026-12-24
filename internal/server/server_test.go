@@ -1,0 +1,70 @@
+package server_test
+
+import (
+	"io"
+	"io/fs"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/server"
+)
+
+var built = fstest.MapFS{
+	"index.html":       {Data: []byte("<title>PharmaFlow</title>")},
+	"assets/app-1.js":  {Data: []byte("run()")},
+	"assets/style.css": {Data: []byte("body{}")},
+}
+
+func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string, string) {
+	t.Helper()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	res, err := server.New("1.2.3", pool, web).Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header.Get("Content-Type"), string(body)
+}
+
+func TestServer(t *testing.T) {
+	pool := dbtest.New(t)
+	for _, c := range []struct {
+		name, path string
+		web        fs.FS
+		status     int
+		kind, body string
+	}{
+		{"health", "/api/health", built, 200, "application/json", `"version":"1.2.3"`},
+		{"unknown api is not a page", "/api/nothing", built, 404, "application/json", `"code":"not_found"`},
+		{"home", "/", built, 200, "text/html", "PharmaFlow"},
+		{"file", "/assets/app-1.js", built, 200, "javascript", "run()"},
+		{"file from an older version", "/assets/app-0.js", built, 404, "", ""},
+		{"page routed in the browser", "/sale", built, 200, "text/html", "PharmaFlow"},
+		{"web app not built", "/", fstest.MapFS{}, 404, "text/plain", "make build"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, kind, body := get(t, pool, c.web, c.path)
+			if status != c.status || !strings.Contains(kind, c.kind) || !strings.Contains(body, c.body) {
+				t.Errorf("%s: %d %q %s", c.path, status, kind, body)
+			}
+		})
+	}
+}
+
+func TestHealthWithoutDatabase(t *testing.T) {
+	pool := dbtest.New(t)
+	pool.Close()
+	status, _, body := get(t, pool, built, "/api/health")
+	if status != 503 || !strings.Contains(body, `"code":"database_unavailable"`) {
+		t.Errorf("%d %s", status, body)
+	}
+	if strings.Contains(body, "closed pool") {
+		t.Error("the cause must stay in the log")
+	}
+}

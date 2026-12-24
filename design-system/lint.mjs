@@ -6,14 +6,14 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { lint } from '@google/design.md/linter'
-import { css, resolve, themeBlocks, themes, touchVars, vars } from './tokens.mjs'
+import { css, packageDir, resolve, themeBlocks, themes, touchVars, vars } from './tokens.mjs'
 
 const root = import.meta.dirname
 const file = process.argv[2] ?? `${root}/../DESIGN.md`
 const problems = []
 
 // เรียกผ่าน CLI เพราะต้องรู้ที่อยู่ไฟล์จึงจะตรวจลิงก์ @ไฟล์ ได้
-const cli = spawnSync(process.execPath, [`${root}/node_modules/@google/design.md/dist/index.js`, 'lint', file], { encoding: 'utf8' })
+const cli = spawnSync(process.execPath, [`${packageDir('@google/design.md')}/dist/index.js`, 'lint', file], { encoding: 'utf8' })
 if (!cli.stdout) throw new Error(`linter ไม่ทำงาน: ${cli.stderr}`)
 const { findings, summary } = JSON.parse(cli.stdout)
 for (const f of findings) if (f.severity !== 'info') problems.push(`[${f.rule}] ${f.path ?? ''} ${f.message}`)

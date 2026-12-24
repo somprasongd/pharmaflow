@@ -1,0 +1,17 @@
+# PostgreSQL for development only. Shops get it from the installer; a VPS uses deploy/vps/.
+name: pharmaflow-dev
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: dev
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -U postgres -h 127.0.0.1
+      interval: 1s
+      retries: 60
+volumes:
+  db:

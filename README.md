@@ -40,9 +40,27 @@ These are project goals, not a claim that all features are implemented.
 
 - [Product design (Thai)](docs/design/README.md): features, workflows, permissions, legal requirements, data model, offline operation, and self-hosting
 
+- [Project structure (Thai)](docs/design/10-project-structure.md): where each part lives and which part may call which
+
+## Development
+
+You need Go 1.21 or newer (it fetches the version in `go.mod` by itself), Node.js 24 or newer, GNU Make and Docker.
+On Windows, install Make with `winget install ezwinports.make`.
+
+```
+git clone https://github.com/somprasongd/pharmaflow.git
+cd pharmaflow
+make setup
+make dev
+```
+
+Open http://127.0.0.1:5173. The page shows whether the server and the database are ready. There are no pharmacy features yet.
+
+Run `make` to see the other commands. To use your own PostgreSQL 19 instead of Docker, see [.env.example](.env.example).
+
 ## Status
 
-Pre-development / project foundation.
+Project foundation: an empty system that runs. Not ready for use in a pharmacy.
 
 ## Disclaimer
 

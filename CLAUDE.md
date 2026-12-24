@@ -46,17 +46,20 @@ ADR ที่สถานะเป็น "เสนอ" ยังไม่ได
 
 ## คำสั่ง
 
-รันที่ราก repo ต้องมี Node และ GNU Make พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
+รันที่ราก repo ต้องมี Go, Node และ GNU Make ส่วน `make dev` และ `make test` ต้องมี Docker หรือตั้ง `PF_DATABASE_URL` ใน `.env` · พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
 
 ```
-make setup    ลงของที่ต้องใช้ ครั้งแรกครั้งเดียว
-make build    สร้าง design-system/dist/index.html และตรวจความชัดของสี
-make check    ตรวจ DESIGN.md เทียบกับ tokens.css
+make setup    ลงของที่ต้องใช้
+make dev      เปิดฐานข้อมูล เซิร์ฟเวอร์ และหน้าเว็บ ที่ http://127.0.0.1:5173
+make gen      สร้างโค้ดใหม่ หลังแก้ api/, db/migrations/ หรือ queries.sql
+make check    ตรวจรูปแบบ ชนิด ขอบเขตส่วนงาน และ DESIGN.md เทียบกับ tokens.css
+make test     ทดสอบทั้งหมดกับ PostgreSQL จริง
+make build    สร้างทุกอย่างลง bin/ และตรวจความชัดของสี
 ```
 
-ไม่มี `make` ให้รัน `npm ci`, `npm run build` และ `npm run lint` ใน `design-system/` แทน · เพิ่มคำสั่งใหม่ใน [Makefile](Makefile) เมื่อใช้ได้จริงเท่านั้น
+ไม่มี `make` ให้ดูใน Makefile ว่าแต่ละคำสั่งเรียกอะไร · ห้ามแก้ไฟล์ `*.gen.*`, `web/src/api/` และไฟล์ Go ใน `internal/<ส่วน>db` ด้วยมือ · เพิ่มส่วนงานใหม่ต้องลงใน `tools/boundaries/modules.txt` · เพิ่มคำสั่งใหม่ใน [Makefile](Makefile) เมื่อใช้ได้จริงเท่านั้น
 
-แก้ `tokens.css` แล้วต้องแก้ `DESIGN.md` ให้ตรง ธีมของร้านและโหมดมืดอยู่ใน `themes.css` แก้ไฟล์ใดก็ต้องรันทั้งสองคำสั่งให้ผ่าน
+แก้ `tokens.css` แล้วต้องแก้ `DESIGN.md` ให้ตรง ธีมของร้านและโหมดมืดอยู่ใน `themes.css` แก้ไฟล์ใดก็ต้องรัน `make build` และ `make check` ให้ผ่าน
 
 โค้ดทดลองมีวิธีรันอยู่ใน [README ของ spike 01](spikes/01-shop-machine/README.md) ใช้เป็นหลักฐานและที่ดูตัวอย่าง ห้ามคัดลอกไปเป็นโค้ดจริงโดยไม่ทบทวน เพราะไม่มีการเข้าใช้และไม่มีสิทธิ์ ส่วน SQLite ในนั้นเลิกใช้แล้ว ([ADR 0002](docs/adr/0002-postgresql-only.md))
 

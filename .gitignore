@@ -1,0 +1,6 @@
+node_modules/
+/.tools/
+/bin/
+/web/dist/*
+!/web/dist/.keep
+.env

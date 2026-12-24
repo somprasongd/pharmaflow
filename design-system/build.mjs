@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { page } from './page.mjs'
-import { resolve, themed, themes, vars } from './tokens.mjs'
+import { packageDir, resolve, themed, themes, vars } from './tokens.mjs'
 
 const root = import.meta.dirname
 const read = (p) => readFileSync(`${root}/${p}`, 'utf8')
@@ -69,12 +69,12 @@ const scale = (name) => Object.keys(vars).filter((k) => k.startsWith(`--color-${
   .map((k) => ({ step: k.split('-').at(-1), name: k.slice(8), hex: vars[k], dark: luminance(vars[k]) < 0.3 }))
 
 const fontFaces = ['ibm-plex-sans-thai', 'ibm-plex-sans-thai-looped'].flatMap((family) => ['400', '600'].flatMap((weight) => {
-  const dir = `node_modules/@fontsource/${family}`
-  return read(`${dir}/${weight}.css`).split('@font-face').slice(1)
+  const dir = packageDir(`@fontsource/${family}`)
+  return readFileSync(`${dir}/${weight}.css`, 'utf8').split('@font-face').slice(1)
     .filter((f) => new RegExp(`${family}-(thai|latin)-${weight}`).test(f))
     .map((f) => '@font-face' + f.replace(/\/\*[\s\S]*?\*\//g, '').replace(/src:[^;]+;/, () => {
       const file = f.match(/files\/[\w-]+\.woff2/)[0]
-      return `src:url(data:font/woff2;base64,${readFileSync(`${root}/${dir}/${file}`).toString('base64')}) format('woff2');`
+      return `src:url(data:font/woff2;base64,${readFileSync(`${dir}/${file}`).toString('base64')}) format('woff2');`
     }))
 })).join('')
 
@@ -83,9 +83,9 @@ mkdirSync(`${root}/dist`, { recursive: true })
 const body = page({ scale, pairs, resolve, themed, themes })
 writeFileSync(`${root}/.build/page.html`, body)
 writeFileSync(`${root}/.build/input.css`, `@import "tailwindcss" source(none);\n@import "../tokens.css";\n@import "../themes.css";\n@source "./page.html";\n`)
-execFileSync(process.execPath, [`${root}/node_modules/@tailwindcss/cli/dist/index.mjs`, '-i', '.build/input.css', '-o', '.build/out.css', '--minify'], { cwd: root, stdio: 'inherit' })
+execFileSync(process.execPath, [`${packageDir('@tailwindcss/cli')}/dist/index.mjs`, '-i', '.build/input.css', '-o', '.build/out.css', '--minify'], { cwd: root, stdio: 'inherit' })
 
 writeFileSync(`${root}/dist/index.html`, body.replace('<!--css-->', () =>
   `<!-- IBM Plex Sans Thai, IBM Plex Sans Thai Looped · Copyright IBM Corp. · SIL Open Font License 1.1 · ดู FONT-LICENSE.txt -->\n<style>${fontFaces}</style>\n<style>${read('.build/out.css')}</style>`))
-writeFileSync(`${root}/dist/FONT-LICENSE.txt`, read('node_modules/@fontsource/ibm-plex-sans-thai/LICENSE'))
+writeFileSync(`${root}/dist/FONT-LICENSE.txt`, readFileSync(`${packageDir('@fontsource/ibm-plex-sans-thai')}/LICENSE`))
 console.log(`ผ่าน ${pairs.length} คู่สี × ${themes.length} ธีม × 2 โหมด · ชัดน้อยสุด ${Math.min(...all.filter((p) => p.min === 4.5).map((p) => p.value)).toFixed(1)}:1 (ตัวอักษร) · dist/index.html ${(readFileSync(`${root}/dist/index.html`).length / 1024).toFixed(0)} KB`)

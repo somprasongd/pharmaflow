@@ -1,0 +1,19 @@
+# Which modules a module may call. Everyone may use internal/platform.
+# A module only calls modules listed above it, so calls never go in a circle.
+# This file is the source of the table in docs/design/10-project-structure.md section 3.
+org:
+drugref:  org
+cash:     org
+ops:      org
+sync:     org
+catalog:  org drugref
+customer: org drugref
+stock:    org catalog
+care:     org drugref catalog customer
+label:    org drugref catalog
+finance:  org customer cash
+purchase: org catalog stock cash
+sale:     org catalog customer stock cash care label finance
+law:      org catalog customer stock purchase sale care
+# Reads the views of every module and never writes. Nobody calls it.
+report:   org

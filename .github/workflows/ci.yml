@@ -1,0 +1,73 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Generated code, format, types, boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: make setup
+      - run: make check
+      - run: make gen
+      - name: Generated files are committed
+        run: |
+          git add --all
+          git diff --cached --exit-code || { echo "::error::Run make gen and commit the result"; exit 1; }
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - run: make setup
+      - run: make test
+
+  build:
+    name: Build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - run: make setup
+      - run: make build
+      - run: ./bin/pharmaflow version
+
+  run:
+    name: Clone and run as the README says
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - run: make setup
+      - name: make dev answers through the web address
+        run: |
+          make dev > dev.log 2>&1 &
+          curl --silent --show-error --fail --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:5173/api/health || { cat dev.log; exit 1; }

@@ -1,5 +1,8 @@
 // อ่านค่าจาก tokens.css ให้ build.mjs และ lint.mjs ใช้ร่วมกัน
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+
+// npm workspaces เก็บ package ไว้ที่ราก repo
+export const packageDir = (name) => ['.', '..'].map((d) => `${import.meta.dirname}/${d}/node_modules/${name}`).find(existsSync) ?? name
 
 export const css = readFileSync(`${import.meta.dirname}/tokens.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 

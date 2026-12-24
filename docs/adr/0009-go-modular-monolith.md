@@ -1,6 +1,6 @@
 # 0009 · เซิร์ฟเวอร์เป็น Go โปรแกรมเดียว
 
-- สถานะ: เสนอ
+- สถานะ: ตัดสินแล้ว (24 ธ.ค. 2569)
 - วันที่: 23 ธ.ค. 2569
 - รายละเอียด: [08](../design/08-tech-stack.md) ข้อ 1, 9 และ 12
 
@@ -30,4 +30,4 @@ Go กับ Fiber v3 แบบ modular monolith รวมหน้าเว็�
 
 ## หลักฐาน
 
-spike ใช้ Go, Fiber v3, pgx และ Goose แล้ว ทั้งแบบ Windows service และ Docker · sqlc, OpenAPI, oapi-codegen และ Orval ยังไม่ได้ลอง ([spike 01](../../spikes/01-shop-machine/README.md))
+spike ใช้ Go, Fiber v3, pgx และ Goose แล้ว ทั้งแบบ Windows service และ Docker ([spike 01](../../spikes/01-shop-machine/README.md)) · sqlc, oapi-codegen และ Orval ใช้ในโครงโปรเจกต์จริงแล้ว ([10](../design/10-project-structure.md) ข้อ 9)

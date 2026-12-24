@@ -1,0 +1,31 @@
+{
+  "name": "@pharmaflow/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-thai": "5.3.1",
+    "@fontsource/ibm-plex-sans-thai-looped": "5.3.1",
+    "@pharmaflow/design-system": "*",
+    "@tanstack/react-query": "5.108.9",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "6.4.0",
+    "orval": "8.55.0",
+    "oxlint": "1.99.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

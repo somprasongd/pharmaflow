@@ -6,19 +6,34 @@
 #  - CI calls these same targets.
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build check
+.PHONY: help setup dev gen check test build
 
 help:
-	$(info make setup   Install dependencies (needs Node.js))
-	$(info make build   Build the design system page and check colour contrast)
-	$(info make check   Check DESIGN.md against tokens.css)
+	$(info make setup   Install dependencies (needs Go and Node.js))
+	$(info make dev     Run the database, server and web app at http://127.0.0.1:5173)
+	$(info make gen     Regenerate code after changing api/, db/migrations/ or queries.sql)
+	$(info make check   Check format, types, module boundaries and the design system)
+	$(info make test    Run all tests with a real PostgreSQL)
+	$(info make build   Build everything into bin/)
 	@exit 0
 
 setup:
-	npm --prefix design-system ci
+	npm ci --no-audit --no-fund
+	go mod download
 
-build:
-	npm --prefix design-system run build
+dev:
+	node tools/dev.mjs
+
+gen:
+	node tools/gen.mjs
 
 check:
-	npm --prefix design-system run lint
+	node tools/check.mjs
+
+test:
+	node tools/test.mjs
+
+build:
+	npm run build --workspace design-system
+	npm run build --workspace web
+	go build -trimpath -o bin/ ./cmd/...
