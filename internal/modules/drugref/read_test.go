@@ -19,7 +19,7 @@ import (
 // notRead expects a refusal that says want, and no content at all.
 func notRead(t *testing.T, file []byte, want string) {
 	t.Helper()
-	p, err := ReadPack(file, Release{}, nil)
+	p, _, err := ReadPack(file, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want an error with %q, got %v", want, err)
 	}
@@ -114,7 +114,7 @@ func setManifest(t *testing.T, files map[string][]byte, key string, value any) {
 }
 
 func TestDamaged(t *testing.T) {
-	file, latest, err := BuildPack(source("1", "", "", ""), nil)
+	file, latest, err := BuildPack(source("1", "", "", ""), nil, nil)
 	if err != nil {
 		t.Fatal("OPS-06/S7", err)
 	}
@@ -128,10 +128,10 @@ func TestDamaged(t *testing.T) {
 		for i := range file {
 			damaged := bytes.Clone(file)
 			damaged[i] ^= 0x41
-			if p, err := ReadPack(damaged, Release{}, &says); err == nil || p != nil {
+			if p, _, err := ReadPack(damaged, nil, &says); err == nil || p != nil {
 				t.Fatalf("byte %d: downloaded and accepted", i)
 			}
-			p, err := ReadPack(damaged, Release{}, nil)
+			p, _, err := ReadPack(damaged, nil, nil)
 			if (err == nil) == (p == nil) {
 				t.Fatalf("byte %d: got %v and %v", i, p, err)
 			}
@@ -146,24 +146,24 @@ func TestDamaged(t *testing.T) {
 	})
 	t.Run("OPS-06/S7 cut off", func(t *testing.T) {
 		for n := range file {
-			if p, err := ReadPack(file[:n], Release{}, nil); err == nil || p != nil {
+			if p, _, err := ReadPack(file[:n], nil, nil); err == nil || p != nil {
 				t.Fatalf("accepted the first %d bytes", n)
 			}
 		}
 	})
 	t.Run("OPS-06/S7 not the announced file", func(t *testing.T) {
-		other, _, err := BuildPack(source("1", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""), nil)
+		other, _, err := BuildPack(source("1", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p, err := ReadPack(other, Release{}, &says); err == nil || p != nil {
+		if p, _, err := ReadPack(other, nil, &says); err == nil || p != nil {
 			t.Error("accepted")
 		}
 	})
 	t.Run("OPS-06/S7 not the announced version", func(t *testing.T) {
 		wrong := says
 		wrong.Version = 2
-		if p, err := ReadPack(file, Release{}, &wrong); err == nil || p != nil {
+		if p, _, err := ReadPack(file, nil, &wrong); err == nil || p != nil {
 			t.Error("accepted")
 		}
 	})
@@ -182,13 +182,22 @@ func TestDamaged(t *testing.T) {
 		files["aliases.csv"] = []byte(strings.Replace(aliases, "ALI-00002,ING-00002", "ALI-00002,ING-00001", 1))
 		notRead(t, zipped(t, entries(files)...), "SHA-256")
 	})
+	t.Run("OPS-06/S7 manifest speaks of one more", func(t *testing.T) {
+		files := unzip(t, file)
+		sums := map[string]string{"more.csv": sum(nil)}
+		for _, name := range []string{"ingredients.csv", "aliases.csv", "changes.csv"} {
+			sums[name] = sum(files[name])
+		}
+		setManifest(t, files, "files", sums)
+		notRead(t, zipped(t, entries(files)...), "รายชื่อไฟล์")
+	})
 	t.Run("OPS-06/S7 not a zip", func(t *testing.T) { notRead(t, []byte("<html>404</html>"), "zip") })
 	t.Run("OPS-06/S7 empty", func(t *testing.T) { notRead(t, nil, "zip") })
 
 	t.Run("OPS-06/S10 wrong in the last row", func(t *testing.T) {
-		p, err := ReadPack(repack(t, file, func(files map[string][]byte) {
+		p, _, err := ReadPack(repack(t, file, func(files map[string][]byte) {
 			files["changes.csv"] = []byte(noChanges + "1,ING-00001,urgent,เหตุผลสมมติ\n1,ING-00002,urgent,\n")
-		}), Release{}, nil)
+		}), nil, nil)
 		if err == nil || p != nil {
 			t.Errorf("got %+v and %v", p, err)
 		}
@@ -198,24 +207,24 @@ func TestDamaged(t *testing.T) {
 func TestVersions(t *testing.T) {
 	first := build(t, nil, source("1", "", "", ""))
 	second := build(t, first, source("2", "", "", ""))
-	one, two := read(t, first).Release, read(t, second).Release
+	one, two := read(t, first), read(t, second)
 
 	t.Run("OPS-06/S8 older", func(t *testing.T) {
-		if p, err := ReadPack(first, two, nil); !errors.Is(err, ErrOlder) || p != nil {
+		if p, _, err := ReadPack(first, two, nil); !errors.Is(err, ErrOlder) || p != nil {
 			t.Errorf("got %v", err)
 		}
 	})
 	t.Run("OPS-06/S8 newer", func(t *testing.T) {
-		if _, err := ReadPack(second, one, &two); err != nil {
+		if _, _, err := ReadPack(second, one, &two.Release); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Run("OPS-06/S8 same version", func(t *testing.T) {
-		if _, err := ReadPack(second, two, nil); err != nil {
+		if _, _, err := ReadPack(second, two, nil); err != nil {
 			t.Error(err)
 		}
 		other := build(t, first, source("2", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""))
-		if p, err := ReadPack(other, two, nil); err == nil || p != nil {
+		if p, _, err := ReadPack(other, two, nil); err == nil || p != nil {
 			t.Error("accepted other content with the same number")
 		}
 	})
@@ -226,15 +235,43 @@ func TestVersions(t *testing.T) {
 			files["something_new.csv"] = []byte("id\n")
 		})
 		notRead(t, file, "ต้องอัปเดตโปรแกรมก่อน")
-		if _, err := ReadPack(file, Release{}, nil); !errors.Is(err, ErrNewerFormat) {
+		if _, _, err := ReadPack(file, nil, nil); !errors.Is(err, ErrNewerFormat) {
 			t.Errorf("got %v", err)
 		}
 		announced, err := ParseLatest([]byte(`{"version":9,"format":2,"file":"drug-content-9.zip","sha256":"` + two.SHA256 + `","more":1}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p, err := ReadPack(file, Release{}, &announced); !errors.Is(err, ErrNewerFormat) || p != nil {
+		if p, _, err := ReadPack(file, nil, &announced); !errors.Is(err, ErrNewerFormat) || p != nil {
 			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("OPS-06/S8 newer format above the limits of this one", func(t *testing.T) {
+		announced := Release{Version: 9, Format: Format + 1, File: "drug-content-9.zip", SHA256: two.SHA256}
+		if _, _, err := ReadPack(make([]byte, MaxPackSize+1), nil, &announced); !errors.Is(err, ErrNewerFormat) {
+			t.Errorf("downloaded: got %v", err)
+		}
+		file := repack(t, second, func(files map[string][]byte) {
+			setManifest(t, files, "format", Format+1)
+			files["aliases.csv"] = make([]byte, maxExpanded+1)
+		})
+		if _, _, err := ReadPack(file, nil, nil); !errors.Is(err, ErrNewerFormat) {
+			t.Errorf("from USB: got %v", err)
+		}
+	})
+	t.Run("OPS-06/S8 version above the limit", func(t *testing.T) {
+		at := func(version int) []byte {
+			return repack(t, second, func(files map[string][]byte) { setManifest(t, files, "version", version) })
+		}
+		notRead(t, at(10_000), "manifest.json")
+		if p := read(t, at(9_999)); p.Version != 9_999 {
+			t.Errorf("got %d", p.Version)
+		}
+		for version, ok := range map[int]bool{9_999: true, 10_000: false} {
+			text := fmt.Sprintf(`{"version":%d,"format":1,"file":"drug-content-%d.zip","sha256":"%s"}`, version, version, two.SHA256)
+			if _, err := ParseLatest([]byte(text)); (err == nil) != ok {
+				t.Errorf("latest.json with version %d: %v", version, err)
+			}
 		}
 	})
 	for name, value := range map[string]any{"zero": 0, "negative": -1, "text": "1", "nothing": nil} {
@@ -325,6 +362,22 @@ func TestHostile(t *testing.T) {
 		notRead(t, repack(t, good, func(files map[string][]byte) { files["changes.csv"] = []byte(rows) }), "แถว")
 	})
 
+	// A few kilobytes that would become gigabytes of cells.
+	commas := strings.Repeat(",", 31<<20)
+	for name, text := range map[string]string{
+		"cells in a row":              aliases + commas + "\n",
+		"cells in the header":         commas + "\n" + aliases,
+		"cells without a last line":   aliases + commas,
+		"quoted cells":                aliases + strings.Repeat(`"",`, 10<<20) + "\n",
+		"cells after an open quote":   aliases + "\"\n" + commas,
+		"cells between lines of text": aliases + strings.Repeat("\"\n\","+commas[:maxLine/2], 1000) + "\n",
+	} {
+		t.Run("OPS-06/S9 many "+name, func(t *testing.T) {
+			file := repack(t, good, func(files map[string][]byte) { files["aliases.csv"] = []byte(text) })
+			sparing(t, func() { notRead(t, file, "aliases.csv บรรทัด") })
+		})
+	}
+
 	t.Run("OPS-06/S9 long text in a message", func(t *testing.T) {
 		long := strings.Repeat("x", 1<<20)
 		for name, change := range map[string]func(files map[string][]byte){
@@ -337,7 +390,7 @@ func TestHostile(t *testing.T) {
 			},
 			"manifest": func(files map[string][]byte) { setManifest(t, files, long, 1) },
 		} {
-			_, err := ReadPack(repack(t, good, change), Release{}, nil)
+			_, _, err := ReadPack(repack(t, good, change), nil, nil)
 			if err == nil || len(err.Error()) > 1000 {
 				t.Errorf("%s: accepted, or repeats what the file says", name)
 			}

@@ -3,7 +3,9 @@ package drugref
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -39,9 +41,23 @@ func source(version, ingredientsCSV, aliasesCSV, changesCSV string) fstest.MapFS
 	}
 }
 
+// announcement is the latest.json that goes with a pack, also with a damaged one.
+func announcement(file []byte) []byte {
+	if file == nil {
+		return nil
+	}
+	version := 1
+	if z, err := zip.NewReader(bytes.NewReader(file), int64(len(file))); err == nil {
+		if m, err := readManifest(z); err == nil {
+			version = m.Version
+		}
+	}
+	return fmt.Appendf(nil, `{"version":%d,"format":1,"file":"drug-content-%d.zip","sha256":"%s"}`, version, version, sum(file))
+}
+
 func build(t *testing.T, previous []byte, from fstest.MapFS) []byte {
 	t.Helper()
-	file, _, err := BuildPack(from, previous)
+	file, _, err := BuildPack(from, previous, announcement(previous))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +66,7 @@ func build(t *testing.T, previous []byte, from fstest.MapFS) []byte {
 
 func read(t *testing.T, file []byte) *Pack {
 	t.Helper()
-	p, err := ReadPack(file, Release{}, nil)
+	p, _, err := ReadPack(file, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +76,7 @@ func read(t *testing.T, file []byte) *Pack {
 // notBuilt expects a refusal that says want, and no part of a pack.
 func notBuilt(t *testing.T, previous []byte, from fstest.MapFS, want string) {
 	t.Helper()
-	file, latest, err := BuildPack(from, previous)
+	file, latest, err := BuildPack(from, previous, announcement(previous))
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want an error with %q, got %v", want, err)
 	}
@@ -70,7 +86,7 @@ func notBuilt(t *testing.T, previous []byte, from fstest.MapFS, want string) {
 }
 
 func TestBuild(t *testing.T) {
-	first, latest, err := BuildPack(source("1", "", "", ""), nil)
+	first, latest, err := BuildPack(source("1", "", "", ""), nil, nil)
 	if err != nil {
 		t.Fatal("OPS-06/S1", err)
 	}
@@ -80,7 +96,7 @@ func TestBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := ReadPack(first, Release{}, &says)
+		p, _, err := ReadPack(first, nil, &says)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +124,7 @@ func TestBuild(t *testing.T) {
 		"windows lines": source("1", strings.ReplaceAll(ingredients, "\n", "\r\n"), strings.ReplaceAll(aliases, "\n", "\r\n"), "version,id,change,reason\r\n"),
 	} {
 		t.Run("OPS-06/S1 same bytes "+name, func(t *testing.T) {
-			file, said, err := BuildPack(from, nil)
+			file, said, err := BuildPack(from, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -143,6 +159,15 @@ func TestBuild(t *testing.T) {
 			t.Errorf("got %+v", p)
 		}
 	})
+	t.Run("OPS-06/S2 withdrawn urgently", func(t *testing.T) {
+		both := noChanges + withdrawn + "2,ALI-00002,urgent,ด่วนสมมติ\n"
+		second := build(t, first, source("2", "", fewer[0]+fewer[1], both))
+		if p := read(t, second); !slices.Equal(p.Changes, []Change{{2, "ALI-00002", Urgent, "ด่วนสมมติ"}, {2, "ALI-00002", Withdrawn, "เหตุผลสมมติ"}}) {
+			t.Errorf("got %+v", p.Changes)
+		}
+		// Known to be urgent only later.
+		build(t, second, source("3", "", fewer[0]+fewer[1], both+"3,ALI-00002,urgent,ด่วนสมมติ\n"))
+	})
 	t.Run("OPS-06/S2 no reason", func(t *testing.T) {
 		notBuilt(t, first, source("2", "", fewer[0]+fewer[1], noChanges+"2,ALI-00002,withdrawn,\n"), "reason")
 	})
@@ -161,7 +186,10 @@ func TestBuild(t *testing.T) {
 	}{
 		{"number twice", ingredients + "ING-00002,Made-up C,,,เอกสารสมมติ\n", fewer[0] + fewer[1], noChanges + withdrawn, "ING-00002"},
 		{"withdrawn number comes back", "", "", noChanges + withdrawn, "ALI-00002"},
-		{"withdrawn number for something else", "", fewer[0] + fewer[1] + "ALI-00002,ING-00001,Made-up new,เอกสารสมมติ\n", noChanges, "ALI-00002"},
+		{"withdrawn number for something else", "", fewer[0] + fewer[1] + "ALI-00002,ING-00001,Made-up new,เอกสารสมมติ\n", noChanges + withdrawn, "ใช้ใหม่ไม่ได้"},
+		{"a change taken away", "", fewer[0] + fewer[1], noChanges, "ALI-00002"},
+		{"duplicate moved to another ingredient", strings.Replace(ingredients, "ING-00002,เอกสารสมมติ 2", "ING-00001,เอกสารสมมติ 2", 1), fewer[0] + fewer[1], noChanges + withdrawn, "ING-00003"},
+		{"duplicate withdrawn", lines[0] + lines[1] + lines[2], fewer[0] + fewer[1], noChanges + withdrawn + "3,ING-00003,withdrawn,เหตุผลสมมติ\n", "ING-00002"},
 		{"another English name", strings.Replace(ingredients, "Made-up A", "Made-up Z", 1), fewer[0] + fewer[1], noChanges + withdrawn, "ING-00001"},
 		{"another Thai name", strings.Replace(ingredients, "ตัวยาสมมติ ก", "ตัวยาสมมติ ฮ", 1), fewer[0] + fewer[1], noChanges + withdrawn, "ING-00001"},
 		{"names switched", lines[0] + "ING-00001,Made-up B,,,x\nING-00002,Made-up A,ตัวยาสมมติ ก,,x\n" + lines[3], fewer[0] + fewer[1], noChanges + withdrawn, "ING-00001"},
@@ -192,6 +220,24 @@ func TestBuild(t *testing.T) {
 	t.Run("OPS-06/S6 damaged earlier pack", func(t *testing.T) {
 		notBuilt(t, first[:len(first)-9], source("2", "", "", ""), "แพ็กเกจก่อนหน้า")
 	})
+	t.Run("OPS-06/S6 not the pack that was given out", func(t *testing.T) {
+		// A draft of version 1 without a row that shops have.
+		draft := build(t, nil, source("1", "", fewer[0]+fewer[1], ""))
+		if _, _, err := BuildPack(source("2", "", fewer[0]+fewer[1], ""), draft, latest); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+			t.Errorf("got %v", err)
+		}
+		if _, _, err := BuildPack(source("3", "", "", ""), build(t, first, source("2", "", "", "")), latest); err == nil {
+			t.Error("built on another version than the one given out")
+		}
+	})
+	t.Run("OPS-06/S6 one of the two files that were given out", func(t *testing.T) {
+		if _, _, err := BuildPack(source("2", "", "", ""), first, nil); err == nil || !strings.Contains(err.Error(), "ที่แจกอยู่") {
+			t.Errorf("got %v", err)
+		}
+		if _, _, err := BuildPack(source("2", "", "", ""), nil, latest); err == nil {
+			t.Error("built without the earlier pack")
+		}
+	})
 	t.Run("OPS-06/S6 withdrawn in the first", func(t *testing.T) {
 		notBuilt(t, nil, source("1", "", "", noChanges+"1,ALI-00009,withdrawn,เหตุผลสมมติ\n"), "ALI-00009")
 	})
@@ -212,30 +258,44 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S4 change of nothing", "changes.csv", noChanges + "1,ING-00009,urgent,เหตุผลสมมติ\n", "ING-00009"},
 		{"OPS-06/S4 change nobody knows", "changes.csv", noChanges + "1,ING-00001,better,เหตุผลสมมติ\n", "change"},
 		{"OPS-06/S4 same change twice", "changes.csv", noChanges + strings.Repeat("1,ING-00001,urgent,เหตุผลสมมติ\n", 2), "ING-00001"},
-		{"OPS-06/S4 urgent and withdrawn", "changes.csv", noChanges + "1,ING-00009,urgent,เหตุผลสมมติ\n1,ING-00009,withdrawn,เหตุผลสมมติ\n", "ING-00009"},
+		{"OPS-06/S4 change of a version to come", "changes.csv", noChanges + "2,ING-00001,urgent,เหตุผลสมมติ\n", "ING-00001"},
+		{"OPS-06/S4 one Thai name for two", "ingredients.csv", ingredients + "ING-00004,Made-up X,ตัวยาสมมติ ก,,เอกสารสมมติ\n", "ING-00004"},
+		{"OPS-06/S4 one English name for two", "ingredients.csv", ingredients + "ING-00004,MADE-UP A,,,เอกสารสมมติ\n", "ING-00004"},
+		{"OPS-06/S4 number zero", "aliases.csv", aliases + "ALI-00000,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number of another list", "aliases.csv", aliases + "ING-00004,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number written another way", "ingredients.csv", ingredients + "ING-4,Made-up X,,,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 no name", "ingredients.csv", ingredients + "ING-00004,,,,เอกสารสมมติ\n", "ING-00004"},
-		{"OPS-06/S4 nothing in it", "ingredients.csv", "id,name_en,name_th,merged_into,source\n", "ไม่มี"},
 
 		{"OPS-06/S5 code in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up " + code + ",เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 barcode in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง " + barcode + "\n", "source"},
 		{"OPS-06/S5 Thai digits", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up " + strings.Repeat("๑", 7) + ",เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 code in a reason", "changes.csv", noChanges + "1,ING-00001,urgent," + code + "\n", "reason"},
-		{"OPS-06/S5 name from TMT", "ingredients.csv", ingredients + "ING-00004,Made-up X,,,TMT รอบสมมติ\n", "source"},
+		{"OPS-06/S5 code after a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ซ้ำกับ ALI-00002 " + code + "\n", "reason"},
+		{"OPS-06/S5 code stuck to a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + code + "\n", "reason"},
+		{"OPS-06/S5 Thai digits stuck to a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + strings.Repeat("๑", 7) + "\n", "reason"},
+		{"OPS-06/S5 barcode as an article", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + barcode + "\n", "source"},
+		{"OPS-06/S5 number of the project in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up ING-00002,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 no source", "ingredients.csv", ingredients + "ING-00004,Made-up X,,,\n", "source"},
 		{"OPS-06/S5 column nobody knows", "aliases.csv", "id,ingredient_id,name,source,barcode\nALI-00001,ING-00001,Made-up X,เอกสารสมมติ,\n", "aliases.csv"},
 		{"OPS-06/S5 other order of columns", "aliases.csv", "id,name,ingredient_id,source\n", "aliases.csv"},
 		{"OPS-06/S5 no header", "aliases.csv", "\n", "aliases.csv"},
 		{"OPS-06/S5 one cell too many", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,เอกสารสมมติ,1\n", "aliases.csv"},
 
+		{"OPS-06/S8 change of a version above the limit", "changes.csv", noChanges + "10000,ING-00001,urgent,เหตุผลสมมติ\n", "version"},
 		{"OPS-06/S9 long cell", "aliases.csv", aliases + "ALI-00003,ING-00001," + strings.Repeat("ก", 5000) + ",เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 long reason", "changes.csv", noChanges + "1,ING-00001,urgent," + strings.Repeat("ก", 2001) + "\n", "reason"},
+		{"OPS-06/S9 formula", "aliases.csv", aliases + "ALI-00003,ING-00001,=1+1,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 formula of another kind", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,@สมมติ\n", "source"},
 		{"OPS-06/S9 not UTF-8", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \xa1\xa2,เอกสารสมมติ\n", "UTF-8"},
 		{"OPS-06/S9 UTF-16", "aliases.csv", "\xff\xfei\x00d\x00", "UTF-8"},
 		{"OPS-06/S9 mark at the start", "aliases.csv", "\ufeff" + aliases, "BOM"},
 		{"OPS-06/S9 hidden character", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\u200b-up X,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 letter without a shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u3164X,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 joiner without a shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\u034f-up X,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 mark for another shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\ufe0f-up X,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 Braille without dots", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u2800X,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S9 text that turns around", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u202eX,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 two lines in a cell", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up\nX\",เอกสารสมมติ\n", "name"},
+		{"OPS-06/S9 two lines in a cell", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up\nX\",เอกสารสมมติ\n", "บรรทัด 4"},
 		{"OPS-06/S9 space at the end", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X ,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S9 open quote", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up X,เอกสารสมมติ\n", "aliases.csv"},
 	} {
@@ -247,6 +307,86 @@ func TestWrongContent(t *testing.T) {
 		})
 	}
 
+	header := "id,name_en,name_th,merged_into,source\n"
+	t.Run("OPS-06/S4 nothing in it", func(t *testing.T) {
+		noAliases := "id,ingredient_id,name,source\n"
+		notBuilt(t, nil, source("1", header, noAliases, ""), "ไม่มีตัวยาเลย")
+		notRead(t, repack(t, good, func(files map[string][]byte) {
+			files["ingredients.csv"], files["aliases.csv"] = []byte(header), []byte(noAliases)
+		}), "ไม่มีตัวยาเลย")
+	})
+	t.Run("OPS-06/S4 duplicate with the name of its main number", func(t *testing.T) {
+		build(t, nil, source("1", ingredients+"ING-00004,Made-up B,,ING-00002,เอกสารสมมติ\n", "", ""))
+	})
+
+	// Two ways to write what looks the same.
+	for name, pair := range map[string][2]string{
+		"sara am in two parts":             {"สมมติก\u0E33", "สมมติก\u0E4D\u0E32"},
+		"sara am after a tone":             {"สมมติก\u0E49\u0E33", "สมมติก\u0E49\u0E4D\u0E32"},
+		"tone inside sara am":              {"สมมติก\u0E49\u0E33", "สมมติก\u0E4D\u0E49\u0E32"},
+		"tone after sara am":               {"สมมติก\u0E49\u0E33", "สมมติก\u0E33\u0E49"},
+		"two sara e":                       {"สมมติ\u0E41ก", "สมมติ\u0E40\u0E40ก"},
+		"tone before a vowel above":        {"สมมติก\u0E35\u0E48", "สมมติก\u0E48\u0E35"},
+		"tone before a vowel below":        {"สมมติก\u0E38\u0E48", "สมมติก\u0E48\u0E38"},
+		"tone twice":                       {"สมมติก\u0E48า", "สมมติก\u0E48\u0E48า"},
+		"sara i with a ring":               {"สมมติก\u0E36", "สมมติก\u0E34\u0E4D"},
+		"sara i with a tone and a ring":    {"สมมติก\u0E36\u0E48", "สมมติก\u0E34\u0E48\u0E4D"},
+		"long sign for sara aa":            {"สมมติก\u0E32", "สมมติก\u0E45"},
+		"accent apart":                     {"Mad\u00e9-up", "Made\u0301-up"},
+		"letters of full width":            {"Made-up", "\uff2d\uff41de-up"},
+		"space that does not break a line": {"Made up X", "Made\u00a0up  X"},
+	} {
+		t.Run("OPS-06/S4 looks the same: "+name, func(t *testing.T) {
+			for _, now := range []string{
+				ingredients + "ING-00004," + pair[0] + ",,,x\nING-00005," + pair[1] + ",,,x\n",
+				ingredients + "ING-00004,," + pair[0] + ",,x\nING-00005,," + pair[1] + ",,x\n",
+			} {
+				notBuilt(t, nil, source("1", now, "", ""), "ING-00004")
+			}
+			// Written the way it was given, also when it is the unusual one.
+			p := read(t, build(t, nil, source("1", ingredients+"ING-00004,"+pair[1]+",,,x\n", "", "")))
+			if got := p.Ingredients[3].NameEN; got != pair[1] {
+				t.Errorf("wrote %+q, got %+q", pair[1], got)
+			}
+		})
+	}
+	t.Run("OPS-06/S4 looks different", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{"กา", "ก่า", "ก้า", "กำ", "ก่ำ", "เก", "แก", "เกา", "กิ", "กึ", "กี", "กื", "กุ", "กู", "ก็", "กํ", "Made", "Mad\u00e9", "Made 2", "Made 3", "Made-2"} {
+			now += fmt.Sprintf("ING-%05d,สมมติ%s,,,x\n", 10+i, name)
+		}
+		build(t, nil, source("1", now, "", ""))
+	})
+
+	for _, text := range []string{
+		"TMT รอบสมมติ", "จากTMT รอบสมมติ", "อ้างอิงTMT", "รายการยาTMTรอบสมมติ", "tmt2569", "TMTID สมมติ", "T.M.T.", "T M T", "สมมติ(TMT)",
+		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
+	} {
+		t.Run("OPS-06/S5 from TMT: "+text, func(t *testing.T) {
+			for _, row := range []string{"ING-00004,Made-up X,,," + text, "ING-00004," + text + ",,,x", "ING-00004,," + text + ",,x"} {
+				notBuilt(t, nil, source("1", ingredients+row+"\n", "", ""), "อ้าง TMT")
+				notRead(t, repack(t, good, func(files map[string][]byte) { files["ingredients.csv"] = []byte(ingredients + row + "\n") }), "อ้าง TMT")
+			}
+		})
+	}
+	t.Run("OPS-06/S5 not from TMT", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{"TMTD made-up", "Made-up XTMT", "Atmtex made-up", "Made-up T-M-Test", "(+)-Made-up", "+Made-up", "-Made-up"} {
+			now += fmt.Sprintf("ING-%05d,%s,,,x\n", 10+i, name)
+		}
+		build(t, nil, source("1", now, "", ""))
+	})
+	t.Run("OPS-06/S5 speaks of numbers of the project and of articles", func(t *testing.T) {
+		article := strings.Repeat("9", 8)
+		build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,ดูING-00001 และ (ALI-00001) PMID: "+article+"\n", aliases,
+			noChanges+"1,ING-00001,urgent,ซ้ำกับ ALI-00001/ALI-00002 ตามPMID "+article+"\n"))
+	})
+	t.Run("OPS-06/S9 the longest row there may be", func(t *testing.T) {
+		// Quotes are written twice, and these letters take four bytes.
+		name, text := strings.Repeat("𐌰", 300), strings.Repeat("𐌱", 1900)+strings.Repeat(`""`, 100)
+		build(t, nil, source("1", ingredients+"ING-00004,"+name+","+name+",,\""+text+"\"\n", "", ""))
+	})
+
 	t.Run("OPS-06/S5 file nobody knows", func(t *testing.T) {
 		from := source("1", "", "", "")
 		from["list.csv"] = &fstest.MapFile{Data: []byte("id\n")}
@@ -256,6 +396,9 @@ func TestWrongContent(t *testing.T) {
 		from := source("1", "", "", "")
 		delete(from, "aliases.csv")
 		notBuilt(t, nil, from, "aliases.csv")
+	})
+	t.Run("OPS-06/S8 version above the limit", func(t *testing.T) {
+		notBuilt(t, nil, source("10000", "", "", ""), "9999")
 	})
 	t.Run("OPS-06/S5 other format", func(t *testing.T) {
 		from := source("1", "", "", "")

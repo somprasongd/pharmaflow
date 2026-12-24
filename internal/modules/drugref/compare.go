@@ -1,6 +1,7 @@
 package drugref
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,8 +12,14 @@ import (
 type Content struct {
 	Fields map[string]string // empty or absent means unknown
 	Source string            // where it comes from; not a reason to ask again
-	Pairs  []string          // the pairs of drugs a rule covers, in any order
+	// Pairs a rule covers, in any order. Within a pair the caller puts the two drugs in a fixed
+	// order first: "A+B" and "B+A" are two different pairs here.
+	Pairs []string
 }
+
+// ErrDecidedLater means that the pharmacist decided on a later version than the pack, as after going
+// back to an earlier one. Nothing is missing or damaged then, but nothing can be compared either.
+var ErrDecidedLater = errors.New("ตัดสินจากรุ่นที่ใหม่กว่าแพ็กเกจ")
 
 // Decision is what a pharmacist of the shop decided about one item.
 type Decision struct {
@@ -40,8 +47,9 @@ const (
 // Review is the outcome of Compare. It proposes; only a pharmacist changes what the shop uses.
 type Review struct {
 	Ask Ask
-	// Urgent means that a version after the one the pharmacist looked at marked the item, also
-	// when Ask is AskNothing because the text is back to what it was.
+	// Urgent means that a version after the one the pharmacist looked at marked the item, whatever
+	// Ask is: also with AskNothing because the text is back to what it was, and with TellWithdrawn.
+	// What the shop does with the two together is for the caller.
 	Urgent    bool
 	InUse     *Content // always as it was
 	Merged    *Content // for AskMerged; without NewPairs
@@ -52,10 +60,10 @@ type Review struct {
 
 // Compare puts three versions of one item side by side: the one the pharmacist saw, the one the
 // shop uses, and the newest of the project in pack p, nil when it is not in there. It never looks
-// at the versions in between, so a shop that skips some gets the same answer.
+// at the versions in between: what was withdrawn or urgent there comes from the list of changes.
 func Compare(d Decision, newest *Content, p *Pack) (Review, error) {
 	if d.Version > p.Version {
-		return Review{}, fmt.Errorf("ตรวจไม่ได้: %s ตัดสินจากรุ่น %d ซึ่งใหม่กว่าแพ็กเกจรุ่น %d", d.ID, d.Version, p.Version)
+		return Review{}, fmt.Errorf("ตรวจไม่ได้: %s %w (รุ่น %d แพ็กเกจรุ่น %d)", d.ID, ErrDecidedLater, d.Version, p.Version)
 	}
 	r := Review{InUse: d.InUse}
 	withdrawn, later := false, false

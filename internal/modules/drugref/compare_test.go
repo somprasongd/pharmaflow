@@ -1,6 +1,7 @@
 package drugref
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -57,6 +58,8 @@ func TestCompare(t *testing.T) {
 		{"withdrawn", content("1", "a", "s", "p"), nil, []Change{gone}, Review{Ask: TellWithdrawn, Reasons: []string{"เหตุผลสมมติ"}}},
 		{"withdrawn, shop edited", content("1", "shop", "s", "p"), nil, []Change{gone}, Review{Ask: TellWithdrawn, Reasons: []string{"เหตุผลสมมติ"}}},
 
+		{"withdrawn urgently", content("1", "a", "s", "p"), nil, []Change{{2, id, Urgent, "ด่วนสมมติ"}, gone}, Review{Ask: TellWithdrawn, Urgent: true, Reasons: []string{"ด่วนสมมติ", "เหตุผลสมมติ"}}},
+		{"withdrawn, and urgent after the pharmacist knew", content("1", "a", "s", "p"), nil, []Change{{1, id, Withdrawn, "เหตุผลสมมติ"}, {2, id, Urgent, "ด่วนสมมติ"}}, Review{Ask: AskNothing, Urgent: true, Reasons: []string{"ด่วนสมมติ"}}},
 		{"withdrawn before the pharmacist decided", content("1", "a", "s", "p"), nil, []Change{{1, id, Withdrawn, "เหตุผลสมมติ"}}, Review{Ask: AskNothing}},
 
 		{"urgent", content("1", "a", "s", "p"), content("2", "a", "s", "p"), []Change{{2, id, Urgent, "ด่วนสมมติ"}}, Review{Ask: AskOldAndNew, Urgent: true, Reasons: []string{"ด่วนสมมติ"}}},
@@ -101,89 +104,120 @@ func TestSkipVersions(t *testing.T) {
 	// The list of changes comes from real packs. The content is made up next to it: no table for it exists yet.
 	first := build(t, nil, source("1", "", "", ""))
 	lines := strings.SplitAfter(aliases, "\n")
-	urgent := noChanges + "2,ALI-00001,urgent,ด่วนสมมติ\n"
+	urgent := noChanges + "2,ALI-00001,urgent,ด่วนสมมติ\n2,ALI-00002,urgent,ด่วนสมมติ 2\n"
 	second := build(t, first, source("2", "", "", urgent))
 	third := build(t, second, source("3", "", lines[0]+lines[1], urgent+"3,ALI-00002,withdrawn,เหตุผลสมมติ\n"))
 	last := build(t, third, source("4", "", lines[0]+lines[1], urgent+"3,ALI-00002,withdrawn,เหตุผลสมมติ\n"))
 
-	packs := map[int]*Pack{1: read(t, first), 2: read(t, second), 3: read(t, third), 4: read(t, last)}
-	newest := map[string]map[int]*Content{
-		"ALI-00001": {1: content("1", "a", "s", "p"), 2: content("2", "a", "s", "p"), 3: content("2", "b", "s", "p", "q"), 4: content("2", "b", "t", "p", "q")},
-		"ALI-00002": {1: content("1", "a", "s"), 2: content("1", "c", "s")},
-	}
-	shops := map[string]*Content{"accepted": content("1", "a", "s", "p"), "edited": content("1", "shop", "s", "p"), "not used": nil}
-
 	t.Run("OPS-06/S12 same pack from any version", func(t *testing.T) {
-		var got []*Pack
-		for v := 1; v <= 4; v++ {
-			p, err := ReadPack(last, packs[v].Release, nil)
+		for _, installed := range [][]byte{first, second, third, last} {
+			p, _, err := ReadPack(last, read(t, installed), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got = append(got, p)
-		}
-		for _, p := range got[1:] {
-			if !reflect.DeepEqual(p, got[0]) {
+			if !reflect.DeepEqual(p, read(t, last)) {
 				t.Errorf("got %+v", p)
 			}
 		}
 	})
-	for name, inUse := range shops {
-		t.Run("OPS-06/S12 "+name, func(t *testing.T) {
-			for item, by := range newest {
-				shop := inUse
-				if item == "ALI-00002" && shop != nil {
-					shop = by[1]
-				}
-				decided := Decision{ID: item, Version: 1, Base: *by[1], InUse: shop}
-				// Nobody decides on the way: what waits after each version is what the last one asks.
-				var urgentOnTheWay bool
-				var step Review
-				for v := 2; v <= 4; v++ {
-					r, err := Compare(decided, by[v], packs[v])
-					if err != nil {
-						t.Fatal(err)
-					}
-					urgentOnTheWay = urgentOnTheWay || r.Urgent
-					step = r
-				}
-				jump, err := Compare(decided, by[4], packs[4])
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(step, jump) || jump.Urgent != urgentOnTheWay {
-					t.Errorf("%s: one by one %+v, at once %+v", item, step, jump)
-				}
-				if item == "ALI-00001" && (!jump.Urgent || !slices.Equal(jump.Reasons, []string{"ด่วนสมมติ"})) {
-					t.Errorf("the urgent mark of version 2 is lost: %+v", jump)
-				}
-				if item == "ALI-00002" && (jump.Ask != TellWithdrawn || !slices.Equal(jump.Reasons, []string{"เหตุผลสมมติ"})) {
-					t.Errorf("why version 3 withdrew it is lost: %+v", jump)
-				}
-			}
-		})
-	}
-	t.Run("OPS-06/S12 decides on the way", func(t *testing.T) {
-		// Accepting the new content at each version ends where accepting it once ends.
-		by := newest["ALI-00001"]
-		d := Decision{ID: "ALI-00001", Version: 1, Base: *by[1], InUse: by[1]}
-		for v := 2; v <= 4; v++ {
-			r, err := Compare(d, by[v], packs[v])
+
+	before, now := content("1", "a", "s", "p"), content("2", "b", "t", "p", "q")
+	for _, c := range []struct {
+		name, item    string
+		inUse, newest *Content
+		want          Review
+	}{
+		{"accepted", "ALI-00001", before, now, Review{Ask: AskOldAndNew, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"edited", "ALI-00001", content("1", "shop", "s", "p"), now, Review{Ask: AskThreeVersions, Urgent: true, Conflicts: []string{"text"}, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"not used", "ALI-00001", nil, now, Review{Ask: AskAgain, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"urgent, then withdrawn", "ALI-00002", before, nil, Review{Ask: TellWithdrawn, Urgent: true, Reasons: []string{"ด่วนสมมติ 2", "เหตุผลสมมติ"}}},
+	} {
+		t.Run("OPS-06/S12 three at once: "+c.name, func(t *testing.T) {
+			got, err := Compare(Decision{ID: c.item, Version: 1, Base: *before, InUse: c.inUse}, c.newest, read(t, last))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Ask != AskNothing {
-				d = Decision{ID: d.ID, Version: v, Base: *by[v], InUse: by[v]}
+			c.want.InUse = c.inUse
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got  %+v\nwant %+v", got, c.want)
+			}
+		})
+	}
+
+	// Every history in which the level, a pair that is added and a pair that goes each change once or
+	// never, for shops that edited it themselves. The pharmacist accepts what is proposed.
+	t.Run("OPS-06/S12 one by one ends where at once ends", func(t *testing.T) {
+		const newest = 4
+		compared := map[string]int{}
+		for history := range 5 * 5 * 5 {
+			level, added, gone := 2+history%5, 2+history/5%5, 2+history/25 // 5 and 6 are after the last version
+			at := func(v int) *Content {
+				c := content("1", "a", "s", "p")
+				if v >= level {
+					c.Fields["level"] = "2"
+				}
+				if v >= added {
+					c.Pairs = append(c.Pairs, "q")
+				}
+				if v < gone {
+					c.Pairs = append(c.Pairs, "r")
+				}
+				return c
+			}
+			for shop, inUse := range map[string]*Content{
+				"accepted":              at(1),
+				"edited":                content("1", "shop", "s", "p", "r"),
+				"ahead of the project":  content("2", "a", "s", "p", "q", "r"),
+				"edited, pairs as well": content("1", "shop", "s", "p", "r", "own"),
+				"removed the pair":      content("1", "shop", "s", "p"),
+			} {
+				start := Decision{ID: id, Version: 1, Base: *at(1), InUse: inUse}
+				once, ok := accept(t, start, at, newest)
+				if !ok {
+					continue // a pharmacist has to choose
+				}
+				for _, route := range [][]int{{2, 3, newest}, {2, newest}, {3, newest}} {
+					got, ok := accept(t, start, at, route...)
+					if !ok {
+						t.Fatalf("%s, %d: has to choose only on the way", shop, history)
+					}
+					if !reflect.DeepEqual(got.Fields, once.Fields) || !samePairs(got.Pairs, once.Pairs) {
+						t.Errorf("%s, %d %v: ends with %+v, at once with %+v", shop, history, route, got, once)
+					}
+					compared[shop]++
+				}
 			}
 		}
-		r, err := Compare(d, by[4], packs[4])
-		if err != nil || r.Ask != AskNothing || r.Urgent {
-			t.Errorf("asks again: %+v %v", r, err)
-		}
-		if !reflect.DeepEqual(d.InUse.Fields, by[4].Fields) || !reflect.DeepEqual(d.InUse.Pairs, by[4].Pairs) {
-			t.Errorf("ends with %+v", d.InUse)
+		if len(compared) != 5 {
+			t.Errorf("compared only %v", compared)
 		}
 	})
+}
+
+// accept takes every proposal as it is, at each of these versions, and gives what the shop uses in
+// the end. false means that a pharmacist would have had to choose between versions.
+func accept(t *testing.T, d Decision, at func(int) *Content, versions ...int) (*Content, bool) {
+	t.Helper()
+	for _, v := range versions {
+		r, err := Compare(d, at(v), packAt(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		use := Content{Fields: d.InUse.Fields, Pairs: slices.Concat(d.InUse.Pairs, r.NewPairs)}
+		switch r.Ask {
+		case AskNothing:
+			continue
+		case AskOldAndNew:
+			use = *at(v)
+		case AskMerged:
+			use = Content{Fields: r.Merged.Fields, Pairs: slices.Concat(r.Merged.Pairs, r.NewPairs)}
+		case AskNewPairs:
+		default:
+			return nil, false
+		}
+		d = Decision{ID: d.ID, Version: v, Base: *at(v), InUse: &use}
+	}
+	return d.InUse, true
 }
 
 func TestCompareRefuses(t *testing.T) {
@@ -204,6 +238,9 @@ func TestCompareRefuses(t *testing.T) {
 			}
 			if r.Ask != "" {
 				t.Errorf("a refusal says %q", r.Ask)
+			}
+			if later := name == "decided on a later one"; errors.Is(err, ErrDecidedLater) != later {
+				t.Errorf("cannot tell going back from missing content: %v", err)
 			}
 		})
 	}

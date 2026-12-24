@@ -16,9 +16,9 @@ import (
 
 const packFile = "pack.json"
 
-// BuildPack makes the zip and latest.json from drug-content/. previous is the pack that shops
-// have now, and nil only for version 1. The same input gives the same bytes.
-func BuildPack(source fs.FS, previous []byte) (file, latest []byte, err error) {
+// BuildPack makes the zip and latest.json from drug-content/. previous and published are the zip and
+// the latest.json that shops get now, both nil only for version 1. The same input gives the same bytes.
+func BuildPack(source fs.FS, previous, published []byte) (file, latest []byte, err error) {
 	p, err := readSource(source)
 	if err != nil {
 		return nil, nil, err
@@ -26,11 +26,20 @@ func BuildPack(source fs.FS, previous []byte) (file, latest []byte, err error) {
 	if err := p.complete(); err != nil {
 		return nil, nil, err
 	}
-	before := &Pack{}
-	if previous != nil {
-		if before, err = ReadPack(previous, Release{}, nil); err != nil {
+	var before *Pack
+	if previous != nil || published != nil {
+		// A draft with the right number would hide the rows that only the real one has.
+		says, err := ParseLatest(published)
+		if err != nil {
+			return nil, nil, fmt.Errorf("ที่แจกอยู่: %w", err)
+		}
+		if before, _, err = ReadPack(previous, nil, &says); err != nil {
 			return nil, nil, fmt.Errorf("แพ็กเกจก่อนหน้า: %w", err)
 		}
+	}
+	// With an older pack than the last one, rows that came in between could go without a word.
+	if had := before.version(); p.Version != had+1 {
+		return nil, nil, fmt.Errorf("รุ่น %d ต้องสร้างต่อจากรุ่น %d แต่ได้รุ่น %d (0 = ไม่ได้ให้มา) · เฉพาะรุ่น 1 ที่ไม่มีรุ่นก่อนหน้า", p.Version, p.Version-1, had)
 	}
 	if err := p.follows(before); err != nil {
 		return nil, nil, err
@@ -53,7 +62,7 @@ func BuildPack(source fs.FS, previous []byte) (file, latest []byte, err error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("อ่าน latest.json ที่สร้างไม่ได้: %w", err)
 	}
-	back, err := ReadPack(file, before.Release, &announced)
+	back, _, err := ReadPack(file, before, &announced)
 	if err != nil {
 		return nil, nil, fmt.Errorf("อ่านแพ็กเกจที่สร้างไม่ได้: %w", err)
 	}
@@ -92,8 +101,8 @@ func readSource(source fs.FS) (*Pack, error) {
 	if about.Format != Format {
 		return nil, fmt.Errorf("%s: format ต้องเป็น %d", packFile, Format)
 	}
-	if about.Version < 1 {
-		return nil, fmt.Errorf("%s: version ต้องเริ่มที่ 1", packFile)
+	if !isVersion(about.Version) {
+		return nil, fmt.Errorf("%s: version ต้องเป็น 1 ถึง %d", packFile, maxVersion)
 	}
 	p, err := parse(files)
 	if err != nil {
@@ -101,96 +110,6 @@ func readSource(source fs.FS) (*Pack, error) {
 	}
 	p.Version = about.Version
 	return p, p.check()
-}
-
-// follows checks what may never happen between one version and the next.
-func (p *Pack) follows(before *Pack) error {
-	// With an older pack than the last one, rows that came in between could go without a word.
-	if p.Version != before.Version+1 {
-		return fmt.Errorf("รุ่น %d ต้องสร้างต่อจากรุ่น %d แต่ได้รุ่น %d (0 = ไม่ได้ให้มา) · เฉพาะรุ่น 1 ที่ไม่มีรุ่นก่อนหน้า", p.Version, p.Version-1, before.Version)
-	}
-	declared := map[Change]bool{}
-	withdrawn := map[string]bool{}
-	for _, c := range p.Changes {
-		declared[c] = true
-		withdrawn[c.ID] = withdrawn[c.ID] || c.Kind == Withdrawn
-	}
-	for _, c := range before.Changes {
-		if !declared[c] {
-			return fmt.Errorf("รายการเปลี่ยนของ %s ในรุ่น %d ถูกแก้หรือลบ", c.ID, c.Version)
-		}
-		delete(declared, c)
-	}
-	had := before.numbers()
-	for _, c := range p.Changes {
-		if !declared[c] {
-			continue
-		}
-		if c.Version != p.Version {
-			return fmt.Errorf("%s ประกาศใหม่ในรุ่น %d ต้องเป็นรุ่น %d", c.ID, c.Version, p.Version)
-		}
-		if c.Kind == Withdrawn && !had[c.ID] {
-			return fmt.Errorf("ถอน %s ไม่ได้ เพราะไม่มีในรุ่นก่อน", c.ID)
-		}
-	}
-	has := p.numbers()
-	for _, id := range before.order() {
-		if !has[id] && !withdrawn[id] {
-			return fmt.Errorf("%s หายไปโดยไม่ประกาศว่าถอนใน %s", id, changesFile)
-		}
-	}
-	return p.keepsMeaning(before)
-}
-
-// keepsMeaning refuses a number that now stands for something else. A program cannot tell a
-// corrected spelling from another ingredient, so a name that was given out does not change.
-func (p *Pack) keepsMeaning(before *Pack) error {
-	ingredients := map[string]Ingredient{}
-	for _, i := range p.Ingredients {
-		ingredients[i.ID] = i
-	}
-	aliases := map[string]Alias{}
-	for _, a := range p.Aliases {
-		aliases[a.ID] = a
-	}
-	for _, was := range before.Ingredients {
-		now, ok := ingredients[was.ID]
-		if !ok {
-			continue // withdrawn
-		}
-		if was.NameEN != "" && now.NameEN != was.NameEN || was.NameTH != "" && now.NameTH != was.NameTH {
-			return fmt.Errorf("%s เปลี่ยนชื่อ เลขที่ออกแล้วต้องเป็นตัวยาเดิม ถ้าเป็นชื่อเรียกอื่นให้เพิ่มใน %s ถ้าเป็นตัวยาอื่นให้ออกเลขใหม่", was.ID, aliasesFile)
-		}
-		// The main number may turn out to be a duplicate itself.
-		if was.MergedInto != "" && now.MergedInto != was.MergedInto && (now.MergedInto == "" || ingredients[was.MergedInto].MergedInto != now.MergedInto) {
-			return fmt.Errorf("%s เคยชี้ไป %s เปลี่ยนไปที่อื่นไม่ได้", was.ID, was.MergedInto)
-		}
-	}
-	for _, was := range before.Aliases {
-		if now, ok := aliases[was.ID]; ok && (now.IngredientID != was.IngredientID || now.Name != was.Name) {
-			return fmt.Errorf("%s เปลี่ยนชื่อหรือตัวยา ให้ถอนแล้วออกเลขใหม่", was.ID)
-		}
-	}
-	return nil
-}
-
-// order lists the numbers of all rows with content.
-func (p *Pack) order() (ids []string) {
-	for _, i := range p.Ingredients {
-		ids = append(ids, i.ID)
-	}
-	for _, a := range p.Aliases {
-		ids = append(ids, a.ID)
-	}
-	return ids
-}
-
-func (p *Pack) numbers() map[string]bool {
-	set := map[string]bool{}
-	for _, id := range p.order() {
-		set[id] = true
-	}
-	return set
 }
 
 func (p *Pack) sort() {

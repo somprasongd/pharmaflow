@@ -27,7 +27,8 @@ func run(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("drugpack", flag.ContinueOnError)
 	source := f.String("source", "drug-content", "โฟลเดอร์ต้นฉบับ")
 	previous := f.String("previous", "", "zip ของรุ่นที่แจกอยู่ตอนนี้ เว้นได้เฉพาะรุ่น 1")
-	to := f.String("out", "", "โฟลเดอร์ว่างที่จะวาง zip กับ latest.json")
+	published := f.String("published", "", "latest.json ที่แจกอยู่ตอนนี้ ใช้ยืนยันว่า -previous เป็นไฟล์ที่แจกจริง")
+	to := f.String("out", "", "โฟลเดอร์ว่างที่มีอยู่แล้ว สำหรับวาง zip กับ latest.json")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -35,14 +36,15 @@ func run(args []string, out io.Writer) error {
 		f.Usage()
 		return errors.New("ต้องบอก -out และไม่มีคำอื่นต่อท้าย")
 	}
-	var before []byte
-	if *previous != "" {
-		var err error
-		if before, err = fs.ReadFile(os.DirFS(filepath.Dir(*previous)), filepath.Base(*previous)); err != nil {
-			return err
-		}
+	before, err := readIfGiven(*previous)
+	if err != nil {
+		return err
 	}
-	file, latest, err := drugref.BuildPack(os.DirFS(*source), before)
+	says, err := readIfGiven(*published)
+	if err != nil {
+		return err
+	}
+	file, latest, err := drugref.BuildPack(os.DirFS(*source), before, says)
 	if err != nil {
 		return err
 	}
@@ -50,27 +52,58 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := save(*to, map[string][]byte{r.File: file, "latest.json": latest}); err != nil {
+	// The zip first: latest.json tells shops that it is there.
+	if err := save(*to, output{r.File, file}, output{"latest.json", latest}); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "%s รุ่น %d รูปแบบ %d\nSHA-256 %s\n", r.File, r.Version, r.Format, r.SHA256)
 	return err
 }
 
-// save refuses a folder with something in it: files of two versions must not be given out together.
-func save(to string, files map[string][]byte) error {
-	if err := os.MkdirAll(to, 0o750); err != nil {
+func readIfGiven(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
+	}
+	return fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path))
+}
+
+type output struct {
+	name string
+	data []byte
+}
+
+// save writes all files in this order, or leaves none behind. It refuses a folder with something in
+// it: files of two versions must not be given out together. Who may read the files follows from the
+// umask of whoever runs this, as with every file that is meant to be given out.
+func save(to string, files ...output) error {
+	root, err := os.OpenRoot(to)
+	if err != nil {
 		return err
 	}
-	if there, err := os.ReadDir(to); err != nil {
+	defer root.Close()
+	if there, err := fs.ReadDir(root.FS(), "."); err != nil {
 		return err
 	} else if len(there) > 0 {
 		return fmt.Errorf("%s ต้องเป็นโฟลเดอร์ว่าง", to)
 	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(to, name), data, 0o600); err != nil {
+	for i, f := range files {
+		if err := write(root, f); err != nil {
+			for _, f := range files[:i+1] {
+				if e := root.Remove(f.name); e != nil && !errors.Is(e, fs.ErrNotExist) {
+					err = errors.Join(err, e)
+				}
+			}
 			return err
 		}
 	}
 	return nil
+}
+
+func write(root *os.Root, f output) error {
+	file, err := root.Create(f.name)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(f.data)
+	return errors.Join(err, file.Close())
 }
