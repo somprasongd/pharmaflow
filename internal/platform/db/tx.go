@@ -1,0 +1,103 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db/internal/accountdb"
+)
+
+var (
+	ErrNested  = errors.New("db: a transaction is already open: pass the Tx on")
+	ErrNoActor = errors.New("db: a transaction needs a shop, and either a staff member or the name of a system job")
+	ErrNoShop  = errors.New("db: there is no such shop")
+)
+
+// Actor says who works and in which shop. It is always a parameter, never read from a context.
+type Actor struct {
+	Shop  int64
+	Staff int64
+	Job   string // the name of a background job, when no person asked
+}
+
+func (a Actor) valid() bool { return a.Shop > 0 && a.Staff >= 0 && (a.Staff > 0) != (a.Job != "") }
+
+// Reader reads what one shop may see. A query takes a Reader, so it cannot call a command.
+type Reader interface {
+	accountdb.DBTX // for what sqlc generated
+	Actor() Actor
+}
+
+type queries = accountdb.DBTX
+
+// base can only run queries: Commit and the other methods of the transaction stay out of reach.
+type base struct {
+	queries
+	who Actor
+}
+
+func (b base) Actor() Actor { return b.who }
+
+// Tx is an open read-write transaction. A command takes a *Tx, and only Write gives one.
+type Tx struct{ base }
+
+// DB is the only way for a module to reach the database: no SQL runs outside Write and Read.
+type DB struct{ pool *pgxpool.Pool }
+
+func New(pool *pgxpool.Pool) *DB { return &DB{pool} }
+
+type inTx struct{}
+
+// InTx reports whether a transaction is open. Whatever talks to the outside asks this first:
+// files, mail, HTTP.
+func InTx(ctx context.Context) bool { return ctx.Value(inTx{}) != nil }
+
+const attempts = 3
+
+// Write runs fn in one transaction and saves everything or nothing. When PostgreSQL stops it because
+// of another transaction, fn runs again, so fn must set its results anew each time and do nothing
+// outside the database. fn uses the context that it gets: only that one shows that a transaction is
+// open. When the connection breaks while saving, nobody knows whether it was saved:
+// Write returns the error, and the caller sends the same request with the same key.
+func (d *DB) Write(ctx context.Context, who Actor, fn func(context.Context, *Tx) error) error {
+	for try := 1; ; try++ {
+		err := d.run(ctx, who, pgx.TxOptions{}, func(ctx context.Context, b base) error { return fn(ctx, &Tx{b}) })
+		var pg *pgconn.PgError
+		if try == attempts || !errors.As(err, &pg) || pg.Code != "40P01" && pg.Code != "40001" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(try) * 20 * time.Millisecond):
+		}
+	}
+}
+
+// Read runs fn on one unchanging view of the data. PostgreSQL refuses every change in it.
+func (d *DB) Read(ctx context.Context, who Actor, fn func(context.Context, Reader) error) error {
+	o := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return d.run(ctx, who, o, func(ctx context.Context, b base) error { return fn(ctx, b) })
+}
+
+func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(context.Context, base) error) error {
+	if InTx(ctx) {
+		return ErrNested
+	}
+	if !who.valid() {
+		return ErrNoActor
+	}
+	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
+		if found, err := accountdb.New(tx).SetScope(ctx, who.Shop); err != nil {
+			return err
+		} else if found != 1 {
+			return ErrNoShop
+		}
+		return fn(context.WithValue(ctx, inTx{}, true), base{queries: tx, who: who})
+	})
+}

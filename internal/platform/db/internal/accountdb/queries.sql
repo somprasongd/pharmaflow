@@ -1,0 +1,36 @@
+-- name: SetScope :execrows
+-- What row security reads, and how long one statement may take. It ends with the transaction: the next
+-- user of the connection may be another shop. The legal entity comes from the database, never from
+-- the request. No row means that there is no such shop.
+select set_config('pf.organization_id', s.organization_id::text, true),
+  set_config('pf.legal_entity_id', s.legal_entity_id::text, true),
+  set_config('pf.shop_id', sqlc.arg(shop)::bigint::text, true),
+  set_config('pf.shop_ids', array[sqlc.arg(shop)::bigint]::text, true),
+  set_config('statement_timeout', '30s', true)
+from org.scope_of(sqlc.arg(shop)::bigint) s;
+
+-- name: IsTooStrong :one
+-- True for an account that has a right that the server does not need, owns anything in this database, or is a member of
+-- another account. Each of these can be a way around row security.
+select exists (
+  select from pg_catalog.pg_roles me where me.rolname = session_user
+    and (me.rolsuper or me.rolbypassrls or me.rolreplication or me.rolcreaterole or me.rolcreatedb
+      or exists (select from pg_catalog.pg_roles r where r.oid <> me.oid and pg_has_role(me.oid, r.oid, 'member'))
+      or exists (select from pg_catalog.pg_shdepend d
+        join pg_catalog.pg_database here on here.datname = current_database()
+          and (d.dbid = here.oid or d.classid = 'pg_catalog.pg_database'::regclass and d.objid = here.oid)
+        where d.refclassid = 'pg_catalog.pg_authid'::regclass and d.refobjid = me.oid and d.deptype = 'o'))
+);
+
+-- name: IsAccount :one
+select session_user = sqlc.arg(name)::text;
+
+-- name: HasAccount :one
+select exists (select from pg_catalog.pg_roles where rolname = sqlc.arg(name)::text);
+
+-- name: IsMigrated :one
+-- False too when the migration that lets this account look at the version did not run yet.
+select exists (
+  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version' and has_table_privilege(c.oid, 'select')
+);

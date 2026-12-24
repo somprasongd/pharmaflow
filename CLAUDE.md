@@ -48,7 +48,7 @@ ADR ที่สถานะเป็น "เสนอ" ยังไม่ได
 
 ## คำสั่ง
 
-รันที่ราก repo ต้องมี Go, Node และ GNU Make ส่วน `make dev` และ `make test` ต้องมี Docker หรือตั้ง `PF_DATABASE_URL` ใน `.env` · พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
+รันที่ราก repo ต้องมี Go, Node และ GNU Make ส่วน `make dev` และ `make test` ต้องมี Docker หรือตั้ง `PF_DEV_DATABASE_URL` ใน `.env` · พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
 
 ```
 make setup    ลงของที่ต้องใช้

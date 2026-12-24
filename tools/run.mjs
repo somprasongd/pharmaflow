@@ -17,13 +17,13 @@ export function bin(pkg, name = pkg) {
   throw new Error(`ไม่พบ ${pkg} ให้รัน make setup ก่อน`)
 }
 
-// PostgreSQL for development: PF_DATABASE_URL if set, else the one in compose.yaml.
+// PostgreSQL for development, as its administrator: PF_DEV_DATABASE_URL if set, else the one in compose.yaml.
 export function database() {
-  if (process.env.PF_DATABASE_URL) return process.env.PF_DATABASE_URL
+  if (process.env.PF_DEV_DATABASE_URL) return process.env.PF_DEV_DATABASE_URL
   try {
     execFileSync('docker', ['compose', 'up', '--detach', '--wait', 'db'], { cwd: root, stdio: 'inherit' })
   } catch {
-    console.error('\nเปิด PostgreSQL ไม่ได้ ให้เปิด Docker หรือตั้ง PF_DATABASE_URL ใน .env (ดู .env.example)')
+    console.error('\nเปิด PostgreSQL ไม่ได้ ให้เปิด Docker หรือตั้ง PF_DEV_DATABASE_URL ใน .env (ดู .env.example)')
     process.exit(1)
   }
   return 'postgres://postgres:dev@127.0.0.1:55432/postgres?sslmode=disable'
