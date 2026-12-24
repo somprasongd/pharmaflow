@@ -124,10 +124,6 @@ func unpack(file []byte) (map[string][]byte, error) {
 }
 
 func readFile(f *zip.File, limit int64) ([]byte, error) {
-	tooLarge := errors.New("ขยายแล้วใหญ่ผิดปกติ")
-	if f.UncompressedSize64 > maxExpanded { // it says so itself
-		return nil, tooLarge
-	}
 	r, err := f.Open()
 	if err != nil {
 		return nil, err
@@ -138,7 +134,7 @@ func readFile(f *zip.File, limit int64) ([]byte, error) {
 		return nil, err // also when the size is not what the zip said
 	}
 	if int64(len(data)) > limit {
-		return nil, tooLarge
+		return nil, errors.New("ขยายแล้วใหญ่ผิดปกติ")
 	}
 	return data, nil
 }
