@@ -1,6 +1,6 @@
 # 12 · แบบ API ฝั่งเซิร์ฟเวอร์
 
-ร่าง 3 · 24 ธ.ค. 2569 · **ตัดสินแล้ว ยังไม่มีโค้ดจริง** ([ADR 0027](../adr/0027-entry-point-owns-the-transaction.md), [ADR 0028](../adr/0028-legal-entity-between-group-and-branch.md) และ [ADR 0030](../adr/0030-entity-transaction-reads-all-writes-one.md)) · ยกเว้นข้อ 14 และการใช้ River ซึ่งรอ [ADR 0011](../adr/0011-no-extra-services.md) · ต่อจาก [10 โครงสร้างโปรเจกต์](10-project-structure.md) ซึ่งตัดสินแล้ว
+ร่าง 3 · 24 ธ.ค. 2569 · **ตัดสินแล้ว ยังไม่มีโค้ดจริง** ([ADR 0027](../adr/0027-entry-point-owns-the-transaction.md), [ADR 0028](../adr/0028-legal-entity-between-group-and-branch.md) และ [ADR 0030](../adr/0030-entity-transaction-reads-all-writes-one.md)) · ยกเว้นข้อ 14 · ต่อจาก [10 โครงสร้างโปรเจกต์](10-project-structure.md) ซึ่งตัดสินแล้ว
 
 เอกสารนี้ตอบว่า ส่วนงานคุยกันอย่างไร งานเขียนกับงานอ่านต่างกันตรงไหน ใครเปิดธุรกรรม และทำอย่างไรเมื่อผิดพลาด ("ธุรกรรม" คือชุดการบันทึกที่สำเร็จพร้อมกันทั้งหมดหรือไม่มีอะไรเกิดขึ้นเลย)
 
@@ -162,7 +162,7 @@ taken, err := s.stock.Take(ctx, tx, lines) // tx ตัวเดียวกั�
 - ไม่มีระบบเหตุการณ์ในหน่วยความจำ เพราะโปรแกรมดับแล้วหาย
 - ติดต่อข้างนอกแบ่งสามช่วง: บันทึกว่ากำลังส่ง → ส่งโดยไม่มีธุรกรรมเปิด → บันทึกผล · `platform/files` และตัวส่งออกปฏิเสธเองถ้าธุรกรรมยังเปิด
 
-ข้อนี้ขึ้นกับ River ซึ่งยังเป็นข้อเสนอใน [ADR 0011](../adr/0011-no-extra-services.md)
+River ตัดสินแล้วใน [ADR 0011](../adr/0011-no-extra-services.md) แต่ยังไม่ได้ทดสอบกับ PostgreSQL 19
 
 ## 8. HTTP
 
