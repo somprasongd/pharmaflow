@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	stdlog "log"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -53,7 +55,7 @@ func written(t *testing.T, fn func()) (string, []map[string]any) {
 
 func clean(t *testing.T, text string) {
 	t.Helper()
-	for _, word := range append(strings.Fields(private), "Madeup") {
+	for _, word := range append(strings.Fields(private), "Madeup", "madeup_name") {
 		if strings.Contains(text, word) {
 			t.Errorf("%q is in the log: %s", word, text)
 		}
@@ -81,6 +83,7 @@ func TestErr(t *testing.T) {
 	}{
 		{"log/S8 a refused statement", fmt.Errorf("save %s: %w", private, refused), []string{`"code":"23505"`, `"constraint":"customer_name_key"`, "*pgconn.PgError"}},
 		{"log/S8 a name that is not a constraint", &pgconn.PgError{Code: private, ConstraintName: private}, []string{"*pgconn.PgError"}},
+		{"log/S8 a value as the name of a constraint", &pgconn.PgError{Code: "23514", ConstraintName: "madeup_name", Routine: "exec_stmt_raise"}, []string{`"code":"23514"`}},
 		{"log/S8 any other error", errors.New(private), []string{"*errors.errorString"}},
 		{"log/S8 several errors", errors.Join(errors.New(private), fmt.Errorf("%s %w", private, context.DeadlineExceeded)), []string{"*errors.joinError", "context deadline exceeded"}},
 		{"log/S8 a file with a name in its path", &fs.PathError{Op: "open", Path: private, Err: fs.ErrNotExist}, []string{"*fs.PathError", "file does not exist"}},
@@ -199,6 +202,34 @@ func TestSameLineAgain(t *testing.T) {
 		})
 		if count(lines, "it failed") != 6 || count(lines, "something else") != 1 || !slices.Equal(left(lines), []any{"it failed", 95.0, "ERROR", "00001"}) {
 			t.Error(lines)
+		}
+	})
+	t.Run("log/S15 errors with several known texts are one kind", func(t *testing.T) {
+		_, lines := written(t, func() {
+			for range 50 {
+				log.Error(t.Context(), "it failed", log.Err(errors.Join(context.Canceled, fs.ErrNotExist, fs.ErrClosed, io.EOF)))
+			}
+		})
+		if count(lines, "it failed") != 5 || len(lines) != 6 {
+			t.Error(lines)
+		}
+	})
+	t.Run("log/S15 every line is there when the program is about to end", func(t *testing.T) {
+		screen, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Close()
+		old := os.Stderr
+		defer func() { os.Stderr = old }()
+		os.Stderr = screen
+		log.Open(t.TempDir())()
+		for range 20 {
+			log.Error(t.Context(), "it failed", odd(1))
+		}
+		text, err := fs.ReadFile(os.DirFS(filepath.Dir(screen.Name())), "stderr")
+		if n := strings.Count(string(text), "it failed"); err != nil || n != 20 {
+			t.Errorf("%d lines %v", n, err)
 		}
 	})
 	t.Run("log/S15 the count comes when the minute ends", func(t *testing.T) {

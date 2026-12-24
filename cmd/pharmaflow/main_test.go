@@ -47,7 +47,7 @@ func read(t *testing.T, dir string) string {
 }
 
 func TestServeThatCannotStart(t *testing.T) {
-	address, _ := prepared(t)
+	address, _, _ := prepared(t)
 	for _, c := range []struct{ name, address, want string }{
 		{"log/S13 no database", "postgres://pharmaflow_app:not-a-password@127.0.0.1:1/shop", "*pgconn.ConnectError"},
 		{"log/S13 a setting is missing", "", "main.missing"},
@@ -71,6 +71,28 @@ func TestServeThatCannotStart(t *testing.T) {
 			t.Error(text)
 		}
 	})
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{db.ErrAhead, "db: the structure is newer than this program"},
+		{db.ErrOwner, "db: the account has too many rights"},
+		{db.ErrNotApp, "db: the account is not pharmaflow_app"},
+		{db.ErrNested, "db: a transaction inside another one"},
+		{db.ErrNoActor, "db: no actor"},
+		{db.ErrNoShop, "db: no such shop"},
+	} {
+		t.Run("log/S13 "+c.want, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PF_LOG_DIR", dir)
+			if err := serve(t.Context(), func(context.Context) error { return c.err }); err == nil {
+				t.Fatal("it started")
+			}
+			if text := read(t, dir); !strings.Contains(text, c.want) {
+				t.Error(text)
+			}
+		})
+	}
 	t.Run("log/S13 without PF_LOG_DIR", func(t *testing.T) {
 		t.Setenv("PF_LOG_DIR", "")
 		t.Setenv("ProgramData", `D:\Data`)
@@ -109,21 +131,69 @@ func TestServeThatBreaks(t *testing.T) {
 	})
 }
 
+// addressOf is the same server as address, in either form that pgx reads, with another database.
+func addressOf(t *testing.T, address, database string) string {
+	t.Helper()
+	if !strings.HasPrefix(address, "postgres://") && !strings.HasPrefix(address, "postgresql://") {
+		return address + " dbname=" + database // the last one counts
+	}
+	at, err := url.Parse(address)
+	if err != nil {
+		t.Fatal("PF_TEST_DATABASE_URL cannot be read") // the cause may hold the password
+	}
+	more := at.Query()
+	for _, key := range []string{"dbname", "database"} { // these win over the path
+		more.Del(key)
+	}
+	at.Path, at.RawPath, at.RawQuery = "/"+database, "", more.Encode()
+	return at.String()
+}
+
+func TestAddressOf(t *testing.T) {
+	for _, address := range []string{
+		"postgres://postgres:dev@127.0.0.1:5432/postgres",
+		"postgres://postgres:dev@127.0.0.1:5432",
+		"postgres://postgres:dev@127.0.0.1:5432/?sslmode=disable",
+		"postgresql://postgres:d%40v@localhost:5432/mine?sslmode=disable&dbname=mine",
+		"postgres://127.0.0.1/mine?database=mine&user=postgres&password=d%26v",
+		"postgres:///mine?host=/run/postgresql&user=postgres&dbname=mine",
+		"postgres://postgres@localhost:5432,127.0.0.1:5433/mine",
+		"host=localhost user=postgres",
+		"host=/run/postgresql port=5433 user=postgres password='d v' dbname=mine",
+		"host=localhost user=postgres database=mine",
+	} {
+		t.Run("log/S14 "+address, func(t *testing.T) {
+			before, err := pgx.ParseConfig(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := pgx.ParseConfig(addressOf(t, address, "ours"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Database != "ours" || after.Host != before.Host || after.Port != before.Port || after.User != before.User || after.Password != before.Password || (after.TLSConfig == nil) != (before.TLSConfig == nil) || len(after.Fallbacks) != len(before.Fallbacks) {
+				t.Errorf("database %s, host %s:%d, user %s", after.Database, after.Host, after.Port, after.User)
+			}
+		})
+	}
+}
+
 // prepared is an empty database in which every new schema fails with the body, which is PL/pgSQL. So the
 // first migration fails, and by the way that a real one would.
-func prepared(t *testing.T) (address string, fail func(body string)) {
+func prepared(t *testing.T) (address string, do func(sql string), fail func(body string)) {
 	t.Helper()
-	at, err := url.Parse(os.Getenv("PF_TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	at.Path = "/" + dbtest.Empty(t).Owner.Config().ConnConfig.Database
-	conn, err := pgx.Connect(t.Context(), at.String())
+	name := dbtest.Empty(t).Owner.Config().ConnConfig.Database
+	address = addressOf(t, os.Getenv("PF_TEST_DATABASE_URL"), name)
+	conn, err := pgx.Connect(t.Context(), address)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	do := func(sql string) {
+	var here string
+	if err := conn.QueryRow(t.Context(), `select current_database()`).Scan(&here); err != nil || here != name {
+		t.Fatalf("this is the database %s and not ours: %v", here, err)
+	}
+	do = func(sql string) {
 		t.Helper()
 		if _, err := conn.Exec(t.Context(), sql); err != nil {
 			t.Fatal(err)
@@ -132,21 +202,18 @@ func prepared(t *testing.T) (address string, fail func(body string)) {
 	do(`create table customer_madeup (name text constraint customer_name_once unique)`)
 	do(`insert into customer_madeup values ('` + customer + `')`)
 	do(`create view customer_view as select name from customer_madeup`)
-	first := true
-	return at.String(), func(body string) {
+	do(`create function broken() returns event_trigger language plpgsql as 'begin end'`)
+	do(`create event trigger broken on ddl_command_end when tag in ('CREATE SCHEMA') execute function broken()`)
+	return address, do, func(body string) {
 		t.Helper()
 		do(`create or replace function broken() returns event_trigger language plpgsql as $body$ begin ` + body + ` end $body$`)
-		if first {
-			do(`create event trigger broken on ddl_command_end when tag in ('CREATE SCHEMA') execute function broken()`)
-			first = false
-		}
 	}
 }
 
 const customer = "ลูกค้าสมมติ"
 
 func TestMigrateThatFails(t *testing.T) {
-	address, fail := prepared(t)
+	address, do, fail := prepared(t)
 	screen := func(t *testing.T, address string) string {
 		t.Helper()
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
@@ -156,31 +223,44 @@ func TestMigrateThatFails(t *testing.T) {
 		}
 		return stderr.String()
 	}
-	for _, c := range []struct {
-		name, body string
-		want       []string
-	}{
-		{"a value does not fit", `perform name::bigint from customer_madeup;`, []string{"22P02"}},
-		{"a value is there twice", `insert into customer_madeup select name from customer_madeup;`, []string{"23505", "customer_name_once"}},
-		{"a check of our own", `raise exception '%', (select name from customer_madeup);`, []string{"P0001"}},
-	} {
-		t.Run("log/S14 "+c.name, func(t *testing.T) {
-			fail(c.body)
-			got := screen(t, address)
-			for _, want := range append(c.want, "version:1", "ผิดพลาด:") {
-				if !strings.Contains(got, want) {
-					t.Errorf("%s is not in %s", want, got)
+	for _, name := range []string{customer, "somchai"} { // the second one looks like the name of a table
+		for _, c := range []struct{ name, body, want string }{
+			{"a value does not fit", `perform name::bigint from customer_madeup;`, "22P02"},
+			{"a value is there twice", `insert into customer_madeup select name from customer_madeup;`, "23505 constraint customer_name_once"},
+			{"a value as a search", `perform (name || ' x')::tsquery from customer_madeup;`, "42601"},
+			{"a long value as a search", `perform repeat(name, 500)::tsquery from customer_madeup;`, "54000"},
+			{"a value as a setting", `perform current_setting(name) from customer_madeup;`, "42704"},
+			{"a value as a sequence", `perform nextval(name) from customer_madeup;`, "42P01"},
+			{"a value as a database", `perform pg_database_size(name) from customer_madeup;`, "3D000"},
+			{"a value as a file", `perform pg_read_file(name) from customer_madeup;`, "58P01"},
+			{"a value as a file that is closed to us", `perform pg_read_file('/root/' || name) from customer_madeup;`, ""}, // the code depends on the system
+			{"a check of our own", `raise exception '%', (select name from customer_madeup);`, "P0001"},
+			{"a check that sounds like PostgreSQL", `raise exception 'permission denied for table %', (select name from customer_madeup) using errcode = '42501';`, "42501"},
+			{"a check that names a constraint", `raise exception 'no' using errcode = '23514', constraint = (select name from customer_madeup);`, "23514 ("},
+		} {
+			t.Run("log/S14 "+c.name+" "+name, func(t *testing.T) {
+				do(`update customer_madeup set name = '` + name + `'`)
+				fail(c.body)
+				got := screen(t, address)
+				for _, want := range []string{"PostgreSQL แจ้งข้อผิดพลาดรหัส " + c.want, "version:1", "ผิดพลาด:"} {
+					if !strings.Contains(got, want) {
+						t.Errorf("%s is not in %s", want, got)
+					}
 				}
-			}
-			if strings.Contains(got, customer) {
-				t.Error(got)
-			}
-		})
+				if strings.Contains(got, name) {
+					t.Error(got)
+				}
+			})
+		}
 	}
 	for _, c := range []struct{ name, body, want string }{
-		{"a mistake in the SQL", `perform * from no_such_table;`, `relation "no_such_table" does not exist`},
-		{"a view needs the table", `drop table customer_madeup;`, "because other objects depend on it"},
-		{"a view needs the column", `alter table customer_madeup alter name type varchar(10);`, "cannot alter type of a column used by a view"},
+		{"a view needs the table", `drop table customer_madeup;`, "cannot drop table customer_madeup because other objects depend on it"},
+		{"a view needs the column", `alter table customer_madeup alter name type varchar(10);`, "cannot alter type of a column used by a view or rule"},
+		{"an extension is missing", `create extension no_such_extension;`, `extension "no_such_extension" is not available`},
+		{"no right to read", `set local role pharmaflow_app; perform name from customer_madeup;`, "permission denied for table customer_madeup"},
+		{"no right to change", `set local role pharmaflow_app; drop table customer_madeup;`, "must be owner of table customer_madeup"},
+		{"no right to create an account", `set local role pharmaflow_app; create role pf_test_never;`, "permission denied to create role"},
+		{"the database shuts down", `perform pg_terminate_backend(pg_backend_pid());`, "terminating connection due to administrator command"},
 	} {
 		t.Run("log/S14 "+c.name, func(t *testing.T) {
 			fail(c.body)
@@ -189,21 +269,18 @@ func TestMigrateThatFails(t *testing.T) {
 			}
 		})
 	}
-	// The other classes, which are hard to bring about, with a text of our own.
-	for class, shown := range map[string]bool{
-		"08": true, "0A": true, "0L": true, "0P": true, "25": true, "28": true, "2B": true, "3D": true, "3F": true, "40": true,
-		"42": true, "53": true, "54": true, "55": true, "57": true, "58": true, "XX": true,
-		"01": false, "02": false, "21": false, "22": false, "23": false, "27": false, "38": false, "39": false, "44": false, "HV": false, "P0": false, "ZZ": false,
-	} {
-		t.Run("log/S14 class "+class, func(t *testing.T) {
-			fail(`raise exception 'the words of the server' using errcode = '` + class + `999';`)
-			if got := screen(t, address); strings.Contains(got, "the words of the server") != shown || !strings.Contains(got, class+"999") {
-				t.Error(got)
-			}
-		})
-	}
 	t.Run("log/S14 the database can only be read", func(t *testing.T) {
-		if got := screen(t, address+"&default_transaction_read_only=on"); !strings.Contains(got, "in a read-only transaction") {
+		readOnly := func(value string) {
+			do(`do $$ begin execute format('alter database %I set default_transaction_read_only = ` + value + `', current_database()); end $$`)
+		}
+		readOnly("on")
+		defer readOnly("off")
+		if got := screen(t, address); !strings.Contains(got, "in a read-only transaction") {
+			t.Error(got)
+		}
+	})
+	t.Run("log/S14 there is no such database", func(t *testing.T) {
+		if got := screen(t, addressOf(t, address, "pf_test_never")); !strings.Contains(got, `database "pf_test_never" does not exist`) {
 			t.Error(got)
 		}
 	})
@@ -220,7 +297,7 @@ func TestMigrateThatFails(t *testing.T) {
 }
 
 func TestSeveralRefusals(t *testing.T) {
-	table := &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: `relation "shop" does not exist`}
+	table := &pgconn.PgError{Severity: "ERROR", Code: "53100", Message: `could not extend file "base/5/16387": No space left on device`}
 	value := &pgconn.PgError{Severity: "ERROR", Code: "22P02", Message: "bad value " + customer + "\nand more"}
 	t.Run("log/S14 one that may be shown before one that may not", func(t *testing.T) {
 		got := explain(errors.Join(table, fmt.Errorf("undo: %w", value)))
@@ -236,13 +313,33 @@ func TestSeveralRefusals(t *testing.T) {
 	})
 }
 
-func TestCommands(t *testing.T) {
-	t.Run("log/S14 a migration that works says so", func(t *testing.T) {
-		address, _ := prepared(t)
+type writer func([]byte) (int, error)
+
+func (w writer) Write(p []byte) (int, error) { return w(p) }
+
+func TestMigrateThatWorks(t *testing.T) {
+	address, _, _ := prepared(t)
+	t.Run("log/S14 it says so", func(t *testing.T) {
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var stdout, stderr bytes.Buffer
 		if code := run(t.Context(), []string{"migrate"}, &stdout, &stderr); code != 0 || stderr.Len() > 0 || !strings.Contains(stdout.String(), "ฐานข้อมูลตรงกับโปรแกรมแล้ว") {
 			t.Error(code, &stdout, &stderr)
+		}
+	})
+	t.Run("log/S14 nobody can read that it worked", func(t *testing.T) {
+		t.Setenv("PF_OWNER_DATABASE_URL", address)
+		var stderr bytes.Buffer
+		full := writer(func([]byte) (int, error) { return 0, errors.New("no space left on device") })
+		if code := run(t.Context(), []string{"migrate"}, full, &stderr); code != 0 || stderr.Len() > 0 {
+			t.Error(code, &stderr)
+		}
+	})
+	t.Run("log/S9 a command breaks", func(t *testing.T) {
+		t.Setenv("PF_OWNER_DATABASE_URL", address)
+		var stderr bytes.Buffer
+		breaks := writer(func([]byte) (int, error) { panic(customer) })
+		if code := run(t.Context(), []string{"migrate"}, breaks, &stderr); code != 1 || strings.Contains(stderr.String(), customer) || !strings.Contains(stderr.String(), "main_test.go:") {
+			t.Error(code, &stderr)
 		}
 	})
 }

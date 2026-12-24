@@ -24,7 +24,11 @@ type message string
 // Until Open is called, lines go to stderr.
 var out atomic.Pointer[sink]
 
-func init() { out.Store(newSink(stderr{})) }
+func init() {
+	s := newSink(stderr{})
+	s.closed = true // nobody would write the count when the program ends
+	out.Store(s)
+}
 
 type stderr struct{}
 
@@ -83,7 +87,7 @@ type sink struct {
 	mu     sync.Mutex
 	kinds  map[string]*kind
 	timer  *time.Timer
-	closed bool
+	closed bool // every line is written, and none is counted
 }
 
 type kind struct {

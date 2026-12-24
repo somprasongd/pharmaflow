@@ -121,6 +121,17 @@ var (
 	constraint = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 )
 
+// Raised reports whether SQL made the error with raise. All of it but the code can then come from a row.
+func Raised(pg *pgconn.PgError) bool { return pg.Routine == "exec_stmt_raise" }
+
+// Constraint is the name of the constraint that a row broke, or nothing.
+func Constraint(pg *pgconn.PgError) string {
+	if Raised(pg) || !constraint.MatchString(pg.ConstraintName) {
+		return ""
+	}
+	return pg.ConstraintName
+}
+
 // Err says what kind of error it is without its text, which can quote a row, a file name or a request.
 // It keeps the types in the chain, the texts that are known to be fixed, the code and the constraint of
 // PostgreSQL, the number of an operating system error, and where a panic happened.
@@ -153,8 +164,8 @@ func Err(err error) Attr {
 			if sqlState.MatchString(pg.Code) {
 				attrs = append(attrs, slog.String("code", pg.Code))
 			}
-			if constraint.MatchString(pg.ConstraintName) {
-				attrs = append(attrs, slog.String("constraint", pg.ConstraintName))
+			if name := Constraint(pg); name != "" {
+				attrs = append(attrs, slog.String("constraint", name))
 			}
 		}
 	})

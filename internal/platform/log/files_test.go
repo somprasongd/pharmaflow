@@ -92,35 +92,55 @@ func TestRotation(t *testing.T) {
 		}
 		newest(t, lines, "a", 300, 10)
 	})
-	for _, planted := range []string{"pharmaflow-999999999.log", "pharmaflow-999999998.log", "pharmaflow-999999999999.log", "PHARMAFLOW-000004.LOG"} {
-		t.Run("log/S1 somebody puts a file with an absurd number there "+planted, func(t *testing.T) {
-			dir, stderr := t.TempDir(), &bytes.Buffer{}
-			f := newFiles(dir, 1000, 5000, stderr)
-			defer f.Close()
-			write100(t, f, "a", 0, 25)
-			full := bytes.Repeat([]byte("x"), 1000)
-			if err := os.WriteFile(filepath.Join(dir, planted), full, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			write100(t, f, "a", 25, 300)
-			if err := os.WriteFile(filepath.Join(dir, planted), nil, 0o600); err != nil { // so that it is no line
-				t.Fatal(err)
-			}
-			lines, size := kept(t, dir)
-			if size > 5000 {
-				t.Errorf("%d bytes", size)
-			}
-			newest(t, lines, "a", 299, 30)
-			names, _ := fs.Glob(os.DirFS(dir), "pharmaflow-*.log")
-			for _, name := range names {
-				if name != planted && !fileName.MatchString(name) {
-					t.Errorf("%s does not count for the limit", name)
+	for _, planted := range [][]string{
+		{"pharmaflow-999999999.log"}, {"pharmaflow-999999998.log"}, {"pharmaflow-999999990.log", "pharmaflow-999999998.log"},
+		{"pharmaflow-499999999.log"}, {"pharmaflow-500000000.log"}, {"pharmaflow-333333333.log", "pharmaflow-666666666.log"},
+		{"pharmaflow-000009.log"}, {"pharmaflow-001000006.log"}, {"pharmaflow-999999999999.log"}, {"PHARMAFLOW-000004.LOG"},
+	} {
+		for _, before := range []int{0, 25} {
+			t.Run(fmt.Sprintf("log/S1 after line %d somebody puts there %s", before, planted), func(t *testing.T) {
+				dir, stderr := t.TempDir(), &bytes.Buffer{}
+				f := newFiles(dir, 1000, 5000, stderr)
+				defer f.Close()
+				write100(t, f, "a", 0, before)
+				for _, name := range planted {
+					if err := os.WriteFile(filepath.Join(dir, name), bytes.Repeat([]byte("x"), 1000), 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			if stderr.Len() > 0 {
-				t.Errorf("stderr: %s", stderr)
-			}
-		})
+				for n := before; n < 300; n++ {
+					write100(t, f, "a", n, n+1)
+					f.Close() // so that each line looks for the newest file again
+					lines, size := []string{}, int64(0)
+					files, err := fs.ReadDir(os.DirFS(dir), ".")
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, file := range files {
+						text, err := fs.ReadFile(os.DirFS(dir), file.Name())
+						if err != nil {
+							t.Fatal(err)
+						}
+						if fileName.MatchString(file.Name()) {
+							size += int64(len(text))
+						} else if !slices.Contains(planted, file.Name()) {
+							t.Fatalf("%s does not count for the limit", file.Name())
+						}
+						if !bytes.HasPrefix(text, []byte("x")) {
+							lines = append(lines, slices.Collect(strings.Lines(string(text)))...)
+						}
+					}
+					slices.Sort(lines)
+					newest(t, lines, "a", n, min(n+1, 21))
+					if size > 5000 {
+						t.Fatalf("%d bytes after line %d", size, n)
+					}
+				}
+				if stderr.Len() > 0 {
+					t.Errorf("stderr: %s", stderr)
+				}
+			})
+		}
 	}
 	t.Run("log/S1 the limit of a shop is 50 MB", func(t *testing.T) {
 		if maxFile != 5<<20 || maxTotal != 50<<20 {

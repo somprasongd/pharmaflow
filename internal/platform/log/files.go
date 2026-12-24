@@ -20,10 +20,16 @@ const (
 	maxTotal = 10 * maxFile
 )
 
-const attempts = 3 // for one line, when another program changes the folder at the same moment
+// For one line, when another program changes the folder at the same moment. When that one was first to make
+// the next file, it got its line written, so it is worth looking again more often.
+const (
+	attempts       = 3
+	attemptsBehind = 100
+)
 
 // files writes lines to numbered files and removes the oldest ones. A file never gets another name:
-// Windows does not allow that while a program has it open. The highest number is the newest.
+// Windows does not allow that while a program has it open. The highest number is the newest,
+// but for a jump (list).
 //
 // Two programs may use one folder for a moment, when an upgrade or a restart overlaps: the system puts
 // each line at the end in one piece, and before each line files looks at what is really there.
@@ -52,7 +58,7 @@ func (f *files) Write(line []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	err := f.append(line)
-	for try := 1; err != nil && try < attempts; try++ {
+	for try := 1; err != nil && (try < attempts || try < attemptsBehind && errors.Is(err, fs.ErrExist)); try++ {
 		err = f.append(line) // looks at the folder anew
 	}
 	if err != nil {
@@ -101,8 +107,10 @@ func (f *files) fits(size int64) bool {
 	return err == nil && os.SameFile(now, f.info) && now.Size()+size <= f.maxFile
 }
 
-// last is the highest number that a file can have, so that every name we make is one that list finds.
-const last = 999_999_999
+const (
+	last = 999_999_999 // no name that we make has a higher number, so list finds each of them
+	jump = 1_000_000   // our own numbers follow each other: this would be five terabytes
+)
 
 var fileName = regexp.MustCompile(`(?i)^pharmaflow-(\d{6,9})\.log$`) // macOS and Windows do not tell A from a
 
@@ -122,35 +130,17 @@ func (f *files) open(size int64) error {
 		return err
 	}
 	defer root.Close()
-	for range 100 { // far more than two programs need, but it has an end
-		old, next, err := list(root)
-		if err != nil {
-			return err
-		}
-		// The newest file may belong to another account. Then it counts as an old one.
-		if n := len(old) - 1; n >= 0 && old[n].size+size <= f.maxFile && f.use(root, old[n].name, 0, old[:n]) == nil {
-			return nil
-		}
-		if next <= last {
-			// Without O_EXCL macOS sometimes says that there is no such file when two programs make it at
-			// the same moment.
-			err := f.use(root, fmt.Sprintf("pharmaflow-%06d.log", next), os.O_CREATE|os.O_EXCL, old)
-			if errors.Is(err, fs.ErrExist) {
-				continue // the other program was first: look at what is there now
-			}
-			return err
-		}
-		// Writing alone never gets this far: somebody put a file with such a number here. Without the
-		// high numbers the next one follows our own again.
-		for _, o := range old {
-			if o.no > last/2 {
-				if err := f.discard(root, o.name); err != nil {
-					return err
-				}
-			}
-		}
+	old, next, err := list(root)
+	if err != nil {
+		return err
 	}
-	return errors.New("หาเลขไฟล์ log ถัดไปไม่ได้")
+	// The newest file may belong to another account. Then it counts as an old one.
+	if n := len(old) - 1; n >= 0 && old[n].size+size <= f.maxFile && f.use(root, old[n].name, 0, old[:n]) == nil {
+		return nil
+	}
+	// Without O_EXCL macOS sometimes says that there is no such file when two programs make it at the
+	// same moment.
+	return f.use(root, fmt.Sprintf("pharmaflow-%06d.log", next), os.O_CREATE|os.O_EXCL, old)
 }
 
 // use makes room next to the old files and opens the one with this name.
@@ -173,8 +163,9 @@ func (f *files) use(root *os.Root, name string, flag int, old []numbered) error 
 	return nil
 }
 
-// list returns our files, oldest first, and the next free number. Anything else in the folder is not
-// ours to remove, also when it is a folder or a link with such a name.
+// list returns our files, oldest first, and the next free number. Files after a jump in the numbers are
+// older than those before it: somebody put them there, or we were at the last number and began anew.
+// Anything else in the folder is not ours to remove, also when it is a folder or a link with such a name.
 func list(root *os.Root) (found []numbered, next int64, err error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
@@ -197,12 +188,20 @@ func list(root *os.Root) (found []numbered, next int64, err error) {
 		}
 		if info.Mode().IsRegular() {
 			found = append(found, numbered{e.Name(), no, info.Size()})
-			next = max(next, no)
 		}
 	}
-	for next++; taken[next]; next++ {
-	}
 	slices.SortFunc(found, func(a, b numbered) int { return cmp.Compare(a.no, b.no) })
+	for n := 1; n < len(found); n++ {
+		if found[n].no-found[n-1].no > jump {
+			found = slices.Concat(found[n:], found[:n])
+			break
+		}
+	}
+	if n := len(found); n > 0 {
+		next = found[n-1].no
+	}
+	for next = next%last + 1; taken[next]; next = next%last + 1 {
+	}
 	return found, next, nil
 }
 

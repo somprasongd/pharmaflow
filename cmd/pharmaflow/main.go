@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -87,21 +87,29 @@ type missing string
 
 func (m missing) Error() string { return "ยังไม่ได้ตั้ง " + string(m) }
 
-// spoken are the classes of PostgreSQL errors whose message is about the connection, the account, the
-// structure or the machine. A message of any other class can quote a value from a row. A migration can
-// put a value into these too, so it may not: docs/design/07-self-hosting.md section 8.
-var spoken = []string{"08", "0A", "0L", "0P", "25", "28", "2B", "3D", "3F", "40", "42", "53", "54", "55", "57", "58", "XX"}
+// harmless are the messages of PostgreSQL that an administrator can act on and that name nothing but the
+// structure: read-only, no rights, disk full, in use by something else, not supported, shut down. The
+// code alone is not enough, because the same code can come with a value, such as the name of a file.
+// The forms come from trials with PostgreSQL 19. Any other message can quote a row: only its code is shown.
+var harmless = map[string]*regexp.Regexp{
+	"0A000": regexp.MustCompile(`^(cannot alter type of a column used (by|in) [a-z ]+|extension "[a-z0-9_-]+" is not available)$`),
+	"25006": regexp.MustCompile(`^cannot execute [A-Za-z_() ]+ in a read-only transaction$`),
+	"2BP01": regexp.MustCompile(`^cannot drop [a-z0-9_.,() ]+ because other objects depend on it$`),
+	"42501": regexp.MustCompile(`^(permission denied for|must be owner of) (database|function|schema|sequence|table|type|view) [a-z0-9_.]+$|^permission denied to [a-z ]+$`),
+	"53100": regexp.MustCompile(`^could not (extend|write to) file "(base|global|pg_tblspc)/[A-Za-z0-9_./]+": No space left on device$`),
+	"57P01": regexp.MustCompile(`^terminating connection due to administrator command$`),
+}
 
 // explain is what a person at the screen reads, and what Docker keeps.
 func explain(err error) string {
 	text := err.Error()
 	for _, pg := range refusals(err) {
-		if len(pg.Code) == 5 && slices.Contains(spoken, pg.Code[:2]) {
+		if form := harmless[pg.Code]; form != nil && form.MatchString(pg.Message) && !log.Raised(pg) {
 			continue
 		}
 		short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + pg.Code
-		if pg.ConstraintName != "" {
-			short += " constraint " + pg.ConstraintName
+		if name := log.Constraint(pg); name != "" {
+			short += " constraint " + name
 		}
 		short += " (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)"
 		text = strings.ReplaceAll(text, pg.Error(), short)
@@ -112,9 +120,11 @@ func explain(err error) string {
 	return text
 }
 
-// refusals returns every error of PostgreSQL inside err.
+// refusals returns every error of PostgreSQL inside err, but not why it refused a connection: no row was
+// read by then.
 func refusals(err any) (all []*pgconn.PgError) {
 	switch e := err.(type) {
+	case *pgconn.ConnectError:
 	case *pgconn.PgError:
 		all = append(all, e)
 	case interface{ Unwrap() error }:
@@ -157,15 +167,15 @@ func migrate(ctx context.Context, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
-	return err
+	// The work is done, also when nobody can read this.
+	_, _ = fmt.Fprintf(stdout, "ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
+	return nil
 }
 
 // serve runs work, which is the server, with the log open until the last line.
 func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrBehind, "db: the structure is older than this program, run migrate")
 	log.Known(db.ErrAhead, "db: the structure is newer than this program")
-	log.Known(db.ErrNoApp, "db: there is no account pharmaflow_app")
 	log.Known(db.ErrOwner, "db: the account has too many rights")
 	log.Known(db.ErrNotApp, "db: the account is not pharmaflow_app")
 	log.Known(db.ErrNested, "db: a transaction inside another one")
