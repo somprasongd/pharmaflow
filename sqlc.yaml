@@ -19,3 +19,12 @@ sql:
         out: internal/platform/db/internal/accountdb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/platform/audit/internal/auditdb/queries.sql
+    gen:
+      go:
+        package: auditdb
+        out: internal/platform/audit/internal/auditdb
+        sql_package: pgx/v5
+        omit_unused_structs: true

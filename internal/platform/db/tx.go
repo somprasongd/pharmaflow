@@ -23,9 +23,13 @@ type Actor struct {
 	Shop  int64
 	Staff int64
 	Job   string // the name of a background job, when no person asked
+
+	Device int64 // the till or browser that asked, 0 when it is not known
 }
 
-func (a Actor) valid() bool { return a.Shop > 0 && a.Staff >= 0 && (a.Staff > 0) != (a.Job != "") }
+func (a Actor) valid() bool {
+	return a.Shop > 0 && a.Staff >= 0 && a.Device >= 0 && (a.Staff > 0) != (a.Job != "")
+}
 
 // Reader reads what one shop may see. A query takes a Reader, so it cannot call a command.
 type Reader interface {

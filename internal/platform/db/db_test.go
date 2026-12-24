@@ -56,6 +56,9 @@ var (
 		3: `insert into org.organization (name) values ('group');
 			insert into org.legal_entity (organization_id, name) values (1, 'a'), (1, 'b');
 			insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two');`,
+		4: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, entity, entity_id, before, after, reason)
+				values (1, 1, 1, 7, 4, 'shop.renamed', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', 'moved');
+			insert into platform.audit_log (organization_id, job, action, entity) values (1, 'expiry', 'shop.checked', 'org.shop');`,
 	}
 	changed = map[int64]map[string]string{}
 )
@@ -166,8 +169,8 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 	return all
 }
 
-// Version 3 is the first with tables. While it is also the newest, no real migration runs over rows:
-// only TestMigrateFindsLostData shows that this would find a mistake.
+// Version 3 is the first with tables, so version 4 is the first that runs over rows. TestMigrateFindsLostData
+// shows that a mistake is found.
 func TestMigrateFromEarlierVersion(t *testing.T) {
 	for _, wrong := range upgrades(t, data, changed, 0) {
 		t.Errorf("db/S17 %s", wrong)
