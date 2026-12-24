@@ -15,7 +15,7 @@
 ## ร้านและผู้ใช้
 - **organization** (เครือ มีแถวเดียวต่อฐาน): name
 - **legal_entity** (ผู้รับอนุญาตและผู้เสียภาษี): organization_id, kind (บุคคลธรรมดา/นิติบุคคล), name, tax_id (ไม่ซ้ำ ว่าง = ยังไม่กรอก), vat_registered, vat_rate
-- **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, province (ใช้หาค่าจ้างขั้นต่ำ), license_no, tax_branch, phone, pharmacist_name, logo, currency · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
+- **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, province (ใช้หาค่าจ้างขั้นต่ำ), license_no, tax_branch, phone, pharmacist_name, logo, currency, closed_at (ว่าง = ยังเปิด) · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
 - **shop_option** (เรื่องที่ยังไม่ยืนยัน): shop_id, key, enabled, enabled_by, enabled_at, reason, answer (ทำได้/มีเงื่อนไข/ทำไม่ได้), answered_by, answer_ref, answer_date, condition, file_object_id · ไม่มีแถว = ปิด · เปลี่ยนทุกครั้งลง `audit_log`
 - **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
 - **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
@@ -84,7 +84,7 @@
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
 - **tt_event** สร้างจากเอกสาร ไม่คีย์ซ้ำ: type (ยอดยกมา ซื้อ รับคืน ขาย ทำลาย คืนผู้ขาย ไม่มีการขาย), ref, lot_id, package_code, qty, batch_id · **tt_batch**: group (ซื้อ/อื่น), status, file_sha256, created_by, uploaded_at, confirmed_at · **tt_round**: ช่วง 4 เดือน, receipt_no, approved_by
 - **temp_point**, **temp_reading**: date, slot, temp, humidity, source, history · **pharmacist_duty**: staff_id, device_id, start_at, end_at · **substitute_pharmacist_form** · **staff_document**: staff_id, legal_entity_id (นายจ้าง) · **period_lock**
-- **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of · `expense` มี paid_at (ว่าง = ค้างจ่าย) และ payroll_run_id (มีแล้วแก้มือไม่ได้ และดูวันจ่ายจาก `payroll_payment`) · หมวดค่าแรงมี period_start, period_end
+- **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of · `expense` มี paid_at (ว่าง = ค้างจ่าย) และ payroll_run_id (มีแล้วแก้มือไม่ได้ และดูวันจ่ายจาก `payroll_payment`) · หมวดค่าแรงมี period_start, period_end · ใส่ผิดแก้ด้วยรายการกลับยอด: เพิ่มแถวที่มี reverses_id แล้วฐานข้อมูลใส่ reversed_by_id ให้แถวเดิมเอง (กติกา 14)
 - **alert_rule**, **alert_event**
 - **audit_log**: actor, device, action, entity, before, after, reason
 - **idempotency_key**: shop_id, key, operation, request_sha256, result_id, created_at · กันงานออนไลน์ที่สร้างเอกสารถูกบันทึกซ้ำ
@@ -101,7 +101,7 @@
 - **payroll_rule** (อัตรากลาง มากับรุ่นโปรแกรม แก้ในร้านไม่ได้): key (อัตราและฐานประกันสังคม ตัวคูณ OT ขั้นภาษี ลดหย่อนพื้นฐาน), value, effective_from, effective_to, source_url · **minimum_wage** (ร้านใส่เอง เพิ่มอย่างเดียว): province, amount_per_day, effective_from, created_by/at
 - **payroll_run**: legal_entity_id, kind (รายเดือน/ออกจากงาน/ปรับหลังออก), period_start, period_end, pay_date, status (ร่าง/ปิดแล้ว), closed_by/at
 - **payslip**: payroll_run_id, employment_id, kind, period_start, period_end (สำเนาจากงวด), gross, sso_employee, sso_employer, tax_draft, tax_withheld, tax_reason, tax_edited_by/at, net · **payslip_line**: pay_item_id?, label, qty, rate, amount, counts_for_sso, counts_for_ot, source · **payslip_shop_cost**: payslip_id, shop_id, minutes, amount
-- **payroll_settlement** (เพิ่มอย่างเดียว บอกว่ารายการใดใช้ในสลิปใด): payslip_id, commission_entry_id หรือ payroll_payment_id (เงินเบิกล่วงหน้า), amount · **payroll_exception**: payslip_id, gate, reason, created_by/at
+- **payroll_settlement** (เพิ่มอย่างเดียว บอกว่ารายการใดใช้ในสลิปใด): payslip_id, (shop_id, commission_entry_id) หรือ payroll_payment_id (เงินเบิกล่วงหน้า) อย่างใดอย่างหนึ่ง, amount · **payroll_exception**: payslip_id, gate, reason, created_by/at
 - **payroll_payment** (เพิ่มอย่างเดียว): kind (พนักงาน/เบิกล่วงหน้า/ประกันสังคม/ภาษี), payroll_run_id? (ว่าง = เบิกล่วงหน้า), employment_id?, amount, paid_at, method, ref, file_object_id, reason, created_by/at, replaces_id · ผูกกับสลิปใน `payroll_settlement` ได้เฉพาะแถวล่าสุด ผูกแล้วแทนไม่ได้
 
 ## ไฟล์แนบ
@@ -121,8 +121,9 @@
 9. ข้อความผิดพลาดและผลค้นหาต้องไม่บอกว่านิติบุคคลอื่นมีแฟ้มของลูกค้าคนนี้ · งานออนไลน์ที่สร้างเอกสารใหม่ เช่น ใบเสนอราคา ปฏิเสธถ้า `customer_access` ถูกถอนแล้ว ซึ่งต้องตรวจเองเพราะ foreign key ไม่ดูช่อง revoked_at · บิลจากคิวของเครื่องขายคือขายไปแล้ว บันทึกเสมอ
 10. ใบโอนใช้ได้เฉพาะสองสาขาของนิติบุคคลเดียวกัน และไม่ออกใบกำกับภาษีจากใบโอนทุกกรณี · โอนสินค้าที่มี `tramadol_type` ไม่ได้
 11. ทุกตารางของ `payroll` ยกเว้น `payroll_rule` เปิดสิทธิ์รายแถวตามนิติบุคคลที่เป็นนายจ้าง และเซิร์ฟเวอร์ตรวจว่าเป็นเจ้าของ บัญชี หรือเจ้าของสลิป · คนที่ไม่ใช่เจ้าของลงเวลาและขอลาของตัวเองได้ แต่ยืนยัน อนุมัติ หรือสร้างแถวอื่นที่เปลี่ยนค่าแรงของตัวเองไม่ได้ · `audit_log` บอกว่าใครแก้แถวใด แต่ไม่ใส่จำนวนเงินค่าจ้างหรือเลขบัตร ยอดเดิมดูได้จากแถวที่ถูกแทน · เปิดใบรับรองแพทย์และเหตุผลการลาได้เฉพาะเจ้าของกับคนที่ลา และเปิดใบรับรองแพทย์ลง `audit_log` ทุกครั้ง
-12. งวดที่ปิดแล้ว สลิป และแถวลูกของสลิป ฐานข้อมูลปฏิเสธการเพิ่ม แก้ และลบด้วย trigger · การจ้างหนึ่งแถวไม่มีสองสลิปที่ช่วงวันทับกัน (exclusion constraint) ยกเว้นงวดปรับ · `work_day` มีแถวแรกได้แถวเดียวต่อการจ้างต่อสาขาต่อวัน และทุกตารางที่มี `replaces_id` แทนแถวเดิมได้ครั้งเดียว · ผลรวม `payslip_shop_cost` = gross + sso_employer = ผลรวม `expense` ของงวดนั้น
+12. งวดที่ปิดแล้ว สลิป และแถวลูกของสลิป ฐานข้อมูลปฏิเสธการเพิ่ม แก้ ลบ และย้ายไปงวดอื่นด้วย trigger ที่ตรวจทั้งแถวเดิมและแถวใหม่ · การจ้างหนึ่งแถวไม่มีสองสลิปที่ช่วงวันทับกัน (exclusion constraint) ยกเว้นงวดปรับ · `work_day` มีแถวแรกได้แถวเดียวต่อการจ้างต่อสาขาต่อวัน และทุกตารางที่มี `replaces_id` แทนแถวเดิมได้ครั้งเดียว · ผลรวม `payslip_shop_cost` = gross + sso_employer = ผลรวม `expense` ของงวดนั้น · ค่าแรงของสาขาเดียวกันที่ช่วงวันทับกันมาจากยอดรวมหรือจากงวดได้อย่างเดียว (exclusion constraint เฉพาะแถวที่มีช่วงวันและยังไม่ถูกกลับรายการ)
 13. `commission_entry` ของหนึ่งบรรทัดขายหรือคืนมีได้แถวเดียวต่อคน ส่งบิลซ้ำจึงไม่ได้ค่าคอมซ้ำ · `payroll_settlement` มีแต่ละค่าคอมและแต่ละเงินเบิกล่วงหน้าได้แถวเดียว จึงจ่ายหรือหักซ้ำไม่ได้
+14. รายการกลับยอดค่าใช้จ่ายต้องอยู่สาขาเดียวกัน ยอดตรงข้ามกันพอดี ช่วงวันเดียวกัน และกลับได้ครั้งเดียว · กลับรายการของงวดค่าแรงหรือกลับรายการที่เป็นการกลับยอดอยู่แล้วไม่ได้ · ฐานข้อมูลตรวจด้วย trigger และ UNIQUE โปรแกรมเขียนช่อง reversed_by_id เองไม่ได้ · ค่าใช้จ่ายที่บันทึกแล้วแก้ได้ช่องเดียวคือ paid_at เพื่อบันทึกว่าจ่ายแล้ว
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
