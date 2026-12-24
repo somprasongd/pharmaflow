@@ -35,7 +35,7 @@ pharmaflow/
 │  ├─ manual/               ขั้นตอนที่ต้องใช้คนทดสอบ
 │  ├─ compat/               ข้อมูลจากทุกรุ่นที่แจกแล้ว (ข้อ 7)
 │  └─ e2e/ shop/ random/    เบราว์เซอร์ · Windows Sandbox · สุ่มขายและคืน
-├─ deploy/                  windows/, vps/ (Compose, Caddy)
+├─ deploy/                  windows/, docker/ (Compose, Caddy ใช้ทั้งในร้านและ VPS)
 ├─ tools/                   รวมไฟล์ตัวติดตั้ง และ boundaries/ ตรวจขอบเขต
 ├─ docs/ assets/ spikes/    มีแล้ว · spikes เป็นหลักฐาน ห้าม import
 ├─ .github/workflows/       ci.yml, release.yml, drug-content.yml · ไม่มี deploy อัตโนมัติ
