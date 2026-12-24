@@ -67,7 +67,7 @@
 - **shift**: device_id, status (open, awaiting_count, closed), opened_at, cutoff_at, counted_at, auto_opened, prev_shift_id, opened_by, closed_by, opening_float, expected_cash, counted_cash?, counted_with_shift_id?, cash_removed, diff_reason · **cash_movement**: type, amount, ref
 - **sale**: legal_entity_id, bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
-- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash, gates, drug_db_version
+- **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash (รวมชื่อผู้รับยาและด่านที่ข้าม), gates, drug_db_version
 - **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
 - **sale_payment**: method, amount, tendered, change, reference, platform, confirmed_by/at · **sale_warning**: type, detail, override_reason, acknowledged_by
 - **sale_return** + lines + **sale_return_line_lot** (lot_id, qty_base): refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
@@ -106,7 +106,7 @@
 
 ## ไฟล์แนบ
 - **file_object**: organization_id, legal_entity_id (ต้องมีเมื่อเป็นไฟล์ของลูกค้าหรือพนักงาน), shop_id (ว่าง = ไม่ผูกกับสาขา), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน/เอกสารการจ้าง/ใบรับรองแพทย์ของพนักงาน), storage_key, sha256, mime, size, is_health_data (ใบรับรองแพทย์ = จริงเสมอ), encrypted, deleted_at
-- ตารางที่มีรูปหรือไฟล์อ้าง `file_object_id` ไม่เก็บตัวไฟล์ในฐานข้อมูล ([08](08-tech-stack.md) ข้อ 11)
+- ตารางที่มีรูปหรือไฟล์อ้าง `file_object_id` ไม่เก็บตัวไฟล์ในฐานข้อมูล ([08](08-tech-stack.md) ข้อ 11) · กุญแจของไฟล์ที่เข้ารหัสอยู่ในฐานข้อมูล ([ADR 0017](../adr/0017-file-storage.md))
 
 ## กติกาที่ต้องบังคับในฐานข้อมูลหรือเซิร์ฟเวอร์
 0. ตรวจ `organization_id`, `legal_entity_id` และ `shop_id` ทุกคำขอ พนักงานเข้าถึงได้เฉพาะสาขาที่มีสิทธิ์ และเปิดสิทธิ์รายแถวของ PostgreSQL เป็นด่านที่สอง โปรแกรมต้องใช้บัญชีที่ไม่ใช่เจ้าของตาราง เพราะ PostgreSQL ข้ามสิทธิ์รายแถวให้เจ้าของ · foreign key ระหว่างตารางของสาขามี `shop_id` ด้วย เพราะ foreign key ไม่ผ่านสิทธิ์รายแถว · เอกสารที่อ้างลูกค้ามี `legal_entity_id` และอ้าง `customer_access` ไม่ใช่ `customer` ตรง ๆ ฐานข้อมูลจึงปฏิเสธบิลที่อ้างลูกค้าของนิติบุคคลอื่น
@@ -114,7 +114,14 @@
 2. ขาย/รับ/คืนทำในธุรกรรมเดียว ล็อกต่อสินค้าต่อร้านก่อน (เรียงตามเลขสินค้า) เพราะตอนของหมดไม่มีแถวล็อตให้ล็อก แล้วล็อกแถวล็อตด้วย `SELECT … FOR UPDATE` เรียงตาม id เสมอเพื่อกันล็อกไขว้ และมี idempotency key กันบันทึกซ้ำ
 3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (shop, device, prefix, period, no)
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0
-5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log
+5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log ([ADR 0018](../adr/0018-append-only-records.md)) · เปลี่ยนในแถวเดิมได้เฉพาะช่องต่อไปนี้ และเก็บค่าเดิมทุกครั้ง
+   - `status` ของเอกสาร ตามขั้นตอนของเอกสารนั้น และ `void_reason` ของใบรับ
+   - ช่องที่ว่างไว้รอขั้นถัดไป เช่น จำนวนที่รับในใบโอน ผลนับเงินของรอบขาย และผู้ยืนยันการชำระ เติมเมื่อถึงขั้นนั้น
+   - ชื่อผู้ซื้อในบิล (BIL-05) ค่าเดิมอยู่ใน `buyer_name_change`
+   - เลขล็อต วันผลิต และวันหมดอายุ ใน `lot` และ `goods_receipt_line` (STK-11)
+   - ทุนใน `lot` และ `sale_line_lot` เมื่อแก้ใบรับ (BUY-05)
+   - `paid_at` และ `reversed_by_id` ของค่าใช้จ่าย (กติกา 14)
+   - ค่าใน `temp_reading` (LAW-04) ค่าเดิมอยู่ใน `history`
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
 7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log · เลขบัตรพนักงานใช้กติกาเดียวกัน เลขเต็มออกได้เฉพาะไฟล์นำส่งประกันสังคมและภาษีที่เจ้าของหรือบัญชีสร้าง และบันทึกว่าใครสร้าง
 8. เซิร์ฟเวอร์อ่าน `shop_option` เองทุกครั้งที่ตรวจบิล ไม่เชื่อค่าจากเครื่อง และตรวจสิทธิ์ผู้เปิดตามเรื่อง
