@@ -3,6 +3,7 @@ package audit_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -17,26 +18,40 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
-// Shops 1 and 2 belong to legal entity 1, shop 3 to legal entity 2. An entry about a box may show its name.
+// Shops 1 and 2 belong to legal entity 1, shop 3 to legal entity 2. A box belongs to a shop, a card to a
+// legal entity and a kind to the group.
 const shops = `
 insert into org.organization (name) values ('group');
 insert into org.legal_entity (organization_id, name) values (1, 'a'), (1, 'b');
 insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two'), (2, 'three');
-create table stock.box (id bigint primary key, name text, qty bigint, pin text);
-grant select, insert, update, delete on stock.box to pharmaflow_app;
-create constraint trigger traced after insert or update or delete on stock.box
-  deferrable initially deferred for each row execute function platform.needs_trace('name', 'qty');
-insert into stock.box values (1, 'old', 5, 'x'), (2, 'other', 5, 'x');`
+create table stock.box (shop_id bigint not null, id bigint primary key, name text, qty numeric, at timestamptz, pin text);
+alter table stock.box enable row level security;
+create policy see on stock.box for select using (shop_id = any ((select org.shops())::bigint[]));
+create policy add on stock.box for insert with check (shop_id = org.shop());
+create policy change on stock.box for update using (shop_id = org.shop());
+create policy remove on stock.box for delete using (shop_id = org.shop());
+create trigger trace after insert or update or delete on stock.box for each row execute function platform.trace('name', 'qty', 'at');
+insert into stock.box values (1, 1, 'old', 5, '2026-12-25 00:00+00', 'x'), (1, 2, 'other', 5, null, 'x'), (2, 3, 'far', 5, null, 'x');
+create table stock.item (shop_id bigint, id bigint, box_id bigint references stock.box on delete cascade);
+create trigger trace after insert or update or delete on stock.item for each row execute function platform.trace('box_id');
+insert into stock.item values (1, 11, 2), (1, 12, 2);
+create table stock.card (legal_entity_id bigint, id bigint, name text);
+create trigger trace after insert or update or delete on stock.card for each row execute function platform.trace('name');
+create table stock.kind (organization_id bigint, id bigint, name text);
+create trigger trace after insert or update or delete on stock.kind for each row execute function platform.trace('name');
+create table stock.loose (id bigint, name text);
+create trigger trace after insert or update or delete on stock.loose for each row execute function platform.trace('name');
+create table stock.part (shop_id bigint, id bigint, name text) partition by list (shop_id);
+create table stock.part_1 partition of stock.part for values in (1);
+create trigger trace after insert or update or delete on stock.part for each row execute function platform.trace('name');
+grant select, insert, update, delete on stock.box, stock.item, stock.card, stock.kind, stock.loose, stock.part to pharmaflow_app;`
 
-var (
-	one     = db.Actor{Shop: 1, Staff: 7, Device: 4}
-	renamed = audit.Entry{Action: "box.renamed", Entity: "stock.box", ID: 1, Changes: []audit.Change{{Column: "name", Before: "old", After: "new"}}}
-)
+var one = db.Actor{Shop: 1, Staff: 7, Device: 4}
 
-func setup(t *testing.T) (*db.DB, *pgxpool.Pool) {
+func setup(t *testing.T) (*db.DB, dbtest.DB) {
 	d := dbtest.New(t)
 	exec(t, d.Owner, shops)
-	return db.New(d.App), d.Owner
+	return db.New(d.App), d
 }
 
 func exec(t *testing.T, pool *pgxpool.Pool, sql string) {
@@ -46,9 +61,9 @@ func exec(t *testing.T, pool *pgxpool.Pool, sql string) {
 	}
 }
 
-func list(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) []string {
+func list(t *testing.T, pool *pgxpool.Pool, sql string) []string {
 	t.Helper()
-	rows, err := pool.Query(t.Context(), sql, args...)
+	rows, err := pool.Query(t.Context(), sql)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,17 +81,17 @@ func code(err error) string {
 	return ""
 }
 
-// run does the SQL and writes the entries in one transaction, and returns what Write says.
-func run(t *testing.T, d *db.DB, who db.Actor, sql string, entries ...audit.Entry) error {
+// change runs the SQL in one transaction that says action, unless action is "".
+func change(t *testing.T, d *db.DB, who db.Actor, action, reason string, sql ...string) error {
 	t.Helper()
 	return d.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) error {
-		if sql != "" {
-			if _, err := tx.Exec(ctx, sql); err != nil {
+		if action != "" {
+			if err := audit.Do(ctx, tx, action, reason); err != nil {
 				return err
 			}
 		}
-		for _, e := range entries {
-			if err := audit.Write(ctx, tx, e); err != nil {
+		for _, one := range sql {
+			if _, err := tx.Exec(ctx, one); err != nil {
 				return err
 			}
 		}
@@ -86,66 +101,62 @@ func run(t *testing.T, d *db.DB, who db.Actor, sql string, entries ...audit.Entr
 
 const everything = `select 'box ' || b::text from stock.box b union all select 'log ' || l::text from platform.audit_log l order by 1`
 
-func TestServerOnlyAdds(t *testing.T) {
-	d, owner := setup(t)
-	if err := run(t, d, one, "", renamed); err != nil {
+// entries returns what was written since the last call, as "table id before>after other scope".
+func entries(t *testing.T, owner *pgxpool.Pool) string {
+	t.Helper()
+	defer exec(t, owner, "delete from platform.audit_log")
+	return strings.Join(list(t, owner, `select concat_ws(' ', entity, entity_id, coalesce(before::text, '-') || '>' || coalesce(after::text, '-'),
+		other_columns::text, concat_ws('/', organization_id, legal_entity_id, shop_id)) from platform.audit_log order by id`), "\n")
+}
+
+func TestServerHasNoRight(t *testing.T) {
+	d, pools := setup(t)
+	if err := change(t, d, one, "box.renamed", "", "update stock.box set name = 'new' where id = 1"); err != nil {
 		t.Fatal(err)
 	}
-	before := list(t, owner, everything)
-	const add = "insert into platform.audit_log (organization_id, staff_id, action, entity"
+	before := list(t, pools.Owner, everything)
 	for _, sql := range []string{
+		"select id from platform.audit_log",
+		"insert into platform.audit_log (organization_id, staff_id, action) values (1, 7, 'box.renamed')",
 		"update platform.audit_log set reason = 'x'",
 		"delete from platform.audit_log",
 		"truncate platform.audit_log",
 		"drop table platform.audit_log",
-		"alter table platform.audit_log disable trigger all",
-		"alter table stock.box disable trigger traced",
-		"drop function platform.needs_trace() cascade",
+		"alter table stock.box disable trigger trace",
+		"drop function platform.trace() cascade",
 		"set session_replication_role = replica",
-		add + ") values (1, 7, 'box.renamed', 'stock.box') on conflict (id) do update set reason = 'x'",
-		add + ", created_at) values (1, 7, 'box.renamed', 'stock.box', '2020-01-01')",
-		add + ", id) overriding system value values (1, 7, 'box.renamed', 'stock.box', 99)",
 	} {
 		t.Run("SYS-06/S1 "+sql, func(t *testing.T) {
-			if err := run(t, d, one, sql); code(err) != "42501" {
+			if err := change(t, d, one, "box.renamed", "", sql); code(err) != "42501" {
 				t.Errorf("got %v, want permission denied", err)
 			}
 		})
 	}
-	if after := list(t, owner, everything); !slices.Equal(before, after) {
+	if after := list(t, pools.Owner, everything); !slices.Equal(before, after) {
 		t.Errorf("SYS-06/S1 before %v, after %v", before, after)
+	}
+	// The first screen that reads entries changes this, together with a policy that says who may.
+	const rights = `select what from unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) what
+		where case when what in ('select', 'insert', 'update', 'references') then has_any_column_privilege('pharmaflow_app', 'platform.audit_log', what)
+			else has_table_privilege('pharmaflow_app', 'platform.audit_log', what) end`
+	if found := list(t, pools.Owner, rights); len(found) != 0 {
+		t.Errorf("SYS-06/S1 the server may %v", found)
 	}
 }
 
 func TestAllOrNothing(t *testing.T) {
-	d, owner := setup(t)
-	before := list(t, owner, everything)
-	broken := errors.New("broken")
-	bad := renamed
-	bad.Reason = "  "
-	for name, last := range map[string]func(context.Context, *db.Tx) error{
-		"SYS-06/S2 the command fails after the entry": func(context.Context, *db.Tx) error { return broken },
-		"SYS-06/S2 the entry fails": func(ctx context.Context, tx *db.Tx) error {
-			if audit.Write(ctx, tx, bad) == nil {
-				t.Error("a blank reason is saved")
-			}
-			return nil // the command does not look
-		},
+	d, pools := setup(t)
+	before := list(t, pools.Owner, everything)
+	const good = "update stock.box set name = 'new' where id = 1"
+	for name, then := range map[string]string{
+		"the command fails": "select 1/0",
+		"no entry possible": "insert into stock.loose values (1, 'x')", // it belongs to nobody
 	} {
-		t.Run(name, func(t *testing.T) {
-			err := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
-				if _, err := tx.Exec(ctx, "update stock.box set name = 'new' where id = 1"); err != nil {
-					t.Error(err)
-				}
-				if err := audit.Write(ctx, tx, renamed); err != nil {
-					t.Error(err)
-				}
-				return last(ctx, tx)
-			})
-			if err == nil {
+		t.Run("SYS-06/S2 "+name, func(t *testing.T) {
+			if err := change(t, d, one, "box.renamed", "", good, then); err == nil {
 				t.Error("no error")
 			}
-			if after := list(t, owner, everything); !slices.Equal(before, after) {
+			if after := list(t, pools.Owner, everything); !slices.Equal(before, after) {
 				t.Errorf("left behind: %v", after)
 			}
 		})
@@ -153,212 +164,302 @@ func TestAllOrNothing(t *testing.T) {
 }
 
 func TestEntry(t *testing.T) {
-	d, owner := setup(t)
-	many := renamed
-	many.Reason = "wrong label"
-	many.Changes = append(many.Changes, audit.Change{Column: "qty", Before: int64(5), After: int64(5)})
-	unknown := audit.Entry{Action: "box.counted", Entity: "stock.box", ID: 2, Changes: []audit.Change{{Column: "qty", Before: nil, After: int64(9007199254740993)}}}
+	d, pools := setup(t)
 	for _, c := range []struct {
-		name  string
-		who   db.Actor
-		entry audit.Entry
-		want  string
+		name, sql, reason string
+		who               db.Actor
+		want              string
 	}{
-		{"by a person", one, many,
-			`{"job": null, "after": {"name": "new"}, "action": "box.renamed", "before": {"name": "old"}, "entity": "stock.box", "reason": "wrong label", "shop_id": 1, "staff_id": 7, "device_id": 4, "entity_id": 1, "legal_entity_id": 1, "organization_id": 1}`},
-		{"by the system", db.Actor{Shop: 3, Job: "expiry"}, unknown,
-			`{"job": "expiry", "after": {"qty": 9007199254740993}, "action": "box.counted", "before": {"qty": null}, "entity": "stock.box", "reason": null, "shop_id": 3, "staff_id": null, "device_id": null, "entity_id": 2, "legal_entity_id": 2, "organization_id": 1}`},
-		{"about no row", one, audit.Entry{Action: "box.list_printed", Entity: "stock.box"},
-			`{"job": null, "after": null, "action": "box.list_printed", "before": null, "entity": "stock.box", "reason": null, "shop_id": 1, "staff_id": 7, "device_id": 4, "entity_id": null, "legal_entity_id": 1, "organization_id": 1}`},
+		{"changed by a person", "update stock.box set name = 'new', qty = 5.0 where id = 1", "wrong label", one,
+			`{"job": null, "after": {"name": "new"}, "action": "box.changed", "before": {"name": "old"}, "entity": "stock.box", "reason": "wrong label", "shop_id": 1, "staff_id": 7, "device_id": 4, "entity_id": 1, "other_columns": null, "legal_entity_id": 1, "organization_id": 1}`},
+		{"added by the system", "insert into stock.box values (3, 4, 'third', null)", "", db.Actor{Shop: 3, Job: "expiry"},
+			`{"job": "expiry", "after": {"at": null, "qty": null, "name": "third"}, "action": "box.changed", "before": null, "entity": "stock.box", "reason": null, "shop_id": 3, "staff_id": null, "device_id": null, "entity_id": 4, "other_columns": null, "legal_entity_id": 2, "organization_id": 1}`},
+		{"removed", "delete from stock.box where id = 1", "", one,
+			`{"job": null, "after": null, "action": "box.changed", "before": {"at": "2026-12-25T00:00:00+00:00", "qty": 5.0, "name": "new"}, "entity": "stock.box", "reason": null, "shop_id": 1, "staff_id": 7, "device_id": 4, "entity_id": 1, "other_columns": null, "legal_entity_id": 1, "organization_id": 1}`},
 	} {
 		t.Run("SYS-06/S3 "+c.name, func(t *testing.T) {
-			if err := run(t, d, c.who, "", c.entry); err != nil {
+			if err := change(t, d, c.who, "box.changed", c.reason, "set local timezone = 'UTC'", c.sql); err != nil {
 				t.Fatal(err)
 			}
 			const newest = `from platform.audit_log order by id desc limit 1`
-			if got := list(t, owner, "select (to_jsonb(audit_log) - 'id' - 'created_at')::text "+newest); got[0] != c.want {
+			if got := list(t, pools.Owner, "select (to_jsonb(audit_log) - 'id' - 'created_at')::text "+newest); got[0] != c.want {
 				t.Errorf("got  %s\nwant %s", got[0], c.want)
 			}
-			if got := list(t, owner, "select (created_at between now() - interval '1 minute' and now())::text "+newest); got[0] != "true" {
+			if got := list(t, pools.Owner, "select (created_at between now() - interval '1 minute' and now())::text "+newest); got[0] != "true" {
 				t.Error("the time is wrong")
 			}
 		})
 	}
-	t.Run("SYS-06/S3 nobody", func(t *testing.T) {
-		if err := run(t, d, db.Actor{Shop: 1, Device: 4}, "", renamed); !errors.Is(err, db.ErrNoActor) {
-			t.Error(err)
-		}
-		if err := run(t, d, db.Actor{Shop: 1, Staff: 7, Device: -1}, "", renamed); !errors.Is(err, db.ErrNoActor) {
-			t.Error(err)
-		}
-		if err := run(t, d, one, "insert into platform.audit_log (organization_id, action, entity) values (1, 'box.renamed', 'stock.box')"); code(err) != "23514" {
-			t.Error(err)
-		}
-	})
-}
-
-func TestScope(t *testing.T) {
-	d, owner := setup(t)
-	for scope, want := range map[audit.Scope]string{audit.Shop: "1 1 1", audit.LegalEntity: "1 1 -", audit.Organization: "1 - -"} {
-		e := renamed
-		e.Scope = scope
-		if err := run(t, d, one, "", e); err != nil {
-			t.Fatal(err)
-		}
-		if got := list(t, owner, `select concat_ws(' ', organization_id, coalesce(legal_entity_id::text, '-'), coalesce(shop_id::text, '-'))
-			from platform.audit_log order by id desc limit 1`); got[0] != want {
-			t.Errorf("SYS-06/S4 scope %d: got %q, want %q", scope, got[0], want)
-		}
-	}
-	const values = "insert into platform.audit_log (staff_id, action, entity, organization_id, legal_entity_id, shop_id) values (7, 'box.renamed', 'stock.box', "
-	for name, ids := range map[string]string{
-		"another shop":                      "1, 1, 2)",
-		"a shop of another legal entity":    "1, 2, 3)",
-		"another legal entity":              "1, 2, null)",
-		"another group":                     "2, null, null)",
-		"own shop under another entity":     "1, 2, 1)",
-		"a shop without its legal entity":   "1, null, 1)",
-		"another shop without legal entity": "1, null, 2)",
+	entries(t, pools.Owner)
+	exec(t, pools.Owner, "update stock.box set at = '2026-12-25 07:00+07', qty = 1.5 where id = 2")
+	for name, sql := range map[string]string{
+		"the same value":         "update stock.box set name = name where id = 2",
+		"the same time":          "set local timezone = 'Asia/Bangkok'; update stock.box set at = '2026-12-25 00:00+00' where id = 2",
+		"the same number":        "update stock.box set qty = 1.50 where id = 2",
+		"no row, of the command": "update stock.box set name = 'x' where id = 99",
 	} {
-		t.Run("SYS-06/S4 "+name, func(t *testing.T) {
-			if err := run(t, d, one, values+ids); code(err) != "42501" && code(err) != "23514" {
-				t.Errorf("got %v", err)
+		t.Run("SYS-06/S3 nothing changed: "+name, func(t *testing.T) {
+			if err := change(t, d, one, "box.changed", "", strings.Split(sql, "; ")...); err != nil {
+				t.Fatal(err)
+			}
+			if got := entries(t, pools.Owner); got != "" {
+				t.Errorf("got %s", got)
 			}
 		})
 	}
-	t.Run("SYS-06/S4 outside a transaction", func(t *testing.T) {
-		pool := dbtest.As(t, owner.Config().ConnConfig.Database, "pharmaflow_app")
-		for _, ids := range []string{"1, 1, 1)", "1, 1, null)", "1, null, null)"} {
-			if _, err := pool.Exec(t.Context(), values+ids); code(err) != "42501" {
-				t.Errorf("%s got %v", ids, err)
-			}
-		}
-	})
-	if got := list(t, owner, "select count(*)::text from platform.audit_log"); got[0] != "3" {
-		t.Errorf("SYS-06/S4 %s entries, want 3", got[0])
-	}
 }
 
-func TestForgottenEntry(t *testing.T) {
-	d, owner := setup(t)
-	before := list(t, owner, everything)
-	two, shop, none := renamed, renamed, renamed
-	two.ID, shop.Entity, shop.Changes, none.ID = 2, "org.shop", nil, 0
-	const change = "update stock.box set name = 'new' where id = 1"
-	for _, c := range []struct {
-		name, sql string
-		entries   []audit.Entry
+func TestScopeComesFromTheRow(t *testing.T) {
+	d, pools := setup(t)
+	exec(t, pools.Owner, `grant update, insert on org.shop, org.legal_entity, org.organization to pharmaflow_app;
+		create policy change on org.shop for update using (id = org.shop());
+		create policy change on org.legal_entity for update using (id = org.legal_entity());
+		create policy change on org.organization for update using (id = org.organization())`)
+	for sql, want := range map[string]string{
+		"insert into stock.box values (1, 9, 'x')":   `stock.box 9 ->{"at": null, "qty": null, "name": "x"} 1/1/1`,
+		"insert into stock.card values (1, 9, 'x')":  `stock.card 9 ->{"name": "x"} 1/1`,
+		"insert into stock.kind values (1, 9, 'x')":  `stock.kind 9 ->{"name": "x"} 1`,
+		"update org.shop set name = 'x'":             `org.shop 1 {"name": "one"}>{"name": "x"} 1/1/1`,
+		"update org.legal_entity set name = 'x'":     `org.legal_entity 1 ->- {name} 1/1`,
+		"update org.organization set name = 'x'":     `org.organization 1 {"name": "group"}>{"name": "x"} 1`,
+		"insert into stock.item values (2, 9, 1)":    `stock.item 9 ->{"box_id": 1} 1/1/2`, // not the shop of the transaction
+		"insert into stock.card values (2, 8, 'x')":  `stock.card 8 ->{"name": "x"} 1/2`,
+		"insert into stock.item values (null, 9, 1)": "",
+	} {
+		t.Run("SYS-06/S4 "+sql, func(t *testing.T) {
+			if err := change(t, d, one, "test.changed", "", sql); (err != nil) != (want == "") {
+				t.Error(err)
+			}
+			if got := entries(t, pools.Owner); got != want {
+				t.Errorf("got %s, want %s", got, want)
+			}
+		})
+	}
+	const both = "select set_config('pf.shop_ids', '{1,2}', true)" // as a transaction of a legal entity (ADR 0030)
+	t.Run("SYS-06/S4 two shops can be read, one can be written", func(t *testing.T) {
+		if err := change(t, d, one, "box.changed", "", both, "insert into stock.box values (2, 8, 'x')"); code(err) != "42501" {
+			t.Errorf("got %v", err)
+		}
+		if err := change(t, d, one, "box.changed", "", both, "update stock.box set name = 'y' where id in (2, 3)"); err != nil {
+			t.Error(err)
+		}
+		if got := entries(t, pools.Owner); got != `stock.box 2 {"name": "other"}>{"name": "y"} 1/1/1` {
+			t.Errorf("got %s", got)
+		}
+		if err := change(t, d, one, "box.changed", "", both, "select set_config('pf.shop_id', '2', true)", "update stock.box set name = 'y' where id in (2, 3)"); err != nil {
+			t.Error(err)
+		}
+		if got := entries(t, pools.Owner); got != `stock.box 3 {"name": "far"}>{"name": "y"} 1/1/2` {
+			t.Errorf("got %s", got)
+		}
+	})
+}
+
+func TestMustSayWhat(t *testing.T) {
+	_, pools := setup(t)
+	conf := pools.App.Config()
+	conf.MaxConns = 1 // so that every transaction gets the same connection
+	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	d := db.New(pool)
+	silent := func(name string) {
+		before := list(t, pools.Owner, everything)
+		for _, sql := range []string{"insert into stock.box values (1, 9, 'x')", "update stock.box set name = 'x' where id = 1", "delete from stock.box where id = 1"} {
+			t.Run("SYS-06/S5 "+name+" "+sql, func(t *testing.T) {
+				if err := change(t, d, one, "", "", sql); err == nil || !strings.Contains(err.Error(), "audit.Do") {
+					t.Errorf("got %v", err)
+				}
+				if after := list(t, pools.Owner, everything); !slices.Equal(before, after) {
+					t.Errorf("saved: %v", after)
+				}
+			})
+		}
+	}
+	silent("first")
+	if err := change(t, d, one, "box.renamed", "typo", "update stock.box set name = 'new' where id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if left := list(t, pool, "select concat(current_setting('pf.action', true), current_setting('pf.reason', true), current_setting('pf.staff_id', true))"); left[0] != "" {
+		t.Errorf("SYS-06/S5 the connection still says %q", left[0])
+	}
+	silent("after another transaction")
+	if _, err := pool.Exec(t.Context(), "select set_config('pf.action', 'box.left_behind', false)"); err != nil {
+		t.Fatal(err)
+	}
+	silent("after a setting that stayed on the connection")
+
+	for name, c := range map[string]struct {
+		action, reason string
+		want           error
 	}{
-		{"added", "insert into stock.box values (3, 'third')", nil},
-		{"changed", change, nil},
-		{"removed", "delete from stock.box where id = 1", nil},
-		{"another row", change, []audit.Entry{two}},
-		{"another table", change, []audit.Entry{shop}},
-		{"no row", change, []audit.Entry{none}},
-		{"one of two rows", "update stock.box set name = 'new'", []audit.Entry{renamed}},
+		"a number":       {"box.renamed_1100", "", audit.ErrAction},
+		"a name":         {"สมชาย", "", audit.ErrAction},
+		"one word":       {"renamed", "", audit.ErrAction},
+		"nothing":        {"", "x", audit.ErrAction},
+		"a blank reason": {"box.renamed", " \n", audit.ErrReason},
 	} {
-		t.Run("SYS-06/S5 "+c.name, func(t *testing.T) {
-			if err := run(t, d, one, c.sql, c.entries...); err == nil || !strings.Contains(err.Error(), "leaves no trace") {
-				t.Errorf("got %v", err)
-			}
-			if after := list(t, owner, everything); !slices.Equal(before, after) {
-				t.Errorf("saved: %v", after)
-			}
+		t.Run("SYS-06/S5 "+name, func(t *testing.T) {
+			_ = d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+				if err := audit.Do(ctx, tx, c.action, c.reason); !errors.Is(err, c.want) {
+					t.Errorf("Do: %v", err)
+				}
+				if err := audit.Event(ctx, tx, c.action, c.reason, audit.Row{}); !errors.Is(err, c.want) {
+					t.Errorf("Event: %v", err)
+				}
+				return nil
+			})
 		})
 	}
-	t.Run("SYS-06/S5 an entry from an earlier transaction", func(t *testing.T) {
-		if err := run(t, d, one, change, renamed); err != nil {
-			t.Fatal(err)
-		}
-		if err := run(t, d, one, "update stock.box set name = 'newer' where id = 1"); err == nil {
-			t.Error("saved")
-		}
-	})
-	t.Run("SYS-06/S5 the entry comes first", func(t *testing.T) {
+	t.Run("SYS-06/S5 said twice", func(t *testing.T) {
 		err := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
-			if err := audit.Write(ctx, tx, two); err != nil {
-				return err
+			if err := audit.Do(ctx, tx, "box.renamed", ""); err != nil {
+				t.Error(err)
 			}
-			_, err := tx.Exec(ctx, "delete from stock.box where id = 2")
-			return err
+			return audit.Do(ctx, tx, "box.moved", "")
 		})
-		if err != nil {
-			t.Error(err)
+		if !errors.Is(err, audit.ErrSaid) {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("SYS-06/S5 the owner of the tables", func(t *testing.T) {
+		entries(t, pools.Owner)
+		exec(t, pools.Owner, "update stock.box set name = 'migrated' where id = 1") // as a migration does
+		if got := entries(t, pools.Owner); got != "" {
+			t.Errorf("got %s", got)
+		}
+		_, err := pools.Owner.Exec(t.Context(), "do $$ begin perform set_config('pf.action', 'box.renamed', true); update stock.box set name = 'x' where id = 1; end $$")
+		if code(err) != "23514" {
+			t.Errorf("without a person or a job: %v", err)
+		}
+		other := "pf_test_other_" + pools.App.Config().ConnConfig.Database[len("pf_test_"):][:8]
+		dbtest.Account(t, other, "superuser") // superuser: it may write, and is not the owner
+		if _, err := dbtest.As(t, pools.App.Config().ConnConfig.Database, other).Exec(t.Context(), "update stock.box set name = 'x' where id = 1"); err == nil {
+			t.Error("another account need not say it")
 		}
 	})
 }
 
-func TestPrivateValues(t *testing.T) {
-	d, owner := setup(t)
-	before := list(t, owner, everything)
-	type box struct{ Name, Pin string }
-	for _, c := range []struct {
-		name, entity string
-		change       audit.Change
-	}{
-		{"column that the migration does not name", "stock.box", audit.Change{Column: "pin", Before: "x", After: "do-not-show"}},
-		{"private value before", "stock.box", audit.Change{Column: "pin", Before: "do-not-show"}},
-		{"column without a name", "stock.box", audit.Change{Column: "", After: "do-not-show"}},
-		{"whole row", "stock.box", audit.Change{Column: "name", Before: "old", After: box{"new", "do-not-show"}}},
-		{"column that does not exist", "stock.box", audit.Change{Column: "nmae", After: "do-not-show"}},
-		{"whole row before", "stock.box", audit.Change{Column: "name", Before: box{"old", "do-not-show"}, After: "new"}},
-		{"several values", "stock.box", audit.Change{Column: "name", Before: "old", After: []string{"do-not-show"}}},
-		{"table without the trigger", "org.shop", audit.Change{Column: "name", Before: "one", After: "do-not-show"}},
-		{"no such table", "stock.bax", audit.Change{Column: "name", After: "do-not-show"}},
-		{"table without its schema", "box", audit.Change{Column: "name", After: "do-not-show"}},
+func TestValues(t *testing.T) {
+	d, pools := setup(t)
+	if err := change(t, d, one, "box.changed", "", "update stock.box set name = 'new', pin = 'do-not-show' where id = 1",
+		"insert into stock.box values (1, 9, 'x', null, null, 'do-not-show')", "delete from stock.box where id = 9"); err != nil {
+		t.Fatal(err)
+	}
+	want := `stock.box 1 {"name": "old"}>{"name": "new"} {pin} 1/1/1
+stock.box 9 ->{"at": null, "qty": null, "name": "x"} 1/1/1
+stock.box 9 {"at": null, "qty": null, "name": "x"}>- 1/1/1`
+	if got := entries(t, pools.Owner); got != want {
+		t.Errorf("SYS-06/S7 got %s\nwant %s", got, want)
+	}
+	before := list(t, pools.Owner, everything)
+	const hidden = "do-not-show"
+	for name, c := range map[string]struct{ reason, sql string }{
+		"another id":            {hidden, "update stock.box set id = 50, pin = 'do-not-show' where id = 1"},
+		"another shop":          {hidden, "update stock.item set shop_id = 2 where id = 11"},
+		"another legal entity":  {hidden, "insert into stock.card values (1, 1, 'do-not-show'); update stock.card set legal_entity_id = 2"},
+		"another organization":  {hidden, "insert into stock.kind values (1, 1, 'do-not-show'); update stock.kind set organization_id = 2"},
+		"a row without a scope": {hidden, "insert into stock.loose values (1, 'do-not-show')"},
+		"a row without an id":   {hidden, "insert into stock.card values (1, null, 'do-not-show')"},
+		"NUL in the reason":     {hidden + "\x00", ""},
 	} {
-		t.Run("SYS-06/S7 "+c.name, func(t *testing.T) {
-			allowed := audit.Change{Column: "qty", Before: 5, After: 6} // a good column does not hide a bad one
-			err := run(t, d, one, "", audit.Entry{Action: "box.changed", Entity: c.entity, ID: 1, Changes: []audit.Change{allowed, c.change}})
-			if code(err) != "P0001" || strings.Contains(err.Error(), "do-not-show") {
-				t.Errorf("got %v", err)
+		t.Run("SYS-06/S7 "+name, func(t *testing.T) {
+			err := change(t, d, one, "box.changed", c.reason, strings.Split(c.sql, "; ")...)
+			want := "P0001" // refused by the trigger, not by a constraint, whose message may hold the values
+			if strings.Contains(c.reason, "\x00") {
+				want = "22021"
 			}
-			if after := list(t, owner, everything); !slices.Equal(before, after) {
+			pg, ok := errors.AsType[*pgconn.PgError](err)
+			if !ok || pg.Code != want || strings.Contains(fmt.Sprintf("%+v", *pg), hidden) {
+				t.Errorf("got %+v", err)
+			}
+			if after := list(t, pools.Owner, everything); !slices.Equal(before, after) {
 				t.Errorf("saved: %v", after)
 			}
 		})
 	}
-	for _, entity := range []string{"stock.bax", "box"} {
-		t.Run("SYS-06/S7 only the name of no table "+entity, func(t *testing.T) {
-			if err := run(t, d, one, "", audit.Entry{Action: "box.changed", Entity: entity, ID: 1}); code(err) != "P0001" {
-				t.Errorf("got %v", err)
-			}
+}
+
+func TestEvent(t *testing.T) {
+	d, pools := setup(t)
+	event := func(action string, about audit.Row) error {
+		return d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+			return audit.Event(ctx, tx, action, "asked", about)
 		})
 	}
-	for _, side := range []string{"before", "after"} { // without audit.Write, which fills both
-		t.Run("SYS-06/S7 only "+side, func(t *testing.T) {
-			err := run(t, d, one, `insert into platform.audit_log (organization_id, staff_id, action, entity, `+side+`)
-				values (1, 7, 'box.changed', 'stock.box', '{"pin": "do-not-show"}')`)
-			if code(err) != "P0001" || strings.Contains(err.Error(), "do-not-show") {
-				t.Errorf("got %v", err)
+	for want, about := range map[string]audit.Row{"box.opened 7 4 asked stock.box 1 1/1/1": {Table: "stock.box", ID: 1}, "box.opened 7 4 asked 1/1/1": {}} {
+		if err := event("box.opened", about); err != nil {
+			t.Errorf("SYS-06/S9 %v", err)
+		}
+		if got := list(t, pools.Owner, `select concat_ws(' ', action, staff_id, device_id, reason, entity, entity_id, before, after, other_columns,
+			concat_ws('/', organization_id, legal_entity_id, shop_id)) from platform.audit_log order by id desc limit 1`); got[0] != want {
+			t.Errorf("SYS-06/S9 got %s, want %s", got[0], want)
+		}
+	}
+	entries(t, pools.Owner)
+	for _, about := range []audit.Row{{Table: "stock.box"}, {Table: "stock.box", ID: -1}, {ID: 1}} {
+		if err := event("box.opened", about); !errors.Is(err, audit.ErrRow) {
+			t.Errorf("SYS-06/S9 %v: %v", about, err)
+		}
+	}
+	for _, table := range []string{"stock.bax", "box", "STOCK.BOX", " stock.box", `"stock"."box"`, "stock.box_pkey", "stock.part_1", "pg_class"} {
+		if err := event("box.opened", audit.Row{Table: table, ID: 1}); code(err) != "P0001" {
+			t.Errorf("SYS-06/S9 %s: %v", table, err)
+		}
+	}
+	if _, err := pools.App.Exec(t.Context(), "select platform.trace_event('box.opened', null, null, null)"); err == nil {
+		t.Error("SYS-06/S9 outside a transaction")
+	}
+	if got := entries(t, pools.Owner); got != "" {
+		t.Errorf("SYS-06/S9 got %s", got)
+	}
+}
+
+func TestManyRows(t *testing.T) {
+	d, pools := setup(t)
+	for name, c := range map[string]struct{ sql, want string }{
+		"one statement": {"update stock.item set box_id = 1", "stock.item 11 {\"box_id\": 2}>{\"box_id\": 1} 1/1/1\nstock.item 12 {\"box_id\": 2}>{\"box_id\": 1} 1/1/1"},
+		"cascade": {"delete from stock.box where id = 2", `stock.box 2 {"at": null, "qty": 5, "name": "other"}>- 1/1/1
+stock.item 11 {"box_id": 2}>- 1/1/1
+stock.item 12 {"box_id": 2}>- 1/1/1`},
+		"partition": {"insert into stock.part values (1, 9, 'x')", `stock.part 9 ->{"name": "x"} 1/1/1`},
+	} {
+		t.Run("SYS-06/S10 "+name, func(t *testing.T) {
+			err := change(t, d, one, "box.changed", "", c.sql)
+			if err != nil {
+				t.Fatal(err)
 			}
+			if got := entries(t, pools.Owner); got != c.want {
+				t.Errorf("got %s\nwant %s", got, c.want)
+			}
+			exec(t, pools.Owner, "insert into stock.box values (1, 2, 'other', 5) on conflict do nothing; delete from stock.item; insert into stock.item values (1, 11, 2), (1, 12, 2)")
 		})
 	}
 }
 
-// What the server may write without an entry in the log, and why. A migration that lets the server add
-// to, change or remove from a table puts the trigger on it (see the package comment), or its author
-// adds a line here for each of the three. A reviewer must check every line: make verify does not report it.
-// The insert of a document that itself holds who and when may be here. A change or a removal loses the old
-// value (docs/design/05-data-model.md rule 5), so it may be here only when another table keeps that value,
-// as stock_movement does for stock_balance.
+// Tables, with the changes that leave no entry, and why. A reviewer checks every line. A table may be here
+//   - for its insert, when the row itself holds who and when, or is a line of a document that does;
+//   - when another table keeps each change, as stock_movement does for stock_balance;
+//   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
-	"platform.audit_log insert": "it is the log",
+	"platform.audit_log: insert update delete": "it is the log",
 }
 
-// unwatched reads the structure, so it also covers the tables of later migrations.
-const unwatched = `select c.oid::regclass || ' ' || w.what
+// unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
+// do: a cascade or a function of the owner also changes rows.
+const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
 	from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		cross join (values ('insert', 4), ('update', 16), ('delete', 8)) w (what, bit)
-	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and case w.what when 'delete' then has_table_privilege('pharmaflow_app', c.oid, w.what)
-			else has_any_column_privilege('pharmaflow_app', c.oid, w.what) end
+	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and c.oid <> 'public.goose_db_version'::regclass
 		and not exists (select from pg_trigger t join pg_attribute a on a.attrelid = c.oid
-			where t.tgrelid = c.oid and t.tgfoid = 'platform.needs_trace()'::regprocedure
-				and t.tgtype & w.bit > 0 and t.tgtype & 1 = 1 -- for this event and for each row
-				and t.tgdeferrable and t.tginitdeferred and t.tgenabled in ('O', 'A') and t.tgqual is null and t.tgattr::text = ''
-				and a.attname = 'id' and a.atttypid = 'bigint'::regtype and not a.attisdropped) -- finds the entry by its id
-	order by 1`
+			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure
+				and t.tgtype & w.bit > 0 and t.tgtype & 67 = 1 -- for this event, after it and for each row
+				and t.tgenabled in ('O', 'A') and t.tgqual is null and t.tgattr::text = ''
+				and a.attname = 'id' and a.atttypid = 'bigint'::regtype and not a.attisdropped)
+	group by c.oid order by 1`
 
 func TestStructureLeavesTraces(t *testing.T) {
 	d := dbtest.New(t)
@@ -367,33 +468,28 @@ func TestStructureLeavesTraces(t *testing.T) {
 		t.Errorf("SYS-06/S6 without a trace: %v, want only %v", found, allowed)
 	}
 	const table = "create table stock.lost (id bigint, name text);"
-	const grant = "grant insert, update, delete on stock.lost to pharmaflow_app;"
-	const trigger = " on stock.lost deferrable initially deferred for each row execute function platform.needs_trace('name');"
-	const traced = "create constraint trigger traced after insert or update or delete" + trigger
-	for _, c := range []struct {
-		name, sql string
-		want      []string
-	}{
-		{"nothing wrong", table + grant + traced, nil},
-		{"two triggers", table + grant + "create constraint trigger a after insert" + trigger + "create constraint trigger b after update or delete" + trigger, nil},
-		{"only read", table + "grant select on stock.lost to pharmaflow_app", nil},
-		{"no trigger", table + grant, []string{"delete", "insert", "update"}},
-		{"one column", table + "grant update (name) on stock.lost to pharmaflow_app", []string{"update"}},
-		{"right through everyone", table + "grant delete on stock.lost to public", []string{"delete"}},
-		{"one event", table + grant + "create constraint trigger traced after insert" + trigger, []string{"delete", "update"}},
-		{"some columns", table + grant + "create constraint trigger traced after insert or update of name or delete" + trigger, []string{"delete", "insert", "update"}},
-		{"on a condition", table + grant + "create constraint trigger traced after update on stock.lost deferrable initially deferred for each row when (old.id > 5) execute function platform.needs_trace()", []string{"delete", "insert", "update"}},
-		{"before the end", table + grant + "create trigger traced after insert or update or delete on stock.lost for each row execute function platform.needs_trace()", []string{"delete", "insert", "update"}},
-		{"for each statement", table + grant + "create trigger traced after insert or update or delete on stock.lost execute function platform.needs_trace()", []string{"delete", "insert", "update"}},
-		{"turned off", table + grant + traced + "alter table stock.lost disable trigger traced", []string{"delete", "insert", "update"}},
-		{"another function", table + grant + "create function stock.nothing() returns trigger language plpgsql as 'begin return null; end'; create constraint trigger traced after insert or update or delete on stock.lost deferrable initially deferred for each row execute function stock.nothing()", []string{"delete", "insert", "update"}},
-		{"no id", "create table stock.lost (code bigint, name text);" + grant + traced, []string{"delete", "insert", "update"}},
+	const each = " on stock.lost for each row execute function platform.trace();"
+	const all = "create trigger trace after insert or update or delete" + each
+	const nothing = "insert update delete"
+	for _, c := range []struct{ name, sql, want string }{
+		{"nothing wrong", table + all, ""},
+		{"two triggers", table + "create trigger a after insert" + each + "create trigger b after update or delete" + each, ""},
+		{"partitions", "create table stock.lost (id bigint) partition by list (id); create table stock.lost_1 partition of stock.lost default;" + all, ""},
+		{"no trigger", table, nothing},
+		{"one event", table + "create trigger trace after insert" + each, "update delete"},
+		{"some columns", table + "create trigger trace after insert or update of name or delete" + each, nothing},
+		{"on a condition", table + "create trigger trace after update on stock.lost for each row when (old.id > 5) execute function platform.trace()", nothing},
+		{"before the change", table + "create trigger trace before insert or update or delete" + each, nothing},
+		{"for each statement", table + "create trigger trace after insert or update or delete on stock.lost execute function platform.trace()", nothing},
+		{"turned off", table + all + "alter table stock.lost disable trigger trace", nothing},
+		{"another function", table + "create function stock.nothing() returns trigger language plpgsql as 'begin return null; end'; create trigger trace after insert or update or delete on stock.lost for each row execute function stock.nothing()", nothing},
+		{"no id", "create table stock.lost (code bigint);" + all, nothing},
 	} {
 		t.Run("SYS-06/S6 "+c.name, func(t *testing.T) {
 			exec(t, d.Owner, c.sql)
 			want := slices.Clone(allowed)
-			for _, what := range c.want {
-				want = append(want, "stock.lost "+what)
+			if c.want != "" {
+				want = append(want, "stock.lost: "+c.want)
 			}
 			slices.Sort(want)
 			if found := list(t, d.Owner, unwatched); !slices.Equal(found, want) {
@@ -404,49 +500,51 @@ func TestStructureLeavesTraces(t *testing.T) {
 	}
 }
 
-// A tax_id is the number of the ID card when the owner is a person. Nothing about customers, their care
-// or wages gets in at all: an entry cannot be removed when a customer asks, and the names of the columns
-// do not show which ones are about health.
-const private = `select t.tgrelid::regclass || '.' || v.col
-	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-		cross join lateral unnest(string_to_array(encode(t.tgargs, 'escape'), '\000')) v (col)
-	where t.tgfoid = 'platform.needs_trace()'::regprocedure and v.col <> '' and (n.nspname in ('customer', 'care', 'payroll')
-		or v.col ~ '(^|_)(pin|password|passphrase|secret|token|hash|salt|hint|encrypted|(api|private|public|secret|access)_key|id_card|id_last4|national_id|citizen_id|passport|tax_id)(_|$)'
-		or not exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = v.col and a.attnum > 0 and not a.attisdropped))
-	order by 1`
+// The columns whose values an entry holds, and why that is no harm for ever. A reviewer checks every line.
+// Not here: anything that names a person, says something about health, or lets someone in. That includes
+// tax_id, which is the number of the ID card when the owner is a person.
+var shown = map[string]string{
+	"org.organization.name": "the name of the group",
+	"org.shop.name":         "the name on the sign",
+}
 
-func TestStructureKeepsPrivateValuesOut(t *testing.T) {
+// Nothing of a customer, their care or wages may ever be shown (docs/design/05-data-model.md rule 15), and
+// nothing that can hold more than one value. Such a column is found with a word that shown never has.
+const named = `select t.tgrelid::regclass || '.' || v.col || case when n.nspname in ('customer', 'care', 'payroll') then ' private'
+		when a.atttypid is null then ' missing'
+		when a.atttypid not in ('text'::regtype, 'boolean'::regtype, 'smallint'::regtype, 'integer'::regtype, 'bigint'::regtype,
+			'numeric'::regtype, 'date'::regtype, 'timestamptz'::regtype) then ' ' || a.atttypid::regtype else '' end
+	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+		cross join lateral unnest(string_to_array(encode(t.tgargs, 'escape'), '\000')) with ordinality v (col, nr)
+		left join pg_attribute a on a.attrelid = c.oid and a.attname = v.col and a.attnum > 0 and not a.attisdropped
+	where t.tgfoid = 'platform.trace()'::regprocedure and v.nr <= t.tgnargs and not c.relispartition order by 1`
+
+func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 	d := dbtest.New(t)
-	if found := list(t, d.Owner, private); len(found) != 0 {
-		t.Errorf("SYS-06/S8 an entry may not hold %v", found)
+	allowed := slices.Sorted(maps.Keys(shown))
+	if found := list(t, d.Owner, named); !slices.Equal(found, allowed) {
+		t.Errorf("SYS-06/S8 an entry holds %v, want only %v", found, allowed)
 	}
-	for _, c := range []struct{ table, column, want string }{
-		{"stock.lost", "name", ""},
-		{"stock.lost", "shipping_note", ""}, // holds pin, but not as a word
-		{"stock.lost", "pin", "stock.lost.pin"},
-		{"stock.lost", "pin_hash", "stock.lost.pin_hash"},
-		{"stock.lost", "password", "stock.lost.password"},
-		{"stock.lost", "api_key", "stock.lost.api_key"},
-		{"stock.lost", "id_encrypted", "stock.lost.id_encrypted"},
-		{"stock.lost", "tax_id", "stock.lost.tax_id"},
-		{"customer.lost", "weight", "customer.lost.weight"},
-		{"care.lost", "note", "care.lost.note"},
-		{"payroll.lost", "amount", "payroll.lost.amount"},
+	for _, column := range []string{
+		"stock.lost.encryption_key text", "stock.lost.file_key text", "stock.lost.wrapped_key bytea bytea", "stock.lost.pin_hash text", "stock.lost.passcode text",
+		"stock.lost.id_no text", "stock.lost.tax_id text", "sale.lost.buyer_name text", "sale.lost.patient_address text", "sale.lost.answers jsonb jsonb",
+		"sale.lost.payload json json", "sale.lost.asked text[] text[]", "sale.lost.patient_age integer", "customer.lost.weight numeric private",
+		"care.lost.note text private", "payroll.lost.amount bigint private", "stock.lost.nmae - missing",
 	} {
-		t.Run("SYS-06/S8 "+c.table+"."+c.column, func(t *testing.T) {
-			exec(t, d.Owner, "create table "+c.table+" (id bigint, "+c.column+" text); create constraint trigger traced after update on "+c.table+
-				" deferrable initially deferred for each row execute function platform.needs_trace('"+c.column+"')")
-			if found := strings.Join(list(t, d.Owner, private), " "); found != c.want {
-				t.Errorf("got %q, want %q", found, c.want)
+		t.Run("SYS-06/S8 "+column, func(t *testing.T) {
+			f := append(strings.Fields(column), "")
+			at := strings.LastIndex(f[0], ".")
+			table, name, extra := f[0][:at], f[0][at+1:], ""
+			if f[1] != "-" {
+				extra = ", " + name + " " + f[1]
 			}
-			exec(t, d.Owner, "drop table "+c.table)
+			exec(t, d.Owner, "create table "+table+" (id bigint"+extra+"); create trigger trace after update on "+table+" for each row execute function platform.trace('"+name+"')")
+			want := append(slices.Clone(allowed), strings.TrimSpace(f[0]+" "+f[2]))
+			slices.Sort(want)
+			if found := list(t, d.Owner, named); !slices.Equal(found, want) {
+				t.Errorf("got %q, want %q", found, want)
+			}
+			exec(t, d.Owner, "drop table "+table)
 		})
 	}
-	t.Run("SYS-06/S8 column that does not exist", func(t *testing.T) {
-		exec(t, d.Owner, `create table stock.lost (id bigint); create constraint trigger traced after update on stock.lost
-			deferrable initially deferred for each row execute function platform.needs_trace('nmae')`)
-		if found := list(t, d.Owner, private); !slices.Equal(found, []string{"stock.lost.nmae"}) {
-			t.Errorf("got %v", found)
-		}
-	})
 }

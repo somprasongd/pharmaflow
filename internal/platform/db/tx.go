@@ -14,7 +14,7 @@ import (
 
 var (
 	ErrNested  = errors.New("db: a transaction is already open: pass the Tx on")
-	ErrNoActor = errors.New("db: a transaction needs a shop, and either a staff member or the name of a system job")
+	ErrNoActor = errors.New("db: a transaction needs a shop, either a staff member or the name of a system job, and no device below 0")
 	ErrNoShop  = errors.New("db: there is no such shop")
 )
 
@@ -97,7 +97,7 @@ func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(contex
 		return ErrNoActor
 	}
 	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
-		if found, err := accountdb.New(tx).SetScope(ctx, who.Shop); err != nil {
+		if found, err := accountdb.New(tx).SetScope(ctx, accountdb.SetScopeParams{Shop: who.Shop, Staff: who.Staff, Device: who.Device, Job: who.Job}); err != nil {
 			return err
 		} else if found != 1 {
 			return ErrNoShop

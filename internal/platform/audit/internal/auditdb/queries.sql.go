@@ -9,43 +9,43 @@ import (
 	"context"
 )
 
-const add = `-- name: Add :exec
-insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, job, device_id,
-  action, entity, entity_id, before, after, reason)
-values (org.organization(), case when $1::boolean then org.legal_entity() end,
-  case when $2::boolean then org.shop() end, nullif($3::bigint, 0),
-  nullif($4::text, ''), nullif($5::bigint, 0), $6, $7,
-  nullif($8::bigint, 0), $9, $10, nullif($11::text, ''))
+const addEvent = `-- name: AddEvent :exec
+select platform.trace_event($1::text, nullif($2::text, ''), nullif($3::text, ''), nullif($4::bigint, 0))
 `
 
-type AddParams struct {
-	OfEntity bool
-	OfShop   bool
-	Staff    int64
-	Job      string
-	Device   int64
-	Action   string
-	Entity   string
-	ID       int64
-	Before   []byte
-	After    []byte
-	Reason   string
+type AddEventParams struct {
+	Action string
+	Reason string
+	Entity string
+	ID     int64
 }
 
-// Where it belongs comes from the transaction, never from the caller. The time is the table's default.
-func (q *Queries) Add(ctx context.Context, arg AddParams) error {
-	_, err := q.db.Exec(ctx, add,
-		arg.OfEntity,
-		arg.OfShop,
-		arg.Staff,
-		arg.Job,
-		arg.Device,
+func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
+	_, err := q.db.Exec(ctx, addEvent,
 		arg.Action,
+		arg.Reason,
 		arg.Entity,
 		arg.ID,
-		arg.Before,
-		arg.After,
-		arg.Reason,
 	)
 	return err
+}
+
+const say = `-- name: Say :execrows
+select set_config('pf.action', $1::text, true), set_config('pf.reason', $2::text, true)
+where coalesce(current_setting('pf.action', true), '') = ''
+`
+
+type SayParams struct {
+	Action string
+	Reason string
+}
+
+// What the triggers write with each changed row. It ends with the transaction. No row means that the
+// transaction already said it.
+func (q *Queries) Say(ctx context.Context, arg SayParams) (int64, error) {
+	result, err := q.db.Exec(ctx, say, arg.Action, arg.Reason)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

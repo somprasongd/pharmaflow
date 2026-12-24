@@ -1,11 +1,15 @@
 -- name: SetScope :execrows
--- What row security reads, and how long one statement may take. It ends with the transaction: the next
+-- What row security and the audit log read, and how long one statement may take. It ends with the transaction: the next
 -- user of the connection may be another shop. The legal entity comes from the database, never from
 -- the request. No row means that there is no such shop.
 select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('pf.legal_entity_id', s.legal_entity_id::text, true),
   set_config('pf.shop_id', sqlc.arg(shop)::bigint::text, true),
   set_config('pf.shop_ids', array[sqlc.arg(shop)::bigint]::text, true),
+  set_config('pf.staff_id', coalesce(nullif(sqlc.arg(staff)::bigint, 0)::text, ''), true),
+  set_config('pf.device_id', coalesce(nullif(sqlc.arg(device)::bigint, 0)::text, ''), true),
+  set_config('pf.job', sqlc.arg(job)::text, true),
+  set_config('pf.action', '', true), set_config('pf.reason', '', true), -- audit.Do says these
   set_config('statement_timeout', '30s', true)
 from org.scope_of(sqlc.arg(shop)::bigint) s;
 

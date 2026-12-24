@@ -72,15 +72,31 @@ select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('pf.legal_entity_id', s.legal_entity_id::text, true),
   set_config('pf.shop_id', $1::bigint::text, true),
   set_config('pf.shop_ids', array[$1::bigint]::text, true),
+  set_config('pf.staff_id', coalesce(nullif($2::bigint, 0)::text, ''), true),
+  set_config('pf.device_id', coalesce(nullif($3::bigint, 0)::text, ''), true),
+  set_config('pf.job', $4::text, true),
+  set_config('pf.action', '', true), set_config('pf.reason', '', true), -- audit.Do says these
   set_config('statement_timeout', '30s', true)
 from org.scope_of($1::bigint) s
 `
 
-// What row security reads, and how long one statement may take. It ends with the transaction: the next
+type SetScopeParams struct {
+	Shop   int64
+	Staff  int64
+	Device int64
+	Job    string
+}
+
+// What row security and the audit log read, and how long one statement may take. It ends with the transaction: the next
 // user of the connection may be another shop. The legal entity comes from the database, never from
 // the request. No row means that there is no such shop.
-func (q *Queries) SetScope(ctx context.Context, shop int64) (int64, error) {
-	result, err := q.db.Exec(ctx, setScope, shop)
+func (q *Queries) SetScope(ctx context.Context, arg SetScopeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setScope,
+		arg.Shop,
+		arg.Staff,
+		arg.Device,
+		arg.Job,
+	)
 	if err != nil {
 		return 0, err
 	}

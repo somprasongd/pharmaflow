@@ -1,8 +1,8 @@
--- name: Add :exec
--- Where it belongs comes from the transaction, never from the caller. The time is the table's default.
-insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, job, device_id,
-  action, entity, entity_id, before, after, reason)
-values (org.organization(), case when sqlc.arg(of_entity)::boolean then org.legal_entity() end,
-  case when sqlc.arg(of_shop)::boolean then org.shop() end, nullif(sqlc.arg(staff)::bigint, 0),
-  nullif(sqlc.arg(job)::text, ''), nullif(sqlc.arg(device)::bigint, 0), sqlc.arg(action), sqlc.arg(entity),
-  nullif(sqlc.arg(id)::bigint, 0), sqlc.narg(before), sqlc.narg(after), nullif(sqlc.arg(reason)::text, ''));
+-- name: Say :execrows
+-- What the triggers write with each changed row. It ends with the transaction. No row means that the
+-- transaction already said it.
+select set_config('pf.action', sqlc.arg(action)::text, true), set_config('pf.reason', sqlc.arg(reason)::text, true)
+where coalesce(current_setting('pf.action', true), '') = '';
+
+-- name: AddEvent :exec
+select platform.trace_event(sqlc.arg(action)::text, nullif(sqlc.arg(reason)::text, ''), nullif(sqlc.arg(entity)::text, ''), nullif(sqlc.arg(id)::bigint, 0));

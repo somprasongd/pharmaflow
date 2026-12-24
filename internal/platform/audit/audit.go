@@ -1,83 +1,70 @@
-// Package audit writes down who did what (SYS-06). An entry is saved together with the change, or
-// neither is, and nobody can change or remove it with the account of the server.
+// Package audit keeps who did what (SYS-06). PostgreSQL itself writes an entry for each row that a
+// command adds, changes or removes, from the row as it was and as it is. The command only says what it
+// is doing. An entry is saved together with the change, and the server cannot change, remove or read it.
 //
-// A migration that lets the server write to a table also says that each change needs an entry, and
-// which columns may show their values. Name no column that holds a secret, an ID card number, health
-// data or wages: an entry stays for ever.
-//
-//	create constraint trigger traced after insert or update or delete on org.shop
-//	  deferrable initially deferred for each row execute function platform.needs_trace('name', 'phone');
-//
-// PostgreSQL then refuses to save a changed row without an entry for that row. A test in this
-// package fails when a migration forgets the trigger.
+// A migration that creates a table puts the trigger platform.trace on it and names the columns whose
+// values an entry may hold. Name none with a secret, the number of an ID card, or anything about the
+// health, name or wages of a person: an entry stays for ever. Tests in this package check both.
 package audit
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
+	"regexp"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit/internal/auditdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
-// Scope says to whom the changed thing belongs, and so who may see the entry one day.
-type Scope int
-
-const (
-	Shop         Scope = iota // prices, stock, bills: the shop of the transaction
-	LegalEntity               // customers, labels: every shop of the same legal entity
-	Organization              // products, staff: every shop of the group
+var (
+	ErrAction = errors.New("audit: an action is written in small letters, such as shop.renamed")
+	ErrReason = errors.New("audit: the reason is blank")
+	ErrRow    = errors.New("audit: an event is about a table and the id of a row, or about none")
+	ErrSaid   = errors.New("audit: this transaction already said what it does")
 )
 
-// Entry is one thing that somebody did, for one row.
-type Entry struct {
-	Scope   Scope
-	Action  string // what was done, in small letters: "shop.renamed"
-	Entity  string // the table with its schema: "org.shop"
-	ID      int64  // the id of the row, 0 when the action is not about one row
-	Changes []Change
-	Reason  string // the command refuses an empty one where the rules of the shop ask for a reason
+var actions = regexp.MustCompile(`^[a-z_]+(\.[a-z_]+)+$`)
+
+// Do says what this transaction does, before its first change, for every row that it changes from then
+// on. The one who opens the transaction calls it, and only once: a method that takes the Tx of another
+// module does not, because its changes are part of what that person did. Reason is "" when there is none,
+// so a command whose reason is required refuses that itself.
+func Do(ctx context.Context, tx *db.Tx, action, reason string) error {
+	if err := check(action, reason); err != nil {
+		return err
+	}
+	said, err := auditdb.New(tx).Say(ctx, auditdb.SayParams{Action: action, Reason: reason})
+	if err == nil && said != 1 {
+		err = ErrSaid
+	}
+	return err
 }
 
-// Change is one column. Before is nil for a new row and After is nil for a removed one.
-type Change struct {
-	Column        string
-	Before, After any
+// Row is one row of a table: Row{"org.shop", 1}.
+type Row struct {
+	Table string
+	ID    int64
 }
 
-// Write saves the entry in the transaction of the command. Who, where and when come from the
-// transaction. Columns that did not change are left out.
-func Write(ctx context.Context, tx *db.Tx, e Entry) error {
-	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
-	for _, c := range e.Changes {
-		old, err := json.Marshal(c.Before)
-		if err != nil {
-			return fmt.Errorf("audit: %s.%s: %w", e.Entity, c.Column, err)
-		}
-		now, err := json.Marshal(c.After)
-		if err != nil {
-			return fmt.Errorf("audit: %s.%s: %w", e.Entity, c.Column, err)
-		}
-		if !bytes.Equal(old, now) {
-			before[c.Column], after[c.Column] = old, now
-		}
+// Event writes down something that changes no row, such as a wrong PIN or an export. It has no values.
+// About is Row{} when it is not about one row.
+func Event(ctx context.Context, tx *db.Tx, action, reason string, about Row) error {
+	if err := check(action, reason); err != nil {
+		return err
 	}
-	who := tx.Actor()
-	add := auditdb.AddParams{
-		OfEntity: e.Scope != Organization, OfShop: e.Scope == Shop,
-		Staff: who.Staff, Job: who.Job, Device: who.Device,
-		Action: e.Action, Entity: e.Entity, ID: e.ID, Reason: e.Reason,
+	if about != (Row{}) && (about.Table == "" || about.ID <= 0) {
+		return ErrRow
 	}
-	if len(before) > 0 {
-		var err error
-		if add.Before, err = json.Marshal(before); err != nil {
-			return fmt.Errorf("audit: %w", err)
-		}
-		if add.After, err = json.Marshal(after); err != nil {
-			return fmt.Errorf("audit: %w", err)
-		}
+	return auditdb.New(tx).AddEvent(ctx, auditdb.AddEventParams{Action: action, Reason: reason, Entity: about.Table, ID: about.ID})
+}
+
+func check(action, reason string) error {
+	if !actions.MatchString(action) {
+		return ErrAction
 	}
-	return auditdb.New(tx).Add(ctx, add)
+	if reason != "" && strings.TrimSpace(reason) == "" {
+		return ErrReason
+	}
+	return nil
 }

@@ -56,9 +56,9 @@ var (
 		3: `insert into org.organization (name) values ('group');
 			insert into org.legal_entity (organization_id, name) values (1, 'a'), (1, 'b');
 			insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two');`,
-		4: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, entity, entity_id, before, after, reason)
-				values (1, 1, 1, 7, 4, 'shop.renamed', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', 'moved');
-			insert into platform.audit_log (organization_id, job, action, entity) values (1, 'expiry', 'shop.checked', 'org.shop');`,
+		4: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, entity, entity_id, before, after, other_columns, reason)
+				values (1, 1, 1, 7, 4, 'shop.renamed', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', '{phone}', 'moved');
+			insert into platform.audit_log (organization_id, job, action) values (1, 'expiry', 'shop.checked');`,
 	}
 	changed = map[int64]map[string]string{}
 )
