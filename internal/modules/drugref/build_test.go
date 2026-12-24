@@ -288,16 +288,12 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S8 change of a version above the limit", "changes.csv", noChanges + "10000,ING-00001,urgent,เหตุผลสมมติ\n", "version"},
 		{"OPS-06/S9 long cell", "aliases.csv", aliases + "ALI-00003,ING-00001," + strings.Repeat("ก", 5000) + ",เอกสารสมมติ\n", "name"},
 		{"OPS-06/S9 long reason", "changes.csv", noChanges + "1,ING-00001,urgent," + strings.Repeat("ก", 2001) + "\n", "reason"},
-		{"OPS-06/S9 formula", "aliases.csv", aliases + "ALI-00003,ING-00001,=1+1,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 formula of another kind", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,@สมมติ\n", "source"},
+		{"OPS-06/S9 formula", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,=1+1\n", "ขึ้นต้นด้วย"},
+		{"OPS-06/S9 formula of another kind", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,@สมมติ\n", "ขึ้นต้นด้วย"},
 		{"OPS-06/S9 not UTF-8", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \xa1\xa2,เอกสารสมมติ\n", "UTF-8"},
 		{"OPS-06/S9 UTF-16", "aliases.csv", "\xff\xfei\x00d\x00", "UTF-8"},
 		{"OPS-06/S9 mark at the start", "aliases.csv", "\ufeff" + aliases, "BOM"},
 		{"OPS-06/S9 hidden character", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\u200b-up X,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 letter without a shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u3164X,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 joiner without a shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\u034f-up X,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 mark for another shape", "aliases.csv", aliases + "ALI-00003,ING-00001,Made\ufe0f-up X,เอกสารสมมติ\n", "name"},
-		{"OPS-06/S9 Braille without dots", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u2800X,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S9 text that turns around", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up \u202eX,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S9 two lines in a cell", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up\nX\",เอกสารสมมติ\n", "บรรทัด 4"},
 		{"OPS-06/S9 space at the end", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X ,เอกสารสมมติ\n", "name"},
@@ -308,6 +304,16 @@ func TestWrongContent(t *testing.T) {
 			from[c.file] = &fstest.MapFile{Data: []byte(c.content)}
 			notBuilt(t, nil, from, c.want)
 			notRead(t, repack(t, good, func(files map[string][]byte) { files[c.file] = []byte(c.content) }), c.want)
+		})
+	}
+
+	// Names have a list of their own. These can hold other scripts.
+	for _, r := range "\u200b\u3164\u034f\ufe0f\u2800\u202e\u00ad\U0001d159\U00016fe4\t" {
+		t.Run(fmt.Sprintf("OPS-06/S9 hidden U+%04X", r), func(t *testing.T) {
+			text := "เอกสาร" + string(r) + "สมมติ"
+			notBuilt(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,"+text+"\n", "", ""), "source")
+			notBuilt(t, nil, source("1", "", "", noChanges+"1,ING-00001,urgent,"+text+"\n"), "reason")
+			notBuilt(t, nil, source("1", "", aliases+"ALI-00003,ING-00001,"+text+",x\n", ""), "name")
 		})
 	}
 

@@ -75,9 +75,9 @@ var (
 )
 
 func isName(column, text string) error {
-	err := isText(column, text, maxName)
+	err := isWritten(column, text) // first, because it says which character it is
 	if err == nil {
-		err = isWritten(column, text)
+		err = isText(column, text, maxName)
 	}
 	return errors.Join(err, noCode(column, text), notFromTMT(column, text))
 }

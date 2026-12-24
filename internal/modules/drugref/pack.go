@@ -228,7 +228,7 @@ func isText(column, text string, limit int) error {
 // isHidden finds what takes no room or looks like a space, and what ends a line.
 func isHidden(r rune) bool {
 	return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) ||
-		r == '\u2800' // a Braille letter without dots
+		strings.ContainsRune("\u2800\U0001D159\U00016FE4", r) // letters, notes and signs without a shape
 }
 
 var (
