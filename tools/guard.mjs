@@ -1,20 +1,38 @@
 // Lists what a change takes away from the gate, so that the owner decides
 // (docs/design/11-ai-sdlc.md sections 3 and 4).
-import { isOrders, isTooling } from './impact.mjs'
+import { isGenerated, isOrders, isTooling } from './impact.mjs'
 import { parseScenarios } from './scenarios.mjs'
 
 const off = [
   ['ปิดกติกา lint', /\/[/*]\s*nolint|#nosec|(oxlint|eslint)-disable|@ts-(ignore|expect-error|nocheck)/],
   ['ปิดการสแกนรหัสผ่าน', /gitleaks:allow/],
-  ['ข้ามการทดสอบ', /\bt\.(Skip(f|Now)?|skip|todo)\(|\b(test|it|describe)\.(skip|only|todo|fixme|skipIf|runIf)\b|\b(skip|todo|only):\s*[^\s,}f]/],
+  ['ข้ามการทดสอบ', /\bt\.(Skip(f|Now)?|skip|todo)\(|\b(test|it|describe)\.(skip|only|todo|fixme|skipIf|runIf)\b/],
 ]
+// The same as an option of a test, or as a field in a table of cases.
+const option = /\b(skip|todo|only):\s*(?!false\b)[^\s,}]/
+// Outside the tests a message can hold the same words. A test file is never excused: a line alone does
+// not tell a comment or a text from code, because either may begin or end on another line.
+const message = /(['"])(?:[^'"`{},\\]|\\[nrt])*\1|(?<=`)[^'"`{},\\$]*(?=\$\{|`)/g
+function skipsByOption(file, line) {
+  if (!option.test(line)) return false
+  if (isTest(file) || !/^(cmd|internal|web\/src)\/.+\.(go|tsx?)$/.test(file) || /\/\*|\*\/|[\r\u2028\u2029](?!$)/.test(line)) return true
+  const code = line.replace(message, '0')
+  const [before, ...note] = code.split('//')
+  return option.test(/[/'"`]|:\s*$/.test(before) || /`|\$\{/.test(note.join()) ? code : before)
+}
+const anyText = /(['"`])(?:\\.|(?!\1).)*\1/g
+const generated = /^\s*\/\/ Code generated\b/i
 const buildTag = /^\/\/go:build\b/
 const declared = /\bfunc (Test|Fuzz)\w*\(|\b(test|it)(\.each\([^)]*\))?\(\s*['"`]/
 const asserted = /\bassert\b|\bexpect\(|\bt\.(Error|Fatal)f?\(/
 const isComment = (line) => /^\s*(\/\/|\*|\/\*|#)/.test(line)
 const isTest = (f) => /(_test\.go|\.(test|spec)\.\w+)$/.test(f)
-// Versions of libraries and the start of the development server do not decide what is checked.
-const isGate = (f) => isTooling(f) && !/(^|\/)(package(-lock)?\.json|go\.(mod|sum)|compose\.yaml)$|^tools\/dev\.mjs$/.test(f)
+// What is installed and the start of the development server do not decide what is checked.
+const isGate = (f) => isTooling(f) && !/(^|\/)package-lock\.json$|^(go\.sum|compose\.yaml|tools\/dev\.mjs)$/.test(f)
+const isVersion = (file, line) =>
+  (file === 'go.mod' && /^\s*(require\s+)?[\w./~-]+\s+v\d\S*(\s+\/\/ indirect)?\s*$|^(go|toolchain)\s+\S+\s*$/.test(line)) ||
+  (file.endsWith('package.json') && /^\s*"[^"]+":\s*"[~^]?\d[\w.+-]*",?\s*$/.test(line))
+const exception = /"(off|allow)"|disable|exclu|allowlist|ignore|continue-on-error|\|\| *true/i
 
 /** diff: [{ file, deleted, added: [text], removed: [text] }]. Never repeats a line of code: it may hold a secret. */
 export function weakened(diff) {
@@ -22,8 +40,19 @@ export function weakened(diff) {
   for (const { file, deleted, added, removed } of diff) {
     const add = (what) => found.push(`${file}: ${what}`)
     // The rules above and the examples in their test have to spell out the words they look for.
-    const example = (line) => (file === 'tools/guard.mjs' && /^ {2}\['|^const buildTag/.test(line)) || (file === 'tools/gate.test.mjs' && line.includes('change('))
-    if (!file.endsWith('.md')) for (const [what, rule] of off) if (added.some((l) => rule.test(l) && !example(l))) add(what)
+    const example = (line, isOff) => (file === 'tools/guard.mjs' && /^ {2}\['|^const buildTag/.test(line)) || (file === 'tools/gate.test.mjs' && line.includes('change(') && !isOff(line.replace(anyText, '0')))
+    if (!isGenerated(file) && added.some((l) => generated.test(l))) add('อ้างว่าเป็นโค้ดที่สร้างอัตโนมัติ lint จะไม่ตรวจ')
+    if (!file.endsWith('.md')) {
+      for (const [what, rule] of off) {
+        const isOff = (l) => rule.test(l) || (what === 'ข้ามการทดสอบ' && skipsByOption(file, l))
+        const lines = added.filter((l) => isOff(l) && !example(l, isOff)).length
+        if (lines) add(`${what} ${lines} บรรทัด`)
+      }
+    }
+    // One new line can end a check early, and no rule can read that. A comment counts too: it can hold a directive.
+    const count = (lines) => lines.filter((l) => l.trim() && !isVersion(file, l)).length
+    const more = count(added)
+    const except = added.some((l) => exception.test(l)) ? ' มีข้อยกเว้น' : ''
     if (isOrders(file)) {
       // A new line can tell a reviewer to look away, and no rule can read that. In Markdown * and # are not comments.
       const changed = [...added, ...removed].filter((l) => l.trim()).length
@@ -36,6 +65,7 @@ export function weakened(diff) {
       else {
         if (lost(declared) > 0) add(`การทดสอบลดลง ${lost(declared)} รายการ`)
         if (lost(asserted) > 0) add(`จุดตรวจผลลดลง ${lost(asserted)} จุด`)
+        if (isGate(file) && more) add(`เพิ่มในการทดสอบของด่าน ${more} บรรทัด`)
       }
     } else if (file.startsWith('test/cases/')) {
       if (removed.length) add(`แก้หรือลบกรณีทดสอบเดิม ${removed.length} บรรทัด`)
@@ -46,10 +76,9 @@ export function weakened(diff) {
         else if (now.get(s.id) !== s.line) add(`แก้ ${s.id} จาก "${s.line}" เป็น "${now.get(s.id)}"`)
       }
     } else if (isGate(file)) {
-      const changed = removed.filter((l) => l.trim() && !isComment(l)).length
       if (deleted) add('ลบไฟล์ของด่าน')
-      else if (changed) add(`แก้หรือลบของเดิมในด่าน ${changed} บรรทัด`)
-      else if (!file.endsWith('.mjs') && added.some((l) => /"(off|allow)"|disable|exclu|allowlist|ignore|continue-on-error|\|\| *true/i.test(l) && !isComment(l))) add('เพิ่มข้อยกเว้น')
+      else if (count(removed)) add(`แก้หรือลบของเดิมในด่าน ${count(removed)} บรรทัด${more ? ` เพิ่ม ${more} บรรทัด` : ''}${except}`)
+      else if (more) add(`เพิ่มในด่าน ${more} บรรทัด${except}`)
     }
   }
   return found

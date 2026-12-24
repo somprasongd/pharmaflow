@@ -14,7 +14,7 @@ const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) 
 const isTest = (f) => /\.test\.mjs$/.test(f)
 
 export const reads = {
-  generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
+  generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
   go,
   web,
   libraries: (f) => go(f) || npm(f),
@@ -36,7 +36,7 @@ export function checks(root) {
     { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
       name: file,
-      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)),
+      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || (file === 'tools/gate-lint.test.mjs' && /^(\.golangci\.yml|go\.(mod|sum))$/.test(f)),
       run: node('.', '--test', file),
     })),
   ]
@@ -51,7 +51,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|web-tests|web-reporter|impact|run|pinned|test)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|impact|run|pinned|test)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 // Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.
