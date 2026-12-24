@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { bin, database, root, together } from './run.mjs'
 
-const env = { ...process.env, PF_DATABASE_URL: database(), PF_LISTEN: '127.0.0.1:8080' }
+// Two accounts, as in a shop: migrate uses the owner of the tables, serve the one that row security holds for.
+const accounts = JSON.parse(execFileSync('go', ['run', './tools/devdb'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PF_DEV_DATABASE_URL: database() } }))
+const env = { ...process.env, PF_DATABASE_URL: accounts.app, PF_LISTEN: '127.0.0.1:8080' }
 const server = join(root, '.tools', process.platform === 'win32' ? 'pharmaflow-dev.exe' : 'pharmaflow-dev')
 execFileSync('go', ['build', '-o', server, './cmd/pharmaflow'], { cwd: root, stdio: 'inherit' })
-execFileSync(server, ['migrate'], { cwd: root, stdio: 'inherit', env })
+execFileSync(server, ['migrate'], { cwd: root, stdio: 'inherit', env: { ...env, PF_OWNER_DATABASE_URL: accounts.owner } })
 await together([
   [server, ['serve'], { env }],
   [process.execPath, [bin('vite')], { cwd: join(root, 'web') }],

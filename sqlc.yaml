@@ -10,3 +10,12 @@ sql:
         out: internal/modules/ops/internal/opsdb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/platform/db/internal/accountdb/queries.sql
+    gen:
+      go:
+        package: accountdb
+        out: internal/platform/db/internal/accountdb
+        sql_package: pgx/v5
+        omit_unused_structs: true

@@ -28,8 +28,9 @@ const usage = `วิธีใช้: pharmaflow <คำสั่ง>
   version   แสดงรุ่นของโปรแกรม
 
 ค่าตั้ง (ตัวแปรสภาพแวดล้อม)
-  PF_DATABASE_URL   ที่อยู่ PostgreSQL (ต้องมี)
-  PF_LISTEN         ที่อยู่ที่เปิดรับ ค่าเริ่มต้น 127.0.0.1:8080
+  PF_DATABASE_URL         ที่อยู่ PostgreSQL ของ serve ใช้บัญชี pharmaflow_app
+  PF_OWNER_DATABASE_URL   ที่อยู่เดียวกันของ migrate ใช้บัญชีเจ้าของตาราง
+  PF_LISTEN               ที่อยู่ที่เปิดรับ ค่าเริ่มต้น 127.0.0.1:8080
 `
 
 func main() {
@@ -57,10 +58,10 @@ func main() {
 	}
 }
 
-func open(ctx context.Context) (*pgxpool.Pool, error) {
-	url := os.Getenv("PF_DATABASE_URL")
+func open(ctx context.Context, setting string) (*pgxpool.Pool, error) {
+	url := os.Getenv(setting)
 	if url == "" {
-		return nil, errors.New("ยังไม่ได้ตั้ง PF_DATABASE_URL")
+		return nil, errors.New("ยังไม่ได้ตั้ง " + setting)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -68,7 +69,7 @@ func open(ctx context.Context) (*pgxpool.Pool, error) {
 }
 
 func migrate(ctx context.Context) error {
-	pool, err := open(ctx)
+	pool, err := open(ctx, "PF_OWNER_DATABASE_URL")
 	if err != nil {
 		return err
 	}
@@ -82,7 +83,7 @@ func migrate(ctx context.Context) error {
 }
 
 func serve(ctx context.Context) error {
-	pool, err := open(ctx)
+	pool, err := open(ctx, "PF_DATABASE_URL")
 	if err != nil {
 		return err
 	}

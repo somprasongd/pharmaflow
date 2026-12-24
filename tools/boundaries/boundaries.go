@@ -118,7 +118,7 @@ func CheckSQL(m Modules, root fs.FS) (problems []string) {
 		}
 	}
 	const notYours = "%s: %s belongs to %s, call that module instead (if %[3]s is an alias, rename it)"
-	hidden := func(file string, sql []token) {
+	hidden := func(file, me string, sql []token) {
 		if setsSearchPath(sql) {
 			add("%s: search_path may only be set to '' in a function, so that every name shows its owner", file)
 		}
@@ -126,7 +126,7 @@ func CheckSQL(m Modules, root fs.FS) (problems []string) {
 			if t.kind != word && i > 1 && sql[i-1].is("&") && sql[i-2].is("u") {
 				add("%s: write names and strings without U&", file)
 			}
-			if t.text == "public" && i+1 < len(sql) && sql[i+1].is(".") && !strings.Contains(file, "_platform_") {
+			if t.text == "public" && i+1 < len(sql) && sql[i+1].is(".") && me != "platform" {
 				add("%s: what is in schema public belongs to nobody", file)
 			}
 		}
@@ -189,7 +189,7 @@ func CheckSQL(m Modules, root fs.FS) (problems []string) {
 				add("%s: %s only in a platform migration", file, what)
 			}
 		}
-		hidden(file, tokens[file])
+		hidden(file, me, tokens[file])
 	}
 
 	for _, file := range queries(root) {
@@ -221,7 +221,10 @@ func CheckSQL(m Modules, root fs.FS) (problems []string) {
 				add("%s: no migration creates %s (if %s is an alias, rename it)", file, r.name, r.schema)
 			}
 		}
-		hidden(file, sql)
+		hidden(file, me, sql)
+		if what := wholeDatabase(sql); me != "platform" && what != "" && !setsSearchPath(sql) {
+			add("%s: only platform/db may use %s, because it says which shop a transaction is for", file, what)
+		}
 		if me == "report" && slices.ContainsFunc(sql, func(t token) bool { return t.is("insert", "update", "delete", "merge", "truncate") }) {
 			add("%s: report must not write", file)
 		}
@@ -242,7 +245,7 @@ func queries(root fs.FS) (files []string) {
 // otherCommand returns the first word of a statement that does more than read and change rows.
 func otherCommand(sql []token) string {
 	for i, t := range sql {
-		if (i == 0 || sql[i-1].is(";")) && !t.is(";", "select", "insert", "update", "delete", "merge", "with", "values") {
+		if (i == 0 || sql[i-1] == token{word, ";"}) && !t.is(";", "(", "select", "insert", "update", "delete", "merge", "with", "values") {
 			return t.text
 		}
 	}
@@ -254,23 +257,71 @@ func wholeDatabase(sql []token) string {
 	for i, t := range sql {
 		rest := sql[i+1:]
 		next := func(n int, words ...string) bool { return n < len(rest) && rest[n].is(words...) }
+		if t.is("create", "alter", "drop") {
+			for next(0, "or", "replace", "trusted", "procedural") {
+				rest = rest[1:]
+			}
+		}
 		switch {
-		case t.is("create", "alter", "drop", "reassign") && next(0, "role", "user", "group", "owned", "database", "system",
-			"publication", "subscription", "extension", "server", "tablespace", "event", "language"):
+		case t.kind != text && (t.text == "set_config" && next(0, "(") || t.text == "pg_settings"):
+			return t.text
+		case t.is("set") && (starts(sql, i) || inFunctionOptions(sql, i)):
+			for next(0, "local", "session") {
+				rest = rest[1:]
+			}
+			if len(rest) > 0 {
+				name := strings.ToLower(rest[0].text)
+				if len(rest) > 2 && next(1, ".") {
+					name += "." + strings.ToLower(rest[2].text)
+				}
+				if strings.HasPrefix(name, "pf.") || // the scope: pf.shop_id
+					slices.Contains([]string{"role", "authorization", "session_authorization", "session_replication_role"}, name) {
+					return "set " + name
+				}
+			}
+		case !starts(sql, i): // role may be the name of a column
+		case t.is("create", "alter", "drop", "reassign") && (next(0, "role", "user", "group", "owned", "database", "system",
+			"publication", "subscription", "extension", "server", "tablespace", "event", "language") || next(0, "foreign") && next(1, "data")):
 			return t.text + " " + rest[0].text
 		case t.is("alter") && next(0, "default") && next(1, "privileges"):
 			return "alter default privileges"
-		case t.is("set") && (next(0, "role") || next(0, "local", "session") && next(1, "role", "authorization")):
-			return "set role"
 		case t.is("grant", "revoke"):
 			// grant select on sale.sale to a, but grant a to b
 			end := slices.IndexFunc(rest, func(t token) bool { return t.is("on", "to", "from", ";") })
 			if end >= 0 && rest[end].is("to", "from") {
 				return t.text + " a role"
 			}
+			if end >= 0 && next(end+1, "database", "parameter", "tablespace", "language", "foreign") {
+				return t.text + " on " + rest[end+1].text
+			}
 		}
 	}
 	return ""
+}
+
+// starts reports whether a statement begins at i, also inside a function.
+func starts(sql []token, i int) bool {
+	return i == 0 || i > 0 && sql[i-1].is(";", "begin", "atomic", "then", "else", "loop") ||
+		i > 1 && sql[i-1].is(">") && sql[i-2].is(">") // <<label>>
+}
+
+// inFunctionOptions reports whether i is in a create or alter function, before or after its body.
+func inFunctionOptions(sql []token, i int) bool {
+	for bodies := 0; i > 0; i-- {
+		switch before := sql[i-1]; {
+		case before.kind == shut:
+			bodies++
+		case bodies > 0:
+			if before.kind == open {
+				bodies--
+			}
+		case before.is(";", "atomic"):
+			return false
+		case before.is("create", "alter", "replace") && sql[i].is("function", "procedure", "routine"):
+			return true
+		}
+	}
+	return false
 }
 
 type created struct{ kind, schema, name string }
@@ -303,7 +354,7 @@ func creates(sql []token) (found []created) {
 			skip("search", "configuration", "dictionary", "parser", "template")
 		}
 		skip("if", "not", "exists", "only")
-		if len(rest) == 0 || c.kind == "statistics" && rest[0].is("on") {
+		if len(rest) == 0 || c.kind == "statistics" && rest[0].is("on", "(") {
 			continue
 		}
 		c.name = rest[0].text
@@ -446,13 +497,16 @@ func setsSearchPath(sql []token) bool {
 func inline(sql []token) (all []token) {
 	for i, t := range sql {
 		before := i - 1
-		for before > 0 && (sql[before].is("(") || sql[before].is("format") && sql[before-1].is("execute", "(")) {
+		if before > 1 && sql[before-1].is("language") { // do language plpgsql '...'
+			before -= 2
+		}
+		for before > 0 && (sql[before].is("(", "format") || sql[before].is(".", "pg_catalog") && sql[before+1].is(".", "format")) {
 			before--
 		}
 		if t.kind == text && before >= 0 && sql[before].is("execute", "as", "do") {
-			all = append(all, token{word, ";"})
+			all = append(all, token{open, ";"})
 			all = append(all, inline(scan(t.text))...)
-			all = append(all, token{word, ";"})
+			all = append(all, token{shut, ";"})
 			continue
 		}
 		all = append(all, t)
@@ -466,6 +520,8 @@ const (
 	word   kind = iota // a name or keyword in lower case, or a single sign
 	quoted             // "a name"
 	text               // 'a string'
+	open               // where SQL in a string or in $$ begins. It separates statements like a ;
+	shut               // where it ends
 )
 
 type token struct {
@@ -473,7 +529,9 @@ type token struct {
 	text string
 }
 
-func (t token) is(words ...string) bool { return t.kind == word && slices.Contains(words, t.text) }
+func (t token) is(words ...string) bool {
+	return t.kind != quoted && t.kind != text && slices.Contains(words, t.text)
+}
 
 var lexemes = regexp.MustCompile(`(?is)^(?:(--[^\n\r]*|[\s\v]+)|e'((?:\\.|''|[^'\\])*)'?|'((?:''|[^'])*)'?|"((?:""|[^"])*)"?|(\$(?:[a-z_\x{80}-\x{10ffff}][\w\x{80}-\x{10ffff}]*)?\$)|([\w\x{80}-\x{10ffff}][\w$\x{80}-\x{10ffff}]*|.))`)
 
@@ -500,6 +558,7 @@ func unescape(s string) string {
 
 // scan splits SQL into tokens without its comments. The body of a $$function$$ is SQL too.
 func scan(sql string) (tokens []token) {
+	newLine := false
 	for sql != "" {
 		if strings.HasPrefix(sql, "/*") {
 			sql = afterComment(sql)
@@ -513,6 +572,11 @@ func scan(sql string) (tokens []token) {
 			return sql[m[2*n]:m[2*n+1]], true
 		}
 		rest := sql[m[1]:]
+		if blank, ok := group(1); ok {
+			newLine = newLine || strings.ContainsAny(blank, "\n\r")
+			sql = rest
+			continue
+		}
 		if s, ok := group(2); ok {
 			tokens = append(tokens, token{text, unescape(strings.ReplaceAll(s, "''", "'"))})
 		} else if s, ok := group(3); ok {
@@ -522,15 +586,17 @@ func scan(sql string) (tokens []token) {
 		} else if tag, ok := group(5); ok {
 			var body string
 			body, rest, _ = strings.Cut(rest, tag)
+			tokens = append(tokens, token{open, ";"})
 			tokens = append(tokens, scan(body)...)
+			tokens = append(tokens, token{shut, ";"})
 		} else if s, ok := group(6); ok {
 			tokens = append(tokens, token{word, strings.ToLower(s)})
 		}
 		// 'a' 'b' on two lines is one string
-		if n := len(tokens); n > 1 && tokens[n-1].kind == text && tokens[n-2].kind == text {
+		if n := len(tokens); newLine && n > 1 && tokens[n-1].kind == text && tokens[n-2].kind == text {
 			tokens = append(tokens[:n-2], token{text, tokens[n-2].text + tokens[n-1].text})
 		}
-		sql = rest
+		sql, newLine = rest, false
 	}
 	return tokens
 }

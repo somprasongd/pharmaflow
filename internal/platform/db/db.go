@@ -1,4 +1,4 @@
-// Package db opens PostgreSQL and brings its structure up to date.
+// Package db opens PostgreSQL, brings its structure up to date and runs transactions.
 package db
 
 import (
@@ -12,12 +12,20 @@ import (
 	"github.com/pressly/goose/v3"
 
 	files "github.com/somprasongd/pharmaflow/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/internal/accountdb"
 )
 
 var (
 	ErrBehind = errors.New("ฐานข้อมูลยังไม่ตรงกับโปรแกรมรุ่นนี้ ให้รันคำสั่ง pharmaflow migrate ก่อน")
 	ErrAhead  = errors.New("ฐานข้อมูลใหม่กว่าโปรแกรมรุ่นนี้ ให้ใช้โปรแกรมรุ่นที่ใหม่กว่า")
+	ErrNoApp  = errors.New("ยังไม่มีบัญชีฐานข้อมูลชื่อ pharmaflow_app ให้สร้างก่อน เซิร์ฟเวอร์ใช้บัญชีนี้")
+	ErrOwner  = errors.New("บัญชีใน PF_DATABASE_URL มีสิทธิ์มากเกินไป ร้านหนึ่งอาจเห็นข้อมูลของอีกร้าน ให้ใช้บัญชี pharmaflow_app ที่ไม่ได้เป็นเจ้าของสิ่งใด ไม่มีสิทธิ์พิเศษ และไม่อยู่ในกลุ่มของบัญชีอื่น")
+	ErrNotApp = errors.New("บัญชีใน PF_DATABASE_URL ต้องเป็น pharmaflow_app")
+
+	ErrAppMigrates = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ต้องเป็นบัญชีเจ้าของตาราง ไม่ใช่ pharmaflow_app")
 )
+
+var app = "pharmaflow_app" // the account of the server. The migrations have the same name.
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
@@ -31,8 +39,20 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies every migration that is missing and returns how many it applied.
+// Migrate applies every migration that is missing and returns how many it applied. The account of
+// pool becomes the owner of the tables, so the server must use another one: pharmaflow_app.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	account := accountdb.New(pool)
+	if exists, err := account.HasAccount(ctx, app); err != nil {
+		return 0, err
+	} else if !exists {
+		return 0, ErrNoApp
+	}
+	if isApp, err := account.IsAccount(ctx, app); err != nil {
+		return 0, err
+	} else if isApp {
+		return 0, ErrAppMigrates
+	}
 	p, err := provider(pool)
 	if err != nil {
 		return 0, err
@@ -45,9 +65,27 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	return len(done), err
 }
 
-// Check reports ErrBehind or ErrAhead when the structure does not match this program.
-// The server never changes the structure by itself: an upgrade does it in a copy (ADR 0016).
+// Check is what the server asks before it starts. It reports ErrOwner or ErrNotApp when row security
+// may not hold for this account, and ErrBehind or ErrAhead when the structure does not match this
+// program. The server never changes the structure by itself: an upgrade does it in a copy (ADR 0016).
 func Check(ctx context.Context, pool *pgxpool.Pool) error {
+	account := accountdb.New(pool)
+	if strong, err := account.IsTooStrong(ctx); err != nil {
+		return err
+	} else if strong {
+		return ErrOwner
+	}
+	if isApp, err := account.IsAccount(ctx, app); err != nil {
+		return err
+	} else if !isApp {
+		return ErrNotApp
+	}
+	// goose would try to create its table, which this account may not
+	if migrated, err := account.IsMigrated(ctx); err != nil {
+		return err
+	} else if !migrated {
+		return ErrBehind
+	}
 	p, err := provider(pool)
 	if err != nil {
 		return err
@@ -82,5 +120,6 @@ func provider(pool *pgxpool.Pool) (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir)
+	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir,
+		goose.WithTableName("public.goose_db_version")) // or an account named stock would get its own in that schema
 }
