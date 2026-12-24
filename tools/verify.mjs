@@ -45,6 +45,13 @@ export function changeSince(root, main = 'origin/main') {
   }
 }
 
+/** The pass of today for this change. The risk in it is only true against the same commit of main. */
+export function receiptFor(root, { tree, base }) {
+  const file = join(root, '.verify', `${tree}.json`)
+  const receipt = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+  return receipt?.day === today() && receipt.base === base ? receipt : undefined
+}
+
 /**
  * The pass for the last commit, made today, or undefined. make merge asks this before it pushes, so work that
  * was checked but not committed does not count.
@@ -52,10 +59,8 @@ export function changeSince(root, main = 'origin/main') {
  */
 export async function passFor(root, main) {
   const change = changeSince(root, main)
-  const file = join(root, '.verify', `${change.tree}.json`)
-  if (!existsSync(file) || git(root, ['rev-parse', 'HEAD^{tree}']) !== change.tree) return undefined
-  const receipt = JSON.parse(readFileSync(file, 'utf8'))
-  if (receipt.day !== today()) return undefined
+  const receipt = receiptFor(root, change)
+  if (!receipt || git(root, ['rev-parse', 'HEAD^{tree}']) !== change.tree) return undefined
   await publishable(root, change)
   return receipt
 }

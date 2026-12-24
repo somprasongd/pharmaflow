@@ -8,10 +8,13 @@ import { posix } from 'node:path'
 const repo = 'github.com/somprasongd/pharmaflow/'
 
 const isDoc = (f) => /^(docs|spikes|test\/(scenarios|manual))\//.test(f) || /^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f)
+// What an AI is told to do. Claude reads these files in every folder, and Windows ignores their case.
+export const isOrders = (f) => /(^|\/)(\.claude(\/|$)|(claude(\.local)?|review|agents)\.md$)/i.test(f) || f === 'docs/design/11-ai-sdlc.md'
 // The gate itself and everything that decides how code is built.
 export const isTooling = (f) =>
-  /^(tools|\.github|\.claude)\//.test(f) ||
-  /^(CLAUDE\.md|Makefile|go\.(mod|sum)|package(-lock)?\.json|compose\.yaml|sqlc\.yaml|\.golangci\.yml|\.gitleaks\.toml|\.gitattributes|\.gitignore)$/.test(f) ||
+  isOrders(f) ||
+  /^(tools|\.github)\//.test(f) ||
+  /^(Makefile|go\.(mod|sum)|package(-lock)?\.json|compose\.yaml|sqlc\.yaml|\.golangci\.yml|\.gitleaks\.toml|\.gitattributes|\.gitignore)$/.test(f) ||
   /^design-system\/[^/]+\.mjs$/.test(f) ||
   /^(web|design-system|packages\/[^/]+)\/(package\.json|tsconfig\.json|\.oxlintrc\.json|[^/]+\.config\.ts)$/.test(f)
 const isWeb = (f) => /^(web|assets|design-system|packages)\//.test(f)
@@ -38,7 +41,7 @@ const moduleOf = (f) => /^internal\/modules\/([^/]+)/.exec(f)?.[1] ?? /^db\/migr
  */
 export function impact(changed, { goImports, webImports }) {
   const code = changed.filter((f) => !isDoc(f))
-  const tooling = changed.filter((f) => isTooling(f) && f !== 'CLAUDE.md')
+  const tooling = changed.filter((f) => isTooling(f) && !(isOrders(f) && isDoc(f)))
   const unknown = code.filter((f) => !isTooling(f) && !isWeb(f) && !isSource(f) && !isGo(f) && !/^(test|drug-content|deploy)\//.test(f))
   const full = tooling.length > 0 || unknown.length > 0
 
@@ -76,11 +79,35 @@ export function impact(changed, { goImports, webImports }) {
   }
 }
 
+/**
+ * What imports the change and is not part of it: files, and the rest of a changed Go package as a folder.
+ * goFiles: file → packages it imports. webImports: file → files it imports.
+ */
+export function callers(changed, { goFiles, webImports }) {
+  const folders = new Set([...goFiles.keys()].map((f) => posix.dirname(f)))
+  const modules = changed.map(moduleOf).filter(Boolean)
+  const packages = new Set([
+    ...changed.filter((f) => isGo(f) || f.endsWith('.go')).map((f) => packageOf(f, folders)).filter(Boolean),
+    // A migration changes what the module that owns the tables reads.
+    ...changed.filter((f) => f.startsWith('db/')).map(moduleOf).filter(Boolean).flatMap((m) => [...folders].filter((d) => `${d}/`.startsWith(`internal/modules/${m}/`))),
+  ])
+  // The web calls a module through the code that is generated from its API.
+  const files = new Set([...changed, ...modules.map((m) => `web/src/api/${m}.ts`)])
+  const found = new Set()
+  for (const [f, to] of goFiles) {
+    if (changed.includes(f)) continue
+    if (packages.has(posix.dirname(f))) found.add(`${posix.dirname(f)}/`)
+    else if (to.some((p) => packages.has(p))) found.add(f)
+  }
+  for (const [f, to] of webImports) if (!changed.includes(f) && to.some((t) => files.has(t))) found.add(f)
+  return [...found].sort()
+}
+
 const featureOf = (f) => /^web\/src\/features\/([^/]+)\//.exec(f)?.[1]
 
 // The closest folder above the file that is a Go package. Embedded files belong to the package that embeds them.
-function packageOf(file, goImports) {
-  for (let dir = posix.dirname(file); dir !== '.'; dir = posix.dirname(dir)) if (goImports.has(dir)) return dir
+function packageOf(file, packages) {
+  for (let dir = posix.dirname(file); dir !== '.'; dir = posix.dirname(dir)) if (packages.has(dir)) return dir
 }
 
 // The given items and everything that imports them, directly or through others.
@@ -103,18 +130,24 @@ export function readGoImports(root) {
   }))
 }
 
-export function readWebImports(root) {
-  const files = globSync('web/src/**/*.{ts,tsx}', { cwd: root }).map((f) => f.replaceAll('\\', '/'))
-  return new Map(files.map((file) => [file, importsOf(file, readFileSync(`${root}/${file}`, 'utf8')).map((i) => resolve(root, i)).filter(Boolean)]))
+export function readGoFiles(root) {
+  const files = globSync('{cmd,internal,db,web,tools}/**/*.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))
+  return new Map(files.map((f) => [f, [...readFileSync(`${root}/${f}`, 'utf8').matchAll(/"([^"\s]+)"/g)].map(([, p]) => p).filter((p) => p.startsWith(repo)).map((p) => p.slice(repo.length))]))
 }
 
-// Type-only imports are left out: they disappear when the app is built, and tsc checks them.
-export function importsOf(file, text) {
+export function readWebImports(root, options) {
+  const files = globSync('web/src/**/*.{ts,tsx}', { cwd: root }).map((f) => f.replaceAll('\\', '/'))
+  return new Map(files.map((file) => [file, importsOf(file, readFileSync(`${root}/${file}`, 'utf8'), options).map((i) => resolve(root, i)).filter(Boolean)]))
+}
+
+// Type-only imports are left out of the tests to run: they disappear when the app is built, and tsc
+// checks them. A reviewer needs them, because a value can change its meaning and keep its type.
+export function importsOf(file, text, { types = false } = {}) {
   const found = []
   // An apostrophe in a comment would look like the start of a path.
   const code = text.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, ' ')
   for (const [, clause, from] of code.matchAll(/\b(?:import|export)\b((?:\s+type\b)?[^'"`;=]*?)(?:\bfrom\s*|\(\s*|\s+)['"]([^'"]+)['"]/g)) {
-    if (/^\s+type\b(?!\s*(,|from))/.test(clause)) continue
+    if (!types && /^\s+type\b(?!\s*(,|from))/.test(clause)) continue
     if (from.startsWith('@/')) found.push(`web/src/${from.slice(2)}`)
     else if (from.startsWith('.')) found.push(posix.join(posix.dirname(file), from))
   }

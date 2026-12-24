@@ -1,6 +1,6 @@
 // Lists what a change takes away from the gate, so that the owner decides
 // (docs/design/11-ai-sdlc.md sections 3 and 4).
-import { isTooling } from './impact.mjs'
+import { isOrders, isTooling } from './impact.mjs'
 import { parseScenarios } from './scenarios.mjs'
 
 const off = [
@@ -14,7 +14,7 @@ const asserted = /\bassert\b|\bexpect\(|\bt\.(Error|Fatal)f?\(/
 const isComment = (line) => /^\s*(\/\/|\*|\/\*|#)/.test(line)
 const isTest = (f) => /(_test\.go|\.(test|spec)\.\w+)$/.test(f)
 // Versions of libraries and the start of the development server do not decide what is checked.
-const isGate = (f) => isTooling(f) && !/(^|\/)(package(-lock)?\.json|go\.(mod|sum)|compose\.yaml)$|^tools\/dev\.mjs$|^\.claude\//.test(f)
+const isGate = (f) => isTooling(f) && !/(^|\/)(package(-lock)?\.json|go\.(mod|sum)|compose\.yaml)$|^tools\/dev\.mjs$/.test(f)
 
 /** diff: [{ file, deleted, added: [text], removed: [text] }]. Never repeats a line of code: it may hold a secret. */
 export function weakened(diff) {
@@ -24,7 +24,12 @@ export function weakened(diff) {
     // The rules above and the examples in their test have to spell out the words they look for.
     const example = (line) => (file === 'tools/guard.mjs' && /^ {2}\['|^const buildTag/.test(line)) || (file === 'tools/gate.test.mjs' && line.includes('change('))
     if (!file.endsWith('.md')) for (const [what, rule] of off) if (added.some((l) => rule.test(l) && !example(l))) add(what)
-    if (isTest(file)) {
+    if (isOrders(file)) {
+      // A new line can tell a reviewer to look away, and no rule can read that. In Markdown * and # are not comments.
+      const changed = [...added, ...removed].filter((l) => l.trim()).length
+      if (deleted) add('ลบคำสั่งของ AI')
+      else if (changed) add(`แก้คำสั่งของ AI ${changed} บรรทัด`)
+    } else if (isTest(file)) {
       const lost = (rule) => [removed, added].map((lines) => lines.filter((l) => rule.test(l) && !isComment(l)).length).reduce((a, b) => a - b)
       if (added.some((l) => buildTag.test(l))) add('จำกัดเงื่อนไขที่จะรันการทดสอบ')
       if (deleted) add('ลบไฟล์ทดสอบ')
