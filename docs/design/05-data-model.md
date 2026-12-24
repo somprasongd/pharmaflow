@@ -1,13 +1,21 @@
 # 05 · โมเดลข้อมูล
 
 ข้อเสนอเบื้องต้น ยังไม่ใช่ schema จริง
+หนึ่งส่วนงานต่อหนึ่ง schema ชื่อเดียวกับส่วน เช่น `stock.lot` ([ADR 0027](../adr/0027-entry-point-owns-the-transaction.md)) เจ้าของแต่ละตารางอยู่ใน [10](10-project-structure.md) ข้อ 3
 ทุกตารางมี `id`, `created_at/by`, `updated_at/by` · เงินเป็นจำนวนเต็มหน่วยสตางค์ ทุนต่อหน่วยที่หารไม่ลงตัวเก็บ `numeric` ไม่ใช้เลขทศนิยมลอยตัว · เวลาเก็บ `timestamptz` แสดง พ.ศ. เขตเวลาไทย
 
-**ใช้ร่วมทั้งองค์กร** (มี `organization_id`): สินค้า หน่วย บาร์โค้ด ตัวยา ฉลาก ผู้ขาย ลูกค้า สุขภาพและแพ้ยา สมาชิกและแต้ม ผู้ใช้ การยอมรับเนื้อหายา
-**แยกต่อสาขา** (มี `shop_id`): ราคา ต้นทุน ล็อต สต็อก บิล รับเข้า รอบขาย เครื่อง ใบอนุญาต บัญชี ขย. อุณหภูมิ การเงิน
+หนึ่งฐานมีหนึ่งเครือ → หนึ่งหรือหลายนิติบุคคล → หนึ่งหรือหลายสาขา ([ADR 0028](../adr/0028-legal-entity-between-group-and-branch.md)) ร้านเดียวมีอย่างละหนึ่งแถว และหน้าจอไม่แสดงสองชั้นบน
+
+**ใช้ร่วมทั้งเครือ** (มี `organization_id`): สินค้า หน่วย บาร์โค้ด ตัวยา ผู้ขาย ผู้ใช้ · คีย์คือ `id`
+**แยกต่อนิติบุคคล** (มี `legal_entity_id`): ลูกค้า สุขภาพและแพ้ยา ความยินยอม สมาชิกและแต้ม การยอมรับเนื้อหายา ฉลาก เอกสารพนักงาน · คีย์คือ `id` · นิติบุคคลอื่นเห็นแฟ้มลูกค้าได้เมื่อลูกค้ายินยอมเท่านั้น เรื่องอื่นไม่เห็น
+**แยกต่อสาขา** (มี `shop_id`): ราคา ต้นทุน ล็อต สต็อก บิล รับเข้า รอบขาย เครื่อง ใบอนุญาต บัญชี ขย. อุณหภูมิ การเงิน · คีย์คือ `(shop_id, id)`
+
+ข้อมูลที่คนแก้ผ่านฟอร์ม เช่น สินค้าและลูกค้า มีช่อง `version` กันการบันทึกทับกัน
 
 ## ร้านและผู้ใช้
-- **organization**: name · **shop** (หนึ่งแถว = หนึ่งสาขา): organization_id, code, name, address_short, tax_address, license_no, tax_id, tax_branch, phone, pharmacist_name, vat_registered, vat_rate, logo, currency
+- **organization** (เครือ มีแถวเดียวต่อฐาน): name
+- **legal_entity** (ผู้รับอนุญาตและผู้เสียภาษี): organization_id, kind (บุคคลธรรมดา/นิติบุคคล), name, tax_id (ไม่ซ้ำ ว่าง = ยังไม่กรอก), vat_registered, vat_rate
+- **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, license_no, tax_branch, phone, pharmacist_name, logo, currency · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
 - **shop_option** (เรื่องที่ยังไม่ยืนยัน): shop_id, key, enabled, enabled_by, enabled_at, reason, answer (ทำได้/มีเงื่อนไข/ทำไม่ได้), answered_by, answer_ref, answer_date, condition, file_object_id · ไม่มีแถว = ปิด · เปลี่ยนทุกครั้งลง `audit_log`
 - **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
 - **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
@@ -19,7 +27,7 @@
 - **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
 - **product_price_tier** (ต่อสาขา): shop_id, product_unit_id, tier (1–5), price · **product_qty_price** (ต่อสาขา): shop_id, product_id, min_qty_base, unit_price, total_price
-- **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในองค์กร), confirmed_by/at · **product_image**
+- **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในเครือ), confirmed_by/at · **product_image**
 - **active_ingredient**: code (ถาวร ไม่ใช้ซ้ำ `ING-…` ของโครงการ ของร้านใช้ชุดแยก), name_en, name_th, merged_into_id · **ingredient_alias**: ingredient_id, name, source · **tmt_substance_match** (คู่ที่ร้านจำไว้ ไม่แจก): tmt_substance_id, ingredient_id, matched_by (ชื่อตรง/เภสัชกร), confirmed_by/at · **product_ingredient**: product_id, ingredient_id, strength, strength_unit, source, confirmed_by
 - **bundle**: code, barcode, name, price_mode, fixed_price · **bundle_item**: product, unit, qty
 
@@ -32,7 +40,7 @@
 - **recall_case**: lot, เหตุผล, ผู้ซื้อที่ติดต่อแล้ว
 - **backorder** (ค้างรับเข้า): sale_line_id, qty_open, reason, resolved_lot_id
 - **stock_count** + **stock_count_line**: scope, mode, lot_id?, system_qty, counted_qty (null = ไม่นับ), counted_by
-- **disposal** (DS-…) + lines: method, witness · **transfer** + lines: from/to, status, sent_by ≠ received_by, override_reason
+- **disposal** (DS-…) + lines: method, witness · **transfer** (ใบโอนในนิติบุคคลเดียวกัน พิมพ์ว่า "ไม่ใช่ใบกำกับภาษี"): legal_entity_id, from_shop_id, to_shop_id, status, sent_at, received_at, sent_by ≠ received_by, override_reason · **transfer_line**: lot_id, qty_sent, qty_received, unit_cost, close_reason (ของหายหรือเสียหาย) · ส่งแล้วแต่ยังไม่รับและยังไม่ปิด = "ระหว่างทาง" · ข้ามนิติบุคคลใช้บิลขายส่งคู่กับใบรับเข้า ไม่ใช่ตารางนี้
 
 ## ซื้อ
 - **supplier**: name, tax_id, phone, contact, address, credit_days, fda_partner_type, fda_partner_code · **supplier_license**: เลขที่, วันหมดอายุ, ไฟล์
@@ -42,19 +50,21 @@
 - **supplier_payment**, **supplier_payment_drawer**: shift_id, amount · **supplier_return** + lines: type (refund/exchange), destination, cause
 
 ## ลูกค้า
-- **customer**: name, phone, sex, birth_date, id_last4, id_hash, address, tax_id, tax_branch, tax_address, is_wholesale, buyer_license_no, buyer_license_expiry, price_tier, credit_days, credit_limit, member_tier_id, tier_locked, special_group_id, note
+- **customer**: legal_entity_id (ผู้เก็บข้อมูล), name, phone (ถ้าห้ามซ้ำ ห้ามเฉพาะในนิติบุคคลเดียวกัน), sex, birth_date, id_last4, id_hash, address, tax_id, tax_branch, tax_address, is_wholesale, buyer_license_no, buyer_license_expiry, price_tier, credit_days, credit_limit, member_tier_id, tier_locked, special_group_id, note
+- **customer_access** (นิติบุคคลใดใช้แฟ้มนี้ได้ สร้างแถวของผู้เก็บพร้อมลูกค้า): legal_entity_id, customer_id, owner_entity_id (ผู้เก็บแฟ้ม เป็นผู้ให้และถอนสิทธิ์รายเดียว), consent_id (ว่างได้เฉพาะแถวของผู้เก็บ), granted_at, revoked_at · คีย์คือ `(legal_entity_id, customer_id)` · ถอนแล้วใส่ revoked_at ไม่ลบแถว เพราะบิลเก่าอ้างอยู่
+- ตารางข้างล่างที่มี `customer_id` ใช้สิทธิ์รายแถวตามแฟ้ม: อ่านได้เมื่ออ่านแฟ้มได้ เขียนได้เฉพาะผู้เก็บแฟ้ม
 - **customer_health** (แยกตาราง คุมสิทธิ์): weight, height, pregnant, gestation_weeks, breastfeeding, kidney, liver, conditions, dialysis, warfarin, inr_low/inr_high (ช่วงที่แพทย์กำหนด), inr_next_date, g6pd_*, พร้อมวันที่บันทึก · **lab_result** (เก็บทุกครั้ง ไม่ทับ): type (SCr, eGFR, CrCl 24 ชั่วโมง, INR), value, date, formula (เมื่อคำนวณเอง)
 - **warfarin_event**: customer_id, type (ปรับขนาด/เริ่มยาอื่น/หยุดยาอื่น), date
 - **customer_condition**: customer_id, topic_id (รหัสเดียวกับหัวข้อคำเตือนในฐานยา), answer (yes/no, ไม่มีแถว = ไม่ทราบ), recorded_at/by
 - **customer_allergy**: ingredient_id หรือ drug_group, reaction, severity, certainty, source, raw_text, matched_by
-- **consent**: เรื่อง, รุ่นข้อความ, ให้/ถอนเมื่อไร · **health_access_log** · **data_request**
+- **consent**: customer_id, เรื่อง, ให้แก่นิติบุคคลใด (เมื่อเป็นการแชร์แฟ้ม), รุ่นข้อความ, ให้/ถอนเมื่อไร · **health_access_log** · **data_request**
 - **member_tier**, **special_group**, **discount_category** · **point_ledger**: type (earn, redeem, reverse, restore, adjust), points, reason
 - **referral_note**, **counselling_note**, **follow_up**, **adverse_event**, **quality_issue**
 
 ## ขาย
 - **shift_cutoff**: shop_id, time, weekdays, active · โหมด เตือนล่วงหน้า และเวลาแจ้งเจ้าของอยู่ใน `shop_setting`
 - **shift**: device_id, status (open, awaiting_count, closed), opened_at, cutoff_at, counted_at, auto_opened, prev_shift_id, opened_by, closed_by, opening_float, expected_cash, counted_cash?, counted_with_shift_id?, cash_removed, diff_reason · **cash_movement**: type, amount, ref
-- **sale**: bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
+- **sale**: legal_entity_id, bill_no, channel (retail/wholesale), sale_type, customer_id, buyer_name, prescriber_name, is_prescription, prescriber_address, patient_age, patient_address, prescription_file_id, sold_at, keyed_at, shift_id?, device_id, staff_id, subtotal, promo/member/bill/point discount, vat_base, vat, rounding, total, status
 - **sale_line**: product_id, printed_name, unit, factor, qty, qty_base, price_source, list_price, unit_price, discount, bundle_id · **sale_line_lot**: lot_id, qty_base, unit_cost
 - **screening**: sale_id, for_whom, age, answers · **dispense_approval**: sale_id, pharmacist_id, approved_at, cart_hash, gates, drug_db_version
 - **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
@@ -66,35 +76,38 @@
 - **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, created_at, received_at, status, conflict_note
 
 ## ฉลาก กฎหมาย การเงิน
-- **label_template**: product_id, audience (adult/child), indication, route, dose, …, source_content_id?, source_version?, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
+- **label_template**: legal_entity_id, product_id, audience (adult/child), indication, route, dose, …, source_content_id?, source_version?, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
 - **receipt_template**: channel, layout_json
 - **legal_rule** (มีวันเริ่ม/สิ้นสุด): substance_id, dosage_forms, single_ingredient_only, legal_class, ky_forms, effective_from, effective_to, source_url · ใช้กติกา ณ วันที่ขาย
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
 - **tt_event** สร้างจากเอกสาร ไม่คีย์ซ้ำ: type (ยอดยกมา ซื้อ รับคืน ขาย ทำลาย คืนผู้ขาย ไม่มีการขาย), ref, lot_id, package_code, qty, batch_id · **tt_batch**: group (ซื้อ/อื่น), status, file_sha256, created_by, uploaded_at, confirmed_at · **tt_round**: ช่วง 4 เดือน, receipt_no, approved_by
-- **temp_point**, **temp_reading**: date, slot, temp, humidity, source, history · **pharmacist_duty**: staff_id, device_id, start_at, end_at · **substitute_pharmacist_form** · **staff_document** · **period_lock**
+- **temp_point**, **temp_reading**: date, slot, temp, humidity, source, history · **pharmacist_duty**: staff_id, device_id, start_at, end_at · **substitute_pharmacist_form** · **staff_document**: staff_id, legal_entity_id (นายจ้าง) · **period_lock**
 - **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of
 - **time_clock**, **roster** · **alert_rule**, **alert_event**
 - **audit_log**: actor, device, action, entity, before, after, reason
+- **idempotency_key**: shop_id, key, operation, request_sha256, result_id, created_at · กันงานออนไลน์ที่สร้างเอกสารถูกบันทึกซ้ำ
 
 ## ไฟล์แนบ
-- **file_object**: organization_id, shop_id (ว่าง = ใช้ร่วม), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน), storage_key, sha256, mime, size, is_health_data, encrypted, deleted_at
+- **file_object**: organization_id, legal_entity_id (ต้องมีเมื่อเป็นไฟล์ของลูกค้า), shop_id (ว่าง = ไม่ผูกกับสาขา), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน), storage_key, sha256, mime, size, is_health_data, encrypted, deleted_at
 - ตารางที่มีรูปหรือไฟล์อ้าง `file_object_id` ไม่เก็บตัวไฟล์ในฐานข้อมูล ([08](08-tech-stack.md) ข้อ 11)
 
 ## กติกาที่ต้องบังคับในฐานข้อมูลหรือเซิร์ฟเวอร์
-0. ตรวจ `organization_id` และ `shop_id` ทุกคำขอ พนักงานเข้าถึงได้เฉพาะสาขาที่มีสิทธิ์ และเปิดสิทธิ์รายแถวของ PostgreSQL เป็นด่านที่สอง
+0. ตรวจ `organization_id`, `legal_entity_id` และ `shop_id` ทุกคำขอ พนักงานเข้าถึงได้เฉพาะสาขาที่มีสิทธิ์ และเปิดสิทธิ์รายแถวของ PostgreSQL เป็นด่านที่สอง โปรแกรมต้องใช้บัญชีที่ไม่ใช่เจ้าของตาราง เพราะ PostgreSQL ข้ามสิทธิ์รายแถวให้เจ้าของ · foreign key ระหว่างตารางของสาขามี `shop_id` ด้วย เพราะ foreign key ไม่ผ่านสิทธิ์รายแถว · เอกสารที่อ้างลูกค้ามี `legal_entity_id` และอ้าง `customer_access` ไม่ใช่ `customer` ตรง ๆ ฐานข้อมูลจึงปฏิเสธบิลที่อ้างลูกค้าของนิติบุคคลอื่น
 1. ผลรวม `stock_movement` ต่อล็อตและสถานะ = `stock_balance.qty` และไม่ติดลบ
-2. ขาย/รับ/คืนทำในธุรกรรมเดียว ล็อกแถวล็อตด้วย `SELECT … FOR UPDATE` เรียงตาม id เสมอเพื่อกันล็อกไขว้ และมี idempotency key กันบันทึกซ้ำ
-3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (device, prefix, period, no)
+2. ขาย/รับ/คืนทำในธุรกรรมเดียว ล็อกต่อสินค้าต่อร้านก่อน (เรียงตามเลขสินค้า) เพราะตอนของหมดไม่มีแถวล็อตให้ล็อก แล้วล็อกแถวล็อตด้วย `SELECT … FOR UPDATE` เรียงตาม id เสมอเพื่อกันล็อกไขว้ และมี idempotency key กันบันทึกซ้ำ
+3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (shop, device, prefix, period, no)
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0
 5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
 7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log
 8. เซิร์ฟเวอร์อ่าน `shop_option` เองทุกครั้งที่ตรวจบิล ไม่เชื่อค่าจากเครื่อง และตรวจสิทธิ์ผู้เปิดตามเรื่อง
+9. ข้อความผิดพลาดและผลค้นหาต้องไม่บอกว่านิติบุคคลอื่นมีแฟ้มของลูกค้าคนนี้ · งานออนไลน์ที่สร้างเอกสารใหม่ เช่น ใบเสนอราคา ปฏิเสธถ้า `customer_access` ถูกถอนแล้ว ซึ่งต้องตรวจเองเพราะ foreign key ไม่ดูช่อง revoked_at · บิลจากคิวของเครื่องขายคือขายไปแล้ว บันทึกเสมอ
+10. ใบโอนใช้ได้เฉพาะสองสาขาของนิติบุคคลเดียวกัน และไม่ออกใบกำกับภาษีจากใบโอนทุกกรณี · โอนสินค้าที่มี `tramadol_type` ไม่ได้
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
-- **content_acceptance**: organization_id, content_type (ฉลาก/คำเตือน/ยาตีกัน/ประเภทยา), content_id, base_version, **base_content** (ฉบับโครงการที่เภสัชกรเห็น เก็บทั้งฉบับ), decision (ยอมรับ/แก้แล้วยอมรับ/ไม่ใช้), edited_content, reason, pharmacist_id, license_no, shop_id ที่ตรวจ, accepted_at, revoked_at
-- ฐานยาอยู่ใน schema แยก (`drug_ref`) งานขายอ่านได้อย่างเดียว มีสองส่วนและรุ่นแยกกัน คือเนื้อหาของโครงการซึ่งอ้างด้วยเลขตัวยา ([ADR 0025](../adr/0025-ingredient-is-the-link.md)) กับรายการ TMT ที่ร้านนำเข้าเอง ผลจับคู่สร้างในเซิร์ฟเวอร์ของร้าน ([ADR 0019](../adr/0019-shop-imports-tmt.md)) สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
+- **content_acceptance**: legal_entity_id, content_type (ฉลาก/คำเตือน/ยาตีกัน/ประเภทยา), content_id, base_version, **base_content** (ฉบับโครงการที่เภสัชกรเห็น เก็บทั้งฉบับ), decision (ยอมรับ/แก้แล้วยอมรับ/ไม่ใช้), edited_content, reason, pharmacist_id, license_no, shop_id ที่ตรวจ, accepted_at, revoked_at
+- ฐานยาอยู่ใน schema `drugref` ส่วนอื่นอ่านผ่านส่วน `drugref` เท่านั้น ตารางเนื้อหาแยกจากตารางการยอมรับของร้าน มีสองส่วนและรุ่นแยกกัน คือเนื้อหาของโครงการซึ่งอ้างด้วยเลขตัวยา ([ADR 0025](../adr/0025-ingredient-is-the-link.md)) กับรายการ TMT ที่ร้านนำเข้าเอง ผลจับคู่สร้างในเซิร์ฟเวอร์ของร้าน ([ADR 0019](../adr/0019-shop-imports-tmt.md)) สินค้าอ้างด้วย `tmt_tpu_id` การอัปเดตจึงไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน
 - หนึ่งข้อที่ยอมรับ = ข้อความฉลากหนึ่งชุด หรือกติกาหนึ่งข้อพร้อมคู่ยาและตัวยาในนั้น · การเตือนใช้เนื้อหาใน `content_acceptance` ไม่ใช่ฉบับล่าสุดในฐานยา
-- `drug_ref` เก็บเนื้อหารุ่นปัจจุบันกับรุ่นก่อนหน้า นำเข้าด้วยแพ็กเกจ ไม่ใช่ migration ([ADR 0024](../adr/0024-drug-content-packs.md))
+- ตารางเนื้อหาใน `drugref` เก็บรุ่นปัจจุบันกับรุ่นก่อนหน้า นำเข้าด้วยแพ็กเกจ ไม่ใช่ migration ([ADR 0024](../adr/0024-drug-content-packs.md))
 - ค่าที่ร้านยืนยัน (ประเภทยา บาร์โค้ด ฉลาก) ชนะค่าจากฐานยา · ยาที่เลิกใช้ไม่ถูกลบ แต่ขึ้นรายการให้ตรวจพร้อมรหัสแทน

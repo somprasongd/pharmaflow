@@ -1,6 +1,6 @@
 # 10 · โครงสร้างโปรเจกต์
 
-ร่าง 3 · 24 ธ.ค. 2569 · **โครงตัดสินแล้ว และมีระบบเปล่าที่รันได้แล้ว** · ต่อจาก [08 Tech stack](08-tech-stack.md) และ [05 โมเดลข้อมูล](05-data-model.md) · เหตุผลที่เลือกอยู่ใน [ADR 0023](../adr/0023-one-repo-modules-by-business-area.md)
+ร่าง 3 · 24 ธ.ค. 2569 · **โครงตัดสินแล้ว และมีระบบเปล่าที่รันได้แล้ว** · ต่อจาก [08 Tech stack](08-tech-stack.md) และ [05 โมเดลข้อมูล](05-data-model.md) · เหตุผลที่เลือกอยู่ใน [ADR 0023](../adr/0023-one-repo-modules-by-business-area.md) · วิธีเรียกข้ามส่วนและธุรกรรมอยู่ใน [12 แบบ API](12-api-design.md)
 
 ## 1. เป้าหมาย และสิ่งที่ทำให้ได้
 
@@ -53,15 +53,17 @@ pharmaflow/
 
 แต่ละส่วนคือหนึ่งโฟลเดอร์ใน `internal/modules/` เรียกได้เฉพาะส่วนในช่อง "เรียกใช้" ทุกส่วนใช้ `platform` ได้ และไม่มีส่วนใดเรียกย้อนขึ้น
 
+หนึ่งส่วนต่อหนึ่ง schema ชื่อเดียวกับส่วน เช่น `stock.lot` แต่ละส่วนอ่านและเขียน schema ของตัวเองได้เลย ข้ามส่วนต้องเรียก method ของเจ้าของ ([ADR 0027](../adr/0027-entry-point-owns-the-transaction.md))
+
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
-| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, shop, shop_option, shop_setting, device, staff, staff_permission, staff_shop, staff_document, time_clock, roster, period_lock | – |
-| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | schema `drug_ref`, active_ingredient, ingredient_alias, tmt_substance_match, content_acceptance | org |
+| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, staff, staff_permission, staff_shop, staff_document, time_clock, roster, period_lock | – |
+| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | ตารางเนื้อหายาและ TMT, active_ingredient, ingredient_alias, tmt_substance_match, content_acceptance | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, bundle, bundle_item, promotion | org, drugref |
-| 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
+| 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
 | 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, pharmacist_duty, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
@@ -70,7 +72,7 @@ pharmaflow/
 | 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
 | 6 | `law` | ขย. Track and Trace อุณหภูมิ เภสัชกรแทน เรียกคืนยา | ky_view, tt_event, tt_batch, tt_round, temp_point, temp_reading, substitute_pharmacist_form, recall_case | org, catalog, customer, stock, purchase, sale, care |
 
-`platform` เป็นเจ้าของ audit_log, file_object และตารางของ River
+`platform` เป็นเจ้าของ audit_log, file_object, idempotency_key และตารางของ River
 
 **รายงาน แดชบอร์ด งานค้าง และค้นหารวม** ต้องอ่านข้ามทุกส่วน จึงอยู่ใน `internal/modules/report` ชั้นบนสุด อ่านผ่าน view ที่แต่ละส่วนเปิดให้เท่านั้น เขียนตารางของใครไม่ได้ และไม่มีส่วนใดเรียก `report`
 
@@ -78,7 +80,7 @@ pharmaflow/
 
 | เรื่อง | วิธี |
 |---|---|
-| บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | `sale` เปิดธุรกรรมเดียว แล้วส่งธุรกรรมนั้นให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
+| บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | ธุรกรรมเดียว จุดเริ่มงานเป็นผู้เปิด บิลจากเครื่องขายคือ `sync` เพื่อให้การกันซ้ำสำเร็จพร้อมบิล · `sync` ส่งธุรกรรมให้ `sale` แล้ว `sale` ส่งต่อให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
 | รับของเข้าแล้วต้องล้างค้างรับเข้าของบิลเก่า | `backorder` อยู่ใน `stock` ทั้งขายและรับเข้าเรียก `stock` ไม่ต้องเรียกกันเอง |
 | ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น บิล รอบขาย อุณหภูมิ |
 | งานที่ทำหลังบันทึก เช่น แจ้งเตือน | สร้างงาน River ในธุรกรรมเดียวกัน ไม่เรียกออกไปข้างนอกระหว่างธุรกรรม |
@@ -89,7 +91,7 @@ pharmaflow/
 ```
 internal/modules/sale/
 ├─ sale.go                 สิ่งที่ส่วนอื่นเรียกได้ ต้นไฟล์บอกว่าดูแลอะไรและไม่ดูแลอะไร
-├─ http.go                 รับคำขอ ตรวจสิทธิ์ เรียกงาน
+├─ http.go                 รับคำขอ เรียกงาน ตัดช่องตามสิทธิ์
 ├─ sync.go                 รับบิลจากเครื่องขาย
 ├─ post.go  return.go      หนึ่งไฟล์ต่อหนึ่งงาน มีไฟล์ทดสอบคู่กัน
 └─ internal/
@@ -99,7 +101,9 @@ internal/modules/sale/
 
 - ส่วนอื่นเห็นแค่ `sale.go` ข้างในจึงรื้อเขียนใหม่ได้โดยไม่ต้องแก้ที่อื่น
 - ไม่แบ่งเป็นชั้น controller, service, repository และไม่สร้าง interface เผื่อไว้ สร้างเมื่อมีของจริงสองแบบ
-- เข้าฐานข้อมูลทางเดียวคือ `platform/db` ซึ่งตั้ง `organization_id` และ `shop_id` ให้ทุกธุรกรรม สิทธิ์รายแถวจึงกันได้แม้โค้ดลืมกรอง
+- สิทธิ์เข้าใช้ตรวจที่เดียวใน `internal/server` จาก `x-permission` ใน `openapi.yaml` ก่อนถึง `http.go`
+- งานเขียนรับ `*db.Tx` งานอ่านรับ `db.Reader` งานอ่านจึงเรียกงานเขียนไม่ได้
+- เข้าฐานข้อมูลทางเดียวคือ `platform/db` ซึ่งตั้ง `organization_id`, `legal_entity_id` และ `shop_id` ให้ทุกธุรกรรม สิทธิ์รายแถวจึงกันได้แม้โค้ดลืมกรอง
 - ทดสอบกับ PostgreSQL จริง ไม่จำลองฐานข้อมูล
 
 ## 5. หน้าเว็บและกติกาขาย
@@ -173,7 +177,7 @@ packages/rules/src/
 |---|---|---|
 | ไม่เรียก SQL หรือโค้ดภายในของส่วนอื่น | ตัวแปลภาษา Go | ใช้แล้ว |
 | เรียกได้เฉพาะส่วนในตารางข้อ 3 และส่วนใหม่ต้องลงทะเบียน | `tools/boundaries` อ่านรายการ import | ใช้แล้ว |
-| อ่านและเขียนได้เฉพาะตารางของตัวเอง ส่วน `report` อ่านได้เฉพาะ view | `tools/boundaries` อ่านทุกตารางใน `queries.sql` เจ้าของคือส่วนในชื่อไฟล์ migration ที่สร้างตาราง | ใช้แล้ว |
+| อ่านและเขียนได้เฉพาะตารางของตัวเอง ส่วน `report` อ่านได้เฉพาะ view | `tools/boundaries` อ่านทุกตารางใน `queries.sql` เจ้าของคือชื่อ schema | ใช้แล้ว แต่ยังดูเจ้าของจากชื่อไฟล์ migration ต้องปรับพร้อมการแยก schema |
 | หน้าขายไม่เรียก `api` และ `features` ไม่เรียกกันเอง | กติกา import ของ Oxlint | ใช้แล้ว |
 | `rules` ไม่ import ของอื่น | กติกา import ของ Oxlint | เพิ่มพร้อม `packages/rules` |
 | โค้ดที่สร้างอัตโนมัติตรงกับต้นทาง | CI สร้างใหม่แล้วเทียบ | ใช้แล้ว |
