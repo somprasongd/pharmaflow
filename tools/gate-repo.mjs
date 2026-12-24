@@ -1,6 +1,6 @@
 // What the tests of the gate share: a small Git repository for each test, and gates that do nothing.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Refused } from './run.mjs'
@@ -12,7 +12,8 @@ const first = make(mkdtempSync(join(tmpdir(), 'pf-gate-first-')))
 process.on('exit', () => rmSync(first.root, { recursive: true, force: true }))
 
 export function repo(t) {
-  const root = mkdtempSync(join(tmpdir(), 'pf-gate-'))
+  // On macOS the temporary folder is a link, and Vitest finds and names files by where they really are.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-gate-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   cpSync(first.root, root, { recursive: true })
   return tools(root)
