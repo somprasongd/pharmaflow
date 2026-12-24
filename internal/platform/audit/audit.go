@@ -15,8 +15,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/somprasongd/pharmaflow/internal/platform/audit/internal/auditdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 var (
@@ -25,6 +28,31 @@ var (
 	ErrRow    = errors.New("audit: an event is about a table and the id of a row, or about none")
 	ErrSaid   = errors.New("audit: this transaction already said what it does")
 )
+
+// KnownToLog lets the log tell why an entry was refused, by this package or by PostgreSQL. A migration that
+// adds a raise to one of these functions adds it here, with the same text.
+func KnownToLog() {
+	log.Known(ErrAction, "audit: an action is written in small letters, such as shop.renamed")
+	log.Known(ErrReason, "audit: the reason is blank or longer than 500 characters")
+	log.Known(ErrRow, "audit: an event is about a table and the id of a row, or about none")
+	log.Known(ErrSaid, "audit: this transaction already said what it does")
+	log.KnownRaise("platform.add_entry", "an entry needs either a staff member or a system job")
+	log.KnownRaise("platform.add_entry", "an action is written in small letters, such as shop.renamed")
+	log.KnownRaise("platform.add_entry", "the reason is blank or longer than 500 characters")
+	log.KnownRaise("platform.add_entry", "an entry needs a shop, legal entity or organization")
+	log.KnownRaise("platform.add_entry", "an entry about a row needs its table and an id above 0")
+	log.KnownRaise("platform.trace", "% on %: say what is done with audit.Do first")
+	log.KnownRaise("platform.trace", "% is closed, not removed: its entries stay for ever")
+	log.KnownRaise("platform.trace", "a row of % keeps its id and its shop")
+	log.KnownRaise("platform.trace_event", "an event is about a table with its schema, written as it is, or about no row")
+}
+
+// Reopened reports whether the account of pool may create temporary things in a database that was migrated.
+// A copy and a restored backup have that right again, and it would open the functions that write entries
+// (SYS-06/S11). db.Check then says db.ErrBehind, and db.Migrate takes the right away.
+func Reopened(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	return auditdb.New(pool).MayCreateTemporary(ctx)
+}
 
 var actions = regexp.MustCompile(`^[a-z_]+(\.[a-z_]+)+$`)
 

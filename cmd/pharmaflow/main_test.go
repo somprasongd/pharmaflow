@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -104,6 +105,23 @@ func TestServeThatCannotStart(t *testing.T) {
 			t.Errorf("%s, want %s", got, want)
 		}
 	})
+}
+
+func TestServeKnowsWhyTheAuditLogRefuses(t *testing.T) {
+	for want, err := range map[string]error{
+		"audit: this transaction already said what it does": audit.ErrSaid,
+		"platform.trace: a row of % keeps its id and its shop": &pgconn.PgError{Code: "P0001", Routine: "exec_stmt_raise",
+			Message: "a row of " + customer + " keeps its id and its shop", Where: "PL/pgSQL function platform.trace() line 25 at RAISE"},
+	} {
+		t.Run("log/S18 serve: "+want, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PF_LOG_DIR", dir)
+			_ = serve(t.Context(), func(context.Context) error { return err })
+			if text := read(t, dir); !strings.Contains(text, want) || strings.Contains(text, customer) {
+				t.Error(text)
+			}
+		})
+	}
 }
 
 func TestServeThatBreaks(t *testing.T) {
@@ -254,6 +272,15 @@ func TestMigrateThatFails(t *testing.T) {
 			})
 		}
 	}
+	for _, code := range []string{"P0002", "22023", "55000"} {
+		t.Run("log/S22 raise with the code "+code, func(t *testing.T) {
+			do(`update customer_madeup set name = '` + customer + `'`)
+			fail(`raise exception '%', (select name from customer_madeup) using errcode = '` + code + `';`)
+			if got := screen(t, address); !strings.Contains(got, "PostgreSQL แจ้งข้อผิดพลาดรหัส "+code+" (") || strings.Contains(got, customer) {
+				t.Error(got)
+			}
+		})
+	}
 	for _, c := range []struct{ name, body, want string }{
 		{"a view needs the table", `drop table customer_madeup;`, "cannot drop table customer_madeup because other objects depend on it"},
 		{"a view needs the column", `alter table customer_madeup alter name type varchar(10);`, "cannot alter type of a column used by a view or rule"},
@@ -327,6 +354,56 @@ func TestFullDisk(t *testing.T) {
 			}
 			full.Message = strings.Replace(message, `file "`, `file "/`+customer+"/", 1)
 			if got := explain(full); strings.Contains(got, customer) || !strings.Contains(got, "53100") {
+				t.Error(got)
+			}
+		})
+	}
+}
+
+func TestAlmostAFullDisk(t *testing.T) {
+	const form = `could not extend file "base/5/16387": No space left on device`
+	for _, message := range []string{
+		form + " " + customer, form + "\n" + customer, customer + " " + form,
+		`could not extend file "base/5/` + customer + `": No space left on device`,
+		`could not extend file "base/5/somchai madeup": No space left on device`,
+		`could not extend file "somchai/16387": No space left on device`,
+		`could not extend file "base/5/16387" with somchai: No space left on device`,
+		`could not extend file "base/5/16387": somchai`,
+		`could not read file "base/5/16387": No space left on device`,
+		`could not write blocks somchai in file "base/5/16387": No space left on device`,
+		`could not extend file "base/5/16387": wrote only 1 of 2 bytes at block 3 somchai`,
+		`could not extend file "base/5/16387": wrote only somchai of 2 bytes at block 3`,
+		`could not extend file "base/5/16387": wrote only 1 of somchai bytes at block 3`,
+		`could not extend file "base/5/16387": wrote only 1 of 2 bytes at block somchai`,
+		`could not extend file "somchai/16387": wrote only 1 of 2 bytes at block 3`,
+		`could not extend file "base/5/somchai madeup": wrote only 1 of 2 bytes at block 3`,
+	} {
+		t.Run("log/S22 "+message, func(t *testing.T) {
+			got := explain(&pgconn.PgError{Severity: "ERROR", Code: "53100", Message: message})
+			if got != "PostgreSQL แจ้งข้อผิดพลาดรหัส 53100 (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)" {
+				t.Error(got)
+			}
+		})
+	}
+}
+
+func TestFullSharedMemory(t *testing.T) {
+	full := &pgconn.PgError{Severity: "ERROR", Code: "53100", Message: `could not resize shared memory segment "/PostgreSQL.1804289383" to 4194304 bytes: No space left on device`}
+	t.Run("log/S20 the screen says that it is not the disk", func(t *testing.T) {
+		got := explain(fmt.Errorf("version:1: %w", full))
+		if !strings.Contains(got, "หน่วยความจำร่วมของ PostgreSQL เต็ม ไม่ใช่ดิสก์เต็ม (รหัส 53100)") || !strings.Contains(got, "version:1") || strings.Contains(got, "No space left") {
+			t.Error(got)
+		}
+	})
+	for name, change := range map[string]func(*pgconn.PgError){
+		"raise says it":     func(pg *pgconn.PgError) { pg.Routine = "exec_stmt_raise" },
+		"more is behind it": func(pg *pgconn.PgError) { pg.Message += " " + customer },
+		"another code":      func(pg *pgconn.PgError) { pg.Code = "58030" },
+	} {
+		t.Run("log/S20 not when "+name, func(t *testing.T) {
+			other := *full
+			change(&other)
+			if got := explain(&other); strings.Contains(got, "หน่วยความจำ") || strings.Contains(got, customer) || strings.Contains(got, "No space left") {
 				t.Error(got)
 			}
 		})

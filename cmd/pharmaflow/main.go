@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/server"
@@ -111,17 +113,28 @@ func explain(err error) string {
 		if form := harmless[pg.Code]; form != nil && form.MatchString(pg.Message) && !log.Raised(pg) {
 			continue
 		}
-		short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก")
-		if name := log.Constraint(pg); name != "" {
-			short += " constraint " + name
-		}
-		short += " (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)"
+		short := inShort(pg)
 		text = strings.ReplaceAll(text, pg.Error(), short)
 		if pg.Message != "" && strings.Contains(text, pg.Message) {
 			return short // somebody wrote the message in another way
 		}
 	}
 	return text
+}
+
+// inShort says what may be known of an error whose own message is not shown.
+func inShort(pg *pgconn.PgError) string {
+	switch {
+	case log.SharedMemoryFull(pg):
+		return "หน่วยความจำร่วมของ PostgreSQL เต็ม ไม่ใช่ดิสก์เต็ม (รหัส 53100) ถ้าใช้ Docker ให้เพิ่ม shm_size ของ PostgreSQL แล้วรันใหม่"
+	case log.RaisedBy(pg) == "platform.close_database":
+		return "ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ เซิร์ฟเวอร์จึงยังเปิดไม่ได้ ให้ PF_OWNER_DATABASE_URL ใช้บัญชีเจ้าของฐาน และให้บัญชีอื่นที่เคยให้สิทธิ์ TEMPORARY ถอนสิทธิ์นั้น แล้วรัน pharmaflow migrate ใหม่"
+	}
+	short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก")
+	if name := log.Constraint(pg); name != "" {
+		short += " constraint " + name
+	}
+	return short + " (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)"
 }
 
 // refusals returns every error of PostgreSQL inside err, but not why it refused a connection: no row was
@@ -151,30 +164,20 @@ func logFolder() string {
 	return "/var/log/pharmaflow"
 }
 
-func open(ctx context.Context, setting string) (*pgxpool.Pool, error) {
-	url := os.Getenv(setting)
-	if url == "" {
-		return nil, missing(setting)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return db.Open(ctx, url)
+func migrate(ctx context.Context, stdout io.Writer) error {
+	return within(ctx, "PF_OWNER_DATABASE_URL", func(pool *pgxpool.Pool) error {
+		n, err := db.Migrate(ctx, pool)
+		if err != nil {
+			return err
+		}
+		// The work is done, also when nobody can read this.
+		_, _ = fmt.Fprintf(stdout, "ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
+		return nil
+	})
 }
 
-func migrate(ctx context.Context, stdout io.Writer) error {
-	pool, err := open(ctx, "PF_OWNER_DATABASE_URL")
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	n, err := db.Migrate(ctx, pool)
-	if err != nil {
-		return err
-	}
-	// The work is done, also when nobody can read this.
-	_, _ = fmt.Fprintf(stdout, "ฐานข้อมูลตรงกับโปรแกรมแล้ว (ปรับ %d รายการ)\n", n)
-	return nil
-}
+// errReopened is db.ErrBehind when the structure may well be right.
+var errReopened = errors.New("บัญชี pharmaflow_app สร้างของชั่วคราวในฐานนี้ได้ มักเกิดหลังกู้ข้อมูลหรือคัดลอกฐาน ให้รันคำสั่ง pharmaflow migrate ก่อน")
 
 // serve runs work, which is the server, with the log open until the last line.
 func serve(ctx context.Context, work func(context.Context) error) error {
@@ -185,6 +188,9 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrNested, "db: a transaction inside another one")
 	log.Known(db.ErrNoActor, "db: no actor")
 	log.Known(db.ErrNoShop, "db: no such shop")
+	log.Known(errReopened, "db: the account may create temporary things, as after a restore, run migrate")
+	knownAddress()
+	audit.KnownToLog()
 	defer log.Open(logFolder())()
 	err := guarded(func() error { return work(ctx) })
 	if err != nil {
@@ -195,13 +201,33 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	return err
 }
 
+// patience is how long the server waits for its last requests.
+var patience = 10 * time.Second
+
 func start(ctx context.Context) error {
-	pool, err := open(ctx, "PF_DATABASE_URL")
-	if err != nil {
-		return err
+	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool) })
+}
+
+// stopped says whether a request was still running. Fiber gives another error than that the time was over
+// only when nothing was running any more.
+func stopped(ctx context.Context, err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		log.Error(ctx, "a request was not finished when the server stopped", log.Err(err))
+		return
 	}
-	defer pool.Close()
+	log.Info(ctx, "every request was finished when the server stopped")
+	if err != nil {
+		log.Error(ctx, "the server could not close its port", log.Err(err))
+	}
+}
+
+func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := db.Check(ctx, pool); err != nil {
+		if errors.Is(err, db.ErrBehind) {
+			if open, failed := audit.Reopened(ctx, pool); failed == nil && open {
+				return errReopened
+			}
+		}
 		return err
 	}
 	listen := os.Getenv("PF_LISTEN")
@@ -209,9 +235,14 @@ func start(ctx context.Context) error {
 		listen = "127.0.0.1:8080"
 	}
 	log.Info(ctx, "server starting", log.Version(version), log.Listen(listen))
-	return server.New(version, pool, web.Files()).Listen(listen, fiber.ListenConfig{
+	app := server.New(version, pool, web.Files())
+	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
+		stopped(ctx, err)
+		return nil
+	})
+	return app.Listen(listen, fiber.ListenConfig{
 		DisableStartupMessage: true,
 		GracefulContext:       ctx,
-		ShutdownTimeout:       10 * time.Second,
+		ShutdownTimeout:       patience,
 	})
 }
