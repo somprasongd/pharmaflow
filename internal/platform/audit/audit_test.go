@@ -7,7 +7,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -552,11 +555,11 @@ var untraced = map[string]string{
 }
 
 // unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
-// do: a cascade or a function of the owner also changes rows.
+// do: a cascade or a function of the owner also changes rows. Each partition has its own copy of the trigger.
 const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
 	from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		cross join (values ('insert', 4), ('update', 16), ('delete', 8)) w (what, bit)
-	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
 		and c.oid <> 'public.goose_db_version'::regclass
 		and not exists (select from pg_trigger t join pg_attribute a on a.attrelid = c.oid
 			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure
@@ -607,6 +610,77 @@ func TestStructureLeavesTraces(t *testing.T) {
 	}
 }
 
+func TestStructureLeavesTracesInPartitions(t *testing.T) {
+	d := dbtest.New(t)
+	allowed := slices.Sorted(maps.Keys(untraced))
+	const all = "create trigger trace after insert or update or delete on stock.lost for each row execute function platform.trace();"
+	const parts = `create table stock.lost (shop_id bigint, id bigint) partition by list (shop_id); create table stock.lost_1 partition of stock.lost for values in (1);
+		create table stock.lost_2 partition of stock.lost for values in (2) partition by list (id); create table stock.lost_2_1 partition of stock.lost_2 default;` + all
+	const nothing = ": insert update delete"
+	for _, c := range []struct {
+		name, sql string
+		want      []string
+	}{
+		{"nothing wrong", "", nil},
+		{"turned off in one", "alter table stock.lost_1 disable trigger trace", []string{"stock.lost_1" + nothing}},
+		{"turned off in a partition of a partition", "alter table stock.lost_2_1 disable trigger trace", []string{"stock.lost_2_1" + nothing}},
+		{"only for replication", "alter table stock.lost_1 enable replica trigger trace", []string{"stock.lost_1" + nothing}},
+		{"taken out", "alter table stock.lost detach partition stock.lost_1", []string{"stock.lost_1" + nothing}},
+	} {
+		t.Run("SYS-06/S13 "+c.name, func(t *testing.T) {
+			exec(t, d.Owner, parts+c.sql)
+			want := slices.Sorted(slices.Values(append(slices.Clone(allowed), c.want...)))
+			if found := list(t, d.Owner, unwatched); !slices.Equal(found, want) {
+				t.Errorf("got %v, want %v", found, want)
+			}
+			exec(t, d.Owner, "drop table stock.lost; drop table if exists stock.lost_1")
+		})
+	}
+	t.Run("SYS-06/S13 values that only one partition shows", func(t *testing.T) {
+		show := func(table, column string) string {
+			return "create trigger more after update on " + table + " for each row execute function platform.trace('" + column + "');"
+		}
+		want := append(list(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
+		exec(t, d.Owner, parts+show("stock.lost", "shop_id")+strings.Replace(show("stock.lost_1", "id"), "more", "own", 1))
+		found := list(t, d.Owner, named)
+		slices.Sort(found) // PostgreSQL has its own order for a dot
+		if !slices.Equal(found, want) {
+			t.Errorf("got %v, want %v", found, want)
+		}
+	})
+}
+
+// emptying finds functions that empty a table, which leaves no entry. It reads messages and comments too: use
+// another word there.
+const emptying = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where p.prosrc ~* '\mtruncate\M' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1`
+
+func TestStructureEmptiesNoTable(t *testing.T) {
+	d := dbtest.New(t)
+	if found := list(t, d.Owner, emptying); len(found) != 0 {
+		t.Errorf("SYS-06/S13 delete rows instead in %v", found)
+	}
+	for routine, want := range map[string]string{
+		"function stock.lost() returns void language plpgsql security definer set search_path = '' as $$ begin truncate stock.box; end $$":                         "stock.lost()",
+		"function stock.lost() returns void language sql security definer set search_path = '' as 'TRUNCATE TABLE stock.box'":                                      "stock.lost()",
+		"function stock.lost() returns trigger language plpgsql as $$ begin execute 'truncate ' || tg_argv[0]; return null; end $$":                                "stock.lost()",
+		"procedure stock.lost() language plpgsql as $$ begin truncate stock.box; end $$":                                                                           "stock.lost()",
+		"function stock.lost() returns void language plpgsql security definer set search_path = '' as $$ begin delete from stock.box where trunc(1.5) = 1; end $$": "",
+	} {
+		t.Run("SYS-06/S13 "+routine, func(t *testing.T) {
+			exec(t, d.Owner, "create table stock.box (id bigint); create "+routine)
+			var wrong []string
+			if want != "" {
+				wrong = []string{want}
+			}
+			if found := list(t, d.Owner, emptying); !slices.Equal(found, wrong) {
+				t.Errorf("got %v, want %v", found, wrong)
+			}
+			exec(t, d.Owner, "drop routine stock.lost(); drop table stock.box")
+		})
+	}
+}
+
 // The columns whose values an entry holds, and why that is no harm for ever. A reviewer checks every line.
 // Not here: anything that names a person, says something about health, or lets someone in. That includes
 // tax_id, which is the number of the ID card when the owner is a person.
@@ -616,10 +690,11 @@ var shown = map[string]string{
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
-// changes. A column of a document that may change (docs/design/05-data-model.md rule 5) is here only when a
-// table of the module keeps its old value: say which. A reviewer checks every line.
+// changes. A column of a document that may change (docs/design/05-data-model.md rule 5) and a column that is
+// private (rule 15) are here only with the table of the module that keeps the old value: write its name, such as
+// "the name of a buyer, old value in sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
-	"org.legal_entity.name": "may be the name of a person",
+	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with
@@ -632,16 +707,59 @@ const undecided = `select distinct c.oid::regclass || '.' || a.attname
 			and a.attname = any (string_to_array(encode(o.tgargs, 'escape'), '\000')))
 	order by 1`
 
-// Nothing of a customer, their care or wages may ever be shown (docs/design/05-data-model.md rule 15), and
-// nothing that can hold more than one value. Such a column is found with a word that shown never has.
+// Nothing of a customer, their care or wages may ever be shown (docs/design/05-data-model.md rule 15),
+// nothing that can hold more than one value, and nothing that platform.trace leaves out. Such a column is
+// found with a word that shown never has.
 const named = `select t.tgrelid::regclass || '.' || v.col || case when n.nspname in ('customer', 'care', 'payroll') then ' private'
 		when a.atttypid is null then ' missing'
+		when v.col in ('updated_at', 'updated_by', 'version') then ' bookkeeping'
 		when a.atttypid not in ('text'::regtype, 'boolean'::regtype, 'smallint'::regtype, 'integer'::regtype, 'bigint'::regtype,
 			'numeric'::regtype, 'date'::regtype, 'timestamptz'::regtype) then ' ' || a.atttypid::regtype else '' end
 	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
 		cross join lateral unnest(string_to_array(encode(t.tgargs, 'escape'), '\000')) with ordinality v (col, nr)
 		left join pg_attribute a on a.attrelid = c.oid and a.attname = v.col and a.attnum > 0 and not a.attisdropped
-	where t.tgfoid = 'platform.trace()'::regprocedure and v.nr <= t.tgnargs and not c.relispartition order by 1`
+	where t.tgfoid = 'platform.trace()'::regprocedure and v.nr <= t.tgnargs and t.tgparentid = 0 order by 1` // a partition may have one of its own
+
+// kept finds the three columns that platform.trace leaves out when one of them is not what its name says.
+const kept = `select c.oid::regclass || '.' || a.attname || ' ' || a.atttypid::regtype
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and (a.attname = 'updated_at' and a.atttypid <> 'timestamptz'::regtype or a.attname = 'updated_by' and a.atttypid <> 'bigint'::regtype
+			or a.attname = 'version' and a.atttypid not in ('integer'::regtype, 'bigint'::regtype))
+	order by 1`
+
+func TestStructureKeepsNothingInBookkeeping(t *testing.T) {
+	d := dbtest.New(t)
+	if found := list(t, d.Owner, kept); len(found) != 0 {
+		t.Errorf("SYS-06/S15 use another name for %v: an entry leaves this column out", found)
+	}
+	for column, wrong := range map[string]bool{
+		"updated_at timestamp with time zone": false, "updated_by bigint": false, "version integer": false, "version bigint": false,
+		"updated_at text": true, "updated_at date": true, "updated_by text": true, "updated_by integer": true, "version text": true, "version numeric": true, "version jsonb": true,
+	} {
+		t.Run("SYS-06/S15 "+column, func(t *testing.T) {
+			exec(t, d.Owner, "create table stock.lost (id bigint, "+column+")")
+			var want []string
+			if wrong {
+				want = []string{"stock.lost." + column}
+			}
+			if found := list(t, d.Owner, kept); !slices.Equal(found, want) {
+				t.Errorf("got %v, want %v", found, want)
+			}
+			exec(t, d.Owner, "drop table stock.lost")
+		})
+	}
+	for _, column := range []string{"updated_at timestamptz", "updated_by bigint", "version integer"} {
+		t.Run("SYS-06/S15 named in a trigger: "+column, func(t *testing.T) {
+			name, _, _ := strings.Cut(column, " ")
+			exec(t, d.Owner, "create table stock.lost (id bigint, "+column+"); create trigger trace after update on stock.lost for each row execute function platform.trace('"+name+"')")
+			if found := list(t, d.Owner, named); !slices.Contains(found, "stock.lost."+name+" bookkeeping") {
+				t.Errorf("got %v", found)
+			}
+			exec(t, d.Owner, "drop table stock.lost")
+		})
+	}
+}
 
 func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 	d := dbtest.New(t)
@@ -760,13 +878,14 @@ func TestOwnerRunsNoPlantedCode(t *testing.T) {
 	})
 }
 
-// careless finds functions that run as the owner and name a type or table of PostgreSQL without pg_catalog.
-// It reads messages and comments too: use another word there. Words such as bigint can only mean the type of
-// PostgreSQL, and functions and operators are never searched in the temporary schema.
+// careless finds functions that name a type or table of PostgreSQL without pg_catalog. An ordinary function of
+// a trigger counts too: it runs as the owner when a cascade changes the row. It reads messages and comments
+// too: use another word there. Words such as bigint can only mean the type of PostgreSQL, and functions and
+// operators are never searched in the temporary schema.
 const careless = `select distinct p.oid::regprocedure || ': ' || y.typname
 	from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 		join pg_type y on y.typnamespace = 'pg_catalog'::regnamespace and p.prosrc ~* ('(^|[^[:alnum:]_.$])' || y.typname || '($|[^[:alnum:]_$])')
-	where p.prosecdef and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
 		and not exists (select from pg_get_keywords() k where k.word = y.typname and k.catcode in ('R', 'C'))
 	order by 1`
 
@@ -798,4 +917,193 @@ func TestStructureNamesTypesWithTheirSchema(t *testing.T) {
 			exec(t, d.Owner, "drop function stock.lost()")
 		})
 	}
+}
+
+func TestStructureNamesTypesInEveryFunction(t *testing.T) {
+	d := dbtest.New(t)
+	exec(t, d.Owner, `create table stock.box (id bigint primary key); create table stock.item (id bigint, box_id bigint references stock.box on delete cascade);
+		create table stock.seen (who text); grant delete, select on stock.box to pharmaflow_app;
+		create function stock.see() returns trigger language plpgsql as $$ begin insert into stock.seen values (current_user); return null; end $$;
+		create trigger see after delete on stock.item for each row execute function stock.see();
+		insert into stock.box values (1); insert into stock.item values (1, 1)`)
+	exec(t, d.App, "delete from stock.box")
+	if got := list(t, d.Owner, "select who from stock.seen"); !slices.Equal(got, []string{"pharmaflow_owner"}) {
+		t.Errorf("SYS-06/S14 an ordinary trigger under a cascade runs as %v, so the reason for this test is gone", got)
+	}
+	for routine, want := range map[string]string{
+		"function stock.lost() returns trigger language plpgsql as $$ declare x text; begin return null; end $$":            "text",
+		"function stock.lost() returns trigger language plpgsql as $$ declare x pg_catalog.text; begin return null; end $$": "",
+		"function stock.lost() returns bigint language sql as 'select count(*) from pg_roles'":                              "pg_roles",
+		"procedure stock.lost() language plpgsql as $$ begin perform 'x'::name; end $$":                                     "name",
+	} {
+		t.Run("SYS-06/S14 "+routine, func(t *testing.T) {
+			exec(t, d.Owner, "create "+routine)
+			var wrong []string
+			if want != "" {
+				wrong = []string{"stock.lost(): " + want}
+			}
+			if found := list(t, d.Owner, careless); !slices.Equal(found, wrong) {
+				t.Errorf("got %v, want %v", found, wrong)
+			}
+			exec(t, d.Owner, "drop routine stock.lost()")
+		})
+	}
+}
+
+// Tables with a shop_id that belong to the legal entity: wages, and what a pharmacist accepted
+// (docs/design/05-data-model.md). Returns each one with the trigger.
+const ofEntity = `select n.nspname || '.' || c.relname || '|' || pg_get_triggerdef(t.oid)
+	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+	where t.tgfoid = 'platform.trace()'::regprocedure and not c.relispartition and (n.nspname = 'payroll' or c.relname = 'content_acceptance')
+		and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
+	order by 1`
+
+// ofShop returns the tables that find names whose entries platform.trace gives to the shop. It asks the function
+// itself: a simple table takes the name of the real one, gets a row, and everything is undone.
+func ofShop(t *testing.T, owner *pgxpool.Pool, find string) (wrong []string) {
+	t.Helper()
+	for _, one := range list(t, owner, find) {
+		table, trigger, _ := strings.Cut(one, "|")
+		_, name, _ := strings.Cut(table, ".")
+		tx, err := owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shops int
+		if _, err = tx.Exec(t.Context(), `with g as (insert into org.organization (name) select 'g' where not exists (select from org.organization) returning id)
+			insert into org.legal_entity (organization_id, name) select id, 'e' from g; insert into org.shop (legal_entity_id, name) select max(id), 's' from org.legal_entity;
+			alter table `+table+` rename to `+name+`_aside; create table `+table+` (id bigint, shop_id bigint, legal_entity_id bigint); `+trigger+`;
+			select set_config('pf.action', 'test.scope', true), set_config('pf.staff_id', '7', true), set_config('pf.organization_id', max(id)::text, true) from org.organization;
+			insert into `+table+` select 1, max(id), max(legal_entity_id) from org.shop`); err == nil {
+			err = tx.QueryRow(t.Context(), "select count(shop_id) from platform.audit_log where action = 'test.scope' and entity = '"+table+"' having count(*) = 1").Scan(&shops)
+		}
+		if err := errors.Join(err, tx.Rollback(t.Context())); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if shops > 0 {
+			wrong = append(wrong, table)
+		}
+	}
+	return wrong
+}
+
+func TestEntriesOfLegalEntityAreNotOfShop(t *testing.T) {
+	d := dbtest.New(t)
+	if found := ofShop(t, d.Owner, ofEntity); len(found) != 0 {
+		t.Errorf("SYS-06/S16 a new migration must make platform.trace give the entries of %v to the legal entity (docs/design/05-data-model.md rule 15)", found)
+	}
+	made := func(columns string, tables ...string) {
+		for _, table := range tables {
+			exec(t, d.Owner, "create table "+table+" ("+columns+"); create trigger trace after insert or update or delete on "+table+" for each row execute function platform.trace()")
+		}
+	}
+	made("id bigint, shop_id bigint not null, legal_entity_id bigint, pay bigint not null", "payroll.lost", "label.content_acceptance", "stock.lost")
+	made("id bigint, legal_entity_id bigint", "payroll.fine")
+	var found []string
+	for _, one := range list(t, d.Owner, ofEntity) {
+		table, _, _ := strings.Cut(one, "|")
+		found = append(found, table)
+	}
+	if !slices.Contains(found, "payroll.lost") || !slices.Contains(found, "label.content_acceptance") || slices.Contains(found, "payroll.fine") || slices.Contains(found, "stock.lost") {
+		t.Errorf("SYS-06/S16 belongs to the legal entity: %v", found)
+	}
+	// An entry of this table is always the shop's, so it shows that the question to platform.trace works.
+	if found := ofShop(t, d.Owner, strings.Replace(ofEntity, "n.nspname = 'payroll'", "c.oid = 'stock.lost'::regclass", 1)); !slices.Contains(found, "stock.lost") {
+		t.Errorf("SYS-06/S16 the entries of stock.lost are not of a shop: %v", found)
+	}
+	if left := list(t, d.Owner, "select name from org.shop union all select action from platform.audit_log"); len(left) != 0 {
+		t.Errorf("SYS-06/S16 left behind: %v", left)
+	}
+	// What such a migration may do: only the legal entity goes on.
+	exec(t, d.Owner, `do $$ begin execute replace(pg_get_functiondef('platform.trace()'::regprocedure), 'if e.shop_id is not null then',
+		'if tg_table_schema = ''payroll'' or tg_table_name = ''content_acceptance'' then e.shop_id := null; end if; if e.shop_id is not null then'); end $$`)
+	if found := ofShop(t, d.Owner, ofEntity); len(found) != 0 {
+		t.Errorf("SYS-06/S16 after the entries go to the legal entity: %v", found)
+	}
+}
+
+func TestTwoAtOnce(t *testing.T) {
+	d, pools := setup(t)
+	exec(t, pools.Owner, "delete from platform.audit_log")
+	both := func(t *testing.T, work ...func(*testing.T)) {
+		var all sync.WaitGroup
+		for _, one := range work {
+			all.Go(func() { one(t) })
+		}
+		all.Wait()
+	}
+	t.Run("SYS-06/S17", func(t *testing.T) {
+		var runs atomic.Int32
+		var hold sync.WaitGroup
+		hold.Add(2)
+		work := func(device int64, order ...int) func(*testing.T) {
+			first := true
+			return func(t *testing.T) {
+				if err := d.Write(t.Context(), db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
+					runs.Add(1)
+					if err := audit.Do(ctx, tx, "box.counted", ""); err != nil {
+						return err
+					}
+					for i, id := range order {
+						if i == 1 && first { // both hold one row before they ask for the other
+							first = false
+							hold.Done()
+							hold.Wait()
+						}
+						if _, err := tx.Exec(ctx, "update stock.box set qty = qty + 1 where id = $1", id); err != nil {
+							return err
+						}
+					}
+					return nil
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		both(t, work(4, 1, 2), work(5, 2, 1))
+		got := list(t, pools.Owner, "select device_id || ' ' || entity_id || ' ' || count(*) from platform.audit_log group by device_id, entity_id order by 1")
+		if want := []string{"4 1 1", "4 2 1", "5 1 1", "5 2 1"}; runs.Load() != 3 || !slices.Equal(got, want) {
+			t.Errorf("%d runs, got %v, want %v", runs.Load(), got, want)
+		}
+	})
+	exec(t, pools.Owner, "delete from platform.audit_log; update stock.box set name = 'old', qty = 5 where id = 1")
+	t.Run("SYS-06/S18", func(t *testing.T) {
+		changed := make(chan struct{})
+		rename := func(device int64, name string, before, after func(context.Context)) func(*testing.T) {
+			return func(t *testing.T) {
+				if err := d.Write(t.Context(), db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
+					before(ctx)
+					if err := audit.Do(ctx, tx, "box.renamed", ""); err != nil {
+						return err
+					}
+					_, err := tx.Exec(ctx, "update stock.box set name = $1 where id = 1", name)
+					after(ctx)
+					return err
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		none := func(context.Context) {}
+		both(t,
+			rename(4, "first", none, func(ctx context.Context) {
+				close(changed)
+				for { // until the second one waits for the row
+					var waits bool
+					if err := pools.Owner.QueryRow(ctx, "select exists (select from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database())").Scan(&waits); err != nil {
+						t.Error(err)
+						return
+					}
+					if waits {
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}),
+			rename(5, "second", func(context.Context) { <-changed }, none))
+		got := list(t, pools.Owner, "select concat_ws(' ', device_id, before, after) from platform.audit_log order by id")
+		if want := []string{`4 {"name": "old"} {"name": "first"}`, `5 {"name": "first"} {"name": "second"}`}; !slices.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	})
 }

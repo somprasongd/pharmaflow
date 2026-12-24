@@ -32,6 +32,15 @@ select session_user = sqlc.arg(name)::text;
 -- name: HasAccount :one
 select exists (select from pg_catalog.pg_roles where rolname = sqlc.arg(name)::text);
 
+-- name: LostRights :one
+-- True in a backup that was restored without its rights (pg_restore -x): there every account may call the functions
+-- that run as the owner. No migration leaves one like that (db/S11), so a database that was only migrated is never this.
+select exists (
+  select from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('platform', 'org') and p.prosecdef
+    and exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)
+);
+
 -- name: IsMigrated :one
 -- False too when the migration that lets this account look at the version did not run yet, and in a copy
 -- where this account may create temporary types: Migrate takes that away.
@@ -47,9 +56,10 @@ select exists (
 select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user;
 
--- name: MustGiveDatabase :many
--- The owner of the database and what that account must run, when CloseDatabase would fail for this one.
-select format('%s รัน: alter database %I owner to %I', pg_get_userbyid(d.datdba), d.datname, session_user)::text from pg_catalog.pg_database d
+-- name: MustBeClosed :many
+-- The owner of the database and what that account must run, when CloseDatabase would fail for this one. Taking
+-- the right away needs nothing but being the owner, and gives nothing to the account that migrates.
+select format('%s รัน: revoke temporary on database %I from public, %I', pg_get_userbyid(d.datdba), d.datname, sqlc.arg(app)::text)::text from pg_catalog.pg_database d
 where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
   and has_database_privilege(sqlc.arg(app)::text, d.oid, 'temporary');
 

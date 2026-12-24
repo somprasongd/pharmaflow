@@ -22,6 +22,8 @@ var (
 	ErrOwner  = errors.New("บัญชีใน PF_DATABASE_URL มีสิทธิ์มากเกินไป ร้านหนึ่งอาจเห็นข้อมูลของอีกร้าน ให้ใช้บัญชี pharmaflow_app ที่ไม่ได้เป็นเจ้าของสิ่งใด ไม่มีสิทธิ์พิเศษ และไม่อยู่ในกลุ่มของบัญชีอื่น")
 	ErrNotApp = errors.New("บัญชีใน PF_DATABASE_URL ต้องเป็น pharmaflow_app")
 
+	ErrNoRights = errors.New("ฐานข้อมูลนี้กู้คืนมาโดยไม่มีสิทธิ์ของบัญชีติดมาด้วย ให้กู้จากไฟล์สำรองลงฐานใหม่อีกครั้ง โดยไม่ใส่ -x (--no-acl) และ -O (--no-owner) ทั้งใน pg_dump และ pg_restore แล้วรันคำสั่ง pharmaflow migrate")
+
 	ErrNotOwner         = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ไม่ใช่เจ้าของตาราง ให้ใช้บัญชี")
 	ErrNotDatabaseOwner = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ไม่ใช่เจ้าของฐานข้อมูล ให้เจ้าของคือ")
 	ErrAppMigrates      = errors.New("บัญชีใน PF_OWNER_DATABASE_URL ต้องเป็นบัญชีเจ้าของตาราง ไม่ใช่ pharmaflow_app")
@@ -69,7 +71,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 			return 0, errors.Join(fmt.Errorf("%w %s", ErrNotOwner, other[0]), err)
 		}
 	}
-	if fix, err := account.MustGiveDatabase(ctx, app); err != nil {
+	if fix, err := account.MustBeClosed(ctx, app); err != nil {
 		return 0, err
 	} else if len(fix) > 0 {
 		return 0, fmt.Errorf("%w %s", ErrNotDatabaseOwner, fix[0])
@@ -85,8 +87,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 }
 
 // Check is what the server asks before it starts. It reports ErrOwner or ErrNotApp when row security
-// may not hold for this account, and ErrBehind or ErrAhead when the structure does not match this
-// program. The server never changes the structure by itself: an upgrade does it in a copy (ADR 0016).
+// may not hold for this account, ErrNoRights for a backup that was restored without its rights, and
+// ErrBehind or ErrAhead when the structure does not match this program. The server never changes the
+// structure by itself: an upgrade does it in a copy (ADR 0016).
 func Check(ctx context.Context, pool *pgxpool.Pool) error {
 	account := accountdb.New(pool)
 	if strong, err := account.IsTooStrong(ctx); err != nil {
@@ -98,6 +101,12 @@ func Check(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	} else if !isApp {
 		return ErrNotApp
+	}
+	// before IsMigrated: migrate does not bring the rights back
+	if lost, err := account.LostRights(ctx); err != nil {
+		return err
+	} else if lost {
+		return ErrNoRights
 	}
 	// goose would try to create its table, which this account may not
 	if migrated, err := account.IsMigrated(ctx); err != nil {

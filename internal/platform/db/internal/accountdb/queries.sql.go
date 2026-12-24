@@ -78,15 +78,33 @@ func (q *Queries) IsTooStrong(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
-const mustGiveDatabase = `-- name: MustGiveDatabase :many
-select format('%s รัน: alter database %I owner to %I', pg_get_userbyid(d.datdba), d.datname, session_user)::text from pg_catalog.pg_database d
+const lostRights = `-- name: LostRights :one
+select exists (
+  select from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('platform', 'org') and p.prosecdef
+    and exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)
+)
+`
+
+// True in a backup that was restored without its rights (pg_restore -x): there every account may call the functions
+// that run as the owner. No migration leaves one like that (db/S11), so a database that was only migrated is never this.
+func (q *Queries) LostRights(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, lostRights)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const mustBeClosed = `-- name: MustBeClosed :many
+select format('%s รัน: revoke temporary on database %I from public, %I', pg_get_userbyid(d.datdba), d.datname, $1::text)::text from pg_catalog.pg_database d
 where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
   and has_database_privilege($1::text, d.oid, 'temporary')
 `
 
-// The owner of the database and what that account must run, when CloseDatabase would fail for this one.
-func (q *Queries) MustGiveDatabase(ctx context.Context, app string) ([]string, error) {
-	rows, err := q.db.Query(ctx, mustGiveDatabase, app)
+// The owner of the database and what that account must run, when CloseDatabase would fail for this one. Taking
+// the right away needs nothing but being the owner, and gives nothing to the account that migrates.
+func (q *Queries) MustBeClosed(ctx context.Context, app string) ([]string, error) {
+	rows, err := q.db.Query(ctx, mustBeClosed, app)
 	if err != nil {
 		return nil, err
 	}
