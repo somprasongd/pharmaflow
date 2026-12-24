@@ -1,0 +1,127 @@
+// Tests of which gates run, and of the pass. See test/scenarios/gate.md.
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { always, repo, verified } from './gate-repo.mjs'
+import { pass, passFor, sameAsRepo, upToDate, verify } from './verify.mjs'
+
+const quiet = () => {}
+test('gate/S1 a document runs the first gates and make check', async (t) => {
+  const r = repo(t)
+  r.write('docs/a.md', 'x\n')
+  const { ok, calls, receipt } = await verified(r)
+  assert.deepEqual([ok, receipt.risk], [true, 'low'])
+  assert.deepEqual(calls, [...always, 'scenarios', 'lint'])
+})
+
+test('gate/S2 code runs the tests, and the pass names the screens', async (t) => {
+  const r = repo(t)
+  r.write('web/src/api/stock.ts', 'export const a = 1\n')
+  r.write('web/src/features/stock/lots.tsx', "import { a } from '@/api/stock'\n")
+  r.write('internal/modules/stock/stock.go', 'package stock\n')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  r.write('internal/modules/stock/stock.go', 'package stock\n\nconst A = 1\n')
+  const go = await verified(r)
+  assert.deepEqual(go.calls, [...always, 'scenarios', 'lint', 'goTests', 'vulnerabilities'])
+  assert.deepEqual(go.receipt.screens, { all: ['stock'], smoke: [] })
+  assert.match(go.text, /ต้องเปิดดูเอง: ครบ: stock/)
+  r.write('web/src/features/stock/lots.tsx', "import { a } from '@/api/stock'\na()\n")
+  r.write('web/src/features/stock/lots.test.tsx', "import './lots'\n")
+  assert.deepEqual((await verified(r)).calls, [...always, 'scenarios', 'changed web tests: lots.test.tsx', 'build'], 'Go did not change since it passed')
+})
+
+test('gate/S3 a change to the gate runs everything from the start', async (t) => {
+  const r = repo(t)
+  r.write('web/src/a.test.ts', '')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  r.write('Makefile', 'x:\n')
+  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: a.test.ts', 'vulnerabilities', 'build'])
+})
+
+test('gate/S8 the pass and the screen say that the owner must be asked', async (t) => {
+  const r = repo(t)
+  r.write('a_test.go', 'package a\n\nfunc TestA(t *testing.T) {\n}\n')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  r.remove('a_test.go')
+  const { ok, receipt, text } = await verified(r)
+  assert.equal(ok, true)
+  assert.deepEqual(receipt.weakened, ['a_test.go: ลบไฟล์ทดสอบ'])
+  assert.match(text, /ต้องถามเจ้าของก่อน merge/)
+})
+
+test('gate/S5 commits that cancel each other out are still scanned', async (t) => {
+  const r = repo(t)
+  r.write('b.txt', 'b\n')
+  r.commit('add')
+  r.remove('b.txt')
+  r.commit('remove')
+  const same = await verified(r)
+  assert.deepEqual([same.ok, same.calls], [true, ['publishable']])
+  assert.equal((await verified(r, { publishable: 'found' })).ok, false)
+  assert.deepEqual(readdirSync(join(r.root, '.verify')), [], 'nothing to merge, so no pass')
+})
+
+test('gate/S9 the pass belongs to exactly this code', async (t) => {
+  const r = repo(t)
+  r.write('a.txt', 'two\n')
+  r.write('new file ก.txt', 'x\n')
+  assert.deepEqual(r.change().changed, ['a.txt', 'new file ก.txt'])
+  assert.equal(await passFor(r.root, 'main'), undefined)
+  assert.equal((await verified(r)).ok, true)
+  assert.equal(await passFor(r.root, 'main'), undefined, 'the last commit is not what was checked')
+  assert.match(r.git('status', '--short'), /^ M a\.txt/, 'nothing was staged')
+  r.commit('same code')
+  assert.equal((await passFor(r.root, 'main')).risk, 'high', 'a commit keeps the pass')
+  const file = join(r.root, '.verify', `${r.change().tree}.json`)
+  const text = readFileSync(file, 'utf8')
+  writeFileSync(file, text.replace(/"day": "[^"]+"/, '"day": "2020-01-01"'))
+  assert.equal(await passFor(r.root, 'main'), undefined, 'made on another day')
+  writeFileSync(file, text)
+  r.git('commit', '--quiet', '--amend', '--message', 'as Other Pharm does')
+  await assert.rejects(passFor(r.root, 'main'), /ข้อความ commit/)
+  r.git('commit', '--quiet', '--amend', '--message', 'fine')
+  r.write('a.txt', 'two!\n')
+  assert.equal(await passFor(r.root, 'main'), undefined)
+})
+
+test('gate/S10 no pass when a gate fails, cannot run, or the code moves', async (t) => {
+  const r = repo(t)
+  r.write('a.go', 'package a\n')
+  assert.equal((await verified(r)).ok, true)
+  const file = join(r.root, '.verify', `${r.change().tree}.json`)
+  assert.ok(existsSync(file))
+  const broken = await verified(r, { scenarios: 'ENOENT' })
+  assert.equal(broken.ok, false)
+  assert.match(broken.text, /ตรวจไม่ได้: ENOENT/)
+  assert.ok(!broken.calls.includes('goTests'), 'later gates do not start')
+  assert.ok(!existsSync(file), 'an older pass for the same code is gone')
+  const moved = await pass(r.root, r.change(), [[{ name: 'edit', run: async () => r.write('a.go', 'package b\n') }]], {}, quiet)
+  assert.equal(moved.ok, false)
+  assert.ok(!existsSync(join(r.root, '.verify', `${r.change().tree}.json`)))
+})
+
+test('gate/S10 no pass when this machine differs from the repo', (t) => {
+  const r = repo(t)
+  sameAsRepo(r.root)
+  r.write('.git/info/exclude', 'local.go\n')
+  r.write('internal/local.go', 'package internal\n')
+  assert.throws(() => sameAsRepo(r.root), /internal\/local\.go/)
+  r.remove('internal/local.go')
+  const lock = (version) => JSON.stringify({ packages: { '': {}, 'node_modules/a': { version }, 'node_modules/other-system': { version, optional: true } } })
+  r.write('package-lock.json', lock('1.0.0'))
+  assert.throws(() => sameAsRepo(r.root), /make setup/)
+  r.write('node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/a': { version: '1.0.0' } } }))
+  sameAsRepo(r.root)
+  r.write('package-lock.json', lock('1.0.1'))
+  assert.throws(() => sameAsRepo(r.root), /node_modules\/a/)
+})
+
+test('gate/S4 generated code that is out of date', async (t) => {
+  const r = repo(t)
+  await upToDate(r.root, async () => {})
+  await assert.rejects(upToDate(r.root, async () => r.write('api.gen.go', 'new\n')), /api\.gen\.go/)
+})

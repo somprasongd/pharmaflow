@@ -2,7 +2,10 @@
   "$schema": "../node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react", "unicorn", "oxc"],
   "categories": { "correctness": "error", "suspicious": "error" },
-  "rules": { "react/react-in-jsx-scope": "off" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/no-danger": "error"
+  },
   "ignorePatterns": ["src/api/**"],
   "overrides": [
     {

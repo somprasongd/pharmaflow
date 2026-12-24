@@ -31,6 +31,8 @@ pharmaflow/
 ├─ drug-content/            ต้นฉบับเนื้อหายาของโครงการเป็น CSV ออกรุ่นแยกจากโปรแกรม ไม่มี TMT
 ├─ test/
 │  ├─ cases/                กรณีทดสอบกลาง Go และ TypeScript ใช้ไฟล์เดียวกัน
+│  ├─ scenarios/            เกิดอะไร ต้องได้ผลอะไร หนึ่งไฟล์ต่อรหัสฟีเจอร์
+│  ├─ manual/               ขั้นตอนที่ต้องใช้คนทดสอบ
 │  ├─ compat/               ข้อมูลจากทุกรุ่นที่แจกแล้ว (ข้อ 7)
 │  └─ e2e/ shop/ random/    เบราว์เซอร์ · Windows Sandbox · สุ่มขายและคืน
 ├─ deploy/                  windows/, vps/ (Compose, Caddy)
@@ -176,7 +178,8 @@ packages/rules/src/
 | `rules` ไม่ import ของอื่น | กติกา import ของ Oxlint | เพิ่มพร้อม `packages/rules` |
 | โค้ดที่สร้างอัตโนมัติตรงกับต้นทาง | CI สร้างใหม่แล้วเทียบ | ใช้แล้ว |
 | ไลบรารีที่แจกไปกับโปรแกรมใช้สัญญาอนุญาตที่ยอมรับแล้ว | `make gen` อ่านสัญญาแล้วเขียน THIRD-PARTY-NOTICES ถ้าเจอสัญญาอื่นจะหยุด | ใช้แล้ว |
-| ไม่มีชื่อต้องห้ามหรือไฟล์ TMT ใน repo | CI | ยังไม่ลอง |
+| ไม่มีชื่อต้องห้ามหรือข้อมูล TMT ใน repo | `make verify` ก่อน push | ใช้แล้ว |
+| ทุก scenario มีการทดสอบที่อ้างเลข | `make check` | ใช้แล้ว |
 
 `tools/boundaries/modules.txt` เป็นต้นทางของช่อง "เรียกใช้" ในตารางข้อ 3 แก้ที่ไฟล์นั้นก่อนแล้วแก้ตารางตาม · ใช้ Oxlint แทน ESLint เพราะ typescript-eslint ยังไม่รองรับ TypeScript 7
 
@@ -209,7 +212,8 @@ packages/rules/src/
 | `make test` | กติกา เว็บ และ Go กับ PostgreSQL จริง | มีแล้ว ยกเว้นกติกา |
 | `make migration name=…` | สร้างไฟล์ migration ลำดับถัดไป | P1.1 |
 | `make installer` | รวมเป็นตัวติดตั้ง Windows | P1.1 |
-| `make e2e` | ทดสอบในเบราว์เซอร์ | P1.3 |
+| `make verify` | รันเฉพาะที่งานนี้ต้องตรวจก่อน merge แล้วออกใบผ่าน ([11](11-ai-sdlc.md) ข้อ 4) | มีแล้ว ยกเว้นการทดสอบหน้าจอ |
+| `make e2e` | ทดสอบในเบราว์เซอร์ | P1.1 |
 | `make compat` | ทดสอบกับข้อมูลทุกรุ่นที่แจกแล้ว | P1.6 |
 
 - เพิ่มคำสั่งเมื่อใช้ได้จริงเท่านั้น
@@ -227,13 +231,13 @@ packages/rules/src/
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
 - `drug-content.yml` สร้างแพ็กเกจเนื้อหายาจาก tag ของเนื้อหา แล้วลง GitHub Pages ร้านกดโหลดเอง ([ADR 0024](../adr/0024-drug-content-packs.md)) · ยังไม่ได้สร้าง
 
-**วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `make check` และ `make test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
+**วิธีแก้งานหนึ่งเรื่อง** ([11](11-ai-sdlc.md)): แก้เอกสารแบบ → เขียน scenario → เขียนการทดสอบ → แก้ในส่วนเดียว → `make verify` → รีวิว → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
 
 ## 10. สร้างส่วนไหนเมื่อไร
 
 | ช่วงใน [แผน](https://github.com/somprasongd/pharmaflow/milestones) | เริ่มมี |
 |---|---|
-| P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) |
+| P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) `test` (scenarios, e2e) |
 | P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
 | P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `helper` `web/src/local` `web/src/device` |
 | P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |

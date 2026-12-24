@@ -1,0 +1,270 @@
+// make verify: run what this change needs, and write a pass for exactly this code
+// (docs/design/11-ai-sdlc.md section 4). What must hold is in test/scenarios/gate.md.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseDiff, weakened } from './guard.mjs'
+import { impact, isGenerated, readGoImports, readWebImports } from './impact.mjs'
+import { govulncheck } from './pinned.mjs'
+import { publishable } from './publish.mjs'
+import { git, refuse, Refused, root as here, run } from './run.mjs'
+import { checks, memory, reads, today } from './steps.mjs'
+import { unstable, webTests } from './web-tests.mjs'
+
+// The Git tree of the files as they are now, committed or not. The real index is left alone.
+export function treeOf(root) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-tree-'))
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, 'index') }
+    git(root, ['read-tree', 'HEAD'], env)
+    git(root, ['add', '--all'], env)
+    return git(root, ['write-tree'], env)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// When every file was last written. Shows a file that changed and changed back, which the tree does not.
+function writtenIn(root) {
+  const files = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0').filter(Boolean)
+  return new Map(files.map((f) => { const s = statSync(join(root, f), { throwIfNoEntry: false }); return [f, s ? `${s.mtimeMs} ${s.ctimeMs} ${s.size}` : ''] }))
+}
+
+export function changeSince(root, main = 'origin/main') {
+  const base = git(root, ['merge-base', 'HEAD', main])
+  const tree = treeOf(root)
+  const who = { GIT_AUTHOR_NAME: 'gate', GIT_AUTHOR_EMAIL: 'gate@localhost', GIT_COMMITTER_NAME: 'gate', GIT_COMMITTER_EMAIL: 'gate@localhost' }
+  return {
+    base,
+    tree,
+    // A commit that no branch points to, so Git can compare files that are not committed yet.
+    snapshot: git(root, ['commit-tree', tree, '-p', base, '-m', 'make verify'], who),
+    changed: git(root, ['diff', '--name-only', '--no-renames', '-z', base, tree]).split('\0').filter(Boolean),
+  }
+}
+
+/**
+ * The pass for the last commit, made today, or undefined. make merge asks this before it pushes, so work that
+ * was checked but not committed does not count.
+ * A pass is about the files. Commits made since then, and their messages, are read again here.
+ */
+export async function passFor(root, main) {
+  const change = changeSince(root, main)
+  const file = join(root, '.verify', `${change.tree}.json`)
+  if (!existsSync(file) || git(root, ['rev-parse', 'HEAD^{tree}']) !== change.tree) return undefined
+  const receipt = JSON.parse(readFileSync(file, 'utf8'))
+  if (receipt.day !== today()) return undefined
+  await publishable(root, change)
+  return receipt
+}
+
+/**
+ * Runs groups of gates in order; gates in one group run side by side, and all of them finish. A gate
+ * returns a note, or throws. Anything that stops a gate from finishing counts as not passed.
+ * A gate with a key is not run again when that key passed before. It may also add keys of its own
+ * parts to the list it is given. writes: files of the repo that the gate writes itself; such a gate
+ * is alone in its group. Results are kept as soon as a gate ends, so a run that is stopped
+ * halfway loses only the gates that were busy.
+ */
+export async function pass(root, change, groups, about = {}, log = console.log, remember) {
+  const results = []
+  rmSync(join(root, '.verify', `${change.tree}.json`), { force: true })
+  // While no file is written, the tree cannot change either. That is much quicker to look at.
+  let written = writtenIn(root)
+  let moved = treeOf(root) !== change.tree
+  for (const group of groups) {
+    const show = (r) => {
+      log(`${r.ok ? 'ผ่าน   ' : 'ไม่ผ่าน'} ${r.name} (${r.reused ? 'ผลเดิม' : `${r.seconds} วินาที`})${r.note ? `\n${r.note.replace(/^/gm, '        ')}` : ''}`)
+      return r
+    }
+    const done = await Promise.all(group.map(async ({ name, key, writes, run }) => {
+      if (key && remember.passed(key)) return show({ name, ok: true, note: remember.note(key), seconds: 0, reused: true })
+      const parts = []
+      const same = () => {
+        const now = writtenIn(root)
+        if (now.size !== written.size || [...now].some(([f, at]) => at !== written.get(f) && !writes?.(f))) return false
+        if (!writes) return true
+        written = now
+        return treeOf(root) === change.tree
+      }
+      // Nobody knows which version of a file the gate read when a file was written since it started.
+      const end = (result) => {
+        if (!same()) moved = true
+        else {
+          for (const part of parts) remember.keep(part.key, part.ok, part.note)
+          if (key) remember.keep(key, result.ok, result.ok ? result.note : '')
+        }
+        return show(result)
+      }
+      const start = Date.now()
+      const seconds = () => Math.round((Date.now() - start) / 100) / 10
+      try {
+        const note = (await run(parts)) ?? ''
+        return end({ name, ok: true, note: [note, key && remember.failed(key) && unstable].filter(Boolean).join('\n'), seconds: seconds() })
+      } catch (e) {
+        return end({ name, ok: false, note: e instanceof Refused ? e.message : `ตรวจไม่ได้: ${e.message}`, seconds: seconds() })
+      }
+    }))
+    results.push(...done)
+    if (moved) {
+      log('ไม่ผ่าน โค้ดเปลี่ยนระหว่างตรวจ ให้รันใหม่')
+      return { ok: false, results }
+    }
+    if (done.some((r) => !r.ok)) return { ok: false, results }
+  }
+  if (treeOf(root) !== change.tree) {
+    log('ไม่ผ่าน โค้ดเปลี่ยนระหว่างตรวจ ให้รันใหม่')
+    return { ok: false, results }
+  }
+  const receipt = { tree: change.tree, base: change.base, day: remember?.day ?? today(), at: new Date().toISOString(), ...about, gates: results }
+  mkdirSync(join(root, '.verify'), { recursive: true })
+  writeFileSync(join(root, '.verify', `${change.tree}.json`), `${JSON.stringify(receipt, null, 2)}\n`)
+  return { ok: true, results, receipt }
+}
+
+export async function upToDate(root, generate) {
+  const before = treeOf(root)
+  await generate()
+  const stale = git(root, ['diff', '--name-only', before, treeOf(root)])
+  if (stale) refuse(`โค้ดที่สร้างอัตโนมัติไม่ตรงกับต้นทาง สร้างให้ใหม่แล้ว ตรวจดูแล้วรันอีกครั้ง:\n${stale}`)
+}
+
+/** The gates see this machine, the pass is about the repo. Refuse when the two differ. */
+export function sameAsRepo(root) {
+  const others = (...ignore) => git(root, ['ls-files', '--others', '-z', ...ignore, '--', 'api', 'cmd', 'db', 'design-system', 'drug-content', 'internal', 'packages', 'test', 'tools', 'web']).split('\0').filter(Boolean)
+  const seen = new Set(others('--exclude-standard'))
+  const hidden = others('--exclude-per-directory=.gitignore').filter((f) => !seen.has(f))
+  if (hidden.length) refuse(`ไฟล์ที่ถูกซ่อนด้วยการตั้งค่าของเครื่องนี้ จะไม่ไปกับ repo:\n${hidden.join('\n')}`)
+
+  const installed = join(root, 'node_modules', '.package-lock.json')
+  if (!existsSync(join(root, 'package-lock.json'))) return
+  if (!existsSync(installed)) refuse('ยังไม่ได้ลงไลบรารี ให้รัน make setup')
+  const packages = (file) => Object.entries(JSON.parse(readFileSync(file, 'utf8')).packages).filter(([path, p]) => path.includes('node_modules/') && !p.link)
+  const have = new Map(packages(installed).map(([path, p]) => [path, p.version]))
+  const wrong = packages(join(root, 'package-lock.json')).filter(([path, p]) => have.get(path) !== p.version && !(p.optional && !have.has(path))).map(([path]) => path)
+  if (wrong.length) refuse(`ไลบรารีที่ลงไว้ไม่ตรงกับ package-lock.json ให้รัน make setup: ${wrong.slice(0, 5).join(', ')}`)
+}
+
+/** now, before: Map of id → text. before() is only asked when there is something to compare. */
+export async function newProblems(now, before) {
+  if (!now.size) return ''
+  const old = await before()
+  const fresh = [...now].filter(([id]) => !old.has(id))
+  if (fresh.length) refuse(`ช่องโหว่ที่งานนี้เพิ่มเข้ามา:\n${fresh.map(([, text]) => text).join('\n')}`)
+  return `ช่องโหว่ที่มีอยู่ก่อนแล้ว ไม่ขวางงานนี้ แต่ต้องเปิดงานด่วน (อย่าเขียนรายละเอียดใน issue สาธารณะ):\n${[...now.values()].join('\n')}`
+}
+
+// The scanner cannot read source code in the newest Go yet, so it reads the built program.
+async function goVulnerabilities(root) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-vuln-'))
+  try {
+    const program = join(dir, 'pharmaflow.exe')
+    await run(root, 'go', ['build', '-o', program, './cmd/pharmaflow'])
+    return calledVulnerabilities(await run(root, await govulncheck(), ['-mode=binary', '-format=json', program]))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export function calledVulnerabilities(text) {
+  // The output is one JSON object after another, each closed by a brace at the start of a line.
+  const items = text.split(/^\}\r?$/m).filter((t) => t.trim()).map((t) => JSON.parse(`${t}}`))
+  if (!items.some((i) => i.config)) throw new Error('อ่านผลของ govulncheck ไม่ได้')
+  const summary = new Map(items.filter((i) => i.osv).map(({ osv }) => [osv.id, osv.summary]))
+  return new Map(items.filter((i) => i.finding?.trace[0].function).map(({ finding: f }) => [f.osv, `${f.osv} ${f.trace[0].module} ${f.trace[0].version ?? ''} ${summary.get(f.osv) ?? ''} แก้ในรุ่น ${f.fixed_version ?? 'ยังไม่มี'}`]))
+}
+
+function npmVulnerabilities(root) {
+  let text
+  // npm is a script on Windows and needs a shell. It also exits with 1 when it finds something.
+  try { text = execFileSync('npm audit --json', { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { text = e.stdout }
+  return seriousPackages(JSON.parse(text))
+}
+
+export function seriousPackages(report) {
+  if (!report.vulnerabilities) throw new Error(report.message ?? report.error?.summary ?? 'npm audit ไม่ตอบ')
+  const serious = (v) => ['high', 'critical'].includes(v.severity)
+  return new Map(Object.values(report.vulnerabilities).flatMap((v) => v.via.filter((a) => typeof a === 'object' && serious(a)).map((a) => [a.url, `${a.name} ${a.severity} ${a.title} ${a.url}`])))
+}
+
+async function vulnerabilities(root, base, changed) {
+  const atBase = async (read) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pf-base-'))
+    try {
+      git(root, ['worktree', 'add', '--detach', dir, base])
+      return await read(dir)
+    } finally {
+      try { git(root, ['worktree', 'remove', '--force', dir]) } catch { rmSync(dir, { recursive: true, force: true }) }
+    }
+  }
+  const [inGo, inNpm] = await Promise.all([goVulnerabilities(root), npmVulnerabilities(root)])
+  const notes = [
+    await newProblems(inGo, () => atBase(goVulnerabilities)),
+    await newProblems(inNpm, () => (changed.includes('package-lock.json') ? atBase(npmVulnerabilities) : inNpm)),
+  ]
+  return notes.filter(Boolean).join('\n')
+}
+
+/** Which gates run for this change. does: what each gate calls, so a test can look without running them. */
+export function gatesFor(root, change, needs, remember, does = real) {
+  const step = (name, reads, run, ...more) => ({ name, key: remember.key(name, reads, ...more), run })
+  const dist = (f) => /(^|\/)dist\//.test(f)
+  return [
+    [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
+    [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
+    needs.generate && [{ ...step('โค้ดที่สร้างอัตโนมัติ', reads.generated, () => upToDate(root, () => does.generate(root))), writes: (f) => isGenerated(f) || /^go\.(mod|sum)$/.test(f) }],
+    does.checks(root).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
+    !needs.docsOnly && [
+      step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
+      needs.web !== 'none' && { name: 'การทดสอบเว็บ', run: (parts) => does.webTests(root, remember, needs.web === 'changed' ? change.base : undefined, parts) },
+      step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
+    ].filter(Boolean),
+    needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
+  ].filter(Boolean)
+}
+const real = {
+  publishable,
+  sameAsRepo,
+  checks,
+  webTests,
+  vulnerabilities,
+  generate: (root) => run(root, process.execPath, ['tools/gen.mjs']),
+  goTests: async (root, name) => {
+    const packages = (await run(root, process.execPath, ['tools/test.mjs', name])).split(/\r?\n/).filter((l) => /^ok\s/.test(l))
+    const kept = packages.filter((l) => l.endsWith('(cached)')).length
+    return `รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`
+  },
+  build: async (root) => { await run(root, 'make', ['build']) },
+}
+
+export async function verify(root, { main, does, log = console.log } = {}) {
+  const change = changeSince(root, main)
+  const remember = memory(root, change.tree)
+  if (!change.changed.length) {
+    // Commits that cancel each other out still show what they held.
+    const { ok } = await pass(root, change, gatesFor(root, change, { docsOnly: true }, remember, does).slice(0, 1), {}, log, remember)
+    rmSync(join(root, '.verify', `${change.tree}.json`), { force: true })
+    log('ไม่มีไฟล์ใดต่างจาก main')
+    return { ok }
+  }
+  const needs = impact(change.changed, { goImports: readGoImports(root), webImports: readWebImports(root) })
+  const weaker = weakened(parseDiff(git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])))
+  const { screens } = needs
+  log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันชุดเต็ม' : 'รันเฉพาะที่กระทบ'}`)
+  const result = await pass(root, change, gatesFor(root, change, needs, remember, does), { risk: needs.risk, full: needs.full, screens, screensTested: false, weakened: weaker }, log, remember)
+  if (screens.all.length || screens.smoke.length) {
+    log(`\nหน้าจอที่กระทบ ยังไม่มีการทดสอบหน้าจออัตโนมัติ ต้องเปิดดูเอง:${screens.all.length ? ` ครบ: ${screens.all.join(', ')}` : ''}${screens.smoke.length ? ` เส้นทางหลัก: ${screens.smoke.join(', ')}` : ''}`)
+  }
+  if (weaker.length) log(`\nอาจลดด่าน ต้องถามเจ้าของก่อน merge:\n${weaker.map((w) => `  - ${w}`).join('\n')}`)
+  return result
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  try { git(here, ['fetch', '--quiet', 'origin', 'main']) } catch { console.log('ติดต่อ GitHub ไม่ได้ เทียบกับ main ที่มีในเครื่อง') }
+  const { ok, receipt } = await verify(here)
+  if (receipt) console.log(`\nผ่าน · ใบผ่าน .verify/${receipt.tree}.json`)
+  else if (!ok) console.log('\nไม่ผ่าน ไม่มีใบผ่าน')
+  process.exitCode = ok ? 0 : 1
+}

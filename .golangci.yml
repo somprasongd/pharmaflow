@@ -1,0 +1,21 @@
+# Go lint rules. Run by make check. Turning a rule off needs the owner's decision (docs/design/11).
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    presets:
+      - std-error-handling # defer x.Close() without looking at the error
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

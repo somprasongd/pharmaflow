@@ -1,0 +1,69 @@
+// The web tests for make verify. Remembers each test file on its own.
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import { resolve } from './impact.mjs'
+import { bin, refuse, root as here, run } from './run.mjs'
+import { reads } from './steps.mjs'
+
+// Reads files in a way that the paths in the code do not show.
+const hidden = /import\.meta\.glob|['"](node:|(fs|child_process)(\/\w+)?['"])|\bimport\(\s*[^'"\s]|\bfrom\s*['"]\.\.?['"]/
+
+/**
+ * Test file → which files it reads: every path that its code names, directly or through others, and
+ * everything that is not code in web/src. A path that leads to no file makes the test read all.
+ */
+export function readsOfTests(root, files) {
+  const code = new Set(files.filter((f) => /^web\/src\/.*\.[cm]?[jt]sx?$/.test(f)))
+  const text = (f) => readFileSync(join(root, f), 'utf8')
+  const setup = files.some((f) => /^web\/vite(st)?\.config\.\w+$/.test(f) && /setupFiles|globalSetup|src\//.test(text(f)))
+  const seen = new Map()
+  const named = (f) => {
+    if (!seen.has(f)) {
+      const paths = [...text(f).matchAll(/['"`]((?:\.{1,2}|@)\/[^'"`]*)['"`]/g)].map(([, p]) => resolve(root, p.startsWith('@/') ? `web/src/${p.slice(2)}` : posix.join(posix.dirname(f), p)))
+      seen.set(f, { paths: paths.filter(Boolean), clear: paths.every(Boolean) && !hidden.test(text(f)) })
+    }
+    return seen.get(f)
+  }
+  return new Map(files.filter((f) => /^(web|design-system|packages)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f)).map((test) => {
+    const found = new Set([test])
+    for (const f of found) if (code.has(f)) for (const to of named(f).paths) found.add(to)
+    const all = setup || !code.has(test) || [...found].some((f) => code.has(f) && !named(f).clear)
+    return [test, all ? reads.web : (f) => found.has(f) || (reads.web(f) && !code.has(f))]
+  }))
+}
+
+export const unstable = 'เคยไม่ผ่านทั้งที่ไม่มีไฟล์ใดเปลี่ยน การทดสอบอาจไม่นิ่ง หรือตอนนั้นเครื่องไม่พร้อม'
+
+/** since: a commit to compare with, or undefined for all tests. parts collects { key, ok, note } to keep. */
+export async function webTests(root, memory, since, parts, vitest = realVitest) {
+  const keys = new Map([...readsOfTests(root, memory.files)].map(([test, reads]) => [test, memory.key(test, reads)]))
+  const left = [...keys].filter(([, key]) => !memory.passed(key)).map(([test]) => test)
+  const kept = [...keys].filter(([, key]) => memory.passed(key) && memory.note(key)).map(([test, key]) => `${test}: ${memory.note(key)}`)
+  if (!left.length) return [`ใช้ผลเดิม ${keys.size} ไฟล์`, ...kept].join('\n')
+  const { failure, errors, results } = await vitest(root, left, since)
+  // Nobody knows which file an error outside the tests came from, so then no file counts as passed.
+  const shaky = left.filter((test) => results.get(test) && memory.failed(keys.get(test)))
+  if (!errors) for (const [test, ok] of results) if (keys.has(test)) parts.push({ key: keys.get(test), ok, note: shaky.includes(test) ? unstable : '' })
+  if (failure || errors) throw failure ?? new Error(`มี error นอกการทดสอบ ${errors} รายการ`)
+  const without = [...results].filter(([, ok]) => !ok).map(([test]) => test)
+  if (without.length) refuse(`ไม่มีการทดสอบในไฟล์ หรือรันไม่จบ: ${without.join(', ')}`)
+  const missing = since ? [] : left.filter((test) => !results.has(test))
+  if (missing.length) throw new Error(`Vitest ไม่ได้รัน ${missing.join(', ')}`)
+  return [`รัน ${results.size} ไฟล์ · ใช้ผลเดิม ${keys.size - left.length} ไฟล์`, ...kept, ...shaky.map((test) => `${test}: ${unstable}`)].join('\n')
+}
+
+export async function realVitest(root, tests, since) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-vitest-'))
+  try {
+    const report = join(dir, 'report.json')
+    const path = (f) => join(root, f).replaceAll('\\', '/')
+    const args = [bin('vitest'), 'run', ...tests.map(path), ...(since ? ['--changed', since] : []), '--passWithNoTests', '--reporter=default', `--reporter=${join(here, 'tools/web-reporter.mjs').replaceAll('\\', '/')}`]
+    const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
+    if (!existsSync(report)) throw failure ?? new Error('Vitest ไม่ได้เขียนผล')
+    const { files, errors } = JSON.parse(readFileSync(report, 'utf8'))
+    return { failure, errors, results: new Map(files.map(([f, state, tests]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), tests > 0 && ['passed', 'skipped'].includes(state)])) }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}

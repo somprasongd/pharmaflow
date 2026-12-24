@@ -1,6 +1,8 @@
 node_modules/
 /.tools/
 /bin/
+/.verify/
 /web/dist/*
 !/web/dist/.keep
 .env
+/.claude/worktrees/

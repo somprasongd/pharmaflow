@@ -1,0 +1,89 @@
+// The steps of make check, and what every step of make verify reads. make verify keeps a result
+// until one of those files changes, so a second run goes on from what did not pass.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { golangciLint } from './pinned.mjs'
+import { bin, git, refuse, run } from './run.mjs'
+import { scenarioProblems } from './scenarios.mjs'
+
+const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
+const npm = (f) => /^package(-lock)?\.json$/.test(f)
+const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
+const isTest = (f) => /\.test\.mjs$/.test(f)
+
+export const reads = {
+  generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
+  go,
+  web,
+  libraries: (f) => go(f) || npm(f),
+  build: (f) => go(f) || web(f),
+}
+
+/** { name, reads, run }. A step without reads runs every time. */
+export function checks(root) {
+  const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args)
+  return [
+    { name: 'รูปแบบโค้ด Go', run: () => gofmt(root) },
+    { name: 'test scenario', run: () => { const p = scenarioProblems(root); if (p.length) refuse(p.join('\n')) } },
+    { name: 'lint โค้ด Go', reads: (f) => go(f) || f === '.golangci.yml', run: async () => run(root, await golangciLint(), ['run', './...']) },
+    // Reads the whole repo through other commands, which the Go cache does not notice.
+    { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...']) },
+    { name: 'ชนิดของโค้ดเว็บ', reads: web, run: () => node('web', bin('typescript', 'tsc'), '--noEmit')() },
+    { name: 'lint โค้ดเว็บ', reads: web, run: () => node('web', bin('oxlint'), '--config', '.oxlintrc.json', '--deny-warnings', 'src')() },
+    // Also reads every document that DESIGN.md links to.
+    { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
+    ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
+      name: file,
+      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)),
+      run: node('.', '--test', file),
+    })),
+  ]
+}
+
+async function gofmt(root) {
+  const files = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.go', ':!spikes']).split('\0').filter((f) => f && existsSync(join(root, f)))
+  const unformatted = files.length ? (await run(root, 'gofmt', ['-l', ...files])).trim() : ''
+  if (unformatted) refuse(`ยังไม่ได้จัดรูปแบบด้วย gofmt:\n${unformatted}`)
+}
+
+// Files that no step reads. Any other file that no step names counts as read by every step.
+const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
+const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
+const runsSteps = (f) => /^tools\/(steps|verify|web-tests|web-reporter|impact|run|pinned|test)\.mjs$/.test(f)
+export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
+
+// Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.
+function machine(root) {
+  const { GOGCCFLAGS, ...goSettings } = JSON.parse(execFileSync('go', ['env', '-json'], { cwd: root, encoding: 'utf8' }))
+  const settings = Object.entries(process.env).filter(([k]) => /^(PF_|VITE_)|^(NODE_OPTIONS|NODE_ENV|TZ)$/.test(k)).sort()
+  return [process.version, goSettings, settings]
+}
+
+export const today = () => new Date().toLocaleDateString('sv')
+
+/**
+ * What passed today on this machine. A new day starts over: lists of vulnerabilities and programs
+ * outside the repo change without a file changing here.
+ */
+export function memory(root, tree, day = today()) {
+  const dir = join(root, '.verify', 'steps')
+  if (existsSync(dir)) for (const f of readdirSync(dir)) if (!f.startsWith(day)) rmSync(join(dir, f), { force: true })
+  const files = git(root, ['ls-tree', '-r', '-z', tree]).split('\0').filter(Boolean).map((l) => { const [info, file] = l.split('\t'); return [file, info] })
+  const outside = [day, machine(root)]
+  const path = (key, ending) => join(dir, `${day}-${key}.${ending}`)
+  return {
+    day,
+    files: files.map(([file]) => file),
+    /** The name of a result: the same only when everything the step reads is the same. */
+    key: (name, reads, ...more) => createHash('sha256').update(JSON.stringify([name, more, outside, files.filter(([f]) => !/^spikes\//.test(f) && (reads(f) || everyStepReads(f)))])).digest('hex').slice(0, 40),
+    passed: (key) => existsSync(path(key, 'passed')),
+    failed: (key) => existsSync(path(key, 'failed')),
+    note: (key) => readFileSync(path(key, 'passed'), 'utf8'),
+    keep(key, ok, note = '') {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(path(key, ok ? 'passed' : 'failed'), note)
+    },
+  }
+}
