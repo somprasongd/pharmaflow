@@ -153,7 +153,7 @@ packages/rules/src/
 | เครื่องพิมพ์รุ่นใหม่ | repo ของ POS agent | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
 | รายงานใหม่ | `report` และหน้าใน `features/report` | ส่วนที่บันทึกข้อมูล |
 | สีหรือธีม | `design-system` | หน้าจอแต่ละหน้า |
-| เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ + ตัดสินว่าร่องรอยเก็บค่าของช่องนั้นหรือไม่ แล้วลงใน `shown` หรือ `hidden` ของ `internal/platform/audit/audit_test.go` ([05](05-data-model.md) กติกา 15) | ส่วนอื่น |
+| เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ + ตัดสินว่าร่องรอยเก็บค่าของช่องนั้นหรือไม่ แล้วลงใน `shown` หรือ `hidden` ของ `internal/platform/audit/audit_test.go` ([05](05-data-model.md) กติกา 15) ถ้าเก็บค่า migration ต้องสร้าง trigger `platform.trace` ใหม่ที่ระบุช่องครบทั้งช่องเดิมและช่องใหม่ + ค่าตัวอย่างของช่องใน `data` ของ `internal/platform/db/db_test.go` | ส่วนอื่น |
 | เพิ่มตาราง | migration ใหม่ที่มี `grant`, สิทธิ์รายแถว และ trigger `platform.trace` ([05](05-data-model.md) กติกา 15) + ทุกช่องใน `shown` หรือ `hidden` เหมือนแถวบน + แถวตัวอย่างใน `data` ของ `internal/platform/db/db_test.go` | ส่วนอื่น |
 | งานเรื่องใหม่ทั้งเรื่อง | โฟลเดอร์ใหม่ใน `modules` และ `features` + ลงทะเบียนใน `server` และ `tools/boundaries/modules.txt` + migration `<เลข>_platform_<เรื่อง>.sql` ที่สร้าง schema ชื่อเดียวกัน | ส่วนเดิม เว้นแต่ต้องเรียกใช้ |
 

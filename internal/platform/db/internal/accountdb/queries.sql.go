@@ -57,22 +57,6 @@ func (q *Queries) IsMigrated(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
-const isOwner = `-- name: IsOwner :one
-select not exists (
-  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
-)
-`
-
-// Whether the tables belong to this account, or there are none yet. Another one, even an administrator, may not
-// change rows without saying why (platform.trace), so its upgrade would stop halfway.
-func (q *Queries) IsOwner(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, isOwner)
-	var not_exists bool
-	err := row.Scan(&not_exists)
-	return not_exists, err
-}
-
 const isTooStrong = `-- name: IsTooStrong :one
 select exists (
   select from pg_catalog.pg_roles me where me.rolname = session_user
@@ -92,6 +76,60 @@ func (q *Queries) IsTooStrong(ctx context.Context) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const mustGiveDatabase = `-- name: MustGiveDatabase :many
+select format('%s รัน: alter database %I owner to %I', pg_get_userbyid(d.datdba), d.datname, session_user)::text from pg_catalog.pg_database d
+where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
+  and has_database_privilege($1::text, d.oid, 'temporary')
+`
+
+// The owner of the database and what that account must run, when CloseDatabase would fail for this one.
+func (q *Queries) MustGiveDatabase(ctx context.Context, app string) ([]string, error) {
+	rows, err := q.db.Query(ctx, mustGiveDatabase, app)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const otherOwner = `-- name: OtherOwner :many
+select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
+`
+
+// The owner of the tables, when that is another account. No other account, not even an administrator, may change
+// rows without saying why (platform.trace), so its upgrade would stop halfway.
+func (q *Queries) OtherOwner(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, otherOwner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setScope = `-- name: SetScope :execrows

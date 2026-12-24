@@ -41,13 +41,17 @@ select exists (
     and not has_database_privilege(current_database(), 'temporary')
 );
 
--- name: IsOwner :one
--- Whether the tables belong to this account, or there are none yet. Another one, even an administrator, may not
--- change rows without saying why (platform.trace), so its upgrade would stop halfway.
-select not exists (
-  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
-);
+-- name: OtherOwner :many
+-- The owner of the tables, when that is another account. No other account, not even an administrator, may change
+-- rows without saying why (platform.trace), so its upgrade would stop halfway.
+select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user;
+
+-- name: MustGiveDatabase :many
+-- The owner of the database and what that account must run, when CloseDatabase would fail for this one.
+select format('%s รัน: alter database %I owner to %I', pg_get_userbyid(d.datdba), d.datname, session_user)::text from pg_catalog.pg_database d
+where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
+  and has_database_privilege(sqlc.arg(app)::text, d.oid, 'temporary');
 
 -- name: CloseDatabase :exec
 select platform.close_database();
