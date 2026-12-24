@@ -3,11 +3,24 @@ package drugref
 import (
 	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 )
 
-// Merge says that a number the shop already has now belongs to another main number. Every rule that
-// the shop accepted for Was then speaks of Now, so the shop has to hear of it.
+// Moves is what now leads to another ingredient than in the pack the shop has. Nothing in it is
+// wrong, but rules that the shop accepted, or products that it matched by name, may now lead to
+// another drug, so the shop has to hear of it.
+type Moves struct {
+	Merges []Merge
+	Names  []NameMove
+}
+
+// Merge says that a number the shop already has now belongs to another main number.
 type Merge struct{ ID, Was, Now string }
+
+// NameMove says that a name left the ingredient Was and now belongs to Now, both of them main
+// numbers. Name is as the new pack writes it. A name that only followed a merge is not here.
+type NameMove struct{ Name, Was, Now string }
 
 // follows checks what may never happen between two versions of the register, one after the other or
 // further apart. The builder and the reader both use it. before is nil when there was none.
@@ -85,10 +98,11 @@ func (p *Pack) keepsMeaning(before *Pack) error {
 	return nil
 }
 
-// merges lists, in order, the numbers of before that have another main number now.
-func (p *Pack) merges(before *Pack) (list []Merge) {
+// moves compares two packs that passed check.
+func (p *Pack) moves(before *Pack) (Moves, error) {
+	var found Moves
 	if before == nil {
-		return nil
+		return found, nil
 	}
 	now := map[string]string{}
 	for _, i := range p.Ingredients {
@@ -96,10 +110,23 @@ func (p *Pack) merges(before *Pack) (list []Merge) {
 	}
 	for _, i := range before.Ingredients {
 		if was := cmp.Or(i.MergedInto, i.ID); now[i.ID] != "" && now[i.ID] != was {
-			list = append(list, Merge{i.ID, was, now[i.ID]})
+			found.Merges = append(found.Merges, Merge{i.ID, was, now[i.ID]})
 		}
 	}
-	return list
+	had, err := before.names()
+	if err != nil {
+		return Moves{}, err
+	}
+	has, err := p.names()
+	if err != nil {
+		return Moves{}, err
+	}
+	for _, form := range slices.Sorted(maps.Keys(had)) {
+		if was, is := had[form].by, has[form].by; is != "" && is != now[was] {
+			found.Names = append(found.Names, NameMove{has[form].name, was, is})
+		}
+	}
+	return found, nil
 }
 
 // version is 0 when there is no pack.

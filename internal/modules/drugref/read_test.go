@@ -224,8 +224,8 @@ func TestVersions(t *testing.T) {
 			t.Error(err)
 		}
 		other := build(t, first, source("2", strings.Replace(ingredients, "สมมติ 1", "สมมติ 8", 1), "", ""))
-		if p, _, err := ReadPack(other, two, nil); err == nil || p != nil {
-			t.Error("accepted other content with the same number")
+		if p, _, err := ReadPack(other, two, nil); !errors.Is(err, ErrDoesNotFollow) || p != nil {
+			t.Errorf("other content with the same number: got %v", err)
 		}
 	})
 	t.Run("OPS-06/S8 newer format", func(t *testing.T) {
@@ -316,7 +316,7 @@ func TestHostile(t *testing.T) {
 	zeros := make([]byte, 400<<20)
 	t.Run("OPS-06/S9 grows when opened", func(t *testing.T) {
 		bomb := zipped(t, append(entries(without(files, "aliases.csv")), entry{"aliases.csv", zeros})...)
-		sparing(t, func() { notRead(t, bomb, "ใหญ่") })
+		sparing(t, 6, func() { notRead(t, bomb, "ใหญ่") })
 	})
 	t.Run("OPS-06/S9 grows a little in every file", func(t *testing.T) {
 		list := entries(files)
@@ -324,7 +324,7 @@ func TestHostile(t *testing.T) {
 			list = append(list, entry{fmt.Sprintf("f%d.csv", i), zeros[:maxExpanded/2]})
 		}
 		bomb := zipped(t, list...)
-		sparing(t, func() { notRead(t, bomb, "ใหญ่") })
+		sparing(t, 6, func() { notRead(t, bomb, "ใหญ่") })
 	})
 	t.Run("OPS-06/S9 grows and hides it", func(t *testing.T) {
 		var out bytes.Buffer
@@ -355,7 +355,7 @@ func TestHostile(t *testing.T) {
 		if err := w.Close(); err != nil {
 			t.Fatal(err)
 		}
-		sparing(t, func() { notRead(t, out.Bytes(), "aliases.csv") })
+		sparing(t, 6, func() { notRead(t, out.Bytes(), "aliases.csv") })
 	})
 	t.Run("OPS-06/S9 more rows than there are numbers", func(t *testing.T) {
 		rows := noChanges + strings.Repeat("1,ING-00001,urgent,x\n", 100_001)
@@ -374,9 +374,38 @@ func TestHostile(t *testing.T) {
 	} {
 		t.Run("OPS-06/S9 many "+name, func(t *testing.T) {
 			file := repack(t, good, func(files map[string][]byte) { files["aliases.csv"] = []byte(text) })
-			sparing(t, func() { notRead(t, file, "aliases.csv บรรทัด") })
+			sparing(t, 6, func() { notRead(t, file, "aliases.csv บรรทัด") })
 		})
 	}
+
+	t.Run("OPS-06/S9 letters that become many", func(t *testing.T) {
+		// One of these letters stands for a sentence of eighteen.
+		var rows strings.Builder
+		rows.WriteString(ingredients)
+		for i := 10; i < 30_000; i++ {
+			fmt.Fprintf(&rows, "ING-%05d,%s%05d,,,x\n", i, strings.Repeat("\ufdfa", 280), i)
+		}
+		file := repack(t, good, func(files map[string][]byte) { files["ingredients.csv"] = []byte(rows.String()) })
+		sparing(t, 6, func() { notRead(t, file, "U+FDFA") })
+	})
+	t.Run("OPS-06/S9 as much as there may be", func(t *testing.T) {
+		// Every name as long as it may be, and twice as long when it is compared.
+		var rows strings.Builder
+		rows.WriteString("id,name_en,name_th,merged_into,source\n")
+		for i := 1; rows.Len() < maxExpanded-100_000; i++ {
+			end := strings.Map(func(r rune) rune { return 'a' + r - '0' }, fmt.Sprintf("%05d", i))
+			fmt.Fprintf(&rows, "ING-%05d,%s%s,%s%s,,x\n", i, strings.Repeat("æ", 295), end, strings.Repeat("ก", 295), end)
+		}
+		file := repack(t, good, func(files map[string][]byte) {
+			files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
+		})
+		installed := read(t, file)
+		sparing(t, 20, func() {
+			if _, _, err := ReadPack(file, installed, nil); err != nil {
+				t.Error(err)
+			}
+		})
+	})
 
 	t.Run("OPS-06/S9 long text in a message", func(t *testing.T) {
 		long := strings.Repeat("x", 1<<20)
@@ -429,15 +458,15 @@ func without(files map[string][]byte, name string) map[string][]byte {
 	return rest
 }
 
-// sparing fails when f takes much more memory than the largest pack that is allowed. A buffer that
-// grows is counted at every size it had.
-func sparing(t *testing.T, f func()) {
+// sparing fails when f takes more memory than so many times the largest pack that is allowed. What is
+// freed on the way counts too, and a buffer that grows counts at every size it had.
+func sparing(t *testing.T, times uint64, f func()) {
 	t.Helper()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	f()
 	runtime.ReadMemStats(&after)
-	if used := after.TotalAlloc - before.TotalAlloc; used > 6*maxExpanded {
+	if used := after.TotalAlloc - before.TotalAlloc; used > times*maxExpanded {
 		t.Errorf("took %d MB", used>>20)
 	}
 }

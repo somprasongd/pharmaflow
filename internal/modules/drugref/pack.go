@@ -2,7 +2,6 @@ package drugref
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -13,8 +12,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/text/unicode/norm"
 )
 
 // Format is the newest format this program reads and the one it writes. A new column or a new
@@ -204,10 +201,6 @@ func isID(pattern *regexp.Regexp, column, id string) error {
 	return nil
 }
 
-func isName(column, text string) error {
-	return errors.Join(isText(column, text, maxName), noCode(column, text), notFromTMT(column, text))
-}
-
 // A source is where the project's own reading comes from.
 func isSource(text string) error {
 	if text == "" {
@@ -240,15 +233,22 @@ func isHidden(r rune) bool {
 
 var (
 	address   = regexp.MustCompile(`https?://\S+`)
-	reference = regexp.MustCompile(`(^|[^0-9A-Za-z])((ING|ALI)-\d{5}|PMID:? ?\d{1,8})\b`)
+	reference = regexp.MustCompile(`(^|[^A-Za-z\p{Nd}])(?:(?:ING|ALI)-\d{5}|PMID [1-9]\d{0,7})($|[^A-Za-z\p{Nd}])`)
 	longCode  = regexp.MustCompile(`\p{Nd}{5}`) // TMT codes and barcodes are longer than a year
-	// Thai has no spaces between words, so only a Latin letter next to it makes TMT part of another word.
-	tmt = regexp.MustCompile(`(?i)(^|[^a-z])t[ .-]{0,2}m[ .-]{0,2}t(ids?|codes?)?($|[^a-z])|thai\s+medicines?\s+terminology|ส[ .]{0,2}ม[ .]{0,2}ส[ .]{0,2}ท([^ก-๎]|$)|สมสท|รหัสยามาตรฐาน(ของ)?ไทย`)
+	// Thai has no spaces between words, so only a Latin letter before it makes TMT part of another
+	// word. Letters after it do not: files and columns of TMT have such names.
+	tmt = regexp.MustCompile(`(?i)(^|[^a-z])(tmt|t[ .-]{0,2}m[ .-]{0,2}t($|[^a-z]))|thai\s+medicines?\s+terminology|thai\s+health\s+information\s+standards|` +
+		`ส[ .]{0,2}ม[ .]{0,2}ส[ .]{0,2}ท([^ก-๎]|$)|สมสท|รหัส(ยามาตรฐาน|มาตรฐานยา)(ของ)?ไทย|มาตรฐานระบบข้อมูลสุขภาพ`)
 )
 
 // withoutReferences takes out the long numbers that are not codes: the project's own, and the number
-// of an article in PubMed. Everything else that is long needs the address of the article.
-func withoutReferences(text string) string { return reference.ReplaceAllString(text, "$1 ") }
+// of an article in PubMed, written in one way only. Everything else that is long needs the address of the article.
+func withoutReferences(text string) string {
+	for range 2 { // one character can be the end of one number and the start of the next
+		text = reference.ReplaceAllString(text, "$1 $2")
+	}
+	return text
+}
 
 // noCode finds a code that was pasted by mistake. It does not find one that is hidden on purpose.
 func noCode(column, text string) error {
@@ -304,61 +304,11 @@ func (p *Pack) check() error {
 			return fmt.Errorf("%s อ้างเลข %s ซึ่งไม่มี", a.ID, a.IngredientID)
 		}
 	}
-	if err := p.checkNames(ingredients); err != nil {
+	// The shop's TMT is matched by name, so one name may not lead to two ingredients.
+	if _, err := p.names(); err != nil {
 		return err
 	}
 	return p.checkChanges(seen)
-}
-
-var (
-	amThenTone = regexp.MustCompile(`(\x{0E4D}[\x{0E48}-\x{0E4B}]*)\x{0E32}([\x{0E48}-\x{0E4B}]+)`)
-	thaiMarks  = regexp.MustCompile(`[\x{0E31}\x{0E34}-\x{0E3A}\x{0E47}-\x{0E4E}]{2,}`)
-	lookAlike  = strings.NewReplacer("\u0E40\u0E40", "\u0E41", "\u0E45", "\u0E32") // two sara e are sara ae; the long sign is sara aa
-)
-
-// canonical gives equal texts for names that look the same but were typed or copied in another way.
-// It is only for comparing: a name is stored and given out as it was written.
-func canonical(name string) string {
-	name = strings.ToLower(norm.NFKC.String(name)) // also takes sara am apart
-	name = lookAlike.Replace(strings.Join(strings.Fields(name), " "))
-	name = amThenTone.ReplaceAllString(name, "${1}${2}\u0E32")
-	return thaiMarks.ReplaceAllStringFunc(name, func(marks string) string {
-		m := []rune(marks)
-		slices.Sort(m)
-		m = slices.Compact(m)
-		if slices.Contains(m, '\u0E34') && slices.Contains(m, '\u0E4D') { // sara i with a ring is sara ue
-			m = slices.DeleteFunc(m, func(r rune) bool { return r == '\u0E34' || r == '\u0E4D' })
-			m = slices.Insert(m, 0, '\u0E36')
-		}
-		return string(m)
-	})
-}
-
-// The shop's TMT is matched by name, so one name may not lead to two ingredients.
-func (p *Pack) checkNames(ingredients map[string]Ingredient) error {
-	main := func(id string) string { return cmp.Or(ingredients[id].MergedInto, id) }
-	owner := map[string]string{}
-	take := func(name, id string) error {
-		name = canonical(name)
-		if other, ok := owner[name]; ok && other != main(id) {
-			return fmt.Errorf("ชื่อเดียวกันเป็นของทั้ง %s และ %s", other, main(id))
-		}
-		if name != "" {
-			owner[name] = main(id)
-		}
-		return nil
-	}
-	for _, i := range p.Ingredients {
-		if err := errors.Join(take(i.NameEN, i.ID), take(i.NameTH, i.ID)); err != nil {
-			return err
-		}
-	}
-	for _, a := range p.Aliases {
-		if err := take(a.Name, a.IngredientID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (p *Pack) checkChanges(present map[string]bool) error {

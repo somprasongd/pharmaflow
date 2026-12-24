@@ -18,6 +18,9 @@ var (
 	ErrOlder = errors.New("แพ็กเกจเก่ากว่ารุ่นที่ใช้อยู่")
 	// ErrNewerFormat means only a newer program can read the pack.
 	ErrNewerFormat = errors.New("แพ็กเกจใช้รูปแบบที่ใหม่กว่าโปรแกรมรุ่นนี้ ต้องอัปเดตโปรแกรมก่อน")
+	// ErrDoesNotFollow means that the pack is whole, but not a later version of the one the shop has:
+	// one of the two is not from the project, or was given out by mistake.
+	ErrDoesNotFollow = errors.New("แพ็กเกจไม่ต่อจากชุดที่ใช้อยู่")
 )
 
 const manifestFile = "manifest.json"
@@ -61,16 +64,20 @@ func ParseLatest(data []byte) (Release, error) {
 // (ADR 0024).
 //
 // installed is the pack the shop has, with its whole list of changes, and nil when it has none. A
-// number may not mean something else than it did there. The merges are the numbers of it that now
-// belong to another ingredient: the caller tells the pharmacist before an accepted rule moves.
+// number may not mean something else than it did there. Moves is what now leads to another ingredient
+// all the same: the caller tells the pharmacist before an accepted rule speaks of another drug.
 //
 // The checksum shows that a file is whole, not who made it: packs are not signed.
-func ReadPack(file []byte, installed *Pack, announced *Release) (*Pack, []Merge, error) {
+func ReadPack(file []byte, installed *Pack, announced *Release) (*Pack, Moves, error) {
 	p, err := readPack(file, installed, announced)
 	if err != nil {
-		return nil, nil, err
+		return nil, Moves{}, err
 	}
-	return p, p.merges(installed), nil
+	moves, err := p.moves(installed)
+	if err != nil {
+		return nil, Moves{}, fmt.Errorf("ชุดที่ใช้อยู่: %w", err)
+	}
+	return p, moves, nil
 }
 
 func readPack(file []byte, installed *Pack, announced *Release) (*Pack, error) {
@@ -99,7 +106,7 @@ func readPack(file []byte, installed *Pack, announced *Release) (*Pack, error) {
 	case m.Version < had:
 		return nil, fmt.Errorf("%w (รุ่น %d ใช้อยู่รุ่น %d)", ErrOlder, m.Version, had)
 	case m.Version == had && sum != installed.SHA256:
-		return nil, fmt.Errorf("แพ็กเกจรุ่น %d นี้ไม่ใช่ไฟล์เดียวกับที่ใช้อยู่", m.Version)
+		return nil, fmt.Errorf("%w: รุ่น %d เหมือนกันแต่เป็นคนละไฟล์", ErrDoesNotFollow, m.Version)
 	}
 	files, err := unpack(z)
 	if err != nil {
@@ -117,7 +124,7 @@ func readPack(file []byte, installed *Pack, announced *Release) (*Pack, error) {
 		return nil, err
 	}
 	if err := p.follows(installed); err != nil {
-		return nil, fmt.Errorf("ไม่ต่อจากรุ่นที่ใช้อยู่: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrDoesNotFollow, err)
 	}
 	return p, nil
 }

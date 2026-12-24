@@ -261,6 +261,7 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S4 change of a version to come", "changes.csv", noChanges + "2,ING-00001,urgent,เหตุผลสมมติ\n", "ING-00001"},
 		{"OPS-06/S4 one Thai name for two", "ingredients.csv", ingredients + "ING-00004,Made-up X,ตัวยาสมมติ ก,,เอกสารสมมติ\n", "ING-00004"},
 		{"OPS-06/S4 one English name for two", "ingredients.csv", ingredients + "ING-00004,MADE-UP A,,,เอกสารสมมติ\n", "ING-00004"},
+		{"OPS-06/S4 one name for two, written another way", "ingredients.csv", ingredients + "ING-00004,Máde-Up  Ä,,,เอกสารสมมติ\n", "ING-00001 และ ING-00004"},
 		{"OPS-06/S4 number zero", "aliases.csv", aliases + "ALI-00000,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number of another list", "aliases.csv", aliases + "ING-00004,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number written another way", "ingredients.csv", ingredients + "ING-4,Made-up X,,,เอกสารสมมติ\n", "id"},
@@ -268,6 +269,7 @@ func TestWrongContent(t *testing.T) {
 
 		{"OPS-06/S5 code in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up " + code + ",เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 barcode in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง " + barcode + "\n", "source"},
+		{"OPS-06/S5 more Thai digits than an article has", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + barcode[:8] + strings.Repeat("๑", 4) + "\n", "source"},
 		{"OPS-06/S5 Thai digits", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up " + strings.Repeat("๑", 7) + ",เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 code in a reason", "changes.csv", noChanges + "1,ING-00001,urgent," + code + "\n", "reason"},
 		{"OPS-06/S5 code after a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ซ้ำกับ ALI-00002 " + code + "\n", "reason"},
@@ -321,48 +323,10 @@ func TestWrongContent(t *testing.T) {
 		build(t, nil, source("1", ingredients+"ING-00004,Made-up B,,ING-00002,เอกสารสมมติ\n", "", ""))
 	})
 
-	// Two ways to write what looks the same.
-	for name, pair := range map[string][2]string{
-		"sara am in two parts":             {"สมมติก\u0E33", "สมมติก\u0E4D\u0E32"},
-		"sara am after a tone":             {"สมมติก\u0E49\u0E33", "สมมติก\u0E49\u0E4D\u0E32"},
-		"tone inside sara am":              {"สมมติก\u0E49\u0E33", "สมมติก\u0E4D\u0E49\u0E32"},
-		"tone after sara am":               {"สมมติก\u0E49\u0E33", "สมมติก\u0E33\u0E49"},
-		"two sara e":                       {"สมมติ\u0E41ก", "สมมติ\u0E40\u0E40ก"},
-		"tone before a vowel above":        {"สมมติก\u0E35\u0E48", "สมมติก\u0E48\u0E35"},
-		"tone before a vowel below":        {"สมมติก\u0E38\u0E48", "สมมติก\u0E48\u0E38"},
-		"tone twice":                       {"สมมติก\u0E48า", "สมมติก\u0E48\u0E48า"},
-		"sara i with a ring":               {"สมมติก\u0E36", "สมมติก\u0E34\u0E4D"},
-		"sara i with a tone and a ring":    {"สมมติก\u0E36\u0E48", "สมมติก\u0E34\u0E48\u0E4D"},
-		"long sign for sara aa":            {"สมมติก\u0E32", "สมมติก\u0E45"},
-		"accent apart":                     {"Mad\u00e9-up", "Made\u0301-up"},
-		"letters of full width":            {"Made-up", "\uff2d\uff41de-up"},
-		"space that does not break a line": {"Made up X", "Made\u00a0up  X"},
-	} {
-		t.Run("OPS-06/S4 looks the same: "+name, func(t *testing.T) {
-			for _, now := range []string{
-				ingredients + "ING-00004," + pair[0] + ",,,x\nING-00005," + pair[1] + ",,,x\n",
-				ingredients + "ING-00004,," + pair[0] + ",,x\nING-00005,," + pair[1] + ",,x\n",
-			} {
-				notBuilt(t, nil, source("1", now, "", ""), "ING-00004")
-			}
-			// Written the way it was given, also when it is the unusual one.
-			p := read(t, build(t, nil, source("1", ingredients+"ING-00004,"+pair[1]+",,,x\n", "", "")))
-			if got := p.Ingredients[3].NameEN; got != pair[1] {
-				t.Errorf("wrote %+q, got %+q", pair[1], got)
-			}
-		})
-	}
-	t.Run("OPS-06/S4 looks different", func(t *testing.T) {
-		now := ingredients
-		for i, name := range []string{"กา", "ก่า", "ก้า", "กำ", "ก่ำ", "เก", "แก", "เกา", "กิ", "กึ", "กี", "กื", "กุ", "กู", "ก็", "กํ", "Made", "Mad\u00e9", "Made 2", "Made 3", "Made-2"} {
-			now += fmt.Sprintf("ING-%05d,สมมติ%s,,,x\n", 10+i, name)
-		}
-		build(t, nil, source("1", now, "", ""))
-	})
-
 	for _, text := range []string{
 		"TMT รอบสมมติ", "จากTMT รอบสมมติ", "อ้างอิงTMT", "รายการยาTMTรอบสมมติ", "tmt2569", "TMTID สมมติ", "T.M.T.", "T M T", "สมมติ(TMT)",
 		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ตามสมสทรอบสมมติ", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
+		"TMTRF รอบสมมติ", "จากtmtrf", "TMTTPU", "TMTs", "TMTD made-up", "สมมติ/tmtgpu", "จากสำนักพัฒนามาตรฐานระบบข้อมูลสุขภาพไทย", "รหัสมาตรฐานยาไทย", "Thai Health Information Standards",
 	} {
 		t.Run("OPS-06/S5 from TMT: "+text, func(t *testing.T) {
 			for _, row := range []string{"ING-00004,Made-up X,,," + text, "ING-00004," + text + ",,,x", "ING-00004,," + text + ",,x"} {
@@ -373,19 +337,26 @@ func TestWrongContent(t *testing.T) {
 	}
 	t.Run("OPS-06/S5 not from TMT", func(t *testing.T) {
 		now := ingredients
-		for i, name := range []string{"TMTD made-up", "Made-up XTMT", "Atmtex made-up", "Made-up T-M-Test", "(+)-Made-up", "+Made-up", "-Made-up"} {
+		for i, name := range []string{"Made-up XTMT", "Atmtex made-up", "Made-up T-M-Test"} {
 			now += fmt.Sprintf("ING-%05d,%s,,,x\n", 10+i, name)
 		}
 		build(t, nil, source("1", now, "", ""))
 	})
 	t.Run("OPS-06/S5 speaks of numbers of the project and of articles", func(t *testing.T) {
 		article := strings.Repeat("9", 8)
-		build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,ดูING-00001 และ (ALI-00001) PMID: "+article+"\n", aliases,
-			noChanges+"1,ING-00001,urgent,ซ้ำกับ ALI-00001/ALI-00002 ตามPMID "+article+"\n"))
+		build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,ดูING-00001 และ (ALI-00001) PMID "+article+"\n", aliases,
+			noChanges+"1,ING-00001,urgent,ซ้ำกับ ALI-00001/ALI-00002 ตามPMID "+article+" และ PMID 1\n"))
 	})
+	for _, text := range []string{"PMID: ", "PMID:", "PMID", "PMID  ", "PMID-", "pmid ", "PMID 0", "XPMID ", "PMCID "} {
+		t.Run("OPS-06/S5 article written as "+text, func(t *testing.T) {
+			article := text + strings.Repeat("9", 7)
+			notBuilt(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,"+article+"\n", "", ""), "source")
+			notBuilt(t, nil, source("1", "", "", noChanges+"1,ING-00001,urgent,"+article+"\n"), "reason")
+		})
+	}
 	t.Run("OPS-06/S9 the longest row there may be", func(t *testing.T) {
-		// Quotes are written twice, and these letters take four bytes.
-		name, text := strings.Repeat("𐌰", 300), strings.Repeat("𐌱", 1900)+strings.Repeat(`""`, 100)
+		// Quotes are written twice, and the letters of the source take four bytes.
+		name, text := strings.Repeat("ก", 300), strings.Repeat("𐌱", 1900)+strings.Repeat(`""`, 100)
 		build(t, nil, source("1", ingredients+"ING-00004,"+name+","+name+",,\""+text+"\"\n", "", ""))
 	})
 

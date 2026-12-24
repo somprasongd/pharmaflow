@@ -27,7 +27,7 @@ func run(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("drugpack", flag.ContinueOnError)
 	source := f.String("source", "drug-content", "โฟลเดอร์ต้นฉบับ")
 	previous := f.String("previous", "", "zip ของรุ่นที่แจกอยู่ตอนนี้ เว้นได้เฉพาะรุ่น 1")
-	published := f.String("published", "", "latest.json ที่แจกอยู่ตอนนี้ ใช้ยืนยันว่า -previous เป็นไฟล์ที่แจกจริง")
+	published := f.String("published", "", "latest.json ที่แจกอยู่ตอนนี้ ต้องเข้าคู่กับ -previous และโหลดจากที่แจกจริงทั้งสองไฟล์")
 	to := f.String("out", "", "โฟลเดอร์ว่างที่มีอยู่แล้ว สำหรับวาง zip กับ latest.json")
 	if err := f.Parse(args); err != nil {
 		return err

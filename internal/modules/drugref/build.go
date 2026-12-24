@@ -28,7 +28,8 @@ func BuildPack(source fs.FS, previous, published []byte) (file, latest []byte, e
 	}
 	var before *Pack
 	if previous != nil || published != nil {
-		// A draft with the right number would hide the rows that only the real one has.
+		// Shows only that the two files belong together. Whoever runs this takes both from the page
+		// that shops use: a draft with the right number would hide rows that only the real one has.
 		says, err := ParseLatest(published)
 		if err != nil {
 			return nil, nil, fmt.Errorf("ที่แจกอยู่: %w", err)

@@ -1,6 +1,7 @@
 package drugref
 
 import (
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"reflect"
@@ -34,8 +35,8 @@ func TestRegister(t *testing.T) {
 					setManifest(t, files, "version", version)
 				})
 				read(t, file) // nothing is wrong with it for a shop that has none
-				p, merges, err := ReadPack(file, installed, nil)
-				if err == nil || !strings.Contains(err.Error(), c.want) || p != nil || merges != nil {
+				p, moves, err := ReadPack(file, installed, nil)
+				if !errors.Is(err, ErrDoesNotFollow) || !strings.Contains(err.Error(), c.want) || p != nil || moves.Merges != nil || moves.Names != nil {
 					t.Errorf("version %d: want an error with %q, got %v", version, c.want, err)
 				}
 			}
@@ -49,23 +50,48 @@ func TestRegister(t *testing.T) {
 			"ING-00004,Made-up B main,,,เอกสารสมมติ 3\n" +
 			"ING-00005,Made-up B new,,ING-00004,เอกสารสมมติ 3\n"
 		third := build(t, second, source("3", now, "", urgent))
-		_, merges, err := ReadPack(third, installed, nil)
-		if want := []Merge{{"ING-00002", "ING-00002", "ING-00004"}, {"ING-00003", "ING-00002", "ING-00004"}}; err != nil || !slices.Equal(merges, want) {
-			t.Errorf("got %+v and %v", merges, err)
+		_, moves, err := ReadPack(third, installed, nil)
+		if want := (Moves{Merges: []Merge{{"ING-00002", "ING-00002", "ING-00004"}, {"ING-00003", "ING-00002", "ING-00004"}}}); err != nil || !reflect.DeepEqual(moves, want) {
+			t.Errorf("got %+v and %v", moves, err)
 		}
-		if _, merges, err = ReadPack(third, read(t, third), nil); err != nil || merges != nil {
-			t.Errorf("the same pack again: got %+v and %v", merges, err)
+		if _, moves, err = ReadPack(third, read(t, third), nil); err != nil || !reflect.DeepEqual(moves, Moves{}) {
+			t.Errorf("the same pack again: got %+v and %v", moves, err)
 		}
-		if _, merges, err = ReadPack(third, nil, nil); err != nil || merges != nil {
-			t.Errorf("a shop without a pack: got %+v and %v", merges, err)
+		if _, moves, err = ReadPack(third, nil, nil); err != nil || !reflect.DeepEqual(moves, Moves{}) {
+			t.Errorf("a shop without a pack: got %+v and %v", moves, err)
 		}
+	})
+	t.Run("OPS-06/S15 a name goes to another ingredient", func(t *testing.T) {
+		changes := urgent + "3,ALI-00002,withdrawn,เหตุผลสมมติ\n3,ING-00001,withdrawn,เหตุผลสมมติ\n3,ALI-00001,withdrawn,เหตุผลสมมติ\n"
+		third := build(t, second, source("3",
+			lines[0]+lines[2]+lines[3]+"ING-00004,MADE-UP A,,,เอกสารสมมติ\nING-00005,Made-up C,,,เอกสารสมมติ\n",
+			fewer[0]+"ALI-00003,ING-00005,ชื่ออื่นสมมติ  ข,เอกสารสมมติ\nALI-00004,ING-00003,Made-up D,เอกสารสมมติ\n", changes))
+		want := Moves{Names: []NameMove{{"MADE-UP A", "ING-00001", "ING-00004"}, {"ชื่ออื่นสมมติ  ข", "ING-00002", "ING-00005"}}}
+		if _, moves, err := ReadPack(third, installed, nil); err != nil || !reflect.DeepEqual(moves, want) {
+			t.Errorf("got %+v and %v", moves, err)
+		}
+	})
+	t.Run("OPS-06/S14 the one that is damaged is another matter", func(t *testing.T) {
+		third := build(t, second, source("3", "", "", urgent))
+		if _, _, err := ReadPack(third[:len(third)-9], installed, nil); err == nil || errors.Is(err, ErrDoesNotFollow) {
+			t.Errorf("got %v", err)
+		}
+		if _, _, err := ReadPack(first, installed, nil); !errors.Is(err, ErrOlder) || errors.Is(err, ErrDoesNotFollow) {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("OPS-06/S3 withdrawn twice", func(t *testing.T) {
+		notRead(t, repack(t, second, func(files map[string][]byte) {
+			files["changes.csv"] = []byte(noChanges + "2,ALI-00009,withdrawn,เหตุผลสมมติ\n3,ALI-00009,withdrawn,เหตุผลอื่นสมมติ\n")
+			setManifest(t, files, "version", 3)
+		}), "ประกาศซ้ำ")
 	})
 }
 
 // Whatever the builder lets through one version at a time, a shop can take with any number of
 // versions left out, and hears of every number that has another main number in the end.
 func TestSkipRegister(t *testing.T) {
-	withdrawnLater, merged := 0, 0
+	withdrawnLater, merged, renamed := 0, 0, 0
 	for chain := range 1000 {
 		turn := 0
 		pick := func(n int) int { // the same numbers in every run
@@ -96,34 +122,51 @@ func TestSkipRegister(t *testing.T) {
 				if err := now.follows(had); err != nil {
 					t.Fatalf("OPS-06/S14 chain %d: version %d after %d: %v\n%+v\n%+v", chain, now.Version, had.Version, err, had, now)
 				}
-				var want []Merge
-				for _, a := range had.Ingredients {
-					for _, b := range now.Ingredients {
-						if was, is := mainOf(a), mainOf(b); a.ID == b.ID && was != is {
-							want = append(want, Merge{a.ID, was, is})
+				var want Moves
+				var names []NameMove
+				for _, a := range had.Aliases {
+					for _, b := range now.Aliases {
+						was, is := ownerOf(had, a.IngredientID), ownerOf(now, b.IngredientID)
+						if a.Name == b.Name && ownerOf(now, was) != is && !slices.Contains(names, NameMove{a.Name, was, is}) {
+							names = append(names, NameMove{a.Name, was, is})
 						}
 					}
 				}
-				if got := now.merges(had); !reflect.DeepEqual(got, want) {
-					t.Fatalf("OPS-06/S15 chain %d: got %+v, want %+v", chain, got, want)
+				slices.SortFunc(names, func(a, b NameMove) int { return strings.Compare(a.Name, b.Name) })
+				want.Names = names
+				renamed += len(names)
+				for _, a := range had.Ingredients {
+					for _, b := range now.Ingredients {
+						if was, is := ownerOf(had, a.ID), ownerOf(now, b.ID); a.ID == b.ID && was != is {
+							want.Merges = append(want.Merges, Merge{a.ID, was, is})
+						}
+					}
 				}
-				merged += len(want)
+				if got, err := now.moves(had); err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("OPS-06/S15 chain %d: got %+v and %v, want %+v", chain, got, err, want)
+				}
+				merged += len(want.Merges)
 				if now.Version > had.Version+1 && len(now.numbers()) < len(had.numbers()) {
 					withdrawnLater++
 				}
 			}
 		}
 	}
-	if withdrawnLater < 100 || merged < 100 {
-		t.Errorf("OPS-06/S14 tried only %d withdrawals and %d merges", withdrawnLater, merged)
+	if withdrawnLater < 100 || merged < 100 || renamed < 100 {
+		t.Errorf("OPS-06/S14 tried only %d withdrawals, %d merges and %d names", withdrawnLater, merged, renamed)
 	}
 }
 
-func mainOf(i Ingredient) string {
-	if i.MergedInto != "" {
-		return i.MergedInto
+// ownerOf gives the main number of an ingredient, and nothing when it is not in the pack.
+func ownerOf(p *Pack, id string) string {
+	for _, i := range p.Ingredients {
+		if i.ID == id && i.MergedInto != "" {
+			return i.MergedInto
+		} else if i.ID == id {
+			return id
+		}
 	}
-	return i.ID
+	return ""
 }
 
 // disturb makes one change, right or wrong.
@@ -135,7 +178,7 @@ func disturb(p *Pack, pick func(int) int) {
 		p.Ingredients = append(p.Ingredients, Ingredient{ID: fmt.Sprintf("ING-%05d", n), NameEN: fmt.Sprintf("Made-up %d", n)})
 	case 1:
 		n := 1 + pick(6)
-		p.Aliases = append(p.Aliases, Alias{ID: fmt.Sprintf("ALI-%05d", n), IngredientID: number(), Name: fmt.Sprintf("Other %d", n)})
+		p.Aliases = append(p.Aliases, Alias{ID: fmt.Sprintf("ALI-%05d", n), IngredientID: number(), Name: fmt.Sprintf("Other %d", 1+pick(3))})
 	case 2, 3: // a duplicate, with everything that pointed to it
 		from, to := number(), number()
 		for i := range p.Ingredients {

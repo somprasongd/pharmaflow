@@ -1,0 +1,171 @@
+package drugref
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Every character there is, one by one.
+func TestNameCharacters(t *testing.T) {
+	t.Run("OPS-06/S4 only what is on the list", func(t *testing.T) {
+		readme, err := fs.ReadFile(os.DirFS("../../../drug-content"), "README.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, list, _ := strings.Cut(string(readme), "## อักขระที่ใช้ในชื่อได้")
+		list, _, _ = strings.Cut(list, "\n## ")
+		told := map[rune]bool{' ': true}
+		for _, span := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(list, -1) {
+			for _, r := range span[1] {
+				told[r] = true
+				if unicode.Is(unicode.Latin, r) {
+					told[unicode.ToUpper(r)] = true
+				}
+			}
+		}
+		for r := rune(0); r <= unicode.MaxRune; r++ {
+			if !utf8.ValidRune(r) {
+				continue
+			}
+			err := isWritten("name", string(r))
+			// Some of these may not stand alone, but that is another message.
+			if allowed := err == nil || !strings.Contains(err.Error(), fmt.Sprintf("(U+%04X)", r)); allowed != told[r] {
+				t.Errorf("%q U+%04X: allowed %v, in the README %v", r, r, allowed, told[r])
+			}
+			if n := len([]rune(canonical(string(r)))); n > 2 {
+				t.Errorf("%q becomes %d letters", r, n)
+			}
+		}
+	})
+	t.Run("OPS-06/S4 one dash, one space, one quote, and only marks that are Thai", func(t *testing.T) {
+		for kind, only := range map[string]struct {
+			table *unicode.RangeTable
+			may   string
+		}{
+			"dash":  {unicode.Dash, "-"},
+			"space": {unicode.White_Space, " "},
+			"quote": {unicode.Quotation_Mark, "'"},
+			"mark":  {unicode.M, thaiMarks},
+			"digit": {unicode.N, "0123456789"},
+		} {
+			for r := rune(0); r <= unicode.MaxRune; r++ {
+				if unicode.Is(only.table, r) && (compared[r] != "") != strings.ContainsRune(only.may, r) {
+					t.Errorf("%s %q U+%04X: allowed %v", kind, r, r, compared[r] != "")
+				}
+			}
+		}
+	})
+	t.Run("OPS-06/S4 what looks the same counts as one", func(t *testing.T) {
+		// Written down without looking at the code, also with characters that are not allowed.
+		for _, group := range []string{
+			"-‐‑‒–—―−⁃﹘﹣－", "'’‘‚‛′‵´`ʹʼˈ＇", " \u00a0\u2002\u2009\u202f\u3000", "/⁄∕／", ".·•‧∙⋅․", ",‚，", "(（", ")）", "+＋", "%％", "&＆",
+			"ขฃ", "คฅ", "าๅ", "aAàÁäåāăǎαΑаА", "bBЬΒ", "cCçćčсС", "eEéèêëēěеЕΕ", "gGğǧ", "hHΗН", "iIíìîïīǐıιΙіІ", "kKκΚкК", "lLłĺ", "mMΜМ", "nNñńňηΝ",
+			"oOóòôöőøōǒοοоОσΟ", "pPρрРΡ", "rRř", "sSśšşșѕЅ", "tTťţțτΤтТ", "uUúùûüűūǔμµυ", "vVνѵ", "wWŵωѡ", "xXхХχΧ×", "yYýÿγуУΥ", "zZźžżΖ", "dDďđ", "ÆæӔӕ", "ŒœꟹⱭ"[:4],
+			"βß", "δΔ∆",
+		} {
+			var as string
+			for _, r := range group {
+				if compared[r] == "" {
+					continue
+				}
+				if form := canonical("x" + string(r) + "x"); as == "" {
+					as = form
+				} else if form != as {
+					t.Errorf("%q in %q compares as %q, others as %q", r, group, form, as)
+				}
+			}
+			if as == "" {
+				t.Errorf("nothing in %q is allowed", group)
+			}
+		}
+	})
+}
+
+func TestNames(t *testing.T) {
+	good := build(t, nil, source("1", "", "", ""))
+	for _, c := range []struct{ name, text, want string }{
+		{"hyphen of a word processor", "Made\u2010up", "U+2010) ในชื่อไม่ได้ · ให้พิมพ์ -"},
+		{"hyphen that does not break", "Made\u2011up", "ให้พิมพ์ -"},
+		{"dash", "Made\u2013up", "ให้พิมพ์ -"},
+		{"minus", "(\u2212)-Made", "ให้พิมพ์ -"},
+		{"curved apostrophe", "Maker\u2019s made-up", "ให้พิมพ์ '"},
+		{"prime", "Made 2\u2032", "ให้พิมพ์ '"},
+		{"double quote", `"Made"`, "ให้พิมพ์ '"},
+		{"space that does not break", "Made\u00a0up", "ช่องว่างธรรมดา"},
+		{"times sign", "Made × up", "ให้พิมพ์ x"},
+		{"dot in the middle", "Made·up", "ให้พิมพ์ ."},
+		{"slash of a fraction", "Made\u2044up", "ให้พิมพ์ /"},
+		{"accent apart", "Made\u0301-up", "เป็นตัวเดียว"},
+		{"full width", "\uff2dade-up", "ให้พิมพ์ M"},
+		{"small digit", "Made₂", "เลขธรรมดา"},
+		{"Thai digit", "ตัวยาสมมติ ๒", "ให้พิมพ์ 2"},
+		{"Cyrillic", "M\u0430de-up", "U+0430"},
+		{"Greek that looks Latin", "Made \u03bd", "สะกดชื่ออักษร"},
+		{"letters that became one", "Made ﬁ", "U+FB01"},
+		{"a sentence in one letter", "Made \ufdfa", "U+FDFA"},
+		{"hidden", "Made\U0001d159up", "U+1D159"},
+		{"hidden, of another script", "Made\U00016fe4up", "U+16FE4"},
+		{"old kho khuat", "สมมติ\u0E03", "ให้พิมพ์ ข"},
+		{"old kho khon", "สมมติ\u0E05", "ให้พิมพ์ ค"},
+
+		{"two sara e", "สมมติ\u0E40\u0E40ก", "สระแอ"},
+		{"sara am in two parts", "สมมติก\u0E4D\u0E32", "สระอำ"},
+		{"sara am in two parts after a tone", "สมมติก\u0E49\u0E4D\u0E32", "สระ"},
+		{"tone inside sara am", "สมมติก\u0E4D\u0E49\u0E32", "สระอำ"},
+		{"sara am with the long sign", "สมมติก\u0E4D\u0E45", "สระอำ"},
+		{"tone after sara am", "สมมติก\u0E33\u0E49", "ผิดลำดับ"},
+		{"tone after sara aa", "สมมติก\u0E32\u0E49", "ผิดลำดับ"},
+		{"tone before a vowel above", "สมมติก\u0E48\u0E35", "ผิดลำดับ"},
+		{"tone before a vowel below", "สมมติก\u0E48\u0E38", "ผิดลำดับ"},
+		{"tone twice", "สมมติก\u0E48\u0E48า", "ผิดลำดับ"},
+		{"two vowels above", "สมมติก\u0E34\u0E34", "ผิดลำดับ"},
+		{"sara i with a ring", "สมมติก\u0E34\u0E4D", "ผิดลำดับ"},
+		{"sara i and sara am", "สมมติก\u0E34\u0E33", "ผิดลำดับ"},
+		{"tone before the letter", "สมมติเ\u0E49ก", "ผิดลำดับ"},
+		{"tone on a Latin letter", "Made\u0E48", "ผิดลำดับ"},
+		{"sara e before sara ae", "สมมติ\u0E40\u0E41ก", "ผิดลำดับ"},
+		{"mark after a space", "สมมติ \u0E34ก", "ผิดลำดับ"},
+	} {
+		t.Run("OPS-06/S4 not written like this: "+c.name, func(t *testing.T) {
+			cell := `"` + strings.ReplaceAll(c.text, `"`, `""`) + `"`
+			for _, row := range []string{"ING-00004," + cell + ",,,x\n", "ING-00004,," + cell + ",,x\n"} {
+				notBuilt(t, nil, source("1", ingredients+row, "", ""), c.want)
+				notRead(t, repack(t, good, func(files map[string][]byte) { files["ingredients.csv"] = []byte(ingredients + row) }), c.want)
+			}
+			notBuilt(t, nil, source("1", "", aliases+"ALI-00003,ING-00001,"+cell+",x\n", ""), c.want)
+		})
+	}
+
+	for _, pair := range [][2]string{
+		{"made-up q", "MADE-UP Q"}, {"Made up q", "Made  up q"}, {"Made-up é", "Made-up E"}, {"Made-up ø", "Made-up o"}, {"Made-up ÿ", "Made-up Ÿ"},
+		{"Æmade", "aemade"}, {"œmade", "OEmade"}, {"α-Made", "a-Made"}, {"Δ-Made", "δ-Made"}, {"μ-Made", "u-Made"}, {"สมมติฤๅ", "สมมติฤา"},
+	} {
+		t.Run("OPS-06/S4 one name: "+pair[0]+" and "+pair[1], func(t *testing.T) {
+			notBuilt(t, nil, source("1", ingredients+"ING-00004,"+pair[0]+",,,x\nING-00005,"+pair[1]+",,,x\n", "", ""), "ING-00004")
+			for _, name := range pair { // given out the way it was written
+				p := read(t, build(t, nil, source("1", ingredients+"ING-00004,"+name+",,,x\n", "", "")))
+				if got := p.Ingredients[3].NameEN; got != name {
+					t.Errorf("wrote %+q, got %+q", name, got)
+				}
+			}
+		})
+	}
+	t.Run("OPS-06/S4 different names", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{
+			"(+)-Made", "(-)-Made", "(±)-Made", "+Made", "-Made", "Made", "Made 1", "Made l", "Made I", "Made 0", "Made O", "Made 2'", "Made 2", "Made-2", "Made [2]", "Made (2)", "Made 2.5%", "Made 2,5", "Made/2", "Made + 2", "Made & 2", "β-Made", "γ-Made", "λ-Made",
+			"กา", "ก่า", "ก้า", "ก๊า", "ก๋า", "กำ", "ก่ำ", "ก้ำ", "เก", "แก", "โก", "ใก", "ไก", "เกา", "แก้", "เก้", "กะ", "กั", "กิ", "กึ", "กี", "กื", "กุ", "กู", "กฺ", "ก็", "กํ", "ก์", "กุ์", "กิ่", "เกี๊ยะ", "ดา", "ตา", "คา", "ฎา", "ฏา", "ซา", "ชา", "ฤทธิ์", "กๆ", "กฯ",
+		} {
+			now += fmt.Sprintf("ING-%05d,\"%s\",,,x\n", 10+i, name)
+		}
+		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 68 {
+			t.Errorf("got %d", len(p.Ingredients))
+		}
+	})
+}
