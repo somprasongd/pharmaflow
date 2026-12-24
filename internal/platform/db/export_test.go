@@ -18,17 +18,15 @@ func SetApp(name string) func() {
 	return func() { app = old }
 }
 
-// FirstExtra is the version of the first migration that AddMigrations adds. The next one is one higher.
-const FirstExtra = 90001
-
-// AddMigrations adds migrations after the real ones until the returned function is called.
-func AddMigrations(up ...string) (func(), error) {
+// ReplaceMigrations puts up after version 3, as versions 4, 5 and so on, until the returned function
+// is called. The real versions from 4 on are left out, so a new one does not change these tests.
+func ReplaceMigrations(up ...string) (func(), error) {
 	all := fstest.MapFS{}
-	real, err := fs.Glob(files.Migrations, "migrations/*")
+	names, err := fs.Glob(files.Migrations, "migrations/0000[123]_*.sql")
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range real {
+	for _, name := range names {
 		text, err := files.Migrations.ReadFile(name)
 		if err != nil {
 			return nil, err
@@ -36,7 +34,7 @@ func AddMigrations(up ...string) (func(), error) {
 		all[name] = &fstest.MapFile{Data: text}
 	}
 	for i, sql := range up {
-		all[fmt.Sprintf("migrations/%d_test.sql", FirstExtra+i)] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql + ";")}
+		all[fmt.Sprintf("migrations/%05d_test.sql", 4+i)] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql + ";")}
 	}
 	migrations = all
 	return func() { migrations = files.Migrations }, nil
