@@ -323,6 +323,7 @@ create policy add on finance.expense for insert with check (shop_id = org.shop()
 | ทุกตารางที่มี `shop_id`, `legal_entity_id` หรือ `organization_id` และทุกตารางใน schema `payroll` ยกเว้น `payroll_rule` เปิดสิทธิ์รายแถว | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว ยกเว้นส่วน `payroll` |
 | view ใช้ `security_invoker` ไม่มี materialized view และไม่มีกติกาที่ให้เห็นทุกแถว | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
 | ไม่มีตารางใน schema `public` และฟังก์ชัน `security definer` ตั้ง `search_path` กับถอนสิทธิ์จาก `public` | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
+| ไม่มีตารางที่เก็บเลขทศนิยมลอยตัว ชนิด `money` หรือเวลาที่ไม่ใช่ `timestamptz` | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
 | ส่วนงานตั้งขอบเขตร้าน (`pf.…`) เองไม่ได้ ทั้งใน `queries.sql` และ migration | `tools/boundaries` ใช้แล้ว |
 | ตารางที่มี `shop_id` นอก schema `payroll` แยกกติกาอ่านกับเขียนตามข้อ 9 | การทดสอบที่อ่านโครงจากฐาน |
 | `db.WriteEntity` เรียกได้จาก `payroll` เท่านั้น และคำสั่งที่มี `for update` หรือ `for share` บนตารางของสาขาเรียกจาก method ที่รับ `*db.Tx` เท่านั้น | เพิ่มใน `tools/boundaries` |

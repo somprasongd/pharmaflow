@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,6 +34,37 @@ func TestMigrateFromEmpty(t *testing.T) {
 	exec(t, d.Owner, "grant select on goose_db_version to pharmaflow_app")
 	if n, err := db.Migrate(ctx, d.Owner); err != nil || n != 0 {
 		t.Fatalf("second run: %d applied, %v", n, err)
+	}
+}
+
+// What a shop may already have, by the version that made room for it. A migration that adds a table
+// adds a row here, so every later migration has to cope with it.
+var data = map[int64]string{
+	3: `insert into org.organization (name) values ('group');
+		insert into org.legal_entity (organization_id, name) values (1, 'a');
+		insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two');`,
+}
+
+func TestMigrateFromEarlierVersion(t *testing.T) {
+	ctx, d := t.Context(), dbtest.Empty(t)
+	newest, err := db.MigrateSlowly(ctx, d.Owner, func(version int64) {
+		exec(t, d.Owner, data[version])
+		if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
+			t.Errorf("db/S17 at version %d: got %v, want ErrBehind", version, err)
+		}
+	})
+	if err != nil {
+		t.Fatalf("db/S17: %v", err)
+	}
+	if n, err := db.Migrate(ctx, d.Owner); err != nil || n != 1 {
+		t.Fatalf("db/S17 from the previous version: %d applied, %v", n, err)
+	}
+	if err := db.Check(ctx, d.App); err != nil {
+		t.Errorf("db/S17 after migrate: %v", err)
+	}
+	exec(t, d.Owner, data[newest])
+	if got := list(t, d.Owner, "select name from org.shop order by id"); !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("db/S17 the shops are now %v", got)
 	}
 }
 
@@ -205,6 +237,46 @@ func TestStructureKeepsShopsApart(t *testing.T) {
 				t.Errorf("the mistake %s is not found: %v", c.want, found)
 			}
 			exec(t, d.Owner, "drop view if exists stock.seen; drop materialized view if exists stock.kept; drop table if exists stock.lost, shared; drop function if exists stock.leak(), stock.loose()")
+		})
+	}
+}
+
+// Reads the structure, so it also covers the tables of later migrations. Views may use timestamp:
+// a report needs the Thai day of a timestamptz.
+func TestStructureKeepsExactMoneyAndTime(t *testing.T) {
+	d := dbtest.New(t)
+	// Follows each column into arrays, domains, ranges and composite types.
+	const wrong = `with recursive part (tab, col, typ) as (
+			select c.oid, a.attname, a.atttypid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+				join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+			where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+				and c.oid <> 'public.goose_db_version'::regclass -- made by goose, with a timestamp
+			union
+			select p.tab, p.col, i.typ from part p join pg_type t on t.oid = p.typ cross join lateral (
+				select t.typelem union all select t.typbasetype
+				union all select r.rngsubtype from pg_range r where t.oid in (r.rngtypid, r.rngmultitypid)
+				union all select a.atttypid from pg_attribute a where a.attrelid = t.typrelid and a.attnum > 0 and not a.attisdropped
+			) i (typ) where i.typ <> 0
+		)
+		select distinct tab::regclass || '.' || col from part where typ in ('real'::regtype, 'double precision'::regtype,
+			'money'::regtype, 'timestamp'::regtype, 'time'::regtype, 'timetz'::regtype) order by 1`
+	exec(t, d.Owner, `create domain stock.price as numeric(12, 2)[];
+		create domain stock.rate as double precision;
+		create type stock.visit as (id bigint, at timestamp);
+		create table stock.fine (price bigint, cost numeric, expires date, at timestamptz, lasts interval, open tstzrange, costs stock.price, note text)`)
+	if found := list(t, d.Owner, wrong); len(found) != 0 {
+		t.Fatalf("db/S16 wrong: %v", found)
+	}
+	for _, kind := range []string{
+		"real", "double precision", "money", "timestamp", "time", "timetz",
+		"real[]", "stock.rate", "stock.rate[]", "stock.visit", "tsrange", "tsmultirange",
+	} {
+		t.Run("db/S16 "+kind, func(t *testing.T) {
+			exec(t, d.Owner, "create table stock.lost (id bigint, kept "+kind+")")
+			if found := list(t, d.Owner, wrong); !slices.Equal(found, []string{"stock.lost.kept"}) {
+				t.Errorf("the mistake is not found: %v", found)
+			}
+			exec(t, d.Owner, "drop table stock.lost")
 		})
 	}
 }
