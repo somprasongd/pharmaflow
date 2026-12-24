@@ -27,6 +27,8 @@ var (
 
 var app = "pharmaflow_app" // the account of the server. The migrations have the same name.
 
+var migrations fs.FS = files.Migrations // a test adds its own
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
@@ -116,7 +118,7 @@ func notAhead(ctx context.Context, p *goose.Provider) error {
 }
 
 func provider(pool *pgxpool.Pool) (*goose.Provider, error) {
-	dir, err := fs.Sub(files.Migrations, "migrations")
+	dir, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return nil, err
 	}
