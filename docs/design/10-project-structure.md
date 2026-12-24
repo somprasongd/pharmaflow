@@ -58,14 +58,14 @@ pharmaflow/
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
 | 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, staff, staff_pin, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_document, time_clock, roster, period_lock | – |
-| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | ตารางเนื้อหายาและ TMT, active_ingredient, ingredient_alias, tmt_substance_match, content_acceptance | org |
+| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | ตารางเนื้อหายาและ TMT, active_ingredient, ingredient_property, ingredient_alias, tmt_substance_match, content_acceptance | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
-| 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
+| 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, pharmacist_post, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
 | 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
 | 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, purchase_request, purchase_order, goods_receipt, goods_receipt_line, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
