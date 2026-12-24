@@ -18,7 +18,7 @@ pharmaflow/
 ├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (โปรแกรมช่วยพิมพ์)
 ├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), helper/ (ช่วยพิมพ์), setup/ (ตัวติดตั้ง)
 ├─ internal/
-│  ├─ modules/              งานของร้าน 14 ส่วน และ report (ข้อ 3)
+│  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
 │  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, auth, audit, files, jobs, log, money, thaidate
 │  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
 │  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
@@ -62,15 +62,18 @@ pharmaflow/
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
-| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, bundle, bundle_item, promotion | org, drugref |
+| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
 | 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, pharmacist_duty, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
 | 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
 | 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, purchase_request, purchase_order, goods_receipt, goods_receipt_line, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
-| 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
+| 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, commission_entry, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
 | 6 | `law` | ขย. Track and Trace อุณหภูมิ เภสัชกรแทน เรียกคืนยา | ky_view, tt_event, tt_batch, tt_round, temp_point, temp_reading, substitute_pharmacist_form, recall_case | org, catalog, customer, stock, purchase, sale, care |
+| 6 | `payroll` ¹ | การจ้าง วันลา ยืนยันเวลา คิดค่าแรง สลิป ปิดงวดค่าแรง | payroll_setting, employment, pay_rate, holiday, leave_entry, work_day, pay_item_type, pay_item, payroll_rule, minimum_wage, payroll_run, payslip, payslip_line, payslip_shop_cost, payroll_settlement, payroll_exception, payroll_payment | org, sale, finance |
+
+¹ ตาม [ADR 0029](../adr/0029-small-shop-payroll.md) ยังไม่มีโค้ด
 
 `platform` เป็นเจ้าของ audit_log, file_object, idempotency_key และตารางของ River
 
@@ -82,7 +85,10 @@ pharmaflow/
 |---|---|
 | บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | ธุรกรรมเดียว จุดเริ่มงานเป็นผู้เปิด บิลจากเครื่องขายคือ `sync` เพื่อให้การกันซ้ำสำเร็จพร้อมบิล · `sync` ส่งธุรกรรมให้ `sale` แล้ว `sale` ส่งต่อให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
 | รับของเข้าแล้วต้องล้างค้างรับเข้าของบิลเก่า | `backorder` อยู่ใน `stock` ทั้งขายและรับเข้าเรียก `stock` ไม่ต้องเรียกกันเอง |
-| ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น บิล รอบขาย อุณหภูมิ |
+| ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น บิล รอบขาย อุณหภูมิ ลงเวลา |
+| ค่าคอมเกิดตอนขาย แต่จ่ายพร้อมค่าแรง | `sale` บันทึก `commission_entry` พร้อมบิล ตอนปิดงวด `payroll` ขอรายการจาก `sale` จดว่าใช้รายการใดแล้วใน `payroll_settlement` ของตัวเอง และส่งค่าใช้จ่ายให้ `finance` ในธุรกรรมเดียว |
+| ปิดงวดค่าแรงแตะหลายสาขาพร้อมกัน แต่ธุรกรรมหนึ่งผูกกับสาขาเดียว | ยังไม่ตัดสิน ต้องตอบก่อนทำ EMP-04 ([12](12-api-design.md) ข้อ 14) |
+| กระแสเงินสดต้องรู้วันที่จ่ายค่าแรง แต่ `finance` เรียก `payroll` ไม่ได้ | FIN-03 อยู่ใน `report` · แบ่งเงินที่จ่ายเข้าสาขาตามสัดส่วนของ `payslip_shop_cost` |
 | งานที่ทำหลังบันทึก เช่น แจ้งเตือน | สร้างงาน River ในธุรกรรมเดียวกัน ไม่เรียกออกไปข้างนอกระหว่างธุรกรรม |
 | ตารางล่างอ้างแถวของส่วนบน เช่น `backorder.sale_line_id` | มี foreign key ได้ แต่โค้ดของ `stock` ไม่อ่านตารางของ `sale` |
 
@@ -140,6 +146,7 @@ packages/rules/src/
 |---|---|---|
 | เพิ่มหรือแก้ด่านก่อนขาย | ไฟล์เดียวใน `rules/gates` + กรณีทดสอบ · ถ้าเซิร์ฟเวอร์ต้องตรวจด้วย เพิ่มใน `sale/sync.go` | หน้าขาย เพราะแสดงผลจากรายการด่าน |
 | กฎหมายเปลี่ยนประเภทยา | เพิ่มแถว `legal_rule` พร้อมวันเริ่มมีผล | โค้ด · บิลเก่ายังใช้กติกา ณ วันที่ขาย |
+| อัตราประกันสังคมหรือภาษีเปลี่ยน | เพิ่มแถว `payroll_rule` พร้อมวันเริ่มใช้ แล้วออกรุ่นใหม่ · ค่าจ้างขั้นต่ำ ร้านใส่เองใน `minimum_wage` | โค้ดคิดค่าแรง · สลิปที่ปิดแล้วไม่เปลี่ยน |
 | แบบ ขย. หรือไฟล์ Track and Trace เปลี่ยน | เพิ่มแบบใหม่ใน `law` คู่กับแบบเดิม เลือกตามวันที่ | การขาย · เอกสารเก่าพิมพ์ซ้ำได้ตามแบบเดิม |
 | เรื่องที่หน่วยงานตอบแล้ว | คำตอบใน `shop_option` ([ADR 0022](../adr/0022-strict-defaults-for-unconfirmed-topics.md)) | กติกาอื่น |
 | ข้อความยา คำเตือน ยาตีกัน | `drug-content` แล้วออกแพ็กเกจรุ่นใหม่ | โปรแกรม · ร้านใช้ฉบับที่ยอมรับไว้ต่อจนกว่าเภสัชกรยอมรับฉบับใหม่ |

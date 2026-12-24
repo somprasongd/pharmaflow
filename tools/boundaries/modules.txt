@@ -15,5 +15,6 @@ finance:  org customer cash
 purchase: org catalog stock cash
 sale:     org catalog customer stock cash care label finance
 law:      org catalog customer stock purchase sale care
+payroll:  org sale finance
 # Reads the views of every module and never writes. Nobody calls it.
 report:   org

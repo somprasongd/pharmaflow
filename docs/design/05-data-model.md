@@ -7,7 +7,7 @@
 หนึ่งฐานมีหนึ่งเครือ → หนึ่งหรือหลายนิติบุคคล → หนึ่งหรือหลายสาขา ([ADR 0028](../adr/0028-legal-entity-between-group-and-branch.md)) ร้านเดียวมีอย่างละหนึ่งแถว และหน้าจอไม่แสดงสองชั้นบน
 
 **ใช้ร่วมทั้งเครือ** (มี `organization_id`): สินค้า หน่วย บาร์โค้ด ตัวยา ผู้ขาย ผู้ใช้ · คีย์คือ `id`
-**แยกต่อนิติบุคคล** (มี `legal_entity_id`): ลูกค้า สุขภาพและแพ้ยา ความยินยอม สมาชิกและแต้ม การยอมรับเนื้อหายา ฉลาก เอกสารพนักงาน · คีย์คือ `id` · นิติบุคคลอื่นเห็นแฟ้มลูกค้าได้เมื่อลูกค้ายินยอมเท่านั้น เรื่องอื่นไม่เห็น
+**แยกต่อนิติบุคคล** (มี `legal_entity_id`): ลูกค้า สุขภาพและแพ้ยา ความยินยอม สมาชิกและแต้ม การยอมรับเนื้อหายา ฉลาก เอกสารพนักงาน การจ้างและค่าแรง · คีย์คือ `id` · นิติบุคคลอื่นเห็นแฟ้มลูกค้าได้เมื่อลูกค้ายินยอมเท่านั้น เรื่องอื่นไม่เห็น
 **แยกต่อสาขา** (มี `shop_id`): ราคา ต้นทุน ล็อต สต็อก บิล รับเข้า รอบขาย เครื่อง ใบอนุญาต บัญชี ขย. อุณหภูมิ การเงิน · คีย์คือ `(shop_id, id)`
 
 ข้อมูลที่คนแก้ผ่านฟอร์ม เช่น สินค้าและลูกค้า มีช่อง `version` กันการบันทึกทับกัน
@@ -15,20 +15,21 @@
 ## ร้านและผู้ใช้
 - **organization** (เครือ มีแถวเดียวต่อฐาน): name
 - **legal_entity** (ผู้รับอนุญาตและผู้เสียภาษี): organization_id, kind (บุคคลธรรมดา/นิติบุคคล), name, tax_id (ไม่ซ้ำ ว่าง = ยังไม่กรอก), vat_registered, vat_rate
-- **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, license_no, tax_branch, phone, pharmacist_name, logo, currency · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
+- **shop** (หนึ่งแถว = หนึ่งสาขา): legal_entity_id, code, name, address_short, tax_address, province (ใช้หาค่าจ้างขั้นต่ำ), license_no, tax_branch, phone, pharmacist_name, logo, currency · เปลี่ยน `legal_entity_id` ไม่ได้ สาขาที่เปลี่ยนเจ้าของเปิดเป็นสาขาใหม่ บิลเก่าจึงยังเป็นของเจ้าของเดิม
 - **shop_option** (เรื่องที่ยังไม่ยืนยัน): shop_id, key, enabled, enabled_by, enabled_at, reason, answer (ทำได้/มีเงื่อนไข/ทำไม่ได้), answered_by, answer_ref, answer_date, condition, file_object_id · ไม่มีแถว = ปิด · เปลี่ยนทุกครั้งลง `audit_log`
 - **shop_setting**: key, value (ธีมสีของร้านเก็บที่ key `theme`) · **device**: code, name, layout, color_mode (light/dark/auto), shortcuts, printer/label/receipt/drawer settings
 - **staff**: name, role, pin_hash, license_no, active, sales_scope (all/own) · **staff_permission**: staff_id, permission, allowed
-- **staff_shop**: staff_id, shop_id, role (พนักงานหนึ่งคนอยู่ได้หลายสาขา)
+- **staff_shop**: staff_id, shop_id, role, valid_until (ว่าง = ไม่มีกำหนด ตั้งให้เองเมื่อบันทึกวันออกจากงาน) (พนักงานหนึ่งคนอยู่ได้หลายสาขา)
 
 ## สินค้า
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
 - **product**: code, trade_name, generic_name, print_name, aliases, legal_category_id, shop_category_id, base_unit, dosage_form, manufacturer, pack_size, registration_no, tmt_tpu_id (→ ฐานยา, ว่างได้ ซ้ำได้), tax_type, default_sale_qty, sale_note, default_usage, ky11_flag, tramadol_type (สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, ว่าง = ไม่ใช่), tablets_per_base (null = ไม่ทราบ), narrow_therapeutic, infant_formula, print_name, no_label, needs_detail, no_active_ingredient, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
-- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, pick_fee, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
+- **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **shop_unit_price** (ต่อสาขา): shop_id, product_unit_id, retail_price, member_price
 - **product_price_tier** (ต่อสาขา): shop_id, product_unit_id, tier (1–5), price · **product_qty_price** (ต่อสาขา): shop_id, product_id, min_qty_base, unit_price, total_price
 - **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในเครือ), confirmed_by/at · **product_image**
 - **active_ingredient**: code (ถาวร ไม่ใช้ซ้ำ `ING-…` ของโครงการ ของร้านใช้ชุดแยก), name_en, name_th, merged_into_id · **ingredient_alias**: ingredient_id, name, source · **tmt_substance_match** (คู่ที่ร้านจำไว้ ไม่แจก): tmt_substance_id, ingredient_id, matched_by (ชื่อตรง/เภสัชกร), confirmed_by/at · **product_ingredient**: product_id, ingredient_id, strength, strength_unit, source, confirmed_by
+- **commission_rate** (ต่อสาขา แทนช่องค่าหยิบในสินค้า): shop_id, product_id, staff_id? (ว่าง = ทุกคน), kind (บาทต่อหน่วยฐาน/ร้อยละ), value, effective_from, effective_to · เจ้าของตั้งเท่านั้น เริ่มใช้ย้อนหลังไม่ได้ ช่วงวันไม่ทับกันต่อสินค้าต่อคน · สินค้าที่เป็นยาหรือยังไม่ระบุประเภทสร้างไม่ได้
 - **bundle**: code, barcode, name, price_mode, fixed_price · **bundle_item**: product, unit, qty
 
 - **shop_room** (ต่อสาขา): width_cm, depth_cm, height_cm · **shop_fixture**: shop_id, code (ไม่ซ้ำในสาขา), name, kind, shelf_count, แล้วขนาดกับตำแหน่งที่ว่างได้จนกว่าจะวาดผัง: x_cm, y_cm, width_cm, depth_cm, height_cm, base_cm, rotation
@@ -70,6 +71,7 @@
 - **sale_buyer_id** (เฉพาะบิลทรามาดอล): sale_id, id_type (บัตรประชาชน/Passport), id_encrypted, id_hash, id_last4, age · **prescription_qty**: sale_id, product_id, tablets
 - **sale_payment**: method, amount, tendered, change, reference, platform, confirmed_by/at · **sale_warning**: type, detail, override_reason, acknowledged_by
 - **sale_return** + lines + **sale_return_line_lot** (lot_id, qty_base): refund method, reason, credit_note_no · **held_sale**, **reservation**: deposit, expires_at, ยอดที่กันไว้
+- **commission_entry** (เพิ่มอย่างเดียว): shop_id, sale_line_id หรือ sale_return_line_id, staff_id, base_amount, commission_rate_id, amount (คืนสินค้า = ติดลบ ของคนที่ขายเดิม อัตราเดิม), occurred_at · เซิร์ฟเวอร์คิดตอนบันทึกบิล ไม่เชื่อยอดจากเครื่อง
 - **quotation** + lines · **delivery_note** + lines: source, show_price, status, sale_id
 - **receivable** + **receivable_payment**, **billing_note** · **promotion**: type, value, scope, category, min_total, start, end
 - **document_sequence**: device_id, prefix, period, next_no (แยกต่อเครื่องเพื่อขายออฟไลน์)
@@ -82,13 +84,28 @@
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
 - **tt_event** สร้างจากเอกสาร ไม่คีย์ซ้ำ: type (ยอดยกมา ซื้อ รับคืน ขาย ทำลาย คืนผู้ขาย ไม่มีการขาย), ref, lot_id, package_code, qty, batch_id · **tt_batch**: group (ซื้อ/อื่น), status, file_sha256, created_by, uploaded_at, confirmed_at · **tt_round**: ช่วง 4 เดือน, receipt_no, approved_by
 - **temp_point**, **temp_reading**: date, slot, temp, humidity, source, history · **pharmacist_duty**: staff_id, device_id, start_at, end_at · **substitute_pharmacist_form** · **staff_document**: staff_id, legal_entity_id (นายจ้าง) · **period_lock**
-- **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of
-- **time_clock**, **roster** · **alert_rule**, **alert_event**
+- **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of · `expense` มี paid_at (ว่าง = ค้างจ่าย) และ payroll_run_id (มีแล้วแก้มือไม่ได้ และดูวันจ่ายจาก `payroll_payment`) · หมวดค่าแรงมี period_start, period_end
+- **alert_rule**, **alert_event**
 - **audit_log**: actor, device, action, entity, before, after, reason
 - **idempotency_key**: shop_id, key, operation, request_sha256, result_id, created_at · กันงานออนไลน์ที่สร้างเอกสารถูกบันทึกซ้ำ
 
+## การจ้างและค่าแรง
+ตาม [ADR 0029](../adr/0029-small-shop-payroll.md) · ยังไม่มีโค้ด · ทุกตารางในหัวข้อนี้ที่เป็นของ `payroll` มี `legal_entity_id` ยกเว้น `payroll_rule` และอ้างกันด้วยคีย์ที่มี `legal_entity_id` อยู่ด้วย · อ้างสาขาด้วย (legal_entity_id, shop_id) จึงลงเวลาหรือต้นทุนให้สาขาของบริษัทอื่นไม่ได้
+- **time_clock** (เพิ่มอย่างเดียว): staff_id, shop_id, device_id, kind (เข้า/ออก/เริ่มพัก/จบพัก), at, event_id, received_at, offline, clock_offset (ต่างจากเซิร์ฟเวอร์เท่าไรตอนติดต่อล่าสุด, null = ไม่ทราบ), pin_result (ผลตรวจที่เซิร์ฟเวอร์) · **roster**: staff_id, shop_id, date, start_at, end_at
+- **payroll_setting**: start_date (วันเริ่มใช้ค่าแรง), cutoff_day (วันตัดรอบ)
+- **employment**: staff_id, legal_entity_id (นายจ้าง), home_shop_id, start_date, end_date, end_reason, tax_category (40(1)/40(2)), sso_applies, id_encrypted, id_last4 · คนเดียวมีได้หลายแถวเมื่อทำหลายนิติบุคคล
+- **pay_rate** (เพิ่มอย่างเดียว): employment_id, basis (เดือน/วัน/ชั่วโมง), amount, hours_per_day, effective_from
+- **holiday**: legal_entity_id, date, name · **leave_entry** (เพิ่มอย่างเดียว): employment_id, type, start_at, end_at, minutes, paid, reason (บัญชีไม่เห็น), file_object_id, status, decided_by/at, replaces_id
+- **work_day** (เวลาที่ยืนยันแล้ว เพิ่มอย่างเดียว): employment_id, shop_id, date, day_kind (วันทำงาน/วันหยุดประจำสัปดาห์/วันหยุดตามประเพณี), regular_minutes, ot_minutes, reason, confirmed_by/at, replaces_id
+- **pay_item_type**: legal_entity_id, name, direction (เพิ่ม/หัก), counts_for_sso, counts_for_ot, legal_ground (ข้อของมาตรา 76 เมื่อเป็นรายการหัก), consent_required, effective_from · **pay_item** (เพิ่มอย่างเดียว): employment_id, pay_item_type_id, period, amount, reason, file_object_id (หนังสือยินยอม), adjusts_payslip_line_id, created_by/at, replaces_id
+- **payroll_rule** (อัตรากลาง มากับรุ่นโปรแกรม แก้ในร้านไม่ได้): key (อัตราและฐานประกันสังคม ตัวคูณ OT ขั้นภาษี ลดหย่อนพื้นฐาน), value, effective_from, effective_to, source_url · **minimum_wage** (ร้านใส่เอง เพิ่มอย่างเดียว): province, amount_per_day, effective_from, created_by/at
+- **payroll_run**: legal_entity_id, kind (รายเดือน/ออกจากงาน/ปรับหลังออก), period_start, period_end, pay_date, status (ร่าง/ปิดแล้ว), closed_by/at
+- **payslip**: payroll_run_id, employment_id, kind, period_start, period_end (สำเนาจากงวด), gross, sso_employee, sso_employer, tax_draft, tax_withheld, tax_reason, tax_edited_by/at, net · **payslip_line**: pay_item_id?, label, qty, rate, amount, counts_for_sso, counts_for_ot, source · **payslip_shop_cost**: payslip_id, shop_id, minutes, amount
+- **payroll_settlement** (เพิ่มอย่างเดียว บอกว่ารายการใดใช้ในสลิปใด): payslip_id, commission_entry_id หรือ payroll_payment_id (เงินเบิกล่วงหน้า), amount · **payroll_exception**: payslip_id, gate, reason, created_by/at
+- **payroll_payment** (เพิ่มอย่างเดียว): kind (พนักงาน/เบิกล่วงหน้า/ประกันสังคม/ภาษี), payroll_run_id? (ว่าง = เบิกล่วงหน้า), employment_id?, amount, paid_at, method, ref, file_object_id, reason, created_by/at, replaces_id · ผูกกับสลิปใน `payroll_settlement` ได้เฉพาะแถวล่าสุด ผูกแล้วแทนไม่ได้
+
 ## ไฟล์แนบ
-- **file_object**: organization_id, legal_entity_id (ต้องมีเมื่อเป็นไฟล์ของลูกค้า), shop_id (ว่าง = ไม่ผูกกับสาขา), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน), storage_key, sha256, mime, size, is_health_data, encrypted, deleted_at
+- **file_object**: organization_id, legal_entity_id (ต้องมีเมื่อเป็นไฟล์ของลูกค้าหรือพนักงาน), shop_id (ว่าง = ไม่ผูกกับสาขา), kind (รูปสินค้า/ใบสั่งยา/ใบอนุญาต/ใบเสร็จ/โลโก้/คำตอบของหน่วยงาน/เอกสารการจ้าง/ใบรับรองแพทย์ของพนักงาน), storage_key, sha256, mime, size, is_health_data (ใบรับรองแพทย์ = จริงเสมอ), encrypted, deleted_at
 - ตารางที่มีรูปหรือไฟล์อ้าง `file_object_id` ไม่เก็บตัวไฟล์ในฐานข้อมูล ([08](08-tech-stack.md) ข้อ 11)
 
 ## กติกาที่ต้องบังคับในฐานข้อมูลหรือเซิร์ฟเวอร์
@@ -99,10 +116,13 @@
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0
 5. เอกสารที่บันทึกแล้วแก้ด้วยเอกสารใหม่ + audit log
 6. API ตัดช่องทุน/กำไร/คงเหลือออกตามสิทธิ์ ไม่ใช่แค่ซ่อนที่หน้าจอ
-7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log
+7. เลขบัตรผู้ซื้อทรามาดอลเข้ารหัส API ส่งแค่ 4 ตัวท้าย เลขเต็มออกได้ทางเดียวคือไฟล์ที่เภสัชกรสร้าง และไม่ลง audit_log · เลขบัตรพนักงานใช้กติกาเดียวกัน เลขเต็มออกได้เฉพาะไฟล์นำส่งประกันสังคมและภาษีที่เจ้าของหรือบัญชีสร้าง และบันทึกว่าใครสร้าง
 8. เซิร์ฟเวอร์อ่าน `shop_option` เองทุกครั้งที่ตรวจบิล ไม่เชื่อค่าจากเครื่อง และตรวจสิทธิ์ผู้เปิดตามเรื่อง
 9. ข้อความผิดพลาดและผลค้นหาต้องไม่บอกว่านิติบุคคลอื่นมีแฟ้มของลูกค้าคนนี้ · งานออนไลน์ที่สร้างเอกสารใหม่ เช่น ใบเสนอราคา ปฏิเสธถ้า `customer_access` ถูกถอนแล้ว ซึ่งต้องตรวจเองเพราะ foreign key ไม่ดูช่อง revoked_at · บิลจากคิวของเครื่องขายคือขายไปแล้ว บันทึกเสมอ
 10. ใบโอนใช้ได้เฉพาะสองสาขาของนิติบุคคลเดียวกัน และไม่ออกใบกำกับภาษีจากใบโอนทุกกรณี · โอนสินค้าที่มี `tramadol_type` ไม่ได้
+11. ทุกตารางของ `payroll` ยกเว้น `payroll_rule` เปิดสิทธิ์รายแถวตามนิติบุคคลที่เป็นนายจ้าง และเซิร์ฟเวอร์ตรวจว่าเป็นเจ้าของ บัญชี หรือเจ้าของสลิป · คนที่ไม่ใช่เจ้าของลงเวลาและขอลาของตัวเองได้ แต่ยืนยัน อนุมัติ หรือสร้างแถวอื่นที่เปลี่ยนค่าแรงของตัวเองไม่ได้ · `audit_log` บอกว่าใครแก้แถวใด แต่ไม่ใส่จำนวนเงินค่าจ้างหรือเลขบัตร ยอดเดิมดูได้จากแถวที่ถูกแทน · เปิดใบรับรองแพทย์และเหตุผลการลาได้เฉพาะเจ้าของกับคนที่ลา และเปิดใบรับรองแพทย์ลง `audit_log` ทุกครั้ง
+12. งวดที่ปิดแล้ว สลิป และแถวลูกของสลิป ฐานข้อมูลปฏิเสธการเพิ่ม แก้ และลบด้วย trigger · การจ้างหนึ่งแถวไม่มีสองสลิปที่ช่วงวันทับกัน (exclusion constraint) ยกเว้นงวดปรับ · `work_day` มีแถวแรกได้แถวเดียวต่อการจ้างต่อสาขาต่อวัน และทุกตารางที่มี `replaces_id` แทนแถวเดิมได้ครั้งเดียว · ผลรวม `payslip_shop_cost` = gross + sso_employer = ผลรวม `expense` ของงวดนั้น
+13. `commission_entry` ของหนึ่งบรรทัดขายหรือคืนมีได้แถวเดียวต่อคน ส่งบิลซ้ำจึงไม่ได้ค่าคอมซ้ำ · `payroll_settlement` มีแต่ละค่าคอมและแต่ละเงินเบิกล่วงหน้าได้แถวเดียว จึงจ่ายหรือหักซ้ำไม่ได้
 
 ## ย้ายข้อมูลและฐานยา
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
