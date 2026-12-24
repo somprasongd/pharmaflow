@@ -58,7 +58,7 @@
 - **warfarin_event**: customer_id, type (ปรับขนาด/เริ่มยาอื่น/หยุดยาอื่น), date
 - **customer_condition**: customer_id, topic_id (รหัสเดียวกับหัวข้อคำเตือนในฐานยา), answer (yes/no, ไม่มีแถว = ไม่ทราบ), recorded_at/by
 - **customer_allergy**: ingredient_id หรือ drug_group, reaction, severity, certainty, source, raw_text, matched_by
-- **consent**: customer_id, เรื่อง, ให้แก่นิติบุคคลใด (เมื่อเป็นการแชร์แฟ้ม), รุ่นข้อความ, วิธีให้, ผู้ให้และเกี่ยวข้องอย่างไร (เมื่อไม่ใช่ลูกค้าเอง), ผู้บันทึก, ให้/ถอนเมื่อไร · **health_record_policy** (เพิ่มอย่างเดียว ไม่มีแถว = บันทึกข้อมูลสุขภาพลงแฟ้มไม่ได้): legal_entity_id, retention_months, notice_version, set_by, effective_from · **health_access_log** · **data_request**
+- **consent**: customer_id, เรื่อง, ให้แก่นิติบุคคลใด (เมื่อเป็นการแชร์แฟ้ม), รุ่นข้อความ, วิธีให้, ผู้ให้และเกี่ยวข้องอย่างไร (เมื่อไม่ใช่ลูกค้าเอง), ผู้บันทึก, ให้เมื่อไร, ขอถอนเมื่อไรและใครรับ, ยืนยันถอนเมื่อไรและโดยใคร · **health_record_policy** (เพิ่มอย่างเดียว ไม่มีแถว = บันทึกข้อมูลสุขภาพลงแฟ้มไม่ได้): legal_entity_id, retention_months, notice_version, set_by, effective_from · **health_access_log** · **data_request**
 - **member_tier**, **special_group**, **discount_category** · **point_ledger**: type (earn, redeem, reverse, restore, adjust), points, reason
 - **referral_note**, **counselling_note**, **follow_up**, **adverse_event**, **quality_issue**
 
