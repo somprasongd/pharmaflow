@@ -1,6 +1,7 @@
 package log
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -86,7 +87,7 @@ func (r Routes) Route(method, pattern string) Attr {
 // Status is a status of HTTP.
 func Status(code int) Attr {
 	if code < 100 || code > 599 {
-		code = 0
+		return Attr{slog.String("status", unknown)}
 	}
 	return Attr{slog.Int("status", code)}
 }
@@ -121,8 +122,31 @@ var (
 	constraint = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 )
 
-// Raised reports whether SQL made the error with raise. All of it but the code can then come from a row.
+// raised are the codes that raise may give. Any other one can be a value of five characters.
+var raised = map[string]bool{
+	"P0001": true, // raise without a code
+	"P0002": true, // no data found
+	"0A000": true, // not supported
+	"22023": true, // wrong parameter
+	"23502": true, // not null
+	"23503": true, // foreign key
+	"23505": true, // unique
+	"23514": true, // check
+	"23P01": true, // exclusion
+	"42501": true, // no rights
+	"55000": true, // not in the right state
+}
+
+// Raised reports whether SQL made the error with raise. All of it, also the code, can then come from a row.
 func Raised(pg *pgconn.PgError) bool { return pg.Routine == "exec_stmt_raise" }
+
+// Code is the code of the error, or nothing if it may be something else.
+func Code(pg *pgconn.PgError) string {
+	if !sqlState.MatchString(pg.Code) || Raised(pg) && !raised[pg.Code] {
+		return ""
+	}
+	return pg.Code
+}
 
 // Constraint is the name of the constraint that a row broke, or nothing.
 func Constraint(pg *pgconn.PgError) string {
@@ -161,9 +185,7 @@ func Err(err error) Attr {
 	})
 	part(func() {
 		if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
-			if sqlState.MatchString(pg.Code) {
-				attrs = append(attrs, slog.String("code", pg.Code))
-			}
+			attrs = append(attrs, slog.String("code", cmp.Or(Code(pg), unknown)))
 			if name := Constraint(pg); name != "" {
 				attrs = append(attrs, slog.String("constraint", name))
 			}

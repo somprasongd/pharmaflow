@@ -183,6 +183,9 @@ func list(root *os.Root) (found []numbered, next int64, err error) {
 		}
 		taken[no] = true
 		info, err := root.Lstat(e.Name())
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // another program made room just now
+		}
 		if err != nil {
 			return nil, 0, err
 		}

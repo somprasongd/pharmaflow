@@ -531,3 +531,37 @@ func TestOtherFiles(t *testing.T) {
 		}
 	})
 }
+
+func TestListWhileFilesGo(t *testing.T) {
+	t.Run("log/S2 another program removes an old file while we look", func(t *testing.T) {
+		dir := t.TempDir()
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		stop := make(chan struct{})
+		var other sync.WaitGroup
+		defer other.Wait()
+		defer close(stop)
+		other.Go(func() {
+			for n := 0; ; n++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				name := filepath.Join(dir, fmt.Sprintf("pharmaflow-%06d.log", n%50+1))
+				if err := errors.Join(os.WriteFile(name, nil, 0o600), os.Remove(name)); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+		for range 5000 {
+			if _, _, err := list(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

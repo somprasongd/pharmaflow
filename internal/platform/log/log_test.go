@@ -84,6 +84,7 @@ func TestErr(t *testing.T) {
 		{"log/S8 a refused statement", fmt.Errorf("save %s: %w", private, refused), []string{`"code":"23505"`, `"constraint":"customer_name_key"`, "*pgconn.PgError"}},
 		{"log/S8 a name that is not a constraint", &pgconn.PgError{Code: private, ConstraintName: private}, []string{"*pgconn.PgError"}},
 		{"log/S8 a value as the name of a constraint", &pgconn.PgError{Code: "23514", ConstraintName: "madeup_name", Routine: "exec_stmt_raise"}, []string{`"code":"23514"`}},
+		{"log/S8 a value as a code", &pgconn.PgError{Code: "SOMCH", Routine: "exec_stmt_raise"}, []string{`"code":"unknown"`}},
 		{"log/S8 any other error", errors.New(private), []string{"*errors.errorString"}},
 		{"log/S8 several errors", errors.Join(errors.New(private), fmt.Errorf("%s %w", private, context.DeadlineExceeded)), []string{"*errors.joinError", "context deadline exceeded"}},
 		{"log/S8 a file with a name in its path", &fs.PathError{Op: "open", Path: private, Err: fs.ErrNotExist}, []string{"*fs.PathError", "file does not exist"}},
@@ -339,13 +340,20 @@ func TestOnlyFixedText(t *testing.T) {
 			}
 		}
 	})
+	t.Run("log/S11 a status that HTTP does not have", func(t *testing.T) {
+		for _, code := range []int{-1, 0, 99, 600, 812345678} {
+			if text, _ := written(t, func() { log.Info(t.Context(), "started", log.Status(code)) }); !strings.Contains(text, `"status":"unknown"`) {
+				t.Error(code, text)
+			}
+		}
+	})
 	t.Run("log/S11 a value that is right", func(t *testing.T) {
 		routes := log.NewRoutes("/api/customers/:id")
 		text, _ := written(t, func() {
-			log.Info(t.Context(), "started", log.Version("1.2.3-rc.1"), log.Listen("127.0.0.1:8080"), routes.Route("GET", "/api/customers/:id"), log.Status(501))
+			log.Info(t.Context(), "started", log.Version("1.2.3-rc.1"), log.Listen("127.0.0.1:8080"), routes.Route("GET", "/api/customers/:id"), log.Status(501), log.Status(100), log.Status(599))
 			log.Info(t.Context(), "started", log.Version("dev"), log.Listen(":8443"), log.Listen("localhost:80"), log.Listen("[::1]:80"))
 		})
-		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`, `"status":501`} {
+		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`, `"status":501`, `"status":100`, `"status":599`} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s is not in %s", want, text)
 			}

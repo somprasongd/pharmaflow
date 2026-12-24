@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -88,15 +89,18 @@ type missing string
 func (m missing) Error() string { return "ยังไม่ได้ตั้ง " + string(m) }
 
 // harmless are the messages of PostgreSQL that an administrator can act on and that name nothing but the
-// structure: read-only, no rights, disk full, in use by something else, not supported, shut down. The
-// code alone is not enough, because the same code can come with a value, such as the name of a file.
-// The forms come from trials with PostgreSQL 19. Any other message can quote a row: only its code is shown.
+// structure: read-only, no rights, disk full, in use by something else, shut down. The code alone is not
+// enough, because the same code can come with a value, such as the name of a file. The forms come from
+// trials with PostgreSQL 19, and for a full disk also from its source: md.c, buffile.c, copydir.c, xlog.c.
+// Any other message can quote a row: only its code is shown, also when the reason is one of these.
 var harmless = map[string]*regexp.Regexp{
-	"0A000": regexp.MustCompile(`^(cannot alter type of a column used (by|in) [a-z ]+|extension "[a-z0-9_-]+" is not available)$`),
+	"0A000": regexp.MustCompile(`^cannot alter type of a column used (by|in) [a-z ]+$`),
 	"25006": regexp.MustCompile(`^cannot execute [A-Za-z_() ]+ in a read-only transaction$`),
 	"2BP01": regexp.MustCompile(`^cannot drop [a-z0-9_.,() ]+ because other objects depend on it$`),
 	"42501": regexp.MustCompile(`^(permission denied for|must be owner of) (database|function|schema|sequence|table|type|view) [a-z0-9_.]+$|^permission denied to [a-z ]+$`),
-	"53100": regexp.MustCompile(`^could not (extend|write to) file "(base|global|pg_tblspc)/[A-Za-z0-9_./]+": No space left on device$`),
+	"53100": regexp.MustCompile(`^could not (` +
+		`(create|extend|write to|write blocks [0-9]+\.\.[0-9]+ in) file "(base|global|pg_tblspc|pg_wal)/[A-Za-z0-9_./]+"( with FileFallocate\(\))?: No space left on device|` +
+		`extend file "(base|global|pg_tblspc)/[A-Za-z0-9_./]+": wrote only [0-9]+ of [0-9]+ bytes at block [0-9]+)$`),
 	"57P01": regexp.MustCompile(`^terminating connection due to administrator command$`),
 }
 
@@ -107,7 +111,7 @@ func explain(err error) string {
 		if form := harmless[pg.Code]; form != nil && form.MatchString(pg.Message) && !log.Raised(pg) {
 			continue
 		}
-		short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + pg.Code
+		short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก")
 		if name := log.Constraint(pg); name != "" {
 			short += " constraint " + name
 		}

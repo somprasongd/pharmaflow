@@ -237,6 +237,7 @@ func TestMigrateThatFails(t *testing.T) {
 			{"a check of our own", `raise exception '%', (select name from customer_madeup);`, "P0001"},
 			{"a check that sounds like PostgreSQL", `raise exception 'permission denied for table %', (select name from customer_madeup) using errcode = '42501';`, "42501"},
 			{"a check that names a constraint", `raise exception 'no' using errcode = '23514', constraint = (select name from customer_madeup);`, "23514 ("},
+			{"a value as a code", `raise exception 'no' using errcode = (select case name when 'somchai' then 'SOMCH' else '08123' end from customer_madeup);`, "ที่ไม่รู้จัก ("},
 		} {
 			t.Run("log/S14 "+c.name+" "+name, func(t *testing.T) {
 				do(`update customer_madeup set name = '` + name + `'`)
@@ -247,7 +248,7 @@ func TestMigrateThatFails(t *testing.T) {
 						t.Errorf("%s is not in %s", want, got)
 					}
 				}
-				if strings.Contains(got, name) {
+				if strings.Contains(got, name) || strings.Contains(got, "SOMCH") || strings.Contains(got, "08123") {
 					t.Error(got)
 				}
 			})
@@ -256,7 +257,6 @@ func TestMigrateThatFails(t *testing.T) {
 	for _, c := range []struct{ name, body, want string }{
 		{"a view needs the table", `drop table customer_madeup;`, "cannot drop table customer_madeup because other objects depend on it"},
 		{"a view needs the column", `alter table customer_madeup alter name type varchar(10);`, "cannot alter type of a column used by a view or rule"},
-		{"an extension is missing", `create extension no_such_extension;`, `extension "no_such_extension" is not available`},
 		{"no right to read", `set local role pharmaflow_app; perform name from customer_madeup;`, "permission denied for table customer_madeup"},
 		{"no right to change", `set local role pharmaflow_app; drop table customer_madeup;`, "must be owner of table customer_madeup"},
 		{"no right to create an account", `set local role pharmaflow_app; create role pf_test_never;`, "permission denied to create role"},
@@ -265,6 +265,18 @@ func TestMigrateThatFails(t *testing.T) {
 		t.Run("log/S14 "+c.name, func(t *testing.T) {
 			fail(c.body)
 			if got := screen(t, address); !strings.Contains(got, c.want) {
+				t.Error(got)
+			}
+		})
+	}
+	for _, c := range []struct{ name, body, want, hidden string }{
+		{"an extension is missing", `create extension no_such_extension;`, "0A000", "no_such_extension"},
+		{"a view needs one of two tables", `create table second_madeup (); drop table second_madeup, customer_madeup;`, "2BP01", "desired object"},
+		{"a name that needs quotes", `create table "Second" (); create view on_second as select * from "Second"; drop table "Second";`, "2BP01", "Second"},
+	} {
+		t.Run("log/S14 "+c.name, func(t *testing.T) {
+			fail(c.body)
+			if got := screen(t, address); !strings.Contains(got, "PostgreSQL แจ้งข้อผิดพลาดรหัส "+c.want+" (") || strings.Contains(got, c.hidden) {
 				t.Error(got)
 			}
 		})
@@ -294,6 +306,31 @@ func TestMigrateThatFails(t *testing.T) {
 			t.Error(got)
 		}
 	})
+}
+
+// The first three are what PostgreSQL 19.0 said on a disk of 8 MB, the fourth when pg_wal was full.
+// The others are written after its source, because they need a disk that fills up at one exact moment.
+func TestFullDisk(t *testing.T) {
+	for _, message := range []string{
+		`could not extend file "pg_tblspc/16384/PG_19_202610061/5/16385" with FileFallocate(): No space left on device`,
+		`could not extend file "pg_tblspc/16384/PG_19_202610061/5/16390": No space left on device`,
+		`could not write to file "pg_tblspc/16384/PG_19_202610061/pgsql_tmp/pgsql_tmp90.0": No space left on device`,
+		`could not write to file "pg_wal/xlogtemp.90": No space left on device`,
+		`could not extend file "base/5/16387.1": wrote only 4096 of 8192 bytes at block 131072`,
+		`could not write blocks 7..8 in file "base/5/16387_fsm": No space left on device`,
+		`could not create file "base/5/16387": No space left on device`,
+	} {
+		t.Run("log/S14 "+message, func(t *testing.T) {
+			full := &pgconn.PgError{Severity: "ERROR", Code: "53100", Message: message}
+			if got := explain(fmt.Errorf("version:1: %w", full)); !strings.Contains(got, message) {
+				t.Error(got)
+			}
+			full.Message = strings.Replace(message, `file "`, `file "/`+customer+"/", 1)
+			if got := explain(full); strings.Contains(got, customer) || !strings.Contains(got, "53100") {
+				t.Error(got)
+			}
+		})
+	}
 }
 
 func TestSeveralRefusals(t *testing.T) {
