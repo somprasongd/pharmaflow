@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "unicorn", "oxc"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": { "react/react-in-jsx-scope": "off" },
+  "ignorePatterns": ["src/api/**"],
+  "overrides": [
+    {
+      "files": ["src/features/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["../**", "@/features/**", "@/app/**"], "message": "ส่วนงานไม่เรียกกันเอง ของใช้ร่วมอยู่ใน @/ui หรือ @/local (docs/design/10 ข้อ 5)" }
+        ] }]
+      }
+    },
+    {
+      "files": ["src/features/sale/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["../**", "@/features/**", "@/app/**"], "message": "ส่วนงานไม่เรียกกันเอง ของใช้ร่วมอยู่ใน @/ui หรือ @/local (docs/design/10 ข้อ 5)" },
+          { "group": ["@/api/**"], "message": "หน้าขายอ่านและเขียนผ่าน @/local เท่านั้น (ADR 0006)" }
+        ] }]
+      }
+    }
+  ]
+}

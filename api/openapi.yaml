@@ -1,0 +1,40 @@
+# Contract between the web app and the server. Run `make gen` after every change.
+# The tag of an operation is the module that serves it (internal/modules/<tag>).
+openapi: 3.1.0
+info:
+  title: PharmaFlow
+  version: "1"
+paths:
+  /api/health:
+    get:
+      tags: [ops]
+      operationId: getHealth
+      summary: Is the server ready, and which versions does it run
+      responses:
+        "200":
+          description: The server and the database answer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: The request failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Health:
+      type: object
+      required: [version, databaseVersion]
+      properties:
+        version: { type: string, description: Program version }
+        databaseVersion: { type: string, description: PostgreSQL version }
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: Stable name for the program to act on }
+        message: { type: string, description: Thai text for the user }

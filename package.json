@@ -1,0 +1,7 @@
+{
+  "name": "pharmaflow",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "workspaces": ["design-system", "web"]
+}

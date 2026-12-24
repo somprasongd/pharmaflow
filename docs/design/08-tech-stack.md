@@ -1,6 +1,6 @@
 # 08 · Tech stack
 
-ร่าง 7 · 23 ธ.ค. 2569 · **ฐานข้อมูลตัดสินแล้ว: PostgreSQL อย่างเดียว ทั้งในร้านและ VPS** ส่วนอื่นเป็นข้อเสนอ · ผลทดลองอยู่ใน [spike 01](../../spikes/01-shop-machine/README.md)
+ร่าง 7 · 23 ธ.ค. 2569 · **ฐานข้อมูลตัดสินแล้ว: PostgreSQL 19 อย่างเดียว ทั้งในร้านและ VPS · เซิร์ฟเวอร์ Go ([ADR 0009](../adr/0009-go-modular-monolith.md)) และหน้าเว็บ React ([ADR 0010](../adr/0010-react-pwa.md)) ตัดสินแล้ว** ส่วนอื่นเป็นข้อเสนอ · ผลทดลองอยู่ใน [spike 01](../../spikes/01-shop-machine/README.md)
 
 ## 1. สรุป
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | เซิร์ฟเวอร์ | **Go + Fiber v3** แบบ modular monolith | ได้ไฟล์เดียว ไม่ต้องลง runtime รันเป็น Windows service ได้ |
 | สัญญา API | **OpenAPI 3.1** → oapi-codegen (Go) และ Orval (TypeScript) | สองฝั่งไม่หลุดกัน ตรวจได้ตอน build |
-| ฐานข้อมูล | **PostgreSQL 18** | ใช้ชุดเดียวกันตั้งแต่ร้านเครื่องเดียวถึงหลายสาขา มี `numeric` และสิทธิ์รายแถว · [สนับสนุนถึง พ.ย. 2573](https://www.postgresql.org/support/versioning/) · เหตุผลที่ไม่มี SQLite อยู่ข้อ 9 |
+| ฐานข้อมูล | **PostgreSQL 19** | ใช้ชุดเดียวกันตั้งแต่ร้านเครื่องเดียวถึงหลายสาขา มี `numeric` และสิทธิ์รายแถว · [สนับสนุนถึง พ.ย. 2574](https://www.postgresql.org/support/versioning/) · เหตุผลที่ไม่มี SQLite อยู่ข้อ 9 |
 | เข้าถึงข้อมูล | pgx + sqlc + Goose | เขียน SQL ตรง ตรวจชนิดตอน build · ฝัง migration ในโปรแกรม |
 | งานเบื้องหลัง | **River** (คิวใน PostgreSQL) | ไม่ต้องมี Redis · บันทึกบิลกับสร้างงานในธุรกรรมเดียวกันได้ |
 | เข้าใช้ | บัญชีร้าน + PIN ทำในโปรแกรมเอง เก็บ session ใน PostgreSQL | PIN ต้องใช้ได้ตอนออฟไลน์ · เปิดช่องต่อ OIDC ไว้ทีหลัง |
@@ -19,10 +19,10 @@
 | เก็บออฟไลน์ | IndexedDB ผ่าน Dexie + service worker | ตาม [06](06-offline-printing.md) |
 | โปรแกรมช่วยพิมพ์ | **Go** ต่อยอดจากโครง [go-thai-smartcard](https://github.com/somprasongd/go-thai-smartcard) | มีตัวติดตั้ง Windows, service, tray และ WebSocket แล้ว เพิ่มพิมพ์ภาพและลิ้นชัก และได้อ่านบัตร (CUS-08) ไปด้วย |
 
-**รุ่น 18 หรือ 19 (เสนอ):** พัฒนาและทดสอบคู่กันทั้ง 18 และ 19 แล้วออกรุ่นแรกด้วย 19 ถ้าถึงตอนนั้นมีรุ่นย่อยแก้บั๊กแล้วและชุดทดสอบผ่าน ไม่เช่นนั้นใช้ 18
-- 19.0 เพิ่งออก 19 พ.ย. 2569 ยังไม่มีรุ่นย่อย แต่[สนับสนุนถึง พ.ย. 2574](https://www.postgresql.org/support/versioning/) นานกว่า 18 หนึ่งปี ร้านจึงเปลี่ยนรุ่นใหญ่ช้าลง
-- มี[ไฟล์ zip สำหรับ Windows](https://www.enterprisedb.com/download-postgresql-binaries) แล้ว แต่[ตารางแพลตฟอร์มที่ทดสอบ](https://www.postgresql.org/download/windows/)ยังมีถึง 18 (ตรวจ 23 ธ.ค. 2569)
-- **ทดลองแล้วทั้งคู่ผ่านชุดทดสอบเดียวกัน** ความเร็วใกล้กัน ยกเว้นรายงานหนึ่งเดือนที่ 19 ช้ากว่า (186 กับ 126 ms วัดครั้งเดียว) ซึ่งไม่กระทบการใช้งาน · ถ้าออกด้วย 18 ก่อน ตัวติดตั้งรุ่นถัดไปย้ายเป็น 19 ให้เองได้
+**รุ่น 19 อย่างเดียว (ตัดสินแล้ว):** พัฒนาและทดสอบกับ 19 รุ่นเดียว · แจกร้านจริงได้เมื่อใช้ 19.1 ขึ้นไป ([ADR 0002](../adr/0002-postgresql-only.md))
+- 19.0 ออก 19 พ.ย. 2569 ยังไม่มีรุ่นย่อย รอบถัดไป[ตามกำหนด](https://www.postgresql.org/developer/roadmap/)คือ 11 ก.พ. 2570 · [สนับสนุนถึง พ.ย. 2574](https://www.postgresql.org/support/versioning/) นานกว่า 18 หนึ่งปี ร้านจึงเปลี่ยนรุ่นใหญ่ช้าลง
+- มี[ไฟล์ zip สำหรับ Windows](https://www.enterprisedb.com/download-postgresql-binaries) แล้ว แต่[ตารางแพลตฟอร์มที่ทดสอบ](https://www.postgresql.org/download/windows/)ยังมีถึง 18 (ตรวจ 23 ธ.ค. 2569) จึงต้องทดสอบตัวติดตั้งบน Windows เองก่อนแจก
+- **ทดลองแล้ว** 18 และ 19 ผ่านชุดทดสอบเดียวกัน ความเร็วใกล้กัน ยกเว้นรายงานหนึ่งเดือนที่ 19 ช้ากว่า (186 กับ 126 ms วัดครั้งเดียว) ซึ่งไม่กระทบการใช้งาน
 - VPS ใช้รุ่นเดียวกับร้านหรือใหม่กว่า เพื่อให้กู้ไฟล์จากร้านได้แน่นอน
 - Docker image ของ 19 ใช้พัฒนาและทดสอบได้ แต่ไม่ช่วยร้าน เพราะในร้านไม่ใช้ Docker (ข้อ 2)
 
@@ -170,7 +170,7 @@
 |---|---|---|
 | React, Vite, shadcn/ui, Tailwind, TanStack | **รับ** | ต้องเพิ่ม PWA และ Dexie เอง ชุดเดิมไม่มีส่วนขายออฟไลน์ |
 | Go + Fiber v3, modular monolith | **รับ** | รุ่นเสถียรแล้ว และ [oapi-codegen รองรับ](https://github.com/oapi-codegen/oapi-codegen) |
-| PostgreSQL, pgx, sqlc, Goose | **รับ** ใช้รุ่น 18 | ข้อ 3 |
+| PostgreSQL, pgx, sqlc, Goose | **รับ** ใช้รุ่น 19 | ข้อ 3 |
 | OpenAPI 3.1 + Orval | **รับ** | |
 | Caddy, Docker Compose, Ubuntu | **รับเฉพาะ VPS** | ในร้านใช้ตัวติดตั้ง Windows (ข้อ 2) |
 | RustFS | **ตัวเลือกบน VPS** | ข้อ 11 |

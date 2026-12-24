@@ -1,6 +1,6 @@
 # 0010 · หน้าเว็บเป็น React แบบ PWA
 
-- สถานะ: เสนอ
+- สถานะ: ตัดสินแล้ว (24 ธ.ค. 2569)
 - วันที่: 23 ธ.ค. 2569
 - รายละเอียด: [08](../design/08-tech-stack.md) ข้อ 1 · [DESIGN.md](../../DESIGN.md)
 
@@ -30,4 +30,4 @@ React, TypeScript และ Vite แบบ PWA ฝังในไฟล์เซ
 
 ## หลักฐาน
 
-React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind ใช้ในหน้า design system แล้ว · shadcn/ui และ TanStack ยังไม่ได้ลอง · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))
+React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind และ TanStack Query ใช้ในโครงโปรเจกต์จริงแล้ว · shadcn/ui และส่วนอื่นของ TanStack ยังไม่ได้ลอง · โครงโปรเจกต์ยังไม่มี PWA และ Dexie · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))

@@ -1,0 +1,12 @@
+# One entry per module, so a module only sees its own queries. Run `make gen` after every change.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/ops/internal/opsdb/queries.sql
+    gen:
+      go:
+        package: opsdb
+        out: internal/modules/ops/internal/opsdb
+        sql_package: pgx/v5
+        omit_unused_structs: true

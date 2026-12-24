@@ -1,6 +1,6 @@
 # 10 · โครงสร้างโปรเจกต์
 
-ร่าง 2 · 24 ธ.ค. 2569 · **โครงตัดสินแล้ว ยังไม่มีโค้ดจริง** เครื่องมือบางตัวยังเป็นข้อเสนอ · ต่อจาก [08 Tech stack](08-tech-stack.md) และ [05 โมเดลข้อมูล](05-data-model.md) · เหตุผลที่เลือกอยู่ใน [ADR 0023](../adr/0023-one-repo-modules-by-business-area.md)
+ร่าง 3 · 24 ธ.ค. 2569 · **โครงตัดสินแล้ว และมีระบบเปล่าที่รันได้แล้ว** · ต่อจาก [08 Tech stack](08-tech-stack.md) และ [05 โมเดลข้อมูล](05-data-model.md) · เหตุผลที่เลือกอยู่ใน [ADR 0023](../adr/0023-one-repo-modules-by-business-area.md)
 
 ## 1. เป้าหมาย และสิ่งที่ทำให้ได้
 
@@ -40,6 +40,7 @@ pharmaflow/
 ├─ compose.yaml             PostgreSQL สำหรับคนพัฒนาเท่านั้น ไม่ใช้พอร์ต 5432
 ├─ .env.example
 ├─ Makefile                 รวมคำสั่งทั้งหมด (ข้อ 9)
+├─ sqlc.yaml                ให้แต่ละส่วนเห็นเฉพาะ SQL ของตัวเอง
 ├─ go.mod                   Go module เดียว
 └─ package.json             npm workspaces: web, packages/*, design-system
 ```
@@ -166,14 +167,16 @@ packages/rules/src/
 
 | กติกา | ตรวจด้วย | สถานะ |
 |---|---|---|
-| ไม่เรียก SQL หรือโค้ดภายในของส่วนอื่น | ตัวแปลภาษา Go | ทดลองแล้ว |
-| เรียกได้เฉพาะส่วนในตารางข้อ 3 และส่วนใหม่ต้องลงทะเบียน | `tools/boundaries` อ่านรายการ import | ทดลองแล้ว |
-| เขียนได้เฉพาะตารางของตัวเอง | `tools/boundaries` อ่าน `queries.sql` | ยังไม่ลอง |
-| หน้าขายไม่เรียก `api`, `features` ไม่เรียกกันเอง, `rules` ไม่ import ของอื่น | กติกา import ของ ESLint | ยังไม่ลอง |
-| โค้ดที่สร้างอัตโนมัติตรงกับต้นทาง | CI สร้างใหม่แล้วเทียบ | ยังไม่ลอง |
+| ไม่เรียก SQL หรือโค้ดภายในของส่วนอื่น | ตัวแปลภาษา Go | ใช้แล้ว |
+| เรียกได้เฉพาะส่วนในตารางข้อ 3 และส่วนใหม่ต้องลงทะเบียน | `tools/boundaries` อ่านรายการ import | ใช้แล้ว |
+| อ่านและเขียนได้เฉพาะตารางของตัวเอง ส่วน `report` อ่านได้เฉพาะ view | `tools/boundaries` อ่านทุกตารางใน `queries.sql` เจ้าของคือส่วนในชื่อไฟล์ migration ที่สร้างตาราง | ใช้แล้ว |
+| หน้าขายไม่เรียก `api` และ `features` ไม่เรียกกันเอง | กติกา import ของ Oxlint | ใช้แล้ว |
+| `rules` ไม่ import ของอื่น | กติกา import ของ Oxlint | เพิ่มพร้อม `packages/rules` |
+| โค้ดที่สร้างอัตโนมัติตรงกับต้นทาง | CI สร้างใหม่แล้วเทียบ | ใช้แล้ว |
+| ไลบรารีที่แจกไปกับโปรแกรมใช้สัญญาอนุญาตที่ยอมรับแล้ว | `make gen` อ่านสัญญาแล้วเขียน THIRD-PARTY-NOTICES ถ้าเจอสัญญาอื่นจะหยุด | ใช้แล้ว |
 | ไม่มีชื่อต้องห้ามหรือไฟล์ TMT ใน repo | CI | ยังไม่ลอง |
 
-เมื่อเริ่มเขียนโค้ด `tools/boundaries` เป็นต้นทางของตารางข้อ 3 เอกสารกับโค้ดจึงไม่ต่างกัน
+`tools/boundaries/modules.txt` เป็นต้นทางของช่อง "เรียกใช้" ในตารางข้อ 3 แก้ที่ไฟล์นั้นก่อนแล้วแก้ตารางตาม · ใช้ Oxlint แทน ESLint เพราะ typescript-eslint ยังไม่รองรับ TypeScript 7
 
 ## 8. ไลบรารีแต่ละตัวอยู่ที่เดียว
 
@@ -196,12 +199,12 @@ packages/rules/src/
 
 | คำสั่ง | ทำอะไร | เริ่มมี |
 |---|---|---|
-| `make setup` | ลงของที่ต้องใช้ | มีแล้ว (design system) |
-| `make check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system | มีแล้ว (design system) |
-| `make build` | design system → เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ | มีแล้ว (design system) |
-| `make dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ | P1.1 |
-| `make gen` | สร้างโค้ดจาก `api/` และ `queries.sql` | P1.1 |
-| `make test` | กติกา เว็บ และ Go กับ PostgreSQL จริง | P1.1 |
+| `make setup` | ลงของที่ต้องใช้ | มีแล้ว |
+| `make check` | ตรวจชนิด รูปแบบ ขอบเขต และ design system | มีแล้ว |
+| `make build` | design system → เว็บ → เซิร์ฟเวอร์ → โปรแกรมช่วยพิมพ์ | มีแล้ว ยกเว้นโปรแกรมช่วยพิมพ์ |
+| `make dev` | เปิด PostgreSQL สำหรับพัฒนา เซิร์ฟเวอร์ และเว็บ | มีแล้ว |
+| `make gen` | สร้างโค้ดจาก `api/` และ `queries.sql` | มีแล้ว |
+| `make test` | กติกา เว็บ และ Go กับ PostgreSQL จริง | มีแล้ว ยกเว้นกติกา |
 | `make migration name=…` | สร้างไฟล์ migration ลำดับถัดไป | P1.1 |
 | `make installer` | รวมเป็นตัวติดตั้ง Windows | P1.1 |
 | `make e2e` | ทดสอบในเบราว์เซอร์ | P1.3 |
@@ -218,7 +221,7 @@ packages/rules/src/
 | `db/migrations` + `queries.sql` | sqlc หนึ่งแพ็กเกจต่อหนึ่งส่วน | `internal/<ส่วน>db` |
 
 - โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
-- `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 18 · Go กับ 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
+- `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 19 · build Windows และ Linux · เบราว์เซอร์ · `compat`
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
 
 **วิธีแก้งานหนึ่งเรื่อง**: แก้เอกสารแบบ → เพิ่มกรณีทดสอบ → แก้ในส่วนเดียว → `make check` และ `make test` → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
@@ -227,21 +230,25 @@ packages/rules/src/
 
 | ช่วงใน [แผน](https://github.com/somprasongd/pharmaflow/milestones) | เริ่มมี |
 |---|---|
-| P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `db` `deploy` `tools` `.github` `web` (app, ui) |
+| P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) |
 | P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
 | P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `helper` `web/src/local` `web/src/device` |
 | P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |
 | P1.5 ขย. อุณหภูมิ รายงาน | `law` และหน้ายอดขายใน `report` |
-| P1.6 สำรอง อัปเดต พร้อมแจก | `ops` และ `test/compat` ตั้งแต่รุ่นแรกที่แจก |
+| P1.6 สำรอง อัปเดต พร้อมแจก | ส่วนที่เหลือของ `ops` และ `test/compat` ตั้งแต่รุ่นแรกที่แจก |
 | P2.1 ขึ้นไป | `finance` และส่วนเพิ่มในโฟลเดอร์เดิม |
 
 โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → `helper` · `cmd/setup` → `setup` · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
 
-## 11. ยังไม่ได้พิสูจน์
+## 11. ทดลองแล้ว และยังไม่ได้พิสูจน์
 
-1. oapi-codegen [รองรับ OpenAPI 3.1 และ Fiber v3](https://github.com/oapi-codegen/oapi-codegen) ตามเอกสาร แต่ยังไม่ได้ลองสร้างแยกตาม tag หลายแพ็กเกจจากไฟล์เดียว · ถ้าไม่ได้ผล ใช้แพ็กเกจ API เดียวแล้วให้ `internal/server` ส่งต่อ โครงส่วนอื่นไม่เปลี่ยน
-2. sqlc [ตั้งหลายแพ็กเกจและตัดชนิดที่ไม่ใช้ได้](https://docs.sqlc.dev/en/latest/reference/config.html) ตามเอกสาร ยังไม่ได้ลองกับ migration ชุดเดียวที่มีหลาย schema
-3. ให้เว็บดึง token จาก `design-system` ผ่าน npm workspaces ต้องย้าย lockfile มาที่ราก และแก้คำสั่งใน [CLAUDE.md](../../CLAUDE.md)
-4. การรับบิลจากทุกรุ่นที่เคยแจก ใน spike ลองแค่ย้อนหนึ่งรุ่น
+**ทดลองแล้ว**
 
-ข้อ 1–3 ลองใน[งานโครงโปรเจกต์](https://github.com/somprasongd/pharmaflow/issues/13) ก่อนเขียนส่วนงานแรก
+- oapi-codegen, Orval และ sqlc สร้างโค้ดแยกตามส่วนจาก OpenAPI ไฟล์เดียวและ migration ชุดเดียวได้ รวมถึงคำสั่ง SQL ที่ใช้สอง schema
+- เซิร์ฟเวอร์ไม่แก้โครงฐานข้อมูลเอง ถ้าฐานเก่ากว่าหรือใหม่กว่าโปรแกรมจะไม่เปิด และบอกว่าต้องทำอะไร ต้องสั่ง `pharmaflow migrate` แยก เพื่อให้การอัปเดตทำในสำเนาได้ ([ADR 0016](../adr/0016-upgrade-on-a-copy.md))
+- sqlc ใช้ไฟล์ที่ผู้พัฒนา sqlc ออกให้และตรวจ SHA-256 เพราะ build เองบน Windows นานเกินไป
+
+**ยังไม่ได้พิสูจน์**
+
+- การรับบิลจากทุกรุ่นที่เคยแจก ใน spike ลองแค่ย้อนหนึ่งรุ่น
+- PWA และ Dexie ในโครงใหม่ ใช้แล้วเฉพาะใน spike
