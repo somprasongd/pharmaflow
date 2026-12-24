@@ -3,7 +3,10 @@ import { join } from 'node:path'
 import { bin, database, root, together } from './run.mjs'
 
 const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
+// make verify gives a name, and runs only the Go tests. Go keeps results apart for each -skip, so a
+// new name starts from nothing and the same name goes on with what has not passed yet. No test has this name.
+const [name] = process.argv.slice(2)
 await together([
-  ['go', ['test', './...'], { env }],
-  [process.execPath, [bin('vitest'), 'run'], { cwd: join(root, 'web') }],
+  ['go', ['test', ...(name ? [`-skip=^${name}$`] : []), './...'], { env }],
+  ...(name ? [] : [[process.execPath, [bin('vitest'), 'run'], { cwd: join(root, 'web') }]]),
 ])

@@ -6,7 +6,7 @@
 #  - CI calls these same targets.
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev gen check test build
+.PHONY: help setup dev gen check test build verify
 
 help:
 	$(info make setup   Install dependencies (needs Go and Node.js))
@@ -15,6 +15,7 @@ help:
 	$(info make check   Check format, types, module boundaries and the design system)
 	$(info make test    Run all tests with a real PostgreSQL)
 	$(info make build   Build everything into bin/)
+	$(info make verify  Run what this change needs before a merge, and write the pass)
 	@exit 0
 
 setup:
@@ -37,3 +38,6 @@ build:
 	npm run build --workspace design-system
 	npm run build --workspace web
 	go build -trimpath -o bin/ ./cmd/...
+
+verify:
+	node tools/verify.mjs

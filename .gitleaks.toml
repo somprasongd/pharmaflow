@@ -1,0 +1,23 @@
+# What must never reach this public repository, on top of the Gitleaks defaults for secrets.
+# File types, private names and tables are checked in tools/publish.mjs.
+title = "PharmaFlow"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "tmt-data"
+description = "TMT file name or code. Shops import TMT themselves (ADR 0019)"
+regex = '''(?i)TMTRF\d+|(?:^|[^a-z])(?:tmt[a-z_]*|tpu?|gpu?)_?(?:id|code)["'\s:=|,(]{1,6}\d{5,}'''
+keywords = ["tmt", "tp", "gp"]
+
+[[rules]]
+id = "thai-barcode"
+description = "Real Thai barcode. Use a made-up one that starts with 2 in tests"
+regex = '''(?:^|[^0-9])(885\d{10})(?:[^0-9]|$)'''
+keywords = ["885"]
+
+[[rules]]
+id = "thai-citizen-id"
+description = "Thai citizen number"
+regex = '''\b[1-8]-\d{4}-\d{5}-\d{2}-\d\b'''

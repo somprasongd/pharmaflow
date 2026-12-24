@@ -45,3 +45,26 @@ export async function together(commands) {
   })))
   process.exitCode = code
 }
+
+// Refused: the work has to change. Any other error means that a check could not run.
+export class Refused extends Error {}
+export const refuse = (message) => { throw new Refused(message) }
+
+export const git = (cwd, args, env) =>
+  execFileSync('git', ['-c', 'core.quotepath=off', '-c', 'http.sslVerify=true', ...args], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } }).replace(/\n$/, '')
+
+// Runs a command and returns its output. Shows only the end of it when the command fails.
+export function run(cwd, file, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], ...options })
+    const out = []
+    child.stdout.on('data', (d) => out.push(d))
+    child.stderr.on('data', (d) => out.push(d))
+    child.on('error', reject)
+    child.on('close', (code) => {
+      const text = Buffer.concat(out).toString('utf8')
+      if (code === 0) resolve(text)
+      else reject(Object.assign(new Refused(text.trim().split(/\r?\n/).slice(-60).join('\n') || `${file} จบด้วยรหัส ${code}`), { full: text }))
+    })
+  })
+}
