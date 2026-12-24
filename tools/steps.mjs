@@ -11,6 +11,7 @@ import { scenarioProblems } from './scenarios.mjs'
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
+const alsoRead = { 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/ }
 const isTest = (f) => /\.test\.mjs$/.test(f)
 
 export const reads = {
@@ -21,13 +22,20 @@ export const reads = {
   build: (f) => go(f) || web(f),
 }
 
+// A shop runs the server on either. Lint leaves out the files that are not for the system it looks at.
+export const systems = ['windows', 'linux']
+export async function lintGo(root, system, ...args) {
+  const here = system === (process.platform === 'win32' ? 'windows' : process.platform)
+  return run(root, await golangciLint(), ['run', '--allow-parallel-runners', ...args], { env: { ...process.env, GOOS: system, ...(here ? {} : { CGO_ENABLED: '0' }) } })
+}
+
 /** { name, reads, run }. A step without reads runs every time. */
 export function checks(root) {
   const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args)
   return [
     { name: 'รูปแบบโค้ด Go', run: () => gofmt(root) },
     { name: 'test scenario', run: () => { const p = scenarioProblems(root); if (p.length) refuse(p.join('\n')) } },
-    { name: 'lint โค้ด Go', reads: (f) => go(f) || f === '.golangci.yml', run: async () => run(root, await golangciLint(), ['run', './...']) },
+    ...systems.map((system) => ({ name: `lint โค้ด Go สำหรับ ${system}`, reads: (f) => go(f) || f === '.golangci.yml', run: () => lintGo(root, system, './...') })),
     // Reads the whole repo through other commands, which the Go cache does not notice.
     { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...']) },
     { name: 'ชนิดของโค้ดเว็บ', reads: web, run: () => node('web', bin('typescript', 'tsc'), '--noEmit')() },
@@ -36,7 +44,7 @@ export function checks(root) {
     { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
       name: file,
-      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || (file === 'tools/gate-lint.test.mjs' && /^(\.golangci\.yml|go\.(mod|sum))$/.test(f)),
+      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || alsoRead[file]?.test(f) === true,
       run: node('.', '--test', file),
     })),
   ]

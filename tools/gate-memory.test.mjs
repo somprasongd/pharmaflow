@@ -54,6 +54,9 @@ test('gate/S14 which files a step reads', (t) => {
   const lint = checks(root).find((c) => c.name === 'tools/gate-lint.test.mjs')
   assert.deepEqual(['.golangci.yml', 'go.mod', 'tools/testdata/sql/sql.go', 'internal/a.go'].map(lint.reads), [true, true, true, false])
 
+  const stop = checks(root).find((c) => c.name === 'tools/shortcuts.test.mjs')
+  assert.deepEqual(['.claude/settings.json', 'tools/shortcuts.mjs', '.claude/skills/x/SKILL.md'].map(stop.reads), [true, true, false])
+
   const files = { 'web/src/a.test.ts': "import './a'", 'web/src/a.ts': '', 'web/src/b.ts': '', 'web/src/c.test.ts': "import './c'", 'web/src/c.ts': "import.meta.glob('./*.ts')", 'web/src/a.css': '', 'web/vite.config.ts': '' }
   for (const [f, text] of Object.entries(files)) r.write(f, `${text}\n`)
   const tests = readsOfTests(r.root, Object.keys(files))

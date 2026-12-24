@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { repo, verified } from './gate-repo.mjs'
 import { weakened } from './guard.mjs'
 import { impact } from './impact.mjs'
-import { brief, review } from './review.mjs'
+import { brief, reportOf, review } from './review.mjs'
 import { today } from './steps.mjs'
 import { passFor } from './verify.mjs'
 
@@ -135,6 +135,21 @@ test('briefing/S4 shows the code that passed the gate', async (t) => {
   const search = /^ค้นโค้ด: (.+)$/m.exec(text)[1].replace('<คำค้น>', 'passed')
   assert.match(execSync(search, { cwd: tmpdir(), encoding: 'utf8' }), /docs\/new\.md:1:passed/)
   assert.match(text, /ต้องเปิดดูเอง\n- assets\/logo\.png\n/)
+})
+
+test('briefing/S8 where every reviewer writes the result', async (t) => {
+  const r = repo(t)
+  r.write('internal/modules/sale/sale.go', 'package sale\n')
+  await verified(r)
+  const work = review(r.root, 'main')
+  const text = brief(work)
+  assert.match(text, /สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>/)
+  for (const who of work.reviewers) assert.ok(text.includes(`- ${who}: ${work.root}/${reportOf(work, who)}\n`), who)
+  assert.equal(work.reviewers.length, 2)
+  r.remove('internal/modules/sale/sale.go')
+  r.write('docs/a.md', 'x\n')
+  await verified(r)
+  assert.ok(!brief(review(r.root, 'main')).includes('## ผลรีวิว'))
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {

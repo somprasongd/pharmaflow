@@ -41,7 +41,7 @@ function make(root) {
   return r
 }
 
-function tools(root) {
+export function tools(root) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   return {
     root,
@@ -55,10 +55,9 @@ function tools(root) {
 
 export const isGo = (f) => /^(internal|db)\//.test(f) || f.endsWith('.go')
 
-// Runs make verify with gates that only write down that they were called.
-export async function verified(r, fail = {}, notes = {}) {
+// Gates that only write down that they were called.
+export function does(fail = {}, notes = {}) {
   const calls = []
-  const lines = []
   const called = (name) => {
     calls.push(name)
     if (fail[name]) throw fail[name] === true ? new Refused(`${name} failed`) : new Error(fail[name])
@@ -71,7 +70,15 @@ export async function verified(r, fail = {}, notes = {}) {
     const results = new Map(tests.map((t) => [t, !fail[t]]))
     return { results, errors: 0, failure: [...results.values()].every(Boolean) ? undefined : new Refused('web tests failed') }
   })
-  const result = await verify(r.root, { main: 'main', does, log: (l) => lines.push(l) })
+  return { does, calls }
+}
+
+/** Runs make verify with those gates. */
+export async function verified(r, fail, notes, other) {
+  const lines = []
+  const { does: gates, calls } = does(fail, notes)
+  Object.assign(gates, other)
+  const result = await verify(r.root, { main: 'main', does: gates, log: (l) => lines.push(l) })
   return { ...result, calls, text: lines.join('\n') }
 }
 /** The gates that run every time. */

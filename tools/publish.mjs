@@ -76,7 +76,8 @@ function readBlobs(root, items) {
   })
 }
 
-export async function publishable(root, { base, snapshot }) {
+/** more: other texts that become public with the branch, as { file, at, text }. */
+export async function publishable(root, { base, snapshot }, more = []) {
   let list
   try { list = git(root, ['config', '--type=path', '--get', 'pharmaflow.privateTerms']) } catch { /* not set */ }
   if (list) list = resolve(root, list)
@@ -85,7 +86,7 @@ export async function publishable(root, { base, snapshot }) {
 
   const problems = new Set()
   const texts = []
-  for (const item of newContent(root, base, snapshot)) {
+  for (const item of [...newContent(root, base, snapshot), ...more]) {
     const { file, at, data } = item
     if (names.test(file)) { problems.add('ชื่อไฟล์มีชื่อที่ห้ามเผยแพร่'); continue }
     if (forbiddenFiles([file]).length) problems.add(`${file}${at}: ชนิดไฟล์ที่ห้าม`)

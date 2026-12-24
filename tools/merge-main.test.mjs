@@ -1,0 +1,67 @@
+// Tests of make merge when main moves. See test/scenarios/merge.md.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ready, stopped } from './merge-repo.mjs'
+
+test('merge/S4 main is brought in and everything is checked again', async (t) => {
+  const w = await ready(t)
+  w.onMain({ 'internal/modules/stock/stock.go': 'package stock\n\nconst A = 1\n' })
+  w.ran.length = 0
+  w.git('config', 'merge.ff', 'only')
+  // The gate that came with main has to be read again, so nothing is checked before a new start.
+  await w.merge({ again: () => assert.deepEqual(w.ran, []) })
+  assert.match(w.git('log', '-1', '--format=%P'), / /)
+  await w.merge({ round: 2 })
+  assert.ok(w.ran.includes('publishable') && w.ran.includes('goTests'))
+  assert.match(w.git('show', 'origin/main:internal/modules/stock/stock.go'), /A = 1/)
+  assert.equal(w.git('show', 'origin/main:internal/modules/sale/sale.go'), 'package sale\n')
+})
+
+test('merge/S4 a conflict or a gate that fails stops the merge', async (t) => {
+  const w = await ready(t)
+  w.onMain({ 'internal/modules/sale/sale.go': 'package other\n' })
+  const head = w.git('rev-parse', 'HEAD')
+  await stopped(w, /รวม main เองไม่ได้[\s\S]*sale\.go/)
+  assert.equal(w.git('rev-parse', 'HEAD'), head)
+  assert.equal(w.git('status', '--porcelain'), '')
+
+  const f = await ready(t)
+  f.onMain({ 'internal/modules/stock/stock.go': 'package stock\n\nconst A = 1\n' })
+  f.does.goTests = async () => { throw new Error('broken by main') }
+  await stopped(f, /ด่านไม่ผ่าน/)
+})
+
+test('merge/S8 others who push at the same time', async (t) => {
+  const w = await ready(t)
+  const mine = w.git('rev-parse', 'HEAD').trim()
+  const theirs = w.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'theirs').trim()
+  w.git('push', '--quiet', 'origin', `${theirs}:refs/heads/work`)
+  await assert.rejects(w.merge(), /push ไม่ได้/)
+  assert.equal(w.onGitHub('work'), theirs)
+  assert.deepEqual(w.calls, [])
+  assert.equal(w.git('rev-parse', 'HEAD').trim(), mine)
+
+  // While the gates run.
+  const s = await ready(t)
+  let once = true
+  const { goTests } = s.does
+  s.onMain({ 'internal/modules/stock/stock.go': 'package stock\n\nconst A = 1\n' })
+  s.does.goTests = async (...args) => { if (once) { once = false; s.onMain({ 'docs/two.md': 'x\n' }) } return goTests(...args) }
+  assert.equal((await s.merge()).asChecked, true)
+  assert.equal(s.git('show', 'origin/main:docs/two.md'), 'x\n')
+  assert.equal(s.lines.filter((l) => l.startsWith('main ขยับ กำลัง')).length, 2)
+
+  // Here, after the check.
+  const c = await ready(t)
+  const { publishable } = c.does
+  c.does.publishable = async (...args) => { await publishable(...args); c.write('docs/later.md', 'x\n'); c.commit('later') }
+  const checked = c.git('rev-parse', 'HEAD').trim()
+  await c.merge().catch(() => {})
+  assert.ok(['', checked].includes(c.onGitHub('work')))
+
+  // In the moment of the merge itself.
+  const m = await ready(t)
+  m.github.view = () => { m.onMain({ 'docs/two.md': 'x\n' }); return '{"mergeable":"MERGEABLE"}' }
+  assert.equal((await m.merge()).asChecked, false)
+  assert.match(m.lines.at(-1), /ยังไม่ได้ตรวจ/)
+})

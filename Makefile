@@ -6,7 +6,7 @@
 #  - CI calls these same targets.
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev gen check test build verify review
+.PHONY: help setup dev gen check test build verify review merge
 
 help:
 	$(info make setup   Install dependencies (needs Go and Node.js))
@@ -17,6 +17,7 @@ help:
 	$(info make build   Build everything into bin/)
 	$(info make verify  Run what this change needs before a merge, and write the pass)
 	$(info make review  Print what a reviewer needs, after make verify has passed)
+	$(info make merge   Merge this branch after the gate, the review and the owner's word)
 	@exit 0
 
 setup:
@@ -45,3 +46,6 @@ verify:
 
 review:
 	@node tools/review.mjs
+
+merge:
+	@node tools/merge.mjs
