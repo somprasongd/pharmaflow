@@ -1,7 +1,9 @@
 // Tests of what make merge asks for and sends. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { openIn } from './merge.mjs'
+import { openIn, questions } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
 import { reportOf, review } from './review.mjs'
@@ -72,6 +74,34 @@ test('merge/S3 what may weaken the gate needs the word of the owner', async (t) 
   say('เจ้าของอนุญาต: ได้', [items[0], ...await asked()])
   await w.merge()
   for (const l of receipt.weakened) assert.ok(w.sent().includes(`- ${l}`))
+})
+
+test('merge/S3 the word of the owner is about what the work changes', async (t) => {
+  const w = await ready(t)
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`)
+  const tree = (changes) => {
+    writeFileSync(join(w.root, 'tools/x.mjs'), Object.entries(changes).reduce((all, [i, text]) => all.with(Number(i), text), lines).join('\n'), 'latin1')
+    w.git('add', '--all')
+    return w.git('write-tree').trim()
+  }
+  const ask = (before, after) => questions(w.root, { base: tree(before), tree: tree({ ...before, ...after }), changed: ['tools/x.mjs'], weakened: ['tools/x.mjs: 1'] })[0]
+  w.write('tools/a.mjs', 'x\n')
+  const first = ask({}, { 20: 'mine' })
+  assert.match(first, /^tools\/x\.mjs: 1 \[[0-9a-f]{12}\]$/)
+  assert.equal(ask({ 2: 'main' }, { 20: 'mine' }), first, 'main changed another part of the file')
+  assert.notEqual(ask({ 19: 'main' }, { 20: 'mine' }), first, 'main changed the line above')
+  assert.notEqual(ask({ 22: 'main' }, { 20: 'mine' }), first, 'main changed a line just below')
+  assert.notEqual(ask({}, { 20: 'other' }), first)
+  assert.notEqual(ask({}, { 20: 'a\x80' }), ask({}, { 20: 'a\xff' }), 'other bytes that are not text')
+  // Two places that look the same, as two jobs of a workflow do. The name of the function above is not looked at.
+  const jobs = Object.fromEntries(lines.map((_, i) => [i, i % 10 ? `  - step ${i % 10}` : 'job:']))
+  assert.notEqual(ask(jobs, { 15: '' }), ask(jobs, { 25: '' }), 'the same change in another place')
+  // Another place like it, and the change now there: the number of such places tells them apart.
+  const two = Object.fromEntries(lines.map((_, i) => [i, i < 10 ? `line ${i}` : jobs[i]]))
+  assert.notEqual(ask(two, { 15: '' }), ask(jobs, { 5: '' }), 'main added a place that looks the same')
+  assert.notEqual(ask({}, { 20: 'a\r@@ -1 b' }), ask({}, { 20: 'a\r@@ -1 c' }), 'a line of the change that looks like the start of a part')
+  assert.equal(ask({ ...jobs, 10: 'job(a):' }, { 15: '' }), ask(jobs, { 15: '' }), 'main changed the line that names this part')
+  assert.notEqual(ask({}, { 20: 'mine', 30: 'more' }), first)
 })
 
 test('merge/S6 push, one PR with the evidence, merge', async (t) => {

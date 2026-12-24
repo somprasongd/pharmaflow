@@ -32,45 +32,83 @@ function earlier(root, work) {
   for (const [, tree, base] of files) {
     if (!same.has(tree + base)) same.set(tree + base, quietly(() => git(root, ['merge-tree', '--write-tree', `--merge-base=${base}^{tree}`, tree, `${work.base}^{tree}`])) === work.tree)
   }
-  return files.filter(([, tree, base]) => same.get(tree + base)).map(([file, tree, base, who]) => ({ tree, base, who, open: openIn(read(join(root, '.verify', file))) }))
+  return files.filter(([, tree, base]) => same.get(tree + base)).map(([file, tree, base, who]) => ({ file: `.verify/${file}`, tree, base, who, open: openIn(read(join(root, '.verify', file))) }))
 }
 
-// Whether this reviewer is done. An earlier report counts when main changed nothing that the work changes,
-// uses or is used by, and only as long as no report about the same work says otherwise.
+// Whether this reviewer is done. Without a report about this code the newest one about the same work counts,
+// if main changed nothing since then that the work changes, uses or is used by.
 function standing(root, work, who, before) {
-  const report = read(join(root, reportOf(work, who)))
-  const reports = report === undefined ? before.filter((r) => r.who === who) : [{ open: openIn(report) }]
+  const file = reportOf(work, who)
+  const report = read(join(root, file))
+  const mine = before.filter((r) => r.who === who)
+  const newest = mine.filter((r) => !mine.some((o) => o.base !== r.base && isIn(root, r.base, o.base)))
+  const reports = report === undefined ? newest : [{ file, tree: work.tree, open: openIn(report) }]
   const bad = reports.find((r) => r.open !== 0)
-  if (bad) return { problem: bad.open ? `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ` : 'บรรทัดสุดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>"' }
-  const good = report === undefined ? reports.find((r) => !touches(root, work, r.base)) : work
-  return good ? { tree: good.tree } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${reportOf(work, who)}` }
+  if (bad) return { problem: `${bad.open ? `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ` : 'บรรทัดสุดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>"'} ใน ${bad.file}` }
+  const good = reports.find((r) => !r.base || !touches(root, work, r.base))
+  return good ? { tree: good.tree } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
 
-function touches(root, { base, changed, callers }, since) {
+// The ways to name a file, or the Go package it is in or embedded in: from the top or from a folder on the
+// way, by itself or with others as in ./internal/..., and with the backslashes of Windows, which code
+// writes twice.
+function namesOf(file) {
+  if (!/\.go$|^(db|api|cmd|internal)\//.test(file)) return [basename(file)]
+  const parts = dirname(file).split('/')
+  const found = [basename(file), dirname(file), './...', 'pharmaflow/...']
+  for (let i = 0; i < parts.length; i++) {
+    found.push(`./${parts.slice(i).join('/')}`)
+    for (let j = i + 1; j <= parts.length; j++) found.push(`${i ? './' : ''}${parts.slice(i, j).join('/')}/...`)
+  }
+  return found.flatMap((n) => [n, n.replaceAll('/', '\\'), n.replaceAll('/', '\\\\')])
+}
+
+/** Whether main changed something since then that the reviewers of this work have to see. */
+export function touches(root, { base, changed, callers }, since) {
   const moved = names(git(root, ['diff', '--name-only', '--no-renames', '-z', since, base]))
   const among = (files) => (f) => files.some((x) => x === f || (x.endsWith('/') && f.startsWith(x)))
   const isData = (f) => /^(db|api)\/|\.sql$/.test(f)
   if (moved.some(isTooling) || moved.some(among([...changed, ...callers])) || (moved.some(isData) && changed.some(isData))) return true
+  // These decide which shops everything sees, and nothing names or imports all of them.
+  if (moved.some((f) => /^(db\/migrations\/\d+_(platform|org)_|internal\/platform\/db\/)/.test(f))) return true
   if (changed.some(among(callersIn(root, moved)))) return true
-  // Commands, settings and SQL name a file or its package without importing it. Documents may.
+  // Commands, settings and SQL name a file or its package without importing it, now or when it was reviewed.
+  // Documents may.
   const code = new Set(moved.filter((f) => !isDoc(f) || isOrders(f)))
-  const words = new Set(changed.flatMap((f) => [basename(f), ...(f.endsWith('.go') ? [dirname(f)] : [])]))
+  const words = [...new Set(changed.flatMap(namesOf))].map((w) => `(^|[^[:alnum:]_-])${w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&')}($|[^[:alnum:]_-])`)
   try {
-    return names(git(root, ['grep', '--name-only', '--text', '-z', '-F', ...[...words].flatMap((w) => ['-e', w]), base])).some((f) => code.has(f.slice(base.length + 1)))
+    return names(git(root, ['grep', '--name-only', '--text', '-z', '-E', ...words.flatMap((w) => ['-e', w]), since, base])).some((f) => code.has(f.slice(f.indexOf(':') + 1)))
   } catch (e) {
     // 1 is Git's way to say that nothing was found.
     return e.status !== 1
   }
 }
 
-// What the owner is asked, each with a mark of the code it is about: other code is another question.
-function questions(root, { base, tree, changed, weakened }) {
-  const parts = names(git(root, ['diff', '--raw', '--no-renames', '--no-abbrev', '-z', base, tree]))
-  const versions = new Map(parts.flatMap((p, i) => (i % 2 ? [[p, parts[i - 1]]] : [])))
+/**
+ * What the owner is asked, each with a mark of what the work changes there and the lines around it: another
+ * change is another question, and what main changes elsewhere in the file is not.
+ */
+export function questions(root, { base, tree, changed, weakened }) {
   return weakened.map((w) => {
     const file = changed.filter((f) => w.startsWith(`${f}: `)).sort((a, b) => b.length - a.length)[0]
-    return `${w} [${createHash('sha256').update(versions.get(file) ?? tree).digest('hex').slice(0, 12)}]`
+    return `${w} [${createHash('sha256').update(file ? changeIn(root, base, tree, file) : tree).digest('hex').slice(0, 12)}]`
   })
+}
+
+// The change to one file without line numbers. Each part says instead which one it is of the places that
+// look the same, as two jobs of a workflow can: moving a change there is another change.
+function changeIn(root, base, tree, file) {
+  // One character for each byte, so that no two files read the same.
+  const bytes = (...args) => execFileSync('git', args, { cwd: root, encoding: 'latin1', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] })
+  const before = (quietly(() => bytes('cat-file', 'blob', `${base}:${file}`)) ?? '').split('\n')
+  const [head, ...parts] = bytes('diff', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', base, tree, '--', `:(literal)${file}`).split(/(?<=\n)(?=@@ )/)
+  return [head.replace(/(?<=\n)index [^\n]*\n/, ''), ...parts.map((part) => {
+    const [at, ...lines] = part.split('\n')
+    const start = Number(/^@@ -(\d+)/.exec(at)[1]) - 1
+    const old = lines.filter((l) => /^[ -]/.test(l)).map((l) => l.slice(1))
+    const same = before.flatMap((_, i) => (old.length && old.every((l, n) => before[i + n] === l) ? [i] : []))
+    return `@@ ${same.indexOf(start)} of ${same.length}\n${lines.join('\n')}`
+  })].join('')
 }
 
 /** Everything that has to be there besides the pass. Returns what the PR says about it. */

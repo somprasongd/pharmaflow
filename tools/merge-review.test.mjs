@@ -1,6 +1,7 @@
 // Tests of which review results make merge accepts after main moved. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { touches } from './merge.mjs'
 import { ready, stopped } from './merge-repo.mjs'
 import { review } from './review.mjs'
 
@@ -12,12 +13,7 @@ const byHand = (w, ...options) => {
 test('merge/S5 when an earlier review still counts', async (t) => {
   for (const [files, again] of [
     [{ 'docs/other.md': 'x\n' }, false],
-    [{ 'internal/server/server.go': 'package server\n\nimport _ "github.com/somprasongd/pharmaflow/internal/modules/sale"\n\nconst A = 1\n' }, true],
-    [{ 'web/src/a.mjs': 'x()\n' }, false],
     [{ 'web/src/a.mjs': "run('internal/modules/sale/sale.go')\n" }, true],
-    [{ 'tools/a.mjs': 'x()\n' }, true],
-    [{ 'scripts/a.sh': 'go run ./internal/modules/sale\n' }, true],
-    [Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`web/src/${'long'.repeat(12)}${i}.mjs`, i === 350 ? "run('sale.go')\n" : 'x()\n'])), true],
   ]) {
     const w = await ready(t)
     const { tree } = review(w.root)
@@ -30,14 +26,65 @@ test('merge/S5 when an earlier review still counts', async (t) => {
   }
 })
 
-test('merge/S5 no report about the same work may say otherwise', async (t) => {
+test('merge/S5 what main may change without another review', async (t) => {
+  const w = await ready(t)
+  const work = review(w.root)
+  const head = w.git('rev-parse', 'HEAD').trim()
+  const run = (command) => ({ 'scripts/a.sh': `${command}\n` })
+  for (const [files, again] of [
+    [{ 'internal/server/server.go': 'package server\n\nimport _ "github.com/somprasongd/pharmaflow/internal/modules/sale"\n\nconst A = 1\n' }, true],
+    [{ 'web/src/a.mjs': 'x()\n' }, false],
+    [{ 'tools/a.mjs': 'x()\n' }, true],
+    [Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`web/src/${'long'.repeat(12)}${i}.mjs`, i === 350 ? "run('sale.go')\n" : 'x()\n'])), true],
+    [run('go run ./internal/modules/sale'), true],
+    [run('go run .\\internal\\modules\\sale'), true],
+    [run('go test github.com/somprasongd/pharmaflow/...'), true],
+    [{ 'web/src/a.mjs': "import './sales'\n" }, false],
+    [run('go test ./internal/modules/...'), true],
+    [run('go test ./...'), true],
+    [run('cd internal && go test ./modules/...'), true],
+    [run('cd internal/modules && go run ./sale'), true],
+    [{ 'web/src/a.mjs': "run('.\\\\internal\\\\modules\\\\sale')\n" }, true],
+    [run('go test ./internal/platform/...'), false],
+    [run('go run ./internal/modules/stock'), false],
+    [{ 'db/migrations/00005_platform_roles.sql': 'grant usage on schema sale to pf_app;\n' }, true],
+    [{ 'db/migrations/00005_org_shops.sql': 'select 1;\n' }, true],
+    [{ 'internal/platform/db/internal/accountdb/queries.sql.go': 'package accountdb\n' }, true],
+    [{ 'internal/platform/clock/clock.go': 'package clock\n' }, false],
+    [{ 'db/migrations/00005_stock_lots.sql': 'select 1;\n' }, false],
+  ]) {
+    w.git('checkout', '--quiet', '--detach', work.base)
+    for (const [f, text] of Object.entries(files)) w.write(f, text)
+    w.commit('main')
+    const base = w.git('rev-parse', 'HEAD').trim()
+    w.git('merge', '--quiet', '--no-edit', head)
+    assert.equal(touches(w.root, { ...work, base }, work.base), again, JSON.stringify(files).slice(0, 120))
+    // Which shops are seen matters to a migration as much as to code.
+    if ('internal/platform/db/internal/accountdb/queries.sql.go' in files) assert.ok(touches(w.root, { ...work, base, changed: ['db/migrations/00005_sale_lines.sql'], callers: [] }, work.base))
+  }
+  // main took away a use of this work that the reviewers saw. A migration is a part of the package that embeds it.
+  const since = (before, after, changed) => {
+    const [from, to] = [before, after].map((text) => {
+      w.git('checkout', '--quiet', '--detach', work.base)
+      w.write('scripts/b.sh', `${text}\n`)
+      w.commit('main')
+      return w.git('rev-parse', 'HEAD').trim()
+    })
+    return touches(w.root, { ...work, base: to, changed, callers: [] }, from)
+  }
+  assert.ok(since('go run ./internal/modules/sale', 'true', ['internal/modules/sale/sale.go']))
+  assert.ok(since('true', 'go test ./db/...', ['db/migrations/00005_sale_lines.sql']))
+  assert.ok(!since('true', 'go test ./cmd/...', ['db/migrations/00005_sale_lines.sql']))
+})
+
+test('merge/S2 the newest report about the same work counts', async (t) => {
   // An earlier review was clean, and the one after main came in was not.
   const o = await ready(t)
   o.onMain({ 'docs/other.md': 'x\n' })
   await o.merge({ again: () => {} })
   await o.verify()
   o.reviewed('สรุป: ต้องแก้ 2 · จดไว้ 0\n', ['code-review'])
-  await stopped(o, /code-review: ยังมีข้อที่ต้องแก้ 2 ข้อ/)
+  await stopped(o, /code-review: ยังมีข้อที่ต้องแก้ 2 ข้อ .*\.verify\/[0-9a-f]{40}\.[0-9a-f]{12}\.code-review\.md/)
   // A last line that cannot be read is not the same as no report.
   o.reviewed('สรุป: ต้องแก้ 2 ข้อ · จดไว้ 0\n', ['code-review'])
   await stopped(o, /code-review: .*สรุป/)
@@ -46,7 +93,9 @@ test('merge/S5 no report about the same work may say otherwise', async (t) => {
   byHand(o)
   await o.verify()
   await stopped(o, /code-review: .*สรุป/)
+  // The reviewer takes the finding back. It does not return when main moves again.
   o.reviewed()
+  o.onMain({ 'docs/three.md': 'x\n' })
   await o.merge()
 
   // A conflict that was settled by keeping this side: the same files, but now they undo what main did.
