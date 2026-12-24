@@ -304,7 +304,7 @@ create policy add on finance.expense for insert with check (shop_id = org.shop()
 | งานอ่านไม่เรียกงานเขียน | ตัวแปลภาษา Go |
 | method ที่เปิดไว้รับ `*db.Tx` หรือ `db.Reader` และไม่มีชนิดภายในหลุด | เพิ่มใน `tools/boundaries` |
 | ส่วนงานไม่ import `pgx` หรือตัวส่ง HTTP ตรง | เพิ่มใน `tools/boundaries` |
-| SQL และ migration แตะเฉพาะ schema ของตัวเอง ส่วน `report` อ่านได้เฉพาะ view | ปรับ `tools/boundaries` ที่มีอยู่ ให้ดูเจ้าของจากชื่อ schema |
+| SQL และ migration แตะเฉพาะ schema ของตัวเอง ส่วน `report` อ่านได้เฉพาะ view | `tools/boundaries` ใช้แล้ว |
 | คีย์และ foreign key ระหว่างตารางของสาขามี `shop_id` | การทดสอบที่อ่านโครงจากฐาน |
 | ทุก operation มี `x-permission` ที่รู้จัก | การทดสอบใน `internal/server` |
 | เอกสารที่อ้างลูกค้าอ้างผ่าน `customer_access` พร้อม `legal_entity_id` | การทดสอบที่อ่านโครงจากฐาน |
@@ -334,14 +334,12 @@ create policy add on finance.expense for insert with check (shop_id = org.shop()
 
 | ที่ | ตอนนี้ | ต้องเป็น |
 |---|---|---|
-| migration `00001` | schema `app` กับ `drug_ref` | หนึ่งส่วนต่อหนึ่ง schema · แก้ไฟล์ `00001` ได้เพราะยังไม่เคยแจก |
-| `tools/boundaries` | เจ้าของตารางมาจากชื่อไฟล์ migration | มาจากชื่อ schema · ต้องอ่านเฉพาะตำแหน่งชื่อตาราง เพราะ `sale.id` ในคำสั่งอาจหมายถึงคอลัมน์ |
 | `PF_DATABASE_URL` | บัญชีเดียว | สองบัญชี กระทบตัวติดตั้งและชุด VPS |
 | `ops` | รับ `*pgxpool.Pool` ตรง | ผ่าน `platform/db` |
 
 ## 13. ลำดับลงมือ
 
-1. migration `00001` เป็น schema ต่อส่วน และปรับ `tools/boundaries` ให้ตรงกัน
+1. migration `00001` เป็น schema ต่อส่วน และปรับ `tools/boundaries` ให้ตรงกัน · **ทำแล้ว**
 2. `platform/db`: `Write`, `Read` และสองบัญชี พร้อมย้ายการทดสอบของ spike 02 มาเป็นของจริง
 3. `platform/problem` และการตรวจ `x-permission`
 4. ปรับ `ops` ที่ตอนนี้รับ `*pgxpool.Pool` ตรง ให้เป็นตัวอย่างแรก
