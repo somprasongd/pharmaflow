@@ -63,7 +63,7 @@ pharmaflow/
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
-| 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
+| 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
 | 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
