@@ -32,10 +32,26 @@ test('reads the files of the app', () => {
   expect(inApp).toEqual(expect.arrayContaining(['src/app/styles.css', 'design-system/tokens.css', 'design-system/themes.css', 'node_modules/tailwindcss/index.css']))
 })
 
+/** The elements in this text that can be pressed. Without quoted text: a class may have a > in it. */
+const pressed = (text: string) =>
+  [...text.replaceAll('=>', '').replaceAll(/=("[^"]*"|'[^']*'|\{`[^`]*`\})/g, '=').matchAll(/<([a-z]\w*)\b[^<>]*\bon(Click|DoubleClick|Pointer\w+|Mouse\w+)=/g)].map(([, tag]) => tag)
+
 test('ui/S1 only elements that the keyboard reaches can be pressed', () => {
-  const all = files.map(([file, text]) => [file, text.replaceAll('=>', '')] as const)
-  const pressed = all.flatMap(([file, text]) => [...text.matchAll(/<([a-z]\w*)\b[^<>]*\bon(Click|DoubleClick|Pointer\w+|Mouse\w+)=/g)].map(([, tag]) => `${file} ${tag}`))
-  expect(pressed.filter((p) => !/ (button|a|input|select)$/.test(p))).toEqual([])
+  expect(files.flatMap(([file, text]) => pressed(text).filter((tag) => !/^(button|a|input|select)$/.test(tag ?? '')).map((tag) => `${file} ${tag}`))).toEqual([])
+})
+
+test('ui/S1 every way to write an element that can be pressed is found', () => {
+  const ways = [
+    '<div onClick={open}>',
+    '<div className="[&>svg]:size-4" onClick={open}>',
+    "<div className='[&>svg]:size-4' onClick={open}>",
+    '<div className={`[&>svg]:size-4 ${look}`} onClick={open}>',
+    '<div ref={(it) => keep(it)} onClick={open}>',
+    '<div\n  className="a > b"\n  onPointerDown={open}\n>',
+  ]
+  for (const way of ways) expect(pressed(way), way).toEqual(['div'])
+  expect(pressed('<div className="a"><button onClick={open}>')).toEqual(['button'])
+  expect(pressed('<Button onClick={open}>')).toEqual([])
 })
 
 const noRing = /\boutline-(none|hidden|0)\b|outline(-width|-style)?:\s*(none|0)/

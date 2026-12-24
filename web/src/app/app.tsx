@@ -5,7 +5,7 @@ import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
 import { navigate, usePath } from './location'
-import { menuFor, pageExists, type Right } from './menu'
+import { menuFor, pageAt, type Right } from './menu'
 import { Shell } from './shell'
 
 type AppProps = { rights: ReadonlySet<Right> }
@@ -27,12 +27,13 @@ export function AppView({ path: typed, rights }: AppProps & { path: string }) {
   function content() {
     if (path === '/') return <SystemStatus />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
-    if (!pageExists(path)) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>
+    const closed = pageAt(path)
+    if (!closed) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>
     return (
       <Page>
         <Empty icon={Lock} action={<Button onClick={() => navigate('/dashboard')}>กลับ Dashboard</Button>}>
           <p className="font-semibold">ไม่มีสิทธิ์เปิดหน้านี้</p>
-          <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
+          <p>{closed.forPharmacists ? 'หน้านี้สำหรับเภสัชกร ให้เภสัชกรเข้าใช้แล้วเปิด' : 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน'}</p>
         </Empty>
       </Page>
     )

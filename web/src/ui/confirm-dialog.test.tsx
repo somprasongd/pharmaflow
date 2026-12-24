@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act } from 'react'
+import { act, type ReactNode } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ConfirmDialog } from './confirm-dialog'
-import { RadioField, TextField } from './form-fields'
+import { CheckboxField, RadioField, SelectField, TextField } from './form-fields'
 import { click, find, mount, press, scan } from './testing'
 
 const onConfirm = vi.fn<() => void | Promise<void>>()
@@ -10,6 +10,7 @@ const onCancel = vi.fn()
 beforeEach(() => {
   onConfirm.mockReset()
   onCancel.mockReset()
+  onChange.mockReset()
 })
 
 const nothing = () => {}
@@ -33,11 +34,22 @@ test('ui/S3 the button that confirms says what will happen, and the button to go
   expect(onConfirm).toHaveBeenCalledOnce()
 })
 
-test('ui/S3 Enter in a field confirms', async () => {
-  await mount(withReason)
-  await press('ก')
+// One field of every kind, each with a value that nobody knows yet, and what it is on the page.
+const onChange = vi.fn()
+const kinds: [name: string, field: () => ReactNode, control: string][] = [
+  ['a text field', () => <TextField label="เหตุผล" onChange={onChange} />, 'input'],
+  ['a list', () => <SelectField label="จำนวน" options={[['1', '1 เม็ด'], ['10', '10 เม็ด']]} value={null} onChange={onChange} />, 'select'],
+  ['a checkbox', () => <CheckboxField label="รับของคืนแล้ว" checked={null} onChange={onChange} />, '[role=checkbox]'],
+  ['a group of choices', () => <RadioField label="คืนเป็น" options={[['cash', 'เงินสด'], ['card', 'บัตร']]} value={null} onChange={onChange} />, '[role=radio]'],
+]
+const withField = (field: ReactNode) => <ConfirmDialog title="คืนเงิน?" confirm="คืนเงิน 90.00" onConfirm={onConfirm} onCancel={onCancel}>{field}</ConfirmDialog>
+
+test.each(kinds)('ui/S3 Enter in %s confirms once', async (_, field, control) => {
+  await mount(withField(field()))
+  expect(document.activeElement).toBe(find(`[role=dialog] ${control}`))
   await press('Enter')
   expect(onConfirm).toHaveBeenCalledOnce()
+  expect(onChange).not.toHaveBeenCalled()
 })
 
 test('ui/S4 without a field the focus is on the dialog, where Enter does nothing', async () => {
@@ -75,6 +87,26 @@ test('ui/S4 Esc, the close button and a press outside go back without doing anyt
   expect(onConfirm).not.toHaveBeenCalled()
 })
 
+const nameOfFocus = () => {
+  const at = document.activeElement
+  return at instanceof HTMLButtonElement ? (at.getAttribute('aria-label') ?? at.textContent) : (at?.getAttribute('role') ?? at?.tagName)
+}
+
+test('ui/S4 Tab stays in the dialog, both ways', async () => {
+  const show = await mount(null)
+  await show(<><button type="button">ก่อน</button>{withField(kinds.map(([name, field]) => <div key={name}>{field()}</div>))}<button type="button">หลัง</button></>)
+  const names = ['INPUT', 'SELECT', 'checkbox', 'radio', 'ไม่ทำ', 'คืนเงิน 90.00', 'ปิด']
+  for (const [shift, order] of [[false, names], [true, names.toReversed()]] as const) {
+    find('[role=dialog] input').focus()
+    const start = order.indexOf('INPUT')
+    // Twice around.
+    for (let step = 1; step <= names.length * 2; step++) {
+      await press('Tab', { shift })
+      expect(nameOfFocus()).toBe(order[(start + step) % names.length])
+    }
+  }
+})
+
 test('ui/S4 the focus goes back to where it was', async () => {
   const page = <button type="button" id="opener">ยกเลิกบิล</button>
   const show = await mount(page)
@@ -97,6 +129,30 @@ test('ui/S13 a barcode does not confirm, wherever the focus is', async () => {
   await scan()
   expect(onConfirm).not.toHaveBeenCalled()
   expect(onCancel).not.toHaveBeenCalled()
+})
+
+test.each(kinds)('ui/S13 a barcode does not confirm or change %s', async (_, field, control) => {
+  await mount(withField(field()))
+  const typed = control === 'input'
+  for (const code of ['1000', '00 00', '0000000', '1 1']) {
+    find(`[role=dialog] ${control}`).focus()
+    await scan(code)
+  }
+  if (!typed) expect(onChange).not.toHaveBeenCalled()
+  expect(onConfirm).not.toHaveBeenCalled()
+  expect(onCancel).not.toHaveBeenCalled()
+})
+
+test('ui/S13 a person can still change a checkbox and a group of choices', async () => {
+  await mount(withField(kinds.slice(2).map(([name, field]) => <div key={name}>{field()}</div>)))
+  await press(' ')
+  // The first call: in happy-dom the label around the box presses it a second time.
+  expect(onChange.mock.calls[0]?.[0]).toBe(true)
+  await press('Tab')
+  await press(' ')
+  expect(onChange.mock.lastCall?.[0]).toBe('cash')
+  await press('ArrowRight')
+  expect(onChange.mock.lastCall?.[0]).toBe('card')
 })
 
 test('ui/S13 a barcode that started before the dialog opened does not confirm', async () => {
@@ -134,12 +190,16 @@ test('ui/S14 work that takes time starts once, and the dialog stays until it end
   let finish = nothing
   onConfirm.mockReturnValue(new Promise((done) => { finish = done }))
   await mount(withReason)
+  // It is there before it has something to say. Otherwise a screen reader may miss the first words.
+  const status = find('[role=dialog] [role=status]')
+  expect(status.textContent).toBe('')
+  expect(status.className).not.toMatch(/\b(hidden|invisible)\b/)
   await press('ก')
   await press('Enter')
   await press('Enter')
   await click(button('ยกเลิกบิล'))
   expect(onConfirm).toHaveBeenCalledOnce()
-  expect(find('[role=dialog] [role=status]').textContent).toBe('กำลังบันทึก…')
+  expect(status.isConnected && status.textContent).toBe('กำลังบันทึก…')
   for (const name of ['ปิด', 'ไม่ทำ', 'ยกเลิกบิล']) expect(button(name).getAttribute('aria-disabled')).toBe('true')
   await press('Escape')
   await click(button('ไม่ทำ'))

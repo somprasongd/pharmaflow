@@ -139,7 +139,7 @@ ${line(2, 'Demo Sunscreen 50 ml', 'หลอด', 1, 45, `${badge.notDrug}<span>
 </div></div></div>`
 
 const table = `<table class="w-full min-w-[42rem] bg-card text-left text-md">
-<thead><tr class="border-b border-input font-display text-sm text-muted-foreground"><th class="py-2 pr-4 font-semibold">สินค้า</th><th class="py-2 pr-4 font-semibold">Lot</th><th class="py-2 pr-4 font-semibold">หมดอายุ</th><th class="py-2 pr-4 text-right font-semibold">คงเหลือ</th><th class="py-2 font-semibold">สถานะ</th></tr></thead>
+<thead><tr class="border-b border-border font-display text-xs text-muted-foreground"><th class="py-2 pr-4 font-semibold">สินค้า</th><th class="py-2 pr-4 font-semibold">Lot</th><th class="py-2 pr-4 font-semibold">หมดอายุ</th><th class="py-2 pr-4 text-right font-semibold">คงเหลือ</th><th class="py-2 font-semibold">สถานะ</th></tr></thead>
 <tbody class="tabular-nums">
 <tr class="border-b border-border hover:bg-accent"><td class="py-2.5 pr-4 font-semibold">Demo Drug A 500 mg</td><td class="py-2.5 pr-4">A12</td><td class="py-2.5 pr-4">08/70</td><td class="py-2.5 pr-4 text-right">48</td><td class="text-muted-foreground">ปกติ</td></tr>
 <tr class="border-b border-border bg-secondary" aria-selected="true"><td class="py-2.5 pr-4 font-semibold">Demo Sunscreen 50 ml</td><td class="py-2.5 pr-4">C03</td><td class="py-2.5 pr-4">02/70</td><td class="py-2.5 pr-4 text-right">6</td><td>${badge.warn}</td></tr>
@@ -186,7 +186,7 @@ ${section('principles', 'หลักการ', 'ใช้ตัดสินเ
 ${section('color', 'สี', 'ในหน้าจอให้ใช้สีตามหน้าที่ เช่น bg-primary ไม่ใช้สีดิบ เช่น bg-plum-800 กดที่สีเพื่อคัดลอกชื่อ', `
 <div>${h3('สีตามหน้าที่')}<div class="mt-3 grid grid-cols-2 gap-4 md:grid-cols-4">${roles.map(([n, d, c]) => `<button type="button" data-copy="${c}" class="text-left"><span class="block h-20 rounded-md border border-border ${c}"></span><span class="mt-2 block font-mono text-sm">${n}</span><span class="block font-sans text-sm text-muted-foreground">${d}</span><span class="block font-mono text-xs text-muted-foreground">${resolve('--' + n)}</span></button>`).join('')}</div></div>
 <div class="space-y-4"><div>${h3('สีดิบ', 'ม่วงมังคุดขั้น 800 และเขียวตองขั้น 300 คือสี CI')}</div>${[['plum', 'ม่วงมังคุด'], ['leaf', 'เขียวตอง'], ['neutral', 'เทาอมม่วง'], ['red', 'แดง'], ['amber', 'เหลือง'], ['green', 'เขียวเข้ม']].map(([n, t]) => `<div><p class="mb-1 font-display text-sm font-semibold">${t} <span class="font-mono font-normal text-muted-foreground">${n}</span></p>${swatches(scale(n))}</div>`).join('')}</div>
-<div>${h3('ความชัด', 'ตรวจทุกครั้งที่สร้างหน้านี้ ถ้าคู่ใดต่ำกว่าเกณฑ์ ตัวสร้างจะหยุด ตัวอักษรต้องได้ 4.5 เส้นขอบต้องได้ 3')}<div class="mt-3 grid gap-x-10 md:grid-cols-2">${pairs.map((p) => `<div class="flex items-center gap-3 border-b border-border py-2"><span class="flex h-9 w-14 items-center justify-center rounded-sm border border-border font-display font-semibold" style="background:${resolve(p.bg)};color:${resolve(p.fg)}">กข</span><span class="flex-1 text-sm">${p.use}</span><span class="font-mono text-sm tabular-nums">${p.value.toFixed(1)}</span></div>`).join('')}</div></div>`)}
+<div>${h3('ความชัด', 'ตรวจทุกครั้งที่สร้างหน้านี้ ถ้าคู่ใดต่ำกว่าเกณฑ์ ตัวสร้างจะหยุด ตัวอักษรต้องได้ 4.5 เส้นขอบต้องได้ 3')}<div class="mt-3 grid gap-x-10 md:grid-cols-2">${pairs.map((p) => `<div class="flex items-center gap-3 border-b border-border py-2"><span class="flex h-9 w-14 items-center justify-center rounded-sm border border-border font-display font-semibold" style="background:${resolve(p.bg)};color:${p.color}">กข</span><span class="flex-1 text-sm">${p.use}</span><span class="font-mono text-sm tabular-nums">${p.value.toFixed(1)}</span></div>`).join('')}</div></div>`)}
 
 ${section('theme', 'ธีมของร้าน', 'ร้านเลือกได้ 11 ชุด แต่ละเครื่องเลือกสว่างหรือมืด สีกั้น เตือน ตรวจไม่ได้ และเสร็จแล้ว เหมือนกันทุกธีม', `<div class="divide-y divide-border border-y border-border">${themes.map((t) => `<div class="grid gap-4 py-5 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"><div>${h3(t.name, t.use)}<p class="mt-2 font-mono text-sm">${t.id}</p><p class="font-mono text-sm text-muted-foreground">${resolve('--primary', themed(t.id, 'light'))}<br>${resolve('--action', themed(t.id, 'light'))}</p></div>${themeSample(t.id, 'light')}${themeSample(t.id, 'dark')}</div>`).join('')}</div>`)}
 
@@ -215,8 +215,8 @@ ${demo('ขนาดเล็ก ไอคอน และปิดใช้', '
 
 ${section('form', 'ช่องกรอก', 'ชื่อช่องอยู่บนช่องเสมอ ข้อความผิดบอกวิธีแก้', demo('ชุดพื้นฐาน', '', `<div><label for="f-lot" class="${label}">เลข Lot</label><input id="f-lot" class="${field}" placeholder="เช่น A12"></div>
 <div><label for="f-unit" class="${label}">หน่วย</label><select id="f-unit" class="${field}"><option>แผง</option><option>กล่อง</option></select></div>
-<div><label for="f-exp" class="${label}">วันหมดอายุ</label><input id="f-exp" value="13/70" aria-invalid="true" aria-describedby="f-exp-e" class="${field} aria-invalid:border-2 aria-invalid:border-destructive"><p id="f-exp-e" class="mt-1 text-sm text-block">เดือนต้องเป็น 01 ถึง 12</p></div>
-<div><label for="f-cost" class="${label}">ทุนต่อหน่วย</label><input id="f-cost" value="ไม่ทราบต้นทุน" disabled class="${field}"><p class="mt-1 text-sm text-muted-foreground">ไม่ใส่ 0 แทนค่าที่ไม่รู้</p></div>
+<div><label for="f-exp" class="${label}">วันหมดอายุ</label><input id="f-exp" value="13/70" aria-invalid="true" aria-describedby="f-exp-e" class="${field} aria-invalid:border-2 aria-invalid:border-destructive"><p id="f-exp-e" class="mt-1 text-xs text-block">เดือนต้องเป็น 01 ถึง 12</p></div>
+<div><label for="f-cost" class="${label}">ทุนต่อหน่วย</label><input id="f-cost" value="ไม่ทราบต้นทุน" disabled class="${field}"><p class="mt-1 text-xs text-muted-foreground">ไม่ใส่ 0 แทนค่าที่ไม่รู้</p></div>
 <label class="flex h-control items-center gap-3"><input type="checkbox" checked class="size-5 accent-primary">พิมพ์ฉลากหลังรับเงิน</label>
 <fieldset class="flex h-control items-center gap-6"><legend class="sr-only">วิธีรับเงิน</legend><label class="flex items-center gap-2"><input type="radio" name="pay" checked class="size-5 accent-primary">เงินสด</label><label class="flex items-center gap-2"><input type="radio" name="pay" class="size-5 accent-primary">PromptPay</label></fieldset>`, 'grid gap-5 md:grid-cols-2'))}
 
@@ -252,14 +252,14 @@ ${section('usage', 'นำไปใช้', 'tokens.css คือค่าเร
 </div>
 
 <dialog id="pin" aria-labelledby="pin-t" class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl bg-popover p-6 text-popover-foreground shadow-overlay backdrop:bg-plum-950/50">
-<form method="dialog" class="space-y-4"><h2 id="pin-t" class="text-xl font-semibold">เภสัชกรยืนยัน 1 เรื่อง</h2>
+<form method="dialog" class="space-y-4"><h2 id="pin-t" class="text-lg font-semibold">เภสัชกรยืนยัน 1 เรื่อง</h2>
 ${notice.block('แพ้ Demo Group A', 'Demo Drug A 500 mg อยู่ในกลุ่มเดียวกัน')}
 <div><label for="why" class="${label}">เหตุผล</label><input id="why" required class="${field}" autocomplete="off"></div>
 <div><label for="pinno" class="${label}">PIN เภสัชกร</label><input id="pinno" required type="password" inputmode="numeric" autocomplete="off" class="${field} text-xl tracking-[0.4em]"></div>
 <div class="flex justify-end gap-3 pt-2"><button type="button" data-close class="${btn.outline}">กลับไปแก้บิล</button><button class="${btn.primary}">ยืนยันและขายต่อ</button></div></form></dialog>
 
 <dialog id="void" aria-labelledby="void-t" class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-6 text-popover-foreground shadow-overlay backdrop:bg-plum-950/50">
-<form method="dialog" class="space-y-4"><h2 id="void-t" class="text-xl font-semibold">ยกเลิกบิลนี้?</h2><p>คืนเงินสด 135.00 บาท และรับของ 3 ชิ้นกลับ บิลเดิมยังดูได้ในประวัติ</p><div class="flex justify-end gap-3 pt-2"><button type="button" data-close class="${btn.outline}">ไม่ยกเลิก</button><button class="${btn.primary}">ยกเลิกบิล คืน 135.00</button></div></form></dialog>
+<form method="dialog" class="space-y-4"><h2 id="void-t" class="text-lg font-semibold">ยกเลิกบิลนี้?</h2><p>คืนเงินสด 135.00 บาท และรับของ 3 ชิ้นกลับ บิลเดิมยังดูได้ในประวัติ</p><div class="flex justify-end gap-3 pt-2"><button type="button" data-close class="${btn.outline}">ไม่ยกเลิก</button><button class="${btn.primary}">ยกเลิกบิล คืน 135.00</button></div></form></dialog>
 
 <div id="toast" role="status" aria-live="polite" class="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center"></div>
 <template id="toast-t"><div class="flex items-center gap-3 rounded-md bg-plum-950 px-4 py-3 text-white shadow-overlay"><span class="text-action">${icon.done()}</span><span data-text></span></div></template>

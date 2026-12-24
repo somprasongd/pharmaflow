@@ -18,7 +18,10 @@ const ratio = (a, b) => {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// [ตัวหน้า, พื้น, ขั้นต่ำ, ใช้กับ] · ตัวอักษร 4.5 · เส้นขอบและวงโฟกัส 3
+// สีจางตาม opacity เมื่อวางบนพื้นนั้น เช่น text-bar-foreground/70
+const faded = (fg, bg, opacity) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * opacity + parseInt(bg.slice(i, i + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+
+// [ตัวหน้า, พื้น, ขั้นต่ำ, ใช้กับ, ความทึบถ้าไม่เต็ม] · ตัวอักษร 4.5 · เส้นขอบและวงโฟกัส 3
 const pairList = [
   ['--foreground', '--background', 4.5, 'เนื้อหา'],
   ['--muted-foreground', '--background', 4.5, 'ข้อความรอง'],
@@ -29,19 +32,26 @@ const pairList = [
   ['--action-foreground', '--action-hover', 4.5, 'ปุ่มรับเงินตอนชี้'],
   ['--bar-foreground', '--bar', 4.5, 'แถบบน Menu'],
   ['--bar-foreground', '--bar-hover', 4.5, 'Menu ตอนชี้'],
+  ['--bar-foreground', '--bar', 4.5, 'ชื่อกลุ่มใน Menu', 0.7],
+  ['--bar-foreground', '--bar', 4.5, 'ปุ่มบนแถบล่าง', 0.8],
   ['--action', '--bar', 4.5, 'จุดเน้นบนแถบบน'],
   ['--action', '--bar-hover', 4.5, 'Menu ที่เปิดอยู่'],
   ['--link', '--background', 4.5, 'หัวข้อ ยอดเงิน'],
   ['--link', '--card', 4.5, 'หัวข้อบนการ์ด'],
+  ['--link', '--secondary', 4.5, 'ชื่อในแถวที่เลือก'],
+  ['--link', '--accent', 4.5, 'ชื่อในแถวตอนชี้'],
   ['--accent-foreground', '--accent', 4.5, 'แถวตอนชี้'],
+  ['--muted-foreground', '--accent', 4.5, 'ไม่ทราบในแถวตอนชี้'],
   ['--foreground', '--card', 4.5, 'เนื้อหาบนการ์ด'],
   ['--muted-foreground', '--card', 4.5, 'ข้อความรองบนการ์ด'],
   ['--foreground', '--secondary', 4.5, 'เนื้อหาในแถวที่เลือก'],
+  ['--muted-foreground', '--secondary', 4.5, 'ไม่ทราบในแถวที่เลือก'],
   ['--secondary-foreground', '--secondary-hover', 4.5, 'ปุ่มรองตอนชี้'],
   ['--secondary-foreground', '--secondary', 4.5, 'ปุ่มรอง แถวที่เลือก'],
   ['--block-solid-foreground', '--block', 4.5, 'ป้ายกั้นขาย'],
   ['--block-foreground', '--block-surface', 4.5, 'กล่องกั้นขาย'],
   ['--block', '--background', 4.5, 'ข้อความช่องกรอกผิด'],
+  ['--block', '--card', 4.5, 'ข้อความช่องกรอกผิดบนการ์ด'],
   ['--warn-foreground', '--warn-surface', 4.5, 'กล่องเตือน'],
   ['--warn-solid-foreground', '--warn', 4.5, 'ป้ายเตือน'],
   ['--unknown-foreground', '--unknown-surface', 4.5, 'กล่องตรวจไม่ได้'],
@@ -54,7 +64,11 @@ const pairList = [
 ]
 const measure = (theme, mode) => {
   const from = themed(theme, mode)
-  return pairList.map(([fg, bg, min, use]) => ({ theme, mode, fg, bg, min, use, value: ratio(resolve(fg, from), resolve(bg, from)) }))
+  return pairList.map(([fg, bg, min, use, opacity = 1]) => {
+    const under = resolve(bg, from)
+    const color = faded(resolve(fg, from), under, opacity)
+    return { theme, mode, fg, bg, min, use, color, value: ratio(color, under) }
+  })
 }
 const pairs = measure('mangosteen', 'light')
 const all = themes.flatMap((t) => ['light', 'dark'].flatMap((mode) => measure(t.id, mode)))

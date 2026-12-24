@@ -11,7 +11,7 @@ export function DialogOverlay() {
 
 const field = ':is(input, select, textarea):not([aria-hidden], [type=hidden], :disabled), [role=checkbox]:not([aria-disabled=true]), [role=radio][tabindex="0"]'
 
-type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDown'> & { className?: string }
+type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string }
 
 /** Starts at the first field. Without a field it starts at the dialog itself, never at a button. */
 export function DialogContent({ className = '', ...rest }: DialogContentProps) {
@@ -23,8 +23,8 @@ export function DialogContent({ className = '', ...rest }: DialogContentProps) {
         ref={popup}
         data-slot="dialog-content"
         {...rest}
+        {...useScanGuard()}
         initialFocus={() => popup.current?.querySelector<HTMLElement>(field) ?? popup.current}
-        onKeyDown={useScanGuard()}
         className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[94dvh] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-0 max-sm:max-w-none max-sm:rounded-b-none ${className}`}
       />
     </DialogPrimitive.Portal>
@@ -43,20 +43,34 @@ export function DialogFooter({ className = '', ...rest }: ComponentProps<'div'>)
 const quickestPerson = 50
 
 /**
- * Ignores the Enter that a barcode scanner types after a code, and the Enter that opened the dialog
- * and is still held down. Only a key that a person presses may choose a button.
+ * Keeps a barcode scanner from confirming and from changing a choice, and ignores the Enter that
+ * opened the dialog and is still held down. Only a key that a person presses may do that.
  */
 function useScanGuard() {
   const last = useRef(-Infinity)
+  const spaceIsDown = useRef(false)
   useLayoutEffect(() => {
     // The code may have started before the dialog was there.
     last.current = performance.now()
   }, [])
-  return (event: KeyboardEvent) => {
-    const scanned = !event.repeat && event.timeStamp - last.current < quickestPerson
-    last.current = event.timeStamp
-    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
-    // A code may also have a space in it, which presses a button too.
-    if ((event.key === 'Enter' && (event.repeat || scanned)) || (event.key === ' ' && scanned && !typing)) event.preventDefault()
+  return {
+    onKeyDownCapture(event: KeyboardEvent) {
+      const { target, key } = event
+      const scanned = !event.repeat && event.timeStamp - last.current < quickestPerson
+      last.current = event.timeStamp
+      // A code goes into a text field as it is. Elsewhere a space in it presses a button or a choice.
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+      // A letter in a list takes the first choice that starts with it, and the first key of a code
+      // looks like that of a person. The arrow keys do the same work, so no letter is let through.
+      const letter = key.length === 1 && key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey
+      if ((key === 'Enter' && (event.repeat || scanned)) || (key === ' ' && scanned && !typing) || (letter && target instanceof HTMLSelectElement)) event.preventDefault()
+      if (key === ' ') spaceIsDown.current = !event.defaultPrevented
+    },
+    // Checkboxes and choices act when Space comes up, whatever happened when it went down.
+    onKeyUpCapture(event: KeyboardEvent) {
+      if (event.key !== ' ') return
+      if (!spaceIsDown.current) event.preventDefault()
+      spaceIsDown.current = false
+    },
   }
 }

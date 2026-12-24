@@ -11,6 +11,8 @@ export type MenuPage = {
   icon: LucideIcon
   /** One of these is enough. Everyone who is signed in may open a page without rights. */
   rights?: Right[]
+  /** Only a pharmacist may hold the right (note 1 in that section), so an owner cannot give it to somebody else. */
+  forPharmacists?: true
 }
 export type MenuGroup = { title: string; pages: MenuPage[] }
 
@@ -41,7 +43,7 @@ const groups: MenuGroup[] = [
   ] },
   { title: 'กฎหมาย', pages: [
     { path: '/law/registers', title: 'ขย.', icon: BookOpen, rights: ['view-drug-register'] },
-    { path: '/law/track-and-trace', title: 'Track and Trace', icon: Send, rights: ['track-and-trace'] },
+    { path: '/law/track-and-trace', title: 'Track and Trace', icon: Send, rights: ['track-and-trace'], forPharmacists: true },
     { path: '/law/temperature', title: 'อุณหภูมิ', icon: Thermometer, rights: ['count-stock'] },
   ] },
   { title: 'รายงานและการเงิน', pages: [
@@ -59,4 +61,5 @@ export const menuFor = (held: ReadonlySet<Right>): MenuGroup[] =>
     .map((group) => ({ ...group, pages: group.pages.filter((page) => !page.rights || page.rights.some((right) => held.has(right))) }))
     .filter((group) => group.pages.length > 0)
 
-export const pageExists = (path: string) => groups.some((group) => group.pages.some((page) => page.path === path))
+/** The page at this address, also when this person may not open it. */
+export const pageAt = (path: string) => groups.flatMap((group) => group.pages).find((page) => page.path === path)

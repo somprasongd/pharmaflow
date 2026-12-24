@@ -36,23 +36,60 @@ export const click = (element: HTMLElement, init: MouseEventInit = {}) =>
   act(async () => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })))
 
 let clock = 0
-/** `after`: milliseconds since the key before. The default is a person who types. `at`: the time itself. */
-export async function press(key: string, { after = 300, at, repeat = false }: { after?: number; at?: number; repeat?: boolean } = {}) {
-  clock = at ?? Math.max(clock, performance.now()) + after
-  const target = document.activeElement ?? document.body
-  const event = new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })
-  Object.defineProperty(event, 'timeStamp', { value: clock })
-  await act(async () => {
-    if (!target.dispatchEvent(event)) return
-    // What the browser does with a key that nobody stopped.
-    if (target instanceof HTMLButtonElement && (key === 'Enter' || key === ' ')) target.click()
-    else if (target instanceof HTMLInputElement && key === 'Enter') target.form?.requestSubmit()
-    else if (target instanceof HTMLInputElement && key.length === 1) target.value += key
-  })
+type Key = {
+  /** Milliseconds since the key before. The default is a person who types. */
+  after?: number
+  /** The time itself. */
+  at?: number
+  repeat?: boolean
+  shift?: boolean
 }
 
-/** A barcode scanner that works as a keyboard: a code of digits at once, then Enter. */
+function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false }: Key) {
+  const event = new KeyboardEvent(type, { key, repeat, shiftKey: shift, bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'timeStamp', { value: time })
+  return (document.activeElement ?? document.body).dispatchEvent(event)
+}
+
+/** Presses a key and lets it go. */
+export async function press(key: string, options: Key = {}) {
+  const { after = 300, at, shift } = options
+  clock = at ?? Math.max(clock, performance.now()) + after
+  const target = document.activeElement
+  await act(async () => {
+    const down = send('keydown', key, clock, options)
+    if (down) whatTheBrowserDoes(key, target, shift)
+    // A button acts when Space comes up again.
+    const up = send('keyup', key, clock, options)
+    if (down && up && key === ' ' && target instanceof HTMLButtonElement) target.click()
+  })
+  // Base UI moves the focus on from the edge of a dialog a moment later.
+  if (key === 'Tab') await act(async () => { await new Promise((done) => setTimeout(done, 20)) })
+}
+
+/** With a key that nobody stopped. */
+function whatTheBrowserDoes(key: string, target: Element | null, shift = false) {
+  if (key === 'Tab') nextStop(target, shift)?.focus()
+  else if (target instanceof HTMLButtonElement && key === 'Enter') target.click()
+  else if (target instanceof HTMLInputElement && key.length === 1) target.value += key
+  else if (target instanceof HTMLSelectElement && key.length === 1) {
+    // Typing in a list takes the first choice that starts with it.
+    const choice = [...target.options].find((option) => !option.disabled && option.text.startsWith(key))
+    if (!choice) return
+    target.value = choice.value
+    target.dispatchEvent(new Event('change', { bubbles: true }))
+  } else if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && key === 'Enter') target.form?.requestSubmit()
+}
+
+function nextStop(from: Element | null, back: boolean) {
+  const stops = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')]
+    .filter((each) => each === from || (each.getAttribute('tabindex') !== '-1' && !each.matches(':disabled') && !each.closest('[inert]')))
+  return stops[stops.findIndex((each) => each === from) + (back ? -1 : 1)]
+}
+
+/** A barcode scanner that works as a keyboard: a code of digits at once, then Enter. The first key
+ *  comes as long after the one before as a person's does. */
 export async function scan(code = '0000000') {
-  for (const digit of code) await press(digit, { after: 5 })
+  for (const [index, digit] of [...code].entries()) await press(digit, { after: index ? 5 : 300 })
   await press('Enter', { after: 5 })
 }

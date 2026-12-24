@@ -1,19 +1,17 @@
 /* Only for the sample page. Tailwind does not read this folder, so nothing of it ends up in the app. */
-.samples {
-  display: grid;
-  gap: 1rem;
-  max-width: 60rem;
-  margin-inline: auto;
-  padding: 1.5rem;
-}
-.samples > section {
+.samples section {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 }
-.samples > section.fields {
+.samples section.fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   align-items: start;
+}
+.samples-bar {
+  padding: 0.5rem;
+  background: var(--bar);
+  color: var(--bar-foreground);
 }

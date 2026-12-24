@@ -68,15 +68,17 @@ function MainMenu({ groups, path, onOpen, look }: MenuProps & { look: keyof type
 }
 
 function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObject<HTMLElement | null>; onClose: () => void }) {
-  // Closed without a choice, the focus goes back to the button. After a choice it goes to the page.
+  // Closed without a choice, the focus goes back to the button. After a choice, or when the browser
+  // went to another page, it goes to the page.
   const chosen = useRef(false)
+  const openedOn = useRef(path)
   const choose = () => {
     chosen.current = true
     onClose()
   }
   return (
     <Sheet open onOpenChange={onClose}>
-      <SheetContent aria-label="Menu" finalFocus={() => (chosen.current ? main.current : true)} className="on-plum w-[min(20rem,88vw)] bg-bar text-bar-foreground [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin]">
+      <SheetContent aria-label="Menu" finalFocus={() => (chosen.current || path !== openedOn.current ? main.current : true)} className="on-plum w-[min(20rem,88vw)] bg-bar text-bar-foreground [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin]">
         <div className="flex h-14 items-center justify-between pr-2 pl-5">
           <img src={logo} alt="PharmaFlow" className="h-8.5" />
           <IconButton label="ปิด Menu" onBar onClick={onClose}><X className="size-5" /></IconButton>
@@ -98,6 +100,7 @@ export function Shell({ groups, path, children }: { groups: MenuGroup[]; path: s
   useEffect(() => {
     if (shown.current === path) return
     shown.current = path
+    setOpen(false)
     main.current?.scrollTo(0, 0)
     main.current?.focus({ preventScroll: true })
   }, [path])

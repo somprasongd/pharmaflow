@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { click, find, mount, press } from '@/ui/testing'
@@ -71,8 +72,14 @@ test('menu/S7 a group without pages is not shown', () => {
 test('menu/S8 a typed address does not get around the menu', () => {
   const main = mainOf(show('/law/track-and-trace', owner))
   expect(main).toContain('ไม่มีสิทธิ์เปิดหน้านี้')
-  expect(main).toContain('ให้เจ้าของปรับสิทธิ์')
+  // No owner can give this right to somebody who is not a pharmacist.
+  expect(main).toContain('หน้านี้สำหรับเภสัชกร')
+  expect(main).not.toContain('ปรับสิทธิ์')
   expect(main).not.toContain('Track and Trace')
+  const other = mainOf(show('/settings/shop', pharmacist))
+  expect(other).toContain('ไม่มีสิทธิ์เปิดหน้านี้')
+  expect(other).toContain('ให้เจ้าของปรับสิทธิ์')
+  expect(other).not.toContain('เภสัชกร')
   expect(mainOf(show('/law/track-and-trace', pharmacist))).toContain('Track and Trace')
   expect(mainOf(show('/nowhere', allRights))).toContain('ไม่พบหน้านี้')
 })
@@ -164,6 +171,23 @@ test('menu/S13 the whole menu opens above the page, and closes when a page is ch
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(location.pathname).toBe('/tasks')
   // The next Tab is in the page, not on the button that opened the menu.
+  await expect.poll(() => document.activeElement).toBe(find('main'))
+})
+
+test('menu/S13 going back in the browser closes the whole menu, and the focus goes to the page', async () => {
+  history.replaceState(null, '', '/dashboard')
+  await mount(app(allRights))
+  await click(link('/tasks'))
+  find('nav[aria-label="Menu ล่าง"] button').focus()
+  await press('Enter')
+  find('[role=dialog]')
+  const back = new Promise((done) => { addEventListener('popstate', done, { once: true }) })
+  await act(async () => {
+    history.back()
+    await back
+  })
+  expect(find('main h1').textContent).toBe('Dashboard')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
   await expect.poll(() => document.activeElement).toBe(find('main'))
 })
 
