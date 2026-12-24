@@ -14,7 +14,7 @@ import (
 
 var (
 	ErrNested  = errors.New("db: a transaction is already open: pass the Tx on")
-	ErrNoActor = errors.New("db: a transaction needs a shop, and either a staff member or the name of a system job")
+	ErrNoActor = errors.New("db: a transaction needs a shop, either a staff member or the name of a system job, and no device below 0")
 	ErrNoShop  = errors.New("db: there is no such shop")
 )
 
@@ -23,9 +23,13 @@ type Actor struct {
 	Shop  int64
 	Staff int64
 	Job   string // the name of a background job, when no person asked
+
+	Device int64 // the till or browser that asked, 0 when it is not known
 }
 
-func (a Actor) valid() bool { return a.Shop > 0 && a.Staff >= 0 && (a.Staff > 0) != (a.Job != "") }
+func (a Actor) valid() bool {
+	return a.Shop > 0 && a.Staff >= 0 && a.Device >= 0 && (a.Staff > 0) != (a.Job != "")
+}
 
 // Reader reads what one shop may see. A query takes a Reader, so it cannot call a command.
 type Reader interface {
@@ -93,7 +97,7 @@ func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(contex
 		return ErrNoActor
 	}
 	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
-		if found, err := accountdb.New(tx).SetScope(ctx, who.Shop); err != nil {
+		if found, err := accountdb.New(tx).SetScope(ctx, accountdb.SetScopeParams{Shop: who.Shop, Staff: who.Staff, Device: who.Device, Job: who.Job}); err != nil {
 			return err
 		} else if found != 1 {
 			return ErrNoShop

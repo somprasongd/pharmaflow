@@ -56,6 +56,9 @@ var (
 		3: `insert into org.organization (name) values ('group');
 			insert into org.legal_entity (organization_id, name) values (1, 'a'), (1, 'b');
 			insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two');`,
+		5: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, change, entity, entity_id, before, after, other_columns, reason)
+				values (1, 1, 1, 7, 4, 'shop.renamed', 'update', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', '{phone}', 'moved');
+			insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
 	}
 	changed = map[int64]map[string]string{}
 )
@@ -97,6 +100,8 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 		}
 		exec(t, d.Owner, data[version])
 	}
+	// Without this the open right alone would make it ErrBehind, whatever the version is.
+	exec(t, d.Owner, "revoke temporary on database "+d.App.Config().ConnConfig.Database+" from public")
 	if err := db.Check(ctx, d.App); len(left) > 0 && !errors.Is(err, db.ErrBehind) {
 		problem("got %v, want ErrBehind", err)
 	}
@@ -166,8 +171,8 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 	return all
 }
 
-// Version 3 is the first with tables. While it is also the newest, no real migration runs over rows:
-// only TestMigrateFindsLostData shows that this would find a mistake.
+// Version 3 is the first with tables, so version 4 is the first that runs over rows. TestMigrateFindsLostData
+// shows that a mistake is found.
 func TestMigrateFromEarlierVersion(t *testing.T) {
 	for _, wrong := range upgrades(t, data, changed, 0) {
 		t.Errorf("db/S17 %s", wrong)
@@ -270,6 +275,74 @@ func TestOwnerNamedLikeAModule(t *testing.T) {
 	exec(t, d.Owner, "create schema "+account)
 	if n, err := db.Migrate(t.Context(), dbtest.As(t, name, account)); err != nil || n != 0 {
 		t.Errorf("%d applied, %v", n, err)
+	}
+}
+
+// The right to create temporary things belongs to the database and not to what is in it, so pg_dump leaves
+// out that it was taken away.
+func TestCopyIsClosedAgain(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	exec(t, d.Owner, "grant temporary on database "+name+" to public")
+	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
+		t.Errorf("SYS-06/S12 before migrate: got %v, want ErrBehind", err)
+	}
+	if n, err := db.Migrate(ctx, d.Owner); err != nil || n != 0 {
+		t.Errorf("SYS-06/S12 %d applied, %v", n, err)
+	}
+	if err := db.Check(ctx, d.App); err != nil {
+		t.Errorf("SYS-06/S12 after migrate: %v", err)
+	}
+	exec(t, d.Owner, "grant temporary on database "+name+" to pharmaflow_app") // not through public
+	if _, err := db.Migrate(ctx, d.Owner); err != nil {
+		t.Errorf("SYS-06/S12 %v", err)
+	}
+	if err := db.Check(ctx, d.App); err != nil {
+		t.Errorf("SYS-06/S12 after the right of the account itself: %v", err)
+	}
+
+	admin := d.App.Config().ConnConfig.User
+	exec(t, d.Owner, "grant temporary on database "+name+" to public")
+	exec(t, dbtest.As(t, name, admin), "alter database "+name+" owner to "+pgx.Identifier{admin}.Sanitize())
+	if _, err := d.Owner.Exec(ctx, "select platform.close_database()"); err == nil || !strings.Contains(err.Error(), "own the database") {
+		t.Errorf("SYS-06/S12 closed by an account that does not own the database: %v", err)
+	}
+	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)") // so that something is missing, which must stay so
+	before := list(t, d.Owner, applied)
+	fix := "alter database " + name + " owner to pharmaflow_owner"
+	if n, err := db.Migrate(ctx, d.Owner); !errors.Is(err, db.ErrNotDatabaseOwner) || n != 0 || !strings.Contains(err.Error(), admin+" ") || !strings.HasSuffix(err.Error(), fix) {
+		t.Errorf("SYS-06/S12 by an account that does not own the database: %d applied, %v", n, err)
+	}
+	if after := list(t, d.Owner, applied); !slices.Equal(before, after) {
+		t.Errorf("SYS-06/S12 before %v, after %v", before, after)
+	}
+	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version")
+	exec(t, dbtest.As(t, name, admin), fix)
+	if _, err := db.Migrate(ctx, d.Owner); err != nil {
+		t.Errorf("SYS-06/S12 after the command in the message: %v", err)
+	}
+	exec(t, dbtest.As(t, name, admin), "alter database "+name+" owner to "+pgx.Identifier{admin}.Sanitize())
+	if _, err := db.Migrate(ctx, d.Owner); err != nil {
+		t.Errorf("SYS-06/S12 the owner of the database already took the right away: %v", err)
+	}
+}
+
+const applied = "select version_id::text from goose_db_version order by 1"
+
+func TestOnlyTheOwnerMigrates(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)")
+	before := list(t, d.Owner, applied)
+	ordinary := "pf_test_ordinary_" + name[len(name)-8:]
+	dbtest.Account(t, ordinary, "")
+	for _, account := range []string{ordinary, d.App.Config().ConnConfig.User} {
+		if n, err := db.Migrate(ctx, dbtest.As(t, name, account)); !errors.Is(err, db.ErrNotOwner) || n != 0 || !strings.Contains(err.Error(), "ให้ใช้บัญชี pharmaflow_owner") {
+			t.Errorf("SYS-06/S12 %s: %d applied, %v, want ErrNotOwner", account, n, err)
+		}
+	}
+	if after := list(t, d.Owner, applied); !slices.Equal(before, after) {
+		t.Errorf("SYS-06/S12 before %v, after %v", before, after)
 	}
 }
 

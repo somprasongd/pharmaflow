@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const closeDatabase = `-- name: CloseDatabase :exec
+select platform.close_database()
+`
+
+func (q *Queries) CloseDatabase(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, closeDatabase)
+	return err
+}
+
 const hasAccount = `-- name: HasAccount :one
 select exists (select from pg_catalog.pg_roles where rolname = $1::text)
 `
@@ -35,10 +44,12 @@ const isMigrated = `-- name: IsMigrated :one
 select exists (
   select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relname = 'goose_db_version' and has_table_privilege(c.oid, 'select')
+    and not has_database_privilege(current_database(), 'temporary')
 )
 `
 
-// False too when the migration that lets this account look at the version did not run yet.
+// False too when the migration that lets this account look at the version did not run yet, and in a copy
+// where this account may create temporary types: Migrate takes that away.
 func (q *Queries) IsMigrated(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, isMigrated)
 	var exists bool
@@ -67,20 +78,90 @@ func (q *Queries) IsTooStrong(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const mustGiveDatabase = `-- name: MustGiveDatabase :many
+select format('%s รัน: alter database %I owner to %I', pg_get_userbyid(d.datdba), d.datname, session_user)::text from pg_catalog.pg_database d
+where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
+  and has_database_privilege($1::text, d.oid, 'temporary')
+`
+
+// The owner of the database and what that account must run, when CloseDatabase would fail for this one.
+func (q *Queries) MustGiveDatabase(ctx context.Context, app string) ([]string, error) {
+	rows, err := q.db.Query(ctx, mustGiveDatabase, app)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const otherOwner = `-- name: OtherOwner :many
+select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user
+`
+
+// The owner of the tables, when that is another account. No other account, not even an administrator, may change
+// rows without saying why (platform.trace), so its upgrade would stop halfway.
+func (q *Queries) OtherOwner(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, otherOwner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setScope = `-- name: SetScope :execrows
 select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('pf.legal_entity_id', s.legal_entity_id::text, true),
   set_config('pf.shop_id', $1::bigint::text, true),
   set_config('pf.shop_ids', array[$1::bigint]::text, true),
+  set_config('pf.staff_id', coalesce(nullif($2::bigint, 0)::text, ''), true),
+  set_config('pf.device_id', coalesce(nullif($3::bigint, 0)::text, ''), true),
+  set_config('pf.job', $4::text, true),
+  set_config('pf.action', '', true), set_config('pf.reason', '', true), -- audit.Do says these
   set_config('statement_timeout', '30s', true)
 from org.scope_of($1::bigint) s
 `
 
-// What row security reads, and how long one statement may take. It ends with the transaction: the next
+type SetScopeParams struct {
+	Shop   int64
+	Staff  int64
+	Device int64
+	Job    string
+}
+
+// What row security and the audit log read, and how long one statement may take. It ends with the transaction: the next
 // user of the connection may be another shop. The legal entity comes from the database, never from
 // the request. No row means that there is no such shop.
-func (q *Queries) SetScope(ctx context.Context, shop int64) (int64, error) {
-	result, err := q.db.Exec(ctx, setScope, shop)
+func (q *Queries) SetScope(ctx context.Context, arg SetScopeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setScope,
+		arg.Shop,
+		arg.Staff,
+		arg.Device,
+		arg.Job,
+	)
 	if err != nil {
 		return 0, err
 	}
