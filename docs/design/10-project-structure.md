@@ -175,7 +175,7 @@ packages/rules/src/
 
 ลบหรือเปลี่ยนชื่อคอลัมน์ใน migration เดียวได้ ไม่ต้องทำเป็นหลายรุ่น เพราะอัปเดตทำในสำเนา และรุ่นเดิมกลับไปใช้ฐานเดิม ([ADR 0016](../adr/0016-upgrade-on-a-copy.md))
 
-**`test/compat/`** ทุกครั้งที่ออกรุ่น เก็บไฟล์สำรองของร้านสมมติ บิลทุกชนิด และข้อมูลในเครื่องขายของรุ่นนั้นไว้ CI ลองอัปเดต กู้ และส่งบิลจากทุกรุ่น ถ้ารุ่นใดใช้ไม่ได้ ออกรุ่นใหม่ไม่ได้
+**`test/compat/`** ทดสอบกับ POS agent ทุกรุ่นที่ยังรองรับด้วย ทั้งคำสั่งพิมพ์และการต่อเครื่องขายเข้าร้าน · ทุกครั้งที่ออกรุ่น เก็บไฟล์สำรองของร้านสมมติ บิลทุกชนิด และข้อมูลในเครื่องขายของรุ่นนั้นไว้ CI ลองอัปเดต กู้ และส่งบิลจากทุกรุ่น ถ้ารุ่นใดใช้ไม่ได้ ออกรุ่นใหม่ไม่ได้
 
 **ขอบเขตที่เครื่องตรวจให้ ไม่ต้องอาศัยความจำ**
 
@@ -238,7 +238,8 @@ packages/rules/src/
 | ต้นทาง | เครื่องมือ | ได้ |
 |---|---|---|
 | `api/openapi.yaml` | oapi-codegen แยกตาม tag, Orval | `internal/<ส่วน>api`, `web/src/api` |
-| `api/sync/`, `api/helper.yaml` | เครื่องมือเดียวกัน เฉพาะชนิดข้อมูล | ฝั่งรับและฝั่งส่ง |
+| `api/sync/` | เครื่องมือเดียวกัน เฉพาะชนิดข้อมูล | ฝั่งรับและฝั่งส่ง |
+| `api/helper.yaml` | เครื่องมือเดียวกัน เฉพาะชนิดข้อมูล | ฝั่งเว็บ ส่วนฝั่งรับอยู่ใน repo ของ POS agent |
 | `db/migrations` + `queries.sql` | sqlc หนึ่งแพ็กเกจต่อหนึ่งส่วน | `internal/<ส่วน>db` |
 
 - โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
@@ -254,13 +255,13 @@ packages/rules/src/
 |---|---|
 | P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) `test` (scenarios, e2e) |
 | P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
-| P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `web/src/local` `web/src/device` |
+| P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `web/src/local` `web/src/device` และ POS agent รุ่นแรกใน repo แยก ซึ่งต้องตั้งด่านและการรีวิวให้เสร็จก่อนเริ่มเขียน |
 | P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |
 | P1.5 ขย. อุณหภูมิ รายงาน | `law` และหน้ายอดขายใน `report` |
 | P1.6 สำรอง อัปเดต พร้อมแจก | ส่วนที่เหลือของ `ops` และ `test/compat` ตั้งแต่รุ่นแรกที่แจก |
 | P2.1 ขึ้นไป | `finance` และส่วนเพิ่มในโฟลเดอร์เดิม |
 
-โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → repo ของ POS agent · `cmd/setup` → `setup` · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
+โค้ดใน `spikes/01-shop-machine` เขียนใหม่โดยใช้เป็นตัวอย่าง: `internal/pg` และ `internal/lan` → `host` · `internal/helper` → repo ของ POS agent · `cmd/setup` → `setup` ยกเว้นส่วนของเครื่องขาย (`counter.go`) → repo ของ POS agent · `backup.go` และ `upgrade.go` → `modules/ops` · `web/src/db.ts` และ `sync.ts` → `web/src/local` · ส่วน SQLite ไม่นำมาใช้
 
 ## 11. ทดลองแล้ว และยังไม่ได้พิสูจน์
 
