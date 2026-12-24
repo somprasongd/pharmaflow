@@ -96,7 +96,28 @@ func TestNames(t *testing.T) {
 		{"minus", "(\u2212)-Made", "ให้พิมพ์ -"},
 		{"curved apostrophe", "Maker\u2019s made-up", "ให้พิมพ์ '"},
 		{"prime", "Made 2\u2032", "ให้พิมพ์ '"},
-		{"double quote", `"Made"`, "ให้พิมพ์ '"},
+		{"double prime", "Made 2\u2033", "ให้พิมพ์ '' ("},
+		{"three primes", "Made 2\u2034", "ให้พิมพ์ ''' ("},
+		{"double quote", `Made 2"`, "ให้พิมพ์ '' ("},
+		{"double quote around a word", `"Made"`, "ถ้าเป็นเครื่องหมายคำพูด"},
+		{"curved double quote", "Made 2\u201d", "ให้พิมพ์ '' ("},
+		{"double quote of full width", "Made 2\uff02", "ให้พิมพ์ '' ("},
+		{"low quote that looks like a comma", "2\u201a3-Made", "ดูต้นฉบับ"},
+		{"German letter that looks like beta", "ß-Made", "ให้พิมพ์ β"},
+		{"small capital of a form", "\u1d05-Made", "ให้พิมพ์ D ตัวใหญ่"},
+		{"other small capital of a form", "\u029f-Made", "ให้พิมพ์ L ตัวใหญ่"},
+		{"colon", "Made (1:1)", "ห้ามละหรือแทน"},
+		{"colon of full width", "Made (1\uff1a1)", "ห้ามละหรือแทน"},
+		{"arrow", "(1\u21924)-Made", "ห้ามละหรือแทน"},
+		{"radical or salt", "\u2022Made", "ดูต้นฉบับ"},
+		{"Latin letter from the Greek alphabet", "Made \u0391", "ให้พิมพ์อักษรละติน"},
+		{"number above the line", "Made 10\u00b3", "ความหมายไม่เปลี่ยน"},
+		{"special Latin letter", "Made\u207f", "ดูต้นฉบับ"},
+		{"soft hyphen", "Made\u00adup", "ตามต้นฉบับ"},
+		{"trade mark", "Made\u2122", "ไม่ต้องใส่"},
+
+		{"only a dash", "-", "อย่างน้อยหนึ่งตัว"},
+		{"only signs", "(.)", "อย่างน้อยหนึ่งตัว"},
 		{"space that does not break", "Made\u00a0up", "ช่องว่างธรรมดา"},
 		{"times sign", "Made × up", "ให้พิมพ์ x"},
 		{"dot in the middle", "Made·up", "ให้พิมพ์ ."},
@@ -156,15 +177,33 @@ func TestNames(t *testing.T) {
 			}
 		})
 	}
+	t.Run("OPS-06/S4 advice can be followed", func(t *testing.T) {
+		// Whatever is told to be typed as it stands is on the list.
+		for r := rune(0); r <= unicode.MaxRune; r++ {
+			if compared[r] != "" || !utf8.ValidRune(r) {
+				continue
+			}
+			typed, ok := strings.CutPrefix(instead(r), "ให้พิมพ์ ")
+			if !ok {
+				continue
+			}
+			typed, _, _ = strings.Cut(typed, " ")
+			for _, c := range typed {
+				if compared[c] == "" {
+					t.Errorf("%q U+%04X: told to type %q", r, r, typed)
+				}
+			}
+		}
+	})
 	t.Run("OPS-06/S4 different names", func(t *testing.T) {
 		now := ingredients
 		for i, name := range []string{
-			"(+)-Made", "(-)-Made", "(±)-Made", "+Made", "-Made", "Made", "Made 1", "Made l", "Made I", "Made 0", "Made O", "Made 2'", "Made 2", "Made-2", "Made [2]", "Made (2)", "Made 2.5%", "Made 2,5", "Made/2", "Made + 2", "Made & 2", "β-Made", "γ-Made", "λ-Made",
+			"(+)-Made", "(-)-Made", "(±)-Made", "+Made", "-Made", "Made", "Made 1", "Made1", "7", "Made l", "Made I", "Made 0", "Made O", "Made 2'", "Made 2", "Made-2", "Made [2]", "Made (2)", "Made 2.5%", "Made 2,5", "Made/2", "Made + 2", "Made & 2", "β-Made", "γ-Made", "λ-Made",
 			"กา", "ก่า", "ก้า", "ก๊า", "ก๋า", "กำ", "ก่ำ", "ก้ำ", "เก", "แก", "โก", "ใก", "ไก", "เกา", "แก้", "เก้", "กะ", "กั", "กิ", "กึ", "กี", "กื", "กุ", "กู", "กฺ", "ก็", "กํ", "ก์", "กุ์", "กิ่", "เกี๊ยะ", "ดา", "ตา", "คา", "ฎา", "ฏา", "ซา", "ชา", "ฤทธิ์", "กๆ", "กฯ",
 		} {
 			now += fmt.Sprintf("ING-%05d,\"%s\",,,x\n", 10+i, name)
 		}
-		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 68 {
+		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 70 {
 			t.Errorf("got %d", len(p.Ingredients))
 		}
 	})

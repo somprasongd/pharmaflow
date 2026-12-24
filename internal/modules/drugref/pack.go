@@ -130,7 +130,7 @@ func parse(files map[string][]byte) (*Pack, error) {
 			if c[3] == "" {
 				return errors.New("reason: ต้องบอกเหตุผล")
 			}
-			return errors.Join(isID(anyID, "id", c[1]), isText("reason", c[3], maxText), noCode("reason", withoutReferences(c[3])))
+			return errors.Join(isID(anyID, "id", c[1]), isSentence("reason", c[3]), noCode("reason", withoutReferences(c[3])))
 		}),
 	)
 	if err != nil {
@@ -207,7 +207,15 @@ func isSource(text string) error {
 		return errors.New("source: ต้องบอกที่มา")
 	}
 	// Addresses of articles hold long numbers.
-	return errors.Join(isText("source", text, maxText), noCode("source", withoutReferences(address.ReplaceAllString(text, " "))), notFromTMT("source", text))
+	return errors.Join(isSentence("source", text), noCode("source", withoutReferences(address.ReplaceAllString(text, " "))), notFromTMT("source", text))
+}
+
+func isSentence(column, text string) error {
+	err := isText(column, text, maxText)
+	if err == nil && (strings.HasPrefix(text, "+") || strings.HasPrefix(text, "-")) {
+		err = fmt.Errorf("%s: ขึ้นต้นด้วย + หรือ - ซึ่งโปรแกรมตารางอ่านเป็นสูตร", column)
+	}
+	return err
 }
 
 func isText(column, text string, limit int) error {
@@ -217,7 +225,7 @@ func isText(column, text string, limit int) error {
 	case strings.ContainsFunc(text, isHidden):
 		return fmt.Errorf("%s: มีอักขระที่มองไม่เห็นหรือขึ้นบรรทัดใหม่", column)
 	case strings.HasPrefix(text, "=") || strings.HasPrefix(text, "@"):
-		// Not + and -, which stand for the form of a molecule in chemistry.
+		// A name may begin with + and -, which stand for the form of a molecule in chemistry.
 		return fmt.Errorf("%s: ขึ้นต้นด้วย = หรือ @ ซึ่งโปรแกรมตารางอ่านเป็นสูตร", column)
 	case strings.TrimSpace(text) != text:
 		return fmt.Errorf("%s: มีช่องว่างหน้าหรือท้าย", column)

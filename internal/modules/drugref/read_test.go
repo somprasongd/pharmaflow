@@ -388,24 +388,28 @@ func TestHostile(t *testing.T) {
 		file := repack(t, good, func(files map[string][]byte) { files["ingredients.csv"] = []byte(rows.String()) })
 		sparing(t, 6, func() { notRead(t, file, "U+FDFA") })
 	})
-	t.Run("OPS-06/S9 as much as there may be", func(t *testing.T) {
-		// Every name as long as it may be, and twice as long when it is compared.
-		var rows strings.Builder
-		rows.WriteString("id,name_en,name_th,merged_into,source\n")
-		for i := 1; rows.Len() < maxExpanded-100_000; i++ {
-			end := strings.Map(func(r rune) rune { return 'a' + r - '0' }, fmt.Sprintf("%05d", i))
-			fmt.Fprintf(&rows, "ING-%05d,%s%s,%s%s,,x\n", i, strings.Repeat("æ", 295), end, strings.Repeat("ก", 295), end)
-		}
-		file := repack(t, good, func(files map[string][]byte) {
-			files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
-		})
-		installed := read(t, file)
-		sparing(t, 20, func() {
-			if _, _, err := ReadPack(file, installed, nil); err != nil {
-				t.Error(err)
+	for name, long := range map[string][2]string{
+		"in names that compare as twice as long": {strings.Repeat("æ", 295), strings.Repeat("ก", 295)},
+		"in names of single letters":             {strings.Repeat("a ", 147), strings.Repeat("ก ", 147)},
+	} {
+		t.Run("OPS-06/S9 as much as there may be "+name, func(t *testing.T) {
+			var rows strings.Builder
+			rows.WriteString("id,name_en,name_th,merged_into,source\n")
+			for i := 1; rows.Len() < maxExpanded-100_000 && i < 99_999; i++ {
+				end := strings.Map(func(r rune) rune { return 'a' + r - '0' }, fmt.Sprintf("%05d", i))
+				fmt.Fprintf(&rows, "ING-%05d,%s%s,%s%s,,x\n", i, long[0], end, long[1], end)
 			}
+			file := repack(t, good, func(files map[string][]byte) {
+				files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
+			})
+			installed := read(t, file)
+			sparing(t, 20, func() {
+				if _, _, err := ReadPack(file, installed, nil); err != nil {
+					t.Error(err)
+				}
+			})
 		})
-	})
+	}
 
 	t.Run("OPS-06/S9 long text in a message", func(t *testing.T) {
 		long := strings.Repeat("x", 1<<20)

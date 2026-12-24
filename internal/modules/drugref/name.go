@@ -59,7 +59,17 @@ var compared = func() map[rune]string {
 // different, such as l, I and 1, because there are names that differ in nothing else.
 func canonical(name string) string {
 	var out strings.Builder
-	for _, r := range strings.Join(strings.Fields(name), " ") {
+	out.Grow(len(name)) // enough: what is compared never takes more bytes
+	space := false
+	for _, r := range name {
+		if r == ' ' {
+			space = out.Len() > 0
+			continue
+		}
+		if space {
+			out.WriteByte(' ')
+			space = false
+		}
 		out.WriteString(compared[r])
 	}
 	return out.String()
@@ -82,7 +92,7 @@ func isName(column, text string) error {
 	return errors.Join(err, noCode(column, text), notFromTMT(column, text))
 }
 
-// isWritten says which character is wrong and what to write.
+// isWritten says which character is wrong and what to do about it.
 func isWritten(column, text string) error {
 	for _, r := range text {
 		if compared[r] == "" {
@@ -90,6 +100,8 @@ func isWritten(column, text string) error {
 		}
 	}
 	switch {
+	case text != "" && !strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }):
+		return fmt.Errorf("%s: ต้องมีตัวอักษรหรือตัวเลขอย่างน้อยหนึ่งตัว ถ้าไม่ทราบชื่อให้เว้นว่าง", column)
 	case strings.Contains(text, "เเ"):
 		return fmt.Errorf("%s: มีสระเอติดกันสองตัว ให้พิมพ์สระแอ (แ) เป็นตัวเดียว", column)
 	case amApart.MatchString(text):
@@ -100,36 +112,62 @@ func isWritten(column, text string) error {
 	return nil
 }
 
-// Every kind of dash and quote that a word processor or a PDF puts in a name.
-var replacements = strings.Fields(`
-	- ‐‑‒–—―−⁃﹘﹣－˗ ' ’‘‚‛′‵´` + "`" + `ʹʻʼʽˈ＇"“”„‟″ / ⁄∕／ . ·•‧∙⋅・ x × ค ฅ ข ฃ μ µ ss ß Δ ∆ b ƀ`)
+// Said when a sign can mean more than one thing, or cannot be written. The program does not know
+// which substance is meant, and a name that was given out cannot be changed.
+const seeSource = "ห้ามละหรือแทนด้วยเครื่องหมายอื่นเอง เพราะอาจกลายเป็นสารอื่น ให้ดูต้นฉบับ"
+
+// Another way to type the same is only told where it does not change which substance is meant.
+var replacements = []struct{ signs, advice string }{
+	{"‐‑‒–—―−⁃﹘﹣－˗", "ให้พิมพ์ -"},
+	{"’‘‛′´`ʹʻʼʽˈ＇", "ให้พิมพ์ '"},
+	{"″ʺ", "ให้พิมพ์ '' (อะพอสทรอฟีสองตัว)"},
+	{"‴", "ให้พิมพ์ ''' (อะพอสทรอฟีสามตัว)"},
+	{"\"“”„‟", "ให้พิมพ์ '' (อะพอสทรอฟีสองตัว) ถ้าบอกตำแหน่งในชื่อเคมี ถ้าเป็นเครื่องหมายคำพูดไม่ต้องใส่ · ให้ดูต้นฉบับ"},
+	{"⁄∕", "ให้พิมพ์ /"},
+	{"·•‧∙⋅・", "ถ้าคั่นส่วนของเกลือหรือน้ำผลึกให้พิมพ์ . ถ้ามีความหมายอื่น" + seeSource},
+	{"×", "ให้พิมพ์ x ตัวเล็ก เว้นวรรคหน้าและหลัง"},
+	{"ฅ", "ให้พิมพ์ ค"},
+	{"ฃ", "ให้พิมพ์ ข"},
+	{"µ", "ให้พิมพ์ μ (อักษรกรีก)"},
+	{"∆", "ให้พิมพ์ Δ (อักษรกรีก)"},
+	{"ßẞ", "ถ้าหมายถึงเบตาให้พิมพ์ β ถ้าเป็นอักษรเยอรมันให้พิมพ์ ss · ให้ดูต้นฉบับ"},
+	{"ᴅ", "ให้พิมพ์ D ตัวใหญ่"}, // small capitals: D- and d- say different things about a molecule
+	{"ʟ", "ให้พิมพ์ L ตัวใหญ่"},
+	{"®™©℠", "ไม่ต้องใส่"},
+}
 
 // instead is help for a person, and does not have to know every character.
 func instead(r rune) string {
-	for i := 0; i < len(replacements); i += 2 {
-		if strings.ContainsRune(replacements[i+1], r) {
-			return "ให้พิมพ์ " + replacements[i]
+	for _, row := range replacements {
+		if strings.ContainsRune(row.signs, r) {
+			return row.advice
 		}
 	}
 	switch {
 	case r >= '๐' && r <= '๙':
 		return fmt.Sprintf("ให้พิมพ์ %d", r-'๐')
 	case r >= '！' && r <= '～': // full width
-		return fmt.Sprintf("ให้พิมพ์ %c", r-'！'+'!')
+		usual := r - '！' + '!'
+		if compared[usual] == "" {
+			return instead(usual)
+		}
+		return fmt.Sprintf("ให้พิมพ์ %c", usual)
+	case isHidden(r):
+		return "มองไม่เห็นหรือแสดงไม่ได้ ให้ลบ แล้วพิมพ์ส่วนนี้ใหม่ตามต้นฉบับ"
 	case unicode.Is(unicode.Zs, r):
 		return "ให้พิมพ์ช่องว่างธรรมดา"
 	case unicode.Is(unicode.M, r):
-		return "ให้พิมพ์ตัวอักษรกับเครื่องหมายเป็นตัวเดียว หรือไม่ใส่เครื่องหมาย"
+		return "ถ้าเป็นเครื่องหมายกำกับเสียง ให้พิมพ์ตัวอักษรกับเครื่องหมายเป็นตัวเดียว หรือพิมพ์แค่ตัวอักษร ถ้ามีความหมายอื่น" + seeSource
 	case unicode.Is(unicode.No, r):
-		return "ให้พิมพ์เลขธรรมดา"
+		return "ให้พิมพ์เลขธรรมดาโดยความหมายไม่เปลี่ยน ระวังเลขยกกำลังและเศษส่วน ให้ดูต้นฉบับ"
 	case unicode.Is(unicode.Greek, r):
-		return "ให้สะกดชื่ออักษรนี้เป็นคำ"
+		return "ถ้าเป็นอักษรกรีกให้สะกดชื่ออักษรเป็นคำ ถ้าเป็นอักษรละตินที่หน้าตาเหมือนกันให้พิมพ์อักษรละติน · ให้ดูต้นฉบับ"
 	case unicode.Is(unicode.Latin, r):
-		return "ให้พิมพ์อักษรละตินที่ไม่มีเครื่องหมาย"
+		return "ถ้าเป็นตัวอักษรที่มีเครื่องหมายกำกับเสียงให้พิมพ์ตัวธรรมดา ถ้าเป็นตัวพิเศษให้ดูต้นฉบับว่าหมายถึงตัวใด"
 	case unicode.IsLetter(r):
-		return "ใช้ได้เฉพาะอักษรไทย ละติน และกรีกบางตัว"
+		return "ใช้ได้เฉพาะอักษรไทย ละติน และกรีกบางตัว ให้ดูต้นฉบับว่าหมายถึงตัวใด"
 	}
-	return "ดูอักขระที่ใช้ได้ใน drug-content/README.md"
+	return seeSource
 }
 
 // owned is a name as it was written, and the main number it belongs to.
