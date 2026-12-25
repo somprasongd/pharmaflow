@@ -8,7 +8,7 @@ import { Gate } from './gate'
 import { Program } from './program'
 
 // Everybody here is made up.
-const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, ...rest })
+const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, ...rest })
 type Reply = { status: number; body?: unknown } | 'no answer'
 const locked: Reply = { status: 401, body: { code: 'locked', message: 'จอล็อกอยู่' } }
 const signedOut: Reply = { status: 401, body: { code: 'signed_out', message: 'ยังไม่ได้เข้าใช้' } }
@@ -115,9 +115,23 @@ test('SYS-03/S49 another person finds nothing of the one before, and the same pe
   await comesBack()
   expect([title(), find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['งานของ สมมติ สอง', '', 2])
   await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
-  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง', shop: 'ร้านสมมติอีกสาขา' }))
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง', shopId: 2, shop: 'ร้านสมมติอีกสาขา' }))
   await comesBack()
   expect([find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['', 3])
+})
+
+test('SYS-01/S21 another name of the same shop keeps the work and shows at once', async () => {
+  replies['/api/me'] = is(me())
+  await mount(<Gate>{(who, lock) => <><p id="shop">{who.shop}</p><button onClick={() => void fetch('/api/shop/change', { method: 'POST' })}>บันทึก</button><Work who={who} lock={lock} /></>}</Gate>)
+  await settle()
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  replies['/api/me'] = is(me({ shop: 'ร้านสมมติ ชื่อใหม่' }))
+  await push('บันทึก')
+  expect([find('#shop').textContent, find<HTMLInputElement>('input').value]).toEqual(['ร้านสมมติ ชื่อใหม่', 'พิมพ์ค้าง'])
+  // As in another window, which only asks when somebody comes back to it.
+  replies['/api/me'] = is(me({ shop: 'ร้านสมมติ ชื่อที่สาม' }))
+  await comesBack()
+  expect([find('#shop').textContent, find<HTMLInputElement>('input').value]).toEqual(['ร้านสมมติ ชื่อที่สาม', 'พิมพ์ค้าง'])
 })
 
 test('SYS-03/S49 after a lock the same person starts again without the old data and forms', async () => {

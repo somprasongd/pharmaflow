@@ -12,7 +12,6 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
-	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
@@ -27,7 +26,7 @@ var mayOpen = map[files.Kind][]org.Right{
 }
 
 var (
-	errFilesBusy = problem.New(problem.Unavailable, "files_busy", "มีคนเปิดไฟล์พร้อมกันหลายไฟล์ รอสักครู่แล้วลองใหม่")
+	errFilesBusy = problem.New(problem.Unavailable, "files_busy", "มีคนเปิดหรือส่งไฟล์พร้อมกันหลายไฟล์ รอสักครู่แล้วลองใหม่")
 	errNoStorage = problem.New(problem.Unavailable, "files_unavailable", "ที่เก็บรูปและไฟล์ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลเครื่องเซิร์ฟเวอร์")
 )
 
@@ -50,16 +49,11 @@ func (f fileAPI) get(c fiber.Ctx) error {
 		return errNotFound
 	}
 	file, err := f.shelf.Open(c.Context(), who.Actor, kind, id)
-	switch {
-	case errors.Is(err, files.ErrNone):
+	if errors.Is(err, files.ErrNone) {
 		return errNotFound
-	case errors.Is(err, files.ErrBusy):
-		return errFilesBusy
-	case errors.Is(err, files.ErrUnavailable):
-		log.Error(c.Context(), "a file could not be opened", log.Err(err))
-		return errNoStorage
-	case err != nil:
-		return err
+	}
+	if err != nil {
+		return err // onError knows the other two that a caller can act on
 	}
 	if err := c.RequestCtx().SetWriteDeadline(time.Now().Add(f.sending)); err != nil {
 		_ = file.Close()

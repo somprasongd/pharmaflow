@@ -127,7 +127,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	b.must(t, 204, "POST", "/api/device/unlock", unlock(firstPIN))
 	me := b.must(t, 200, "GET", "/api/me", "")
-	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`} {
+	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shopId":1`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`} {
 		if !strings.Contains(me, want) {
 			t.Errorf("SYS-03/S15 %s is not in %s", want, me)
 		}

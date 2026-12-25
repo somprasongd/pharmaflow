@@ -166,7 +166,15 @@ func say(c fiber.Ctx, status int, a answer) error {
 
 // onError tells the caller only what they can act on.
 func (f *failures) onError(c fiber.Ctx, err error) error {
-	if p := problemOf(err); p != nil && statuses[p.Kind] != 0 {
+	p := problemOf(err)
+	switch { // before the database: an error of the storage may have passed through a transaction
+	case is(err, files.ErrBusy):
+		p = errFilesBusy
+	case is(err, files.ErrUnavailable):
+		f.log(c, log.Err(err))
+		p = errNoStorage
+	}
+	if p != nil && statuses[p.Kind] != 0 {
 		a := answer{Code: p.Code, Message: p.Message, Wait: int64(math.Ceil(p.Wait.Seconds()))}
 		for _, w := range p.Fields {
 			a.Fields = append(a.Fields, wrongField{w.Name, w.Message})
@@ -206,6 +214,12 @@ func statusOf(err error) int {
 }
 
 func problemOf(err error) *problem.Problem { return find[*problem.Problem](err) }
+
+// is is errors.Is with the care of find.
+func is(err, target error) (yes bool) {
+	defer func() { _ = recover() }()
+	return errors.Is(err, target)
+}
 
 // find looks for an error of type T, or gives nil. Nothing catches a panic here, and an error with a bug of
 // its own must not stop the server.

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,7 +63,7 @@ func (f *fileServer) keepIn(folder string, limit time.Duration) {
 
 func (f *fileServer) add(t *testing.T, kind files.Kind, content []byte) int64 {
 	t.Helper()
-	id, err := f.shelf.Add(t.Context(), db.Actor{Shop: 1, Staff: boss}, kind, bytes.NewReader(content), func(context.Context, *db.Tx, int64) error { return nil })
+	id, err := f.shelf.Add(t.Context(), db.Actor{Shop: 1, Staff: boss}, kind, bytes.NewReader(content), "file.added", "", func(context.Context, *db.Tx, int64) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +284,43 @@ func TestFileThatCannotBeSent(t *testing.T) {
 		}
 		if text, err := fs.ReadFile(os.DirFS(dir), "pharmaflow-000001.log"); err != nil || !strings.Contains(string(text), c.line) || !strings.Contains(string(text), header.Get("X-Request-Id")) {
 			t.Errorf("files/S27 %s, in the log: %s, %v", c.what, text, err)
+		}
+	}
+}
+
+// A module that adds a file only passes the error on, also one that went through a transaction.
+func TestStorageIsNotTheDatabase(t *testing.T) {
+	at := db.New(withFiles(t).db.App)
+	s3, err := files.S3("http://127.0.0.1:1/made-up", "us-east-1", "made-up", "made-up") // nothing listens there
+	if err != nil {
+		t.Fatal(err)
+	}
+	var what error
+	f := &failures{}
+	app := fiber.New(fiber.Config{ErrorHandler: f.onError})
+	app.Get("/", func(fiber.Ctx) error { return what })
+	who := db.Actor{Shop: 1, Staff: boss}
+	_, unstored := files.NewShelf(at, s3).Add(t.Context(), who, files.Logo, bytes.NewReader(madeUpPDF), "file.added", "", nil)
+	inside := at.Write(t.Context(), who, func(ctx context.Context, _ *db.Tx) error {
+		_, err := s3.Put(ctx, bytes.NewReader(madeUpPDF))
+		return err
+	})
+	if _, ok := errors.AsType[*db.Unavailable](inside); !ok {
+		t.Error("files/S34 this no longer looks like a database that is down, so it proves nothing:", inside)
+	}
+	for _, c := range []struct {
+		err  error
+		code string
+	}{{unstored, "files_unavailable"}, {inside, "files_unavailable"}, {fmt.Errorf("a logo: %w", files.ErrBusy), "files_busy"}} {
+		what = c.err
+		res, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if err != nil || res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"code":"`+c.code+`"`) {
+			t.Errorf("files/S34 %v: %d %s, want %s", c.err, res.StatusCode, body, c.code)
 		}
 	}
 }

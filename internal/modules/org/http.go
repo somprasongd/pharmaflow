@@ -111,7 +111,7 @@ func (h handlers) GetMe(ctx context.Context, _ orgapi.GetMeRequestObject) (orgap
 	if err != nil {
 		return nil, err
 	}
-	out := orgapi.GetMe200JSONResponse{Id: who.Staff, Name: m.name, Roles: []orgapi.Role{}, Rights: []string{}, Shop: m.shop, Device: m.device.Name, DeviceCode: m.device.Code, IdleSeconds: m.idleSeconds}
+	out := orgapi.GetMe200JSONResponse{Id: who.Staff, Name: m.name, Roles: []orgapi.Role{}, Rights: []string{}, ShopId: who.Shop, Shop: m.shop, Device: m.device.Name, DeviceCode: m.device.Code, IdleSeconds: m.idleSeconds}
 	for _, r := range m.roles {
 		out.Roles = append(out.Roles, orgapi.Role(r))
 	}

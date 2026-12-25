@@ -673,7 +673,7 @@ components:
         minutes: { type: integer, format: int32, description: How long it can be used }
     Me:
       type: object
-      required: [id, name, roles, rights, shop, device, deviceCode, idleSeconds]
+      required: [id, name, roles, rights, shopId, shop, device, deviceCode, idleSeconds]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -684,7 +684,8 @@ components:
           type: array
           description: Names from GET /api/rights
           items: { type: string }
-        shop: { type: string }
+        shopId: { type: integer, format: int64 }
+        shop: { type: string, description: The name. It can change while somebody works }
         device: { type: string }
         deviceCode: { type: string }
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }

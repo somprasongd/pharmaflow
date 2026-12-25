@@ -10,10 +10,11 @@ import (
 )
 
 const addFile = `-- name: AddFile :one
-select platform.add_file($1::text, $2::text, $3::text, $4::bigint, $5::bytea)::bigint as id
+select coalesce(platform.add_file($1::bigint, $2::text, $3::text, $4::text, $5::bigint, $6::bytea), 0)::bigint as id
 `
 
 type AddFileParams struct {
+	Claim         int64
 	Kind          string
 	StorageKey    string
 	Mime          string
@@ -21,8 +22,10 @@ type AddFileParams struct {
 	EncryptionKey []byte
 }
 
+// 0: the claim is over.
 func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addFile,
+		arg.Claim,
 		arg.Kind,
 		arg.StorageKey,
 		arg.Mime,
@@ -32,6 +35,32 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const claimFile = `-- name: ClaimFile :one
+select coalesce(platform.claim_file($1::text, $2::boolean), 0)::bigint as claim
+`
+
+type ClaimFileParams struct {
+	StorageKey string
+	Removing   bool
+}
+
+// 0: not now.
+func (q *Queries) ClaimFile(ctx context.Context, arg ClaimFileParams) (int64, error) {
+	row := q.db.QueryRow(ctx, claimFile, arg.StorageKey, arg.Removing)
+	var claim int64
+	err := row.Scan(&claim)
+	return claim, err
+}
+
+const endRemoval = `-- name: EndRemoval :exec
+select platform.end_removal($1::bigint)
+`
+
+func (q *Queries) EndRemoval(ctx context.Context, claim int64) error {
+	_, err := q.db.Exec(ctx, endRemoval, claim)
+	return err
 }
 
 const openFile = `-- name: OpenFile :one
