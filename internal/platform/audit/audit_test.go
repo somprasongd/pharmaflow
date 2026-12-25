@@ -262,8 +262,6 @@ func TestEntry(t *testing.T) {
 func TestScopeComesFromTheRow(t *testing.T) {
 	d, pools := setup(t)
 	exec(t, pools.Owner, `grant update, insert on org.shop, org.legal_entity, org.organization to pharmaflow_app;
-		create policy change on org.shop for update using (id = org.shop());
-		create policy change on org.legal_entity for update using (id = org.legal_entity());
 		create policy change on org.organization for update using (id = org.organization())`)
 	for sql, want := range map[string]string{
 		"insert into stock.box values (1, 9, 'x')":   `insert stock.box 9 ->{"at": null, "qty": null, "name": "x"} 1/1/1`,
@@ -271,7 +269,7 @@ func TestScopeComesFromTheRow(t *testing.T) {
 		"insert into stock.card values (1, 9, 'x')":  `insert stock.card 9 ->{"name": "x"} 1/1`,
 		"insert into stock.kind values (1, 9, 'x')":  `insert stock.kind 9 ->{"name": "x"} 1`,
 		"update org.shop set name = 'x'":             `update org.shop 1 {"name": "one"}>{"name": "x"} 1/1/1`,
-		"update org.legal_entity set name = 'x'":     `update org.legal_entity 1 ->- {name} 1/1`,
+		"update org.legal_entity set kind='person'":  `update org.legal_entity 1 {"kind": null}>{"kind": "person"} 1/1`, // its name: SYS-01/S10
 		"update org.organization set name = 'x'":     `update org.organization 1 {"name": "group"}>{"name": "x"} 1`,
 		"insert into stock.item values (2, 9, 1)":    `insert stock.item 9 ->{"box_id": 1} 1/1/2`, // not the shop of the transaction
 		"insert into stock.card values (2, 8, 'x')":  `insert stock.card 8 ->{"name": "x"} 1/2`,

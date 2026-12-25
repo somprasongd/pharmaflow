@@ -32,6 +32,10 @@ var Sentences = map[string]string{
 	pinCodeIssued:    "ออกรหัสตั้ง PIN",
 	pinSet:           "ตั้งหรือเปลี่ยน PIN ของตัวเอง",
 	pauseLifted:      "ปลดพักหลังใส่ PIN ผิดหลายครั้ง",
+	shopChanged:      "แก้ข้อมูลร้าน",
+	licenceChanged:   "แก้เลขใบอนุญาตหรือเวลาทำการตามใบอนุญาตของร้าน",
+	entityChanged:    "แก้ข้อมูลนิติบุคคล ซึ่งใช้ร่วมกันทุกสาขา",
+	vatChanged:       "เปลี่ยนการจด VAT หรืออัตรา VAT ของนิติบุคคล",
 }
 
 const (
@@ -45,6 +49,10 @@ const (
 	pinCodeIssued    = "pin.code_issued"
 	pinSet           = "pin.set"
 	pauseLifted      = "pin.pause_lifted"
+	shopChanged      = "details.shop_changed"
+	licenceChanged   = "details.licence_changed"
+	entityChanged    = "details.entity_changed"
+	vatChanged       = "details.vat_changed"
 )
 
 // Caller is who sent a request, in which shop, and what they may do there.
