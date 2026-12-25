@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { constants, cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from './gate-repo.mjs'
+import { copyTools, repo } from './gate-repo.mjs'
 import { prove, readBreaks, table, without } from './prove.mjs'
 import { root } from './run.mjs'
 import { checks } from './steps.mjs'
@@ -163,7 +163,7 @@ test('chores/S9 the table says what was added, removed and changed', () => {
 
 /** make prove as a command, in a copy of the tools. */
 function command(r) {
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
+  copyTools(r.root)
   return (...list) => {
     r.write('.verify/breaks.json', JSON.stringify(list))
     // As the Makefile hands it over when nobody gave a file.
@@ -274,6 +274,23 @@ test('chores/S18 scenarios of this change that no break is written for are named
   const { status, stdout } = command(r)(js('sale/S2', '=> 1', '=> 3'))
   assert.equal(status, 0, 'it is only said')
   assert.match(stdout, /จับได้ 1 จาก 1 ข้อ\n.*: sale\/S4, stock\/S1$/m)
+})
+
+test('chores/S19 without main nobody can say which scenarios have no break, and it says so', (t) => {
+  const r = program(t)
+  r.write('test/scenarios/sale.md', 'S1 a\nS2 b\n')
+  r.commit('sale')
+  const said = /^ตรวจไม่ได้ว่า scenario ใดขาดในรายการ .*git fetch origin main$/m
+  const broken = js('sale/S2', '=> 1', '=> 3')
+  const none = command(r)(broken)
+  assert.equal(none.status, 0, 'it is only said')
+  assert.match(none.stdout, said)
+  assert.ok(!none.stdout.includes('แต่ไม่มีในรายการ'), none.stdout)
+  // A main that shares no commit with this branch.
+  r.git('update-ref', 'refs/remotes/origin/main', r.git('commit-tree', '-m', 'other', 'HEAD^{tree}').trim())
+  assert.match(command(r)(broken).stdout, said)
+  r.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  assert.doesNotMatch(command(r)(broken).stdout, said)
 })
 
 test('gate/S14 these tests run again after an update of Vitest or of what TypeScript asks for', () => {

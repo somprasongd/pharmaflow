@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { github } from './ready.mjs'
-import { git, refuse, Refused, root as here } from './run.mjs'
+import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { treeOf } from './verify.mjs'
 
 const main = 'origin/main'
@@ -77,7 +77,7 @@ export function finish(folder, { root = here, gh, log = console.log }) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    finish(process.env.DIR ? resolve(here, process.env.DIR) : here, { gh: github(here) })
+    finish(given.DIR ? resolve(here, given.DIR) : here, { gh: github(here) })
   } catch (e) {
     console.error(e instanceof Refused ? `ยังไม่ลบอะไร\n${e.message}` : `ทำไม่สำเร็จ: ${e.stderr || e.message}`)
     process.exitCode = 1

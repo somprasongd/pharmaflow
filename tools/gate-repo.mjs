@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Refused } from './run.mjs'
+import { Refused, root as ours } from './run.mjs'
 import { changeSince, verify } from './verify.mjs'
 import { webTests } from './web-tests.mjs'
 
@@ -18,6 +18,9 @@ export function repo(t) {
   cpSync(first.root, root, { recursive: true })
   return tools(root)
 }
+
+// The tools of this repo in another one, to run them there. Without their tests, which would run again when one changes.
+export const copyTools = (to) => cpSync(join(ours, 'tools'), join(to, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
 
 function make(root) {
   const r = tools(root)

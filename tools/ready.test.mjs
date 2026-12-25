@@ -1,9 +1,10 @@
 // Tests of make ready. See test/scenarios/chores.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { copyTools } from './gate-repo.mjs'
 import { work } from './merge-repo.mjs'
 import { ready } from './ready.mjs'
 import { root } from './run.mjs'
@@ -83,13 +84,44 @@ test('chores/S12 line endings of this machine do not stop main', async (t) => {
 
 test('chores/S12 the command itself runs the tools of the repo', (t) => {
   const w = work(t)
-  cpSync(join(root, 'tools'), join(w.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  copyTools(w.root)
   w.write('tools/verify.mjs', `${readFileSync(join(root, 'tools/verify.mjs'), 'utf8').split('if (import.meta.url')[0]}\nif (process.argv[1].endsWith('verify.mjs')) { console.log('the gate'); process.exitCode = 3 }\n`)
   w.commit('tools')
   const { status, stdout, stderr } = spawnSync(process.execPath, ['tools/ready.mjs'], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ISSUE: '' } })
   assert.equal(status, 1)
   assert.match(stdout, /the gate/)
   assert.match(stderr, /หยุดที่ขั้น "make verify"/)
+})
+
+const names = ['CMD', 'TREE', 'FILE', 'ISSUE', 'COMMENT', 'DIR', 'DB', 'WORKERS']
+const values = Object.fromEntries(names.map((name) => [name, `outer ${name}`]))
+
+test('chores/S20 what a command was given stays with it, also when it calls make', (t) => {
+  const w = work(t)
+  for (const f of ['Makefile', 'tools/run.mjs']) w.write(f, readFileSync(join(root, f), 'utf8'))
+  const show = `console.log(JSON.stringify(${JSON.stringify(names)}.map((name) => process.env[name] ?? '')))`
+  w.write('tools/ready.mjs', `import { spawnSync } from 'node:child_process'
+import { given } from './run.mjs'
+console.log(JSON.stringify(given))
+for (const [file, ...args] of [[process.execPath, 'tools/show.mjs'], ['make', '--no-print-directory', 'check']]) spawnSync(file, args, { stdio: 'inherit' })
+`)
+  w.write('tools/show.mjs', show)
+  w.write('tools/check.mjs', show)
+  const env = { ...process.env, MAKEFLAGS: '', MAKELEVEL: '' }
+  const typed = spawnSync('make', ['--silent', 'ready', ...names.map((name) => `${name}=${values[name]}`)], { cwd: w.root, encoding: 'utf8', env })
+  const set = spawnSync('make', ['--silent', 'ready'], { cwd: w.root, encoding: 'utf8', env: { ...env, ...values } })
+  for (const { stdout, stderr } of [typed, set]) {
+    const [got, ...inside] = stdout.split('\n').filter((l) => /^[[{]/.test(l)).map((l) => JSON.parse(l))
+    assert.deepEqual(got, values, stderr)
+    assert.deepEqual(inside, [names.map(() => ''), names.map(() => '')], stderr)
+  }
+})
+
+test('chores/S20 the tests of the gate pass whatever the outer command was given', () => {
+  const env = { ...process.env, ...values }
+  delete env.NODE_TEST_CONTEXT
+  const { status, stdout } = spawnSync(process.execPath, ['--test', '--test-name-pattern=chores/S12 the command itself', 'tools/ready.test.mjs'], { cwd: root, encoding: 'utf8', env })
+  assert.ok(status === 0 && /pass 1/.test(stdout), stdout)
 })
 
 test('chores/S13 a conflict stays as Git leaves it', async (t) => {

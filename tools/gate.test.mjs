@@ -1,9 +1,13 @@
 // Tests of the rules behind make verify. The scenarios are in test/scenarios/gate.md.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { weakened } from './guard.mjs'
+import { parseDiff, weakened } from './guard.mjs'
+import { repo } from './gate-repo.mjs'
 import { impact, importsOf } from './impact.mjs'
 import { forbiddenFiles, licensedOrPersonal, namePattern } from './publish.mjs'
+import { root } from './run.mjs'
 import { checkScenarios } from './scenarios.mjs'
 import { calledVulnerabilities, newProblems, seriousPackages } from './verify.mjs'
 
@@ -254,6 +258,84 @@ test('gate/S27 a skip while the test runs is listed, whatever holds it', () => {
     ['internal/a.go', '	opts.SkipRows = 2'],
     ['internal/a_test.go', '	rows := skipped(list)'],
   ]) assert.deepEqual(change(file, line), [], line)
+})
+
+test('gate/S29 every change in what the tests let through and forbid is listed', (t) => {
+  const change = (removed, added, deleted = false) => weakened([{ file: 'internal/platform/audit/exceptions_test.go', removed, added, deleted }])
+  const line = '	"stock.box: delete": "nobody asked",'
+  assert.deepEqual(change([], [line, '', '	or true']), ['internal/platform/audit/exceptions_test.go: แก้สิ่งที่การทดสอบยกเว้นหรือห้าม เพิ่ม 2 ลบ 0 บรรทัด'])
+  assert.deepEqual(change([line], []), ['internal/platform/audit/exceptions_test.go: แก้สิ่งที่การทดสอบยกเว้นหรือห้าม เพิ่ม 0 ลบ 1 บรรทัด'])
+  assert.deepEqual(change(['	"a": "x",'], ['	"a":                "x",', line]), ['internal/platform/audit/exceptions_test.go: แก้สิ่งที่การทดสอบยกเว้นหรือห้าม เพิ่ม 1 ลบ 0 บรรทัด'], 'gofmt moved the other one')
+  assert.equal(change([line], [], true).length, 1)
+  // Each with more than one entry: gofmt writes an empty list on one line, and then more than the entry changes.
+  const file = 'internal/platform/audit/exceptions_test.go'
+  const lists = (shown, hidden) => `package audit_test\n\nvar shown = map[string]string{\n${shown.join('\n')}\n}\n\n// a\n// b\n// c\n\nvar hidden = map[string]string{\n${hidden.join('\n')}\n}\n`
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => `	"org.shop.${x}": "why",`)
+  const between = (from, to) => {
+    const r = repo(t)
+    r.write(file, from)
+    r.commit('before')
+    r.write(file, to)
+    return weakened(parseDiff(r.git('diff', '-U0', '--', file)))
+  }
+  const says = (more, less) => [`${file}: แก้สิ่งที่การทดสอบยกเว้นหรือห้าม เพิ่ม ${more} ลบ ${less} บรรทัด`]
+  assert.deepEqual(between(lists([a, b], [c, d]), lists([a, b, c], [d])), says(1, 1), 'from hidden to shown')
+  assert.deepEqual(between(lists([a, b], [c, d]), lists([a, b, d], [c])), says(1, 1), 'from the end of one to the end of the other')
+  assert.deepEqual(between(lists([a, b], [c, d]), lists([a, b, d], [c, b.replace('b"', 'new"')])), says(2, 1), 'and one is added')
+  assert.deepEqual(between(lists([a, b], [c]), lists([b, a], [c])), says(1, 1), 'the order of the lines of a query counts')
+  const wide = (l) => l.replace(': ', ':       ')
+  assert.deepEqual(between(lists([a, b], [c]), lists([wide(b), wide(a)], [c])), says(1, 1), 'also when the spaces change')
+  assert.deepEqual(between(lists([a, b], [c]), lists([wide(a), wide(b)], [c])), [])
+  // The lists themselves are where the gate looks.
+  for (const [file, names] of [['server', ['open']], ['platform/audit', ['untraced', 'shown', 'hidden', 'unwatched', 'emptying', 'undecided', 'named', 'kept', 'careless', 'ofEntity', 'raises', 'countRaises']], ['platform/db', ['changed', 'ownRules', 'doors', 'sharedTables', 'doorsNow', 'reachable', 'filled', 'noRowSecurity', 'openPolicy', 'readsAsOwner', 'emptied', 'homeless', 'callable', 'mixed', 'inexact', 'compared']]]) {
+    const text = readFileSync(join(root, `internal/${file}/exceptions_test.go`), 'utf8')
+    for (const name of names) assert.match(text, new RegExp(`^(var|const|func) ${name}\\b`, 'm'), name)
+  }
+})
+
+test('gate/S30 a line that a test had and lost is listed, whatever is added', () => {
+  const change = (file, removed, added, more) => weakened([{ file, removed, added, deleted: false, ...more }])
+  const check = '	if got != want { t.Errorf("got %v", got) }'
+  for (const [file, removed, added, lines] of [
+    ['internal/a_test.go', ['		{"price of nothing", 0, "refused"},'], [], 1],
+    ['internal/a_test.go', ['		{"price", 100},'], ['		{"price", 90},'], 1],
+    ['internal/a/testdata/b/b.go', ['	_ = list.Where(sql) // want'], ['	_ = list.Exec(sql) // want'], 1],
+    ['internal/a_test.go', ['func TestA(t *testing.T) {', '	total := sum()', check, '}'], ['func TestB(t *testing.T) {', '	other := sum()', check, check, '}'], 1],
+    ['web/src/a.test.ts', ["test('a', () => { expect(total).toBe(100) })"], ["test('b', () => { expect(total).toBe(0) })"], 1],
+    ['web/src/a.test.ts', ["  'ไม่ทราบ',"], ["  '0',"], 1],
+    ['web/src/a.test.ts', ['  expect(total).toBe(100)', '  expect(rest).toBe(5)'], ['  expect(total).toBe(0)', '  expect(rest).toBe(0)', '  expect(a).toBe(1)'], 2],
+  ]) assert.deepEqual(change(file, removed, added), [`${file}: แก้หรือลบของเดิมในการทดสอบ ${lines} บรรทัด`], removed.join())
+  for (const [file, removed, added] of [
+    ['internal/a_test.go', ['	// the old reason', '}', ''], []],
+    ['internal/a_test.go', ['	a:   1,'], ['	a:         1,', '	longName:  2,']],
+    ['internal/a_test.go', ['	total := sum()', '	rest := 1'], ['	rest := 1', '	total := sum()', check]],
+    ['internal/a_test.go', [], [check]],
+    ['web/src/a.test.ts', ["test('a', () => { expect(1).toBe(1) })"], ["test('b', () => { expect(1).toBe(1) })"]],
+    ['internal/a_test.go', ['func TestA(t *testing.T) {'], ['func TestLonger(t *testing.T) {']],
+  ]) assert.deepEqual(change(file, removed, added), [], removed.join())
+  assert.deepEqual(change('web/src/a.test.ts', ["test('a', () => { expect(1).toBe(1) })", "  'ไม่ทราบ',"], []),
+    ['การทดสอบลดลง 1 รายการ', 'จุดตรวจผลลดลง 1 จุด', 'แก้หรือลบของเดิมในการทดสอบ 2 บรรทัด'].map((what) => `web/src/a.test.ts: ${what}`), 'one line is a test and a check')
+  assert.equal(change('internal/a/testdata/b/b.go', [], ['	x()']).length, 0)
+  assert.equal(change('tools/testdata/b/b.go', [], ['	x()']).length, 1, 'of the gate')
+  assert.equal(change('internal/a_test.go', ['	x()'], ['	x()', '	x()']).length, 0)
+  assert.equal(change('internal/a_test.go', ['	x()', '	x()'], ['	x()']).length, 1, 'one of two is gone')
+})
+
+test('gate/S30 a test file that only some systems run is listed when it is new', () => {
+  const of = (file, more = 'new file mode 100644\n') => weakened(parseDiff(`diff --git a/${file} b/${file}\n${more}--- /dev/null\n+++ b/${file}\n@@ -0,0 +1 @@\n+package a\n`))
+  for (const f of ['internal/a_windows_test.go', 'internal/a_linux_arm64_test.go', 'internal/a_wasm_test.go', 'internal/a_zos_test.go', 'internal/a_riscv_test.go', 'internal/a_nacl_test.go']) {
+    assert.deepEqual(of(f), [`${f}: จำกัดเงื่อนไขที่จะรันการทดสอบ`])
+    assert.deepEqual(of(f, ''), [], 'it was there')
+  }
+  for (const f of ['internal/a_test.go', 'internal/windows_test.go', 'internal/a_unix_test.go', 'internal/a_price_test.go', 'internal/a_windows.go']) assert.deepEqual(of(f), [], f)
+})
+
+test('gate/S30 a name in a style sheet is not a skipped test', () => {
+  const change = (line) => weakened([{ file: 'web/src/a.css', removed: [], added: [line], deleted: false }])
+  assert.deepEqual(change('.skip-link:focus { top: 0 }'), [])
+  assert.deepEqual(change('.only-print { display: none }'), [])
+  assert.deepEqual(change('.focus\\:not-sr-only:focus{clip-path:none}'), [])
+  assert.equal(change('later(ctx.skip)').length, 1) // change(
 })
 
 test('gate/S6 forbidden files and private names', () => {

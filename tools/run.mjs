@@ -6,6 +6,12 @@ import { dirname, join } from 'node:path'
 export const root = dirname(import.meta.dirname)
 if (existsSync(join(root, '.env'))) process.loadEnvFile(join(root, '.env'))
 
+// What this command was given (see the Makefile), kept here and out of what it starts: a tool, a test or another
+// make inside would take it for its own. make also hands on what was typed in MAKEFLAGS.
+const take = (name) => { const value = process.env[name]; delete process.env[name]; return value }
+export const given = Object.fromEntries(['CMD', 'TREE', 'FILE', 'ISSUE', 'COMMENT', 'DIR', 'DB', 'WORKERS'].map((name) => [name, take(name)]))
+for (const name of ['MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'MAKEOVERRIDES']) take(name)
+
 // Path of a command that an npm package installs, to run with node and no shell.
 export function bin(pkg, name = pkg) {
   for (const base of ['web', '.']) {
@@ -35,14 +41,18 @@ export function database() {
 }
 
 // Run commands side by side. Stops all of them when one fails; exits with its code.
+// read: gets what the command writes, prints it, and returns whether that is good.
 export async function together(commands) {
-  const children = commands.map(([file, args, options]) => spawn(file, args, { cwd: root, stdio: 'inherit', ...options }))
+  const reads = commands.map(([, , options]) => options?.read ?? (() => true))
+  const children = commands.map(([file, args, { read, ...options } = {}]) => spawn(file, args, { cwd: root, stdio: ['inherit', read ? 'pipe' : 'inherit', 'inherit'], ...options }))
   let code = 0
-  await Promise.all(children.map((child) => new Promise((done) => {
+  await Promise.all(children.map((child, i) => new Promise((done) => {
+    const good = reads[i](child.stdout)
     child.on('error', (e) => { console.error(e.message); code ||= 1; done() })
-    child.on('exit', (c) => {
-      if (c !== 0) {
-        code ||= c ?? 1
+    child.on('exit', async (c) => {
+      if (c !== 0 || !(await good)) {
+        await good
+        code ||= c || 1
         for (const other of children) other.kill()
       }
       done()

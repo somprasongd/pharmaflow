@@ -10,14 +10,15 @@ import { constants, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
-import { git, refuse, Refused, root as here, run as output } from './run.mjs'
+import { git, given, refuse, Refused, root as here, run as output } from './run.mjs'
 import { sameAsRepo, treeOf } from './verify.mjs'
 
 const windows = process.platform === 'win32'
 const label = 'pharmaflow.trial'
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
-// Settings of the caller that would lead the copy back to the repository, or belong to the caller's own run.
-const forget = Object.fromEntries(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'CMD', 'DB', 'TREE', 'FILE', 'WORKERS', 'DIR', 'ISSUE', 'COMMENT', 'NODE_TEST_CONTEXT'].map((name) => [name, undefined]))
+// Settings of the caller that would lead the copy back to the repository, or belong to the caller's own run. What the
+// command itself was given is gone already (given in run.mjs).
+const forget = Object.fromEntries(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'NODE_TEST_CONTEXT'].map((name) => [name, undefined]))
 // What run.mjs took from .env, and the database for development wherever its address came from.
 const ofThisMachine = () => Object.fromEntries([...Object.keys(existsSync(join(here, '.env')) ? parseEnv(readFileSync(join(here, '.env'), 'utf8')) : {}), ...Object.keys(process.env).filter((name) => name.startsWith('PF_'))].map((name) => [name, undefined]))
 
@@ -285,7 +286,7 @@ export function tellLeft(root, log = console.error) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   // The Makefile hands these over as they were typed, so no shell and not make itself runs a part of them here.
-  const { CMD, DB, TREE } = process.env
+  const { CMD, DB, TREE } = given
   await stoppable(async (signal) => {
     if (process.argv[2] === 'clean') return await clean(here) ? 0 : 1
     if (!CMD?.trim()) refuse('บอกคำสั่งที่จะลอง เช่น make trial CMD=\'go test ./internal/...\' · ขอฐานข้อมูลด้วย DB=1 · ใช้โค้ดชุดอื่นด้วย TREE=<commit>')
