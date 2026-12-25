@@ -77,6 +77,15 @@ test('licences/S4 a library that comes in through go.work', (t) => {
   assert.equal(problems([gpl], []).length, 1)
 })
 
+test('licences/S6 two licences in one file', (t) => {
+  const apache = 'The other files:\n\nLicensed under the Apache License, Version 2.0 (the "License");\n'
+  const [lib] = goLibraries(program(t, `Some files:\n\n${mit}\n${apache}`))
+  assert.equal(lib.licence, 'MIT AND Apache-2.0')
+  assert.deepEqual(problems([lib], []), [])
+  assert.equal(problems([{ ...lib, licence: 'MIT AND MPL-2.0' }], []).length, 1)
+  assert.match(readFileSync(join(root, 'THIRD-PARTY-NOTICES.md'), 'utf8'), /go\.yaml\.in\/yaml\/v3 \| \S+ \| MIT AND Apache-2\.0 \|/)
+})
+
 test('licences/S5 called through a link to the folder', (t) => {
   const dir = program(t, mit)
   mkdirSync(join(dir, 'tools'))

@@ -65,7 +65,11 @@ var (
 			insert into platform.river_leader (elected_at, expires_at, leader_id) values (now(), now() + interval '1 day', 'x');
 			insert into platform.river_queue (name, updated_at, paused_at) values ('default', now(), now());
 			insert into platform.river_notification (payload, topic) values ('x', 'x');`,
-		9: `insert into drugref.release (version) values (900);
+		9: `insert into org.staff (organization_id, name, license_no, created_by, updated_by) values (1, 'made up', 'MADE-UP-1', 1, 1);
+			insert into org.staff_shop (shop_id, staff_id, role, valid_until, created_by, updated_by) values (1, 1, 'owner', null, 1, 1), (1, 1, 'pharmacist', '2099-12-31', 1, 1);
+			insert into org.staff_permission (shop_id, staff_id, permission, allowed, created_by, updated_by) values (1, 1, 'track-and-trace', true, 1, 1);
+			insert into org.staff_name_change (organization_id, staff_id, name, license_no, created_by) values (1, 1, 'made up before', 'MADE-UP-0', 1);`,
+		10: `insert into drugref.release (version) values (900);
 			insert into drugref.document (code, kind, title, url) values ('X', 'x', 'x', 'x');
 			insert into drugref.strength_unit values ('x'); insert into drugref.unit_name values ('x', 1); insert into drugref.dosage_form values ('x', 'x', 'oral', 'systemic');
 			insert into drugref.item_category (kind, code, name_th) values ('other', 'x', 'x');
