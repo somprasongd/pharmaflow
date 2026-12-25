@@ -1,5 +1,6 @@
 -- Spike 03, part 1: the central products, and the products of the shop. A draft to try the structure, not a
--- migration: no row security, no grants, no audit triggers. Runs after db/migrations.
+-- migration: no row security, no grants, no audit triggers. Runs after db/migrations, which already have the central
+-- lists, ingredients and content. The first central data is left out: the tests bring their own.
 --
 -- drugref.item is what the project knows, and every shop has the same. catalog.product is what the shop has: a
 -- copy of a central item, or something that the shop typed in itself. How the centre gets its data comes later.
@@ -7,24 +8,11 @@
 -- The views in catalog and label that read drugref are here to try the structure. In the program a module does not read
 -- the tables of another (docs/design/10): catalog gives the ingredients, form and route, and drugref answers.
 
-create table drugref.release ( -- one set of central data
-  id         bigint generated always as identity primary key,
-  version    int not null unique,
-  applied_at timestamptz not null default now()
-);
+-- ---------------------------------------------------------------- ingredients that a shop adds, for itself
 
--- ---------------------------------------------------------------- ingredients (ADR 0025)
-
-create table drugref.ingredient (
-  id             bigint generated always as identity primary key,
-  code           text not null unique, -- ING-00042. Of a shop: SHOP-..., so that a release never meets the same code
-  organization_id bigint references org.organization, -- a shop added it, for itself. Null: the project
-  name_en        text not null,
-  name_th        text,
-  merged_into_id bigint references drugref.ingredient, -- always the main one, never a chain
-  check (merged_into_id <> id),
-  check ((organization_id is not null) = (code like 'SHOP-%'))
-);
+alter table drugref.ingredient add organization_id bigint references org.organization, -- null: the project
+  add check ((organization_id is not null) = (code like 'SHOP-%')); -- so that a release never meets the same code
+drop index drugref.ingredient_name;
 create unique index on drugref.ingredient (organization_id, lower(name_en)) nulls not distinct;
 create table drugref.ingredient_alias (
   id            bigint generated always as identity primary key,
@@ -49,29 +37,7 @@ end $$;
 -- +goose StatementEnd
 create trigger one_name before insert or update on drugref.ingredient for each row execute function drugref.one_name();
 create trigger one_name before insert or update on drugref.ingredient_alias for each row execute function drugref.one_name();
--- An ingredient that was merged counts as its main one, everywhere.
-create view drugref.ingredient_main as
-  select i.id, m.id as main_id, m.code from drugref.ingredient i join drugref.ingredient m on m.id = coalesce(i.merged_into_id, i.id);
-
--- Lists, so that "mg" and "MG" cannot be two units and a label is not missed because of the spelling.
-create table drugref.dosage_form (code text primary key check (code = lower(code)), name_th text not null);
-create table drugref.strength_unit (code text primary key);
-
 -- ---------------------------------------------------------------- central items
-
-create table drugref.item_category (
-  id        bigint generated always as identity primary key,
-  kind      text not null check (kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other')),
-  code      text not null unique,
-  name_th   text not null,
-  parent_id bigint,
-  unique (kind, id),
-  foreign key (kind, parent_id) references drugref.item_category (kind, id),
-  check (parent_id <> id)
-);
-
--- The names of units, so that one is not written in three ways. A shop may still type its own.
-create table drugref.unit_name (name text primary key, sort int not null default 0);
 
 -- One thing in many sizes or colours: a knee support in S, M and L. Each is an item with its own barcode and stock.
 create table drugref.item_group (
@@ -111,10 +77,10 @@ create table drugref.item_revision (
   route                text check (route in ('oral', 'oromucosal', 'topical', 'eye', 'ear', 'nasal', 'inhaled', 'vaginal', 'rectal', 'injection', 'other')), -- how it is used. Null: not known
   size_text            text,    -- 5 x 5 cm, size M
   color_text           text,    -- a shade of a cosmetic
-  content_amount       numeric check (content_amount > 0), -- 60 mL in one bottle. Null: a tablet, or not known
-  content_unit         text,
+  content_amount       numeric check (content_amount > 0), -- in ONE bottle or tube: 60 mL. Null: a tablet, or not known
+  content_unit         text check (content_unit in ('mL', 'g', 'piece')),
   tablets_per_base     int check (tablets_per_base > 0),     -- for the limits of the law. Null: not known, or not a tablet
-  bottles_per_base     int check (bottles_per_base > 0),     -- the same for a liquid. Its mL are in content_amount
+  bottles_per_base     int check (bottles_per_base > 0),     -- bottles in one base unit. The mL of a base unit are this times content_amount
   manufacturer         text,
   importer             text,
   country              text,
@@ -126,6 +92,8 @@ create table drugref.item_revision (
   has_expiry           boolean, -- false: a walking stick, a souvenir. Null: not known
   has_serial           boolean not null default false, -- each piece has its own number: a blood pressure monitor
   warranty_months      int check (warranty_months > 0),
+  infant_formula       boolean, -- no promotion. Null: not known, which is not the same as no
+  tramadol_type        text check (tramadol_type in ('none', 'single_tablet', 'mixture_tablet', 'other')), -- null: not known
   is_kit               boolean not null default false, -- several drugs in one pack. It gets no formula, so no label
   has_ingredient       boolean, -- false: a supply. Null: not known, so it cannot be checked
   ingredients_complete boolean not null default false, -- somebody confirmed that item_ingredient leaves none out
@@ -155,16 +123,6 @@ create table drugref.item_ingredient (
   check (per_amount is null or strength is not null)
 );
 create index on drugref.item_ingredient (ingredient_id);
-
--- A formula is every ingredient with its strength, the form and the route, as text:
--- "tablet|oral|ING-00001:10mg+ING-00002:5mg". A label hangs on it, so one label serves every brand, the label of
--- one drug never fits a mixture, and "take by mouth" never fits a vaginal tablet. 0.5 g is 500 mg.
--- Takes [[code, strength, unit, per, per unit]]. Null when anything is not known. It is always worked out and
--- never stored, so it cannot differ from the ingredients.
-create function drugref.formula(form text, route text, complete boolean, kit boolean, parts jsonb) returns text language sql immutable
-  return (select case when form <> '' and route <> 'other' and complete and not kit and count(*) > 0 and count(*) = count(txt) then lower(form) || '|' || route || '|' || string_agg(txt, '+' order by txt collate "C") end from (
-    select (p ->> 0) || ':' || trim_scale((p ->> 1)::numeric * case p ->> 2 when 'g' then 1000 when 'mcg' then 0.001 else 1 end) || case when p ->> 2 in ('g', 'mcg') then 'mg' else p ->> 2 end
-      || case when p ->> 3 is null and p ->> 4 is null then '' else '/' || trim_scale((p ->> 3)::numeric) || (p ->> 4) end as txt from jsonb_array_elements(parts) p) x);
 
 create view drugref.item_formula as
   select r.item_id, r.id as item_revision_id, drugref.formula(r.dosage_form, r.route, r.ingredients_complete, r.is_kit,
@@ -265,10 +223,10 @@ create table catalog.product (
   color_text           text,
   brand                text,
   model                text,
-  content_amount       numeric check (content_amount > 0),
-  content_unit         text,
+  content_amount       numeric check (content_amount > 0), -- in one bottle or tube, as in the centre
+  content_unit         text check (content_unit in ('mL', 'g', 'piece')),
   tablets_per_base     int check (tablets_per_base > 0),     -- for the limits of the law. Null: not known, or not a tablet
-  bottles_per_base     int check (bottles_per_base > 0),     -- the same for a liquid. Its mL are in content_amount
+  bottles_per_base     int check (bottles_per_base > 0),     -- bottles in one base unit. The mL of a base unit are this times content_amount
   manufacturer         text,
   importer             text,
   country              text,
@@ -291,12 +249,12 @@ create table catalog.product (
   aliases              text[] not null default '{}',
   shop_category_id     bigint,  -- the shop's own way to sort, if it wants one
   group_id             bigint,
-  legal_class          text,    -- of a drug. Null: not known, and a drug cannot be sold (gate 2)
+  legal_class          text references drugref.legal_class, -- of a drug. Null: not known, and a drug cannot be sold (gate 2)
   legal_class_by       bigint,  -- the pharmacist who confirmed it
   legal_class_at       timestamptz,
-  tramadol_type        text check (tramadol_type in ('single_tablet', 'mixture_tablet', 'other')), -- null: is not one
+  tramadol_type        text check (tramadol_type in ('none', 'single_tablet', 'mixture_tablet', 'other')), -- null: not known, so gates 16 to 18 ask
   tax_type             text not null check (tax_type in ('vat', 'exempt')),
-  infant_formula       boolean not null default false, -- no promotion
+  infant_formula       boolean, -- no promotion. Null: not known, so no promotion either
   no_label             boolean not null default false,
   sale_note            text,
   default_sale_qty     int not null default 1 check (default_sale_qty > 0),
@@ -319,14 +277,19 @@ create table catalog.product (
   check (num_nonnulls(kind_by, kind_at) in (0, 2)),
   check (num_nonnulls(kind_checked_by, kind_checked_at) in (0, 2)),
   check (ingredients_complete = (ingredients_key is not null)),
-  check (not ingredients_complete or has_ingredient)
+  check (not ingredients_complete or has_ingredient is true),
+  check (not ingredients_complete or (ingredients_at is not null and (ingredients_by is not null or item_id is not null))), -- somebody signs, or the centre did
+  check (kind is distinct from 'drug' or has_ingredient is distinct from false) -- there is no drug without one
 );
 create index on catalog.product (item_id);
 -- Another kind is another decision: somebody signs for it, and the pharmacist looks again.
 -- +goose StatementBegin
 create function catalog.kind_changed() returns trigger language plpgsql set search_path = '' as $$
 begin
-  if new.kind is distinct from old.kind then
+  if new.kind_by is null and exists (select from drugref.item i where i.id = new.item_id and i.kind is distinct from new.kind) then
+    raise exception 'say who changed the kind of the product'; -- not the kind that the centre gave
+  end if;
+  if tg_op = 'UPDATE' and new.kind is distinct from old.kind then
     if new.kind is not null and (new.kind_at is null or new.kind_at is not distinct from old.kind_at) then
       raise exception 'say who changed the kind of the product';
     end if;
@@ -336,10 +299,10 @@ begin
   return new;
 end $$;
 -- +goose StatementEnd
-create trigger kind_changed before update on catalog.product for each row execute function catalog.kind_changed();
+create trigger kind_changed before insert or update on catalog.product for each row execute function catalog.kind_changed();
 create view catalog.kind_to_review as
   select id as product_id, organization_id, kind, kind_by, kind_at from catalog.product
-  where merged_into_id is null and (kind is null or (kind not in ('drug', 'herbal') and kind_by is not null and kind_checked_at is null));
+  where merged_into_id is null and (kind is null or (kind <> 'drug' and kind_by is not null and kind_checked_at is null));
 
 create table catalog.product_ingredient (
   product_id     bigint not null references catalog.product,
@@ -359,27 +322,34 @@ create index on catalog.product_ingredient (ingredient_id);
 
 -- What can be known about the drug in a product.
 --   formula          null when anything is missing, and no_formula says what
---   check_state      nothing: it has no ingredient. complete: every ingredient can be checked. partly: warn about what is
---                    known and say that it is not all. cannot: "ตรวจไม่ได้"
+--   check_state      nothing: it has no ingredient. complete: the centre has something to check every ingredient with, and no topic is open.
+--                    partly: warn about what is known and say that it is not all. cannot: "ตรวจไม่ได้"
 --   ingredients_key  the list as it is. The one that was confirmed is in product
 --   drug_key         everything that makes it this drug. A label that a pharmacist picked by hand counts only while this is the same
+-- What the centre can check an ingredient with: documents that were read for warnings, and at least one interaction.
+-- gaps: a topic was looked for and nothing was found, so the check is never complete.
+create view drugref.ingredient_checked_by as
+  select m.main_id as ingredient_id, coalesce(bool_or(i.warning_sources > 0), false) as warnings,
+    bool_or(exists (select from drugref.warning_gap g where g.ingredient_id = i.id)) as gaps,
+    bool_or(exists (select from drugref.interaction_pair p where p.ingredient_a_id = i.id) or exists (select from drugref.interaction_pair p where p.ingredient_b_id = i.id)) as interactions
+  from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id group by m.main_id;
 create view catalog.product_formula as
   select p.id as product_id, p.organization_id, x.key as ingredients_key, drugref.formula(p.dosage_form, p.route, y.confirmed, p.is_kit, x.parts) as formula,
     case when p.has_ingredient = false then null when p.is_kit then 'kit' when not y.confirmed then 'ingredients_not_confirmed' when x.known < x.n then 'ingredient_not_in_register'
       when x.strengths < x.n then 'strength_not_known' when p.dosage_form is null then 'form_not_known' when p.route is null or p.route = 'other' then 'route_not_known' end as no_formula,
-    case when p.has_ingredient = false and x.n = 0 then 'nothing' when y.confirmed and x.known = x.n then 'complete' when x.known > 0 then 'partly' else 'cannot' end as check_state,
+    case when p.has_ingredient = false and x.n = 0 then 'nothing' when y.confirmed and x.checkable = x.n then 'complete' when x.some > 0 then 'partly' else 'cannot' end as check_state,
     md5(jsonb_build_array(p.dosage_form, p.route, p.strength_text, p.content_amount, p.content_unit, p.is_kit, y.confirmed, x.key)::text) as drug_key
   from catalog.product p cross join lateral (
-    select count(*) as n, count(m.id) as known, count(g.strength) as strengths, jsonb_agg(jsonb_build_array(m.code, g.strength, g.strength_unit, g.per_amount, g.per_unit)) as parts,
+    select count(*) as n, count(m.id) as known, count(*) filter (where k.warnings and k.interactions and not k.gaps) as checkable, count(*) filter (where k.warnings or k.interactions) as some, count(g.strength) as strengths, jsonb_agg(jsonb_build_array(m.code, g.strength, g.strength_unit, g.per_amount, g.per_unit)) as parts,
       md5(jsonb_agg(jsonb_build_array(g.substance_name, g.ingredient_id, trim_scale(g.strength), g.strength_unit, trim_scale(g.per_amount), g.per_unit) order by g.position)::text) as key
-    from catalog.product_ingredient g left join drugref.ingredient_main m on m.id = g.ingredient_id where g.product_id = p.id) x
+    from catalog.product_ingredient g left join drugref.ingredient_main m on m.id = g.ingredient_id left join drugref.ingredient_checked_by k on k.ingredient_id = m.main_id where g.product_id = p.id) x
   cross join lateral (select coalesce(p.ingredients_complete and p.ingredients_key = x.key, false) as confirmed) y;
 
--- A name that the shop typed because the register did not have it, and now it does.
+-- A name that the shop typed, or an ingredient that it added, because the register did not have it. Now it does.
 create view catalog.ingredient_to_match as
-  select g.product_id, g.position, g.substance_name, i.ingredient_id from catalog.product_ingredient g join (
+  select g.product_id, g.position, g.substance_name, i.ingredient_id from catalog.product_ingredient g left join drugref.ingredient own on own.id = g.ingredient_id join (
     select id as ingredient_id, name_en as name from drugref.ingredient where organization_id is null union select ingredient_id, name from drugref.ingredient_alias where organization_id is null) i
-  on lower(i.name) = lower(g.substance_name) where g.ingredient_id is null;
+  on lower(i.name) in (lower(g.substance_name), lower(own.name_en)) where g.ingredient_id is null or (own.organization_id is not null and own.merged_into_id is null);
 
 create table catalog.product_unit (
   id                  bigint generated always as identity primary key,

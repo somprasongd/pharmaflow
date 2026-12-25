@@ -23,7 +23,7 @@
 
 ## สินค้า
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
-- **product**: ช่องครบอยู่ใน [13](13-central-catalogue.md) ข้อ 3 · item_id + item_revision_id (รายการกลางฉบับที่คัดลอกมา ว่าง = ร้านเพิ่มเอง ซ้ำได้), kind (null = ยังไม่ระบุ ขายไม่ได้) พร้อมผู้ระบุและเภสัชกรที่ตรวจ, legal_class, tax_type, default_sale_qty, sale_note, ky11_flag, tramadol_type (สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, ว่าง = ไม่ใช่), tablets_per_base และ bottles_per_base (null = ไม่ทราบ), content_amount + unit (ยาน้ำเป็น mL ต่อหน่วยฐาน, null = ไม่ทราบ), infant_formula, no_label, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
+- **product**: ช่องครบอยู่ใน [13](13-central-catalogue.md) ข้อ 3 · item_id + item_revision_id (รายการกลางฉบับที่คัดลอกมา ว่าง = ร้านเพิ่มเอง ซ้ำได้), kind (null = ยังไม่ระบุ ขายไม่ได้) พร้อมผู้ระบุและเภสัชกรที่ตรวจ, legal_class, tax_type, default_sale_qty, sale_note, ky11_flag, tramadol_type (ไม่ใช่/สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, null = ไม่ทราบ), tablets_per_base และ bottles_per_base (null = ไม่ทราบ), content_amount + unit (ปริมาณในหนึ่งขวด ต่อหน่วยฐาน = bottles_per_base × content_amount, null = ไม่ทราบ), infant_formula (null = ไม่ทราบ), no_label, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
 - **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **product_price** (ต่อสาขา): shop_id, product_unit_id, price_type (ปลีก สมาชิก ส่ง 1–5), min_qty, price_satang, is_total, starts_at
 - **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในเครือ), confirmed_by/at · **product_image**

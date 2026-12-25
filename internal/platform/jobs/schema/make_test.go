@@ -1,10 +1,14 @@
 package schema_test
 
 import (
+	"io/fs"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -23,6 +27,26 @@ func TestMakeTheTables(t *testing.T) {
 		if _, err := db.Migrate(t.Context(), owner); err != nil {
 			t.Fatal(err)
 		}
+		// Nothing after the queue has run yet, so take it away again, the last one first.
+		names, err := fs.Glob(files.Migrations, "migrations/*.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1 // the queue itself, which is not a file
+		for _, name := range slices.Backward(names) {
+			if name < "migrations/00008" {
+				break
+			}
+			want++
+			text, err := files.Migrations.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, down, _ := strings.Cut(string(text), "-- +goose Down")
+			if _, err := owner.Exec(t.Context(), "--"+down); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
 		// River wrote down each version that it finished, and goose wrote down nothing.
 		if _, err := owner.Exec(t.Context(), "delete from public.goose_db_version where version_id > 6; delete from platform.river_migration where version = 8"); err != nil {
 			t.Fatal(err)
@@ -30,8 +54,8 @@ func TestMakeTheTables(t *testing.T) {
 		if old, err := db.Older(t.Context(), d.App); err != nil || !old {
 			t.Errorf("it is not older: %v", err)
 		}
-		if n, err := db.Migrate(t.Context(), owner); err != nil || n != 2 {
-			t.Errorf("%d applied, want 2: %v", n, err)
+		if n, err := db.Migrate(t.Context(), owner); err != nil || n != want {
+			t.Errorf("%d applied, want %d: %v", n, want, err)
 		}
 		if err := db.Check(t.Context(), d.App); err != nil {
 			t.Error(err)

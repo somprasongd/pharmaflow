@@ -1,0 +1,178 @@
+package drugref_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+)
+
+// all returns the first column of every row.
+func all[T any](t *testing.T, pool *pgxpool.Pool, sql string) []T {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := pgx.CollectRows(rows, pgx.RowTo[T])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
+const centralTables = "select oid::regclass::text from pg_class where relnamespace = 'drugref'::regnamespace and relkind = 'r' order by 1"
+
+func TestServerOnlyReadsCentralData(t *testing.T) {
+	d := dbtest.New(t)
+	tables := all[string](t, d.Owner, centralTables)
+	if len(tables) == 0 {
+		t.Fatal("no tables")
+	}
+	for _, table := range tables {
+		if _, err := d.App.Exec(t.Context(), "select from "+table+" limit 1"); err != nil {
+			t.Errorf("OPS-06/S17 %s cannot be read: %v", table, err)
+		}
+		for _, change := range []string{"insert into %s default values", "delete from %s", "truncate %s"} {
+			if _, err := d.App.Exec(t.Context(), fmt.Sprintf(change, table)); err == nil || !strings.Contains(err.Error(), "permission denied") {
+				t.Errorf("OPS-06/S17 "+change+": got %v, want permission denied", table, err)
+			}
+		}
+	}
+	if found := all[string](t, d.Owner, `select c.oid::regclass || '.' || a.attname from pg_class c join pg_attribute a on a.attrelid = c.oid
+		where relnamespace = 'drugref'::regnamespace and relkind = 'r' and attnum > 0 and not attisdropped and has_column_privilege('pharmaflow_app', c.oid, attnum, 'update')`); len(found) != 0 {
+		t.Errorf("OPS-06/S17 the server may update %v", found)
+	}
+}
+
+func TestFirstCentralData(t *testing.T) {
+	d := dbtest.New(t)
+	for table, want := range map[string]int64{
+		"release": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient": 798,
+		"content": 2526, "content_revision": 2526, "content_change": 2526, "revision_document": 1622 + 3277 + 3938,
+		"phrase": 72, "language": 11, "phrase_translation": 72 * 11, "label": 985, "label_line": 2628, "label_target": 1652,
+		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 4890, "interaction": 254, "interaction_pair": 2792,
+		"legal_class": 10, "legal_item": 131, "legal_rule": 864, "legal_exception": 25,
+	} {
+		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
+			t.Errorf("OPS-06/S18 %s has %d rows, want %d", table, got, want)
+		}
+	}
+	for _, c := range []struct{ name, wrong string }{
+		{"OPS-06/S18 without a revision of release 1", `select code from drugref.content c where not exists (select from drugref.content_revision r join drugref.release v on v.id = r.release_id where r.id = c.current_revision_id and v.version = 1)
+			or not exists (select from drugref.content_change h where h.content_id = c.id and h.change = 'new')`},
+		{"OPS-06/S18 a revision that says nothing", `select r.id::text from drugref.content_revision r where not exists (select from drugref.phrase x where x.revision_id = r.id) and not exists (select from drugref.legal_rule x where x.revision_id = r.id)
+			and not exists (select from drugref.label_line x where x.revision_id = r.id) and not exists (select from drugref.warning_ingredient x where x.revision_id = r.id) and not exists (select from drugref.interaction_pair x where x.revision_id = r.id)`},
+		{"OPS-06/S19 a dose without a document, or a document without a dose", `select name_th from drugref.label l where (dose_source = 'document') and (not exists (select from drugref.revision_document o where o.revision_id = l.revision_id)
+			or not exists (select from drugref.label_line n where n.revision_id = l.revision_id and field in ('dose', 'frequency')) and l.how_to_use_th is null)`},
+		{"OPS-06/S19 a dose line on a label that has no document for it", `select name_th from drugref.label l where dose_source <> 'document' and exists (select from drugref.label_line n where n.revision_id = l.revision_id and field = 'dose')`},
+		{"OPS-06/S19 says that somebody checked it", `select x from (select concat_ws(' ', source, note_th) from drugref.content_revision union all select text_th from drugref.label_line where text_th is not null
+			union all select concat_ws(' ', used_for_th, how_to_use_th, warnings_th, notice_th, legal_basis_th) from drugref.label) v (x) where x ~ '(^|[^อ])(เภสัชกร|แพทย์|ผู้เชี่ยวชาญ|คน)[^ ]{0,12}(ตรวจ|รับรอง|ยืนยัน)แล้ว($|[^ว])|(ตรวจ|รับรอง|ยืนยัน)(โดย|แล้วโดย)(เภสัชกร|แพทย์)'`},
+		{"OPS-06/S22 a dose that differs by age, and does not say whose it is", `select c.code || ' ' || l.name_th from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id
+			where l.audience = 'any' and num_nonnulls(l.min_age_months, l.max_age_months) = 0 and l.how_to_use_th ~ '[0-9] *(ปี|เดือน)(ขึ้นไป|[^ก-๙]| )*|ผู้ใหญ่|เด็ก' and exists (select from drugref.label_line n where n.revision_id = l.revision_id and field = 'dose')
+			-- where to put it and for how long differ by age here, not how much. Or months of treatment, not of age.
+			and c.code not in ('LBL-00320', 'LBL-00414', 'LBL-00549')`},
+		{"OPS-06/S22 a long-acting label on a plain tablet", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join drugref.label_target g on g.revision_id = l.revision_id
+			where l.form_th ~ 'ออกฤทธิ์นาน' and g.formula ~ '^(tablet|capsule)[|]' and c.code <> 'LBL-00253' -- that one names the plain tablet too`},
+		{"OPS-06/S22 a label for the skin on a drug to swallow", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join drugref.label_target g on g.revision_id = l.revision_id
+			where split_part(g.formula, '|', 2) = 'oral' and concat_ws(' ', l.warnings_th, (select string_agg(n.text_th, ' ') from drugref.label_line n where n.revision_id = l.revision_id)) ~ 'ใช้ภายนอก|ห้ามกิน($|[ ,.]|\n)' and l.form_th !~ '^(ยาเม็ด|ยาน้ำเชื่อม|แคปซูล|ยาน้ำ|เม็ด)'`},
+		{"OPS-06/S22 words that no document says, without the mark", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join drugref.content_revision r on r.id = l.revision_id
+			where l.has_unsourced <> (coalesce(r.note_th ~ 'ร่าง($|[^กน])|ตามแบบทั่วไป|จากหลักทั่วไป|อยากอาหารไม่มีในเอกสาร', false) or not exists (select from drugref.revision_document o where o.revision_id = l.revision_id))`},
+		{"OPS-06/S23 an age in the note or the warnings that the label does not have", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join drugref.content_revision r on r.id = l.revision_id
+			where l.audience = 'any' and num_nonnulls(l.min_age_months, l.max_age_months) = 0 and r.note_th ~ 'ขนาดสำหรับผู้ใหญ่|สำหรับอายุ [0-9]+ ปีขึ้นไป'
+			union all select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, lateral regexp_matches(l.warnings_th, '(?:ห้าม|ไม่)ใช้ใน(?:เด็ก|ทารก|ผู้|คน)(?:อายุ)?ต่ำกว่า ([0-9]+) (ปี|เดือน)', 'g') m
+			where coalesce(l.min_age_months, 0) < m[1]::int * case m[2] when 'ปี' then 12 else 1 end`},
+		{"OPS-06/S23 over an age that starts at that age", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id,
+			lateral regexp_matches(concat_ws(' ', l.how_to_use_th, l.warnings_th), 'ผู้ใหญ่และเด็กอายุเกิน ([0-9]+) ปี|ไม่ใช้ในเด็กอายุ ([0-9]+) ปี(?:ลงมา|หรือน้อยกว่า)') m where l.audience <> 'child' and exists (select from drugref.label_line n where n.revision_id = l.revision_id and field = 'dose')
+			and c.code <> 'LBL-00841' and -- it says 6 to 11 years too
+			 coalesce(l.min_age_months, 0) < (coalesce(m[1], m[2])::int + 1) * 12`},
+		{"OPS-06/S23 up to an age that stops before it", `select c.code from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id, lateral regexp_matches(w.advice_th, 'ไม่เกิน ([0-9]+) ปี') m where w.max_age_months < (m[1]::int + 1) * 12`},
+		// Peanut and soya are in some brands of a capsule, not in the drug.
+		{"OPS-06/S24 an allergy that misses a form", `select distinct c.code || ' ' || i.code || ' ' || f.area from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id join drugref.warning_ingredient x on x.revision_id = w.revision_id
+			join drugref.ingredient i on i.id = x.ingredient_id join drugref.label_target g on g.formula ~ (i.code || '($|[^0-9])') join drugref.dosage_form f on f.code = split_part(g.formula, '|', 1) where w.topic_kind = 'allergy' and w.topic <> 'allergy_peanut_soy' and f.area <> all (x.areas)`},
+		// (66) is about every injection and (76) about every drug for kidney stones, whatever is in them.
+		{"OPS-06/S25 a class that no rule of its drugs gives", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.legal_class not in ('unknown', 'general', 'household') and l.legal_basis_th !~ '\((66|76)\)'
+			and not exists (select from drugref.label_target g join drugref.ingredient i on g.formula ~ (i.code || '($|[^0-9])') join drugref.legal_rule r on r.ingredient_id = i.id join drugref.legal_item t on t.code = r.legal_item where g.revision_id = l.revision_id and t.legal_class = l.legal_class)
+			and exists (select from drugref.label_target g where g.revision_id = l.revision_id)`},
+		{"OPS-06/S25 tramadol alone, swallowed, that is not specially controlled", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join drugref.label_target g on g.revision_id = l.revision_id
+			where split_part(g.formula, '|', 2) = 'oral' and split_part(g.formula, '|', 3) ~ '^ING-00752(:[^+]*)?$' and l.legal_class <> 'special'`},
+		{"OPS-06/S25 an exception that makes it stricter, and a rule that is sure", `select i.code from drugref.legal_rule r join drugref.ingredient i on i.id = r.ingredient_id where r.certain and exists (select from drugref.legal_rule o join drugref.legal_item t on t.code = o.legal_item join drugref.legal_item m on m.code = r.legal_item
+			join drugref.legal_class a on a.code = t.legal_class join drugref.legal_class b on b.code = m.legal_class join drugref.legal_exception e on e.items @> array[o.legal_item, r.legal_item] where o.ingredient_id = r.ingredient_id and not o.certain and a.rank > b.rank)`},
+		{"OPS-06/S22 one drug under two names", `select string_agg(code, ' ') from (select m.code, lower(regexp_replace(i.name_en, '[^a-zA-Z]', '', 'g')) as name from drugref.ingredient i join drugref.ingredient_main x on x.id = i.id join drugref.ingredient m on m.id = x.main_id) n group by name having count(distinct code) > 1
+			union all select a || ' ' || b from (values ('ING-00176', 'ING-00177'), ('ING-00225', 'ING-00226'), ('ING-00658', 'ING-00659')) v (a, b) where (select main_id from drugref.ingredient_main m join drugref.ingredient i using (id) where i.code = a) <> (select main_id from drugref.ingredient_main m join drugref.ingredient i using (id) where i.code = b)`},
+		{"OPS-06/S19 a warning or a pair without a document", `select revision_id::text from drugref.warning_ingredient w where not exists (select from drugref.revision_document o where (o.revision_id, o.ingredient_a_id) = (w.revision_id, w.ingredient_id))
+			union all select revision_id::text from drugref.interaction_pair p where not exists (select from drugref.revision_document o where (o.revision_id, o.ingredient_a_id, o.ingredient_b_id) = (p.revision_id, p.ingredient_a_id, p.ingredient_b_id))`},
+		{"OPS-06/S19 a language that is missing", "select p.text_th || ' ' || l.code from drugref.phrase p cross join drugref.language l where not exists (select from drugref.phrase_translation t where (t.revision_id, t.lang) = (p.revision_id, l.code))"},
+	} {
+		if found := all[string](t, d.Owner, c.wrong); len(found) != 0 {
+			t.Errorf("%s: %d, such as %q", c.name, len(found), found[0])
+		}
+	}
+
+	if got := all[int64](t, d.Owner, "select count(*) from drugref.label where has_unsourced")[0]; got != 373 {
+		t.Errorf("OPS-06/S22 %d labels have words without a document, the list has 373", got)
+	}
+
+	// What it must not hold, looked for in every value of every table.
+	if found := all[string](t, d.Owner, "select c.oid::regclass::text from pg_class c where relnamespace = 'drugref'::regnamespace and relkind = 'r' and relname ~ 'item|barcode' and relname not in ('item_category', 'legal_item')"); len(found) != 0 {
+		t.Errorf("OPS-06/S20 a list of items: %v", found)
+	}
+	for _, table := range all[string](t, d.Owner, centralTables) {
+		if found := all[string](t, d.Owner, `select x::text from `+table+` x where x::text ~* '(^|[^a-z])tmt([^a-z]|$)|(^|[^0-9])885[0-9]{10}([^0-9]|$)|รายการเดิม|รายการร้าน|รายการของร้าน|ร้าน(?!ยา|ควร)|รายการขาย|per/freq|คีย์|_note' limit 1`); len(found) != 0 {
+			t.Errorf("OPS-06/S20 %s holds %s", table, found[0])
+		}
+	}
+	// "ข้อมูลความปลอดภัยไม่พอ" says that not enough is known, which is right to say.
+	if found := all[string](t, d.Owner, `select x from (select message_th || ' ' || advice_th from drugref.warning union all select effect_th || ' ' || management_th from drugref.interaction
+		union all select concat_ws(' ', effect_th, management_th) from drugref.interaction_pair
+		union all select concat_ws(' ', used_for_th, how_to_use_th, warnings_th, notice_th) from drugref.label union all select text_th from drugref.label_line where text_th is not null union all select text_th from drugref.phrase) v (x) where replace(replace(x, 'ความปลอดภัย', ''), 'ไม่ปลอดภัย', '') ~ 'ปลอดภัย'`); len(found) != 0 {
+		t.Errorf("OPS-06/S20 says that something is safe: %q", found)
+	}
+}
+
+func TestCentralDataRefusesMistakes(t *testing.T) {
+	d := dbtest.New(t)
+	exec := func(sql string) error { _, err := d.Owner.Exec(t.Context(), sql); return err }
+	const revision = "(select revision_id from drugref.%s order by revision_id limit 1)"
+	label, phrase := fmt.Sprintf(revision, "label"), "(select revision_id from drugref.phrase where text_th = 'วันละ {n} ครั้ง')"
+	for _, c := range []struct{ name, sql, says string }{
+		{"unknown ingredient", "insert into drugref.label_target values (" + label + ", 'tablet|oral|ING-00001:10mg+ING-99999:5mg')", "not a formula"},
+		{"unknown form", "insert into drugref.label_target values (" + label + ", 'tablets|oral|ING-00001:10mg')", "not a formula"},
+		{"ingredients in another order", "insert into drugref.label_target values (" + label + ", 'tablet|oral|ING-00002:5mg+ING-00001:10mg')", "not a formula"},
+		{"number left out", "insert into drugref.label_line values (" + label + ", 99, 'dose', " + phrase + ", '{}')", "do not fit"},
+		{"number that is empty", "insert into drugref.label_line values (" + label + `, 99, 'dose', ` + phrase + `, '{"n": ""}')`, "check constraint"},
+		{"number that is a list", "insert into drugref.label_line values (" + label + `, 99, 'dose', ` + phrase + `, '{"n": []}')`, "check constraint"},
+		{"another number in a translation", "update drugref.phrase_translation set translated = '{n} times in 2 days' where lang = 'en' and revision_id = " + phrase, "same numbers"},
+		{"1 in Japanese that is not each time", "update drugref.phrase_translation set translated = '{n}回 1' where lang = 'ja' and revision_id = " + phrase, "same numbers"},
+		{"merged into itself", "update drugref.ingredient set merged_into_id = id, merged_release_id = 1 where code = 'ING-00001'", "check constraint"},
+	} {
+		if err := exec(c.sql); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("OPS-06/S21 %s: got %v, want %q", c.name, err, c.says)
+		}
+	}
+	for _, formula := range []string{`"mg", 5, "mL"`, `"mg", 0.005, "L"`} {
+		if got := all[string](t, d.Owner, `select drugref.formula('oral_liquid', 'oral', true, false, '[["ING-00001", 5, `+formula+`]]')`); !slices.Equal(got, []string{"oral_liquid|oral|ING-00001:1mg/mL"}) {
+			t.Errorf("OPS-06/S21 5 mg in 5 mL is %q", got)
+		}
+	}
+	merge := func(from, into string) error {
+		return exec(fmt.Sprintf("update drugref.ingredient set merged_into_id = (select id from drugref.ingredient where code = '%s'), merged_release_id = (select max(id) from drugref.release) where code = '%s'", into, from))
+	}
+	if err := merge("ING-00003", "ING-00002"); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge("ING-00004", "ING-00003"); err == nil || !strings.Contains(err.Error(), "main ingredient") {
+		t.Errorf("OPS-06/S21 merged into one that was merged: %v", err)
+	}
+	if err := merge("ING-00002", "ING-00001"); err != nil {
+		t.Fatal(err)
+	}
+	if got := all[string](t, d.Owner, "select drugref.main_formula('tablet|oral|ING-00003:10mg+ING-00005:5mg')"); !slices.Equal(got, []string{"tablet|oral|ING-00001:10mg+ING-00005:5mg"}) {
+		t.Errorf("OPS-06/S21 the formula of a merged ingredient is %q", got)
+	}
+}
