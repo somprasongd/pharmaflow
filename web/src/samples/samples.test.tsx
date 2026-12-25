@@ -94,9 +94,9 @@ async function took(work: () => Promise<unknown>) {
 
 const long = <ul>{Array.from({ length: 4000 }, (_, i) => <li key={i}><button type="button">{i}</button></li>)}</ul>
 
-// It opens every dialog of the page, which takes more than the usual 5 seconds on a busy machine. So the clock only
-// stops a test that hangs, and a page that got slow is found against a long list on the same machine: usual is 2 times.
-test('ui/S15 the sample page has every component, in every look', { timeout: 30_000 }, async () => {
+// It opens every dialog of the page. A component that got slow is found against a long list on the same machine, because
+// the clock says more about what else runs there. Usual is 2 times.
+test('ui/S15 the sample page has every component, in every look', async () => {
   // The list goes again: a dialog looks at everything that is on the page.
   const once = () => took(async () => (await mount(long))(null))
   const usual = Math.min(await once(), await once())
