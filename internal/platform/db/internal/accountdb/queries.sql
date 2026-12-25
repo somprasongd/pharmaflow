@@ -68,14 +68,25 @@ select exists (
 select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user;
 
+-- name: HasVersions :one
+-- False before the first migrate. To ask goose would create its table.
+select exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version');
+
+-- name: HasExtensions :one
+-- False also when none is named.
+select coalesce(bool_and(exists (select from pg_catalog.pg_extension e where e.extname = wanted.extension)), false)::bool
+from unnest(sqlc.arg(names)::text[]) wanted (extension);
+
 -- name: OwnerMustRun :many
 -- The owner of the database and all that this account must run before an account that is not the owner can migrate:
--- the rights to create, when the tables are not there yet, and the right that CloseDatabase cannot take away.
+-- the right to create schemas and extensions, when a missing migration does that (needsCreate in db.go), the right to
+-- create the first table in public, and the right that CloseDatabase cannot take away.
 select format('%s รัน: %s', pg_get_userbyid(d.datdba), must.run)::text from pg_catalog.pg_database d
   cross join (select not exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relname = 'goose_db_version') as is_first) this
   cross join lateral (select concat_ws('; ',
-    case when this.is_first and not has_database_privilege(session_user, d.oid, 'create')
+    case when sqlc.arg(creates)::bool and not has_database_privilege(session_user, d.oid, 'create')
       then format('grant create on database %I to %I', d.datname, session_user) end,
     case when this.is_first and not has_schema_privilege(session_user, 'public', 'create')
       then format('grant create on schema public to %I', session_user) end,

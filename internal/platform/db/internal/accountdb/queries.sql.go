@@ -29,6 +29,32 @@ func (q *Queries) HasAccount(ctx context.Context, name string) (bool, error) {
 	return exists, err
 }
 
+const hasExtensions = `-- name: HasExtensions :one
+select coalesce(bool_and(exists (select from pg_catalog.pg_extension e where e.extname = wanted.extension)), false)::bool
+from unnest($1::text[]) wanted (extension)
+`
+
+// False also when none is named.
+func (q *Queries) HasExtensions(ctx context.Context, names []string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasExtensions, names)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasVersions = `-- name: HasVersions :one
+select exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version')
+`
+
+// False before the first migrate. To ask goose would create its table.
+func (q *Queries) HasVersions(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasVersions)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isAccount = `-- name: IsAccount :one
 select session_user = $1::text
 `
@@ -129,19 +155,25 @@ select format('%s รัน: %s', pg_get_userbyid(d.datdba), must.run)::text fro
   cross join (select not exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relname = 'goose_db_version') as is_first) this
   cross join lateral (select concat_ws('; ',
-    case when this.is_first and not has_database_privilege(session_user, d.oid, 'create')
+    case when $1::bool and not has_database_privilege(session_user, d.oid, 'create')
       then format('grant create on database %I to %I', d.datname, session_user) end,
     case when this.is_first and not has_schema_privilege(session_user, 'public', 'create')
       then format('grant create on schema public to %I', session_user) end,
-    case when has_database_privilege($1::text, d.oid, 'temporary')
-      then format('revoke temporary on database %I from public, %I', d.datname, $1::text) end) as run) must
+    case when has_database_privilege($2::text, d.oid, 'temporary')
+      then format('revoke temporary on database %I from public, %I', d.datname, $2::text) end) as run) must
 where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage') and must.run <> ''
 `
 
+type OwnerMustRunParams struct {
+	Creates bool
+	App     string
+}
+
 // The owner of the database and all that this account must run before an account that is not the owner can migrate:
-// the rights to create, when the tables are not there yet, and the right that CloseDatabase cannot take away.
-func (q *Queries) OwnerMustRun(ctx context.Context, app string) ([]string, error) {
-	rows, err := q.db.Query(ctx, ownerMustRun, app)
+// the right to create schemas and extensions, when a missing migration does that (needsCreate in db.go), the right to
+// create the first table in public, and the right that CloseDatabase cannot take away.
+func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, ownerMustRun, arg.Creates, arg.App)
 	if err != nil {
 		return nil, err
 	}
