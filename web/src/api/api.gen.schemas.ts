@@ -149,6 +149,116 @@ export interface Staff {
   left?: StaffLeft;
 }
 
+export type TraceKind = typeof TraceKind[keyof typeof TraceKind];
+
+
+export const TraceKind = {
+  shop: 'shop',
+  staff: 'staff',
+  device: 'device',
+  settings: 'settings',
+} as const;
+
+export interface TraceDeed {
+  /** Thai text for the user */
+  sentence: string;
+  /**
+     * What the person wrote. Null: nothing
+     * @nullable
+     */
+  reason: string | null;
+}
+
+/**
+ * event: something happened, and no row changed
+ */
+export type TraceRowChange = typeof TraceRowChange[keyof typeof TraceRowChange];
+
+
+export const TraceRowChange = {
+  insert: 'insert',
+  update: 'update',
+  delete: 'delete',
+  event: 'event',
+} as const;
+
+/**
+ * How to show before and after: yesNo is true or false, day is 2026-12-31, right is an id of /api/rights, setting is the value of a setting
+ */
+export type TraceFieldType = typeof TraceFieldType[keyof typeof TraceFieldType];
+
+
+export const TraceFieldType = {
+  FieldText: 'text',
+  FieldYesNo: 'yesNo',
+  FieldDay: 'day',
+  FieldTime: 'time',
+  FieldRole: 'role',
+  FieldRight: 'right',
+  FieldColorMode: 'colorMode',
+  FieldSetting: 'setting',
+} as const;
+
+export interface TraceField {
+  /** Thai text for the user */
+  label: string;
+  /** How to show before and after: yesNo is true or false, day is 2026-12-31, right is an id of /api/rights, setting is the value of a setting */
+  type: TraceFieldType;
+  /** false: only that it changed is known, because the values are private or kept elsewhere */
+  isKept: boolean;
+  /**
+     * Null: there was none, or it was not known
+     * @nullable
+     */
+  before: string | null;
+  /** @nullable */
+  after: string | null;
+}
+
+export interface TraceRow {
+  kind: TraceKind;
+  /** Thai text for the user: what kind of row it is */
+  label: string;
+  /**
+     * Whose or which one, as it is called now. Null: not known
+     * @nullable
+     */
+  name: string | null;
+  /** event: something happened, and no row changed */
+  change: TraceRowChange;
+  /** Of an update only what changed */
+  fields: TraceField[];
+}
+
+/**
+ * What was saved together
+ */
+export interface TraceSave {
+  at: string;
+  /**
+     * The name of the person as it is now. Null when the system did it
+     * @nullable
+     */
+  who: string | null;
+  isSystem: boolean;
+  /**
+     * The name of the device as it is now. Null: not known
+     * @nullable
+     */
+  device: string | null;
+  /** What was done. Nearly always one */
+  did: TraceDeed[];
+  rows: TraceRow[];
+  /** How many rows are left out because there are more than 100 */
+  moreRows: number;
+}
+
+export interface TracePage {
+  saves: TraceSave[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
 /**
  * What receipts, tax documents and labels show. Null: not known
  */
@@ -408,4 +518,20 @@ export interface Me {
  * The request failed
  */
 export type ProblemResponse = Problem;
+
+export type ListTraceParams = {
+  /** From this moment on */
+  since?: string;
+  /** Before this moment */
+  until?: string;
+  /** Only what this person did */
+  staffId?: number;
+  /** Only saves that changed this kind of thing. Each comes with all its rows */
+  about?: TraceKind;
+  /**
+   * next of the answer before, with the same filters
+   * @maxLength 30
+   */
+  page?: string;
+};
 

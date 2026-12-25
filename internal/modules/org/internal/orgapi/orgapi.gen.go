@@ -6,6 +6,8 @@ package orgapi
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
@@ -68,6 +70,90 @@ func (e SalesScope) Valid() bool {
 	case All:
 		return true
 	case Own:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceFieldType.
+const (
+	FieldColorMode TraceFieldType = "colorMode"
+	FieldDay       TraceFieldType = "day"
+	FieldRight     TraceFieldType = "right"
+	FieldRole      TraceFieldType = "role"
+	FieldSetting   TraceFieldType = "setting"
+	FieldText      TraceFieldType = "text"
+	FieldTime      TraceFieldType = "time"
+	FieldYesNo     TraceFieldType = "yesNo"
+)
+
+// Valid indicates whether the value is a known member of the TraceFieldType enum.
+func (e TraceFieldType) Valid() bool {
+	switch e {
+	case FieldColorMode:
+		return true
+	case FieldDay:
+		return true
+	case FieldRight:
+		return true
+	case FieldRole:
+		return true
+	case FieldSetting:
+		return true
+	case FieldText:
+		return true
+	case FieldTime:
+		return true
+	case FieldYesNo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceKind.
+const (
+	TraceKindDevice   TraceKind = "device"
+	TraceKindSettings TraceKind = "settings"
+	TraceKindShop     TraceKind = "shop"
+	TraceKindStaff    TraceKind = "staff"
+)
+
+// Valid indicates whether the value is a known member of the TraceKind enum.
+func (e TraceKind) Valid() bool {
+	switch e {
+	case TraceKindDevice:
+		return true
+	case TraceKindSettings:
+		return true
+	case TraceKindShop:
+		return true
+	case TraceKindStaff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceRowChange.
+const (
+	Delete TraceRowChange = "delete"
+	Event  TraceRowChange = "event"
+	Insert TraceRowChange = "insert"
+	Update TraceRowChange = "update"
+)
+
+// Valid indicates whether the value is a known member of the TraceRowChange enum.
+func (e TraceRowChange) Valid() bool {
+	switch e {
+	case Delete:
+		return true
+	case Event:
+		return true
+	case Insert:
+		return true
+	case Update:
 		return true
 	default:
 		return false
@@ -447,6 +533,83 @@ type StaffRole struct {
 	ValidUntil *string `json:"validUntil"`
 }
 
+// TraceDeed defines model for TraceDeed.
+type TraceDeed struct {
+	// Reason What the person wrote. Null: nothing
+	Reason *string `json:"reason"`
+
+	// Sentence Thai text for the user
+	Sentence string `json:"sentence"`
+}
+
+// TraceField defines model for TraceField.
+type TraceField struct {
+	After *string `json:"after"`
+
+	// Before Null: there was none, or it was not known
+	Before *string `json:"before"`
+
+	// IsKept false: only that it changed is known, because the values are private or kept elsewhere
+	IsKept bool `json:"isKept"`
+
+	// Label Thai text for the user
+	Label string `json:"label"`
+
+	// Type How to show before and after: yesNo is true or false, day is 2026-12-31, right is an id of /api/rights, setting is the value of a setting
+	Type TraceFieldType `json:"type"`
+}
+
+// TraceFieldType How to show before and after: yesNo is true or false, day is 2026-12-31, right is an id of /api/rights, setting is the value of a setting
+type TraceFieldType string
+
+// TraceKind defines model for TraceKind.
+type TraceKind string
+
+// TracePage defines model for TracePage.
+type TracePage struct {
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next  *string     `json:"next,omitempty"`
+	Saves []TraceSave `json:"saves"`
+}
+
+// TraceRow defines model for TraceRow.
+type TraceRow struct {
+	// Change event: something happened, and no row changed
+	Change TraceRowChange `json:"change"`
+
+	// Fields Of an update only what changed
+	Fields []TraceField `json:"fields"`
+	Kind   TraceKind    `json:"kind"`
+
+	// Label Thai text for the user: what kind of row it is
+	Label string `json:"label"`
+
+	// Name Whose or which one, as it is called now. Null: not known
+	Name *string `json:"name"`
+}
+
+// TraceRowChange event: something happened, and no row changed
+type TraceRowChange string
+
+// TraceSave What was saved together
+type TraceSave struct {
+	At time.Time `json:"at"`
+
+	// Device The name of the device as it is now. Null: not known
+	Device *string `json:"device"`
+
+	// Did What was done. Nearly always one
+	Did      []TraceDeed `json:"did"`
+	IsSystem bool        `json:"isSystem"`
+
+	// MoreRows How many rows are left out because there are more than 100
+	MoreRows int64      `json:"moreRows"`
+	Rows     []TraceRow `json:"rows"`
+
+	// Who The name of the person as it is now. Null when the system did it
+	Who *string `json:"who"`
+}
+
 // Unlock defines model for Unlock.
 type Unlock struct {
 	// Pin 6 digits
@@ -456,6 +619,24 @@ type Unlock struct {
 
 // Id defines model for Id.
 type Id = int64
+
+// ListTraceParams defines parameters for ListTrace.
+type ListTraceParams struct {
+	// Since From this moment on
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// Until Before this moment
+	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+
+	// StaffId Only what this person did
+	StaffId *int64 `form:"staffId,omitempty" json:"staffId,omitempty"`
+
+	// About Only saves that changed this kind of thing. Each comes with all its rows
+	About *TraceKind `form:"about,omitempty" json:"about,omitempty"`
+
+	// Page next of the answer before, with the same filters
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
 
 // StayActiveJSONRequestBody defines body for StayActive for application/json ContentType.
 type StayActiveJSONRequestBody = Nothing
@@ -579,6 +760,9 @@ type ServerInterface interface {
 	// ReactivateStaff Open a closed person again, with the roles and rights from before
 	// (POST /api/staff/{id}/reactivate)
 	ReactivateStaff(c fiber.Ctx, id Id) error
+	// ListTrace What was changed in this shop, by whom, when and why, the last first
+	// (GET /api/trace)
+	ListTrace(c fiber.Ctx, params ListTraceParams) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1070,6 +1254,71 @@ func (siw *ServerInterfaceWrapper) ReactivateStaff(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListTrace operation middleware
+func (siw *ServerInterfaceWrapper) ListTrace(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTraceParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", query, &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter since: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", query, &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter until: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "staffId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "staffId", query, &params.StaffId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter staffId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "about" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "about", query, &params.About, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter about: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListTrace(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1114,6 +1363,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/settings", wrapper.GetSettings)
 
 	router.Post(options.BaseURL+"/api/settings/change", wrapper.ChangeSetting)
+
+	router.Get(options.BaseURL+"/api/trace", wrapper.ListTrace)
 
 	router.Post(options.BaseURL+"/api/device/color-mode", wrapper.ChangeColorMode)
 
@@ -1804,6 +2055,35 @@ func (response ReactivateStaffdefaultJSONResponse) VisitReactivateStaffResponse(
 	return ctx.JSON(&response.Body)
 }
 
+type ListTraceRequestObject struct {
+	Params ListTraceParams
+}
+
+type ListTraceResponseObject interface {
+	VisitListTraceResponse(ctx fiber.Ctx) error
+}
+
+type ListTrace200JSONResponse TracePage
+
+func (response ListTrace200JSONResponse) VisitListTraceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListTracedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListTracedefaultJSONResponse) VisitListTraceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetLockScreen What a locked screen shows
@@ -1875,6 +2155,9 @@ type StrictServerInterface interface {
 	// ReactivateStaff Open a closed person again, with the roles and rights from before
 	// (POST /api/staff/{id}/reactivate)
 	ReactivateStaff(ctx context.Context, request ReactivateStaffRequestObject) (ReactivateStaffResponseObject, error)
+	// ListTrace What was changed in this shop, by whom, when and why, the last first
+	// (GET /api/trace)
+	ListTrace(ctx context.Context, request ListTraceRequestObject) (ListTraceResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2715,6 +2998,33 @@ func (sh *strictHandler) ReactivateStaff(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ReactivateStaffResponseObject); ok {
 		if err := validResponse.VisitReactivateStaffResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListTrace operation middleware
+func (sh *strictHandler) ListTrace(ctx fiber.Ctx, params ListTraceParams) error {
+	var request ListTraceRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListTrace(ctx.Context(), request.(ListTraceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListTraceResponseObject); ok {
+		if err := validResponse.VisitListTraceResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

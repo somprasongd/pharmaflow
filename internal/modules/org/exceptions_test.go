@@ -1,0 +1,29 @@
+package org
+
+// What the tests of this package let through, apart from the tests, so that make verify shows every change here to the
+// owner (gate/S29). Add no list like this anywhere else.
+
+// Tables and columns with entries in the audit log that the page of the trace does not show, and why. What it does show
+// is in traced. A reviewer checks every line of both (docs/design/12-api-design.md section 9).
+var notInTrace = map[string]string{
+	"platform.file_object":    "an entry does not say the kind, which may be a prescription or a medical certificate. The first job that uses files reads it from the row and lists the kinds",
+	"org.staff_name_change":   "the names and licence numbers that a person had",
+	"org.legal_entity_change": "the names and tax numbers that a legal entity had",
+	"org.pin_code":            "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+	"org.staff_pin":           "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+
+	"org.shop_setting.key":               "the action says which setting it is",
+	"org.staff_shop.staff_id":            "a number. The answer has the name of the person",
+	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
+	"org.staff_permission.staff_id":      "a number. The answer has the name of the person",
+	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
+	"org.device_session.device_id":       "a number. The answer has the name of the device",
+	"org.device_session.token_hash":      "lets someone in",
+}
+
+// tracedNow reads the structure: each table that leaves entries, and the columns of those where a row belongs to a shop.
+const tracedNow = `with t as (select distinct c.oid, c.oid = 'org.shop'::regclass or exists (select from pg_attribute s where s.attrelid = c.oid and s.attname = 'shop_id' and not s.attisdropped) as of_shop
+		from pg_trigger g join pg_class c on c.oid = g.tgrelid where g.tgfoid = 'platform.trace()'::regprocedure and not c.relispartition)
+	select oid::regclass::text from t
+	union all select t.oid::regclass || '.' || a.attname from t join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped
+	where t.of_shop and a.attname not in ('id', 'shop_id', 'legal_entity_id', 'organization_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'version') order by 1`

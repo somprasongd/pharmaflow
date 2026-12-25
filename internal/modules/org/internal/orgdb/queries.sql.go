@@ -672,6 +672,65 @@ func (q *Queries) NameIsTaken(ctx context.Context, arg NameIsTakenParams) (bool,
 	return exists, err
 }
 
+const namesOfDevices = `-- name: NamesOfDevices :many
+select d.id, d.name from org.device d where d.shop_id = org.shop()
+`
+
+type NamesOfDevicesRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) NamesOfDevices(ctx context.Context) ([]NamesOfDevicesRow, error) {
+	rows, err := q.db.Query(ctx, namesOfDevices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfDevicesRow
+	for rows.Next() {
+		var i NamesOfDevicesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const namesOfStaff = `-- name: NamesOfStaff :many
+select s.id, s.name from org.staff s
+`
+
+type NamesOfStaffRow struct {
+	ID   int64
+	Name string
+}
+
+// Of the whole group: a handler sends only a name that belongs to something of this shop.
+func (q *Queries) NamesOfStaff(ctx context.Context) ([]NamesOfStaffRow, error) {
+	rows, err := q.db.Query(ctx, namesOfStaff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfStaffRow
+	for rows.Next() {
+		var i NamesOfStaffRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const noteClock = `-- name: NoteClock :exec
 insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result)
 select org.organization(), $1, org.shop(), $2, 'clock', 'clock'
@@ -1219,6 +1278,39 @@ update org.staff_unlock set active_at = now() where shop_id = org.shop() and id 
 func (q *Queries) StayActive(ctx context.Context, unlock int64) error {
 	_, err := q.db.Exec(ctx, stayActive, unlock)
 	return err
+}
+
+const tracedRows = `-- name: TracedRows :many
+select 'org.staff_shop'::text as entity, p.id, p.staff_id as subject from org.staff_shop p where p.shop_id = org.shop() and p.id = any ($1::bigint[])
+union all select 'org.staff_permission', c.id, c.staff_id from org.staff_permission c where c.shop_id = org.shop() and c.id = any ($1::bigint[])
+union all select 'org.device_session', e.id, e.device_id from org.device_session e where e.shop_id = org.shop() and e.id = any ($1::bigint[])
+`
+
+type TracedRowsRow struct {
+	Entity  string
+	ID      int64
+	Subject int64
+}
+
+// The person or device that a row is about, for entries of the audit log that do not say it. Rows that are gone are not here.
+func (q *Queries) TracedRows(ctx context.Context, ids []int64) ([]TracedRowsRow, error) {
+	rows, err := q.db.Query(ctx, tracedRows, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TracedRowsRow
+	for rows.Next() {
+		var i TracedRowsRow
+		if err := rows.Scan(&i.Entity, &i.ID, &i.Subject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unlock = `-- name: Unlock :exec

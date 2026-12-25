@@ -265,3 +265,16 @@ select from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device
 -- name: SaveColorMode :exec
 update org.device set color_mode = sqlc.arg(value)::text, version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where shop_id = org.shop() and id = sqlc.arg(device);
+
+-- name: TracedRows :many
+-- The person or device that a row is about, for entries of the audit log that do not say it. Rows that are gone are not here.
+select 'org.staff_shop'::text as entity, p.id, p.staff_id as subject from org.staff_shop p where p.shop_id = org.shop() and p.id = any (sqlc.arg(ids)::bigint[])
+union all select 'org.staff_permission', c.id, c.staff_id from org.staff_permission c where c.shop_id = org.shop() and c.id = any (sqlc.arg(ids)::bigint[])
+union all select 'org.device_session', e.id, e.device_id from org.device_session e where e.shop_id = org.shop() and e.id = any (sqlc.arg(ids)::bigint[]);
+
+-- name: NamesOfStaff :many
+-- Of the whole group: a handler sends only a name that belongs to something of this shop.
+select s.id, s.name from org.staff s;
+
+-- name: NamesOfDevices :many
+select d.id, d.name from org.device d where d.shop_id = org.shop();

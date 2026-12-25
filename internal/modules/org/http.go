@@ -108,6 +108,11 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 	return out, nil
 }
 
+func (h handlers) ListTrace(ctx context.Context, r orgapi.ListTraceRequestObject) (orgapi.ListTraceResponseObject, error) {
+	page, err := h.s.trace(ctx, CallerOf(ctx).Actor, r.Params)
+	return orgapi.ListTrace200JSONResponse(page), err
+}
+
 func (h handlers) ChangeSetting(ctx context.Context, r orgapi.ChangeSettingRequestObject) (orgapi.ChangeSettingResponseObject, error) {
 	return orgapi.ChangeSetting204Response{}, h.s.changeSetting(ctx, CallerOf(ctx).Actor, r.Body.Key, r.Body.Value, r.Body.Version)
 }
