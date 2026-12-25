@@ -106,7 +106,7 @@ var table = []line{
 		{"view-financial-reports", "ดูรายงานการเงินและภาษี", of(Owner, Accountant), 0}}},
 	{"พิมพ์/แก้ ขย.", []right{
 		{"view-drug-register", "ดู ขย.", of(Owner, Pharmacist, Accountant), 0},
-		{"edit-drug-register", "พิมพ์และแก้ ขย.", of(Pharmacist), 0}}},
+		{"edit-drug-register", "พิมพ์และแก้ ขย.", of(Pharmacist), Licensed}}},
 	{"สร้างไฟล์ Track and Trace (มีเลขบัตรเต็ม)", []right{{"track-and-trace", "", of(Pharmacist), Licensed}}},
 	{"ส่งออกไฟล์", []right{{"export-files", "", of(Owner, Pharmacist, Accountant), 0}}},
 	{"พนักงาน ตั้งค่า สำรอง นำเข้า อัปเดตรุ่น", []right{{ManageShop, "", of(Owner), 0}}},

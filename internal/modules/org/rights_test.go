@@ -15,11 +15,12 @@ const document = "../../../docs/design/03-screens-permissions.md"
 
 // compared is the SHA-256 of the table and its notes in the document, as this test saw them last. A change of only a
 // document does not run the tests in Go. web/src/app/rights.test.ts, which always runs, sends the author here.
-const compared = "b991c9f710969499a9c8eae29b14d5098433de23bde8cab839747daa020dc2d3"
+const compared = "0edb25a513810f5039a49f5c2b5e06984be92cd86b8b105e8fd9ed0e4d920461"
 
 // What a cell of the table means: the rights of its line that the role has. A word that is not here fails.
 var words = map[string][]Right{
 	"ดู":     {"view-drug-register"},
+	"ดู ¹":   {"view-drug-register"}, // the note is about the rest of the line
 	"ยอดขาย": {"view-sales-today", "view-sales-report"},
 	"วันนี้": {"view-sales-today"},
 	"แพ้ยาเท่านั้น": {"view-allergies"},
@@ -95,6 +96,9 @@ func differences(doc string) (wrong []string) {
 		var limits Limit
 		for _, r := range l.rights {
 			limits |= r.limits
+			if r.limits&Licensed != 0 && !slices.Equal(r.roles, of(Pharmacist)) {
+				wrong = append(wrong, fmt.Sprintf("%s: %s needs a licence, and another role has it", l.text, r.id))
+			}
 		}
 		for j, role := range Roles {
 			var has []Right
@@ -166,7 +170,7 @@ func TestTableIsTheDocument(t *testing.T) {
 		}
 		parts := strings.Split(l, "|")
 		for i := 1; i <= 1+len(Roles); i++ {
-			for _, other := range []string{"✓", "–", "– ¹", "– ²", "✓ ³", "ดู", "ยอดขาย", "วันนี้", "แพ้ยาเท่านั้น", "ใหม่", ""} {
+			for _, other := range []string{"✓", "–", "– ¹", "– ²", "✓ ³", "ดู", "ดู ¹", "ยอดขาย", "วันนี้", "แพ้ยาเท่านั้น", "ใหม่", ""} {
 				if strings.TrimSpace(parts[i]) == other {
 					continue
 				}

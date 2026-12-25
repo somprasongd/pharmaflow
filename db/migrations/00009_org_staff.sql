@@ -46,7 +46,7 @@ create table org.staff_permission (
   allowed       boolean not null, -- true: also this right. False: not this right, whatever the role
   -- The rights with note 1. A test compares them with rights.go.
   needs_licence boolean generated always as (case when allowed and permission in ('dispense-controlled', 'override-safety-gate',
-    'classify-drugs', 'erase-locked-health', 'track-and-trace', 'enable-unverified-clinical', 'skip-second-pin') then true end) stored,
+    'classify-drugs', 'erase-locked-health', 'edit-drug-register', 'track-and-trace', 'enable-unverified-clinical', 'skip-second-pin') then true end) stored,
   created_at    timestamptz not null default now(),
   created_by    bigint references org.staff,
   updated_at    timestamptz not null default now(),

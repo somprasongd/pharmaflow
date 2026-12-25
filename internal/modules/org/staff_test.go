@@ -289,6 +289,41 @@ func TestOnlyPharmacists(t *testing.T) {
 	}
 }
 
+func TestDrugRegisterNeedsALicence(t *testing.T) {
+	const see, edit Right = "view-drug-register", "edit-drug-register"
+	s, owner := setup(t)
+	try := func(id int64, want, name string, how func(*staffForm), sees, edits string) {
+		t.Helper()
+		if got := said(change(t, s, at(1, boss), id, how)); got != want {
+			t.Errorf("%s: got %s, want %s", name, got, want)
+		}
+		if got := [2]string{may(t, s, at(1, id), see), may(t, s, at(1, id), edit)}; got != [2]string{sees, edits} {
+			t.Errorf("%s: sees and edits %v, want %s and %s", name, got, sees, edits)
+		}
+	}
+	try(boss, "invalid changes.0", "SYS-02/S5 an owner to themselves", rights(true, edit), "true", "false")
+	try(books, "invalid changes.0", "SYS-02/S5 a single right", rights(true, edit), "true", "false")
+	try(books, "invalid roles.1", "SYS-02/S5 the role", roles(Accountant, Pharmacist), "true", "false")
+	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-drug-register', true)"); db.Violated(err) != "staff_permission_needs_licence" {
+		t.Errorf("SYS-02/S5 the database: %v", err)
+	}
+	number := func(how func(*staffForm)) func(*staffForm) {
+		return func(f *staffForm) { how(f); licence(ptr("MADE-UP-1"))(f) }
+	}
+	try(boss, "<nil>", "SYS-02/S5 an owner with a number", number(rights(true, edit)), "true", "true")
+	// The number goes: not while the right is there, by role or alone.
+	if got := said(change(t, s, at(1, both), boss, licence(nil))); got != "invalid changes.0" || may(t, s, at(1, boss), edit) != "true" {
+		t.Errorf("SYS-02/S6 the right alone: %s", got)
+	}
+	try(pharm, "invalid roles.0", "SYS-02/S6 the role", licence(nil), "true", "true")
+	for name, sql := range map[string]string{"the right alone": "update org.staff set license_no = null where id = 1", "the role": "update org.staff set license_no = null where id = 2"} {
+		if _, err := owner.Exec(t.Context(), sql); !strings.HasSuffix(db.Violated(err), "_needs_licence") {
+			t.Errorf("SYS-02/S6 the database, %s: %v", name, err)
+		}
+	}
+	try(pharm, "<nil>", "SYS-02/S6 role and number together", func(f *staffForm) { roles(Accountant)(f); licence(nil)(f) }, "true", "false")
+}
+
 func TestAddStaff(t *testing.T) {
 	s, owner := setup(t)
 	id, err := s.addStaff(t.Context(), at(1, boss), staffForm{name: "  สมมติ คนใหม่ ", salesScope: allBills, roles: []staffRole{{Assistant, ptr("2099-12-31")}}, changes: []rightChange{{"refund", true}}})
