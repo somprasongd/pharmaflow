@@ -1,6 +1,6 @@
 # 0024 · เนื้อหายาออกเป็นแพ็กเกจ CSV แยกจาก migration
 
-- สถานะ: ตัดสินแล้ว
+- สถานะ: ถูกแทนด้วย [0036](0036-products-come-from-central-catalogue.md) (25 ธ.ค. 2569) เนื้อหายามากับ migration แล้ว
 - วันที่: 24 ธ.ค. 2569
 - รายละเอียด: [07 ติดตั้งและดูแลเอง](../design/07-self-hosting.md) ข้อ 5 · [02 กติกา](../design/02-flows-rules.md) ข้อ 7 · [05](../design/05-data-model.md)
 

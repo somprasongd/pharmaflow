@@ -21,9 +21,22 @@ var untraced = map[string]string{
 	"platform.river_queue: insert update delete":        "machinery: when the queue last worked",
 }
 
+// The central data (ADR 0036) is the same in every shop and the server may only read it (OPS-06/S17). A migration changes
+// it, and drugref.content_change and content_revision keep what each release did.
+func init() {
+	for _, table := range []string{
+		"release", "document", "strength_unit", "unit_name", "dosage_form", "item_category", "ingredient",
+		"content", "content_revision", "content_change", "revision_document", "phrase", "language", "phrase_translation",
+		"legal_class", "label", "label_target", "label_line", "warning_topic", "warning", "warning_ingredient",
+		"warning_gap", "interaction", "interaction_pair", "interaction_gap", "legal_item", "legal_rule", "legal_exception",
+	} {
+		untraced["drugref."+table+": insert update delete"] = "only a migration changes it"
+	}
+}
+
 // unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
 // do: a cascade or a function of the owner also changes rows. Each partition has its own copy of the trigger.
-const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
+const unwatched = `select line from (select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
 	from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		cross join (values ('insert', 4), ('update', 16), ('delete', 8)) w (what, bit)
 	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
@@ -35,7 +48,7 @@ const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' orde
 				and a.attname = 'id' and a.atttypid = 'bigint'::regtype and not a.attisdropped
 				and (c.oid = 'org.organization'::regclass or exists (select from pg_attribute s where s.attrelid = c.oid
 					and s.attname in ('shop_id', 'legal_entity_id', 'organization_id') and not s.attisdropped)))
-	group by c.oid order by 1`
+	group by c.oid) x (line) order by line collate "C"`
 
 // emptying finds functions that empty a table, which leaves no entry. It reads messages and comments too: use
 // another word there.

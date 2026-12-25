@@ -17,14 +17,29 @@ type Content struct {
 	Pairs []string
 }
 
-// ErrDecidedLater means that the pharmacist decided on a later version than the pack, as after going
-// back to an earlier one. Nothing is missing or damaged then, but nothing can be compared either.
-var ErrDecidedLater = errors.New("ตัดสินจากรุ่นที่ใหม่กว่าแพ็กเกจ")
+// Change says that a release withdrew an item or marked it urgent, and why. The list keeps every
+// version, so nothing is missed by a shop that skips some.
+type Change struct {
+	Version  int
+	ID, Kind string
+	Reason   string
+}
+
+// The kinds of Change. One number can have both, in the same version or not: what a shop does with
+// something that is withdrawn and urgent is not decided here.
+const (
+	Withdrawn = "withdrawn"
+	Urgent    = "urgent"
+)
+
+// ErrDecidedLater means that the pharmacist decided on a later version than the database has, as after
+// going back to an earlier one. Nothing is missing or damaged then, but nothing can be compared either.
+var ErrDecidedLater = errors.New("ตัดสินจากรุ่นที่ใหม่กว่าฐานกลาง")
 
 // Decision is what a pharmacist of the shop decided about one item.
 type Decision struct {
 	ID      string
-	Version int      // of the pack the pharmacist looked at
+	Version int      // of the release the pharmacist looked at
 	Base    Content  // the project's text at that moment, whole
 	InUse   *Content // what the shop uses: Base, or its own edit of it. nil when it chose not to
 }
@@ -59,15 +74,15 @@ type Review struct {
 }
 
 // Compare puts three versions of one item side by side: the one the pharmacist saw, the one the
-// shop uses, and the newest of the project in pack p, nil when it is not in there. It never looks
+// shop uses, and the newest of the project at this version, nil when it was withdrawn. It never looks
 // at the versions in between: what was withdrawn or urgent there comes from the list of changes.
-func Compare(d Decision, newest *Content, p *Pack) (Review, error) {
-	if d.Version > p.Version {
-		return Review{}, fmt.Errorf("ตรวจไม่ได้: %s %w (รุ่น %d แพ็กเกจรุ่น %d)", d.ID, ErrDecidedLater, d.Version, p.Version)
+func Compare(d Decision, newest *Content, version int, changes []Change) (Review, error) {
+	if d.Version > version {
+		return Review{}, fmt.Errorf("ตรวจไม่ได้: %s %w (รุ่น %d ฐานกลางรุ่น %d)", d.ID, ErrDecidedLater, d.Version, version)
 	}
 	r := Review{InUse: d.InUse}
 	withdrawn, later := false, false
-	for _, c := range p.Changes {
+	for _, c := range changes {
 		if c.ID != d.ID {
 			continue
 		}
