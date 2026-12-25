@@ -17,10 +17,14 @@ var address = regexp.MustCompile(`https?://\S+`)
 // does not find one that is hidden on purpose. What may be long is taken out first, in the text as it
 // was written, because it may be written in one way only.
 func noCode(column, text string) error {
-	if hasCode(fold(text)) {
-		return fmt.Errorf("%s: มีเลขยาวที่เหมือนรหัส TMT หรือบาร์โค้ด (ADR 0019) เลขที่คั่นด้วยจุลภาค ช่องว่าง หรือขีดนับรวมกัน", column)
+	if !hasCode(fold(text)) {
+		return nil
 	}
-	return nil
+	instead := "หลายเลขให้เว้นวรรคหลังจุลภาค จำนวนให้เขียนแบบ 20,000 หรือ 1.2 ล้าน บทความให้เขียนแบบ PMID 123 หรือใส่ที่อยู่เว็บในช่อง source"
+	if strings.HasPrefix(column, "name") {
+		instead = "ถ้าเลขเป็นส่วนของชื่อจริง ยังเขียนไม่ได้ ให้แจ้งก่อนแจกรุ่นแรก"
+	}
+	return fmt.Errorf("%s: มีเลขยาวที่เหมือนรหัส TMT หรือบาร์โค้ด (ADR 0019) · %s", column, instead)
 }
 
 // Names that the project knows only from TMT stay out until its owner answers (ADR 0025).
@@ -46,7 +50,7 @@ func fold(text string) string {
 		case r >= '๐' && r <= '๙':
 			return r - '๐' + '0'
 		case unicode.Is(unicode.Nd, r):
-			return '1' // which one it is does not matter
+			return '1' // enough to count them, though not to see a quantity
 		case unicode.Is(unicode.Zs, r):
 			return ' '
 		case unicode.Is(unicode.Dash, r):
@@ -58,81 +62,36 @@ func fold(text string) string {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-// hasCode looks at digits in a row, also when something stands between them that a spreadsheet or a
-// person puts into a long number: commas before every three digits, spaces, dashes. A year, pages, a
-// date and the numbers in the name of a chemical have those too, so with spaces it takes seven digits,
-// the way codes are shown, with dashes nine, which is more than pages from one to another, and years
-// do not count. Dots and slashes are not looked at: they are in dates and in the names of articles.
+// hasCode finds five digits in a row, and a number of seven digits or more with commas before every
+// three, which is what a spreadsheet makes of a code. One that ends in 000 is a quantity. Numbers with
+// spaces, dashes, dots or slashes between them are most often pages, dates or doses, and are let through.
 func hasCode(folded string) bool {
-	for i := 0; i < len(folded); {
+	for i := 0; i < len(folded); i++ {
 		if !isDigit(folded[i]) {
-			i++
 			continue
 		}
-		var groups []string // most often one
-		var between []byte
-		next := i
+		digits, byThree := 0, true
 		for {
-			start := next
-			for next < len(folded) && isDigit(folded[next]) {
-				next++
+			start := i
+			for i < len(folded) && isDigit(folded[i]) {
+				i++
 			}
-			if next-start >= 5 {
+			n := i - start
+			if n >= 5 {
 				return true
 			}
-			groups = append(groups, folded[start:next])
-			if next+1 >= len(folded) || !strings.ContainsRune(", -", rune(folded[next])) || !isDigit(folded[next+1]) {
+			byThree = byThree && (n == 3 || digits == 0 && n < 3)
+			digits += n
+			if i+1 >= len(folded) || folded[i] != ',' || !isDigit(folded[i+1]) {
 				break
 			}
-			between = append(between, folded[next])
-			next++
+			i++
 		}
-		if len(groups) > 1 && (byThousands(groups, between) || inParts(groups, between)) {
-			return true
-		}
-		i = next
-	}
-	return false
-}
-
-// byThousands finds 1,234,567, and not 1,2,3 as in the name of a chemical.
-func byThousands(groups []string, between []byte) bool {
-	digits := 0 // of the number that ends here
-	for n, g := range groups {
-		if n > 0 && between[n-1] == ',' && len(g) == 3 && digits > 0 {
-			if digits += 3; digits >= 5 {
-				return true
-			}
-			continue
-		}
-		digits = 0
-		if len(g) <= 3 {
-			digits = len(g)
-		}
-	}
-	return false
-}
-
-func inParts(groups []string, between []byte) bool {
-	digits, dashes := 0, 0
-	for n, g := range groups {
-		if n > 0 && between[n-1] == ',' {
-			digits, dashes = 0, 0
-		} else if n > 0 && between[n-1] == '-' {
-			dashes++
-		}
-		if !isYear(g) {
-			digits += len(g)
-		}
-		if digits >= 9 || digits >= 7 && dashes == 0 {
+		if byThree && digits >= 7 && folded[i-3:i] != "000" {
 			return true
 		}
 	}
 	return false
-}
-
-func isYear(group string) bool {
-	return len(group) == 4 && (group[:2] == "19" || group[:2] == "20" || group[:2] == "24" || group[:2] == "25")
 }
 
 // withoutReferences takes out the long numbers that are not codes: the project's own, and the number
@@ -166,7 +125,7 @@ func withoutReferences(text string) string {
 			continue
 		}
 		out.WriteString(text[kept:i])
-		out.WriteByte('#') // so that what is on both sides does not become one number
+		out.WriteByte('#') // what is on both sides stays apart
 		kept = end
 		i = end - 1
 	}

@@ -293,15 +293,17 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S5 number of the project in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up ING-00002,เอกสารสมมติ\n", "name"},
 		{"OPS-06/S5 code with commas in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up 1,111,111\",เอกสารสมมติ\n", "name: มีเลขยาว"},
 		{"OPS-06/S5 code with commas in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 1,111,111\"\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 code with commas in a reason", "changes.csv", noChanges + "1,ING-00001,urgent,\"ดู 11,111\"\n", "reason: มีเลขยาว"},
-		{"OPS-06/S5 code with a space in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up 111 1111,เอกสารสมมติ\n", "name: มีเลขยาว"},
-		{"OPS-06/S5 code with a space in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 111 1111\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 code with narrow spaces", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 1\u202f111\u00a0111\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 barcode with dashes", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 999-999-999-999-9\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 barcode with other dashes", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 999\u2013999\u2013999\u20139999\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 barcode with other dashes and spaces", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 9 9999\u20139999 9999\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with commas in a reason", "changes.csv", noChanges + "1,ING-00001,urgent,\"ดู 11,111,111\"\n", "reason: มีเลขยาว"},
 		{"OPS-06/S5 code of full width with commas", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง １，１１１，１１１\n", "source: มีเลขยาว"},
-		{"OPS-06/S5 code of Thai digits with a space", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง ๑๑๑ ๑๑๑๑\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with commas one above a quantity", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 1,000,001\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with commas that ends in two zeros", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 1,111,100\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with commas after a quantity", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"12,345 กล่อง 1,111,111\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 longer code with commas", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 111,111,111,111\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code of Thai digits with commas", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง ๑,๑๑๑,๑๑๑\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code of another script with commas", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง १,१११,१११\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 five digits of another script", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง १२३४५\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 five digits", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 11111\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 article with one digit too many", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + strings.Repeat("9", 9) + "\n", "source: มีเลขยาว"},
 		{"OPS-06/S5 article of full width", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,ＰＭＩＤ " + strings.Repeat("９", 7) + "\n", "source: มีเลขยาว"},
 		{"OPS-06/S5 article with digits of full width", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + strings.Repeat("９", 7) + "\n", "source: มีเลขยาว"},
 		{"OPS-06/S5 no source", "ingredients.csv", ingredients + "ING-00004,Made-up X,,,\n", "source"},
@@ -381,7 +383,7 @@ func TestWrongContent(t *testing.T) {
 		"TMT รอบสมมติ", "จากTMT รอบสมมติ", "อ้างอิงTMT", "รายการยาTMTรอบสมมติ", "tmt2569", "TMTID สมมติ", "T.M.T.", "T M T", "สมมติ(TMT)",
 		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ตามสมสทรอบสมมติ", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
 		"TMTRF รอบสมมติ", "จากtmtrf", "TMTTPU", "TMTs", "TMTD made-up", "สมมติ/tmtgpu", "จากสำนักพัฒนามาตรฐานระบบข้อมูลสุขภาพไทย", "รหัสมาตรฐานยาไทย", "Thai Health Information Standards",
-		"ＴＭＴ รอบสมมติ", "ｔ．ｍ．ｔ．", "Ｔｈａｉ　Ｍｅｄｉｃｉｎｅｓ Terminology", "https://www.this.or.th/x", "this.or.th", "ｔｈｉｓ．ｏｒ．ｔｈ",
+		"ＴＭＴ รอบสมมติ", "T\u2013M\u2013T", "T\u00a0M\u00a0T", "ｔ．ｍ．ｔ．", "Ｔｈａｉ　Ｍｅｄｉｃｉｎｅｓ Terminology", "https://www.this.or.th/x", "this.or.th", "ｔｈｉｓ．ｏｒ．ｔｈ",
 	} {
 		t.Run("OPS-06/S5 from TMT: "+text, func(t *testing.T) {
 			for _, row := range []string{"ING-00004,Made-up X,,," + text, "ING-00004," + text + ",,,x", "ING-00004,," + text + ",,x"} {
@@ -404,15 +406,25 @@ func TestWrongContent(t *testing.T) {
 	})
 	for _, text := range []string{
 		"เอกสารสมมติ 2569", "เอกสารสมมติ พ.ศ. ๒๕๖๙", "2010-2015", "สมมติ 2569;12(3):123-130", "หน้า 1234-1245", "หน้า 1234\u20131245", "สมมติ 2019 12 123-130", "สมมติ 123 2567", "สมมติ ๒๕๖๙ ๑๒๓", "2026-12-25", "24/12/2569", "24 12 2569",
-		"หน้า 123, 456", "ISSN 1234-5678", "https://doi.org/10.1000/123456789", "doi 10.1000/182", "ข้อ 1.2.3.4.5.6", "https://xthis.or.th/x", "Made-up Tm tx", "ส.ม.ส.ทบ", "PMID 1111111 2567 123-130",
+		"หน้า 123, 456", "ISSN 1234-5678", "https://doi.org/10.1000/123456789", "doi 10.1000/182", "ข้อ 1.2.3.4.5.6",
+		"Made-up J 382 1234-1245", "ค.ศ. 1875 1880", "ตำราสมมติ 1890-1899 12", "2026-12-25 2026-12-26 2026-12-27", "ขนาด 100 200 300 mg", "ขนาด 100-200-300 mg", "พบในผู้ป่วย 12,345 ราย", "แก้ขนาดจาก 10,000 เป็น 5,000 หน่วย",
+		"1111", "123,456", "999,999", "1,000,000 หน่วย", "12,345,000", "๑,๐๐๐,๐๐๐", "1,22,333,444", "1111,222,333", "1,234,56", "123, 456, 789", "1.2 ล้าน", "PMID 123", // the edges of the rule, and what its message says
+		"111 1111", "1 111 111", "111-1111", "999-999-999-999-9", "1.111.111", "11/111/111", // not found, and the README says so
+		"https://1this.or.th/x", "https://x-this.or.th/x", "https://xthis.or.th/x", "Made-up Tm tx", "ส.ม.ส.ทบ", "PMID 1111111 2567 123-130",
 	} {
 		t.Run("OPS-06/S5 not a code: "+text, func(t *testing.T) {
 			build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,\""+text+"\"\n", "", noChanges+"1,ING-00001,urgent,\""+strings.ReplaceAll(text, "https://doi.org/10.1000/123456789", "x")+"\"\n"))
 		})
 	}
+	t.Run("OPS-06/S5 says how to write it instead", func(t *testing.T) {
+		notBuilt(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,11111\n", "", ""), "จำนวนให้เขียนแบบ 20,000 หรือ 1.2 ล้าน")
+		notBuilt(t, nil, source("1", "", "", noChanges+"1,ING-00001,urgent,11111\n"), "บทความให้เขียนแบบ PMID 123")
+		// Nobody is told to write a name in another way than it is.
+		notBuilt(t, nil, source("1", ingredients+"ING-00004,Made-up 11111,,,x\n", "", ""), "name_en: มีเลขยาวที่เหมือนรหัส TMT หรือบาร์โค้ด (ADR 0019) · ถ้าเลขเป็นส่วนของชื่อจริง ยังเขียนไม่ได้")
+	})
 	t.Run("OPS-06/S5 not a code in a name", func(t *testing.T) {
 		now := ingredients
-		for i, name := range []string{"1,2,3,4,5,6,7,8,9-Made", "1,2-3,4-5,6-Made", "Made 100 2000", "Made 2,500", "Made 1-2-3-4", "2,10,12-Made"} {
+		for i, name := range []string{"1,2,3,4,5,6,7,8,9-Made", "Made 1,000,000", "1,2-3,4-5,6-Made", "Made 100 2000", "Made 2,500", "Made 1-2-3-4", "2,10,12-Made"} {
 			now += named(10+i, name)
 		}
 		build(t, nil, source("1", now, "", ""))

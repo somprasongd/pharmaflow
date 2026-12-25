@@ -165,6 +165,7 @@ func TestNames(t *testing.T) {
 		{"tone before a vowel below", "สมมติก\u0E48\u0E38", "ผิดลำดับ"},
 		{"tone twice", "สมมติก\u0E48\u0E48า", "ผิดลำดับ"},
 		{"tone twice after a vowel", "สมมติก\u0E34\u0E48\u0E48", "ผิดลำดับ"},
+		{"sara am after thanthakhat", "สมมติก\u0E4C\u0E33", "ผิดลำดับ"},
 		{"two vowels above", "สมมติก\u0E34\u0E34", "ผิดลำดับ"},
 		{"sara i with a ring", "สมมติก\u0E34\u0E4D", "ผิดลำดับ"},
 		{"sara i and sara am", "สมมติก\u0E34\u0E33", "ผิดลำดับ"},

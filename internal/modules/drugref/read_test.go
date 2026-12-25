@@ -318,7 +318,7 @@ func TestHostile(t *testing.T) {
 		if len(file) > MaxPackSize {
 			t.Fatal("too large to be opened at all")
 		}
-		quick(t, 5*time.Second, func() { _, _, _ = ReadPack(file, nil, nil) })
+		quick(t, 3*time.Second, func() { _, _, _ = ReadPack(file, nil, nil) })
 		notRead(t, file, "มี 2004 ไฟล์")
 	})
 	// Nothing but the list of files is wrong with these: the content would be refused for another reason.
@@ -421,13 +421,14 @@ func TestHostile(t *testing.T) {
 	for name, long := range map[string][2]string{
 		"in names that compare as twice as long": {strings.Repeat("æ", 295), strings.Repeat("ก", 295)},
 		"in names of single letters":             {strings.Repeat("a ", 147), strings.Repeat("ก ", 147)},
+		"in names of numbers":                    {strings.Repeat("1,", 147), "ก" + strings.Repeat("1,", 147)},
 	} {
 		t.Run("OPS-06/S9 as much as there may be "+name, func(t *testing.T) {
 			var rows strings.Builder
 			rows.WriteString("id,name_en,name_th,merged_into,source\n")
 			for i := 1; rows.Len() < maxExpanded-100_000 && i < 99_999; i++ {
 				end := strings.Map(func(r rune) rune { return 'a' + r - '0' }, fmt.Sprintf("%05d", i))
-				fmt.Fprintf(&rows, "ING-%05d,%s%s,%s%s,,x\n", i, long[0], end, long[1], end)
+				fmt.Fprintf(&rows, "ING-%05d,\"%s%s\",\"%s%s\",,x\n", i, long[0], end, long[1], end)
 			}
 			file := repack(t, good, func(files map[string][]byte) {
 				files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
@@ -453,7 +454,7 @@ func TestHostile(t *testing.T) {
 			file := repack(t, good, func(files map[string][]byte) {
 				files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
 			})
-			quick(t, 5*time.Second, func() { read(t, file) })
+			quick(t, 3*time.Second, func() { read(t, file) })
 		})
 	}
 
@@ -508,12 +509,13 @@ func without(files map[string][]byte, name string) map[string][]byte {
 	return rest
 }
 
-// quick fails when f takes longer than a busy computer needs for it.
+// quick fails when f needs too much time of the processor. Time on the clock would also count what
+// other programs do meanwhile.
 func quick(t *testing.T, limit time.Duration, f func()) {
 	t.Helper()
-	start := time.Now()
+	start := timeUsed()
 	f()
-	if took := time.Since(start); took > limit {
+	if took := timeUsed() - start; took > limit {
 		t.Errorf("took %v", took)
 	}
 }
