@@ -87,6 +87,8 @@ func TestNameCharacters(t *testing.T) {
 	})
 }
 
+const primeOrAccent = "ถ้าเป็นไพรม์หรืออะพอสทรอฟีให้พิมพ์ ' ถ้าเป็นเครื่องหมายกำกับเสียงให้พิมพ์รวมกับตัวอักษรเป็นตัวเดียว · ให้ดูต้นฉบับ"
+
 func TestNames(t *testing.T) {
 	good := build(t, nil, source("1", "", "", ""))
 	for _, c := range []struct{ name, text, want string }{
@@ -115,6 +117,23 @@ func TestNames(t *testing.T) {
 		{"special Latin letter", "Made\u207f", "ดูต้นฉบับ"},
 		{"soft hyphen", "Made\u00adup", "ตามต้นฉบับ"},
 		{"trade mark", "Made\u2122", "ไม่ต้องใส่"},
+		{"(R) that Word changed", "\u00ae-Made", "อาจเป็น (R) หรือ (r) ที่ Word เปลี่ยนให้ ถ้าใช่ให้พิมพ์กลับ ถ้าเป็นเครื่องหมายการค้าจึงไม่ต้องใส่ · ให้ดูต้นฉบับ"},
+		{"(C) that Word changed", "\u00a9-Made", "อาจเป็น (C) หรือ (c) ที่ Word เปลี่ยนให้ ถ้าใช่ให้พิมพ์กลับ ถ้าเป็นเครื่องหมายลิขสิทธิ์จึงไม่ต้องใส่ · ให้ดูต้นฉบับ"},
+		{"accent or prime", "Made\u00b4", primeOrAccent},
+		{"backtick", "Made`", primeOrAccent},
+		{"backtick of full width", "Made\uff40", primeOrAccent},
+		{"other form of epsilon", "\u03f5-Made", "ให้พิมพ์ \u03b5 (อักษรกรีก)"},
+		{"other form of theta", "\u03d1-Made", "ให้พิมพ์ \u03b8 (อักษรกรีก)"},
+		{"other form of phi", "\u03d5-Made", "ให้พิมพ์ \u03c6 (อักษรกรีก)"},
+		{"other form of beta", "\u03d0-Made", "ให้พิมพ์ \u03b2 (อักษรกรีก)"},
+		{"other form of pi", "\u03d6-Made", "ให้พิมพ์ \u03c0 (อักษรกรีก)"},
+		{"other form of kappa", "\u03f0-Made", "ให้พิมพ์ \u03ba (อักษรกรีก)"},
+		{"sigma at the end of a word", "Made \u03c2", "ให้พิมพ์ \u03c3 (อักษรกรีก)"},
+		{"times sign between words", "Made \u00d7 up", "ให้พิมพ์ x ตัวเล็ก เว้นวรรคหน้าและหลัง"},
+		{"sign of a millionth", "\u00b5-Made", "ให้พิมพ์ \u03bc (อักษรกรีก)"},
+		{"sign of a difference", "\u2206-Made", "ให้พิมพ์ \u0394 (อักษรกรีก)"},
+		{"mark on a letter", "Made\u0301", "ถ้าเป็นเครื่องหมายกำกับเสียง ให้พิมพ์ตัวอักษรกับเครื่องหมายเป็นตัวเดียว หรือพิมพ์แค่ตัวอักษร ถ้ามีความหมายอื่น" + seeSource},
+		{"letter of another script", "\u0431-Made", "ให้ดูต้นฉบับว่าหมายถึงตัวใด"},
 
 		{"only a dash", "-", "อย่างน้อยหนึ่งตัว"},
 		{"only signs", "(.)", "อย่างน้อยหนึ่งตัว"},
@@ -204,6 +223,46 @@ func TestNames(t *testing.T) {
 			now += fmt.Sprintf("ING-%05d,\"%s\",,,x\n", 10+i, name)
 		}
 		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 70 {
+			t.Errorf("got %d", len(p.Ingredients))
+		}
+	})
+}
+
+// Unknown is an empty cell. A word for it would become the name of an ingredient for good.
+func TestNoName(t *testing.T) {
+	good := build(t, nil, source("1", "", "", ""))
+	for _, text := range []string{
+		"0", "00", "0.0", "(0)", "0 %", "ๆ", "ฯ", "า", "ๅ", "ะ", "ๆ ๆ", "-", "( )",
+		"N/A", "n/a", "N / A", "(N/A)", "N.A.", "n.a", "None", "NULL", "unknown", "Not known", "not  available",
+		"ไม่ทราบ", "ไม่ ทราบ", "(ไม่ทราบ)", "ไม่ทราบชื่อ", "ไม่รู้", "ไม่รู้ชื่อ", "ไม่มี", "ไม่มีชื่อ", "ไม่มีข้อมูล", "ไม่ระบุ", "ไม่ระบุชื่อ",
+	} {
+		t.Run("OPS-06/S16 not a name: "+text, func(t *testing.T) {
+			for _, row := range []string{"ING-00004," + text + ",,,x\n", "ING-00004,," + text + ",,x\n", "ING-00004,Made-up X," + text + ",,x\n"} {
+				notBuilt(t, nil, source("1", ingredients+row, "", ""), "ถ้าไม่ทราบชื่อให้เว้นว่าง")
+				notRead(t, repack(t, good, func(files map[string][]byte) { files["ingredients.csv"] = []byte(ingredients + row) }), "ถ้าไม่ทราบชื่อให้เว้นว่าง")
+			}
+			notBuilt(t, nil, source("1", "", aliases+"ALI-00003,ING-00001,"+text+",x\n", ""), "ไม่ต้องใส่แถวนั้น")
+		})
+	}
+	t.Run("OPS-06/S16 names that only hold such a word", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{"Made-up 0", "0-Made", "10", "Na", "None made-up", "Unknownine made-up", "Made-up n/a", "ไม่ทราบสมมติ", "สมมติไม่มี", "สมมติฯ", "ก"} {
+			now += fmt.Sprintf("ING-%05d,%s,,,x\n", 10+i, name)
+		}
+		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 3+11 {
+			t.Errorf("got %d", len(p.Ingredients))
+		}
+	})
+}
+
+// What Word took away can be typed back, and is another name than the one without it.
+func TestNamesTypedBack(t *testing.T) {
+	t.Run("OPS-06/S4 (R) and (C) can be typed back", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{"(R)-Made", "(C)-Made", "Made"} {
+			now += fmt.Sprintf("ING-%05d,%s,,,x\n", 10+i, name)
+		}
+		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 6 {
 			t.Errorf("got %d", len(p.Ingredients))
 		}
 	})

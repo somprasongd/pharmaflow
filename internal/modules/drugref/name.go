@@ -100,8 +100,10 @@ func isWritten(column, text string) error {
 		}
 	}
 	switch {
-	case text != "" && !strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }):
-		return fmt.Errorf("%s: ต้องมีตัวอักษรหรือตัวเลขอย่างน้อยหนึ่งตัว ถ้าไม่ทราบชื่อให้เว้นว่าง", column)
+	case text != "" && !strings.ContainsFunc(text, namesSomething):
+		return fmt.Errorf("%s: ต้องมีพยัญชนะไทย อักษรละตินหรือกรีก หรือเลขที่ไม่ใช่ 0 อย่างน้อยหนึ่งตัว · %s", column, leaveEmpty)
+	case isPlaceholder(text):
+		return fmt.Errorf("%s: เป็นคำที่แปลว่าไม่ทราบหรือไม่มีข้อมูล ไม่ใช่ชื่อ · %s", column, leaveEmpty)
 	case strings.Contains(text, "เเ"):
 		return fmt.Errorf("%s: มีสระเอติดกันสองตัว ให้พิมพ์สระแอ (แ) เป็นตัวเดียว", column)
 	case amApart.MatchString(text):
@@ -112,6 +114,28 @@ func isWritten(column, text string) error {
 	return nil
 }
 
+const leaveEmpty = "ถ้าไม่ทราบชื่อให้เว้นว่าง ถ้าเป็นชื่อเรียกอื่นไม่ต้องใส่แถวนั้น"
+
+// namesSomething is false for what cannot be a name without anything else: signs, zero, and Thai
+// vowels and marks.
+func namesSomething(r rune) bool {
+	return r >= '1' && r <= '9' || unicode.In(r, unicode.Latin, unicode.Greek) || strings.ContainsRune(thaiConsonants, r)
+}
+
+// placeholders are words for an unknown name, without spaces. Only those that cannot be a name: NA is
+// not here, because it compares the same as Na. A person who reviews still has to look.
+var placeholders = map[string]bool{
+	"n/a": true, "n.a": true, "none": true, "null": true, "unknown": true, "notknown": true, "notavailable": true,
+	"ไม่ทราบ": true, "ไม่ทราบชื่อ": true, "ไม่รู้": true, "ไม่รู้ชื่อ": true, "ไม่มี": true, "ไม่มีชื่อ": true, "ไม่มีข้อมูล": true, "ไม่ระบุ": true, "ไม่ระบุชื่อ": true,
+}
+
+func isPlaceholder(name string) bool {
+	if len(name) > 100 { // longer than any of them, also with spaces and signs: saves memory on large files
+		return false
+	}
+	return placeholders[strings.Trim(strings.ReplaceAll(canonical(name), " ", ""), punctuation)]
+}
+
 // Said when a sign can mean more than one thing, or cannot be written. The program does not know
 // which substance is meant, and a name that was given out cannot be changed.
 const seeSource = "ห้ามละหรือแทนด้วยเครื่องหมายอื่นเอง เพราะอาจกลายเป็นสารอื่น ให้ดูต้นฉบับ"
@@ -119,7 +143,8 @@ const seeSource = "ห้ามละหรือแทนด้วยเคร�
 // Another way to type the same is only told where it does not change which substance is meant.
 var replacements = []struct{ signs, advice string }{
 	{"‐‑‒–—―−⁃﹘﹣－˗", "ให้พิมพ์ -"},
-	{"’‘‛′´`ʹʻʼʽˈ＇", "ให้พิมพ์ '"},
+	{"’‘‛′ʹʻʼʽˈ＇", "ให้พิมพ์ '"},
+	{"´`", "ถ้าเป็นไพรม์หรืออะพอสทรอฟีให้พิมพ์ ' ถ้าเป็นเครื่องหมายกำกับเสียงให้พิมพ์รวมกับตัวอักษรเป็นตัวเดียว · ให้ดูต้นฉบับ"},
 	{"″ʺ", "ให้พิมพ์ '' (อะพอสทรอฟีสองตัว)"},
 	{"‴", "ให้พิมพ์ ''' (อะพอสทรอฟีสามตัว)"},
 	{"\"“”„‟", "ให้พิมพ์ '' (อะพอสทรอฟีสองตัว) ถ้าบอกตำแหน่งในชื่อเคมี ถ้าเป็นเครื่องหมายคำพูดไม่ต้องใส่ · ให้ดูต้นฉบับ"},
@@ -130,10 +155,20 @@ var replacements = []struct{ signs, advice string }{
 	{"ฃ", "ให้พิมพ์ ข"},
 	{"µ", "ให้พิมพ์ μ (อักษรกรีก)"},
 	{"∆", "ให้พิมพ์ Δ (อักษรกรีก)"},
+	{"ϵ", "ให้พิมพ์ ε (อักษรกรีก)"}, // other forms of a letter that is allowed
+	{"ϑ", "ให้พิมพ์ θ (อักษรกรีก)"},
+	{"ϕ", "ให้พิมพ์ φ (อักษรกรีก)"},
+	{"ϐ", "ให้พิมพ์ β (อักษรกรีก)"},
+	{"ϖ", "ให้พิมพ์ π (อักษรกรีก)"},
+	{"ϰ", "ให้พิมพ์ κ (อักษรกรีก)"},
+	{"ς", "ให้พิมพ์ σ (อักษรกรีก)"},
 	{"ßẞ", "ถ้าหมายถึงเบตาให้พิมพ์ β ถ้าเป็นอักษรเยอรมันให้พิมพ์ ss · ให้ดูต้นฉบับ"},
 	{"ᴅ", "ให้พิมพ์ D ตัวใหญ่"}, // small capitals: D- and d- say different things about a molecule
 	{"ʟ", "ให้พิมพ์ L ตัวใหญ่"},
-	{"®™©℠", "ไม่ต้องใส่"},
+	// Word makes these of (R) and (C), which can be part of a chemical name: without it, that is another substance.
+	{"®", "อาจเป็น (R) หรือ (r) ที่ Word เปลี่ยนให้ ถ้าใช่ให้พิมพ์กลับ ถ้าเป็นเครื่องหมายการค้าจึงไม่ต้องใส่ · ให้ดูต้นฉบับ"},
+	{"©", "อาจเป็น (C) หรือ (c) ที่ Word เปลี่ยนให้ ถ้าใช่ให้พิมพ์กลับ ถ้าเป็นเครื่องหมายลิขสิทธิ์จึงไม่ต้องใส่ · ให้ดูต้นฉบับ"},
+	{"™℠", "ไม่ต้องใส่"},
 }
 
 // instead is help for a person, and does not have to know every character.

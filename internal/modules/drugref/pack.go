@@ -212,7 +212,7 @@ func isSource(text string) error {
 
 func isSentence(column, text string) error {
 	err := isText(column, text, maxText)
-	if err == nil && (strings.HasPrefix(text, "+") || strings.HasPrefix(text, "-")) {
+	if err == nil && beginsWith(text, "+-＋－") {
 		err = fmt.Errorf("%s: ขึ้นต้นด้วย + หรือ - ซึ่งโปรแกรมตารางอ่านเป็นสูตร", column)
 	}
 	return err
@@ -224,13 +224,20 @@ func isText(column, text string, limit int) error {
 		return fmt.Errorf("%s: ยาวเกิน %d ตัวอักษร", column, limit)
 	case strings.ContainsFunc(text, isHidden):
 		return fmt.Errorf("%s: มีอักขระที่มองไม่เห็นหรือขึ้นบรรทัดใหม่", column)
-	case strings.HasPrefix(text, "=") || strings.HasPrefix(text, "@"):
+	case beginsWith(text, "=@＝＠"):
 		// A name may begin with + and -, which stand for the form of a molecule in chemistry.
 		return fmt.Errorf("%s: ขึ้นต้นด้วย = หรือ @ ซึ่งโปรแกรมตารางอ่านเป็นสูตร", column)
 	case strings.TrimSpace(text) != text:
 		return fmt.Errorf("%s: มีช่องว่างหน้าหรือท้าย", column)
 	}
 	return nil
+}
+
+// beginsWith looks for the first character among signs. Those of full width are there because a
+// spreadsheet in some languages may read them as the usual ones.
+func beginsWith(text, signs string) bool {
+	first, _ := utf8.DecodeRuneInString(text)
+	return text != "" && strings.ContainsRune(signs, first)
 }
 
 // isHidden finds what takes no room or looks like a space, and what ends a line.
