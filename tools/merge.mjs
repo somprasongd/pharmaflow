@@ -10,6 +10,7 @@ import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
 import { callersIn, reportOf, review } from './review.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
+import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
 
 const main = 'origin/main'
@@ -176,15 +177,20 @@ function branchOf(root) {
 /**
  * gh(args): runs GitHub's own command and returns its output. does: the gates, for a test.
  * again(round): starts over after main came in, with the tools that came with it.
+ * turn(): waits for the other gates. Only when a gate has to run again, and before main comes in: it can move meanwhile.
  */
 export async function merge(root, options) {
-  const { gh, does, log = console.log, wait = 3000, round = 1, again = (next) => merge(root, { ...options, round: next }) } = options
+  const { gh, does, turn = () => takeTurn('make merge'), log = console.log, wait = 3000, round = 1, again = (next) => merge(root, { ...options, round: next }) } = options
   if (round > 3) refuse('main ขยับตลอดเวลาที่ตรวจ ให้รันใหม่ภายหลัง')
   fetchMain(root)
   const branch = branchOf(root)
   const text = pullRequest(root)
-  const next = () => {
+  const next = async () => {
     log('main ขยับ กำลังรวมแล้วตรวจใหม่')
+    if (await turn()) {
+      branchOf(root)
+      fetchMain(root)
+    }
     takeMain(root)
     return again(round + 1)
   }

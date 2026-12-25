@@ -3,8 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { goResults } from './go-results.mjs'
 import { database, root, together } from './run.mjs'
+import { takeTurn } from './turn.mjs'
 import { vitestRun } from './web-tests.mjs'
 
+await takeTurn('make test')
 const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
 // make verify gives a name, and runs only the Go tests. Go keeps results apart for each -skip, so a
 // new name starts from nothing and the same name goes on with what has not passed yet. No test has this name.
