@@ -56,7 +56,7 @@ func TestFirstCentralData(t *testing.T) {
 		"release": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient": 798,
 		"content": 2588, "content_revision": 2588, "content_change": 2588, "revision_document": 1622 + 3277 + 4445,
 		"phrase": 72, "language": 11, "phrase_translation": 72 * 11, "label": 985, "label_line": 2636, "label_target": 1646,
-		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5664, "interaction": 316, "interaction_pair": 3063, "interaction_gap": 925,
+		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5676, "interaction": 316, "interaction_pair": 3063, "interaction_gap": 925,
 		"legal_class": 10, "legal_item": 131, "legal_rule": 864, "legal_exception": 25,
 	} {
 		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
@@ -122,7 +122,7 @@ func TestFirstCentralData(t *testing.T) {
 				('breastfeeding', 'ให้นม'),
 				('driving', 'ขับรถ|ขับขี่|เครื่องจักร'),
 				('alcohol', 'สุรา|เหล้า|แอลกอฮอล์|เบียร์'),
-				('elderly', 'สูงอายุ'),
+				('elderly', 'สูงอายุ|[6-9][0-9] ปี'),
 				('liver', 'ตับ(?!อ่อน|ปลา)'),
 				('kidney', '(?<!หมวก)ไต(?!ร|ล์|เ)'),
 				('heart_failure', 'หัวใจล้มเหลว|หัวใจวาย'),
@@ -132,13 +132,14 @@ func TestFirstCentralData(t *testing.T) {
 				('bleeding', 'เลือดออกในทางเดินอาหาร|เลือดออกในกระเพาะ|เลือดออกทางช่องคลอดผิดปกติ|เลือดไหลไม่หยุด'),
 				('epilepsy', '(?<!ยากัน)(?<!ยาแก้)ชัก(?!นำ)'),
 				('respiratory', 'โรคปอด|ทางเดินหายใจอุด'),
-				('urinary', 'ต่อมลูกหมาก|ปัสสาวะ(?:ลำบาก|ยาก|ไม่|คั่ง|ขัด)|ทางเดินปัสสาวะอุด'),
-				('bowel_obstruction', '(?:ลำไส้|ทางเดินอาหาร|กระเพาะ)[^ ]{0,8}(?:อุดตัน|อุดกั้น|ตีบ)'),
-				('asthma', 'หอบหืด')`)},
+				('urinary', 'ต่อมลูกหมาก|ปัสสาวะ(?:ลำบาก|ยาก|ไม่|คั่ง|ขัด)|ทางเดินปัสสาวะอุด|ปัสสาวะติดเชื้อหรืออุดตัน|ปัสสาวะหรือลำไส้อุด'),
+				('bowel_obstruction', '(?:ลำไส้|ทางเดินอาหาร|กระเพาะ)[^ ]{0,8}(?:อุดตัน|อุดกั้น|ตีบ)|อุดตัน.{0,20}ในทางเดินอาหาร|ลำไส้กลืนกัน'),
+				('asthma', 'หอบหืด'),
+				('hypertension', 'ความดัน(?:โลหิต|เลือด)?สูง|คุมความดัน'), ('gout', 'เกาต์|เกาท์|เก๊าท์|เก๊าต์'), ('ulcer', 'แผลในกระเพาะ|แผลกระเพาะ|กระเพาะอาหารอักเสบ|โรคกระเพาะ')`)},
 		{"OPS-06/S29 a printed line sends the reader to what is only on the screen", "select c.code || ' ' || x.text_th from drugref.label_line x join drugref.content c on c.current_revision_id = x.revision_id where x.text_th ~ 'ตาราง|วิธีใช้|ดูใน|ดูที่'"},
-		// Left for a pharmacist: 208 needs the strength of the bottle, 232 has two ways to choose from, and 362 needs the strength of the tablet.
+		// Left for a pharmacist: 208 needs the strength of the bottle, 232 has two ways to choose from, and 362 needs the strength of the tablet. 874 and 875: the time is in the line of the dose, for it differs with the amount.
 		{"OPS-06/S29 the full text has an amount by age or weight, or the time between doses, and it is not printed", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id
-			where l.dose_source = 'document' and c.code not in ('LBL-00208', 'LBL-00232', 'LBL-00362') and ((l.how_to_use_th ~ '[0-9½] *(เม็ด|ml|ช้อน|ซอง|แคปซูล|ชิ้น|หยด|มก)|วันละ [0-9–]+ ml' and not exists (select from drugref.label_line x where x.revision_id = l.revision_id and x.field = 'dose'))
+			where l.dose_source = 'document' and c.code not in ('LBL-00208', 'LBL-00232', 'LBL-00362') and ((l.how_to_use_th ~ 'ครั้งละ [0-9]|[0-9½] *(เม็ด|ml|ช้อน|ซอง|แคปซูล|ชิ้น|หยด|มก)|วันละ [0-9–]+ ml' and not exists (select from drugref.label_line x where x.revision_id = l.revision_id and x.field = 'dose'))
 				or (l.how_to_use_th ~ 'ทุก [0-9½–]+ ชั่วโมง|วันละ [0-9]' and c.code not in ('LBL-00874', 'LBL-00875') and not exists (select from drugref.label_line x where x.revision_id = l.revision_id and x.field = 'frequency')))`},
 		{"OPS-06/S29 the note says that the document gives no limit for a weight, and one is printed for all", `select c.code from drugref.label_line x join drugref.content c on c.current_revision_id = x.revision_id join drugref.content_revision r on r.id = x.revision_id
 			where r.note_th ~ 'ไม่ระบุจำนวนครั้งสูงสุดของช่วง' and x.field = 'frequency' and x.text_th ~ 'ชั่วโมง ไม่เกินวันละ'`},
