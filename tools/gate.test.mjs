@@ -283,7 +283,9 @@ test('gate/S29 every change in what the tests let through and forbid is listed',
   assert.deepEqual(between(lists([a, b], [c, d]), lists([a, b, d], [c])), says(1, 1), 'from the end of one to the end of the other')
   assert.deepEqual(between(lists([a, b], [c, d]), lists([a, b, d], [c, b.replace('b"', 'new"')])), says(2, 1), 'and one is added')
   assert.deepEqual(between(lists([a, b], [c]), lists([b, a], [c])), says(1, 1), 'the order of the lines of a query counts')
-  assert.deepEqual(between(lists([a, b], [c]), lists([a, b].map((l) => l.replace(': ', ':       ')), [c])), [])
+  const wide = (l) => l.replace(': ', ':       ')
+  assert.deepEqual(between(lists([a, b], [c]), lists([wide(b), wide(a)], [c])), says(1, 1), 'also when the spaces change')
+  assert.deepEqual(between(lists([a, b], [c]), lists([wide(a), wide(b)], [c])), [])
   // The lists themselves are where the gate looks.
   for (const [file, names] of [['audit', ['untraced', 'shown', 'hidden', 'unwatched', 'emptying', 'undecided', 'named', 'kept', 'careless', 'ofEntity', 'raises', 'countRaises']], ['db', ['changed', 'ownRules', 'doors', 'sharedTables', 'doorsNow', 'reachable', 'filled', 'noRowSecurity', 'openPolicy', 'readsAsOwner', 'emptied', 'homeless', 'callable', 'mixed', 'inexact', 'compared']]]) {
     const text = readFileSync(join(root, `internal/platform/${file}/exceptions_test.go`), 'utf8')

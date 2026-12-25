@@ -81,7 +81,7 @@ test('gate/S31 a test file of the tools in which no test ran did not pass', asyn
   assert.equal(await step(r, "test('a', () => {})"), 'passed')
   assert.equal(await step(r, `test('a', ${off}, () => {})\ntest('b', () => {})`), 'passed')
   assert.equal(await step(r, `test('a', async (t) => { await t.test('b', ${off}, () => {}); await t.test('c', () => {}) })`), 'passed')
-  for (const text of ['', `test('a', ${off}, () => {})`, `describe('a', () => { test('b', ${off}, () => {}) })`, `test('a', async (t) => { await t.test('b', async (t) => { await t.test('c', ${off}, () => {}) }); await t.test('d', ${off}, () => {}) })`, "test.todo('a', () => { throw new Error() })"]) {
+  for (const text of ['', "describe('a', () => {})", `test('a', ${off}, () => {})`, `describe('a', () => { test('b', ${off}, () => {}) })`, `test('a', async (t) => { await t.test('b', async (t) => { await t.test('c', ${off}, () => {}) }); await t.test('d', ${off}, () => {}) })`, "test.todo('a', () => { throw new Error() })"]) {
     assert.match(await step(r, text), /ไม่มีการทดสอบใดได้รันใน .*a\.test\.mjs/, text)
   }
   assert.match(await step(r, "test('a', () => { throw new Error('wrong total') })"), /wrong total/)
