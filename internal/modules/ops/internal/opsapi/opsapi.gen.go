@@ -10,6 +10,14 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// FieldProblem defines model for FieldProblem.
+type FieldProblem struct {
+	Field string `json:"field"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+}
+
 // Health defines model for Health.
 type Health struct {
 	// DatabaseVersion PostgreSQL version
@@ -24,8 +32,14 @@ type Problem struct {
 	// Code Stable name for the program to act on
 	Code string `json:"code"`
 
+	// Fields What is wrong with which field of the request
+	Fields *[]FieldProblem `json:"fields,omitempty"`
+
 	// Message Thai text for the user
 	Message string `json:"message"`
+
+	// RequestId Number of the request in the log
+	RequestId *string `json:"requestId,omitempty"`
 }
 
 // ServerInterface represents all server handlers.

@@ -13,6 +13,9 @@ select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('statement_timeout', '30s', true)
 from org.scope_of(sqlc.arg(shop)::bigint) s;
 
+-- name: ShopsOf :many
+select org.shops_of(sqlc.arg(staff)::bigint)::bigint;
+
 -- name: IsTooStrong :one
 -- True for an account that has a right that the server does not need, owns anything in this database, or is a member of
 -- another account. Each of these can be a way around row security.

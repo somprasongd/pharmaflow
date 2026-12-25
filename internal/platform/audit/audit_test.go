@@ -553,6 +553,7 @@ delete stock.item 12 {"box_id": 2}>- 1/1/1`},
 //   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete": "it is the log",
+	"org.staff_name_change: insert":            "the row itself says who and when, and the entry of org.staff that changed the name is written with it",
 }
 
 // unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
@@ -641,7 +642,7 @@ func TestStructureLeavesTracesInPartitions(t *testing.T) {
 		show := func(table, column string) string {
 			return "create trigger more after update on " + table + " for each row execute function platform.trace('" + column + "');"
 		}
-		want := append(list(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
+		want := append(inOrder(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
 		exec(t, d.Owner, parts+show("stock.lost", "shop_id")+strings.Replace(show("stock.lost_1", "id"), "more", "own", 1))
 		found := list(t, d.Owner, named)
 		slices.Sort(found) // PostgreSQL has its own order for a dot
@@ -688,6 +689,17 @@ func TestStructureEmptiesNoTable(t *testing.T) {
 var shown = map[string]string{
 	"org.organization.name": "the name of the group",
 	"org.shop.name":         "the name on the sign",
+
+	"org.staff.licensed":              "whether there is a licence number, not the number",
+	"org.staff.active":                "whether the person may sign in",
+	"org.staff.sales_scope":           "all or own",
+	"org.staff_shop.staff_id":         "a number, and who it is stays in org.staff",
+	"org.staff_shop.role":             "one of four words",
+	"org.staff_shop.valid_until":      "the last day in this role, without why",
+	"org.staff_permission.staff_id":   "a number, and who it is stays in org.staff",
+	"org.staff_permission.permission": "the text of a right in internal/modules/org/rights.go",
+	"org.staff_permission.allowed":    "yes or no",
+	"org.staff_name_change.staff_id":  "a number, and who it is stays in org.staff",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -697,6 +709,13 @@ var shown = map[string]string{
 // sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
 	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
+
+	"org.staff.name":                     "the name of a person, old value in org.staff_name_change",
+	"org.staff.license_no":               "the number of a person, old value in org.staff_name_change",
+	"org.staff_name_change.name":         "the name of a person. The server may only add rows",
+	"org.staff_name_change.license_no":   "the number of a person. The server may only add rows",
+	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
+	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with
@@ -763,20 +782,26 @@ func TestStructureKeepsNothingInBookkeeping(t *testing.T) {
 	}
 }
 
+// inOrder is list in the order of Go: PostgreSQL has the order of a language, where a_b.c can come before a.c.
+func inOrder(t *testing.T, pool *pgxpool.Pool, sql string) []string {
+	t.Helper()
+	return slices.Sorted(slices.Values(list(t, pool, sql)))
+}
+
 func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 	d := dbtest.New(t)
 	allowed := slices.Sorted(maps.Keys(shown))
-	if found := list(t, d.Owner, named); !slices.Equal(found, allowed) {
+	if found := inOrder(t, d.Owner, named); !slices.Equal(found, allowed) {
 		t.Errorf("SYS-06/S8 an entry holds %v, want only %v", found, allowed)
 	}
 	decided := slices.Sorted(maps.Keys(hidden))
-	if found := list(t, d.Owner, undecided); !slices.Equal(found, decided) {
+	if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, decided) {
 		t.Errorf("SYS-06/S8 an entry does not hold %v, want only %v", found, decided)
 	}
 	t.Run("SYS-06/S8 a forgotten column", func(t *testing.T) {
 		exec(t, d.Owner, `create table stock.lost (id bigint, shop_id bigint, name text, exp_date date, created_at timestamptz, updated_at timestamptz, updated_by bigint, version bigint);
 			create trigger trace after update on stock.lost for each row execute function platform.trace('name')`)
-		if found := list(t, d.Owner, undecided); !slices.Equal(found, append(slices.Clone(decided), "stock.lost.exp_date")) {
+		if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, append(slices.Clone(decided), "stock.lost.exp_date")) {
 			t.Errorf("got %v", found)
 		}
 		exec(t, d.Owner, "drop table stock.lost")
@@ -797,7 +822,7 @@ func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 			exec(t, d.Owner, "create table "+table+" (id bigint"+extra+"); create trigger trace after update on "+table+" for each row execute function platform.trace('"+name+"')")
 			want := append(slices.Clone(allowed), strings.TrimSpace(f[0]+" "+f[2]))
 			slices.Sort(want)
-			if found := list(t, d.Owner, named); !slices.Equal(found, want) {
+			if found := inOrder(t, d.Owner, named); !slices.Equal(found, want) {
 				t.Errorf("got %q, want %q", found, want)
 			}
 			exec(t, d.Owner, "drop table "+table)

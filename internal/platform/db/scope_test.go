@@ -327,6 +327,12 @@ type door struct {
 var doors = map[string]door{
 	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
 		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
+	"org.shops_of(bigint)": {"e64203e74732ae4ffbed5d46f97a6a52bcfba5abac99febac604a6d80303987e",
+		"shows the ids of the shops that one staff member may enter today, to choose the scope (SYS-02/S10)"},
+	"org.owns_other_shops_of(bigint)": {"d2d6c50fcc25e697aba616426663b8095fd77fc480afff46027c2acf15760ce8",
+		"says yes or no: whether the one who works owns every other shop of a staff member, and no without a scope (SYS-02/S16)"},
+	"org.keep_owner()": {"860726525c225063f50d7de7f9817f0a35c83c07209cd881e4ad36a77dded923",
+		"refuses the change that takes the last owner of a shop, shows nothing, and the server may not call it (SYS-02/S14)"},
 	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
 		"adds the entry that platform.trace or platform.trace_event made, shows nothing, and the server may not call it (SYS-06/S1)"},
 	"platform.trace()": {"81014d3b6357983b88469df1c1255067ea8f51902f0abdeefabb10aa9b023c5f",

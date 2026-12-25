@@ -61,6 +61,24 @@ type inTx struct{}
 // files, mail, HTTP.
 func InTx(ctx context.Context) bool { return ctx.Value(inTx{}) != nil }
 
+// ShopsOf gives the shops that a staff member may enter today: none for one who is closed or does not exist. It
+// needs no Actor, because it is asked before there is one: whoever signs in has no shop yet.
+func (d *DB) ShopsOf(ctx context.Context, staff int64) ([]int64, error) {
+	return accountdb.New(d.pool).ShopsOf(ctx, staff)
+}
+
+// NoRow reports whether a query for one row found none.
+func NoRow(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+// Violated is the name of the constraint that refused a change, or "". A command uses it to say what is wrong
+// where only the database can know.
+func Violated(err error) string {
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return pg.ConstraintName
+	}
+	return ""
+}
+
 const attempts = 3
 
 // Write runs fn in one transaction and saves everything or nothing. When PostgreSQL stops it because

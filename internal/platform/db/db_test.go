@@ -59,6 +59,10 @@ var (
 		5: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, change, entity, entity_id, before, after, other_columns, reason)
 				values (1, 1, 1, 7, 4, 'shop.renamed', 'update', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', '{phone}', 'moved');
 			insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
+		9: `insert into org.staff (organization_id, name, license_no, created_by, updated_by) values (1, 'made up', 'MADE-UP-1', 1, 1);
+			insert into org.staff_shop (shop_id, staff_id, role, valid_until, created_by, updated_by) values (1, 1, 'owner', null, 1, 1), (1, 1, 'pharmacist', '2099-12-31', 1, 1);
+			insert into org.staff_permission (shop_id, staff_id, permission, allowed, created_by, updated_by) values (1, 1, 'track-and-trace', true, 1, 1);
+			insert into org.staff_name_change (organization_id, staff_id, name, license_no, created_by) values (1, 1, 'made up before', 'MADE-UP-0', 1);`,
 	}
 	changed = map[int64]map[string]string{}
 )

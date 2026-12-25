@@ -228,6 +228,30 @@ func (q *Queries) SetScope(ctx context.Context, arg SetScopeParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const shopsOf = `-- name: ShopsOf :many
+select org.shops_of($1::bigint)::bigint
+`
+
+func (q *Queries) ShopsOf(ctx context.Context, staff int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, shopsOf, staff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var column_1 int64
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const withoutRowSecurity = `-- name: WithoutRowSecurity :many
 select format('%I.%I', n.nspname, c.relname)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 where n.nspowner = (select o.nspowner from pg_catalog.pg_namespace o where o.nspname = 'platform')
