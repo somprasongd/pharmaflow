@@ -8,9 +8,9 @@ import { reads } from './steps.mjs'
 // What an import names, and what reads a file or loads code in another way. An import that is written so that the
 // first does not find it is found by the second.
 const imported = /\b(?:from|import)\s*(['"])([^'"\n]+)\1/g
-const other = /(?<!\.\s*)\bfrom\s*[/'"`]|\bimport\b(?!\s+[\w${*])|\b(require|process|happyDOM|mock|doMock|unmock|doUnmock|importActual|importMock|toMatchFileSnapshot)\b|@vitest-environment\s+[./]|@jsx/
+const other = /\bfrom\b(?!\()|\bimport\b(?!\s+[\w${*])|\b(require|process|happyDOM|mock|doMock|unmock|doUnmock|importActual|importMock|toMatchFileSnapshot)\b|@(vitest|jest)-environment(-options|\s+[./])|@jsx/
 // Settings of Vite can lead an import to any file, or read one, and can be written in too many ways to look for that.
-// So these lines are the only ones that are known not to. Any other line makes every web test run every time.
+// So these lines are the only ones that are known not to. With any other line, no earlier result is used.
 const settings = new Set([
   '', '})',
   "import tailwindcss from '@tailwindcss/vite'",
@@ -29,9 +29,10 @@ const known = (text) => text.split('\n').map((line) => line.trim()).every((line)
 export const anything = () => true
 
 /**
- * Test file → which files it reads: the code in web/src that it reaches through plain imports, and everything
- * under web/ and the like that is not code. That is only known when nothing it reaches reads in another way, and
- * the packages it uses are Vitest and those that the app has in the browser, where no file can be read.
+ * Test file → which files it reads, only to tell whether an earlier result still holds: the code in web/src that
+ * it reaches through plain imports, and everything under web/ and the like that is not code. That is only known when
+ * nothing it reaches reads in another way, and the packages it uses are Vitest and those that the app has in the
+ * browser, where no file can be read. In doubt it may read anything.
  */
 export function readsOfTests(root, files) {
   const text = (f) => readFileSync(join(root, f), 'utf8')
@@ -43,7 +44,9 @@ export function readsOfTests(root, files) {
   const { packages = {} } = json('package-lock.json')
   // A package of our own is a link in the lockfile, whatever version web/package.json asks for.
   const outside = (name) => name in dependencies && /^https:/.test((packages[`web/node_modules/${name}`] ?? packages[`node_modules/${name}`])?.resolved)
-  const setup = files.some((f) => /^web\/vite(st)?\.config\.\w+$/.test(f) && !known(text(f)))
+  // A package.json or tsconfig.json can put another file behind an import, or add an import to every file.
+  const setup = files.some((f) => (/^web\/vite(st)?\.config\.\w+$/.test(f) && !known(text(f))) ||
+    /^web\/src\/(.*\/)?(package|tsconfig[^/]*)\.json$/i.test(f) || (/^(web\/)?tsconfig[^/]*\.json$/i.test(f) && /jsxImportSource|extends|references|\\/.test(text(f))))
   const seen = new Map()
   // The files that a file imports, or undefined when it may read others.
   const imports = (file) => {
@@ -51,7 +54,8 @@ export function readsOfTests(root, files) {
     if (other.test(text(file).replace(imported, (_, quote, name) => { names.push(name); return '' }))) return undefined
     const found = names.filter((n) => n !== 'vitest' && !outside(/^(@[^/]+\/)?[^/]+/.exec(n)?.[0])).map((n) => {
       const path = n.startsWith('@/') ? `web/src/${n.slice(2)}` : /^\.{1,2}(\/|$)/.test(n) ? posix.join(posix.dirname(file), n) : undefined
-      const at = path ? files.filter((f) => f.startsWith(path) && /^((\/index)?\.([cm]?[jt]sx?|json))?$/.test(f.slice(path.length))) : []
+      // Behind a name in .js is often a file in .ts.
+      const at = path && !/\.[cm]?jsx?$/i.test(path) ? files.filter((f) => f.startsWith(path) && /^((\/index)?\.([cm]?[jt]sx?|json))?$/.test(f.slice(path.length))) : []
       return at.length === 1 ? at[0] : undefined
     })
     return found.every(Boolean) ? found : undefined
@@ -70,12 +74,16 @@ export function readsOfTests(root, files) {
 
 export const unstable = 'เคยไม่ผ่านทั้งที่ไม่มีไฟล์ใดเปลี่ยน การทดสอบอาจไม่นิ่ง หรือตอนนั้นเครื่องไม่พร้อม'
 
-/** changed: the files of the change, or undefined to run all tests. parts collects { key, ok, note } to keep. */
+/**
+ * Runs every web test that has no earlier result to use, but after a change outside the web only those that may read
+ * anything. changed: the files of the change, or undefined to look at all tests. parts collects { key, ok, note } to keep.
+ */
 export async function webTests(root, memory, changed, parts, vitest = realVitest) {
   const tests = readsOfTests(root, memory.files)
   const keys = new Map([...tests].map(([test, reads]) => [test, memory.key(test, reads)]))
   const kept = [...tests].filter(([test, reads]) => reads !== anything && memory.passed(keys.get(test))).map(([test]) => test)
-  const left = [...tests].filter(([test, reads]) => !kept.includes(test) && (!changed || changed.some(reads))).map(([test]) => test)
+  const all = !changed || changed.some(reads.web)
+  const left = [...tests].filter(([test, reads]) => !kept.includes(test) && (all || reads === anything)).map(([test]) => test)
   const { failure, errors, results, empty = [] } = left.length ? await vitest(root, left, changed) : { errors: 0, results: new Map() }
   // Nobody knows which file an error outside the tests came from, so then no file counts as passed.
   const shaky = left.filter((test) => results.get(test) && memory.failed(keys.get(test)))

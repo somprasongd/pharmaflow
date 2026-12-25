@@ -144,7 +144,7 @@ test('gate/S24 a web test that did not run does not count as passed', async (t) 
   symlinkSync(r.root, link, 'junction')
   t.after(() => rmSync(link))
   for (const at of [r.root, link]) {
-    r.write('web/src/b.ts', 'export {}\n')
+    r.write('docs/a.md', `${at}\n`)
     const none = await r.web(at)
     assert.ok(none.ok, none.text)
     assert.match(none.text, /รัน 0 ไฟล์/, 'no test has to do with the change')
@@ -214,14 +214,17 @@ test('gate/S25 a web test that may read files in another way than by plain impor
     lost: "import './nothing'",
     two: "import './twice'",
     comment: "import x from /* why */ './other'",
+    comments: "import { x } // the first one.\nfrom /* why */ './other'",
+    script: "import './script.js'",
     mock: "import { vi } from 'vitest'\nvi.mock('./other')",
     actual: "import { vi } from 'vitest'\nawait vi.importActual('./other')",
     window: "window.happyDOM.settings.fetch.virtualServers = [{ url: 'http://a', directory: '..' }]",
     saved: "import { expect } from 'vitest'\nexpect('').toMatchFileSnapshot('../../docs/a.md')",
     environment: '// @vitest-environment ./other.ts',
+    options: '// @vitest-environment-options { "url": "http://a" }',
     jsx: '/** @jsxImportSource ./other */',
   }
-  for (const [f, text] of Object.entries({ ...start, 'web/src/a.css': '', 'web/src/data.json': '{}', 'web/src/twice.ts': '', 'web/src/twice.js': '', 'packages/rules/a.ts': '' })) r.write(f, `${text}\n`)
+  for (const [f, text] of Object.entries({ ...start, 'web/src/a.css': '', 'web/src/data.json': '{}', 'web/src/twice.ts': '', 'web/src/twice.js': '', 'web/src/script.js': '', 'packages/rules/a.ts': '' })) r.write(f, `${text}\n`)
   for (const [name, text] of Object.entries(open)) {
     r.write(`web/src/${name}.test.ts`, name === 'glob' ? `import './deep/${name}'\n` : `${text}\n`)
     if (name === 'glob') r.write(`web/src/deep/${name}.ts`, `${text}\n`)
@@ -240,11 +243,15 @@ test('gate/S25 a web test that may read files in another way than by plain impor
     assert.equal(ok, true)
     return calls.filter((c) => c.includes('web tests')).flatMap((c) => c.split(': ')[1].split(' ')).sort()
   }
-  for (const file of ['docs/a.md', 'DESIGN.md', 'drug-content/a.yaml', 'internal/a.go', 'deploy/a.txt', 'api/openapi.yaml', 'web/src/other.ts']) {
+  for (const file of ['docs/a.md', 'DESIGN.md', 'drug-content/a.yaml', 'internal/a.go', 'deploy/a.txt', 'api/openapi.yaml']) {
     r.write(file, 'changed\n')
     assert.deepEqual(await ran(), opened, file)
     assert.deepEqual(await ran(), opened, `${file}, with nothing changed since`)
   }
+  r.write('web/src/other.ts', 'changed\n')
+  assert.deepEqual(await ran(), [...opened, 'plain.test.tsx'].sort(), 'every test after a change in the web')
+  r.write('web/src/other.ts', 'changed again\n')
+  assert.deepEqual(await ran(), opened, 'the others have a result, and do not read the change')
   for (const file of ['web/src/types.ts', 'web/src/b.ts', 'web/src/folder/index.tsx', 'web/index.html']) {
     r.write(file, 'changed\n')
     assert.deepEqual(await ran(), [...opened, 'plain.test.tsx'].sort(), file)
@@ -290,6 +297,33 @@ test('gate/S25 settings that may lead outside the web make every web test run ev
   const line = "resolve: { alias: { '@': `${import.meta.dirname}/src` } },"
   for (const other of ["resolve: { alias: { '@': dirname(import.meta.dirname) } },", "resolve: { alias: { '@': '\\x2e\\x2e/api' } },", "resolve: { alias: { '@': '/api' } },", 'resolve: { tsconfigPaths: true },', `${line} define: { a: read('a') },`, `// why\u2028${line}`]) assert.ok(open(settings.replace(line, () => other)), other)
 })
+
+// Each case: what the test holds, the files that decide what it reads, and the one that then changes.
+const good = 'export const a = 1\n'
+const element = "import { expect, test } from 'vitest'\ntest('a', () => { expect(<b />).toBe(1) })\n"
+const runtime = 'export const jsx = () => 1\nexport const jsxs = jsx\nexport const jsxDEV = jsx\nexport const Fragment = 1\n'
+const tags = { 'web/src/jsx/jsx-runtime.ts': runtime, 'web/src/jsx/jsx-dev-runtime.ts': "export * from './jsx-runtime'\n", 'web/vite.config.ts': settings }
+const source = '{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@/jsx" } }\n'
+const elsewhere = {
+  'package.json in a folder of the web': [checksA.replace('./a', './x'), { 'web/src/x/package.json': '{ "main": "./real.ts" }\n', 'web/src/x/index.ts': good, 'web/src/x/real.ts': good }, 'web/src/x/real.ts'],
+  'package.json that names a file outside the web': [checksA.replace('./a', './x'), { 'web/src/x/package.json': '{ "main": "../../../api/a.ts" }\n', 'web/src/x/index.ts': good, 'api/a.ts': good }, 'api/a.ts'],
+  'a name in .js': [checksA.replace('./a', './a.js'), { 'web/src/a.ts': good, 'web/src/a.js.ts': good }, 'web/src/a.ts'],
+  'comments around from': [checksA.replace("from './a'", "// the first one.\nfrom /* why */ './a'"), { 'web/src/a.ts': good }, 'web/src/a.ts'],
+  'jsxImportSource in web/tsconfig.json': [element, { ...tags, 'web/tsconfig.json': source }, 'web/src/jsx/jsx-runtime.ts'],
+  'jsxImportSource in web/src/tsconfig.json': [element, { ...tags, 'web/src/tsconfig.json': source }, 'web/src/jsx/jsx-runtime.ts'],
+  'jsxImportSource in a file that web/tsconfig.json extends': [element, { ...tags, 'web/tsconfig.json': '{ "extends": "./base.json" }\n', 'web/base.json': source }, 'web/src/jsx/jsx-runtime.ts'],
+}
+for (const [name, [holds, files, target]] of Object.entries(elsewhere)) {
+  test(`gate/S25 an earlier result is not used after a change behind: ${name}`, async (t) => {
+    const r = vitestRepo(t, { 'web/src/a.test.tsx': holds, ...files })
+    r.write('web/src/other.ts', 'export {}\n')
+    const before = await r.web()
+    assert.ok(before.ok && /รัน 1 ไฟล์/.test(before.text), before.text)
+    r.write(target, files[target].replace('1', '2'))
+    const { ok, text } = await r.web()
+    assert.ok(!ok && /FAIL +src\/a\.test\.tsx/.test(text), text)
+  })
+}
 
 test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
   const r = vitestRepo(t, {

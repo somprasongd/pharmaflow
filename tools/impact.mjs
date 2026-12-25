@@ -1,5 +1,5 @@
 // What a change touches, and so what has to be tested (docs/design/11-ai-sdlc.md section 5).
-// Go picks its own tests through its cache, and web-tests.mjs those of the web through their imports.
+// Go picks its own tests through its cache, and web-tests.mjs those of the web.
 // This file decides the rest: which gates run, which screens, and how risky the change is.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
@@ -72,8 +72,8 @@ export function impact(changed, { goImports, webImports }) {
     full,
     generate: full || changed.some((f) => isSource(f) || isGenerated(f)),
     build: full || code.some(isWeb),
-    // 'all': run every web test. With 'none', web-tests.mjs still picks those that the change can reach.
-    web: full || code.some((f) => /^(design-system|packages|test\/cases)\//.test(f)) ? 'all' : 'none',
+    // With 'none', web-tests.mjs looks at the change itself.
+    web: full ? 'all' : 'none',
     screens: { all: [...all].sort(), smoke: [...smoke].sort() },
     risk: unknown.length || changed.some(isHighRisk) ? 'high' : code.length ? 'normal' : 'low',
   }
