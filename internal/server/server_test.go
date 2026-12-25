@@ -59,8 +59,12 @@ func TestServer(t *testing.T) {
 
 func TestWhatBrowsersAreTold(t *testing.T) {
 	app := server.New("1.2.3", dbtest.New(t).App, built, nil)
-	for path, status := range map[string]int{"/": 200, "/sale": 200, "/assets/app-1.js": 200, "/assets/style.css": 200, "/assets/app-0.js": 404, "/api/health": 200, "/api/nothing": 404, "/api/me": 401} {
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	for path, status := range map[string]int{"/unknown-method": 501, "/": 200, "/sale": 200, "/assets/app-1.js": 200, "/assets/style.css": 200, "/assets/app-0.js": 404, "/api/health": 200, "/api/nothing": 404, "/api/me": 401} {
+		method := http.MethodGet
+		if status == 501 { // the library answers, before anything of ours
+			method = "MADEUP"
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), method, path, nil)
 		res, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)

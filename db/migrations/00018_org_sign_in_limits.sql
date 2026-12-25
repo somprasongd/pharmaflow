@@ -5,14 +5,16 @@
 grant select (staff_id, created_at) on org.pin_code to pharmaflow_app;
 
 -- As before, but a browser whose session has ended counts alone, and not as the device that another browser may be by
--- now: org.password_attempt keeps it as minus the number of that session.
+-- now: org.password_attempt keeps it as minus the number of that session. Only for the name of the owner who signed it
+-- in. Any other name counts with the browsers that nobody knows, so signing in again gives no new count for it.
 -- +goose StatementBegin
 create or replace function org.begin_password(login text, login_hash bytea, token_hash bytea)
   returns table (staff_id bigint, password_hash text, device_id bigint, wrong bigint, last_wrong timestamptz, at timestamptz)
   language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
-  device pg_catalog.int8 := (select case when s.ended_at is null then s.device_id else -s.id end from org.device_session s where s.token_hash = $3 order by s.id limit 1);
+  device pg_catalog.int8 := (select case when s.ended_at is null then s.device_id
+      when exists (select from org.account a where a.staff_id = s.staff_id and a.login = $1) then -s.id end from org.device_session s where s.token_hash = $3 order by s.id limit 1);
   moment pg_catalog.timestamptz;
 begin
   perform pg_advisory_xact_lock(hashtextextended(encode($2, 'hex'), 12));

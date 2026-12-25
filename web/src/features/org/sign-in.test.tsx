@@ -462,3 +462,12 @@ test('SYS-03/S72 leaving the shop account is dropped when nobody is there, but w
   await leave()
   expect([document.querySelector('[role=dialog]'), sent.length]).toEqual([null, 1])
 })
+
+test('SYS-03/S72 without an answer the gate asks whether the device has left the shop', async () => {
+  await show(<Who onChange={finished} onLost={async () => {}} />)
+  await push('ออกจากบัญชีร้าน')
+  await typeAccount()
+  replies['/api/device/sign-out'] = 'no answer'
+  await push('ออกจากบัญชี')
+  expect([done, find('[role=dialog]').textContent?.includes('ติดต่อเซิร์ฟเวอร์ไม่ได้')]).toEqual([1, true])
+})

@@ -171,6 +171,11 @@ const codeMinutes = 15
 // is over. ADR 0031 says how long guessing takes with these. A pause that ended because of a code is a lift too.
 const mostLifts, mostCodes = 3, 5
 
+// used is the refusal when there is no code left for what was asked. Hours: until there is one again.
+func used(code, what string, hours int32) error {
+	return problem.New(problem.Conflict, code, fmt.Sprintf("%sครบ %d รหัสใน 24 ชั่วโมงแล้ว ออกรหัสใหม่ได้ในอีกราว %d ชั่วโมง", what, mostCodes, hours))
+}
+
 // issueCode makes a code for one person. An owner asks, and proves it with the account.
 func (s *Service) issueCode(ctx context.Context, at Session, token string, staff int64, login, password string) (string, error) {
 	owner, err := s.proveOwner(ctx, s.inside, token, login, password)
@@ -205,7 +210,7 @@ func (s *Service) issueCode(ctx context.Context, at Session, token string, staff
 		if day, err := q.CodesOfDay(ctx, staff); err != nil {
 			return err
 		} else if day.Made >= mostCodes {
-			return problem.New(problem.Conflict, "codes_used", fmt.Sprintf("ออกรหัสตั้ง PIN ให้คนนี้ครบ %d รหัสใน 24 ชั่วโมงแล้ว ออกรหัสใหม่ได้ในอีกราว %d ชั่วโมง", mostCodes, day.Hours))
+			return used("codes_used", "ออกรหัสตั้ง PIN ให้คนนี้", day.Hours)
 		}
 		if err := audit.Do(ctx, tx, pinCodeIssued, ""); err != nil {
 			return err
@@ -241,6 +246,11 @@ func (s *Service) liftPause(ctx context.Context, at Session, token string, staff
 		if n, err := orgdb.New(tx).LiftsOfDay(ctx, staff); err != nil {
 			return err
 		} else if n >= mostLifts {
+			if day, err := orgdb.New(tx).CodesOfDay(ctx, staff); err != nil {
+				return err
+			} else if day.Made >= mostCodes {
+				return used("lifts_used", "ปลดพักให้คนนี้ครบ 3 ครั้ง และออกรหัสตั้ง PIN ", day.Hours)
+			}
 			return errLiftsUsed
 		}
 		if err := lift(ctx, tx, staff); err != nil {

@@ -2152,7 +2152,7 @@ export const getLiftPinPauseUrl = (id: number,) => {
 }
 
 /**
- * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. A code for a new PIN still helps
+ * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. The message says whether a code still helps, or when
  * @summary End the pause after wrong PINs. The count stays
  */
 export const liftPinPause = async (id: number,
@@ -2213,7 +2213,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type LiftPinPauseMutationVariables = {id: number;data: OwnerAccount}
 
     /**
- * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. A code for a new PIN still helps
+ * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. The message says whether a code still helps, or when
  * @summary End the pause after wrong PINs. The count stays
  */
 export const useLiftPinPause = <TError = ProblemResponse,

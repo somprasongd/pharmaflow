@@ -27,7 +27,7 @@ func loginOf(typed string) string { return strings.ToLower(strings.TrimSpace(typ
 // proveOwner finds whose name and password these are. It does the same work, and gives the same answer, whether the name
 // exists or not. Token is what the cookie of the browser holds, also of a session that has ended: such a browser is
 // counted apart from those that nobody knows, so nobody outside can stop an owner in the shop. After the session it is
-// also counted apart from the browser that is the device by then.
+// also counted apart from the browser that is the device by then, for the name of the owner who signed it in.
 func (s *Service) proveOwner(ctx context.Context, from slots, token, login, password string) (owner int64, err error) {
 	login = loginOf(login)
 	key := digest(login)

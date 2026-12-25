@@ -354,6 +354,23 @@ test('SYS-03/S70 an unlock ends the doubt about an earlier PIN, so a page that i
   expect([title(), sessionStorage.getItem('pharmaflow-pin-unsure')]).toEqual(['งานของ สมมติ หนึ่ง', null])
 })
 
+test('SYS-03/S70 a lock that another tab sent ends the doubt too', async () => {
+  const show = await open(locked)
+  replies['/api/me'] = is(me())
+  replies['/api/device/lock'] = 'no answer'
+  await losePin()
+  expect(title()).toBe('ยังล็อกไม่สำเร็จ')
+  replies['/api/me'] = locked
+  await otherTab(owed, null)
+  await settle()
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+  // The person unlocks in the other tab, and this page is loaded again.
+  const locks = count('/api/device/lock')
+  await show(null)
+  await open(is(me()))
+  expect([title(), count('/api/device/lock') - locks]).toEqual(['งานของ สมมติ หนึ่ง', 0])
+})
+
 test('SYS-03/S64 an unlock is told to the other windows, and one that hears of it starts anew', async () => {
   await open(locked)
   await push('สมมติ หนึ่ง')

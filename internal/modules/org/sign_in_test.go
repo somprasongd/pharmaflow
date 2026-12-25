@@ -723,22 +723,24 @@ func TestLiftPause(t *testing.T) {
 	}
 }
 
-// Floats works in shops 1 and 2, and owner-5 owns both.
+// Floats works in shops 1 and 2. Two owners own both, and each helps from one of them.
 func TestLiftsAndCodesOfADay(t *testing.T) {
 	s, owner, first := shopWithAccounts(t)
 	hasPIN(t, owner, goodPIN, floats, helper)
 	shop := int64(2)
 	second := signIn(t, s, "", deviceForm{login: "owner-5", password: phrase, shop: &shop, name: ptr("สาขาสอง")})
 	at := map[string]Session{first: device(t, s, first), second: device(t, s, second)}
+	exec(t, owner, "insert into org.staff_shop (shop_id, staff_id, role) values (2, 1, 'owner')")
+	by := map[string]string{first: "owner-1", second: "owner-5"}
 	wrong := func(token string) string {
 		t.Helper()
 		return said(s.unlock(t.Context(), at[token], floats, wrongPIN))
 	}
 	lift := func(token string) error {
-		return s.liftPause(t.Context(), at[token], token, floats, "owner-5", phrase)
+		return s.liftPause(t.Context(), at[token], token, floats, by[token], phrase)
 	}
 	issue := func(token string) (string, error) {
-		return s.issueCode(t.Context(), at[token], token, floats, "owner-5", phrase)
+		return s.issueCode(t.Context(), at[token], token, floats, by[token], phrase)
 	}
 	for range 5 {
 		wrong(first)
@@ -789,6 +791,10 @@ func TestLiftsAndCodesOfADay(t *testing.T) {
 	}
 	if n := rows(t, owner, "select count(*)::text from org.pin_code"); n != "5" {
 		t.Errorf("SYS-03/S67 %s codes were made", n)
+	}
+	wrong(first)
+	if err := lift(first); said(err) != "lifts_used" || !strings.Contains(message(err), "อีกราว 22 ชั่วโมง") {
+		t.Errorf("SYS-03/S66 neither a lift nor a code is left: %v, %s", err, message(err))
 	}
 	exec(t, owner, "update org.pin_attempt set result = 'right' where result = 'wrong'") // no pause while the codes are tried
 	last := 0
@@ -859,7 +865,23 @@ func TestBrowserAfterItsSession(t *testing.T) {
 	if got := try(replaced, phrase); got != "<nil>" {
 		t.Errorf("SYS-03/S68 another one that was the device: %s", got)
 	}
-	signIn(t, s, is, form1(as(1, false)))
+	is = signIn(t, s, is, form1(as(1, false)))
+
+	// The name of another owner counts with those outside, however often this one signs in.
+	exec(t, owner, "delete from org.password_attempt")
+	var all []error
+	for range 3 {
+		ended := is
+		is = signIn(t, s, "", form1(as(1, true)))
+		for range 4 {
+			_, err := s.proveOwner(t.Context(), s.outside, ended, "owner-5", "ผิด")
+			all = append(all, err)
+		}
+	}
+	_, err := s.proveOwner(t.Context(), s.outside, "", "owner-5", phrase)
+	if times(all, "wrong_login") != 5 || times(all, "password_paused") != 7 || said(err) != "password_paused" {
+		t.Errorf("SYS-03/S68 another owner's name: %v, and outside: %v", all, err)
+	}
 }
 
 // message is what a person reads about a refusal.
