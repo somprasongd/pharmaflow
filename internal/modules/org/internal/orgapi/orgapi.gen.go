@@ -133,7 +133,10 @@ type Me struct {
 	// Rights Names from GET /api/rights
 	Rights []string `json:"rights"`
 	Roles  []Role   `json:"roles"`
-	Shop   string   `json:"shop"`
+
+	// Shop The name. It can change while somebody works
+	Shop   string `json:"shop"`
+	ShopId int64  `json:"shopId"`
 }
 
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON

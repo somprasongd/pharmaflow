@@ -57,6 +57,34 @@ func TestServer(t *testing.T) {
 	}
 }
 
+func TestWhatBrowsersAreTold(t *testing.T) {
+	app := server.New("1.2.3", dbtest.New(t).App, built, nil)
+	for path, status := range map[string]int{"/unknown-method": 501, "/": 200, "/sale": 200, "/assets/app-1.js": 200, "/assets/style.css": 200, "/assets/app-0.js": 404, "/api/health": 200, "/api/nothing": 404, "/api/me": 401} {
+		method := http.MethodGet
+		if status == 501 { // the library answers, before anything of ours
+			method = "MADEUP"
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), method, path, nil)
+		res, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != status {
+			t.Errorf("SYS-03/S69 %s: %d", path, res.StatusCode)
+		}
+		for name, want := range map[string]string{
+			"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+			"X-Content-Type-Options":  "nosniff",
+			"Referrer-Policy":         "same-origin",
+		} {
+			if got := res.Header.Values(name); len(got) != 1 || got[0] != want {
+				t.Errorf("SYS-03/S69 %s of %s: %q", name, path, got)
+			}
+		}
+	}
+}
+
 func TestHealthWithoutDatabase(t *testing.T) {
 	pool := dbtest.New(t).App
 	pool.Close()

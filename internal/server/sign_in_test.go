@@ -127,7 +127,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	b.must(t, 204, "POST", "/api/device/unlock", unlock(firstPIN))
 	me := b.must(t, 200, "GET", "/api/me", "")
-	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`} {
+	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shopId":1`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`} {
 		if !strings.Contains(me, want) {
 			t.Errorf("SYS-03/S15 %s is not in %s", want, me)
 		}
@@ -260,13 +260,20 @@ func TestCookieComesAndGoes(t *testing.T) {
 	}
 	b.must(t, 204, "POST", "/api/device/lock", "{}")
 	b.must(t, 204, "POST", "/api/device/sign-out", account(phrase))
-	if c := b.cookie; c.Name != first.Name || c.Value != "" || c.Path != "/" || !c.Secure || c.Expires.IsZero() || c.Expires.Year() > 2000 {
-		t.Errorf("SYS-03/S41 the cookie stays: %+v", c)
+	for _, path := range []string{"/api/device", "/api/me", "/api/staff"} {
+		if text := b.must(t, 401, "GET", path, ""); !strings.Contains(text, `"code":"signed_out"`) {
+			t.Errorf("SYS-03/S41 the old cookie opens %s: %s", path, text)
+		}
 	}
-	b.cookie = again
-	if text := b.must(t, 401, "GET", "/api/device", ""); !strings.Contains(text, `"code":"signed_out"`) {
-		t.Errorf("SYS-03/S41 the old cookie: %s", text)
+	outside := &browser{app: b.app}
+	for range 5 {
+		outside.must(t, 403, "POST", "/api/device/sign-in", signInBody("ผิด", "1", "1", "null", false))
 	}
+	outside.must(t, 429, "POST", "/api/device/sign-in", signInBody(phrase, "1", "1", "null", false))
+	if b.cookie != again {
+		t.Error("SYS-03/S68 the browser is not known any more")
+	}
+	b.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "1", "null", false))
 }
 
 // What the page sends to lock and to say that somebody is there: web/src/app/page-sends.test.ts holds the generated code

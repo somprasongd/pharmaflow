@@ -49,9 +49,16 @@ export function Who({ onChange, onLost, isPinLost }: WhoProps) {
         ))}
       </ul>
       <Button variant="ghost" className="self-start" onClick={() => setLeaving(true)}><LogOut className="size-5" />ออกจากบัญชีร้าน</Button>
-      {isLeaving && <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={(account) => signOutDevice(account)} onDone={onChange} onCancel={() => setLeaving(false)} />}
+      {isLeaving && <Leave onDone={onChange} onCancel={() => setLeaving(false)} />}
     </>
   )
+}
+
+/** Without an answer it may have left the shop too, so onDone asks the server also then. */
+function Leave({ onDone, onCancel }: { onDone: () => Promise<void>; onCancel: () => void }) {
+  const isBusy = useRef(false)
+  useLeftAlone(() => isBusy.current, onCancel)
+  return <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={(account) => signOutDevice(account, inTime()).catch(async (lost) => { await onDone(); throw lost })} onDone={onDone} onCancel={onCancel} onBusy={(is) => { isBusy.current = is }} />
 }
 
 function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void> }) {

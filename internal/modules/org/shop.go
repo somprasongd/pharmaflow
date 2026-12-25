@@ -29,7 +29,7 @@ type shopDetails struct {
 var (
 	errDetailsChanged = problem.New(problem.Conflict, "changed", "มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
 	errSharedDetails  = problem.New(problem.Forbidden, "other_shops", "ข้อมูลนิติบุคคลใช้ร่วมกันทุกสาขา แก้ได้เฉพาะคนที่เป็นเจ้าของทุกสาขาของนิติบุคคลนี้")
-	errTaxIDTaken     = problem.Field{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้กับนิติบุคคลนี้ไม่ได้"}
+	errTaxIDTaken     = problem.Field{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้ซ้ำไม่ได้"}
 
 	taxIDForm = regexp.MustCompile(`^[0-9]{13}$`)
 	taxIDOnly = strings.NewReplacer(" ", "", "-", "", "๐", "0", "๑", "1", "๒", "2", "๓", "3", "๔", "4", "๕", "5", "๖", "6", "๗", "7", "๘", "8", "๙", "9")
