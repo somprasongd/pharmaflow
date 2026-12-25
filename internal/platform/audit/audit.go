@@ -62,7 +62,7 @@ var actions = regexp.MustCompile(`^[a-z_]+(\.[a-z_]+)+$`)
 // module does not, because its changes are part of what that person did. Reason is "" when there is none,
 // so a command whose reason is required refuses that itself.
 func Do(ctx context.Context, tx *db.Tx, action, reason string) error {
-	if err := check(action, reason); err != nil {
+	if err := Check(action, reason); err != nil {
 		return err
 	}
 	said, err := auditdb.New(tx).Say(ctx, auditdb.SayParams{Action: action, Reason: reason})
@@ -84,7 +84,7 @@ type Row struct {
 // It is lost when the transaction fails. A command that refuses, as for a wrong PIN, returns nil from the
 // function in db.Write and gives its refusal after Write has saved the event. Its test looks for the event.
 func Event(ctx context.Context, tx *db.Tx, action, reason string, about Row) error {
-	if err := check(action, reason); err != nil {
+	if err := Check(action, reason); err != nil {
 		return err
 	}
 	if about != (Row{}) && (about.Table == "" || about.ID <= 0) {
@@ -93,7 +93,8 @@ func Event(ctx context.Context, tx *db.Tx, action, reason string, about Row) err
 	return auditdb.New(tx).AddEvent(ctx, auditdb.AddEventParams{Action: action, Reason: reason, Entity: about.Table, ID: about.ID})
 }
 
-func check(action, reason string) error {
+// Check says whether Do and Event take this action and reason.
+func Check(action, reason string) error {
 	if !actions.MatchString(action) {
 		return ErrAction
 	}

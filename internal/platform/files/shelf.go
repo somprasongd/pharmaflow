@@ -46,7 +46,7 @@ const MostOpen = 4
 const MostStored = 2
 
 // Shelf keeps each file together with its row. It is the only way for the program to keep or open one: nothing else
-// calls Put, PutSecret, Open or OpenSecret of a Store.
+// calls Open or OpenSecret of a Store, and only tests call Put and PutSecret, because Add needs the name before it stores.
 type Shelf struct {
 	db     *db.DB
 	store  *Store
@@ -80,6 +80,9 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	}
 	if db.InTx(ctx) {
 		return 0, db.ErrNested
+	}
+	if err := audit.Check(action, reason); err != nil { // audit.Do would say it only after the file is stored
+		return 0, err
 	}
 	leave, err := s.enter(ctx, s.adding)
 	if err != nil {

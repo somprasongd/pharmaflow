@@ -3,8 +3,8 @@
 // program uses. Which person may open a kind of file is in internal/server/files.go. What is not done yet is in
 // docs/design/08-tech-stack.md section 11.
 //
-// Nothing here may hold up a sale: call it outside the transaction of a sale, and when it gives ErrUnavailable keep the
-// picture and try again later.
+// Nothing here may hold up a sale: call it outside the transaction of a sale, and when it gives ErrUnavailable or
+// ErrBusy keep the picture and try again later.
 package files
 
 import (

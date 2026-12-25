@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
@@ -226,6 +228,62 @@ func TestClaimThatEnded(t *testing.T) {
 	}
 }
 
+// waits returns when somebody waits for the lock on a name, and fails when the one who should do so ends instead.
+func waits[T any](t *testing.T, owner *pgxpool.Pool, who string, ended <-chan T) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0"; {
+		select {
+		case got := <-ended:
+			t.Fatalf("%s did not wait for the other: %+v", who, got)
+		case <-time.After(10 * time.Millisecond):
+			if time.Now().After(end) {
+				t.Fatal(who, "neither waits nor ends")
+			}
+		}
+	}
+}
+
+// The claim is over after add_file took it and before the row is saved. Only the lock in add_file is left then.
+func TestClaimThatEndsBeforeTheRowIsSaved(t *testing.T) {
+	s, owner := shelf(t)
+	o := oddly(s)
+	type end struct {
+		removed bool
+		err     error
+	}
+	removal := make(chan end, 1)
+	add := func(left time.Duration) error {
+		o.storing = func(ctx context.Context, name string, data []byte) error {
+			err := o.place.put(ctx, name, data)
+			run(t, owner, fmt.Sprintf("update platform.file_claim set until = clock_timestamp() + interval '%d ms'", left.Milliseconds()))
+			return err
+		}
+		_, err := s.Add(t.Context(), who, Logo, bytes.NewReader(pdf), "file.added", "", func(context.Context, *db.Tx, int64) error {
+			time.Sleep(left) // it began before this
+			go func() {
+				removed, err := s.remove(t.Context(), nameOf(pdf))
+				removal <- end{removed, err}
+			}()
+			waits(t, owner, "files/S28 the one who removes", removal)
+			return nil
+		})
+		return err
+	}
+	err := add(time.Second)
+	for left := 4 * time.Second; errors.Is(err, errLate) && left < time.Minute; left *= 4 { // a busy machine
+		err = add(left)
+	}
+	if err != nil {
+		t.Fatal("files/S28", err)
+	}
+	if got := soon.From(t, "files/S28 the answer of remove", removal); got.removed || got.err != nil {
+		t.Errorf("files/S28 it removes a file whose row was being saved: %+v", got)
+	}
+	if there := s.store.Verify(t.Context(), nameOf(pdf)); there != nil || text(t, owner, rows) != "1" {
+		t.Errorf("files/S28 %s rows, and the file: %v", text(t, owner, rows), there)
+	}
+}
+
 // Two rows of the same content share one file, so one can be removed while the other is added.
 func TestFileRemovedMeanwhile(t *testing.T) {
 	again := func(s *Shelf) {
@@ -252,16 +310,7 @@ func TestFileRemovedMeanwhile(t *testing.T) {
 		referred, err := adding(t, s, pdf)
 		added <- end{referred, err}
 	}()
-	for end := time.Now().Add(time.Minute); text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0"; {
-		select {
-		case got := <-added:
-			t.Fatal("files/S28 it did not wait for the one who removes:", got.err)
-		case <-time.After(10 * time.Millisecond):
-			if time.Now().After(end) {
-				t.Fatal("files/S28 it neither waits nor ends")
-			}
-		}
-	}
+	waits(t, owner, "files/S28 the one who stores", added)
 	if err := other.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -300,6 +349,11 @@ func TestFileRemovedMeanwhile(t *testing.T) {
 
 func TestActionOfTheCaller(t *testing.T) {
 	s, owner := shelf(t)
+	for want, said := range map[error][2]string{audit.ErrAction: {"No Action", ""}, audit.ErrReason: {"stock.pictured", " "}} {
+		if _, err := s.Add(t.Context(), who, Logo, bytes.NewReader(pdf), said[0], said[1], refer); !errors.Is(err, want) || len(listed(t, s.store)) != 0 {
+			t.Errorf("files/S33 %q: %v, %d files stored", said, err, len(listed(t, s.store)))
+		}
+	}
 	run(t, owner, `create table stock.box (shop_id bigint, id bigint); grant insert on stock.box to pharmaflow_app;
 		create trigger trace after insert or update or delete on stock.box for each row execute function platform.trace()`)
 	_, err := s.Add(t.Context(), who, Prescription, bytes.NewReader(pdf), "stock.pictured", "made up", func(ctx context.Context, tx *db.Tx, _ int64) error {
