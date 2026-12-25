@@ -117,6 +117,54 @@ func Known(err error, text message) {
 	fixed.texts[err] = string(text)
 }
 
+// raise is a raise in a function of a migration: the function and its text there, with a % for each value.
+type raise struct{ function, text string }
+
+var raises = struct {
+	sync.RWMutex
+	forms map[raise]*regexp.Regexp
+}{forms: map[raise]*regexp.Regexp{}}
+
+// KnownRaise lets Err name a raise of a function of our own, such as platform.trace. Text is what the
+// migration says, with a % for each value. The log shows that text and not the message with the values.
+func KnownRaise(function, text message) {
+	raises.Lock()
+	defer raises.Unlock()
+	form := strings.ReplaceAll(regexp.QuoteMeta(string(text)), "%", ".*")
+	raises.forms[raise{string(function), string(text)}] = regexp.MustCompile(`(?s)^` + form + `$`)
+}
+
+// raisedIn is the first line of the context. PostgreSQL writes it itself, so no row can change it.
+var raisedIn = regexp.MustCompile(`^PL/pgSQL function ([a-z_]+\.[a-z_]+)\([^\n]*\) line [0-9]+ at RAISE(\n|$)`)
+
+// raisedBy is the function whose raise this is, with its schema, or nothing.
+func raisedBy(pg *pgconn.PgError) string {
+	if m := raisedIn.FindStringSubmatch(pg.Where); Raised(pg) && m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// raisedText is the text of the migration for a raise that is known, or nothing.
+func raisedText(pg *pgconn.PgError) string {
+	raises.RLock()
+	defer raises.RUnlock()
+	function := raisedBy(pg)
+	for r, form := range raises.forms {
+		if r.function == function && form.MatchString(pg.Message) {
+			return r.function + ": " + r.text
+		}
+	}
+	return ""
+}
+
+var sharedMemory = regexp.MustCompile(`^could not resize shared memory segment "[^"]*" to [0-9]+ bytes: No space left on device$`)
+
+// SharedMemoryFull reports whether PostgreSQL ran out of shared memory. The code is that of a full disk.
+func SharedMemoryFull(pg *pgconn.PgError) bool {
+	return pg.Code == "53100" && !Raised(pg) && sharedMemory.MatchString(pg.Message)
+}
+
 var (
 	sqlState   = regexp.MustCompile(`^[0-9A-Z]{5}$`)
 	constraint = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
@@ -157,8 +205,8 @@ func Constraint(pg *pgconn.PgError) string {
 }
 
 // Err says what kind of error it is without its text, which can quote a row, a file name or a request.
-// It keeps the types in the chain, the texts that are known to be fixed, the code and the constraint of
-// PostgreSQL, the number of an operating system error, and where a panic happened.
+// It keeps the types in the chain, the texts that are known to be fixed (Known, KnownRaise), the code and
+// the constraint of PostgreSQL, the number of an operating system error, and where a panic happened.
 func Err(err error) Attr {
 	var attrs []slog.Attr
 	// An error with a bug of its own must not stop the work, so each part stands alone.
@@ -176,6 +224,14 @@ func Err(err error) Attr {
 		for f, text := range fixed.texts {
 			if errors.Is(err, f) {
 				texts = append(texts, text)
+			}
+		}
+		if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
+			if text := raisedText(pg); text != "" {
+				texts = append(texts, text)
+			}
+			if SharedMemoryFull(pg) {
+				texts = append(texts, "postgres: the shared memory is full, not the disk")
 			}
 		}
 		slices.Sort(texts)

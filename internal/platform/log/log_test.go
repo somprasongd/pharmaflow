@@ -112,6 +112,41 @@ func TestErr(t *testing.T) {
 	}
 }
 
+func TestCodesOfRaise(t *testing.T) {
+	for _, code := range []string{"P0001", "P0002", "0A000", "22023", "23502", "23503", "23505", "23514", "23P01", "42501", "55000"} {
+		t.Run("log/S22 raise with the code "+code, func(t *testing.T) {
+			text, _ := written(t, func() {
+				log.Error(t.Context(), "it failed", log.Err(&pgconn.PgError{Code: code, Message: private, Routine: "exec_stmt_raise"}))
+			})
+			clean(t, text)
+			if !strings.Contains(text, `"code":"`+code+`"`) {
+				t.Error(text)
+			}
+		})
+	}
+}
+
+func TestFullSharedMemory(t *testing.T) {
+	const says = "postgres: the shared memory is full, not the disk"
+	const message = `could not resize shared memory segment "/PostgreSQL.1804289383" to 4194304 bytes: No space left on device`
+	for _, c := range []struct {
+		name string
+		err  *pgconn.PgError
+		want bool
+	}{
+		{"it is full", &pgconn.PgError{Code: "53100", Message: message}, true},
+		{"the disk is full", &pgconn.PgError{Code: "53100", Message: `could not extend file "base/5/16387": No space left on device`}, false},
+		{"raise says it", &pgconn.PgError{Code: "53100", Message: message, Routine: "exec_stmt_raise"}, false},
+	} {
+		t.Run("log/S20 "+c.name, func(t *testing.T) {
+			text, _ := written(t, func() { log.Error(t.Context(), "it failed", log.Err(c.err)) })
+			if strings.Contains(text, says) != c.want {
+				t.Error(text)
+			}
+		})
+	}
+}
+
 type patient struct{ Name string }
 
 func breaks(value any) (err error) {

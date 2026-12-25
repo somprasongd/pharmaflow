@@ -30,6 +30,22 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 	return err
 }
 
+const mayCreateTemporary = `-- name: MayCreateTemporary :one
+select exists (
+  select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'goose_db_version' and has_table_privilege(c.oid, 'select')
+    and has_database_privilege(current_database(), 'temporary')
+)
+`
+
+// True only when this account can read the version: without that, no migration that matters here has run.
+func (q *Queries) MayCreateTemporary(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, mayCreateTemporary)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const say = `-- name: Say :execrows
 select set_config('pf.action', $1::text, true), set_config('pf.reason', $2::text, true)
 where coalesce(current_setting('pf.action', true), '') = ''

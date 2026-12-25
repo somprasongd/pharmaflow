@@ -1,0 +1,74 @@
+package dbaddress
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// The account and the two halves of the password of no database at all. The addresses that are refused are
+// tested with the program itself, in cmd/pharmaflow, as nobody may be asked.
+const who, left, right, setting = "madeupwho", "madeupleft", "madeupright", "PF_DATABASE_URL"
+
+func TestFormat(t *testing.T) {
+	for _, char := range `%@/:#?=& ` {
+		t.Run(fmt.Sprintf("log/S16 the screen tells how to write %q", char), func(t *testing.T) {
+			if !strings.Contains(Format, fmt.Sprintf("เป็น %%%02X", char)) {
+				t.Error(Format)
+			}
+		})
+	}
+}
+
+// What a shop may need.
+func TestOptionsThatAreKnown(t *testing.T) {
+	for _, option := range []string{
+		"sslmode=require", "connect_timeout=5", "target_session_attrs=read-write", "channel_binding=prefer", "require_auth=scram-sha-256",
+		"pool_max_conns=4", "pool_min_conns=1", "pool_max_conn_idle_time=5m", "default_query_exec_mode=exec", "statement_cache_capacity=0",
+		"application_name=pharmaflow", "timezone=Asia/Bangkok", "options=-csearch_path%3Dpublic", "ssl=true",
+	} {
+		t.Run("log/S16 "+option, func(t *testing.T) {
+			if _, why := Check(setting, "postgres://"+who+":"+left+"@127.0.0.1/shop?"+option); why != nil {
+				t.Error(why)
+			}
+		})
+	}
+	for name, address := range map[string]string{
+		"nothing after the ?":             "postgres://" + who + ":" + left + "@127.0.0.1/shop?",
+		"no password":                     "postgres://" + who + "@127.0.0.1/shop",
+		"letters that are not English":    "postgres://" + who + ":" + left + "รหัส@127.0.0.1/shop",
+		"every sign that a name may have": "postgres://Ab_c-9.d:" + left + "@127.0.0.1/Ab_c-9.d",
+		"no database":                     "postgres://" + who + "@127.0.0.1",
+	} {
+		t.Run("log/S16 "+name, func(t *testing.T) {
+			if _, why := Check(setting, address); why != nil {
+				t.Error(why)
+			}
+		})
+	}
+}
+
+func TestPlace(t *testing.T) {
+	t.Setenv("PGHOST", "db.local") // what is not in the address comes from here
+	t.Setenv("PGPORT", "5433")
+	secret := who + ":" + left
+	for _, c := range []struct{ name, address, hosts, database string }{
+		{"a URL", "postgres://" + secret + "@db.local:5433/shop", "db.local:5433", "shop"},
+		{"more than one host", "postgresql://" + secret + "@db.local,127.0.0.1:5433/shop", "db.local:5432, 127.0.0.1:5433", "shop"},
+		{"_ in the host", "postgres://" + secret + "@pharma_db:5433/shop", "pharma_db:5433", "shop"},
+		{"IPv6", "postgres://" + secret + "@[::1]:5433/shop", "[::1]:5433", "shop"},
+		{"a socket", "postgres://" + secret + "@%2Frun%2Fpostgresql:5432/shop", "/run/postgresql:5432", "shop"},
+		{"# in the password", "postgres://" + secret + "#" + right + "@db.local:5433/shop", "db.local:5433", "shop"},
+		{": in the password", "postgres://" + secret + ":" + right + "@db.local:5433/shop", "db.local:5433", "shop"},
+
+		{"no host", "postgres://" + secret + "@/shop", "db.local:5433", "shop"},
+		{"a host that does not look like one", "postgres://" + secret + "@db_" + right + "!/shop", "", "shop"},
+	} {
+		t.Run("log/S16 "+c.name, func(t *testing.T) {
+			at, why := Check(setting, c.address)
+			if why != nil || at.Hosts != c.hosts || at.Database != c.database {
+				t.Errorf("%q, %q, %v", at.Hosts, at.Database, why)
+			}
+		})
+	}
+}
