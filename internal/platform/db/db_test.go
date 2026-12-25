@@ -106,6 +106,8 @@ var (
 			update org.shop set address_short = 'made up', tax_address = 'made up', province = 'made up', phone = 'made up', license_no = 'made up', license_hours = 'made up', tax_branch = 'made up', updated_at = now(), updated_by = 1;
 			insert into org.legal_entity_change (legal_entity_id, name, tax_id, created_by) values (1, 'made up', '0000000000002', 1);`,
 		17: `insert into platform.file_claim (storage_key, removing, until) values (repeat('a', 64), true, now());`,
+		18: `insert into org.shop_setting (shop_id, key, value, updated_by) values (1, 'other_lock_minutes', '15', 1);
+			update org.device set color_mode = 'dark', updated_at = now(), updated_by = 1;`,
 	}
 )
 
