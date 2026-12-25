@@ -106,7 +106,7 @@ var (
 			update org.shop set address_short = 'made up', tax_address = 'made up', province = 'made up', phone = 'made up', license_no = 'made up', license_hours = 'made up', tax_branch = 'made up', updated_at = now(), updated_by = 1;
 			insert into org.legal_entity_change (legal_entity_id, name, tax_id, created_by) values (1, 'made up', '0000000000002', 1);`,
 		17: `insert into platform.file_claim (storage_key, removing, until) values (repeat('a', 64), true, now());`,
-		18: `insert into platform.file_claim (storage_key, removing, until, shop_id) values (repeat('b', 64), false, now(), 1);
+		19: `insert into platform.file_claim (storage_key, removing, until, shop_id) values (repeat('b', 64), false, now(), 1);
 			insert into platform.file_loose values (repeat('c', 64), now(), now(), 1, now(), gen_random_uuid());
 			update platform.file_check set busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0;`,
 	}
