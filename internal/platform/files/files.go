@@ -49,6 +49,13 @@ var (
 	errStrange   = errors.New("S3 ตอบในแบบที่โปรแกรมไม่รู้จัก")
 )
 
+// Why a Shelf did not add a file that the storage could take. Sent again, it can.
+var (
+	errRemoving = errors.New("ไฟล์เนื้อเดียวกันกำลังถูกลบ")
+	errLate     = errors.New("เก็บนานจนไฟล์อาจถูกลบไปแล้ว")
+	errGone     = errors.New("ไฟล์ถูกลบไประหว่างที่เก็บ")
+)
+
 // KnownToLog lets the log say it too.
 func KnownToLog() {
 	log.Known(ErrUnavailable, "files: the storage cannot be used now")
@@ -58,7 +65,10 @@ func KnownToLog() {
 	log.Known(ErrName, "files: not a name of a stored file")
 	log.Known(ErrKind, "files: no rule says yet how this kind of file is kept")
 	log.Known(ErrNone, "files: there is no such file for this shop")
-	log.Known(ErrBusy, "files: too many files are open")
+	log.Known(ErrBusy, "files: too many files are open or being stored")
+	log.Known(errRemoving, "files: the same content is being removed, or was and the result is not known")
+	log.Known(errLate, "files: storing took so long that the file may have been removed")
+	log.Known(errGone, "files: the file was removed while it was being added")
 	log.Known(ErrUnchecked, "files: not known whether others can get at the files there")
 	log.Known(ErrSize, "files: larger than 10 MB")
 	log.Known(ErrPixels, "files: a picture of more than 65 million pixels")
@@ -133,37 +143,49 @@ type Kept struct {
 // Put keeps a file that is not secret. It takes only what accept lets through, and returns when the file will be there
 // after a power cut. The same content twice is one file, so remove it only when no row has the name.
 func (s *Store) Put(ctx context.Context, from io.Reader) (File, error) {
-	content, mime, err := accept(from)
+	r, err := prepare(from, false)
+	if err == nil {
+		err = s.place.put(ctx, r.Name, r.data)
+	}
 	if err != nil {
 		return File{}, err
 	}
-	return s.keep(ctx, content, File{MIME: mime, Size: int64(len(content))})
+	return r.File, nil
 }
 
 // PutSecret is Put for a file with health information, such as a prescription. Only the key opens it. The key belongs in
 // the row and nowhere else: without it the file is lost, and removing it is enough to make the file unreadable.
 func (s *Store) PutSecret(ctx context.Context, from io.Reader) (File, Key, error) {
-	content, mime, err := accept(from)
+	r, err := prepare(from, true)
+	if err == nil {
+		err = s.place.put(ctx, r.Name, r.data)
+	}
 	if err != nil {
 		return File{}, Key{}, err
 	}
-	sealed, key, err := seal(content)
-	if err != nil {
-		return File{}, Key{}, err
-	}
-	file, err := s.keep(ctx, sealed, File{MIME: mime, Size: int64(len(content))})
-	if err != nil {
-		return File{}, Key{}, err
-	}
-	return file, key, nil
+	return r.File, r.key, nil
 }
 
-func (s *Store) keep(ctx context.Context, data []byte, file File) (File, error) {
-	file.Name = nameOf(data)
-	if err := s.place.put(ctx, file.Name, data); err != nil {
-		return File{}, err
+// ready is a file that was checked, and encrypted when it is secret, but is not stored yet. It has its name already.
+type ready struct {
+	File
+	key  Key // without one its bytes are nil, which is null in the row
+	data []byte
+}
+
+func prepare(from io.Reader, secret bool) (r ready, err error) {
+	r.data, r.MIME, err = accept(from)
+	if err != nil {
+		return ready{}, err
 	}
-	return file, nil
+	r.Size = int64(len(r.data))
+	if secret {
+		if r.data, r.key, err = seal(r.data); err != nil {
+			return ready{}, err
+		}
+	}
+	r.Name = nameOf(r.data)
+	return r, nil
 }
 
 // Open returns a file of Put, only when it is whole and as it was stored.

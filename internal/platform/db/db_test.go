@@ -102,6 +102,7 @@ var (
 		13: `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
 		15: `insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size, encryption_key, deleted_at)
 			values (1, 1, 1, 'prescription', repeat('a', 64), 'image/jpeg', 1, decode(repeat('01', 32), 'hex'), now());`,
+		16: `insert into platform.file_claim (storage_key, removing, until) values (repeat('a', 64), true, now());`,
 	}
 )
 
