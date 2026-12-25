@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
+import { takeTurn } from './turn.mjs'
 import { treeOf } from './verify.mjs'
 
 const main = 'origin/main'
@@ -70,11 +71,12 @@ function oldTask(root) {
   return existsSync(file) ? `ไม่ได้ใส่ ISSUE จึงใช้ไฟล์โจทย์เดิม: ${readFileSync(file, 'utf8').split('\n')[0]}` : 'ไม่มีไฟล์โจทย์ .verify/task.md ถ้างานนี้มี issue ให้รันอีกครั้งด้วย ISSUE=<เลข>'
 }
 
-/** gh(args) runs GitHub's command. tool(name) runs a file of tools/ and returns its exit code. */
-export async function ready(root, { issue, comments = [], gh, tool, log = console.log }) {
+/** gh(args) runs GitHub's command. tool(name) runs a file of tools/ and returns its exit code. turn() waits for the other gates. */
+export async function ready(root, { issue, comments = [], gh, tool, turn = () => takeTurn('make ready'), log = console.log }) {
   if (comments.length && !issue) refuse('ใส่ COMMENT แล้วต้องใส่ ISSUE ด้วย')
   const steps = [
-    ['ตรวจ branch', () => readyToMerge(root)],
+    // Main and the files can change during the wait, so both are looked at after it.
+    ['ตรวจ branch', async () => { readyToMerge(root); if (await turn()) readyToMerge(root) }],
     ['อ่าน main จาก GitHub', () => { git(root, ['fetch', '--quiet', 'origin', 'main']) }],
     ['รวม main', () => takeMain(root)],
     ['ไฟล์โจทย์', () => (issue ? task(root, gh, issue, comments) : oldTask(root))],
@@ -83,7 +85,7 @@ export async function ready(root, { issue, comments = [], gh, tool, log = consol
   ]
   for (const [name, run] of steps) {
     try {
-      const said = run()
+      const said = await run()
       log(`ผ่าน    ${name}${said ? ` · ${said}` : ''}`)
     } catch (e) {
       refuse(`หยุดที่ขั้น "${name}": ${e instanceof Refused ? e.message : (e.stderr || e.message).trim()}`)

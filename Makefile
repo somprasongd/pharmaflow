@@ -35,6 +35,7 @@ help:
 	$(info make ready   Take in main, run the gate and print what a reviewer needs. ISSUE=... writes the task file)
 	$(info make merge   Merge this branch after the gate, the review and the owner's word)
 	$(info make finish  Remove this worktree and its branch after the merge)
+	$(info verify, ready, merge and test wait for each other across the worktrees of this machine)
 	@exit 0
 
 setup:
@@ -51,7 +52,7 @@ check:
 	node tools/check.mjs
 
 test:
-	node tools/test.mjs
+	node tools/turn.mjs tools/test.mjs
 
 build:
 	npm run build --workspace design-system
@@ -59,7 +60,7 @@ build:
 	go build -trimpath -o bin/ ./cmd/...
 
 verify:
-	node tools/verify.mjs
+	node tools/turn.mjs tools/verify.mjs
 
 review:
 	@node tools/review.mjs
