@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { repo } from './gate-repo.mjs'
 import { prove, readBreaks, table } from './prove.mjs'
 import { root } from './run.mjs'
+import { checks } from './steps.mjs'
 import { recordsOf } from './trial.mjs'
 
 delete process.env.PF_TRIALS
@@ -171,4 +172,8 @@ test('chores/S11 every break starts from the same code, and the worktree does no
   assert.deepEqual(await proved(r, list, { workers: 1 }), ['caught', 'missed', 'caught', 'missed'])
   assert.equal(r.git('status', '--porcelain'), before)
   assert.deepEqual(readdirSync(recordsOf(r.root)), [])
+})
+
+test('gate/S14 these tests run again after an update of Vitest', () => {
+  assert.ok(checks(root).find((c) => c.name === 'tools/prove.test.mjs').reads('package-lock.json'))
 })
