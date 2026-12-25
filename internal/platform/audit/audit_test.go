@@ -554,6 +554,12 @@ delete stock.item 12 {"box_id": 2}>- 1/1/1`},
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete": "it is the log",
 	"org.staff_name_change: insert":            "the row itself says who and when, and the entry of org.staff that changed the name is written with it",
+
+	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
+	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
+	"platform.river_migration: insert update delete":    "machinery: the version of these tables",
+	"platform.river_notification: insert update delete": "machinery: not used with PostgreSQL",
+	"platform.river_queue: insert update delete":        "machinery: when the queue last worked",
 }
 
 // unwatched reads the structure, so it also covers later migrations. It does not ask what the server may

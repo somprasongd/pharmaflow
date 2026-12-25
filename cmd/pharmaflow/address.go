@@ -96,7 +96,7 @@ func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error)
 	defer cancel()
 	pool, err := db.Open(soon, address)
 	if err == nil {
-		defer pool.Close()
+		defer shut(ctx, pool)
 		err = work(pool)
 	}
 	// also later: a connection that was lost is opened again

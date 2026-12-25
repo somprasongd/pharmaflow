@@ -16,6 +16,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -82,6 +83,13 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	f.routes = log.NewRoutes(patterns...)
 	return app
 }
+
+// Jobs is every kind of job and what does it, one line each:
+//
+//	{Kind: sale.Sold, Do: law.OnSold}
+//
+// No module has one yet.
+func Jobs(*pgxpool.Pool) []jobs.Work { return nil }
 
 const requestID = "X-Request-Id"
 
