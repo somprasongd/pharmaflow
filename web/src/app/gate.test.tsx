@@ -1,0 +1,230 @@
+// @vitest-environment happy-dom
+import { useQuery } from '@tanstack/react-query'
+import { act, useState } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Me } from '@/api/api.gen.schemas'
+import { choose, click, find, mount, press } from '@/ui/testing'
+import { Gate } from './gate'
+import { Program } from './program'
+
+// Everybody here is made up.
+const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, ...rest })
+type Reply = { status: number; body?: unknown } | 'no answer'
+const locked: Reply = { status: 401, body: { code: 'locked', message: 'จอล็อกอยู่' } }
+const signedOut: Reply = { status: 401, body: { code: 'signed_out', message: 'ยังไม่ได้เข้าใช้' } }
+const is = (person: Me): Reply => ({ status: 200, body: person })
+
+let replies: Record<string, Reply>
+let holds: Record<string, Promise<void>>
+let sent: string[]
+beforeEach(() => {
+  history.replaceState(null, '', '/dashboard')
+  replies = { '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', people: [{ id: 1, name: 'สมมติ หนึ่ง' }] } } }
+  holds = {}
+  localStorage.clear()
+  sent = []
+  vi.stubGlobal('fetch', async (path: string) => {
+    sent.push(path)
+    const reply = replies[path] ?? { status: 204 }
+    await holds[path]
+    if (reply === 'no answer') throw new TypeError('Failed to fetch')
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
+  })
+})
+afterEach(() => { vi.useRealTimers() })
+
+const settle = () => act(async () => { await new Promise((ready) => setTimeout(ready, 20)) })
+const title = () => document.querySelector('h1')?.textContent
+/** An answer that comes when the test says so. */
+function later() {
+  let answer!: () => void
+  const promise = new Promise<void>((ready) => { answer = ready })
+  return { promise, answer }
+}
+/** Without the letter in the avatar, which nobody hears. */
+const nameOf = (each: Element) => each.getAttribute('aria-label') ?? [...each.childNodes].map((node) => (node instanceof Element && node.getAttribute('aria-hidden') ? '' : node.textContent)).join('')
+const button = (name: string) => {
+  const found = [...document.querySelectorAll('button')].find((each) => nameOf(each) === name)
+  if (!found) throw new Error(`no button ${name} in ${document.body.textContent}`)
+  return found
+}
+const push = async (name: string) => { await click(button(name)); await settle() }
+const comesBack = async () => { await act(async () => document.dispatchEvent(new Event('visibilitychange'))); await settle() }
+const pass = async (seconds: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(seconds * 1000) }); await settle() }
+const count = (path: string) => sent.filter((each) => each === path).length
+
+/** Something that loads data, and a form that somebody is filling in. */
+function Work({ who, lock }: { who: Me; lock: () => void }) {
+  const [text, setText] = useState('')
+  const { data } = useQuery({ queryKey: ['secret'], queryFn: async () => (await fetch('/api/secret')).status, retry: false, staleTime: Infinity })
+  return <><h1>งานของ {who.name}</h1><p>{data}</p><input value={text} onChange={(event) => setText(event.target.value)} /><button onClick={lock}>ล็อก</button></>
+}
+async function open(first: Reply) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
+  replies['/api/me'] = first
+  const show = await mount(<Gate>{(who, lock) => <Work who={who} lock={lock} />}</Gate>)
+  await settle()
+  return show
+}
+
+test.each([[signedOut, 'เข้าใช้ร้าน'], [locked, 'ใครใช้เครื่องนี้'], [is(me()), 'งานของ สมมติ หนึ่ง'], ['no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้'], [{ status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }, 'ติดต่อเซิร์ฟเวอร์ไม่ได้']] as [Reply, string][])('SYS-03/S48 the server says what to show (%#)', async (reply, expected) => {
+  await open(reply)
+  expect(title()).toBe(expected)
+})
+
+test('SYS-03/S48 nothing of the program shows before the server has answered, and trying again asks once more', async () => {
+  const { promise, answer } = later()
+  holds['/api/me'] = promise
+  await open('no answer')
+  expect(document.body.textContent).not.toContain('งานของ')
+  answer()
+  await settle()
+  replies['/api/me'] = is(me())
+  await push('ลองใหม่')
+  expect(title()).toBe('งานของ สมมติ หนึ่ง')
+})
+
+test.each([[locked, 'ใครใช้เครื่องนี้'], [signedOut, 'เข้าใช้ร้าน']] as [Reply, string][])('SYS-03/S48 a request that is refused with 401 leads to the right screen (%#)', async (reply, expected) => {
+  await open(is(me()))
+  replies['/api/me'] = replies['/api/anything'] = reply
+  await act(async () => { await fetch('/api/anything') })
+  await settle()
+  expect(title()).toBe(expected)
+})
+
+test('SYS-03/S48 the menu has only the pages of this person', async () => {
+  replies['/api/health'] = { status: 200, body: { version: 'x', databaseVersion: 'y' } }
+  replies['/api/me'] = is(me({ rights: ['view-customers', 'a-right-of-a-newer-server'] }))
+  await mount(<Program />)
+  await expect.poll(() => [...document.querySelectorAll('nav[aria-label="Menu หลัก"] a')].map((each) => each.textContent)).toEqual(['Dashboard', 'งานค้าง', 'บิล', 'ลูกค้าและสมาชิก'])
+})
+
+test('SYS-03/S49 another person finds nothing of the one before, and the same person keeps the work', async () => {
+  replies['/api/secret'] = { status: 204 }
+  await open(is(me()))
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  await comesBack()
+  replies['/api/me'] = 'no answer'
+  await comesBack()
+  expect(find<HTMLInputElement>('input').value).toBe('พิมพ์ค้าง')
+  expect(count('/api/secret')).toBe(1)
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
+  await comesBack()
+  expect([title(), find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['งานของ สมมติ สอง', '', 2])
+})
+
+test('SYS-03/S49 after a lock the same person starts again without the old data and forms', async () => {
+  await open(is(me()))
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  replies['/api/me'] = locked
+  await push('ล็อก')
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+  replies['/api/me'] = is(me())
+  await comesBack()
+  expect([title(), find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['งานของ สมมติ หนึ่ง', '', 2])
+})
+
+test('SYS-03/S55 the screen is covered before the server has answered', async () => {
+  await open(is(me()))
+  const { promise, answer } = later()
+  holds['/api/device/lock'] = promise
+  await push('ล็อก')
+  expect(document.body.textContent).not.toContain('งานของ')
+  // The server has not locked yet, so it still says that this person is there.
+  await comesBack()
+  expect(document.body.textContent).not.toContain('งานของ')
+  replies['/api/me'] = locked
+  answer()
+  await settle()
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test.each(['no answer', { status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }] as Reply[])('SYS-03/S55 a lock that fails keeps the screen covered, says so, and is sent again until it works (%#)', async (reply) => {
+  await open(is(me()))
+  replies['/api/device/lock'] = reply
+  await push('ล็อก')
+  await comesBack()
+  await pass(25)
+  expect(title()).toBe('ยังล็อกไม่สำเร็จ')
+  expect(document.body.textContent).not.toContain('งานของ')
+  replies['/api/device/lock'] = { status: 204 }
+  const before = count('/api/device/lock')
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await settle()
+  expect([title(), count('/api/device/lock') - before]).toEqual(['ใครใช้เครื่องนี้', 1])
+  await pass(60)
+  expect(count('/api/device/lock') - before).toBe(1)
+})
+
+test('SYS-03/S55 a page that is loaded again locks first when the server does not know of the lock yet', async () => {
+  const show = await open(is(me()))
+  replies['/api/device/lock'] = 'no answer'
+  await push('ล็อก')
+  await show(null)
+  replies['/api/device/lock'] = { status: 204 }
+  await show(<Gate key="again">{(who) => <h1>เปิดให้ {who.name}</h1>}</Gate>)
+  await settle()
+  expect([title(), count('/api/device/lock'), localStorage.length]).toEqual(['ใครใช้เครื่องนี้', 2, 0])
+})
+
+test('SYS-03/S55 an answer from before the lock does not open the screen', async () => {
+  await open(is(me()))
+  const { promise, answer } = later()
+  holds['/api/me'] = promise
+  await comesBack()
+  await push('ล็อก')
+  answer()
+  await settle()
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+})
+
+test('SYS-03/S55 the menu of the person switches and locks', async () => {
+  replies['/api/me'] = is(me({ roles: ['owner', 'pharmacist'] }))
+  for (const name of ['สลับคน', 'Lock จอ']) {
+    replies['/api/me'] = is(me({ roles: ['owner', 'pharmacist'] }))
+    const show = await mount(<Program />)
+    await expect.poll(() => document.querySelector('[aria-label="บัญชีของ สมมติ หนึ่ง"]')).not.toBeNull()
+    await click(button('บัญชีของ สมมติ หนึ่ง'))
+    expect(find('[role=dialog]').textContent).toContain('เจ้าของ, เภสัชกร')
+    replies['/api/me'] = locked
+    await click(button(name))
+    await expect.poll(title).toBe('ใครใช้เครื่องนี้')
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    await show(null)
+  }
+  expect(count('/api/device/lock')).toBe(2)
+})
+
+
+test('SYS-03/S56 use is told at most every 30 seconds, and a key that is held down is no use', async () => {
+  await open(is(me()))
+  await press('a')
+  await press('a')
+  await act(async () => window.dispatchEvent(new Event('pointerdown')))
+  expect(count('/api/device/active')).toBe(1)
+  await pass(31)
+  await press('a', { repeat: true })
+  expect(count('/api/device/active')).toBe(1)
+  await act(async () => window.dispatchEvent(new Event('pointerdown')))
+  expect(count('/api/device/active')).toBe(2)
+})
+
+test('SYS-03/S56 a screen that nobody uses locks itself and tells the server', async () => {
+  await open(is(me({ idleSeconds: 120 })))
+  await pass(100)
+  await press('a')
+  await pass(118)
+  expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ หนึ่ง', 0])
+  replies['/api/device/lock'] = 'no answer'
+  await pass(4)
+  expect([title(), count('/api/device/lock')]).toEqual(['ยังล็อกไม่สำเร็จ', 1])
+})
+
+test.each([['the tab', () => document.dispatchEvent(new Event('visibilitychange'))], ['a key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))]] as const)('SYS-03/S56 after a long sleep %s does not go on with the work', async (_, wake) => {
+  await open(is(me({ idleSeconds: 120 })))
+  // The steady clock stood still, and no timer has run yet.
+  vi.setSystemTime(Date.now() + 3_600_000)
+  await act(async () => { wake() })
+  await settle()
+  expect([title(), count('/api/device/lock'), count('/api/device/active')]).toEqual(['ใครใช้เครื่องนี้', 1, 0])
+})
