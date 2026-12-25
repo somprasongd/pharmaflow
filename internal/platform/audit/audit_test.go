@@ -547,36 +547,6 @@ delete stock.item 12 {"box_id": 2}>- 1/1/1`},
 	}
 }
 
-// Tables, with the changes that leave no entry, and why. A reviewer checks every line. A table may be here
-//   - for its insert, when the row itself holds who and when, or is a line of a document that does;
-//   - when another table keeps each change, as stock_movement does for stock_balance;
-//   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
-var untraced = map[string]string{
-	"platform.audit_log: insert update delete": "it is the log",
-
-	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
-	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
-	"platform.river_migration: insert update delete":    "machinery: the version of these tables",
-	"platform.river_notification: insert update delete": "machinery: not used with PostgreSQL",
-	"platform.river_queue: insert update delete":        "machinery: when the queue last worked",
-}
-
-// unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
-// do: a cascade or a function of the owner also changes rows. Each partition has its own copy of the trigger.
-const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
-	from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		cross join (values ('insert', 4), ('update', 16), ('delete', 8)) w (what, bit)
-	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and c.oid <> 'public.goose_db_version'::regclass
-		and not exists (select from pg_trigger t join pg_attribute a on a.attrelid = c.oid
-			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure
-				and t.tgtype & w.bit > 0 and t.tgtype & 67 = 1 -- for this event, after it and for each row
-				and t.tgenabled in ('O', 'A') and t.tgqual is null and t.tgattr::text = ''
-				and a.attname = 'id' and a.atttypid = 'bigint'::regtype and not a.attisdropped
-				and (c.oid = 'org.organization'::regclass or exists (select from pg_attribute s where s.attrelid = c.oid
-					and s.attname in ('shop_id', 'legal_entity_id', 'organization_id') and not s.attisdropped)))
-	group by c.oid order by 1`
-
 func TestStructureLeavesTraces(t *testing.T) {
 	d := dbtest.New(t)
 	allowed := slices.Sorted(maps.Keys(untraced))
@@ -657,11 +627,6 @@ func TestStructureLeavesTracesInPartitions(t *testing.T) {
 	})
 }
 
-// emptying finds functions that empty a table, which leaves no entry. It reads messages and comments too: use
-// another word there.
-const emptying = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-	where p.prosrc ~* '\mtruncate\M' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1`
-
 func TestStructureEmptiesNoTable(t *testing.T) {
 	d := dbtest.New(t)
 	if found := list(t, d.Owner, emptying); len(found) != 0 {
@@ -687,54 +652,6 @@ func TestStructureEmptiesNoTable(t *testing.T) {
 		})
 	}
 }
-
-// The columns whose values an entry holds, and why that is no harm for ever. A reviewer checks every line.
-// Not here: anything that names a person, says something about health, or lets someone in. That includes
-// tax_id, which is the number of the ID card when the owner is a person.
-var shown = map[string]string{
-	"org.organization.name": "the name of the group",
-	"org.shop.name":         "the name on the sign",
-}
-
-// The other columns of tables with the trigger, and why an entry holds only the name of the column when one
-// changes. A column that may change is here only with the table of the module that keeps the old value when it
-// belongs to a document (docs/design/05-data-model.md rule 5), is private (rule 15), or is any column at all of
-// customer, care or payroll (ADR 0018). Write the name of that table, such as "the name of a buyer, old value in
-// sale.buyer_name_change". A reviewer checks every line.
-var hidden = map[string]string{
-	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
-}
-
-// undecided reads the columns that no trigger names. Not those that cannot change, or that change with
-// every save.
-const undecided = `select distinct c.oid::regclass || '.' || a.attname
-	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-	where t.tgfoid = 'platform.trace()'::regprocedure and not c.relispartition
-		and a.attname not in ('id', 'shop_id', 'legal_entity_id', 'organization_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'version')
-		and not exists (select from pg_trigger o where o.tgrelid = c.oid and o.tgfoid = t.tgfoid
-			and a.attname = any (string_to_array(encode(o.tgargs, 'escape'), '\000')))
-	order by 1`
-
-// Nothing of a customer, their care or wages may ever be shown (docs/design/05-data-model.md rule 15),
-// nothing that can hold more than one value, and nothing that platform.trace leaves out. Such a column is
-// found with a word that shown never has.
-const named = `select t.tgrelid::regclass || '.' || v.col || case when n.nspname in ('customer', 'care', 'payroll') then ' private'
-		when a.atttypid is null then ' missing'
-		when v.col in ('updated_at', 'updated_by', 'version') then ' bookkeeping'
-		when a.atttypid not in ('text'::regtype, 'boolean'::regtype, 'smallint'::regtype, 'integer'::regtype, 'bigint'::regtype,
-			'numeric'::regtype, 'date'::regtype, 'timestamptz'::regtype) then ' ' || a.atttypid::regtype else '' end
-	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-		cross join lateral unnest(string_to_array(encode(t.tgargs, 'escape'), '\000')) with ordinality v (col, nr)
-		left join pg_attribute a on a.attrelid = c.oid and a.attname = v.col and a.attnum > 0 and not a.attisdropped
-	where t.tgfoid = 'platform.trace()'::regprocedure and v.nr <= t.tgnargs and t.tgparentid = 0 order by 1` // a partition may have one of its own
-
-// kept finds the three columns that platform.trace leaves out when one of them is not what its name says.
-const kept = `select c.oid::regclass || '.' || a.attname || ' ' || a.atttypid::regtype
-	from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
-	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and (a.attname = 'updated_at' and a.atttypid <> 'timestamptz'::regtype or a.attname = 'updated_by' and a.atttypid <> 'bigint'::regtype
-			or a.attname = 'version' and a.atttypid not in ('integer'::regtype, 'bigint'::regtype))
-	order by 1`
 
 func TestStructureKeepsNothingInBookkeeping(t *testing.T) {
 	d := dbtest.New(t)
@@ -885,17 +802,6 @@ func TestOwnerRunsNoPlantedCode(t *testing.T) {
 		}
 	})
 }
-
-// careless finds functions that name a type or table of PostgreSQL without pg_catalog. An ordinary function of
-// a trigger counts too: it runs as the owner when a cascade changes the row. It reads messages and comments
-// too: use another word there. Words such as bigint can only mean the type of PostgreSQL, and functions and
-// operators are never searched in the temporary schema.
-const careless = `select distinct p.oid::regprocedure || ': ' || y.typname
-	from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-		join pg_type y on y.typnamespace = 'pg_catalog'::regnamespace and p.prosrc ~* ('(^|[^[:alnum:]_.$])' || y.typname || '($|[^[:alnum:]_$])')
-	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and not exists (select from pg_get_keywords() k where k.word = y.typname and k.catcode in ('R', 'C'))
-	order by 1`
 
 func TestStructureNamesTypesWithTheirSchema(t *testing.T) {
 	d := dbtest.New(t)

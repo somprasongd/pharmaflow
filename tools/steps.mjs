@@ -11,7 +11,7 @@ import { scenarioProblems } from './scenarios.mjs'
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
-const alsoRead = { 'tools/gate-memory.test.mjs': /^(package-lock|web\/package)\.json$/, 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/, 'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/ }
+const alsoRead = { 'tools/gate-memory.test.mjs': /^(package-lock|web\/package)\.json$/, 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum)|internal\/platform\/jobs\/testdata\/.*)$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/, 'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/ }
 const isTest = (f) => /\.test\.mjs$/.test(f)
 
 export const reads = {
@@ -30,6 +30,7 @@ export async function lintGo(root, system, ...args) {
 
 /** { name, reads, run }. A step without reads runs every time. */
 export function checks(root) {
+  const alsoRan = ['--test-reporter=spec', '--test-reporter-destination=stdout', `--test-reporter=${new URL('./node-results.mjs', import.meta.url).href}`, '--test-reporter-destination=stderr']
   const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args)
   return [
     { name: 'รูปแบบโค้ด Go', run: () => gofmt(root) },
@@ -44,7 +45,7 @@ export function checks(root) {
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
       name: file,
       reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || alsoRead[file]?.test(f) === true,
-      run: node('.', '--test', file),
+      run: node('.', '--test', ...alsoRan, file),
     })),
   ]
 }
@@ -58,7 +59,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|impact|run|pinned|test)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|impact|run|pinned|test)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 // Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.

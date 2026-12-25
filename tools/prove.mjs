@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { bin, git, refuse, root as here } from './run.mjs'
+import { bin, git, given, refuse, root as here } from './run.mjs'
 import { parseScenarios } from './scenarios.mjs'
 import { stoppable, tellLeft, trial } from './trial.mjs'
 import { treeOf } from './verify.mjs'
@@ -188,9 +188,10 @@ export async function prove(root, text, { db, signal, docker, limit = 6 * 60_000
   return breaks
 }
 
-/** The scenarios that this change adds or edits and that no break is written for. A person looks at those with (manual: ...). */
+/** The scenarios that this change adds or edits and that no break is written for. A person looks at those with (manual: ...). Returns undefined when there is no main to compare with. */
 export function without(root, breaks) {
   const main = spawnSync('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
+  if (!main) return undefined
   const files = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'test/scenarios']).split('\0').filter((f) => f.endsWith('.md') && existsSync(join(root, f)))
   return [...new Set(files)].sort().flatMap((f) => {
     const was = new Set(parseScenarios(spawnSync('git', ['show', `${main}:${f}`], { cwd: root, encoding: 'utf8' }).stdout).map((s) => s.id + s.line))
@@ -218,8 +219,8 @@ ${breaks.map((b) => `| ${b.scenario} | ${cell(`${b.file}:${b.line}`)} | ${what(b
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { DB, WORKERS } = process.env
-  const FILE = process.env.FILE || '.verify/breaks.json'
+  const { DB, WORKERS } = given
+  const FILE = given.FILE || '.verify/breaks.json'
   await stoppable(async (signal) => {
     const file = resolve(here, FILE)
     if (!existsSync(file)) refuse(`ไม่มีไฟล์ ${FILE} ให้เขียนรายการ [{ "scenario": "gate/S5", "file": "tools/publish.mjs", "old": "ข้อความเดิม", "new": "ข้อความที่ผิด" }] ใส่ "test" และ "note" เพิ่มได้`)
@@ -228,7 +229,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const caught = breaks.filter((b) => b.result === 'caught').length
     console.log(`${table(breaks)}\n\nจับได้ ${caught} จาก ${breaks.length} ข้อ`)
     const rest = without(here, breaks)
-    if (rest.length) console.log(`scenario ที่งานนี้เพิ่มหรือแก้ แต่ไม่มีในรายการ: ${rest.join(', ')}`)
+    if (!rest) console.log('ตรวจไม่ได้ว่า scenario ใดขาดในรายการ เพราะไม่มี origin/main หรือไม่มีจุดร่วมกับมัน ให้รัน git fetch origin main')
+    else if (rest.length) console.log(`scenario ที่งานนี้เพิ่มหรือแก้ แต่ไม่มีในรายการ: ${rest.join(', ')}`)
     return caught === breaks.length ? 0 : 1
   })
 }

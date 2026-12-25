@@ -11,16 +11,18 @@ import { golangciLint } from './pinned.mjs'
 import { root } from './run.mjs'
 import { checks, lintGo, systems } from './steps.mjs'
 
-test('gate/S19 Go code does not run SQL of its own', async () => {
-  const folder = 'tools/testdata/sql'
-  const lines = readFileSync(`${root}/${folder}/sql.go`, 'utf8').split(/\r?\n/)
+for (const [folder, file, least, name] of [
+  ['tools/testdata/sql', 'sql.go', 15, 'gate/S19 Go code does not run SQL of its own'],
+  ['internal/platform/jobs/testdata/river', 'river.go', 10, 'gate/S34 Go code does not hand SQL to River'],
+]) test(name, async () => {
+  const lines = readFileSync(`${root}/${folder}/${file}`, 'utf8').split(/\r?\n/)
   const want = lines.flatMap((l, i) => (l.endsWith('want') ? [i + 1] : []))
   // Another lint may be running at the same time.
   const { error, stdout, stderr } = spawnSync(await golangciLint(), ['run', '--allow-parallel-runners', '--output.json.path=stdout', '--show-stats=false', `./${folder}`], { cwd: root, encoding: 'utf8' })
   assert.ifError(error)
   assert.ok(stdout.startsWith('{'), stdout + stderr)
-  const found = JSON.parse(stdout.split('\n')[0]).Issues.filter((i) => i.FromLinter === 'forbidigo' && i.Pos.Filename.endsWith('sql.go')).map((i) => i.Pos.Line)
-  assert.ok(want.length > 15)
+  const found = JSON.parse(stdout.split('\n')[0]).Issues.filter((i) => i.FromLinter === 'forbidigo' && i.Pos.Filename.endsWith(`/${file}`)).map((i) => i.Pos.Line)
+  assert.ok(want.length > least)
   assert.deepEqual([...new Set(found)].sort((a, b) => a - b), want)
 })
 

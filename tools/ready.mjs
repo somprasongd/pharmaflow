@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { git, refuse, Refused, root as here } from './run.mjs'
+import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { treeOf } from './verify.mjs'
 
 const main = 'origin/main'
@@ -92,7 +92,7 @@ export async function ready(root, { issue, comments = [], gh, tool, log = consol
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { ISSUE, COMMENT = '' } = process.env
+  const { ISSUE, COMMENT = '' } = given
   try {
     await ready(here, {
       issue: ISSUE,

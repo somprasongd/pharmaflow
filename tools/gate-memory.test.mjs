@@ -56,7 +56,7 @@ test('gate/S14 which files a step reads', (t) => {
   assert.deepEqual(['tools/a.test.mjs', 'tools/a.mjs', '.gitleaks.toml', 'tools/b.test.mjs'].map(a.reads), [true, true, true, false])
 
   const lint = checks(root).find((c) => c.name === 'tools/gate-lint.test.mjs')
-  assert.deepEqual(['.golangci.yml', 'go.mod', 'tools/testdata/sql/sql.go', 'internal/a.go'].map(lint.reads), [true, true, true, false])
+  assert.deepEqual(['.golangci.yml', 'go.mod', 'tools/testdata/sql/sql.go', 'internal/platform/jobs/testdata/river/river.go', 'internal/a.go'].map(lint.reads), [true, true, true, true, false])
 
   const stop = checks(root).find((c) => c.name === 'tools/shortcuts.test.mjs')
   assert.deepEqual(['.claude/settings.json', 'tools/shortcuts.mjs', '.claude/skills/x/SKILL.md'].map(stop.reads), [true, true, false])
@@ -186,7 +186,7 @@ test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
 test('gate/S28 the web tests give the same result and text, whoever runs them', async (t) => {
   const before = { ...process.env }
   const as = (env) => {
-    for (const name of ['CI', 'GITHUB_ACTIONS', 'AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE']) delete process.env[name]
+    for (const name of ['CI', 'UPDATE_SNAPSHOT', 'GITHUB_ACTIONS', 'AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE']) delete process.env[name]
     Object.assign(process.env, env)
   }
   t.after(() => as(before))
@@ -197,7 +197,7 @@ test('gate/S28 the web tests give the same result and text, whoever runs them', 
     'a snapshot that is missing': [`${head}test('a', () => { expect(1).toMatchSnapshot() })\n`, /Snapshot .* mismatched/],
   }
   const r = vitestRepo(t, { 'web/src/a.test.ts': `${head}test('a', () => {})\n` })
-  for (const [who, env] of Object.entries({ person: {}, AI: { AI_AGENT: 'some-agent' }, GitHub: { CI: 'true', GITHUB_ACTIONS: 'true' } })) {
+  for (const [who, env] of Object.entries({ person: {}, 'one who saves snapshots': { UPDATE_SNAPSHOT: 'all' }, AI: { AI_AGENT: 'some-agent' }, GitHub: { CI: 'true', GITHUB_ACTIONS: 'true' } })) {
     as(env)
     for (const [what, [text, expected]] of Object.entries(bad)) {
       r.write('web/src/a.test.ts', text)
@@ -205,6 +205,7 @@ test('gate/S28 the web tests give the same result and text, whoever runs them', 
       assert.ok(!got.ok, `${who}: ${what}`)
       assert.match(got.text, expected, `${who}: ${what}: ${got.text}`)
       assert.ok(!got.text.includes('\x1b'), `${who}: ${JSON.stringify(got.text)}`)
+      assert.ok(!/NO_COLOR|FORCE_COLOR/.test(got.text), `a warning about colours: ${got.text}`)
     }
   }
 })
@@ -239,6 +240,61 @@ test('gate/S26 a web test file in which every test was skipped did not pass', as
   r.write('web/src/a.test.ts', `${checksA}test.skip('b', () => {})\n`)
   const some = await r.web()
   assert.ok(some.ok, 'one test ran, and the skipped one is on the list for the owner')
+})
+
+test('gate/S31 the result of the web tests names those that were skipped', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.ts': 'export const a = 1\n' })
+  r.write('web/src/a.test.ts', `${checksA}test('b', (ctx) => ctx.skip())\ntest.todo('c')\nconst { fails } = test\nfails('d', () => { expect(a).toBe(2) })\n`)
+  const { ok, text } = await r.web()
+  assert.ok(ok && /^\s*ข้าม 3 ข้อใน web\/src\/a\.test\.ts: b, c, d$/m.test(text), text)
+})
+
+test('gate/S32 tests outside web run like those in it', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n', 'tools/b.test.mjs': "throw new Error('not for Vitest')\n", 'spikes/c.test.ts': "throw new Error('not checked')\n" })
+  cpSync(join(root, 'web/vite.config.ts'), join(r.root, 'web/vite.config.ts'))
+  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
+  r.write('a.go', 'package a\n')
+  const env = { ...process.env, ...sameForAll, PF_DEV_DATABASE_URL: 'postgres://nowhere' }
+  delete env.NODE_TEST_CONTEXT
+  const { scripts } = JSON.parse(readFileSync(join(root, 'web/package.json'), 'utf8'))
+  // make verify, make test and npm test.
+  const all = async () => [
+    (await r.web()),
+    ...[[['tools/test.mjs'], r.root], [[join(root, 'node_modules/vitest/vitest.mjs'), ...scripts.test.split(' ').slice(1)], join(r.root, 'web')]].map(([args, cwd]) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env })
+      return { ok: status === 0, text: stdout + stderr }
+    }),
+  ]
+  for (const [file, text] of Object.entries({ 'packages/rules/src/price.test.ts': checksA, 'design-system/tokens.test.mjs': checksA })) {
+    r.write(file, text)
+    r.write(file.replace(/[^/]+$/, 'a.ts'), 'export const a = 1\n')
+  }
+  for (const { ok, text } of await all()) assert.ok(ok && /รัน 3 ไฟล์|Test Files +3 passed/.test(text), text)
+  r.write('packages/rules/src/a.ts', 'export const a = 2\n')
+  for (const { ok, text } of await all()) assert.ok(!ok && /FAIL .*packages\/rules\/src\/price\.test\.ts/.test(text), text)
+})
+
+test('gate/S33 only a test that passes on the same code may be unsteady', async (t) => {
+  const r = shop(t)
+  const failing = { 'web/src/features/sale/sale.test.tsx': true }
+  assert.equal((await verified(r, failing)).ok, false)
+  r.write('docs/a.md', 'a\n')
+  const after = await verified(r)
+  assert.ok(after.ok && !after.text.includes('อาจไม่นิ่ง'), after.text)
+  r.write('docs/a.md', 'b\n')
+  assert.equal((await verified(r, failing)).ok, false)
+  const same = await verified(r)
+  assert.ok(same.ok && /sale\.test\.tsx: .*อาจไม่นิ่ง/.test(same.text), same.text)
+  assert.ok(!/stock\.test\.tsx: /.test(same.text), same.text)
+})
+
+test('gate/S24 a file that Vitest ran twice passed only when it did both times', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': "import { expect, test } from 'vitest'\ntest('a', () => { expect(import.meta.env.MODE).toBe('good') })\n" })
+  for (const modes of [['good', 'bad'], ['bad', 'good'], ['good', 'fine']]) {
+    r.write('web/vitest.config.mjs', `export default { test: { projects: ${JSON.stringify(modes.map((mode) => ({ test: { name: mode, env: { MODE: mode } } })))} } }\n`)
+    const { results } = await realVitest(r.root, ['web/src/a.test.ts'])
+    assert.deepEqual([...results], [['web/src/a.test.ts', false]], modes.join())
+  }
 })
 
 test('gate/S14 the tests of the web gate run again after an update of Vitest or a change of npm test', () => {

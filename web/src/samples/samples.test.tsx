@@ -84,9 +84,24 @@ const looks: Look[] = [
   look(DataTable, 'empty', (props) => props.rows.length === 0),
 ]
 
-// It opens every dialog of the page, which takes more than the usual 5 seconds on a busy machine.
+/** Milliseconds of this thread alone, so other programs do not count. */
+async function took(work: () => Promise<unknown>) {
+  const start = process.threadCpuUsage()
+  await work()
+  const { user, system } = process.threadCpuUsage(start)
+  return (user + system) / 1000
+}
+
+const long = <ul>{Array.from({ length: 4000 }, (_, i) => <li key={i}><button type="button">{i}</button></li>)}</ul>
+
+// It opens every dialog of the page, which takes more than the usual 5 seconds on a busy machine. So the clock only
+// stops a test that hangs, and a page that got slow is found against a long list on the same machine: usual is 2 times.
 test('ui/S15 the sample page has every component, in every look', { timeout: 30_000 }, async () => {
-  const shown = await everything()
+  // The list goes again: a dialog looks at everything that is on the page.
+  const once = () => took(async () => (await mount(long))(null))
+  const usual = Math.min(await once(), await once())
+  let shown: Shown[] = []
+  expect(await took(async () => { shown = await everything() })).toBeLessThan(6 * usual)
   expect(components.length).toBeGreaterThan(30)
   expect(components.filter(([, component]) => !shown.some(({ type }) => type === component)).map(([name]) => name)).toEqual([])
   expect(looks.filter(([, on]) => !shown.some(on)).map(([name]) => name)).toEqual([])

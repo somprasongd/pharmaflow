@@ -276,6 +276,23 @@ test('chores/S18 scenarios of this change that no break is written for are named
   assert.match(stdout, /จับได้ 1 จาก 1 ข้อ\n.*: sale\/S4, stock\/S1$/m)
 })
 
+test('chores/S19 without main nobody can say which scenarios have no break, and it says so', (t) => {
+  const r = program(t)
+  r.write('test/scenarios/sale.md', 'S1 a\nS2 b\n')
+  r.commit('sale')
+  const said = /^ตรวจไม่ได้ว่า scenario ใดขาดในรายการ .*git fetch origin main$/m
+  const broken = js('sale/S2', '=> 1', '=> 3')
+  const none = command(r)(broken)
+  assert.equal(none.status, 0, 'it is only said')
+  assert.match(none.stdout, said)
+  assert.ok(!none.stdout.includes('แต่ไม่มีในรายการ'), none.stdout)
+  // A main that shares no commit with this branch.
+  r.git('update-ref', 'refs/remotes/origin/main', r.git('commit-tree', '-m', 'other', 'HEAD^{tree}').trim())
+  assert.match(command(r)(broken).stdout, said)
+  r.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  assert.doesNotMatch(command(r)(broken).stdout, said)
+})
+
 test('gate/S14 these tests run again after an update of Vitest or of what TypeScript asks for', () => {
   for (const f of ['package-lock.json', 'web/tsconfig.json']) assert.ok(checks(root).find((c) => c.name === 'tools/prove.test.mjs').reads(f), f)
 })

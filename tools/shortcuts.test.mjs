@@ -45,11 +45,21 @@ test('chores/S17 the command for make trial is looked into', () => {
   for (const command of ['make trial CMD="go test ./..."', 'make trial CMD="grep -rn \'gh pr merge\' docs"', 'echo make trial CMD="gh pr merge 1"', 'make trial CMD="git push origin work"', 'CMD= make trial', "make trial CMD:='go test ./...'"]) assert.equal(shortcut(command, 'work'), undefined, command)
 })
 
+// Milliseconds of this thread alone, so other programs do not count. The best of three, because the first one also compiles.
+const took = (f) => Math.min(...[1, 2, 3].map(() => {
+  const start = process.threadCpuUsage()
+  f()
+  const { user, system } = process.threadCpuUsage(start)
+  return (user + system) / 1000
+}))
+
+// Against as much text in commands of the usual length, on the same machine right now. Usual is 0 to 12 times.
 test('merge/S9 a long command does not take long', () => {
+  const usual = 'cd ../m && git commit -m "Add a price" && git push origin work 2>&1 | tail -3'
   for (const command of [`echo ${'1'.repeat(60000)}`, `cat <<E\n${'\n'.repeat(20000)}`, `echo "${'a '.repeat(60000)}`, `${'echo a <<E\n'.repeat(2000)}`, `git commit -m '${"\\\\".repeat(30000)}'`]) {
-    const start = Date.now()
-    shortcut(command, 'work')
-    assert.ok(Date.now() - start < 1000, command.slice(0, 20))
+    const short = took(() => { for (let n = 0; n < command.length; n += usual.length) shortcut(usual, 'work') })
+    const long = took(() => shortcut(command, 'work'))
+    assert.ok(long < 50 * short, `${command.slice(0, 20)}: ${long} ms, and ${short} ms in short commands`)
   }
 })
 

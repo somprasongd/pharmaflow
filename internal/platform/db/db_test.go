@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -46,11 +47,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 //   - data, always when it adds a table or a column: SQL that gives each new table a row and each new
 //     column a value in at least one row. It runs right after that version. When two columns exclude
 //     each other, add a row for each.
-//   - changed, only when it renames or removes a column or gives it other values on purpose: the old
-//     name, and the new name when the values must still be there, or "" to stop comparing them.
-//     For example 4: {"org.shop.name": "title"}. It counts only for an upgrade over that version.
-//
-// A reviewer must check every entry in changed: "" hides lost data, and make verify does not report it.
+//   - changed in exceptions_test.go, only when it changes on purpose what a shop already has.
 var (
 	data = map[int64]string{
 		3: `insert into org.organization (name) values ('group');
@@ -65,11 +62,10 @@ var (
 			insert into platform.river_queue (name, updated_at, paused_at) values ('default', now(), now());
 			insert into platform.river_notification (payload, topic) values ('x', 'x');`,
 	}
-	changed = map[int64]map[string]string{}
 )
 
 // upgrades tries every version from since on as the one that a shop has. It returns what went wrong.
-func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]string, since int64) (wrong []string) {
+func upgrades(t *testing.T, data map[int64]string, changed changes, since int64) (wrong []string) {
 	t.Helper()
 	versions, err := db.Versions(dbtest.Empty(t).Owner)
 	if err != nil {
@@ -78,6 +74,16 @@ func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]
 	for version := range data {
 		if !slices.Contains(versions, version) {
 			wrong = append(wrong, fmt.Sprintf("data for version %d, which does not exist", version))
+		}
+	}
+	for version, all := range changed {
+		if !slices.Contains(versions, version) {
+			wrong = append(wrong, fmt.Sprintf("changed for version %d, which does not exist", version))
+		}
+		for name, c := range all {
+			if strings.TrimSpace(c.why) == "" {
+				wrong = append(wrong, fmt.Sprintf("changed for version %d does not say why %s changes", version, name))
+			}
 		}
 	}
 	for i, from := range versions {
@@ -94,7 +100,7 @@ func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]
 // upgrade takes a new database through the versions in had, with the rows of data, and from there over
 // those in left to the newest in one go, as a shop that skips versions does. A migration may add
 // columns and rows, but every value that was there must still be there.
-func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map[int64]map[string]string) (wrong []string) {
+func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed changes) (wrong []string) {
 	t.Helper()
 	ctx, d := t.Context(), dbtest.Empty(t)
 	problem := func(format string, about ...any) { wrong = append(wrong, fmt.Sprintf(format, about...)) }
@@ -132,30 +138,64 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 	after := content(t, d.Owner)
 	for table, rows := range before {
 		for _, row := range rows {
-			want := map[string]string{} // the values of row, by the names that the columns have now
-			for column, value := range row {
-				for _, version := range left {
-					if name, ok := changed[version][table+"."+column]; ok {
-						column = name
-					}
-				}
-				if column != "" {
-					want[column] = value
-				}
-			}
-			if !slices.ContainsFunc(after[table], func(now map[string]string) bool {
+			name, want := changed.over(left, table, row)
+			if name != "" && !slices.ContainsFunc(after[name], func(now map[string]string) bool {
 				for column, value := range want {
-					if now[column] != value {
+					if text, ok := now[column]; !ok || !value.is(text) {
 						return false
 					}
 				}
 				return true
 			}) {
-				problem("%s lost or changed %v", table, want)
+				problem("%s lost or changed %v", table, row)
 			}
 		}
 	}
 	return wrong
+}
+
+// value is one that a shop had, as JSON, with what later versions may have done to it.
+type value struct {
+	text          string
+	filled, scale bool
+}
+
+func (v value) is(now string) bool {
+	if v.text == now || v.filled && v.text == "null" {
+		return true
+	}
+	a, isNumber := new(big.Rat).SetString(v.text)
+	b, stillNumber := new(big.Rat).SetString(now)
+	return v.scale && isNumber && stillNumber && a.Cmp(b) == 0
+}
+
+// over takes a row through the versions: the name that its table has after them, or "" when it is gone, and its
+// values by the names that the columns have then.
+func (all changes) over(versions []int64, table string, row map[string]string) (string, map[string]value) {
+	values := map[string]value{}
+	for column, text := range row {
+		values[column] = value{text: text}
+	}
+	for _, version := range versions {
+		next := map[string]value{}
+		for column, v := range values {
+			c, ok := all[version][table+"."+column]
+			v.filled, v.scale = v.filled || c.filled, v.scale || c.scale
+			switch {
+			case !ok || c.now == "" && (c.filled || c.scale):
+				next[column] = v
+			case c.now != "":
+				next[c.now] = v
+			}
+		}
+		values = next
+		if c, ok := all[version][table]; ok {
+			if table = c.now; table == "" {
+				return "", nil
+			}
+		}
+	}
+	return table, values
 }
 
 // content returns the rows of every table. Each value is written as JSON, so an empty column is null.
@@ -188,12 +228,16 @@ func TestMigrateFindsLostData(t *testing.T) {
 	const box, code = "create table stock.box (id bigint, name text)", "alter table org.shop add column code text"
 	const rename = "alter table org.shop rename column name to title"
 	const boxRow, codeValue = "insert into stock.box values (1, 'old');", "update org.shop set code = 'x' where id = 1;"
-	type names = map[int64]map[string]string
+	const price = "alter table org.shop add column price numeric(10, 2)"
+	const priceValue = "update org.shop set price = 5.25 where id = 1;"
+	type names = map[string]change
+	renamed := func(now string) change { return change{why: "test", now: now} }
+	gone := change{why: "test"}
 	for _, c := range []struct {
 		name    string
 		up      []string // versions 4, 5 and so on
 		data    map[int64]string
-		changed names
+		changed changes
 		want    []string // the start of each problem
 	}{
 		{name: "nothing wrong", up: []string{box + ";" + code, "insert into stock.box values (2, 'new')"}, data: map[int64]string{4: boxRow + codeValue}},
@@ -220,18 +264,57 @@ func TestMigrateFindsLostData(t *testing.T) {
 		{name: "column renamed", up: []string{rename},
 			want: []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed"}},
 		{name: "column renamed twice on purpose", up: []string{rename, "alter table org.shop rename column title to label"},
-			changed: names{4: {"org.shop.name": "title"}, 5: {"org.shop.title": "label"}}},
+			changed: changes{4: names{"org.shop.name": renamed("title")}, 5: names{"org.shop.title": renamed("label")}}},
 		{name: "column renamed on purpose without its values", up: []string{"alter table org.shop add column title text not null default ''; alter table org.shop drop column name"},
-			changed: names{4: {"org.shop.name": "title"}},
+			changed: changes{4: names{"org.shop.name": renamed("title")}},
 			want:    []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed"}},
 		{name: "shop moved while its name is removed on purpose", up: []string{"alter table org.shop drop column name; update org.shop set legal_entity_id = 2 where id = 2"},
-			changed: names{4: {"org.shop.name": ""}},
+			changed: changes{4: names{"org.shop.name": gone}},
 			want:    []string{"from 3: org.shop lost or changed"}},
 		{name: "column changed on purpose and wiped later", up: []string{"update org.shop set name = upper(name)", "update org.shop set name = ''"},
-			changed: names{4: {"org.shop.name": ""}},
+			changed: changes{4: names{"org.shop.name": gone}},
 			want:    []string{"from 4: org.shop lost or changed", "from 4: org.shop lost or changed"}},
+
+		{name: "db/S26 table renamed", up: []string{box, "alter table stock.box rename to pack"}, data: map[int64]string{4: boxRow},
+			want: []string{"from 4: stock.box lost or changed"}},
+		{name: "db/S26 table renamed on purpose, with a column then and one later", data: map[int64]string{4: boxRow},
+			up:      []string{box, "alter table stock.box rename column name to title; alter table stock.box rename to pack", "alter table stock.pack rename column title to label"},
+			changed: changes{5: names{"stock.box": renamed("stock.pack"), "stock.box.name": renamed("title")}, 6: names{"stock.pack.title": renamed("label")}}},
+		{name: "db/S26 table moved on purpose", up: []string{box, "alter table stock.box set schema purchase"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": renamed("purchase.box")}}},
+		{name: "db/S26 table moved on purpose and a value lost", up: []string{box, "alter table stock.box set schema purchase; update purchase.box set name = 'new'"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": renamed("purchase.box")}},
+			want:    []string{"from 4: stock.box lost or changed"}},
+		{name: "db/S26 table dropped on purpose", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": gone}}},
+		{name: "db/S26 table wiped before the version that drops it", up: []string{box, "delete from stock.box", "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{6: names{"stock.box": gone}},
+			want:    []string{"from 5: stock.box is empty"}},
+		{name: "db/S26 no reason", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": {why: " "}}},
+			want:    []string{"changed for version 5 does not say why stock.box changes"}},
+		{name: "db/S26 no such version", changed: changes{4: names{"org.shop": gone}},
+			want: []string{"changed for version 4, which does not exist"}},
+
+		{name: "db/S27 empty column filled", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
+			want: []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 empty column filled on purpose", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
+			changed: changes{5: names{"org.shop.code": {why: "test", filled: true}}}},
+		{name: "db/S27 empty column filled on purpose, over a value", up: []string{code, "update org.shop set code = 'new'"}, data: map[int64]string{4: codeValue},
+			changed: changes{5: names{"org.shop.code": {why: "test", filled: true}}},
+			want:    []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 more decimals", up: []string{price, "alter table org.shop alter column price type numeric(12, 4)"}, data: map[int64]string{4: priceValue},
+			want: []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 more decimals and another name on purpose", up: []string{price, "alter table org.shop alter column price type numeric(12, 4); alter table org.shop rename column price to cost"}, data: map[int64]string{4: priceValue},
+			changed: changes{5: names{"org.shop.price": {why: "test", scale: true, now: "cost"}}}},
+		{name: "db/S27 fewer decimals than a value has", up: []string{price, "alter table org.shop alter column price type numeric(10, 1)"}, data: map[int64]string{4: priceValue},
+			changed: changes{5: names{"org.shop.price": {why: "test", scale: true}}},
+			want:    []string{"from 4: org.shop lost or changed"}},
 	} {
-		t.Run("db/S17 "+c.name, func(t *testing.T) {
+		if !strings.HasPrefix(c.name, "db/S") {
+			c.name = "db/S17 " + c.name
+		}
+		t.Run(c.name, func(t *testing.T) {
 			restore, err := db.ReplaceMigrations(c.up...)
 			if err != nil {
 				t.Fatal(err)

@@ -10,7 +10,7 @@ export const unstable = 'เคยไม่ผ่านทั้งที่ไ�
 export async function webTests(root, memory, since, parts, vitest = realVitest) {
   const tests = memory.files.filter((f) => /^(web|design-system|packages)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f))
   const key = (test) => memory.key(test, () => false, memory.tree)
-  const { failure, errors, results, empty = [] } = tests.length ? await vitest(root, tests) : { errors: 0, results: new Map() }
+  const { failure, errors, results, empty = [], skipped = [] } = tests.length ? await vitest(root, tests) : { errors: 0, results: new Map() }
   for (const [test, ok] of results) if (!ok) parts.push({ key: key(test), ok })
   const without = failure ? empty : [...results].filter(([, ok]) => !ok).map(([test]) => test)
   const missing = tests.filter((test) => !results.has(test))
@@ -20,15 +20,16 @@ export async function webTests(root, memory, since, parts, vitest = realVitest) 
     missing.length && `Vitest ไม่ได้รัน ${missing.join(', ')}`,
   ].filter(Boolean).join('\n')
   if (wrong) throw failure || without.length ? new Refused(wrong) : new Error(wrong)
-  return [`รัน ${tests.length} ไฟล์`, ...tests.filter((test) => memory.failed(key(test))).map((test) => `${test}: ${unstable}`)].join('\n')
+  return [`รัน ${tests.length} ไฟล์`, ...skipped.map(([test, names]) => `ข้าม ${names.length} ข้อใน ${test}: ${names.join(', ')}`), ...tests.filter((test) => memory.failed(key(test))).map((test) => `${test}: ${unstable}`)].join('\n')
 }
 
 /** Vitest without its cache on disk, which does not notice a change in a style sheet that another one imports. */
 export const vitestRun = () => [bin('vitest'), 'run', '--fsModuleCache=false']
 
 // Vitest looks at who runs it. Outside CI it lets test.only hide the other tests and writes a snapshot that
-// is missing, and for an AI it writes no colour. The gate runs it as on GitHub, always without colour.
-export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined }
+// is missing, and for an AI it writes no colour. The gate runs it as on GitHub, always without colour. Its
+// setting for snapshots counts for more than CI does.
+export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined, UPDATE_SNAPSHOT: undefined }
 
 export async function realVitest(at, tests) {
   // Vitest finds and names files by where they really are, so a link in the path would match none of them.
@@ -41,8 +42,11 @@ export async function realVitest(at, tests) {
     const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, ...sameForAll, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
     if (!existsSync(report)) throw failure ?? new Error('Vitest ไม่ได้เขียนผล')
     const { files, errors } = JSON.parse(readFileSync(report, 'utf8'))
-    const ran = files.map(([f, state, count]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), state, count])
-    return { failure, errors, results: new Map(ran.map(([f, state, count]) => [f, count > 0 && state === 'passed'])), empty: ran.filter(([, , count]) => !count).map(([f]) => f) }
+    const ran = files.map(([f, ...more]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), ...more])
+    // Vitest runs a file once for each of its projects. It passed only when it did every time.
+    const results = new Map()
+    for (const [f, state, count] of ran) results.set(f, results.get(f) !== false && count > 0 && state === 'passed')
+    return { failure, errors, results, empty: ran.filter(([, , count]) => !count).map(([f]) => f), skipped: ran.filter(([, , count, names]) => count && names.length).map(([f, , , names]) => [f, names]) }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
