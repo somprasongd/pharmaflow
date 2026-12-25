@@ -76,8 +76,8 @@ func NewShelf(d *db.DB, s *Store) *Shelf {
 // The name is claimed first, then the file is stored, then the row takes the place of the claim. Nobody removes a file
 // with a claim or a row (docs/design/08-tech-stack.md section 11). When something fails, the file stays without a row,
 // and that does no harm: nobody can open it, because Open begins with the row, and nothing can read a prescription,
-// because its key was only here. After any error the caller sends the file again. What stays is removed by the weekly
-// check, which is not built yet.
+// because its key was only here. After any error the caller sends the file again. Compare notes what stays, and nothing
+// removes it yet.
 func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, action, reason string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	secret, known := sealed[kind]
 	if !known {

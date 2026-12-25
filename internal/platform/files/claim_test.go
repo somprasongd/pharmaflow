@@ -53,7 +53,8 @@ func now() error { return nil }
 // old makes a file one that has had no row for long enough.
 func old(t *testing.T, owner *pgxpool.Pool, name string) {
 	t.Helper()
-	run(t, owner, "insert into platform.file_loose values ('"+name+"', now(), now() - interval '30 days', 4, now(), gen_random_uuid())")
+	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = gen_random_uuid(), started_at = now();
+		insert into platform.file_loose select '`+name+`', now(), now() - interval '30 days', 4, started_at, epoch from platform.file_check`)
 }
 
 func oddly(s *Shelf) *odd {

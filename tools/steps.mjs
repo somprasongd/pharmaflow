@@ -8,7 +8,7 @@ import { golangciLint } from './pinned.mjs'
 import { bin, git, refuse, run } from './run.mjs'
 import { scenarioProblems } from './scenarios.mjs'
 
-const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
+const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$|^design-system\/tokens\.mjs$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
 // What a test of the tools reads besides the tools. node-reads.mjs fails the test when a file that it opens itself is

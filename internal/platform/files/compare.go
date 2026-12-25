@@ -15,8 +15,8 @@ import (
 // How a comparison ended, as platform.file_check has it. The page with the health of the system will show it (OPS-04).
 const (
 	good        = "good"
-	problems    = "problems"     // a few rows have no file, or a damaged one
-	manyMissing = "many_missing" // so many that it is more likely another disk, or none
+	problems    = "problems"     // rows without their file, or with one that is damaged or cannot be read
+	manyMissing = "many_missing" // so many that it is more likely another disk, or none. The next one is in a day
 	unreachable = "unreachable"  // nothing is known, and the next try goes on
 )
 
@@ -37,7 +37,7 @@ func (s *Shelf) Compare(ctx context.Context) error {
 		return err
 	}
 	began := time.Now()
-	now := filesdb.SaveCheckParams{Turn: c.Turn, AfterID: c.AfterID, RowsChecked: c.RowsChecked, Missing: c.Missing, Damaged: c.Damaged}
+	now := filesdb.SaveCheckParams{Turn: c.Turn, AfterID: c.AfterID, RowsChecked: c.RowsChecked, Missing: c.Missing, Damaged: c.Damaged, Unreadable: c.Unreadable}
 	err = s.list(ctx, c, &now)
 	for err == nil {
 		var page []filesdb.FilesToCheckRow
@@ -50,15 +50,10 @@ func (s *Shelf) Compare(ctx context.Context) error {
 		if len(page) == 0 {
 			return s.finish(ctx, now)
 		}
-		missing, damaged, failed := s.look(ctx, page)
-		if err = failed; err != nil {
+		if err = s.look(ctx, page, &now); err != nil {
 			break
 		}
 		now.AfterID, now.RowsChecked = page[len(page)-1].ID, now.RowsChecked+int64(len(page))
-		now.Missing, now.Damaged = now.Missing+missing, now.Damaged+damaged
-		if now.Missing > 10 && now.Missing > now.RowsChecked/10 {
-			return s.finish(ctx, now)
-		}
 		now.Seconds = 3600
 		if time.Since(began) > s.pause {
 			now.Seconds = 0
@@ -76,7 +71,7 @@ func (s *Shelf) Compare(ctx context.Context) error {
 
 // list tells the database which files there are, and counts them only when it got to the end.
 func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.SaveCheckParams) error {
-	if err := s.store.Check(ctx); err != nil && !errors.Is(err, ErrUnchecked) {
+	if err := s.works(ctx); err != nil {
 		return err
 	}
 	var files, loose int64
@@ -109,28 +104,47 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 	return nil
 }
 
-// look says how many of these files are missing or damaged. It asks three times before it says so.
-func (s *Shelf) look(ctx context.Context, page []filesdb.FilesToCheckRow) (missing, damaged int64, err error) {
+// works is nil when the storage can be used, and ErrUnavailable when not, also when it does not give back what it got.
+func (s *Shelf) works(ctx context.Context) error {
+	err := s.store.Check(ctx)
+	switch {
+	case errors.Is(err, ErrUnchecked):
+		return nil
+	case errors.Is(err, ErrMissing), errors.Is(err, ErrDamaged):
+		return &trouble{why: err}
+	}
+	return err
+}
+
+// look counts which of these files are missing, damaged or cannot be read. It asks three times before it says so. When
+// the storage itself does not work, it counts nothing: a single bad file must not keep the others from being looked at.
+func (s *Shelf) look(ctx context.Context, page []filesdb.FilesToCheckRow, now *filesdb.SaveCheckParams) error {
+	var missing, damaged, unreadable int64
 	for try := range 3 {
 		if try > 0 {
 			select {
 			case <-ctx.Done():
-				return 0, 0, ctx.Err()
+				return ctx.Err()
 			case <-time.After(s.again):
 			}
 		}
 		var bad []filesdb.FilesToCheckRow
-		missing, damaged = 0, 0
+		missing, damaged, unreadable = 0, 0, 0
 		for _, one := range page {
 			switch err := s.store.Verify(ctx, one.StorageKey); {
+			case err == nil:
+				continue
 			case errors.Is(err, ErrMissing):
 				missing++
 			case errors.Is(err, ErrDamaged):
 				damaged++
-			case err != nil:
-				return 0, 0, err
+			case errors.Is(err, ErrUnavailable):
+				if err := s.works(ctx); err != nil {
+					return err
+				}
+				unreadable++
 			default:
-				continue
+				return err
 			}
 			bad = append(bad, one)
 		}
@@ -138,17 +152,18 @@ func (s *Shelf) look(ctx context.Context, page []filesdb.FilesToCheckRow) (missi
 			break
 		}
 	}
-	return missing, damaged, nil
+	now.Missing, now.Damaged, now.Unreadable = now.Missing+missing, now.Damaged+damaged, now.Unreadable+unreadable
+	return ctx.Err()
 }
 
 func (s *Shelf) finish(ctx context.Context, now filesdb.SaveCheckParams) error {
-	counts := []log.Attr{log.Count("rows", now.RowsChecked), log.Count("missing", now.Missing), log.Count("damaged", now.Damaged),
+	counts := []log.Attr{log.Count("rows", now.RowsChecked), log.Count("missing", now.Missing), log.Count("damaged", now.Damaged), log.Count("unreadable", now.Unreadable),
 		log.Count("files", now.Files.Int64), log.Count("withoutRow", now.Loose.Int64)}
 	now.Finished, now.Outcome = true, pgtype.Text{String: good, Valid: true}
 	switch {
 	case now.Missing > 10 && now.Missing > now.RowsChecked/10:
-		now.Outcome.String = manyMissing
-	case now.Missing+now.Damaged > 0:
+		now.Seconds, now.Outcome.String = 24*3600, manyMissing
+	case now.Missing+now.Damaged+now.Unreadable > 0:
 		now.Outcome.String = problems
 	}
 	if err := s.save(ctx, now); err != nil {
@@ -156,9 +171,9 @@ func (s *Shelf) finish(ctx context.Context, now filesdb.SaveCheckParams) error {
 	}
 	switch now.Outcome.String {
 	case manyMissing:
-		log.Error(ctx, "so many files are missing that the storage is probably not the right one: look whether the disk is there and the setting is right. The comparison stopped here, and no row was changed", counts...)
+		log.Error(ctx, "so many files are missing that the storage is probably not the right one: look whether the disk is there and the setting is right. No row was changed, and the next comparison is in a day", counts...)
 	case problems:
-		log.Error(ctx, "some files are missing from the storage or damaged. No row was changed: take these files from a backup", counts...)
+		log.Error(ctx, "some files are missing from the storage, damaged or cannot be read. No row was changed: take these files from a backup", counts...)
 	default:
 		log.Info(ctx, "every row has its file", counts...)
 	}

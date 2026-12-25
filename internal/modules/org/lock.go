@@ -40,10 +40,11 @@ func (s *Service) stayActive(ctx context.Context, at Session) error {
 
 type lockScreen struct {
 	shop, device string
+	theme, mode  string
 	people       []orgdb.ListPeopleRow
 }
 
-// lockScreen is what a locked device may know: names to choose from, and nothing else about anybody.
+// lockScreen is what a locked device may know: names to choose from, and nothing else about anybody, and how it should look.
 func (s *Service) lockScreen(ctx context.Context, at Session) (l lockScreen, err error) {
 	who := db.Actor{Shop: at.Shop, Device: at.Device, Job: "lock-screen"} // nobody has said who they are
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
@@ -56,6 +57,15 @@ func (s *Service) lockScreen(ctx context.Context, at Session) (l lockScreen, err
 		if l.shop, err = q.ShopName(ctx); err != nil {
 			return err
 		}
+		look, err := q.ReadSettings(ctx, []string{themeKey})
+		if err != nil {
+			return err
+		}
+		mode, err := q.ReadColorMode(ctx, at.Device)
+		if err != nil {
+			return err
+		}
+		l.theme, l.mode = look[0].Value, mode.Value
 		l.people, err = q.ListPeople(ctx)
 		return err
 	})

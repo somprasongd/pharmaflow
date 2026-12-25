@@ -11,6 +11,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ColorMode.
+const (
+	Auto  ColorMode = "auto"
+	Dark  ColorMode = "dark"
+	Light ColorMode = "light"
+)
+
+// Valid indicates whether the value is a known member of the ColorMode enum.
+func (e ColorMode) Valid() bool {
+	switch e {
+	case Auto:
+		return true
+	case Dark:
+		return true
+	case Light:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Accountant Role = "accountant"
@@ -51,6 +72,25 @@ func (e SalesScope) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// ColorMode defines model for ColorMode.
+type ColorMode string
+
+// ColorModeChange defines model for ColorModeChange.
+type ColorModeChange struct {
+	Value ColorMode `json:"value"`
+
+	// Version The one that came with the settings
+	Version int32 `json:"version"`
+}
+
+// ColorModeSetting defines model for ColorModeSetting.
+type ColorModeSetting struct {
+	// IsSet False: nobody chose, and this is the default
+	IsSet   bool      `json:"isSet"`
+	Value   ColorMode `json:"value"`
+	Version int32     `json:"version"`
 }
 
 // DeviceSignIn defines model for DeviceSignIn.
@@ -115,9 +155,13 @@ type LegalEntityDetails struct {
 
 // LockScreen defines model for LockScreen.
 type LockScreen struct {
-	Device string           `json:"device"`
-	People []PersonToUnlock `json:"people"`
-	Shop   string           `json:"shop"`
+	ColorMode ColorMode        `json:"colorMode"`
+	Device    string           `json:"device"`
+	People    []PersonToUnlock `json:"people"`
+	Shop      string           `json:"shop"`
+
+	// Theme An id in design-system/tokens.mjs
+	Theme string `json:"theme"`
 }
 
 // Me defines model for Me.
@@ -229,6 +273,26 @@ type Seen struct {
 	Version int32 `json:"version"`
 }
 
+// SettingChange defines model for SettingChange.
+type SettingChange struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+
+	// Version The one that came with the settings
+	Version int32 `json:"version"`
+}
+
+// Settings defines model for Settings.
+type Settings struct {
+	ColorMode ColorModeSetting `json:"colorMode"`
+
+	// Shop Only for who may manage the shop
+	Shop *[]ShopSetting `json:"shop,omitempty"`
+
+	// Theme An id in design-system/tokens.mjs
+	Theme string `json:"theme"`
+}
+
 // Shop defines model for Shop.
 type Shop struct {
 	// Forms Only for who may manage the shop
@@ -290,6 +354,17 @@ type ShopPrinted struct {
 	// VatRate In hundredths of a percent: 700 is 7%
 	VatRate       *int32 `json:"vatRate"`
 	VatRegistered *bool  `json:"vatRegistered"`
+}
+
+// ShopSetting defines model for ShopSetting.
+type ShopSetting struct {
+	// IsSet False: nobody chose, and this is the default
+	IsSet bool `json:"isSet"`
+
+	// Key theme, pharmacist_lock_minutes or other_lock_minutes. A newer server may have more
+	Key     string `json:"key"`
+	Value   string `json:"value"`
+	Version int32  `json:"version"`
 }
 
 // ShopToSignIn defines model for ShopToSignIn.
@@ -381,6 +456,9 @@ type Id = int64
 // StayActiveJSONRequestBody defines body for StayActive for application/json ContentType.
 type StayActiveJSONRequestBody = Nothing
 
+// ChangeColorModeJSONRequestBody defines body for ChangeColorMode for application/json ContentType.
+type ChangeColorModeJSONRequestBody = ColorModeChange
+
 // LockDeviceJSONRequestBody defines body for LockDevice for application/json ContentType.
 type LockDeviceJSONRequestBody = Nothing
 
@@ -398,6 +476,9 @@ type ChangeLegalEntityJSONRequestBody = LegalEntityChange
 
 // ChangeMyPinJSONRequestBody defines body for ChangeMyPin for application/json ContentType.
 type ChangeMyPinJSONRequestBody = PinChange
+
+// ChangeSettingJSONRequestBody defines body for ChangeSetting for application/json ContentType.
+type ChangeSettingJSONRequestBody = SettingChange
 
 // ChangeShopJSONRequestBody defines body for ChangeShop for application/json ContentType.
 type ChangeShopJSONRequestBody = ShopChange
@@ -431,6 +512,9 @@ type ServerInterface interface {
 	// StayActive Say that somebody is using this device
 	// (POST /api/device/active)
 	StayActive(c fiber.Ctx) error
+	// ChangeColorMode Save the colour mode of the device that asks
+	// (POST /api/device/color-mode)
+	ChangeColorMode(c fiber.Ctx) error
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(c fiber.Ctx) error
@@ -455,6 +539,12 @@ type ServerInterface interface {
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
+	// GetSettings The settings of this shop and of this device
+	// (GET /api/settings)
+	GetSettings(c fiber.Ctx) error
+	// ChangeSetting Save one setting of this shop
+	// (POST /api/settings/change)
+	ChangeSetting(c fiber.Ctx) error
 	// GetShop The details of this shop and its legal entity
 	// (GET /api/shop)
 	GetShop(c fiber.Ctx) error
@@ -519,6 +609,24 @@ func (siw *ServerInterfaceWrapper) StayActive(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.StayActive(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeColorMode operation middleware
+func (siw *ServerInterfaceWrapper) ChangeColorMode(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeColorMode(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -663,6 +771,42 @@ func (siw *ServerInterfaceWrapper) ListRights(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListRights(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetSettings(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetSettings(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeSetting operation middleware
+func (siw *ServerInterfaceWrapper) ChangeSetting(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeSetting(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -963,6 +1107,12 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/legal-entity/change", wrapper.ChangeLegalEntity)
 
+	router.Get(options.BaseURL+"/api/settings", wrapper.GetSettings)
+
+	router.Post(options.BaseURL+"/api/settings/change", wrapper.ChangeSetting)
+
+	router.Post(options.BaseURL+"/api/device/color-mode", wrapper.ChangeColorMode)
+
 	router.Post(options.BaseURL+"/api/device/sign-in", wrapper.SignInDevice)
 
 	router.Post(options.BaseURL+"/api/device/sign-out", wrapper.SignOutDevice)
@@ -1039,6 +1189,34 @@ type StayActivedefaultJSONResponse struct {
 }
 
 func (response StayActivedefaultJSONResponse) VisitStayActiveResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeColorModeRequestObject struct {
+	Body *ChangeColorModeJSONRequestBody
+}
+
+type ChangeColorModeResponseObject interface {
+	VisitChangeColorModeResponse(ctx fiber.Ctx) error
+}
+
+type ChangeColorMode204Response struct {
+}
+
+func (response ChangeColorMode204Response) VisitChangeColorModeResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeColorModedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeColorModedefaultJSONResponse) VisitChangeColorModeResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1272,6 +1450,62 @@ type ListRightsdefaultJSONResponse struct {
 }
 
 func (response ListRightsdefaultJSONResponse) VisitListRightsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetSettingsRequestObject struct {
+}
+
+type GetSettingsResponseObject interface {
+	VisitGetSettingsResponse(ctx fiber.Ctx) error
+}
+
+type GetSettings200JSONResponse Settings
+
+func (response GetSettings200JSONResponse) VisitGetSettingsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetSettingsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSettingsdefaultJSONResponse) VisitGetSettingsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeSettingRequestObject struct {
+	Body *ChangeSettingJSONRequestBody
+}
+
+type ChangeSettingResponseObject interface {
+	VisitChangeSettingResponse(ctx fiber.Ctx) error
+}
+
+type ChangeSetting204Response struct {
+}
+
+func (response ChangeSetting204Response) VisitChangeSettingResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeSettingdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeSettingdefaultJSONResponse) VisitChangeSettingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1574,6 +1808,9 @@ type StrictServerInterface interface {
 	// StayActive Say that somebody is using this device
 	// (POST /api/device/active)
 	StayActive(ctx context.Context, request StayActiveRequestObject) (StayActiveResponseObject, error)
+	// ChangeColorMode Save the colour mode of the device that asks
+	// (POST /api/device/color-mode)
+	ChangeColorMode(ctx context.Context, request ChangeColorModeRequestObject) (ChangeColorModeResponseObject, error)
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(ctx context.Context, request LockDeviceRequestObject) (LockDeviceResponseObject, error)
@@ -1598,6 +1835,12 @@ type StrictServerInterface interface {
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
+	// GetSettings The settings of this shop and of this device
+	// (GET /api/settings)
+	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
+	// ChangeSetting Save one setting of this shop
+	// (POST /api/settings/change)
+	ChangeSetting(ctx context.Context, request ChangeSettingRequestObject) (ChangeSettingResponseObject, error)
 	// GetShop The details of this shop and its legal entity
 	// (GET /api/shop)
 	GetShop(ctx context.Context, request GetShopRequestObject) (GetShopResponseObject, error)
@@ -1707,6 +1950,45 @@ func (sh *strictHandler) StayActive(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(StayActiveResponseObject); ok {
 		if err := validResponse.VisitStayActiveResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeColorMode operation middleware
+func (sh *strictHandler) ChangeColorMode(ctx fiber.Ctx) error {
+	var request ChangeColorModeRequestObject
+
+	var body ChangeColorModeJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeColorMode(ctx.Context(), request.(ChangeColorModeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeColorMode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeColorModeResponseObject); ok {
+		if err := validResponse.VisitChangeColorModeResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
@@ -1991,6 +2273,70 @@ func (sh *strictHandler) ListRights(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ListRightsResponseObject); ok {
 		if err := validResponse.VisitListRightsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetSettings operation middleware
+func (sh *strictHandler) GetSettings(ctx fiber.Ctx) error {
+	var request GetSettingsRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetSettings(ctx.Context(), request.(GetSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSettings")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetSettingsResponseObject); ok {
+		if err := validResponse.VisitGetSettingsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeSetting operation middleware
+func (sh *strictHandler) ChangeSetting(ctx fiber.Ctx) error {
+	var request ChangeSettingRequestObject
+
+	var body ChangeSettingJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeSetting(ctx.Context(), request.(ChangeSettingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeSetting")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeSettingResponseObject); ok {
+		if err := validResponse.VisitChangeSettingResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

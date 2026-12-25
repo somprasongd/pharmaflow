@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	outcome = "select concat_ws(' ', outcome, finished_at is not null, files, loose, rows_checked, missing, damaged) from platform.file_check"
+	outcome = "select concat_ws(' ', outcome, finished_at is not null, files, loose, rows_checked, missing, damaged, unreadable) from platform.file_check"
 	again   = "update platform.file_check set written = pg_current_xact_id(), started_at = started_at - interval '7 days', busy_until = null"
 	goOn    = "update platform.file_check set written = pg_current_xact_id(), busy_until = null"
 )
@@ -72,15 +72,42 @@ func TestWhoseClaimItIs(t *testing.T) {
 		}
 	}
 	run(t, owner, "update platform.file_object set deleted_at = now()")
-	for _, young := range []string{"times = 3", "times = 4, first_seen = now() - interval '29 days'"} {
-		run(t, owner, "update platform.file_loose set "+young)
+	if got := in(1, func(ctx context.Context, q *filesdb.Queries) (int64, error) {
+		return q.SaveCheck(ctx, filesdb.SaveCheckParams{})
+	}); got != 0 {
+		t.Error("files/S35 a shop changes the last comparison")
+	}
+	if err := s.db.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) error {
+		var seen int
+		err := tx.QueryRow(ctx, "select (select count(*) from platform.file_loose) + (select count(*) from platform.file_check)").Scan(&seen)
+		if seen != 0 {
+			t.Error("files/S35 a shop reads which files have no row, or the last comparison")
+		}
+		return err
+	}); err != nil {
+		t.Error("files/S35", err)
+	}
+	for _, young := range []string{
+		"platform.file_loose set times = 3", "platform.file_loose set times = 4, first_seen = now() - interval '29 days'",
+		"platform.file_loose set first_seen = now() - interval '31 days', seen = seen - interval '7 days'",
+		"platform.file_loose set seen = seen + interval '7 days', epoch = gen_random_uuid()",
+		"platform.file_check set epoch = (select epoch from platform.file_loose)", // restored: another transaction wrote it
+	} {
+		run(t, owner, "update "+young)
 		if removed, err := s.remove(t.Context(), name); removed || err != nil {
 			t.Errorf("files/S35 a file goes with %s: %v", young, err)
 		}
 	}
+	run(t, owner, "update platform.file_check set written = pg_current_xact_id()")
+	if removed, err := s.remove(t.Context(), name); !removed || err != nil {
+		t.Error("files/S35 with everything right it does not go:", err)
+	}
 }
 
 func TestRemovalEndsInTime(t *testing.T) {
+	if s := NewShelf(nil, nil); s.going > 30*time.Minute {
+		t.Errorf("files/S36 a removal may take %s, and its claim ends after an hour", s.going)
+	}
 	for what, c := range map[string]struct {
 		open    bool
 		removed bool
@@ -161,7 +188,7 @@ func TestCompare(t *testing.T) {
 		t.Fatal("files/S38", err)
 	}
 	compare(t, s)
-	if got := text(t, owner, outcome); got != "good t 4 1 3 0 0" {
+	if got := text(t, owner, outcome); got != "good t 4 1 3 0 0 0" {
 		t.Error("files/S38 all is well:", got)
 	}
 	if got := text(t, owner, "select string_agg(storage_key, ' ') from platform.file_loose"); got != nameOf(pdf) {
@@ -178,7 +205,7 @@ func TestCompare(t *testing.T) {
 	s.store.place = &checked{o}
 	run(t, owner, again)
 	compare(t, s)
-	if got := text(t, owner, outcome); got != "good t 4 1 3 0 0" {
+	if got := text(t, owner, outcome); got != "good t 4 1 3 0 0 0" {
 		t.Error("files/S38 the third answer is right:", got)
 	}
 	o.reading, s.store.place = nil, o
@@ -193,7 +220,7 @@ func TestCompare(t *testing.T) {
 	done := log.Open(dir)
 	compare(t, s)
 	done()
-	if got := text(t, owner, outcome); got != "problems t 3 1 3 1 1" {
+	if got := text(t, owner, outcome); got != "problems t 3 1 3 1 1 0" {
 		t.Error("files/S38 one is gone and one is damaged:", got)
 	}
 	if text(t, owner, "select string_agg(f::text, ' ' order by id) from platform.file_object f") != was {
@@ -204,14 +231,70 @@ func TestCompare(t *testing.T) {
 		t.Errorf("files/S38 the log says %s, %v", line, err)
 	}
 
-	run(t, owner, `insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
-		select 1, 1, 1, 'logo', encode(sha256(n::text::bytea), 'hex'), 'image/png', 1 from generate_series(1, 40) n; `+again)
+	const more = "insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, mime, size, storage_key, deleted_at) select 1, 1, 1, 'logo', 'image/png', 1, "
+	run(t, owner, more+"encode(sha256(n::text::bytea), 'hex'), case when n > 40 then now() end from generate_series(1, 45) n; "+again) // five were deleted
 	compare(t, s)
-	if got := text(t, owner, "select concat_ws(' ', outcome, finished_at is not null, missing between 11 and 15) from platform.file_check"); got != "many_missing t t" {
-		t.Error("files/S38 this looks like another disk, and asking goes on:", got)
+	if got := text(t, owner, outcome); got != "many_missing t 3 1 43 41 1 0" {
+		t.Error("files/S38 this looks like another disk, and every row is looked at:", got)
 	}
-	if got := text(t, owner, rows); got != "43" {
+	compare(t, s)
+	if got := text(t, owner, "select concat_ws(' ', turn, busy_until > now() + interval '23 hours') from platform.file_check"); got != "4 t" {
+		t.Error("files/S38 the next one is not in a day:", got)
+	}
+	good := add(t, s, Logo, jpegOf(t, 3))
+	run(t, owner, more+"'"+name(good)+"', null from generate_series(1, 400); "+goOn)
+	compare(t, s)
+	if got := text(t, owner, outcome); got != "problems t 4 1 444 41 1 0" {
+		t.Error("files/S38 a day later, less than a tenth is missing:", got)
+	}
+	if got := text(t, owner, rows); got != "449" {
 		t.Error("files/S38 rows went away:", got)
+	}
+}
+
+// One file that can never be read does not keep the others from being looked at.
+func TestOneFileCannotBeRead(t *testing.T) {
+	s, owner := shelf(t)
+	s.again = time.Millisecond
+	o := oddly(s)
+	names := make([]string, 12)
+	for i := range names {
+		names[i] = text(t, owner, "select storage_key from platform.file_object where id = $1", add(t, s, Logo, append(pdf[:len(pdf):len(pdf)], strings.Repeat(" ", i)...)))
+	}
+	o.reading = func(ctx context.Context, name string) ([]byte, error) {
+		switch name {
+		case names[1]:
+			return nil, &trouble{why: errDisk}
+		case names[9]:
+			return nil, ErrMissing
+		}
+		return o.place.open(ctx, name)
+	}
+	compare(t, s)
+	if got := text(t, owner, outcome); got != "problems t 12 0 12 1 0 1" {
+		t.Error("files/S38 one cannot be read, and one after it is missing:", got)
+	}
+}
+
+// many is a storage with 2,001 files, and the first one is listed twice.
+type many struct{ place }
+
+func (*many) list(context.Context) iter.Seq2[Kept, error] {
+	return func(yield func(Kept, error) bool) {
+		for n := range 2002 {
+			if !yield(Kept{Name: nameOf(fmt.Append(nil, max(n, 1))), Modified: time.Unix(int64(n), 0)}, nil) {
+				return
+			}
+		}
+	}
+}
+
+func TestCompareManyFiles(t *testing.T) {
+	s, owner := shelf(t)
+	s.store.place = &many{s.store.place}
+	compare(t, s)
+	if got := text(t, owner, "select concat_ws(' ', outcome, loose, (select count(*) from platform.file_loose)) from platform.file_check"); got != "good 2001 2001" {
+		t.Error("files/S38 not every file was noted:", got)
 	}
 }
 
@@ -246,11 +329,14 @@ func TestCompareWithoutTheStorage(t *testing.T) {
 	for i := range 3 {
 		add(t, s, Logo, jpegOf(t, i+1))
 	}
-	for what, broken := range map[string]place{"there is no folder": Folder(t.TempDir() + "/gone").place, "the list breaks off": &partly{works}} {
+	compare(t, s)
+	run(t, owner, again)
+	garbled := &odd{place: works, reading: func(context.Context, string) ([]byte, error) { return []byte("not this"), nil }}
+	for what, broken := range map[string]place{"it gives back something else": garbled, "there is no folder": Folder(t.TempDir() + "/gone").place, "the list breaks off": &partly{works}} {
 		s.store.place = broken
 		run(t, owner, goOn)
 		compare(t, s)
-		if got := text(t, owner, outcome); got != "unreachable f 0 0 0" {
+		if got := text(t, owner, outcome); got != "unreachable f 0 0 0 0" {
 			t.Errorf("files/S39 %s: %s", what, got)
 		}
 		if got := text(t, owner, "select busy_until between now() + interval '23 hours' and now() + interval '1 day' from platform.file_check"); got != "true" {
@@ -260,7 +346,7 @@ func TestCompareWithoutTheStorage(t *testing.T) {
 	s.store.place = works
 	run(t, owner, goOn)
 	compare(t, s)
-	if got := text(t, owner, outcome); got != "good t 3 0 3 0 0" {
+	if got := text(t, owner, outcome); got != "good t 3 0 3 0 0 0" {
 		t.Error("files/S39 it answers again:", got)
 	}
 }
@@ -273,10 +359,15 @@ func TestCompareOnceAWeek(t *testing.T) {
 		add(t, s, Logo, append(pdf[:len(pdf):len(pdf)], strings.Repeat(" ", i)...))
 	}
 	o := oddly(s)
-	o.reading = func(ctx context.Context, name string) ([]byte, error) { reads[name]++; return o.place.open(ctx, name) }
+	o.reading = func(ctx context.Context, name string) ([]byte, error) {
+		if reads[name]++; len(reads) > 6 && text(t, owner, "select busy_until > now() and outcome is null and finished_at is null from platform.file_check") != "true" {
+			t.Error("files/S40 while it goes on, another program can begin, or there is an outcome")
+		}
+		return o.place.open(ctx, name)
+	}
 	s.pause = 0 // it stops after each page, as a program that is stopped does
 	compare(t, s)
-	if got := text(t, owner, outcome); got != "f 12 0 5 0 0" {
+	if got := text(t, owner, outcome); got != "f 12 0 5 0 0 0" {
 		t.Error("files/S40 the first part:", got)
 	}
 	run(t, owner, "update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '30 minutes'")
@@ -287,7 +378,7 @@ func TestCompareOnceAWeek(t *testing.T) {
 	run(t, owner, goOn)
 	s.pause = time.Hour
 	compare(t, s)
-	if got := text(t, owner, outcome); got != "good t 12 0 12 0 0" {
+	if got := text(t, owner, outcome); got != "good t 12 0 12 0 0 0" {
 		t.Error("files/S40 the rest:", got)
 	}
 	for name := range listed(t, s.store) {
@@ -332,6 +423,9 @@ func TestSinceWhenAFileHasNoRow(t *testing.T) {
 		run(t, owner, "update platform.file_loose set first_seen = first_seen - interval '7 days', seen = seen - interval '7 days'")
 	}
 	seen("the first time", "1 f")
+	run(t, owner, `update platform.file_loose set first_seen = now(), seen = (select started_at from platform.file_check);
+		update platform.file_check set written = pg_current_xact_id(), finished_at = null, busy_until = null`)
+	seen("the same comparison goes on", "1 f")
 	run(t, owner, again)
 	seen("a week later", "2 t")
 	// What pg_restore does: the same values, written by another transaction.
@@ -348,4 +442,6 @@ func TestSinceWhenAFileHasNoRow(t *testing.T) {
 	add(t, s, Logo, pdf)
 	run(t, owner, again)
 	seen("it has a row", "")
+	run(t, owner, "alter table platform.file_object disable trigger trace; update platform.file_object set deleted_at = now(); "+again)
+	seen("the row was deleted", "1 f")
 }

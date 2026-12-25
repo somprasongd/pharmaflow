@@ -13,6 +13,8 @@ create table platform.file_loose (
   epoch       uuid not null         -- as in file_check
 );
 grant select on platform.file_loose to pharmaflow_app;
+alter table platform.file_loose enable row level security;
+create policy job on platform.file_loose using (org.shop() is null); -- not for the transaction of a shop
 
 -- The last comparison, for the page with the health of the system (OPS-04): one row. Null: not known.
 create table platform.file_check (
@@ -23,16 +25,19 @@ create table platform.file_check (
   busy_until   timestamptz,               -- nobody else goes on before this
   started_at   timestamptz,
   finished_at  timestamptz,               -- null: not finished, the next one goes on after the row after_id
-  outcome      text check (outcome in ('good', 'problems', 'many_missing', 'unreachable')),
+  outcome      text check (outcome in ('good', 'problems', 'many_missing', 'unreachable')), -- null: it goes on, or it broke off
   after_id     bigint not null default 0,
   files        bigint,
   loose        bigint, -- of these, files without a row
   rows_checked bigint,
   missing      bigint, -- of these, rows without their file
-  damaged      bigint
+  damaged      bigint,
+  unreadable   bigint  -- the storage works, but not for this file
 );
 insert into platform.file_check default values;
 grant select, update on platform.file_check to pharmaflow_app;
+alter table platform.file_check enable row level security;
+create policy job on platform.file_check using (org.shop() is null);
 
 -- The part that both sides share. The number of a claim cannot be guessed, so only its maker can end it. Shop null: a
 -- removal. A claim lasts an hour, also when the clock was set back after it was made: from the first look after that.
@@ -63,8 +68,9 @@ create function platform.claim_file(storage_key text) returns bigint
   language sql security definer set search_path = '' as $$ select platform.new_claim($1, org.shop()) where org.shop() is not null $$;
 
 -- For the weekly job only. Null: not now, and always null in the transaction of a shop, so that no request learns or
--- blocks anything with it. A file can go only when no row of any shop or group has it, nobody stores it, and it was
--- without a row for 30 days and in at least four comparisons.
+-- blocks anything with it. A file can go only when no row of any shop or group has it, nobody stores it, it was without a
+-- row for 30 days and in at least four comparisons, and the last one saw it too. Until the first comparison after a
+-- restore nothing can go, because the marks are as old as the backup.
 -- Somebody who has the database account of the program can open a transaction without a shop. With the hash of a file
 -- that is not secret, such a person can find out here and in note_files whether anybody has it, and after telling
 -- note_files about it for 30 days keep it from being stored, an hour at a time.
@@ -77,8 +83,9 @@ begin
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 14)); -- before the look at the rows
   if exists (select from platform.file_object f where f.storage_key = $1 and f.deleted_at is null)
-    or not exists (select from platform.file_loose l where l.storage_key = $1 and l.times >= 4
-      and l.first_seen <= pg_catalog.clock_timestamp() - interval '30 days') then
+    or not exists (select from platform.file_loose l join platform.file_check c on l.epoch = c.epoch and l.seen = c.started_at
+      where (c.written::pg_catalog.text::pg_catalog.numeric % 4294967296)::pg_catalog.text = c.xmin::pg_catalog.text
+      and l.storage_key = $1 and l.times >= 4 and l.first_seen <= pg_catalog.clock_timestamp() - interval '30 days') then
     return null;
   end if;
   return platform.new_claim($1, null);
@@ -106,12 +113,12 @@ end $$;
 -- +goose StatementEnd
 
 -- Remembers which of these files, which are in the storage, have no row of any shop or group, and says how many. Seen is
--- the start of the comparison. Nothing happens in the transaction of a shop.
+-- the start of the comparison. A folder that changes meanwhile can give a name twice. Nothing happens in the transaction of a shop.
 create function platform.note_files(names text[], modified timestamptz[], seen timestamptz, epoch uuid) returns bigint
   language sql security definer set search_path = '' as $$
   with listed as (
-    select l.file, l.modified, exists (select from platform.file_object f where f.storage_key = l.file and f.deleted_at is null) as used
-    from unnest($1, $2) l (file, modified) where org.shop() is null
+    select l.file, pg_catalog.max(l.modified) as modified, exists (select from platform.file_object f where f.storage_key = l.file and f.deleted_at is null) as used
+    from unnest($1, $2) l (file, modified) where org.shop() is null group by l.file
   ), found as (delete from platform.file_loose o using listed l where o.storage_key = l.file and l.used), noted as (
     insert into platform.file_loose as o (storage_key, modified, first_seen, times, seen, epoch)
       select l.file, l.modified, pg_catalog.clock_timestamp(), 1, $3, $4 from listed l where not l.used

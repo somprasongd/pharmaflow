@@ -215,9 +215,13 @@ func readPerson(ctx context.Context, tx *db.Tx, id int64, today string) (now sta
 
 // saveWork makes the roles and rights in this shop what the form says. A row that stays the same is not touched,
 // so the audit log shows only what changed. New rows come first: an owner who gets another role is never without one.
+// A right of a pharmacist changes the lock time of the person.
 func saveWork(ctx context.Context, tx *db.Tx, id int64, f staffForm) error {
 	q, by := orgdb.New(tx), tx.Actor().Staff
 	roles, rights := []string{}, []string{}
+	if err := q.LockIdle(ctx, orgdb.LockIdleParams{Staff: &id}); err != nil {
+		return err
+	}
 	for _, r := range f.roles {
 		roles = append(roles, string(r.role))
 		if err := q.SaveRole(ctx, orgdb.SaveRoleParams{Staff: id, Role: string(r.role), ValidUntil: r.validUntil, By: by}); err != nil {
@@ -238,7 +242,7 @@ func saveWork(ctx context.Context, tx *db.Tx, id int64, f staffForm) error {
 			return err
 		}
 	}
-	return nil
+	return q.LockIdle(ctx, orgdb.LockIdleParams{Staff: &id, IsNew: true})
 }
 
 // refused turns what only the database can know into words. It also holds when a check above was forgotten.
