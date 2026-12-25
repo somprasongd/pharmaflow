@@ -19,7 +19,7 @@ pharmaflow/
 ├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
-│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, auth, audit, files, jobs, log, money, thaidate
+│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), auth, audit, files, jobs, log, money, thaidate
 │  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
 │  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
 │  └─ setup/                ติดตั้ง เปลี่ยนรุ่น ถอน
@@ -202,7 +202,7 @@ packages/rules/src/
 | ของภายนอก | เรียกได้จาก | ถ้าต้องเปลี่ยน |
 |---|---|---|
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
-| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · ทั้งสองไม่สั่ง SQL | แก้ทีละส่วนได้ |
+| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `platform/dbaddress` ใช้แค่ตัวอ่านที่อยู่ ไม่เชื่อมต่อ · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · ทั้งสามไม่สั่ง SQL | แก้ทีละส่วนได้ |
 | River | `platform/jobs` | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |

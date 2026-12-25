@@ -24,6 +24,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/dbaddress"
 )
 
 // The account and the two halves of the password of no database at all.
@@ -88,97 +89,117 @@ func TestAddressThatCannotBeRead(t *testing.T) {
 		name, address string
 		why           error
 	}{
-		{"@ in the password", "postgres://" + who + ":" + left + "@" + right + "@" + at + "/shop", errAt},
-		{"/ in the password", "postgres://" + who + ":" + left + "/" + right + "@" + at + "/shop", errAt},
-		{"/ in a password that begins as a number", "postgres://" + who + ":12/" + right + "@" + at + "/shop", errAt},
-		{"% in the password", "postgres://" + who + ":" + left + "%" + right + "@" + at + "/shop", errForm},
-		{"@ in the account", "postgres://" + who + "@" + left + ":" + right + "@" + at + "/shop", errAt},
+		{"@ in the password", "postgres://" + who + ":" + left + "@" + right + "@" + at + "/shop", dbaddress.ErrAt},
+		{"/ in the password", "postgres://" + who + ":" + left + "/" + right + "@" + at + "/shop", dbaddress.ErrAt},
+		{"/ in a password that begins as a number", "postgres://" + who + ":12/" + right + "@" + at + "/shop", dbaddress.ErrAt},
+		{"% in the password", "postgres://" + who + ":" + left + "%" + right + "@" + at + "/shop", dbaddress.ErrForm},
+		{"@ in the account", "postgres://" + who + "@" + left + ":" + right + "@" + at + "/shop", dbaddress.ErrAt},
 		// A part of the password names the host here, and it would have been asked.
-		{"@ and ? and = in the password", "postgres://" + who + ":" + left + "@" + at + "?wo=" + right + "@db.invalid/shop", errAt},
-		{"@ and / and ? and = in the password", "postgres://" + who + ":" + left + "@" + at + "/" + right + "?wo=" + right + "@db.invalid/shop", errAt},
-		{"/ and ? and = in the password", "postgres://" + at + "/" + left + "?wo=" + right + "@db.invalid/shop", errAt},
-		{"@ and a known option in the password", "postgres://" + who + ":" + left + "@" + at + "?options=" + right + "@db.invalid/shop", errAt},
-		{"@ and an option without = in the password", "postgres://" + who + ":" + left + "@" + at + "?" + right + "@db.invalid/shop", errAt},
-		{"/ and ?user= in the password", "postgres://" + at + "/" + left + "?user=" + right + "@db.invalid/shop", errAt},
-		{"@ and ?user= in the password", "postgres://" + who + ":" + left + "@" + at + "/x?user=" + right + "@db.invalid/shop", errAt},
-		{"@ and ?password= in the password", "postgres://" + who + ":" + left + "@" + at + "/x?password=" + right + "@db.invalid/shop", errAt},
-		{"@ in the name of an option", good + "?" + right + "@user=x", errAt},
-		{"@ in the password as an option", "postgres://" + at + "/shop?user=" + who + "&password=" + left + "@" + right, errAt},
-		{"? in the password", "postgres://" + who + ":" + left + "?" + right + "@" + at + "/shop", errAt},
-		{"@ in the account as an option", "postgres://db.invalid?user=" + who + "@" + at, errAt},
+		{"@ and ? and = in the password", "postgres://" + who + ":" + left + "@" + at + "?wo=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ and / and ? and = in the password", "postgres://" + who + ":" + left + "@" + at + "/" + right + "?wo=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"/ and ? and = in the password", "postgres://" + at + "/" + left + "?wo=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ and a known option in the password", "postgres://" + who + ":" + left + "@" + at + "?options=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ and an option without = in the password", "postgres://" + who + ":" + left + "@" + at + "?" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"/ and ?user= in the password", "postgres://" + at + "/" + left + "?user=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ and ?user= in the password", "postgres://" + who + ":" + left + "@" + at + "/x?user=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ and ?password= in the password", "postgres://" + who + ":" + left + "@" + at + "/x?password=" + right + "@db.invalid/shop", dbaddress.ErrAt},
+		{"@ in the name of an option", good + "?" + right + "@user=x", dbaddress.ErrAt},
+		{"@ in the password as an option", "postgres://" + at + "/shop?user=" + who + "&password=" + left + "@" + right, dbaddress.ErrAt},
+		{"? in the password", "postgres://" + who + ":" + left + "?" + right + "@" + at + "/shop", dbaddress.ErrAt},
+		{"@ in the account as an option", "postgres://db.invalid?user=" + who + "@" + at, dbaddress.ErrAt},
 
-		{"another scheme", "postgre://" + who + ":" + left + "@" + at + "/shop", errScheme},
-		{"another scheme with an option", "postgre://" + who + ":" + left + "@" + at + "/shop?sslmode=disable", errScheme},
-		{"capital letters", "Postgres://" + who + ":" + left + "@" + at + "/shop", errScheme},
-		{"a space before it", " " + good, errScheme},
-		{"a quotation mark before it", `"` + good + `"`, errScheme},
-		{"the name of the setting before it", "PF_DATABASE_URL=" + good + "?sslmode=disable", errScheme},
-		{"only words", who + " " + left, errScheme},
-		{"the other form", words + "user=" + who + " password=" + left + " dbname=shop", errScheme},
-		{"the other form with quotation marks", words + "user=" + who + " password='" + left + "' dbname=shop", errScheme},
-		{"the other form with a URL in it", words + "user=" + who + " password=postgres://" + left, errScheme},
-		{"the other form, a space in the password", words + "user=" + who + " password = " + left + " " + right + " dbname=shop", errScheme},
-		{"the other form, PASSWORD=", words + "user=" + who + " PASSWORD=" + left + " dbname=shop", errScheme},
-		{"the other form, no account", words + "user= password=" + left + " dbname=shop", errScheme},
-		{"the other form, an account that ends in a backslash", words + "user=" + who + `\ password=` + left + " dbname=shop", errScheme},
-		{"the other form, no name of the program", words + "application_name= sslmode=verify-full user=" + who + " password=" + left, errScheme},
-		{"the other form, no name of the program before the password", words + "user=" + who + " application_name= password=" + left, errScheme},
-		{"the other form, no database before the account", words + "dbname= user=" + who + " password=" + left, errScheme},
-		{"the other form, no database before the password", words + "user=" + who + " dbname= password=" + left, errScheme},
-		{"the other form, no host", "user=" + who + " host= password=" + left, errScheme},
-		{"the other form, no password", "user=" + who + " password= host=db.invalid port=" + port, errScheme},
-		{"the other form, a host in the password", "host=db.invalid port=" + port + " user=" + who + " password=" + left + " host=127.0.0.1", errScheme},
+		{"another scheme", "postgre://" + who + ":" + left + "@" + at + "/shop", dbaddress.ErrScheme},
+		{"another scheme with an option", "postgre://" + who + ":" + left + "@" + at + "/shop?sslmode=disable", dbaddress.ErrScheme},
+		{"capital letters", "Postgres://" + who + ":" + left + "@" + at + "/shop", dbaddress.ErrScheme},
+		{"a space before it", " " + good, dbaddress.ErrScheme},
+		{"a quotation mark before it", `"` + good + `"`, dbaddress.ErrScheme},
+		{"the name of the setting before it", "PF_DATABASE_URL=" + good + "?sslmode=disable", dbaddress.ErrScheme},
+		{"only words", who + " " + left, dbaddress.ErrScheme},
+		{"the other form", words + "user=" + who + " password=" + left + " dbname=shop", dbaddress.ErrScheme},
+		{"the other form with quotation marks", words + "user=" + who + " password='" + left + "' dbname=shop", dbaddress.ErrScheme},
+		{"the other form with a URL in it", words + "user=" + who + " password=postgres://" + left, dbaddress.ErrScheme},
+		{"the other form, a space in the password", words + "user=" + who + " password = " + left + " " + right + " dbname=shop", dbaddress.ErrScheme},
+		{"the other form, PASSWORD=", words + "user=" + who + " PASSWORD=" + left + " dbname=shop", dbaddress.ErrScheme},
+		{"the other form, no account", words + "user= password=" + left + " dbname=shop", dbaddress.ErrScheme},
+		{"the other form, an account that ends in a backslash", words + "user=" + who + `\ password=` + left + " dbname=shop", dbaddress.ErrScheme},
+		{"the other form, no name of the program", words + "application_name= sslmode=verify-full user=" + who + " password=" + left, dbaddress.ErrScheme},
+		{"the other form, no name of the program before the password", words + "user=" + who + " application_name= password=" + left, dbaddress.ErrScheme},
+		{"the other form, no database before the account", words + "dbname= user=" + who + " password=" + left, dbaddress.ErrScheme},
+		{"the other form, no database before the password", words + "user=" + who + " dbname= password=" + left, dbaddress.ErrScheme},
+		{"the other form, no host", "user=" + who + " host= password=" + left, dbaddress.ErrScheme},
+		{"the other form, no password", "user=" + who + " password= host=db.invalid port=" + port, dbaddress.ErrScheme},
+		{"the other form, a host in the password", "host=db.invalid port=" + port + " user=" + who + " password=" + left + " host=127.0.0.1", dbaddress.ErrScheme},
 
-		{"a space in the password", "postgres://" + who + ":" + left + " " + right + "@" + at + "/shop", errBlank},
-		{"a space at the end", good + " ", errBlank},
-		{"a new line at the end", good + "\n", errBlank},
-		{"a new line of Windows at the end", good + "?sslmode=disable\r\n", errBlank},
-		{"a tab in an option", good + "?sslmode=\tdisable", errBlank},
-		{"a character that does nothing", good + "\x7f", errBlank},
-		{"a space that does not break", good + "\u00a0", errBlank},
-		{"a space without width", good + "\u200b", errBlank},
+		{"a space in the password", "postgres://" + who + ":" + left + " " + right + "@" + at + "/shop", dbaddress.ErrBlank},
+		{"a space at the end", good + " ", dbaddress.ErrBlank},
+		{"a new line at the end", good + "\n", dbaddress.ErrBlank},
+		{"a new line of Windows at the end", good + "?sslmode=disable\r\n", dbaddress.ErrBlank},
+		{"a tab in an option", good + "?sslmode=\tdisable", dbaddress.ErrBlank},
+		{"a character that does nothing", good + "\x7f", dbaddress.ErrBlank},
+		{"a space that does not break", good + "\u00a0", dbaddress.ErrBlank},
+		{"a space without width", good + "\u200b", dbaddress.ErrBlank},
 
-		{"an option twice", good + "?sslmode=disable&sslmode=disable", errTwice},
-		{"an option twice, once in code", good + "?sslmode=disable&%73slmode=disable", errTwice},
-		{"both names of TLS", good + "?sslmode=verify-full&ssl=true", errTwice},
+		{"no account", "postgres://" + at + "/shop", dbaddress.ErrNoAccount},
+		{"no account, but a password", "postgres://:" + left + "@" + at + "/shop", dbaddress.ErrNoAccount},
+		{"no account before the @", "postgres://@" + at + "/shop", dbaddress.ErrNoAccount},
+		{"the account, the password and the host as one", "postgres://" + who + "%3A" + left + "%40" + at + "/shop", dbaddress.ErrNoAccount},
+		{"a comma for the : and the @", "postgres://" + who + "," + left + "," + at + "/shop", dbaddress.ErrNoAccount},
+		{"the account and the password as one", "postgres://" + who + "%3A" + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{"; for the :", "postgres://" + who + ";" + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{", for the :", "postgres://" + who + "," + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{"= for the :", "postgres://" + who + "=" + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{"a backslash for the :", "postgres://" + who + `\` + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{"an account that is not English", "postgres://" + who + "ร้าน:" + left + "@" + at + "/shop", dbaddress.ErrAccount},
+		{"& for the ?", good + "&password=" + right, dbaddress.ErrDatabase},
+		{"& for the ?, with no name", good + "&" + right, dbaddress.ErrDatabase},
+		{"; for the ?", good + ";password=" + right, dbaddress.ErrDatabase},
+		{"another / after the database", good + "/" + right, dbaddress.ErrDatabase},
+		{"a socket where the database is", "postgres://" + who + ":" + left + "@/run/" + right + "/shop", dbaddress.ErrSocket},
+		{"a socket where the database is, after a port", "postgres://" + who + ":" + left + "@:" + port + "/run/" + right, dbaddress.ErrSocket},
+		{"= in the value of an option", good + "?options=-c%20work_mem=" + right, dbaddress.ErrForm},
+		{"@ in the value of an option", good + "?application_name=a@" + right, dbaddress.ErrAt},
 
-		{"an option without a value", good + "?application_name=&sslmode=disable", errEmpty},
-		{"an option without =", good + "?" + right, errForm},
+		{"an option twice", good + "?sslmode=disable&sslmode=disable", dbaddress.ErrTwice},
+		{"an option twice, once in code", good + "?sslmode=disable&%73slmode=disable", dbaddress.ErrTwice},
+		{"both names of TLS", good + "?sslmode=verify-full&ssl=true", dbaddress.ErrTwice},
 
-		{"user=", "postgres://" + at + "/shop?user=" + who, errPlace},
-		{"password=", "postgres://" + who + "@" + at + "/shop?password=" + left, errPlace},
-		{"password= in code", "postgres://" + who + "@" + at + "/shop?pass%77ord=" + left, errPlace},
-		{"password= after another option", "postgres://" + who + "@" + at + "/shop?sslmode=disable&password=" + left, errPlace},
-		{"password= without a value", "postgres://" + who + "@" + at + "/shop?password=", errPlace},
-		{"host=", "postgres://" + who + ":" + left + "@db.invalid/shop?host=127.0.0.1", errPlace},
-		{"port=", "postgres://" + who + ":" + left + "@127.0.0.1/shop?port=" + port, errPlace},
-		{"dbname=", "postgres://" + who + ":" + left + "@" + at + "?dbname=" + right, errPlace},
-		{"database=", "postgres://" + who + ":" + left + "@" + at + "?database=" + right, errPlace},
-		{"passfile=", "postgres://" + who + "@" + at + "/shop?passfile=/no/" + right, errPlace},
-		{"service=", good + "?service=" + right, errPlace},
-		{"servicefile=", good + "?servicefile=/no/" + right, errPlace},
-		{"sslpassword=", good + "?sslpassword=" + right, errPlace},
-		{"hostaddr=", "postgres://" + who + ":" + left + "@/shop?hostaddr=127.0.0.1", errName}, // the driver does not know it
+		{"an option without a value", good + "?application_name=&sslmode=disable", dbaddress.ErrEmpty},
+		{"an option without =", good + "?" + right, dbaddress.ErrForm},
 
-		{"Password=", "postgres://" + who + "@" + at + "/shop?Password=" + left, errName},
-		{"PGPASSWORD=", "postgres://" + who + "@" + at + "/shop?PGPASSWORD=" + left, errName},
-		{"pw=", "postgres://" + who + "@" + at + "/shop?pw=" + left, errName},
-		{"pasword=", "postgres://" + who + "@" + at + "/shop?pasword=" + left, errName},
-		{"passwor=", "postgres://" + who + "@" + at + "/shop?passwor=" + left, errName},
-		{"an option that PostgreSQL knows and we do not", good + "?work_mem=1MB", errName},
-		{"ssl=false", good + "?ssl=false", errName},
+		{"user=", "postgres://" + at + "/shop?user=" + who, dbaddress.ErrPlace},
+		{"password=", "postgres://" + who + "@" + at + "/shop?password=" + left, dbaddress.ErrPlace},
+		{"password= in code", "postgres://" + who + "@" + at + "/shop?pass%77ord=" + left, dbaddress.ErrPlace},
+		{"password= after another option", "postgres://" + who + "@" + at + "/shop?sslmode=disable&password=" + left, dbaddress.ErrPlace},
+		{"password= without a value", "postgres://" + who + "@" + at + "/shop?password=", dbaddress.ErrPlace},
+		{"host=", "postgres://" + who + ":" + left + "@db.invalid/shop?host=127.0.0.1", dbaddress.ErrPlace},
+		{"port=", "postgres://" + who + ":" + left + "@127.0.0.1/shop?port=" + port, dbaddress.ErrPlace},
+		{"dbname=", "postgres://" + who + ":" + left + "@" + at + "?dbname=" + right, dbaddress.ErrPlace},
+		{"database=", "postgres://" + who + ":" + left + "@" + at + "?database=" + right, dbaddress.ErrPlace},
+		{"passfile=", "postgres://" + who + "@" + at + "/shop?passfile=/no/" + right, dbaddress.ErrFile},
+		{"service=", good + "?service=" + right, dbaddress.ErrFile},
+		{"servicefile=", good + "?servicefile=/no/" + right, dbaddress.ErrFile},
+		{"sslpassword=", good + "?sslpassword=" + right, dbaddress.ErrFile},
+		{"hostaddr=", "postgres://" + who + ":" + left + "@/shop?hostaddr=127.0.0.1", dbaddress.ErrName}, // the driver does not know it
 
-		{"a port that is a word", "postgres://" + who + ":" + left + "@127.0.0.1:" + right + "/shop", errPort},
-		{"a port that is too high", "postgres://" + who + ":" + left + "@127.0.0.1:99999/shop", errPort},
-		{"more ports than hosts", "postgres://" + who + ":" + left + "@127.0.0.1:" + port + "%2C2/shop", errCount},
-		{"a bad option", good + "?sslmode=" + right, errOption},
-		{"a bad option of the pool", good + "?pool_max_conns=" + right, errOption},
-		{"a file that is not there", good + "?sslrootcert=/no/" + right, errOption},
+		{"Password=", "postgres://" + who + "@" + at + "/shop?Password=" + left, dbaddress.ErrName},
+		{"PGPASSWORD=", "postgres://" + who + "@" + at + "/shop?PGPASSWORD=" + left, dbaddress.ErrName},
+		{"pw=", "postgres://" + who + "@" + at + "/shop?pw=" + left, dbaddress.ErrName},
+		{"pasword=", "postgres://" + who + "@" + at + "/shop?pasword=" + left, dbaddress.ErrName},
+		{"passwor=", "postgres://" + who + "@" + at + "/shop?passwor=" + left, dbaddress.ErrName},
+		{"an option that PostgreSQL knows and we do not", good + "?work_mem=1MB", dbaddress.ErrName},
+		{"ssl=false", good + "?ssl=false", dbaddress.ErrName},
+
+		{"a port that is a word", "postgres://" + who + ":" + left + "@127.0.0.1:" + right + "/shop", dbaddress.ErrPort},
+		{"a port that is too high", "postgres://" + who + ":" + left + "@127.0.0.1:99999/shop", dbaddress.ErrPort},
+		{"more ports than hosts", "postgres://" + who + ":" + left + "@127.0.0.1:" + port + "%2C2/shop", dbaddress.ErrCount},
+		{"a bad option", good + "?sslmode=" + right, dbaddress.ErrOption},
+		{"a bad option of the pool", good + "?pool_max_conns=" + right, dbaddress.ErrOption},
+		{"a file that is not there", good + "?sslrootcert=/no/" + right, dbaddress.ErrOption},
 	} {
 		for command, setting := range commands {
 			t.Run("log/S16 "+command+" "+c.name, func(t *testing.T) {
 				screen, logged := tried(t, command, c.address)
-				if want := "ผิดพลาด: ที่อยู่ฐานข้อมูลใน " + setting + " ใช้ไม่ได้: " + c.why.Error() + format + "\n"; screen != want {
+				if want := "ผิดพลาด: ที่อยู่ฐานข้อมูลใน " + setting + " ใช้ไม่ได้: " + c.why.Error() + dbaddress.Format + "\n"; screen != want {
 					t.Errorf("got %s, want %s", screen, want)
 				}
 				if command == "serve" && !strings.Contains(logged, `"texts":["database address: `) {
@@ -234,7 +255,7 @@ func TestDatabaseThatDoesNotLetUsIn(t *testing.T) {
 		{"an option that nobody knows", "", "?options=-c%20" + right + "%3D1", refusing("42704", `unrecognized configuration parameter "`+right+`"`), errSetting, "42704"},
 		{"an option with a wrong value", "", "?options=-c%20work_mem%3D" + right, refusing("22023", `invalid value for parameter "work_mem": "`+right+`"`), errSetting, "22023"},
 		{"an option that cannot change now", "", "?options=-c%20ssl%3Doff", refusing("55P02", `parameter "ssl" cannot be changed now `+who), errSetting, "55P02"},
-		{"something else", "", "", refusing("XX000", who), errTalk, "XX000"},
+		{"something else", "", "", refusing("XX000", who), errOther, "XX000"},
 	} {
 		for command, setting := range commands {
 			t.Run("log/S16 "+command+" "+c.name, func(t *testing.T) {
@@ -244,7 +265,7 @@ func TestDatabaseThatDoesNotLetUsIn(t *testing.T) {
 					host = "127.0.0.1:" + port
 				}
 				screen, logged := tried(t, command, "postgres://"+who+":"+left+"%40"+right+"@"+host+"/shop"+c.more)
-				for _, want := range []string{"เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้", c.why.Error(), " · เครื่อง " + host + " · ฐาน shop", format} {
+				for _, want := range []string{"เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้", c.why.Error(), " · เครื่อง " + host + " · ฐาน shop", dbaddress.Format} {
 					if !strings.Contains(screen, want) {
 						t.Errorf("%s is not in %s", want, screen)
 					}
@@ -272,7 +293,7 @@ func TestDatabaseThatNeverAnswers(t *testing.T) {
 			if took := time.Since(begin); took > 5*time.Second {
 				t.Error(took)
 			}
-			if want := "ผิดพลาด: เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้ (failed to connect): " + errLate.Error() + " · เครื่อง 127.0.0.1:" + port + " · ฐาน shop" + format + "\n"; screen != want {
+			if want := "ผิดพลาด: เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้ (failed to connect): " + errLate.Error() + " · เครื่อง 127.0.0.1:" + port + " · ฐาน shop" + dbaddress.Format + "\n"; screen != want {
 				t.Errorf("got %s, want %s", screen, want)
 			}
 			if command == "serve" && !strings.Contains(logged, "database: no answer in time") {
@@ -293,7 +314,7 @@ func TestPasswordThatCanBeRead(t *testing.T) {
 			t.Run("log/S16 "+command+" "+c.name, func(t *testing.T) {
 				port, calls := answering(t, refusing("28P01", `password authentication failed for user "`+who+`"`))
 				screen, _ := tried(t, command, strings.ReplaceAll(c.address, "%s", port))
-				want := "ผิดพลาด: เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้ (failed to connect): " + errLogin.Error() + " (รหัส 28P01)" + strings.ReplaceAll(c.place, "%s", port) + format + "\n"
+				want := "ผิดพลาด: เข้าฐานข้อมูลที่ตั้งใน " + setting + " ไม่ได้ (failed to connect): " + errLogin.Error() + " (รหัส 28P01)" + strings.ReplaceAll(c.place, "%s", port) + dbaddress.Format + "\n"
 				if screen != want || calls.Load() == 0 {
 					t.Errorf("got %s, want %s, %d calls", screen, want, calls.Load())
 				}
@@ -302,19 +323,10 @@ func TestPasswordThatCanBeRead(t *testing.T) {
 	}
 }
 
-func TestFormat(t *testing.T) {
-	for _, char := range `%@/:#? ` {
-		t.Run(fmt.Sprintf("log/S16 the screen tells how to write %q", char), func(t *testing.T) {
-			if !strings.Contains(format, fmt.Sprintf("เป็น %%%02X", char)) {
-				t.Error(format)
-			}
-		})
-	}
-}
-
 func TestOneHostAnswersAndOneDoesNot(t *testing.T) {
 	quiet, _ := answering(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) })
 	no, _ := answering(t, refusing("28P01", `password authentication failed for user "`+who+`"`))
+	other, _ := answering(t, func(conn net.Conn) { _, _ = io.WriteString(conn, "hello") })
 	for _, c := range []struct {
 		name, hosts string
 		why         error
@@ -322,11 +334,40 @@ func TestOneHostAnswersAndOneDoesNot(t *testing.T) {
 		{"it may not enter the second", "127.0.0.1:" + quiet + ",127.0.0.1:" + no, errLogin},
 		{"the second is closed", "127.0.0.1:" + quiet + ",127.0.0.1:1", errNoAnswer},
 		{"the first is closed", "127.0.0.1:1,127.0.0.1:" + quiet, errNoAnswer},
+		{"the first is not PostgreSQL and the second is closed", "127.0.0.1:" + other + ",127.0.0.1:1", errTalk},
+		{"the first is closed and the second is not PostgreSQL", "127.0.0.1:1,127.0.0.1:" + other, errTalk},
+		{"the first is silent and the second is not PostgreSQL", "127.0.0.1:" + quiet + ",127.0.0.1:" + other, errTalk},
+		// One name, and on most machines two addresses. The other one is closed.
+		{"localhost is not PostgreSQL", "localhost:" + other, errTalk},
+		{"localhost is silent", "localhost:" + quiet, errLate},
 	} {
 		for command := range commands {
 			t.Run("log/S16 "+command+" "+c.name, func(t *testing.T) {
 				screen, _ := tried(t, command, "postgres://"+who+":"+left+"@"+c.hosts+"/shop?connect_timeout=1&sslmode=disable")
-				if !strings.Contains(screen, c.why.Error()) || strings.Contains(screen, errLate.Error()) {
+				if !strings.Contains(screen, "(failed to connect): "+c.why.Error()+" ") {
+					t.Error(screen)
+				}
+			})
+		}
+	}
+}
+
+// PostgreSQL itself is there, and cannot give the TLS that the address asks for.
+func TestPostgreSQLOnOneOfTwoAddresses(t *testing.T) {
+	at := dbtest.Empty(t).Owner.Config().ConnConfig
+	if strings.HasPrefix(at.Host, "/") {
+		t.Fatal("PF_TEST_DATABASE_URL is a socket: write a host")
+	}
+	port := fmt.Sprint(at.Port)
+	for name, hosts := range map[string]string{
+		"localhost":                          "localhost:" + port,
+		"IPv6 is closed":                     "[::1]:1," + net.JoinHostPort(at.Host, port),
+		"IPv6 is closed, and it is the last": net.JoinHostPort(at.Host, port) + ",[::1]:1",
+	} {
+		for command := range commands {
+			t.Run("log/S16 "+command+" "+name, func(t *testing.T) {
+				screen, _ := tried(t, command, "postgres://"+who+":"+left+"@"+hosts+"/shop?connect_timeout=5&sslmode=verify-full")
+				if !strings.Contains(screen, errTalk.Error()) {
 					t.Error(screen)
 				}
 			})
@@ -351,7 +392,7 @@ func TestHostOfAnotherKind(t *testing.T) {
 	}
 	for _, err := range []error{pgconn.ErrReadOnlyConnection, pgconn.ErrReadWriteConnection, pgconn.ErrPrimaryConnection, pgconn.ErrStandbyConnection} {
 		t.Run("log/S16 "+err.Error(), func(t *testing.T) {
-			if got := reason(fmt.Errorf("ValidateConnect failed: %w", err)); !errors.Is(got, errKind) {
+			if got := reason(fmt.Errorf("ValidateConnect failed: %w", err), false); !errors.Is(got, errKind) {
 				t.Error(got)
 			}
 		})
@@ -361,7 +402,7 @@ func TestHostOfAnotherKind(t *testing.T) {
 func TestHostThatIsNotFound(t *testing.T) {
 	t.Run("log/S16 no such host", func(t *testing.T) { // without asking the network
 		err := fmt.Errorf("lookup: %w", &net.DNSError{Err: "no such host", Name: left, IsNotFound: true})
-		got := explain(&refused{setting: "PF_DATABASE_URL", at: place{hosts: "db.local:5433"}, why: reason(err), cause: err, tried: true})
+		got := explain(&refused{setting: "PF_DATABASE_URL", at: dbaddress.Place{Hosts: "db.local:5433"}, why: reason(err, false), cause: err})
 		if !strings.Contains(got, errNoHost.Error()+" · เครื่อง db.local:5433") || strings.Contains(got, left) {
 			t.Error(got)
 		}
@@ -370,12 +411,12 @@ func TestHostThatIsNotFound(t *testing.T) {
 
 func TestHostThatDoesNotEvenRefuse(t *testing.T) {
 	t.Run("log/S16 it is late, and not a refusal", func(t *testing.T) {
-		if got := reason(fmt.Errorf("dial error: %w", &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded})); !errors.Is(got, errLate) {
+		if got := reason(fmt.Errorf("dial error: %w", &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}), false); !errors.Is(got, errLate) {
 			t.Error(got)
 		}
 	})
 	t.Run("log/S16 a connection that breaks later is not a refusal", func(t *testing.T) {
-		if got := reason(fmt.Errorf("receive message failed: %w", &net.OpError{Op: "read", Err: errors.New("connection reset by peer")})); !errors.Is(got, errTalk) {
+		if got := reason(fmt.Errorf("receive message failed: %w", &net.OpError{Op: "read", Err: errors.New("connection reset by peer")}), false); !errors.Is(got, errTalk) {
 			t.Error(got)
 		}
 	})
@@ -404,7 +445,7 @@ func TestSettingOfTheMachine(t *testing.T) {
 	for _, c := range []struct {
 		variable string
 		why      error
-	}{{"PGSSLMODE", errOption}, {"PGSSLROOTCERT", errOption}, {"PGCONNECT_TIMEOUT", errOption}, {"PGPORT", errPort}, {"PGTARGETSESSIONATTRS", errOption}} {
+	}{{"PGSSLMODE", dbaddress.ErrOption}, {"PGSSLROOTCERT", dbaddress.ErrOption}, {"PGCONNECT_TIMEOUT", dbaddress.ErrOption}, {"PGPORT", dbaddress.ErrPort}, {"PGTARGETSESSIONATTRS", dbaddress.ErrOption}} {
 		t.Run("log/S16 "+c.variable, func(t *testing.T) {
 			_, calls := answering(t, func(net.Conn) {})
 			t.Setenv(c.variable, right)
@@ -418,15 +459,23 @@ func TestSettingOfTheMachine(t *testing.T) {
 		t.Setenv("PGAPPNAME", "madeup")
 		t.Setenv("PGTZ", "Asia/Bangkok")
 		t.Setenv("PGOPTIONS", "-c work_mem=1MB")
-		if _, why, _ := inspect("postgres://" + who + "@127.0.0.1:1/shop"); why != nil {
+		if _, why := dbaddress.Check("PF_DATABASE_URL", "postgres://"+who+"@127.0.0.1:1/shop"); why != nil {
 			t.Error(why)
+		}
+	})
+	t.Run("log/S16 PGDATABASE with a character that a name may not have", func(t *testing.T) {
+		_, calls := answering(t, func(net.Conn) {})
+		t.Setenv("PGDATABASE", left+"="+right)
+		screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1")
+		if !strings.Contains(screen, dbaddress.ErrDatabase.Error()) || !strings.Contains(screen, "ตัวแปรของเครื่องที่ขึ้นต้นด้วย PG") || calls.Load() > 0 {
+			t.Error(screen)
 		}
 	})
 	t.Run("log/S16 PGPORT with more ports than hosts", func(t *testing.T) {
 		_, calls := answering(t, func(net.Conn) {})
 		t.Setenv("PGPORT", "1,2")
 		screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1/shop")
-		if !strings.Contains(screen, errCount.Error()) || !strings.Contains(screen, "ตัวแปรของเครื่องที่ขึ้นต้นด้วย PG") || calls.Load() > 0 {
+		if !strings.Contains(screen, dbaddress.ErrCount.Error()) || !strings.Contains(screen, "ตัวแปรของเครื่องที่ขึ้นต้นด้วย PG") || calls.Load() > 0 {
 			t.Error(screen)
 		}
 	})
@@ -439,82 +488,10 @@ func TestSettingOfTheMachine(t *testing.T) {
 		t.Setenv("PGSERVICEFILE", file)
 		t.Setenv("PGSERVICE", "shop")
 		screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:"+port+"/shop")
-		if !strings.Contains(screen, errName.Error()) || !strings.Contains(screen, "ตัวแปรของเครื่องที่ขึ้นต้นด้วย PG") || calls.Load() > 0 {
+		if !strings.Contains(screen, dbaddress.ErrName.Error()) || !strings.Contains(screen, "ตัวแปรของเครื่องที่ขึ้นต้นด้วย PG") || calls.Load() > 0 {
 			t.Error(screen)
 		}
 	})
-}
-
-// What a shop may need.
-func TestOptionsThatAreKnown(t *testing.T) {
-	answering(t, func(net.Conn) {})
-	for _, option := range []string{
-		"sslmode=require", "connect_timeout=5", "target_session_attrs=read-write", "channel_binding=prefer", "require_auth=scram-sha-256",
-		"pool_max_conns=4", "pool_min_conns=1", "pool_max_conn_idle_time=5m", "default_query_exec_mode=exec", "statement_cache_capacity=0",
-		"application_name=pharmaflow", "timezone=Asia/Bangkok", "options=-csearch_path%3Dpublic", "ssl=true",
-	} {
-		t.Run("log/S16 "+option, func(t *testing.T) {
-			if _, why, _ := inspect("postgres://" + who + ":" + left + "@127.0.0.1/shop?" + option); why != nil {
-				t.Error(why)
-			}
-		})
-	}
-	for name, address := range map[string]string{
-		"nothing after the ?":          "postgres://" + who + ":" + left + "@127.0.0.1/shop?",
-		"no password":                  "postgres://" + who + "@127.0.0.1/shop",
-		"letters that are not English": "postgres://" + who + ":" + left + "รหัส@127.0.0.1/shop",
-	} {
-		t.Run("log/S16 "+name, func(t *testing.T) {
-			if _, why, _ := inspect(address); why != nil {
-				t.Error(why)
-			}
-		})
-	}
-}
-
-func TestPlace(t *testing.T) {
-	answering(t, func(net.Conn) {}) // what is not in the address comes from PGHOST and PGPORT
-	secret := who + ":" + left
-	for _, c := range []struct{ name, address, hosts, database string }{
-		{"a URL", "postgres://" + secret + "@db.local:5433/shop", "db.local:5433", "shop"},
-		{"more than one host", "postgresql://" + secret + "@db.local,127.0.0.1:5433/shop", "db.local:5432, 127.0.0.1:5433", "shop"},
-		{"_ in the host", "postgres://" + secret + "@pharma_db:5433/shop", "pharma_db:5433", "shop"},
-		{"IPv6", "postgres://" + secret + "@[::1]:5433/shop", "[::1]:5433", "shop"},
-		{"a socket", "postgres://" + secret + "@%2Frun%2Fpostgresql:5432/shop", "/run/postgresql:5432", "shop"},
-		{"# in the password", "postgres://" + secret + "#" + right + "@db.local:5433/shop", "db.local:5433", "shop"},
-		{": in the password", "postgres://" + secret + ":" + right + "@db.local:5433/shop", "db.local:5433", "shop"},
-
-		{"no account, so the host may be it", "postgres://" + who + ":5433/" + left, "", ""},
-		{"a host that does not look like one", "postgres://" + secret + "@db_" + right + "!/shop", "", "shop"},
-		{"a database that does not look like one", "postgres://" + secret + "@db.local:5433/" + right + "%2F1", "db.local:5433", ""},
-	} {
-		t.Run("log/S16 "+c.name, func(t *testing.T) {
-			at, why, _ := inspect(c.address)
-			if why != nil || at.hosts != c.hosts || at.database != c.database {
-				t.Errorf("%q, %q, %v", at.hosts, at.database, why)
-			}
-		})
-	}
-}
-
-// make dev writes these. TestAddressForTheProgram of tools/devdb has the same addresses: change both.
-func TestAddressOfMakeDev(t *testing.T) {
-	t.Setenv("PGPORT", "5432")
-	for _, c := range []struct{ name, address, hosts string }{
-		{"a host", "postgres://pharmaflow_app:dev@127.0.0.1:55432/pharmaflow_dev?sslmode=disable", "127.0.0.1:55432"},
-		{"a socket", "postgres://pharmaflow_app:dev@%2Frun%2Fpostgresql/pharmaflow_dev?", "/run/postgresql:5432"},
-		{"a socket with a port", "postgres://pharmaflow_app:dev@%2Frun%2Fpostgresql:5433/pharmaflow_dev?", "/run/postgresql:5433"},
-		{"a port as an option", "postgres://pharmaflow_app:dev@localhost:5433/pharmaflow_dev?sslmode=disable", "localhost:5433"},
-		{"IPv6", "postgres://pharmaflow_app:dev@[::1]:5433/pharmaflow_dev?", "[::1]:5433"},
-		{"two hosts", "postgres://pharmaflow_app:dev@localhost,127.0.0.1:5433/pharmaflow_dev?", "localhost:5432, 127.0.0.1:5433"},
-		{"two sockets", "postgres://pharmaflow_app:dev@%2Frun%2Fa:5433,%2Frun%2Fb:5434/pharmaflow_dev?", "/run/a:5433, /run/b:5434"},
-	} {
-		t.Run("log/S23 "+c.name, func(t *testing.T) {
-			if at, why, _ := inspect(c.address); why != nil || at.hosts != c.hosts || at.database != "pharmaflow_dev" {
-				t.Errorf("%q, %q, %v", at.hosts, at.database, why)
-			}
-		})
-	}
 }
 
 func TestConnectionThatIsLost(t *testing.T) {
@@ -624,7 +601,7 @@ func TestMigrateThatCannotClose(t *testing.T) {
 		do(`do $$ begin execute format('grant temporary on database %I to pharmaflow_app', current_database()); end $$`)
 		do(`reset role`)
 		screen, _ := tried(t, "migrate", address)
-		for _, want := range []string{"ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ", "PF_OWNER_DATABASE_URL", "TEMPORARY"} {
+		for _, want := range []string{"ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ", "PF_OWNER_DATABASE_URL", "TEMPORARY", "ต้องไม่อยู่ในกลุ่มของบัญชีอื่น"} {
 			if !strings.Contains(screen, want) {
 				t.Errorf("%s is not in %s", want, screen)
 			}

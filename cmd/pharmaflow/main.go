@@ -132,7 +132,7 @@ func inShort(pg *pgconn.PgError) string {
 	case log.SharedMemoryFull(pg):
 		return "หน่วยความจำร่วมของ PostgreSQL เต็ม ไม่ใช่ดิสก์เต็ม (รหัส 53100) ถ้าใช้ Docker ให้เพิ่ม shm_size ของ PostgreSQL แล้วรันใหม่"
 	case closing(pg):
-		return "ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ (รหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก") + ") เซิร์ฟเวอร์จึงยังเปิดไม่ได้ ให้ PF_OWNER_DATABASE_URL ใช้บัญชีเจ้าของฐาน และให้ทุกบัญชีที่เคยให้สิทธิ์ TEMPORARY ต่อ รวมถึง pharmaflow_app ถอนสิทธิ์นั้น แล้วรัน pharmaflow migrate ใหม่"
+		return "ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ (รหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก") + ") เซิร์ฟเวอร์จึงยังเปิดไม่ได้ ให้ PF_OWNER_DATABASE_URL ใช้บัญชีเจ้าของฐาน และให้ทุกบัญชีที่เคยให้สิทธิ์ TEMPORARY ต่อ รวมถึง pharmaflow_app ถอนสิทธิ์นั้น บัญชี pharmaflow_app ต้องไม่อยู่ในกลุ่มของบัญชีอื่นและไม่มีสิทธิ์พิเศษ แล้วรัน pharmaflow migrate ใหม่"
 	}
 	short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก")
 	if name := log.Constraint(pg); name != "" {
