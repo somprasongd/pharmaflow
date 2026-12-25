@@ -136,6 +136,30 @@ test('chores/S20 the tests of the gate pass whatever the outer command was given
   assert.ok(status === 0 && /pass 1/.test(stdout), stdout)
 })
 
+test('chores/S21 how many lines the job adds, and never a stop', async (t) => {
+  const w = work(t)
+  const add = (n) => 'x\n'.repeat(n)
+  // The job itself has one line. Of the generated folder only the query is written by hand.
+  const made = 'internal/modules/sale/internal/saledb'
+  for (const f of ['web/src/routes.gen.ts', 'web/src/api/sale.ts', `${made}/queries.sql.go`, 'go.sum', 'web/package-lock.json']) w.write(f, add(2000))
+  w.write(`${made}/queries.sql`, add(9))
+  w.write('docs/ยา.md', add(990))
+  w.commit('more')
+  w.onMain({ 'docs/new.md': add(500) })
+  const small = await run(w)
+  assert.match(small.text, /ขนาดงาน · เพิ่ม 1,000 บรรทัด/)
+  assert.ok(!small.text.includes('เตือน'))
+  w.write('docs/b.md', add(1))
+  w.commit('one more')
+  const big = await run(w)
+  assert.match(big.text, /เพิ่ม 1,001 บรรทัด.*เตือน: เกิน 1,000/)
+  assert.deepEqual([big.error, big.calls], ['', ['verify', 'review']])
+  w.git('config', 'diff.renameLimit', 'x')
+  const none = await run(w)
+  assert.match(none.text, /ขนาดงาน · นับไม่ได้/)
+  assert.deepEqual([none.error, none.calls], ['', ['verify', 'review']])
+})
+
 test('chores/S13 a conflict stays as Git leaves it', async (t) => {
   const w = work(t)
   w.onMain({ 'internal/modules/sale/sale.go': 'package other\n' })

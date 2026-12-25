@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { callersIn, reportOf, review } from './review.mjs'
+import { callersIn, openIn, reportOf, review } from './review.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
@@ -18,12 +18,6 @@ const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8').replace(/^
 const quietly = (run) => { try { return run() } catch { return undefined } }
 const names = (text) => text.split('\0').filter(Boolean)
 const list = (items) => items.map((i) => `- ${i}`).join('\n')
-
-/** How many findings a report leaves open, or undefined without a clear last line. */
-export function openIn(report) {
-  const n = /^[\s*_`]*สรุป: ต้องแก้ (\d+) · จดไว้ \d+[\s*_`.]*$/.exec(report?.trim().split(/\r?\n/).at(-1) ?? '')?.[1]
-  return n === undefined ? undefined : Number(n)
-}
 
 // What the reviewers wrote about other versions of the same work: Git makes this code out of that code and
 // a newer main without help.
