@@ -1,8 +1,7 @@
-import { X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { OwnerAccount, PersonToUnlock, PinCode } from '@/api/api.gen.schemas'
 import { issuePinCode, liftPinPause } from '@/api/org'
-import { Button, IconButton } from '@/ui/button'
+import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { AccountFields } from './account-fields'
@@ -16,18 +15,21 @@ type OwnerDialogProps<Answer> = {
   /** The server did it. */
   onDone: (answer: Answer) => void | Promise<void>
   onCancel: () => void
+  onBusy?: (isBusy: boolean) => void
 }
 
 /** Something that takes the account of an owner. The server says who may. */
-export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel }: OwnerDialogProps<Answer>) {
+export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel, onBusy }: OwnerDialogProps<Answer>) {
   const [account, setAccount] = useState({ login: '', password: '' })
   const { send, refusal, secondsLeft } = useAttempt()
   const run = async () => {
+    onBusy?.(true)
     await send(async () => {
       const answer = await request(account)
       if (answer.status < 300) await onDone(answer)
       return answer
     })
+    onBusy?.(false)
   }
   return (
     <ConfirmDialog title={title} description={description} confirm={confirm} onConfirm={run} onCancel={onCancel}>
@@ -38,7 +40,7 @@ export function OwnerDialog<Answer extends { status: number; data: unknown }>({ 
 }
 
 /** A code to set a PIN with. It is only here, for as long as this is open. onGiven: the server has ended a pause too. */
-export function GiveCode({ person, onGiven, onClose }: { person: PersonToUnlock; onGiven?: () => void; onClose: () => void }) {
+export function GiveCode({ person, onGiven, onClose, onBusy }: { person: PersonToUnlock; onGiven?: () => void; onClose: () => void; onBusy?: (isBusy: boolean) => void }) {
   const [given, setGiven] = useState<PinCode>()
   if (!given) {
     return (
@@ -49,15 +51,15 @@ export function GiveCode({ person, onGiven, onClose }: { person: PersonToUnlock;
         request={(account) => issuePinCode(person.id, account, inTime())}
         onDone={({ status, data }) => { if (status === 200) setGiven(data); onGiven?.() }}
         onCancel={onClose}
+        onBusy={onBusy}
       />
     )
   }
   return (
-    <Dialog key="code" open onOpenChange={onClose}>
+    <Dialog key="code" open>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">รหัสตั้ง PIN: {person.name}</DialogTitle>
-          <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex flex-col gap-4 px-5 py-4">
           <p className="text-center font-display text-3xl font-semibold tabular-nums">{given.code.replace(/(?=.{4}$)/, ' ')}</p>

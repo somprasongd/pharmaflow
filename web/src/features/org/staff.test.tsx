@@ -379,5 +379,5 @@ test('SYS-03/S61 on the staff page an owner gives a code or lifts a pause, and w
   delete replies['/api/staff/2/lift-pause']
   await push('ปลดพัก')
   expect(sent.map(({ path }) => path)).toEqual(['/api/staff/2/pin-code', '/api/staff/2/lift-pause', '/api/staff/2/lift-pause'])
-  expect(find('[role=dialog]').textContent).toContain('ปลดพักแล้ว')
+  expect(find('[role=dialog]').textContent).toContain('ตอนนี้ PIN ไม่ถูกพัก')
 })

@@ -7,6 +7,7 @@ import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
 import { inTime, noAnswer, useAttempt } from './attempt'
 import { Avatar } from './avatar'
+import { useLeftAlone } from './left-alone'
 import { NewPin } from './new-pin'
 import { GiveCode, OwnerDialog } from './owner-dialog'
 import { PinPad } from './pin-pad'
@@ -31,7 +32,8 @@ export function Who({ onChange, onLost, isPinLost }: WhoProps) {
   if (person) return <Unlock person={person} onBack={() => setPerson(undefined)} onDone={onChange} onLost={onLost} />
   return (
     <>
-      <div>
+      {/* Room for the focus ring of the title. */}
+      <div className="flex flex-col items-start gap-2">
         <Title>ใครใช้เครื่องนี้</Title>
         {screen && <p className="text-sm text-muted-foreground">เครื่อง {screen.device} · {screen.shop}</p>}
       </div>
@@ -57,6 +59,8 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
   const attempt = useAttempt()
   const [view, setView] = useState<'pin' | 'code' | 'owner'>('pin')
   const [isUnsure, setUnsure] = useState(false)
+  const isOwnerBusy = useRef(false)
+  useLeftAlone(() => attempt.busy || isOwnerBusy.current, onBack)
 
   function show(next: typeof view) {
     if (!attempt.secondsLeft) attempt.setRefusal(undefined)
@@ -100,7 +104,7 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
         </>
       )}
       {/* The pad takes every digit on the page, so it is not there while the owner types. */}
-      {view === 'owner' && <GiveCode person={person} onGiven={attempt.endPause} onClose={() => show('code')} />}
+      {view === 'owner' && <GiveCode person={person} onGiven={attempt.endPause} onBusy={(is) => { isOwnerBusy.current = is }} onClose={() => show('code')} />}
       {view === 'code' && (
         <>
           <NewPin attempt={attempt} proof={{ label: 'ใส่รหัสตั้ง PIN 8 หลัก', length: 8 }} onSend={setWithCode} />

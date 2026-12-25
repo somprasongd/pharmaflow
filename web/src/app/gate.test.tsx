@@ -22,6 +22,7 @@ beforeEach(() => {
   replies = { '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', people: [{ id: 1, name: 'สมมติ หนึ่ง' }] } } }
   holds = {}
   localStorage.clear()
+  sessionStorage.clear()
   sent = []
   vi.stubGlobal('fetch', async (path: string) => {
     sent.push(path)
@@ -261,6 +262,60 @@ test('SYS-03/S52 a PIN without an answer does not lock somebody else who unlocke
   for (const digit of '804026') await press(digit)
   await settle()
   expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ สอง', 0])
+  expect(find('[role=dialog]').textContent).toContain('สมมติ สอง ใช้เครื่องนี้อยู่')
+  await push('ใช้ต่อในชื่อ สมมติ สอง')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  // Later the server locks by itself. That has nothing to do with the PIN of before.
+  replies['/api/me'] = locked
+  await comesBack()
+  expect([title(), document.body.textContent?.includes('ไม่สำเร็จ')]).toEqual(['ใครใช้เครื่องนี้', false])
+})
+
+const losePin = async () => {
+  replies['/api/device/unlock'] = 'no answer'
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  await settle()
+}
+
+test('SYS-03/S52 an old question does not lock the person whom a newer answer named', async () => {
+  await open(locked)
+  const { promise, answer } = later()
+  holds['/api/me'] = promise
+  replies['/api/me'] = 'no answer'
+  await losePin()
+  delete holds['/api/me']
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
+  await comesBack()
+  replies['/api/me'] = 'no answer'
+  answer()
+  await settle()
+  expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ สอง', 0])
+})
+
+test('SYS-03/S65 a page that is loaded again while it asks who is there locks the person of that PIN', async () => {
+  const show = await open(locked)
+  holds['/api/me'] = later().promise
+  await losePin()
+  await show(null)
+  delete holds['/api/me']
+  await open(is(me()))
+  await settle()
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-03/S64 an unlock is told to the other windows, and one that hears of it starts anew', async () => {
+  await open(locked)
+  await push('สมมติ หนึ่ง')
+  replies['/api/me'] = is(me())
+  for (const digit of '804026') await press(digit)
+  await settle()
+  expect(localStorage.getItem('pharmaflow-who-changed')).not.toBeNull()
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
+  await otherTab('pharmaflow-who-changed', '1')
+  await settle()
+  expect([title(), find<HTMLInputElement>('input').value]).toEqual(['งานของ สมมติ สอง', ''])
 })
 
 test('SYS-03/S52 a PIN without an answer locks when nobody can say who is there', async () => {
