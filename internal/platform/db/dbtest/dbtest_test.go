@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -216,5 +217,53 @@ func TestOldTemplatesGo(t *testing.T) {
 	want := slices.Sorted(slices.Values(append(slices.Delete(slices.Clone(all), 1, 2), other)))
 	if got := rows(t, d.Owner, "select datname::text from pg_database where datname like '"+other[:len(other)-33]+"%'"); !slices.Equal(got, want) {
 		t.Errorf("gate/S46 left %v, want %v", got, want)
+	}
+}
+
+func TestNobodyWaitsForADrop(t *testing.T) {
+	all := names(t, 2)
+	conn, err := pgx.Connect(t.Context(), address(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.WithoutCancel(t.Context()))
+	do := func(sql string) (got []string) {
+		t.Helper()
+		if got, err = ask(t.Context(), conn, sql); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	gone := func(name string) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); len(do("select datname::text from pg_database where datname = '"+name+"'")) > 0; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("gate/S49 %s is still there after a minute", name)
+			}
+		}
+	}
+	for _, name := range all {
+		if err := Create(t.Context(), address(t), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do("begin")
+	do("alter database " + all[0] + " connection limit 5") // the drop waits for the end of this
+	soon.Ended(t, "a test whose database cannot be dropped yet", func() { drop(t, address(t), all[0]) })
+	do("commit")
+	gone(all[0])
+
+	// The program ends at once.
+	other, err := pgx.Connect(t.Context(), address(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t.Context(), other, "drop database "+all[1])
+	_ = other.PgConn().Conn().Close()
+	gone(all[1])
+
+	drop(t, address(t), all[1])
+	if err := soon.From(t, "why the database is not dropped", notGone); !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("gate/S49 %v", err)
 	}
 }

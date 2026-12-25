@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -120,24 +121,38 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 			}
 		}
 	}
-	var broken error
-	for i, from := range versions {
-		if from < since {
-			continue
-		}
-		if broken == nil && from != since {
-			if broken = db.MigrateTo(t.Context(), d.Owner, from); broken == nil {
-				exec(t, d.Owner, data[from])
-			}
-		}
-		if broken != nil {
-			wrong = append(wrong, fmt.Sprintf("from %d: cannot get there: %v", from, broken))
-			continue
-		}
-		for _, problem := range upgrade(t, dbtest.Copy(t, d), versions[i+1:], changed) {
+	var one sync.Mutex
+	found := func(from int64, problems ...string) {
+		one.Lock()
+		defer one.Unlock()
+		for _, problem := range problems {
 			wrong = append(wrong, fmt.Sprintf("from %d: %s", from, problem))
 		}
 	}
+	t.Run("from", func(t *testing.T) { // ends when all shops are at the newest version
+		few := make(chan struct{}, 3) // each holds all the central data in memory
+		for i, from := range versions {
+			if from < since {
+				continue
+			}
+			if from != since {
+				if err := db.MigrateTo(t.Context(), d.Owner, from); err != nil {
+					for _, version := range versions[i:] {
+						found(version, fmt.Sprintf("cannot get there: %v", err))
+					}
+					return
+				}
+				exec(t, d.Owner, data[from])
+			}
+			shop := dbtest.Copy(t, d)
+			t.Run(fmt.Sprint(from), func(t *testing.T) {
+				t.Parallel()
+				few <- struct{}{}
+				defer func() { <-few }()
+				found(from, upgrade(t, shop, versions[i+1:], changed)...)
+			})
+		}
+	})
 	slices.Sort(wrong)
 	return wrong
 }
