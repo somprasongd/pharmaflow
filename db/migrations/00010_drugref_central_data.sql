@@ -317,8 +317,9 @@ create table drugref.warning_ingredient (
 create index on drugref.warning_ingredient (ingredient_id);
 
 -- The documents or a label of an ingredient speak about this topic, but no warning was written yet, or none for one of its forms. The screen says so, or
--- "nothing was found" would be read as "there is nothing". What the label of a combination forbids is here for every drug in it, for the label does not
--- say which one it is about: "not all is checked" too often is better than "nothing found" once.
+-- "nothing was found" would be read as "there is nothing". What the label of a combination says is here for every drug in it, for the label does not
+-- say which one it is about: "not all is checked" too often is better than "nothing found" once. Unless one of them has a warning or is here already:
+-- then the combination is covered.
 create table drugref.warning_gap (
   ingredient_id bigint not null references drugref.ingredient,
   topic         text not null references drugref.warning_topic,
