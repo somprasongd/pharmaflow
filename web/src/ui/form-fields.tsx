@@ -1,0 +1,120 @@
+import { useContext, useId, type ComponentProps, type ReactElement } from 'react'
+import { Checkbox } from './checkbox'
+import { Field, FieldDescription, FieldError, FieldLabel } from './field'
+import { Input } from './input'
+import { NativeSelect } from './native-select'
+import { RadioGroup, RadioGroupItem } from './radio-group'
+import { Saving } from './saving'
+import { UNKNOWN } from './unknown'
+
+// In every field null means that nobody knows the value. It is written out, and never looks like a
+// zero, an empty field, the first choice or a box that somebody left open.
+
+type Texts = {
+  label: string
+  hint?: string
+  /** What is wrong and how to fix it. */
+  error?: string
+}
+type Own = { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }
+/** The value and the text of each choice. */
+type Options = [value: string, text: string][]
+
+const known = (options: Options, value: string | null) => options.some(([option]) => option === value)
+
+function useOwn({ hint, error }: Texts) {
+  const id = useId()
+  const [hintId, errorId] = [`${id}hint`, `${id}error`]
+  const own: Own = {
+    id,
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': [error && errorId, hint && hintId].filter(Boolean).join(' ') || undefined,
+  }
+  const notes = (
+    <>
+      {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </>
+  )
+  return { own, notes }
+}
+
+function Labelled({ children, ...texts }: Texts & { children: (own: Own) => ReactElement }) {
+  const { own, notes } = useOwn(texts)
+  return (
+    <Field>
+      <FieldLabel htmlFor={own.id}>{texts.label}</FieldLabel>
+      {children(own)}
+      {notes}
+    </Field>
+  )
+}
+
+type Control<Tag extends 'input' | 'select'> = Texts & Omit<ComponentProps<Tag>, keyof Own | 'value' | 'defaultValue' | 'onChange' | 'children' | 'ref'>
+
+type TextFieldProps = Control<'input'> & {
+  /** null cannot be edited here. To let somebody fill it in, pass an empty text. */
+  value?: string | null
+  defaultValue?: string
+  onChange?: (value: string) => void
+}
+
+export function TextField({ label, hint, error, value, defaultValue, onChange, readOnly, ...rest }: TextFieldProps) {
+  const saving = useContext(Saving)
+  const content = value === null ? { type: 'text', value: UNKNOWN, readOnly: true, disabled: true } : { value, defaultValue, readOnly: readOnly || saving }
+  return (
+    <Labelled label={label} hint={hint} error={error}>
+      {(own) => <Input {...rest} {...content} {...own} onChange={(event) => onChange?.(event.target.value)} />}
+    </Labelled>
+  )
+}
+
+type ChoiceProps = { options: Options; value: string | null; onChange: (value: string) => void }
+
+export function SelectField({ label, hint, error, options, value, onChange, ...rest }: Control<'select'> & ChoiceProps) {
+  const isKnown = known(options, value)
+  const saving = useContext(Saving)
+  return (
+    <Labelled label={label} hint={hint} error={error}>
+      {(own) => (
+        <NativeSelect {...rest} {...own} value={isKnown && value !== null ? value : ''} onChange={(event) => { if (!saving) onChange(event.target.value) }}>
+          {/* Without a choice of its own for unknown, the browser shows the first choice as if somebody took it. */}
+          {!isKnown && <option value="" disabled hidden>{UNKNOWN}</option>}
+          {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
+        </NativeSelect>
+      )}
+    </Labelled>
+  )
+}
+
+type CheckboxFieldProps = Texts & { name?: string; checked: boolean | null; onChange: (checked: boolean) => void }
+
+export function CheckboxField({ label, hint, error, name, checked, onChange }: CheckboxFieldProps) {
+  const { own, notes } = useOwn({ label, hint, error })
+  return (
+    <Field>
+      <label className="flex min-h-control-sm cursor-pointer items-center gap-2.5 self-start">
+        <Checkbox {...own} name={name} readOnly={useContext(Saving)} checked={checked === true} indeterminate={checked === null} onCheckedChange={onChange} />
+        <span>{label}{checked === null && <span className="text-muted-foreground"> · {UNKNOWN}</span>}</span>
+      </label>
+      {notes}
+    </Field>
+  )
+}
+
+/** A few choices side by side. For a longer list use SelectField. */
+export function RadioField({ label, hint, error, name, options, value, onChange }: Texts & ChoiceProps & { name?: string }) {
+  const isKnown = known(options, value)
+  // Written under the choices and read out with them: a group without a choice does not say why.
+  const { own, notes } = useOwn({ label, hint: isKnown ? hint : [UNKNOWN, hint].filter(Boolean).join(' · '), error })
+  const labelId = `${own.id}label`
+  return (
+    <Field>
+      <FieldLabel id={labelId}>{label}</FieldLabel>
+      <RadioGroup {...own} name={name} readOnly={useContext(Saving)} aria-labelledby={labelId} value={value} onValueChange={(choice) => { if (choice !== null) onChange(choice) }}>
+        {options.map(([option, text]) => <RadioGroupItem key={option} value={option}>{text}</RadioGroupItem>)}
+      </RadioGroup>
+      {notes}
+    </Field>
+  )
+}

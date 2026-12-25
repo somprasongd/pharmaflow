@@ -57,12 +57,12 @@
   --bar-foreground: #ffffff;
   --action: var(--color-leaf-300);
   --action-hover: var(--color-leaf-400);
-  --action-foreground: var(--color-plum-800);
+  --action-foreground: var(--color-neutral-900);
 }
 
 /* ใบเตย · ร้านป้ายเขียว ร้านสมุนไพร */
 [data-theme="pandan"] {
-  --background: #ffffff;
+  --background: #f9faf9;
   --foreground: #18201c;
   --card: #ffffff;
   --card-foreground: #18201c;
@@ -71,7 +71,7 @@
   --primary: #0f4430;
   --primary-hover: #22543f;
   --primary-foreground: #ffffff;
-  --link: #0f4430;
+  --link: #1c5a42;
   --secondary: #e6eeea;
   --secondary-hover: #cadcd2;
   --secondary-foreground: #0f4430;
@@ -120,7 +120,7 @@
 
 /* น้ำทะเล · ร้านสีเขียวน้ำทะเล คลินิก */
 [data-theme="sea"] {
-  --background: #ffffff;
+  --background: #f8fafa;
   --foreground: #171f21;
   --card: #ffffff;
   --card-foreground: #171f21;
@@ -129,7 +129,7 @@
   --primary: #0a4550;
   --primary-hover: #205561;
   --primary-foreground: #ffffff;
-  --link: #0a4550;
+  --link: #105764;
   --secondary: #e5eef0;
   --secondary-hover: #c8dbdf;
   --secondary-foreground: #0a4550;
@@ -178,7 +178,7 @@
 
 /* ฟ้าใส · ร้านป้ายฟ้า */
 [data-theme="sky"] {
-  --background: #ffffff;
+  --background: #f8fafb;
   --foreground: #161f27;
   --card: #ffffff;
   --card-foreground: #161f27;
@@ -187,7 +187,7 @@
   --primary: #0b4a78;
   --primary-hover: #215b8a;
   --primary-foreground: #ffffff;
-  --link: #0b4a78;
+  --link: #025185;
   --secondary: #e3edf6;
   --secondary-hover: #c5d9ed;
   --secondary-foreground: #0b4a78;
@@ -236,7 +236,7 @@
 
 /* กรมท่า · ร้านป้ายน้ำเงิน ร้านหลายสาขา */
 [data-theme="navy"] {
-  --background: #ffffff;
+  --background: #f9fafb;
   --foreground: #1a1d27;
   --card: #ffffff;
   --card-foreground: #1a1d27;
@@ -245,7 +245,7 @@
   --primary: #1d2c5e;
   --primary-hover: #2b3c70;
   --primary-foreground: #ffffff;
-  --link: #1d2c5e;
+  --link: #354987;
   --secondary: #e7ecf6;
   --secondary-hover: #ced6ed;
   --secondary-foreground: #1d2c5e;
@@ -294,7 +294,7 @@
 
 /* อัญชัน · ร้านสีม่วง */
 [data-theme="butterfly"] {
-  --background: #ffffff;
+  --background: #f9f9fc;
   --foreground: #1d1c28;
   --card: #ffffff;
   --card-foreground: #1d1c28;
@@ -303,7 +303,7 @@
   --primary: #42308a;
   --primary-hover: #51429d;
   --primary-foreground: #ffffff;
-  --link: #42308a;
+  --link: #4b3e90;
   --secondary: #eaeaf8;
   --secondary-hover: #d4d3f0;
   --secondary-foreground: #42308a;
@@ -352,7 +352,7 @@
 
 /* กลีบบัว · ร้านสีชมพู ร้านที่ขายความงามด้วย */
 [data-theme="lotus"] {
-  --background: #ffffff;
+  --background: #fbf9fa;
   --foreground: #261920;
   --card: #ffffff;
   --card-foreground: #261920;
@@ -361,7 +361,7 @@
   --primary: #8a1f62;
   --primary-hover: #9e3373;
   --primary-foreground: #ffffff;
-  --link: #8a1f62;
+  --link: #7d285b;
   --secondary: #f6e7ee;
   --secondary-hover: #ebcddc;
   --secondary-foreground: #8a1f62;
@@ -410,7 +410,7 @@
 
 /* ทับทิม · ร้านป้ายแดง */
 [data-theme="ruby"] {
-  --background: #ffffff;
+  --background: #fcf9f9;
   --foreground: #27191a;
   --card: #ffffff;
   --card-foreground: #27191a;
@@ -419,7 +419,7 @@
   --primary: #5f1522;
   --primary-hover: #722731;
   --primary-foreground: #ffffff;
-  --link: #5f1522;
+  --link: #832937;
   --secondary: #f7e7e8;
   --secondary-hover: #eecdcf;
   --secondary-foreground: #5f1522;
@@ -468,7 +468,7 @@
 
 /* อบเชย · ร้านป้ายส้ม ทอง เหลือง น้ำตาล */
 [data-theme="cinnamon"] {
-  --background: #ffffff;
+  --background: #fbf9f9;
   --foreground: #231c18;
   --card: #ffffff;
   --card-foreground: #231c18;
@@ -477,7 +477,7 @@
   --primary: #5a3322;
   --primary-hover: #6c4332;
   --primary-foreground: #ffffff;
-  --link: #5a3322;
+  --link: #6f402b;
   --secondary: #f2eae6;
   --secondary-hover: #e4d2cb;
   --secondary-foreground: #5a3322;
@@ -526,7 +526,7 @@
 
 /* กราไฟต์ · ร้านที่โลโก้หลายสี */
 [data-theme="graphite"] {
-  --background: #ffffff;
+  --background: #f9fafa;
   --foreground: #1d1d1f;
   --card: #ffffff;
   --card-foreground: #1d1d1f;
@@ -535,7 +535,7 @@
   --primary: #2a2d33;
   --primary-hover: #393c43;
   --primary-foreground: #ffffff;
-  --link: #2a2d33;
+  --link: #484e58;
   --secondary: #ebeced;
   --secondary-hover: #d5d7da;
   --secondary-foreground: #2a2d33;
