@@ -160,11 +160,14 @@ func TestDevices(t *testing.T) {
 			t.Errorf("SYS-03/S4 %s: %v", name, err)
 		}
 	}
-	all := atOnce(5, func(i int) error {
-		_, _, err := s.signIn(t.Context(), "", form1(func(f *deviceForm) { f.name = ptr(fmt.Sprint("เครื่อง ", i)) }))
+	// Two owners: one of them alone waits for their own row, which would hide a missing lock.
+	s.outside = make(slots, 4)
+	owners := func(i int) string { return []string{"owner-1", "owner-5"}[i%2] }
+	all := atOnce(10, func(i int) error {
+		_, _, err := s.signIn(t.Context(), "", form1(func(f *deviceForm) { f.login, f.name = owners(i), ptr(fmt.Sprint("เครื่อง ", i)) }))
 		return err
 	})
-	if codes := rows(t, owner, "select string_agg(code, ' ' order by code) from org.device where shop_id = 1"); times(all, "<nil>") != 5 || codes != "A B C D E F" {
+	if codes := rows(t, owner, "select string_agg(code, ' ' order by code) from org.device where shop_id = 1"); times(all, "<nil>") != 10 || codes != "A B C D E F G H I J K" {
 		t.Errorf("SYS-03/S4 %v, codes %s", all, codes)
 	}
 	for n, want := range map[int64]string{0: "A", 25: "Z", 26: "AA", 51: "AZ", 52: "BA", 701: "ZZ", 702: "AAA"} {
@@ -183,7 +186,9 @@ func TestDevices(t *testing.T) {
 	old := device(t, s, first)
 	tokens := make([]string, 6)
 	all = atOnce(len(tokens), func(i int) (err error) {
-		tokens[i], _, err = s.signIn(t.Context(), "", form1(as(1, true)))
+		f := form1(as(1, true))
+		f.login = owners(i)
+		tokens[i], _, err = s.signIn(t.Context(), "", f)
 		return err
 	})
 	live := 0
