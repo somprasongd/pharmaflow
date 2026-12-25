@@ -343,6 +343,19 @@ test('SYS-03/S58 a pause holds for the code and for the PIN', async () => {
   await push('กลับไปใส่ PIN')
   await type('804026')
   expect([sent.length, find('[role=timer]').textContent?.includes('ลองใหม่ได้ในอีก')]).toEqual([1, true])
+  // The server ends the pause when it gives a code.
+  await push('ตั้ง PIN ด้วยรหัสจากเจ้าของ')
+  await push('ออกรหัสด้วยบัญชีเจ้าของ')
+  await push('ไม่ทำ')
+  expect(document.querySelector('[role=timer]')).not.toBeNull()
+  await push('ออกรหัสด้วยบัญชีเจ้าของ')
+  await typeAccount()
+  replies['/api/staff/2/pin-code'] = { status: 200, body: { code: '01234567', minutes: 15 } }
+  await push('ออกรหัส')
+  await push('ปิดรหัส')
+  expect(document.querySelector('[role=timer]')).toBeNull()
+  await type('01234567')
+  expect(padSays()).toBe('ตั้ง PIN ใหม่ 6 หลัก')
 })
 
 test('SYS-03/S59 without an answer the new PIN is tried first, and the code is not sent again', async () => {

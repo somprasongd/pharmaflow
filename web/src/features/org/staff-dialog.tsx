@@ -84,6 +84,7 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
       : send(() => addStaff(input), `เพิ่มแล้ว: ${input.name}`, input)
   }
   const about = [
+    pin === 'lifted' && 'ปลดพักแล้ว ใส่ PIN เดิมได้ทันที',
     staff?.isYou && 'นี่คือคุณ ลดสิทธิ์หรือปิดการใช้งานของตัวเองไม่ได้',
     now?.isElsewhere && 'ทำงานในอีกสาขาที่คุณไม่ได้เป็นเจ้าของ หรือเป็นได้ไม่นานเท่าเขา จึงแก้ได้เฉพาะบทบาทและสิทธิ์ของสาขานี้',
     left && 'เลิกทำสาขานี้แล้ว ให้กลับมาทำโดยเปลี่ยนหรือลบวันสุดท้าย หรือเลือกบทบาทใหม่',
@@ -99,7 +100,6 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
             <WhenIdle onClick={() => setPin('code')}>ออกรหัสตั้ง PIN</WhenIdle>
             <WhenIdle onClick={() => setPin('lift')}>ปลดพัก PIN</WhenIdle>
             <p className="w-full text-sm text-muted-foreground">ต้องใช้บัญชีของเจ้าของ · ออกรหัสได้เฉพาะเจ้าของทุกสาขาที่เขาทำงาน</p>
-            <p role="status" className="w-full text-sm empty:absolute">{pin === 'lifted' && 'ปลดพักแล้ว ใส่ PIN เดิมได้ทันที'}</p>
           </div>
         )}
         {now && !staff?.isYou && (

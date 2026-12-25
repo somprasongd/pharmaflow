@@ -281,7 +281,7 @@ test('SYS-03/S60 the PIN is changed from the menu of the person, who goes on wor
   for (const digit of '804026913057913057') await press(digit)
   await settle()
   expect(count('/api/me/pin')).toBe(1)
-  expect(find('[role=dialog] [role=status]').textContent).toBe('เปลี่ยน PIN แล้ว')
+  expect(find('[role=dialog]').textContent).toContain('เปลี่ยน PIN แล้ว')
   expect(count('/api/device/lock')).toBe(0)
 })
 

@@ -22,8 +22,7 @@ export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
             <IconButton label="ปิด" onClick={() => setOpen(false)}><X className="size-5" /></IconButton>
           </DialogHeader>
           <div className="flex flex-col gap-3 px-5 py-4">
-            <DialogDescription className="text-muted-foreground">{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />เครื่อง {me.deviceCode} · {me.device} · {me.shop}</DialogDescription>
-            <p role="status" className="empty:absolute">{isChanged && 'เปลี่ยน PIN แล้ว'}</p>
+            <DialogDescription className="text-muted-foreground">{isChanged && <strong className="block text-foreground">เปลี่ยน PIN แล้ว</strong>}{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />เครื่อง {me.deviceCode} · {me.device} · {me.shop}</DialogDescription>
             <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>

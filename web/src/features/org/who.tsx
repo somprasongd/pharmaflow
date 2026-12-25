@@ -100,7 +100,7 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
         </>
       )}
       {/* The pad takes every digit on the page, so it is not there while the owner types. */}
-      {view === 'owner' && <GiveCode person={person} onClose={() => show('code')} />}
+      {view === 'owner' && <GiveCode person={person} onGiven={attempt.endPause} onClose={() => show('code')} />}
       {view === 'code' && (
         <>
           <NewPin attempt={attempt} proof={{ label: 'ใส่รหัสตั้ง PIN 8 หลัก', length: 8 }} onSend={setWithCode} />

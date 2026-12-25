@@ -37,8 +37,8 @@ export function OwnerDialog<Answer extends { status: number; data: unknown }>({ 
   )
 }
 
-/** A code to set a PIN with. It is only here, for as long as this is open. */
-export function GiveCode({ person, onClose }: { person: PersonToUnlock; onClose: () => void }) {
+/** A code to set a PIN with. It is only here, for as long as this is open. onGiven: the server has ended a pause too. */
+export function GiveCode({ person, onGiven, onClose }: { person: PersonToUnlock; onGiven?: () => void; onClose: () => void }) {
   const [given, setGiven] = useState<PinCode>()
   if (!given) {
     return (
@@ -47,7 +47,7 @@ export function GiveCode({ person, onClose }: { person: PersonToUnlock; onClose:
         description="ใส่บัญชีของเจ้าของทุกสาขาที่เขาทำงาน รหัสที่ออกไว้ก่อนจะใช้ไม่ได้ และถ้าถูกพักอยู่จะใส่ใหม่ได้ทันที"
         confirm="ออกรหัส"
         request={(account) => issuePinCode(person.id, account, inTime())}
-        onDone={({ status, data }) => { if (status === 200) setGiven(data) }}
+        onDone={({ status, data }) => { if (status === 200) setGiven(data); onGiven?.() }}
         onCancel={onClose}
       />
     )

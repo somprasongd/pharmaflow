@@ -49,7 +49,11 @@ export function useAttempt() {
     }
     return refused
   }
-  return { send, refusal, setRefusal, busy, secondsLeft: until ? Math.max(1, Math.ceil(Math.round(until - now) / 1000)) : 0 }
+  function endPause() {
+    setUntil(0)
+    setRefusal(undefined)
+  }
+  return { send, refusal, setRefusal, endPause, busy, secondsLeft: until ? Math.max(1, Math.ceil(Math.round(until - now) / 1000)) : 0 }
 }
 
 /** Not read out every second. What refused it is said once, next to this. */
