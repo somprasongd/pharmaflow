@@ -1,0 +1,174 @@
+// Tests of make prove. See test/scenarios/chores.md.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { cpSync, existsSync, readdirSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { repo } from './gate-repo.mjs'
+import { prove, readBreaks, table } from './prove.mjs'
+import { root } from './run.mjs'
+import { recordsOf } from './trial.mjs'
+
+delete process.env.PF_TRIALS
+
+/** A small program in Go, in the tools and in the web app, each with two tests under two numbers. */
+function program(t) {
+  const r = repo(t)
+  symlinkSync(join(root, 'node_modules'), join(r.root, 'node_modules'), 'junction')
+  r.write('.gitignore', '/.verify/\nnode_modules\n')
+  r.write('go.mod', 'module github.com/somprasongd/pharmaflow\n\ngo 1.27\n')
+  r.write('internal/a/a.go', 'package a\n\nfunc One() int { return 1 }\n\nfunc Two() int { return 2 }\n\nfunc Three() int { return 3 }\n')
+  r.write('internal/a/a_test.go', `package a
+
+import "testing"
+
+func TestA(t *testing.T) {
+	t.Run("sale/S1 one", func(t *testing.T) {
+		if One() != 1 {
+			t.Error("not one")
+		}
+	})
+	t.Run("sale/S10 two", func(t *testing.T) {
+		if Two() != 2 {
+			t.Fatal("not two")
+		}
+	})
+}
+`)
+  const js = 'export const one = () => 1\nexport const two = () => 2\nexport const three = () => 3\n'
+  r.write('tools/b.mjs', js)
+  r.write('tools/b.test.mjs', "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { one, two } from './b.mjs'\ntest('sale/S2 one', () => assert.equal(one(), 1))\ntest('sale/S20 two', () => assert.equal(two(), 2))\n")
+  r.write('web/src/c.ts', js)
+  r.write('web/src/c.test.ts', "import { describe, expect, test } from 'vitest'\nimport { one, two } from './c'\ndescribe('sale/S3', () => { test('one', () => { expect(one()).toBe(1) }) })\ntest('sale/S30 two', () => { expect(two()).toBe(2) })\n")
+  return r
+}
+const go = (scenario, old, now, more) => ({ scenario, file: 'internal/a/a.go', old, new: now, ...more })
+const js = (scenario, old, now, more) => ({ scenario, file: 'tools/b.mjs', old, new: now, ...more })
+const web = (scenario, old, now, more) => ({ scenario, file: 'web/src/c.ts', old, new: now, ...more })
+const quiet = { log: () => {} }
+const proved = async (r, list, options) => (await prove(r.root, JSON.stringify(list), { ...quiet, ...options })).map((b) => b.result)
+
+test('chores/S7 a list that cannot be used stops before anything runs', async (t) => {
+  const r = program(t)
+  const bad = [
+    [js('sale/S2', 'three', ''), null],
+    [js('sale/S2', 'one', 'two', { file: 'tools/none.mjs' }), /ไม่มีไฟล์ tools\/none\.mjs/],
+    [js('sale/S2', 'one', 'two', { file: '../a.txt' }), /ไม่มีไฟล์/],
+    [js('sale/S2', 'four', 'two'), /พบ 0 ครั้ง/],
+    [js('sale/S2', 'export', 'two'), /พบ 3 ครั้ง/],
+    [js('sale/S2', '', 'two'), /พบ 0 ครั้ง/],
+    [js('sale/S2', 'three', 'three'), /เหมือนเดิม/],
+    [js('sale/S4', 'three', 'x'), /ไม่มีการทดสอบที่อ้างเลขนี้/],
+    [js('S2', 'three', 'x'), /scenario ต้องเป็นเลข/],
+    [js('sale/S2', 'three', 'x', { test: '--exec=x' }), /test ต้องเป็น/],
+    [js('sale/S2', 'three', undefined), /ต้องเป็นข้อความ/],
+  ]
+  for (const [b, why] of bad) {
+    if (why) assert.throws(() => readBreaks(r.root, JSON.stringify([b])), why)
+    else assert.equal(readBreaks(r.root, JSON.stringify([b])).length, 1)
+  }
+  const said = []
+  await assert.rejects(prove(r.root, JSON.stringify([bad[1][0], bad[3][0]]), { log: (l) => said.push(l) }), /ข้อ 1[\s\S]*ข้อ 2/)
+  assert.deepEqual([said, existsSync(recordsOf(r.root))], [[], false])
+  for (const text of ['', '{}', '[]']) assert.throws(() => readBreaks(r.root, text))
+})
+
+test('chores/S7 the tests are found by the number and by the file', (t) => {
+  const r = program(t)
+  r.write('tools/other.test.mjs', "test('sale/S1 seen from outside', () => {})\n")
+  const targets = (b) => readBreaks(r.root, JSON.stringify([b]))[0].targets.sort()
+  assert.deepEqual(targets(go('sale/S1', 'return 1', 'return 2')), ['./internal/a', 'tools/other.test.mjs'])
+  assert.deepEqual(targets(go('sale/S2', 'return 1', 'return 2')), ['./internal/a', 'tools/b.test.mjs'])
+  assert.deepEqual(targets(web('sale/S3', '=> 1', '=> 2')), ['web/src/c.test.ts'])
+  assert.deepEqual(targets(js('sale/S1', '=> 1', '=> 2', { test: 'tools/b.test.mjs' })), ['tools/b.test.mjs'])
+})
+
+test('chores/S8 tests that do not pass before anything is broken prove nothing', async (t) => {
+  const r = program(t)
+  r.write('tools/b.mjs', 'export const one = () => 5\nexport const two = () => 2\n')
+  await assert.rejects(proved(r, [js('sale/S20', '=> 2', '=> 3')]), /ไม่ผ่านอยู่แล้ว[\s\S]*tools\/b\.test\.mjs: sale\/S2 one/)
+  r.write('tools/b.mjs', 'export const one = () => 1\nexport const two = () => 2\n')
+  r.write('tools/b.test.mjs', "import { test } from 'node:test'\ntest('sale/S2 one', { skip: true }, () => {})\ntest('sale/S20 two', () => {})\n")
+  await assert.rejects(proved(r, [js('sale/S2', '=> 1', '=> 3')]), /ถูกข้ามทั้งหมด: sale\/S2/)
+  r.write('internal/a/a_test.go', 'package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { t.Run("sale/S1", func(t *testing.T) { t.Skip() }) }\n')
+  await assert.rejects(proved(r, [go('sale/S1', 'return 1', 'return 3')]), /ถูกข้ามทั้งหมด: sale\/S1/)
+  assert.deepEqual(readdirSync(recordsOf(r.root)), [])
+})
+
+test('chores/S9 caught, caught by another number, and missed, in every kind of test', async (t) => {
+  const r = program(t)
+  const list = [[go, 'return 1', 'return 2', 'return 3', 'sale/S1'], [js, '=> 1', '=> 2', '=> 3', 'sale/S2'], [web, '=> 1', '=> 2', '=> 3', 'sale/S3']]
+    .flatMap(([of, one, two, three, id]) => [of(id, one, one.replace('1', '7')), of(id, two, two.replace('2', '7')), of(id, three, three.replace('3', '7'))])
+  const breaks = await prove(r.root, JSON.stringify(list), quiet)
+  assert.deepEqual(breaks.map((b) => `${b.scenario} ${b.result}`), ['sale/S1', 'sale/S2', 'sale/S3'].flatMap((id) => ['caught', 'other', 'missed'].map((x) => `${id} ${x}`)))
+  assert.deepEqual(breaks[0].by, ['TestA/sale/S1_one'])
+  const [, , ...rows] = table(breaks).split('\n')
+  assert.equal(rows[0], '| sale/S1 | internal/a/a.go:3 | `return 1` → `return 7` | จับได้ | `TestA/sale/S1_one` |')
+  assert.match(rows[1], /จับได้แต่ผิดข้อ \| `TestA\/sale\/S10_two`, `TestA` \|$/)
+  assert.match(rows[2], /\| หลุด \| - \|$/)
+})
+
+test('chores/S9 a number in the message of a Go test counts', async (t) => {
+  const r = program(t)
+  r.write('internal/a/more_test.go', 'package a\n\nimport "testing"\n\nfunc TestThree(t *testing.T) {\n\tif Three() != 3 {\n\t\tt.Fatal("sale/S5 not three")\n\t}\n}\n')
+  assert.deepEqual(await proved(r, [go('sale/S5', 'return 3', 'return 4'), go('sale/S5', 'return 1', 'return 4')]), ['caught', 'other'])
+})
+
+test('chores/S9 the command fails unless every break is caught by its own number', (t) => {
+  const r = program(t)
+  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
+  const ran = (...list) => {
+    r.write('.verify/breaks.json', JSON.stringify(list))
+    return spawnSync(process.execPath, ['tools/prove.mjs'], { cwd: r.root, encoding: 'utf8' })
+  }
+  const good = js('sale/S2', '=> 1', '=> 3', { note: 'บอกผิด | หนึ่ง' })
+  const all = ran(good)
+  assert.equal(all.status, 0, all.stderr)
+  assert.match(all.stdout, /^\| scenario .*\n\|---.*\n\| sale\/S2 \| tools\/b\.mjs:1 \| บอกผิด \\\| หนึ่ง \| จับได้ \| `sale\/S2 one` \|\n\nจับได้ 1 จาก 1 ข้อ$/m)
+  for (const [bad, said] of [[js('sale/S2', '=> 2', '=> 3'), 'ผิดข้อ'], [js('sale/S2', '=> 3', '=> 4'), 'หลุด'], [js('sale/S2', '=> 3', '=> ('), 'ไม่นับ']]) {
+    const { status, stdout } = ran(good, bad)
+    assert.equal(status, 1)
+    assert.ok(stdout.includes(said) && stdout.includes('จับได้ 1 จาก 2 ข้อ'), stdout)
+  }
+})
+
+test('chores/S10 code that does not compile or run is not caught, whatever else fails', async (t) => {
+  const r = program(t)
+  // This one passes the compiler of its own package and stops that of the test.
+  assert.deepEqual(await proved(r, [
+    go('sale/S1', 'return 1', 'return "1"'),
+    go('sale/S1', 'func One() int { return 1 }', 'func One() string { return "1" }'),
+    go('sale/S1', 'package a\n', 'package a\n\nimport "os"\n\nfunc init() { os.Exit(3) }\n'),
+    js('sale/S2', '() => 1', '() => {'),
+    js('sale/S2', '() => 1', '() => nothing'),
+    js('sale/S2', 'export const one', 'process.exit(3); export const one'),
+    js('sale/S2', 'export const one', 'missing(); export const one'),
+    js('sale/S2', 'export const one', 'const one'),
+    web('sale/S3', '() => 1', '() => {'),
+    web('sale/S3', '() => 1', '() => nothing'),
+    web('sale/S3', 'export const one', "import './none'; export const one"),
+    web('sale/S3', 'export const one', "import { afterAll } from 'vitest'; afterAll(() => { throw new Error('late') }); export const one"),
+  ]), Array(12).fill('broken'))
+})
+
+test('chores/S10 one test caught it, but another package does not compile', async (t) => {
+  const r = program(t)
+  r.write('internal/b/b_test.go', 'package b\n\nimport (\n\t"testing"\n\n\t"github.com/somprasongd/pharmaflow/internal/a"\n)\n\nfunc TestB(t *testing.T) {\n\tvar one int = a.One()\n\tt.Log("sale/S6", one)\n}\n')
+  r.write('internal/a/a_test.go', 'package a\n\nimport (\n\t"fmt"\n\t"testing"\n)\n\nfunc TestA(t *testing.T) {\n\tt.Run("sale/S1", func(t *testing.T) {\n\t\tif fmt.Sprint(One()) != "1" {\n\t\t\tt.Error("no")\n\t\t}\n\t})\n}\n')
+  const to = { test: ['./internal/a', './internal/b'] }
+  assert.deepEqual(await proved(r, [go('sale/S1', 'return 1', 'return 5', to), go('sale/S1', 'One() int { return 1 }', 'One() string { return "5" }', to)]), ['caught', 'broken'])
+  // One package notices, and the other ends before its test does.
+  r.write('internal/b/b_test.go', 'package b\n\nimport (\n\t"os"\n\t"testing"\n\n\t"github.com/somprasongd/pharmaflow/internal/a"\n)\n\nfunc TestB(t *testing.T) {\n\tif a.One() == 5 {\n\t\tos.Exit(1)\n\t}\n}\n')
+  assert.deepEqual(await proved(r, [go('sale/S1', 'return 1', 'return 5', to), go('sale/S1', 'return 1', 'return 6', to)]), ['broken', 'caught'])
+})
+
+test('chores/S11 every break starts from the same code, and the worktree does not change', async (t) => {
+  const r = program(t)
+  // A test that leaves a file behind, and one that fails when it sees it.
+  r.write('tools/b.test.mjs', "import assert from 'node:assert/strict'\nimport { existsSync, writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\nimport { one } from './b.mjs'\ntest('sale/S2 one', () => { if (one() !== 1) writeFileSync('left.txt', ''); assert.equal(one(), 1) })\ntest('sale/S20 clean', () => assert.equal(existsSync('left.txt') && one() === 1, false))\n")
+  const before = r.git('status', '--porcelain')
+  const list = [js('sale/S2', '=> 1', '=> 7'), js('sale/S2', '=> 2', '=> 7'), js('sale/S2', '=> 1', '=> 8'), js('sale/S2', '=> 3', '=> 7')]
+  assert.deepEqual(await proved(r, list, { workers: 1 }), ['caught', 'missed', 'caught', 'missed'])
+  assert.equal(r.git('status', '--porcelain'), before)
+  assert.deepEqual(readdirSync(recordsOf(r.root)), [])
+})
