@@ -305,12 +305,6 @@ func TestBodiesThatNothingCanCheck(t *testing.T) {
 	}
 }
 
-// Each of these answers anybody on the network. A reviewer reads why before one is added.
-var open = map[string]string{
-	"GET /api/health":          "says that the program and the database work, and their versions",
-	"POST /api/device/sign-in": "there is no other way in. It takes a name and a password, says the same for every wrong one, and is slowed down (SYS-03/S5, S6)",
-}
-
 func TestWhatIsOpen(t *testing.T) {
 	all, err := operations(api.Spec)
 	if err != nil {

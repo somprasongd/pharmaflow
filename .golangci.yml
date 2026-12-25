@@ -23,8 +23,11 @@ linters:
           pkg: ^github\.com/somprasongd/pharmaflow(/|$)
           msg: write the SQL in queries.sql and call what sqlc generates
         # The one place that needs it is excepted in internal/platform/jobs/jobs.go, with the reason.
-        - pattern: \.(Where|Exec|QueryRow)$ # River puts this text into its own SQL as it is
+        - pattern: \.(Where|WhereClause|OrderByClause|Exec|QueryRow|SetAfterConnectExec|TableTruncate|ColumnExists|Listen|Unlisten|SQLFragmentColumn\w+|WithReplacements)$ # River puts this text into its own SQL as it is, see testdata/river/river.go there
           pkg: ^github\.com/riverqueue/river(/|$)
+          msg: River runs this text as SQL, so use its other conditions or write the SQL in queries.sql
+        - pattern: \.(Where|WhereClause|OrderByClause|SetAfterConnectExec|TableTruncate|ColumnExists)$ # an interface or a struct of ours around something of River
+          pkg: ^github\.com/somprasongd/pharmaflow(/|$)
           msg: River runs this text as SQL, so use its other conditions or write the SQL in queries.sql
     nolintlint:
       require-explanation: true

@@ -240,9 +240,10 @@ const real = {
   vulnerabilities,
   generate: (root) => run(root, process.execPath, ['tools/gen.mjs']),
   goTests: async (root, name) => {
-    const packages = (await run(root, process.execPath, ['tools/test.mjs', name])).split(/\r?\n/).filter((l) => /^ok\s/.test(l))
+    const lines = (await run(root, process.execPath, ['tools/test.mjs', name])).split(/\r?\n/)
+    const packages = lines.filter((l) => /^ok\s/.test(l))
     const kept = packages.filter((l) => l.endsWith('(cached)')).length
-    return `รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`
+    return [`รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`, ...lines.filter((l) => l.startsWith('ข้าม '))].join('\n')
   },
   build: async (root) => { await run(root, 'make', ['build']) },
 }

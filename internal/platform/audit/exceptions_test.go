@@ -1,0 +1,159 @@
+package audit_test
+
+// What the tests of this package let through and what they forbid, apart from the tests, so that make verify
+// shows every change here to the owner (gate/S29). Add no list like these anywhere else.
+
+// Tables, with the changes that leave no entry, and why. A reviewer checks every line. A table may be here
+//   - for its insert, when the row itself holds who and when, or is a line of a document that does;
+//   - when another table keeps each change, as stock_movement does for stock_balance;
+//   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
+var untraced = map[string]string{
+	"platform.audit_log: insert update delete":   "it is the log",
+	"org.staff_name_change: insert":              "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
+	"org.password_attempt: insert update delete": "the row itself says when, whose account and from which device. Rows of names that nobody has go after a day (SYS-03/S6)",
+	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
+	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
+
+	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
+	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
+	"platform.river_migration: insert update delete":    "machinery: the version of these tables",
+	"platform.river_notification: insert update delete": "machinery: not used with PostgreSQL",
+	"platform.river_queue: insert update delete":        "machinery: when the queue last worked",
+}
+
+// unwatched reads the structure, so it also covers later migrations. It does not ask what the server may
+// do: a cascade or a function of the owner also changes rows. Each partition has its own copy of the trigger.
+const unwatched = `select c.oid::regclass || ': ' || string_agg(w.what, ' ' order by w.bit = 8, w.bit)
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		cross join (values ('insert', 4), ('update', 16), ('delete', 8)) w (what, bit)
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and c.oid <> 'public.goose_db_version'::regclass
+		and not exists (select from pg_trigger t join pg_attribute a on a.attrelid = c.oid
+			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure
+				and t.tgtype & w.bit > 0 and t.tgtype & 67 = 1 -- for this event, after it and for each row
+				and t.tgenabled in ('O', 'A') and t.tgqual is null and t.tgattr::text = ''
+				and a.attname = 'id' and a.atttypid = 'bigint'::regtype and not a.attisdropped
+				and (c.oid = 'org.organization'::regclass or exists (select from pg_attribute s where s.attrelid = c.oid
+					and s.attname in ('shop_id', 'legal_entity_id', 'organization_id') and not s.attisdropped)))
+	group by c.oid order by 1`
+
+// emptying finds functions that empty a table, which leaves no entry. It reads messages and comments too: use
+// another word there.
+const emptying = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where p.prosrc ~* '\mtruncate\M' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1`
+
+// The columns whose values an entry holds, and why that is no harm for ever. A reviewer checks every line.
+// Not here: anything that names a person, says something about health, or lets someone in. That includes
+// tax_id, which is the number of the ID card when the owner is a person.
+var shown = map[string]string{
+	"org.organization.name": "the name of the group",
+	"org.shop.name":         "the name on the sign",
+
+	"org.staff.licensed":              "whether there is a licence number, not the number",
+	"org.staff.active":                "whether the person may sign in",
+	"org.staff.sales_scope":           "all or own",
+	"org.staff_shop.staff_id":         "a number, and who it is stays in org.staff",
+	"org.staff_shop.role":             "one of four words",
+	"org.staff_shop.valid_until":      "the last day in this role, without why",
+	"org.staff_permission.staff_id":   "a number, and who it is stays in org.staff",
+	"org.staff_permission.permission": "the text of a right in internal/modules/org/rights.go",
+	"org.staff_permission.allowed":    "yes or no",
+	"org.staff_name_change.staff_id":  "a number, and who it is stays in org.staff",
+
+	"org.account.staff_id":         "a number, and who it is stays in org.staff",
+	"org.device.code":              "a letter, which is on every bill",
+	"org.device.name":              "the name of a till",
+	"org.device.revoked_at":        "since when the device may not be used",
+	"org.device_session.device_id": "a number",
+	"org.device_session.staff_id":  "a number: the owner whose account signed the device in",
+	"org.pin_code.staff_id":        "a number: whose PIN may be set",
+	"org.pin_code.valid_until":     "a time",
+	"org.staff_pin.staff_id":       "a number: whose PIN it is",
+	"org.staff_pin.pin_code_id":    "a number: the code that was used, not what it was",
+}
+
+// The other columns of tables with the trigger, and why an entry holds only the name of the column when one
+// changes. A column that may change is here only with the table of the module that keeps the old value when it
+// belongs to a document (docs/design/05-data-model.md rule 5), is private (rule 15), or is any column at all of
+// customer, care or payroll (ADR 0018). Write the name of that table, such as "the name of a buyer, old value in
+// sale.buyer_name_change". A reviewer checks every line.
+var hidden = map[string]string{
+	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
+
+	"org.staff.name":                     "the name of a person, old value in org.staff_name_change",
+	"org.staff.license_no":               "the number of a person, old value in org.staff_name_change",
+	"org.staff_name_change.name":         "the name of a person. Only org.keep_old_name writes it",
+	"org.staff_name_change.license_no":   "the number of a person. Only org.keep_old_name writes it",
+	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
+	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
+
+	"org.account.login":             "lets someone in, together with the password. The server may not change it yet",
+	"org.account.password_hash":     "lets someone in. The server may not change it yet",
+	"org.device_session.token_hash": "lets someone in. The server may not change it",
+	"org.device_session.ended_at":   "the row keeps it, and an entry says when as well. It changes once",
+	"org.device_session.ended_by":   "the row keeps it, and an entry says who as well. It changes once",
+	"org.pin_code.hash":             "lets someone in. The server may not change it",
+	"org.staff_pin.hash":            "lets someone in. A new PIN is a new row, and the server may not change one",
+	"org.staff_pin.hint_salt":       "helps to guess a PIN. The server may not change it",
+	"org.staff_pin.hint":            "helps to guess a PIN. The server may not change it",
+	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
+}
+
+// undecided reads the columns that no trigger names. Not those that cannot change, or that change with
+// every save.
+const undecided = `select distinct c.oid::regclass || '.' || a.attname
+	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+	where t.tgfoid = 'platform.trace()'::regprocedure and not c.relispartition
+		and a.attname not in ('id', 'shop_id', 'legal_entity_id', 'organization_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'version')
+		and not exists (select from pg_trigger o where o.tgrelid = c.oid and o.tgfoid = t.tgfoid
+			and a.attname = any (string_to_array(encode(o.tgargs, 'escape'), '\000')))
+	order by 1`
+
+// Nothing of a customer, their care or wages may ever be shown (docs/design/05-data-model.md rule 15),
+// nothing that can hold more than one value, and nothing that platform.trace leaves out. Such a column is
+// found with a word that shown never has.
+const named = `select t.tgrelid::regclass || '.' || v.col || case when n.nspname in ('customer', 'care', 'payroll') then ' private'
+		when a.atttypid is null then ' missing'
+		when v.col in ('updated_at', 'updated_by', 'version') then ' bookkeeping'
+		when a.atttypid not in ('text'::regtype, 'boolean'::regtype, 'smallint'::regtype, 'integer'::regtype, 'bigint'::regtype,
+			'numeric'::regtype, 'date'::regtype, 'timestamptz'::regtype) then ' ' || a.atttypid::regtype else '' end
+	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+		cross join lateral unnest(string_to_array(encode(t.tgargs, 'escape'), '\000')) with ordinality v (col, nr)
+		left join pg_attribute a on a.attrelid = c.oid and a.attname = v.col and a.attnum > 0 and not a.attisdropped
+	where t.tgfoid = 'platform.trace()'::regprocedure and v.nr <= t.tgnargs and t.tgparentid = 0 order by 1` // a partition may have one of its own
+
+// kept finds the three columns that platform.trace leaves out when one of them is not what its name says.
+const kept = `select c.oid::regclass || '.' || a.attname || ' ' || a.atttypid::regtype
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and (a.attname = 'updated_at' and a.atttypid <> 'timestamptz'::regtype or a.attname = 'updated_by' and a.atttypid <> 'bigint'::regtype
+			or a.attname = 'version' and a.atttypid not in ('integer'::regtype, 'bigint'::regtype))
+	order by 1`
+
+// careless finds functions that name a type or table of PostgreSQL without pg_catalog. An ordinary function of
+// a trigger counts too: it runs as the owner when a cascade changes the row. It reads messages and comments
+// too: use another word there. Words such as bigint can only mean the type of PostgreSQL, and functions and
+// operators are never searched in the temporary schema.
+const careless = `select distinct p.oid::regprocedure || ': ' || y.typname
+	from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+		join pg_type y on y.typnamespace = 'pg_catalog'::regnamespace and p.prosrc ~* ('(^|[^[:alnum:]_.$])' || y.typname || '($|[^[:alnum:]_$])')
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and not exists (select from pg_get_keywords() k where k.word = y.typname and k.catcode in ('R', 'C'))
+	order by 1`
+
+// The tables of payroll, which belong to the legal entity also when a row has a shop_id
+// (docs/design/05-data-model.md rule 15). Returns each one with its shop_id, if any, and its triggers.
+const ofEntity = `select c.oid::regclass || '|' || case when exists (select from pg_attribute a
+			where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped) then 'shop_id, ' else '' end
+		|| '|' || coalesce((select string_agg(pg_get_triggerdef(t.oid), ';') from pg_trigger t
+			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure), '')
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname = 'payroll' order by 1`
+
+// The texts of the functions in the schema platform that the log must know (log/S18), and how many there are however
+// they are written. Only close_database is left out: migrate calls it, and shows what to do instead.
+const raises = `select p.oid::regproc || '|' || replace(m[1], '''''', '''') from pg_proc p, regexp_matches(p.prosrc, 'raise\s+exception\s+''((?:[^'']|'''')*)''', 'gi') m
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`
+
+const countRaises = `select count(*)::text from pg_proc p, regexp_matches(p.prosrc, '\mraise\M\s+(?!notice|warning|info|log|debug)', 'gi') m
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`
