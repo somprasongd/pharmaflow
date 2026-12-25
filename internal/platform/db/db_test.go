@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -65,6 +66,30 @@ var (
 			insert into org.staff_shop (shop_id, staff_id, role, valid_until, created_by, updated_by) values (1, 1, 'owner', null, 1, 1), (1, 1, 'pharmacist', '2099-12-31', 1, 1);
 			insert into org.staff_permission (shop_id, staff_id, permission, allowed, created_by, updated_by) values (1, 1, 'track-and-trace', true, 1, 1);
 			insert into org.staff_name_change (organization_id, staff_id, name, license_no, created_by) values (1, 1, 'made up before', 'MADE-UP-0', 1);`,
+		10: `insert into drugref.release (version) values (900);
+			insert into drugref.document (code, kind, title, url) values ('X', 'x', 'x', 'x');
+			insert into drugref.strength_unit values ('x'); insert into drugref.unit_name values ('x', 1); insert into drugref.dosage_form values ('x', 'x', 'oral', 'systemic');
+			insert into drugref.item_category (kind, code, name_th) values ('other', 'x', 'x');
+			insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('X-1', 'x', 'x', 1), ('X-2', 'y', 'y', 1), ('X-3', 'z', 'z', 1);
+			update drugref.ingredient set merged_into_id = 1, merged_release_id = 1 where id = 3;
+			insert into drugref.content (code, kind) values ('X-1', 'phrase'), ('X-2', 'label'), ('X-3', 'warning'), ('X-4', 'interaction'), ('X-5', 'legal_class'), ('X-6', 'warning');
+			insert into drugref.content_revision (content_id, kind, release_id, source, note_th) select id, kind, 1, 'x', 'x' from drugref.content order by id;
+			update drugref.content set current_revision_id = id;
+			update drugref.content set withdrawn_at = now(), withdrawn_reason = 'x' where id = 1;
+			insert into drugref.content_change values (1, 1, 'new', 'x');
+			insert into drugref.revision_document values (4, 1, 2, 1, 1, 'x');
+			insert into drugref.phrase values (1, 'phrase', 'usage', '{n}'); insert into drugref.language values ('x', 'x', 'x', 'ltr');
+			insert into drugref.phrase_translation (revision_id, lang, translated, question_th, release_id) values (1, 'x', '{n}', 'x', 1);
+			insert into drugref.legal_class values ('x', 'x', 1);
+			insert into drugref.label values (2, 'label', 'x', 'x', 'x', 'x', 'adult', 144, 1200, false, 'document', 'x', 'x', 'x', 'x', 'x', 'x');
+			insert into drugref.label_target values (2, 'x|oral|X-1:1x'); insert into drugref.label_line values (2, 1, 'dose', 1, '{"n": "1"}', null), (2, 2, 'meal', null, '{}', 'x');
+			insert into drugref.warning_topic values ('pregnancy-x', 'x', 'state'), ('age-x', 'y', 'age');
+			insert into drugref.warning values (3, 'warning', 'age-x', 'age', 'x', 1, 2, null, false, 'stop', 'x', 'x'), (6, 'warning', 'pregnancy-x', 'state', 'x', null, null, '{1}', true, 'stop', 'x', 'x');
+			insert into drugref.warning_ingredient values (3, 1, '{eye}', true); insert into drugref.warning_gap values (1, 'age-x');
+			insert into drugref.interaction values (4, 'interaction', 'x', 'x', 'stop', 'x', 'x');
+			insert into drugref.interaction_pair values (4, 1, 2, '{eye}', '{eye}', 'x', true, 'avoid', 'x', 'x'); insert into drugref.interaction_gap values (1, 'x');
+			insert into drugref.legal_item values ('x', 'x', 'x', 'x', 1); insert into drugref.legal_rule values (5, 'legal_class', 1, '{eye}', 'x', true);
+			insert into drugref.legal_exception values ('x', '{x}', 'x', 'x', 'x');`,
 	}
 )
 
@@ -148,6 +173,14 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []
 		problem("after migrate: %v", err)
 	}
 	after := content(t, d.Owner)
+	// The central data has tens of thousands of rows, and nearly all stay as they are: find those without a scan.
+	same := map[string]map[string]bool{}
+	for table, rows := range after {
+		same[table] = map[string]bool{}
+		for _, now := range rows {
+			same[table][key(t, now)] = true
+		}
+	}
 	for table, rows := range before {
 		for _, row := range rows {
 			name, want, twice := changed.over(left, table, row)
@@ -155,7 +188,7 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []
 				problem("%s: two columns have the name %s after changed, so say what happens to each", table, twice)
 				break
 			}
-			if name != "" && !slices.ContainsFunc(after[name], func(now map[string]string) bool {
+			if name != "" && !same[name][key(t, row)] && !slices.ContainsFunc(after[name], func(now map[string]string) bool {
 				for column, value := range want {
 					if text, ok := now[column]; !ok || !value.is(text) {
 						return false
@@ -168,6 +201,16 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []
 		}
 	}
 	return wrong
+}
+
+// key is the same for two rows only when every column and value is the same.
+func key(t *testing.T, row map[string]string) string {
+	t.Helper()
+	b, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // value is one that a shop had, as JSON, with what later versions may have done to it.

@@ -15,7 +15,7 @@ const document = "../../../docs/design/03-screens-permissions.md"
 
 // compared is the SHA-256 of the table and its notes in the document, as this test saw them last. A change of only a
 // document does not run the tests in Go. web/src/app/rights.test.ts, which always runs, sends the author here.
-const compared = "0edb25a513810f5039a49f5c2b5e06984be92cd86b8b105e8fd9ed0e4d920461"
+const compared = "fd1150a837d6721b4c46d8a9cc80673efb00ab834b95a89bd480dd780c20042a"
 
 // What a cell of the table means: the rights of its line that the role has. A word that is not here fails.
 var words = map[string][]Right{
