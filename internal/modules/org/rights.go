@@ -107,8 +107,8 @@ var table = []line{
 	{"สร้างไฟล์ Track and Trace (มีเลขบัตรเต็ม)", []right{{"track-and-trace", "", of(Pharmacist), Licensed}}},
 	{"ส่งออกไฟล์", []right{{"export-files", "", of(Owner, Pharmacist, Accountant), 0}}},
 	{"พนักงาน ตั้งค่า สำรอง นำเข้า อัปเดตรุ่น", []right{{ManageShop, "", of(Owner), 0}}},
-	{"โหลดเนื้อหายารุ่นใหม่ (ไม่เปลี่ยนที่ใช้อยู่จนเภสัชกรยอมรับ แต่ข้อเร่งด่วนกั้นพิมพ์ทันที)", []right{
-		{"load-drug-content", "โหลดเนื้อหายารุ่นใหม่", of(Owner, Pharmacist), 0}}},
+	{"ดูเนื้อหายาที่เปลี่ยนหลังอัปเดตโปรแกรม (ไม่เปลี่ยนข้อที่ตรวจแล้วจนเภสัชกรเลือก แต่ข้อเร่งด่วนของข้อที่ตรวจแล้วกั้นพิมพ์ทันที)", []right{
+		{"view-drug-content-changes", "ดูเนื้อหายาที่เปลี่ยนหลังอัปเดตโปรแกรม", of(Owner, Pharmacist), 0}}},
 	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: ราคายา ฉลากภาษาเดียว", []right{{"enable-unverified", "", of(Owner), 0}}},
 	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: INR น้ำหนักเด็ก ทรามาดอล", []right{{"enable-unverified-clinical", "", of(Pharmacist), Licensed | OwnerOpens}}},
 	{"ปิด PIN ครั้งที่สองหลังดูคำเตือนจากแฟ้ม มีผลเฉพาะเภสัชกรที่ยอมรับเอง (06 ข้อ 2)", []right{
