@@ -215,8 +215,8 @@ create table drugref.label (
   drug_group_th  text,
   -- Whose dose the lines give. The full text may have another dose for another age, so the screen shows this beside
   -- the label, and warns when the patient does not fit or the age is not known.
-  audience       text not null check (audience in ('any', 'adult', 'child')), -- any: the text does not say, or it is for all from min_age_months
-  min_age_months int check (min_age_months > 0), -- from this age: of the dose, or the text says not to use it below. Null: it names no number
+  audience       text not null check (audience in ('any', 'adult', 'child')), -- whose dose, and whom it is for. any: the text does not say, or it is for all from min_age_months. adult: also when it says "not for children". A child is outside it, even when min_age_months is null
+  min_age_months int check (min_age_months > 0), -- from this age: of the dose, or the text says that it must not or should not be used below. Null: it names no number
   max_age_months int check (max_age_months > 0), -- younger than this
   has_unsourced  boolean not null, -- the writer added words that no document says. The note of the revision tells which
   dose_source    text not null check (dose_source in ('document', 'prescriber', 'registered_label')), -- not document: no line for the dose, and whoever dispenses fills it in
@@ -316,7 +316,7 @@ create table drugref.warning_ingredient (
 );
 create index on drugref.warning_ingredient (ingredient_id);
 
--- The documents of an ingredient speak about this topic, but no warning was written yet. The screen says so, or
+-- The documents or a label of an ingredient speak about this topic, but no warning was written yet, or none for one of its forms. The screen says so, or
 -- "nothing was found" would be read as "there is nothing".
 create table drugref.warning_gap (
   ingredient_id bigint not null references drugref.ingredient,
