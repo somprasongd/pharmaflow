@@ -18,6 +18,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files/internal/filesdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // Shops 1 and 2 belong to legal entity 1, shop 3 to legal entity 2.
@@ -151,17 +152,20 @@ func TestFileRemovedMeanwhile(t *testing.T) {
 		_, err := s.Add(t.Context(), who, Logo, bytes.NewReader(pdf), refer)
 		added <- err
 	}()
-	for text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0" {
+	for end := time.Now().Add(time.Minute); text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0"; {
 		select {
 		case err := <-added:
 			t.Fatal("files/S28 it did not wait for the one who removes:", err)
 		case <-time.After(10 * time.Millisecond):
+			if time.Now().After(end) {
+				t.Fatal("files/S28 it neither waits nor ends")
+			}
 		}
 	}
 	if err := errors.Join(s.store.Remove(t.Context(), nameOf(pdf)), other.Commit(t.Context())); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-added; !errors.Is(err, ErrUnavailable) || text(t, owner, rows) != "0" {
+	if err := soon.From(t, "the answer of Add", added); !errors.Is(err, ErrUnavailable) || text(t, owner, rows) != "0" {
 		t.Errorf("files/S28 a row without its file: %v, %s rows", err, text(t, owner, rows))
 	}
 	if add(t, s, Logo, pdf); s.store.Verify(t.Context(), nameOf(pdf)) != nil {

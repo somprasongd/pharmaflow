@@ -36,7 +36,10 @@ const sending = time.Minute
 
 // fileAPI serves the files of every module, in one place. The contract asks only that somebody unlocked the device, so
 // that who has no right for a kind gets the same answer as for a file that is not there.
-type fileAPI struct{ shelf *files.Shelf }
+type fileAPI struct {
+	shelf   *files.Shelf
+	sending time.Duration
+}
 
 func (f fileAPI) Register(r fiber.Router) { r.Get("/api/files/:kind/:id", f.get) }
 
@@ -58,7 +61,7 @@ func (f fileAPI) get(c fiber.Ctx) error {
 	case err != nil:
 		return err
 	}
-	if err := c.RequestCtx().SetWriteDeadline(time.Now().Add(sending)); err != nil {
+	if err := c.RequestCtx().SetWriteDeadline(time.Now().Add(f.sending)); err != nil {
 		_ = file.Close()
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -46,15 +48,15 @@ func withFiles(t *testing.T) *fileServer {
 	if _, err := f.db.Owner.Exec(t.Context(), people+morePeople); err != nil {
 		t.Fatal(err)
 	}
-	f.keepIn(t.TempDir())
+	f.keepIn(t.TempDir(), sending)
 	return f
 }
 
-func (f *fileServer) keepIn(folder string) {
+func (f *fileServer) keepIn(folder string, limit time.Duration) {
 	at := db.New(f.db.App)
 	staff := org.New(at)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
-	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf})
+	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf, limit})
 }
 
 func (f *fileServer) add(t *testing.T, kind files.Kind, content []byte) int64 {
@@ -209,6 +211,37 @@ func TestHowAFileIsSent(t *testing.T) {
 	}
 }
 
+func TestBrowserThatStopsReading(t *testing.T) {
+	f := withFiles(t)
+	f.keepIn(t.TempDir(), 200*time.Millisecond)
+	large := f.add(t, files.Logo, append(bytes.Repeat(append(madeUpPDF[:9:9], '\n'), 900_000), "%%EOF"...)) // more than the system keeps on its way
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.who = f.as(boss).who
+	go func() { _ = f.app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	defer func() { _ = f.app.Shutdown() }()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()                                     // first, or the server waits for it
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second)) // a server that sends nothing
+	if _, err := fmt.Fprintf(conn, "GET /api/files/logo/%d HTTP/1.1\r\nHost: shop.test\r\n\r\n", large); err != nil {
+		t.Fatal(err)
+	}
+	begun := make([]byte, 12)
+	if _, err := io.ReadFull(conn, begun); err != nil || string(begun) != "HTTP/1.1 200" {
+		t.Fatalf("files/S24 %s, %v", begun, err)
+	}
+	for range files.MostOpen { // the last one gets the place of the one that is stuck
+		if _, err := f.shelf.Open(t.Context(), db.Actor{Shop: 1, Staff: boss}, files.Logo, large); err != nil {
+			t.Fatal("files/S24 a browser that stopped reading keeps its place:", err)
+		}
+	}
+}
+
 func TestFileThatCannotBeSent(t *testing.T) {
 	f := withFiles(t)
 	secret := f.add(t, files.Prescription, madeUpPicture(t))
@@ -221,7 +254,7 @@ func TestFileThatCannotBeSent(t *testing.T) {
 		{"there is no folder", filepath.Join(t.TempDir(), "gone"), http.StatusServiceUnavailable, "files_unavailable", "files: there is no such folder"},
 		{"the file is gone", t.TempDir(), http.StatusInternalServerError, "internal", "files: the file is not in the storage"},
 	} {
-		f.keepIn(c.folder)
+		f.keepIn(c.folder, sending)
 		dir := t.TempDir()
 		done := log.Open(dir)
 		status, header, body := f.ask(t, f.as(boss), http.MethodGet, files.Prescription, secret)
