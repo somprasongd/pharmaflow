@@ -252,6 +252,12 @@ test.each(['no answer', { status: 502 }] as Reply[])('SYS-03/S52 a PIN without a
   await pass(11)
   expect(title()).toBe('ใครใช้เครื่องนี้')
   expect(document.body.textContent).toContain('ใส่ PIN เมื่อครู่ไม่สำเร็จ')
+  // It is over for whoever gets in now.
+  replies['/api/device/unlock'] = { status: 204 }
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  await settle()
+  expect([title(), document.querySelector('[role=dialog]')]).toEqual(['งานของ สมมติ หนึ่ง', null])
 })
 
 test('SYS-03/S52 a PIN without an answer does not lock somebody else who unlocked in another window', async () => {
