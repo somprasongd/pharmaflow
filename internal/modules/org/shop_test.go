@@ -158,12 +158,12 @@ func TestWrongShopDetails(t *testing.T) {
 		t.Errorf("SYS-01/S6 a query that forgets the shop changed %q", got)
 	}
 	for name, sql := range map[string]string{
-		"S2 an empty text": "update org.shop set phone = ''", "S2 only what nobody sees": "update org.shop set address_short = U&'\\200B'",
-		"S2 a rate of 0": "update org.legal_entity set vat_registered = true, vat_rate = 0", "S2 a rate without VAT": "update org.legal_entity set vat_registered = false, vat_rate = 700",
-		"S2 a rate when nobody knows": "update org.legal_entity set vat_registered = null, vat_rate = 700",
-		"S11 another legal entity":    "update org.shop set legal_entity_id = 2", "S11 another shop": "insert into org.shop (legal_entity_id, name) values (1, 'x')",
-		"S11 no shop": "delete from org.shop", "S11 no legal entity": "delete from org.legal_entity", "S10 the old values": "select from org.legal_entity_change",
-		"S10 an old value nobody had": "insert into org.legal_entity_change (legal_entity_id, name) values (1, 'x')",
+		"SYS-01/S2 an empty text": "update org.shop set phone = ''", "SYS-01/S2 only what nobody sees": "update org.shop set address_short = U&'\\200B'",
+		"SYS-01/S2 a rate of 0": "update org.legal_entity set vat_registered = true, vat_rate = 0", "SYS-01/S2 a rate without VAT": "update org.legal_entity set vat_registered = false, vat_rate = 700",
+		"SYS-01/S2 a rate when nobody knows": "update org.legal_entity set vat_registered = null, vat_rate = 700",
+		"SYS-01/S11 another legal entity":    "update org.shop set legal_entity_id = 2", "SYS-01/S11 another shop": "insert into org.shop (legal_entity_id, name) values (1, 'x')",
+		"SYS-01/S11 no shop": "delete from org.shop", "SYS-01/S11 no legal entity": "delete from org.legal_entity", "SYS-01/S10 the old values": "select from org.legal_entity_change",
+		"SYS-01/S10 an old value nobody had": "insert into org.legal_entity_change (legal_entity_id, name) values (1, 'x')",
 	} {
 		err := s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, "shop.tried", ""); err != nil {
@@ -173,7 +173,7 @@ func TestWrongShopDetails(t *testing.T) {
 			return err
 		})
 		if err == nil {
-			t.Errorf("SYS-01/%s: allowed", name)
+			t.Errorf("%s: allowed", name)
 		}
 	}
 }

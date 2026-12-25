@@ -264,16 +264,16 @@ func TestScopeComesFromTheRow(t *testing.T) {
 	exec(t, pools.Owner, `grant update, insert on org.shop, org.legal_entity, org.organization to pharmaflow_app;
 		create policy change on org.organization for update using (id = org.organization())`)
 	for sql, want := range map[string]string{
-		"insert into stock.box values (1, 9, 'x')":    `insert stock.box 9 ->{"at": null, "qty": null, "name": "x"} 1/1/1`,
-		"insert into stock.shop values (3, 1)":        `insert stock.shop 1 ->- 1/2/3`, // only org.shop is a shop
-		"insert into stock.card values (1, 9, 'x')":   `insert stock.card 9 ->{"name": "x"} 1/1`,
-		"insert into stock.kind values (1, 9, 'x')":   `insert stock.kind 9 ->{"name": "x"} 1`,
-		"update org.shop set name = 'x'":              `update org.shop 1 {"name": "one"}>{"name": "x"} 1/1/1`,
-		"update org.legal_entity set kind = 'person'": `update org.legal_entity 1 {"kind": null}>{"kind": "person"} 1/1`, // its name: SYS-01/S10
-		"update org.organization set name = 'x'":      `update org.organization 1 {"name": "group"}>{"name": "x"} 1`,
-		"insert into stock.item values (2, 9, 1)":     `insert stock.item 9 ->{"box_id": 1} 1/1/2`, // not the shop of the transaction
-		"insert into stock.card values (2, 8, 'x')":   `insert stock.card 8 ->{"name": "x"} 1/2`,
-		"insert into stock.item values (null, 9, 1)":  "",
+		"insert into stock.box values (1, 9, 'x')":   `insert stock.box 9 ->{"at": null, "qty": null, "name": "x"} 1/1/1`,
+		"insert into stock.shop values (3, 1)":       `insert stock.shop 1 ->- 1/2/3`, // only org.shop is a shop
+		"insert into stock.card values (1, 9, 'x')":  `insert stock.card 9 ->{"name": "x"} 1/1`,
+		"insert into stock.kind values (1, 9, 'x')":  `insert stock.kind 9 ->{"name": "x"} 1`,
+		"update org.shop set name = 'x'":             `update org.shop 1 {"name": "one"}>{"name": "x"} 1/1/1`,
+		"update org.legal_entity set kind='person'":  `update org.legal_entity 1 {"kind": null}>{"kind": "person"} 1/1`, // its name: SYS-01/S10
+		"update org.organization set name = 'x'":     `update org.organization 1 {"name": "group"}>{"name": "x"} 1`,
+		"insert into stock.item values (2, 9, 1)":    `insert stock.item 9 ->{"box_id": 1} 1/1/2`, // not the shop of the transaction
+		"insert into stock.card values (2, 8, 'x')":  `insert stock.card 8 ->{"name": "x"} 1/2`,
+		"insert into stock.item values (null, 9, 1)": "",
 	} {
 		t.Run("SYS-06/S4 "+sql, func(t *testing.T) {
 			if err := change(t, d, one, "test.changed", "", sql); (err != nil) != (want == "") {
