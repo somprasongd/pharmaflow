@@ -13,7 +13,7 @@
 | ฐานข้อมูล | **PostgreSQL 19** | ใช้ชุดเดียวกันตั้งแต่ร้านเครื่องเดียวถึงหลายสาขา มี `numeric` และสิทธิ์รายแถว · [สนับสนุนถึง พ.ย. 2574](https://www.postgresql.org/support/versioning/) · เหตุผลที่ไม่มี SQLite อยู่ข้อ 9 |
 | เข้าถึงข้อมูล | pgx + sqlc + Goose | เขียน SQL ตรง ตรวจชนิดตอน build · ฝัง migration ในโปรแกรม |
 | งานเบื้องหลัง | **River** (คิวใน PostgreSQL) | ไม่ต้องมี Redis · บันทึกบิลกับสร้างงานในธุรกรรมเดียวกันได้ · ลองกับ PostgreSQL 19 แล้ว ([ADR 0011](../adr/0011-no-extra-services.md)) |
-| เข้าใช้ | บัญชีร้าน + PIN ทำในโปรแกรมเอง เก็บ session ใน PostgreSQL | PIN ต้องใช้ได้ตอนออฟไลน์ · เปิดช่องต่อ OIDC ไว้ทีหลัง |
+| เข้าใช้ | บัญชีของเจ้าของ + PIN ทำในโปรแกรมเอง เก็บ session ใน PostgreSQL ([06](06-offline-printing.md) ข้อ 2) | PIN ต้องใช้ได้ตอนออฟไลน์ · เปิดช่องต่อ OIDC ไว้ทีหลัง |
 | รูปและไฟล์แนบ | โฟลเดอร์ในเครื่อง หรือที่เก็บแบบ S3 เช่น RustFS | เลือกตอนติดตั้ง (ข้อ 11) |
 | หน้าเว็บ | **React + TypeScript + Vite** + Tailwind + shadcn/ui + TanStack แบบ PWA ฝังในไฟล์เซิร์ฟเวอร์ | งานฟอร์มและตารางเยอะ หาคนดูแลต่อง่าย |
 | เก็บออฟไลน์ | IndexedDB ผ่าน Dexie + service worker | ตาม [06](06-offline-printing.md) |

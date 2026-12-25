@@ -5,6 +5,7 @@ package server
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
@@ -27,6 +28,7 @@ type answer struct {
 	Message   string       `json:"message"`
 	RequestID string       `json:"requestId,omitempty"`
 	Fields    []wrongField `json:"fields,omitempty"`
+	Wait      int64        `json:"retryAfterSeconds,omitempty"`
 }
 
 type wrongField struct {
@@ -40,7 +42,7 @@ type module interface{ Register(fiber.Router) }
 // New builds the HTTP server. web holds the built web app; without index.html only the API works.
 func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 	staff := org.New(db.New(pool))
-	return build(api.Spec, web, nobody, staff, staff, ops.New(version, pool))
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool))
 }
 
 // mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
@@ -61,6 +63,7 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	if err := unlisted(all, modules); err != nil {
 		panic(err)
 	}
+	app.Use("/api", notKept)
 	guard(app, all, who, staff)
 	for _, m := range modules {
 		m.Register(app)
@@ -104,6 +107,12 @@ func numbered(c fiber.Ctx) error {
 	return c.Next()
 }
 
+// notKept keeps answers out of the disk of a till that several people use: they hold names and licence numbers.
+func notKept(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.Next()
+}
+
 // failures answers what went wrong and logs the cause.
 type failures struct{ routes log.Routes }
 
@@ -130,6 +139,7 @@ var statuses = map[problem.Kind]int{
 	problem.Invalid:     http.StatusUnprocessableEntity,
 	problem.Unavailable: http.StatusServiceUnavailable,
 	problem.NotJSON:     http.StatusUnsupportedMediaType,
+	problem.TooMany:     http.StatusTooManyRequests,
 }
 
 func say(c fiber.Ctx, status int, a answer) error {
@@ -140,7 +150,7 @@ func say(c fiber.Ctx, status int, a answer) error {
 // onError tells the caller only what they can act on.
 func (f *failures) onError(c fiber.Ctx, err error) error {
 	if p := problemOf(err); p != nil && statuses[p.Kind] != 0 {
-		a := answer{Code: p.Code, Message: p.Message}
+		a := answer{Code: p.Code, Message: p.Message, Wait: int64(math.Ceil(p.Wait.Seconds()))}
 		for _, w := range p.Fields {
 			a.Fields = append(a.Fields, wrongField{w.Name, w.Message})
 		}

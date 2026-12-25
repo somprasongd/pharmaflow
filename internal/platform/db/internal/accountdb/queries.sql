@@ -17,6 +17,10 @@ from org.scope_of(sqlc.arg(shop)::bigint) s;
 -- How long one statement may take, for a transaction without a scope.
 select set_config('statement_timeout', '30s', true);
 
+-- name: SetJob :exec
+-- Who works and how long one statement may take, for a transaction without a shop.
+select set_config('pf.job', sqlc.arg(job)::text, true), set_config('statement_timeout', '30s', true);
+
 -- name: ShopsOf :many
 select org.shops_of(sqlc.arg(staff)::bigint)::bigint;
 

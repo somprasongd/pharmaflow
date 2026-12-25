@@ -34,12 +34,13 @@ var version = "dev" // set by the release build
 
 const usage = `วิธีใช้: pharmaflow <คำสั่ง>
 
-  serve     เปิดเซิร์ฟเวอร์
-  migrate   ปรับโครงฐานข้อมูลให้ตรงกับโปรแกรมรุ่นนี้
-  version   แสดงรุ่นของโปรแกรม
+  serve         เปิดเซิร์ฟเวอร์
+  migrate       ปรับโครงฐานข้อมูลให้ตรงกับโปรแกรมรุ่นนี้
+  create-shop   สร้างร้านแรกพร้อมเจ้าของ ถามชื่อและรหัสผ่านทีละข้อ
+  version       แสดงรุ่นของโปรแกรม
 
 ค่าตั้ง (ตัวแปรสภาพแวดล้อม)
-  PF_DATABASE_URL         ที่อยู่ PostgreSQL ของ serve ใช้บัญชี pharmaflow_app
+  PF_DATABASE_URL         ที่อยู่ PostgreSQL ของ serve และ create-shop ใช้บัญชี pharmaflow_app
   PF_OWNER_DATABASE_URL   ที่อยู่เดียวกันของ migrate ใช้บัญชีเจ้าของตาราง
   PF_LISTEN               ที่อยู่ที่เปิดรับ ค่าเริ่มต้น 127.0.0.1:8080
   PF_LOG_DIR              โฟลเดอร์ของ log รวมไม่เกิน 50 MB ค่าเริ่มต้น /var/log/pharmaflow
@@ -71,6 +72,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = serve(ctx, start)
 	case "migrate":
 		err = guarded(func() error { return migrate(ctx, stdout) })
+	case "create-shop":
+		err = guarded(func() error { return createShop(ctx, stdout) })
 	case "version":
 		_, err = fmt.Fprintln(stdout, version)
 	default:

@@ -13,18 +13,19 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
-	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-// signIn says who sent a request, in which shop and from which device. It returns false when nobody is signed
-// in. What a request says about itself is no proof: no header, setting or parameter names the caller.
-type signIn func(fiber.Ctx) (who db.Actor, ok bool, err error)
+// signIn says which device sent a request, in which shop, and who unlocked it. It returns false when the device is not
+// signed in. What a request says about itself is no proof: only the cookie counts (org.Service.SignedIn).
+type signIn func(fiber.Ctx) (who org.Session, ok bool, err error)
 
-// nobody is signed in until there is a way to sign in (SYS-03): everything that is not public answers 401.
-func nobody(fiber.Ctx) (db.Actor, bool, error) { return db.Actor{}, false, nil }
-
-const public = "public"
+// What an operation can need instead of a right.
+const (
+	public = "public" // nothing
+	device = "device" // a device that is signed in, also when it is locked
+	person = "person" // anybody who unlocked the device and works in the shop
+)
 
 // operation is one method and path of openapi.yaml, with the right that it needs and the body that it wants.
 type operation struct {
@@ -73,8 +74,8 @@ func operations(spec []byte) ([]operation, error) {
 			if err := node.Decode(&o); err != nil {
 				return nil, fmt.Errorf("openapi.yaml: %s %s: %w", methods[i], path, err)
 			}
-			if o.Permission != public && !org.Known(org.Right(o.Permission)) {
-				wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: x-permission is %q: write public or a right from internal/modules/org/rights.go", methods[i], path, o.Permission))
+			if !slices.Contains([]string{public, device, person}, o.Permission) && !org.Known(org.Right(o.Permission)) {
+				wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: x-permission is %q: write public, device, person or a right from internal/modules/org/rights.go", methods[i], path, o.Permission))
 			}
 			var body *schema
 			if o.Body != nil {
@@ -98,14 +99,14 @@ type checked struct{}
 // one with a parameter both match, the first one counts, and unlisted sees that the modules have the same order. An
 // address under /api that no check covered ends here.
 func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
-	app.Use("/api", onlyJSON)
+	app.Use("/api", onlyOurPages, onlyJSON)
 	for _, o := range all {
 		app.Add([]string{o.method}, o.path, func(c fiber.Ctx) error {
 			if c.Locals(checked{}) == true {
 				return c.Next()
 			}
 			if o.permission != public {
-				if err := allow(c, org.Right(o.permission), who, staff); err != nil {
+				if err := allow(c, o.permission, who, staff); err != nil {
 					return err
 				}
 			}
@@ -157,21 +158,45 @@ func overlap(a, b string) bool {
 	})
 }
 
+var errOtherSite = problem.New(problem.Forbidden, "other_site", "คำขอนี้มาจากเว็บอื่น เปิดโปรแกรมจากที่อยู่ของร้านแล้วลองใหม่")
+
+var crossOrigin = http.NewCrossOriginProtection()
+
+// onlyOurPages refuses what a page of another site sends through the browser of a till. The rules are those of Go: the
+// browser says where the page came from, and an old one at least its address. A program that is no browser says
+// neither, and has no cookie of somebody else.
+func onlyOurPages(c fiber.Ctx) error {
+	r := http.Request{Method: c.Method(), Host: c.Host(), Header: http.Header{}}
+	for _, name := range []string{"Sec-Fetch-Site", "Origin"} {
+		r.Header.Set(name, c.Get(name))
+	}
+	if crossOrigin.Check(&r) != nil {
+		return errOtherSite
+	}
+	return c.Next()
+}
+
 // allow reads who asks and what they may do now, and gives both to the module.
-func allow(c fiber.Ctx, needs org.Right, who signIn, staff *org.Service) error {
-	actor, ok, err := who(c)
+func allow(c fiber.Ctx, needs string, who signIn, staff *org.Service) error {
+	at, ok, err := who(c)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")
 	}
-	caller, err := staff.Caller(c.Context(), actor)
-	if err != nil {
-		return err
-	}
-	if !caller.May(needs) {
-		return org.ErrForbidden
+	caller := org.Caller{Session: at}
+	if needs != device {
+		if at.Staff == 0 {
+			return org.ErrLocked
+		}
+		if caller, err = staff.Caller(c.Context(), at.Actor); err != nil {
+			return err
+		}
+		if needs != person && !caller.May(org.Right(needs)) {
+			return org.ErrForbidden
+		}
+		caller.Session = at
 	}
 	c.SetContext(org.WithCaller(c.Context(), caller))
 	return nil

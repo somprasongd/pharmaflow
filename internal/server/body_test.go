@@ -310,14 +310,16 @@ func TestWhatIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := []string{}
-	for _, o := range all {
-		if o.permission == public {
-			found = append(found, o.method+" "+o.path)
+	for permission, known := range map[string]map[string]string{public: open, device: onDevice, person: onPerson} {
+		found := []string{}
+		for _, o := range all {
+			if o.permission == permission {
+				found = append(found, o.method+" "+o.path)
+			}
 		}
-	}
-	if slices.Sort(found); !slices.Equal(found, slices.Sorted(maps.Keys(open))) {
-		t.Errorf("SYS-02/S28 open without signing in: %v, and this test knows %v", found, open)
+		if slices.Sort(found); !slices.Equal(found, slices.Sorted(maps.Keys(known))) {
+			t.Errorf("SYS-02/S28 SYS-03/S30 open with only %q: %v, and this test knows %v", permission, found, known)
+		}
 	}
 }
 
@@ -373,7 +375,7 @@ func TestDatabaseDoesNotAnswer(t *testing.T) {
 	}
 	defer pool.Close()
 	staff := org.New(db.New(pool))
-	c := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (db.Actor, bool, error) { return db.Actor{Shop: 1, Staff: boss}, true, nil }, staff, staff)}
+	c := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return in(1, boss).who, true, nil }, staff, staff)}
 	if status, body := c.send(t, c, "GET", "/api/staff", ""); status != http.StatusServiceUnavailable || !strings.Contains(body, `"code":"database_unavailable"`) || !strings.Contains(body, `"requestId":"`) {
 		t.Errorf("SYS-02/S30 %d %s", status, body)
 	}
