@@ -1,9 +1,12 @@
 package dbaddress
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The account and the two halves of the password of no database at all. The addresses that are refused are
@@ -62,12 +65,59 @@ func TestPlace(t *testing.T) {
 		{": in the password", "postgres://" + secret + ":" + right + "@db.local:5433/shop", "db.local:5433", "shop"},
 
 		{"no host", "postgres://" + secret + "@/shop", "db.local:5433", "shop"},
-		{"a host that does not look like one", "postgres://" + secret + "@db_" + right + "!/shop", "", "shop"},
 	} {
 		t.Run("log/S16 "+c.name, func(t *testing.T) {
 			at, why := Check(setting, c.address)
 			if why != nil || at.Hosts != c.hosts || at.Database != c.database {
 				t.Errorf("%q, %q, %v", at.Hosts, at.Database, why)
+			}
+		})
+	}
+}
+
+// The driver knows these, and they are not names that somebody is asked for.
+func TestHostsThatAreNotShown(t *testing.T) {
+	for _, host := range []string{"[fe80::1%25lo0]", "%2Frun%2Fa+b", "db.local,%2Frun%2Fa+b"} {
+		t.Run("log/S24 "+host, func(t *testing.T) {
+			at, why := Check(setting, "postgres://"+who+":"+left+"@"+host+":5432/shop")
+			if why != nil || at.Hosts != "" || at.Count != strings.Count(host, ",")+1 {
+				t.Error(at, why)
+			}
+		})
+	}
+}
+
+func TestCharactersOfAHost(t *testing.T) {
+	for _, char := range "!\"#$%&'()*+;<=>?@[\\]^`{|}~ร\u00e9 " {
+		want := ErrHost
+		if strings.ContainsRune("[]", char) {
+			want = ErrBrackets
+		}
+		t.Run(fmt.Sprintf("log/S24 %q", char), func(t *testing.T) {
+			if _, why := Check(setting, "postgres://"+who+":"+left+"@db"+strings.ReplaceAll(url.QueryEscape(string(char)), "+", "%20")+"x.local/shop"); !errors.Is(why, want) {
+				t.Error(why)
+			}
+			t.Setenv("PGHOST", "db"+string(char)+"x")
+			if _, why := Check(setting, "postgres://"+who+":"+left+"@/shop"); !errors.Is(why, ErrHost) {
+				t.Error(why)
+			}
+		})
+	}
+	for _, host := range []string{"db", "DB-1.shop_a.local.", "xn--42c.example", "10.0.0.2", "[2001:db8::1]"} {
+		t.Run("log/S24 "+host, func(t *testing.T) {
+			if _, why := Check(setting, "postgres://"+who+":"+left+"@"+host+"/shop"); why != nil {
+				t.Error(why)
+			}
+		})
+	}
+}
+
+func TestTimeForAHost(t *testing.T) {
+	for more, want := range map[string]time.Duration{"": 0, "?connect_timeout=0": 0, "?connect_timeout=30": 30 * time.Second} {
+		t.Run("log/S25 "+more, func(t *testing.T) {
+			at, why := Check(setting, "postgres://"+who+":"+left+"@a,b,a/shop"+more)
+			if why != nil || at.Wait != want || at.Count != 2 {
+				t.Error(at, why)
 			}
 		})
 	}

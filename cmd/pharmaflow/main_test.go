@@ -157,16 +157,29 @@ func addressOf(t *testing.T, address, database string) string {
 	if !strings.HasPrefix(address, "postgres://") && !strings.HasPrefix(address, "postgresql://") {
 		return address + " dbname=" + database // the last one counts
 	}
-	at, err := url.Parse(address)
+	return changed(t, address, func(at *url.URL) {
+		more := at.Query()
+		for _, key := range []string{"dbname", "database"} { // these win over the path
+			more.Del(key)
+		}
+		at.Path, at.RawPath, at.RawQuery = "/"+database, "", more.Encode()
+	})
+}
+
+// changed leaves the servers as they are written: Go does not read a socket there, which PostgreSQL does.
+func changed(t *testing.T, address string, change func(*url.URL)) string {
+	t.Helper()
+	const stand = "servers.invalid"
+	scheme, rest, _ := strings.Cut(address, "://")
+	end := strings.IndexAny(rest+"/", "/?")
+	begin := strings.LastIndex(rest[:end], "@") + 1
+	servers := rest[begin:end]
+	at, err := url.Parse(scheme + "://" + rest[:begin] + stand + rest[end:])
 	if err != nil {
 		t.Fatal("PF_TEST_DATABASE_URL cannot be read") // the cause may hold the password
 	}
-	more := at.Query()
-	for _, key := range []string{"dbname", "database"} { // these win over the path
-		more.Del(key)
-	}
-	at.Path, at.RawPath, at.RawQuery = "/"+database, "", more.Encode()
-	return at.String()
+	change(at)
+	return strings.Replace(at.String(), stand, servers, 1)
 }
 
 func TestAddressOf(t *testing.T) {
@@ -178,11 +191,17 @@ func TestAddressOf(t *testing.T) {
 		"postgres://127.0.0.1/mine?database=mine&user=postgres&password=d%26v",
 		"postgres:///mine?host=/run/postgresql&user=postgres&dbname=mine",
 		"postgres://postgres@localhost:5432,127.0.0.1:5433/mine",
+		"postgres://postgres:d%40v@%2Frun%2Fpostgresql/mine?sslmode=disable",
+		"postgres://postgres@%2Frun%2Fpostgresql:5433,localhost?dbname=mine",
 		"host=localhost user=postgres",
 		"host=/run/postgresql port=5433 user=postgres password='d v' dbname=mine",
 		"host=localhost user=postgres database=mine",
 	} {
-		t.Run("log/S14 "+address, func(t *testing.T) {
+		scenario := "log/S14 "
+		if strings.Contains(address, "@%2F") {
+			scenario = "log/S28 "
+		}
+		t.Run(scenario+address, func(t *testing.T) {
 			before, err := pgx.ParseConfig(address)
 			if err != nil {
 				t.Fatal(err)
@@ -456,6 +475,18 @@ func TestMigrateThatWorks(t *testing.T) {
 		breaks := writer(func([]byte) (int, error) { panic(customer) })
 		if code := run(t.Context(), []string{"migrate"}, breaks, &stderr); code != 1 || strings.Contains(stderr.String(), customer) || !strings.Contains(stderr.String(), "main_test.go:") {
 			t.Error(code, &stderr)
+		}
+	})
+}
+
+// A full disk can be why the database does not answer, so the log says this first.
+func TestServeLooksAtTheDisk(t *testing.T) {
+	t.Run("OPS-04/S1 the database is not there", func(t *testing.T) {
+		_, logged := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:1/shop")
+		scope := strings.Index(logged, "only the disk with the folder of this log is watched for free space. PostgreSQL may keep its data on another disk or another machine, which is not looked at")
+		space, refused := strings.Index(logged, `"freeMB":`), strings.Index(logged, "server stopped with an error")
+		if scope < 0 || space < scope || refused < space {
+			t.Error(logged)
 		}
 	})
 }

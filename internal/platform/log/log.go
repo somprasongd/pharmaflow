@@ -57,6 +57,11 @@ func Error(ctx context.Context, msg message, values ...Attr) {
 	write(ctx, slog.LevelError, msg, values)
 }
 
+// Warn writes what becomes an error when nobody acts.
+func Warn(ctx context.Context, msg message, values ...Attr) {
+	write(ctx, slog.LevelWarn, msg, values)
+}
+
 // Info writes what helps to understand the errors around it.
 func Info(ctx context.Context, msg message, values ...Attr) {
 	write(ctx, slog.LevelInfo, msg, values)

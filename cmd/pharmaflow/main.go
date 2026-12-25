@@ -22,6 +22,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/disk"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/server"
@@ -154,7 +155,7 @@ func closing(pg *pgconn.PgError) bool {
 // read by then.
 func refusals(err any) (all []*pgconn.PgError) {
 	switch e := err.(type) {
-	case *pgconn.ConnectError:
+	case *pgconn.ConnectError, *refused:
 	case *pgconn.PgError:
 		all = append(all, e)
 	case interface{ Unwrap() error }:
@@ -238,6 +239,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 var patience = 7 * time.Second
 
 func start(ctx context.Context) error {
+	disk.Start(ctx, logFolder()) // first, because a full disk can be why the database does not answer
 	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool) })
 }
 
