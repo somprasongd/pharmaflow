@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -240,9 +241,10 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 		if _, err := fmt.Fprintf(conn, "POST /api/staff HTTP/1.1\r\nHost: shop.test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, text); err != nil {
 			t.Fatal(err)
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second)) // a server that takes it would wait for the rest
 		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("SYS-02/S27 %d bytes: %v", size, err)
 		}
 		_, _ = res.Body.Close(), conn.Close()
 		if res.StatusCode != want {
