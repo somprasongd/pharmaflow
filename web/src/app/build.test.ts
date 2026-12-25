@@ -1,0 +1,52 @@
+import { build, type Rolldown } from 'vite'
+import { expect, test, vi } from 'vitest'
+
+// What a shop gets: the same build as npm run build, kept in memory. Vitest sets NODE_ENV to test,
+// which would build the React for development.
+vi.stubEnv('NODE_ENV', 'production')
+const { output } = await build({ logLevel: 'silent', build: { write: false } }) as Rolldown.RolldownOutput
+vi.unstubAllEnvs()
+const modules = output.flatMap((file) => (file.type === 'chunk' ? file.moduleIds : []))
+const textOf = (file: (typeof output)[number]) => (file.type === 'asset' ? String(file.source) : file.code)
+
+test('ui/S15 the sample page and the tests are not in the app that shops get', () => {
+  expect(modules.some((file) => file.endsWith('/src/app/main.tsx'))).toBe(true)
+  expect(modules.filter((file) => /\/react-dom\/.*\.development\.js$/.test(file))).toEqual([])
+  expect(modules.filter((file) => /\/src\/(samples\/|ui\/testing|.*\.test\.)/.test(file))).toEqual([])
+  expect(output.map((file) => file.fileName).filter((name) => name.endsWith('.html'))).toEqual(['index.html'])
+  // A class that only the sample page has, and one that only a test names.
+  for (const file of output) expect(textOf(file)).not.toMatch(/\.samples\b|\.text-red-600\b/)
+})
+
+test('ui/S12 the style sheet and the page that shops get load only their own files', () => {
+  const read = output.filter((file) => /\.(css|html)$/.test(file.fileName)).map(textOf)
+  expect(read.length).toBeGreaterThan(1)
+  const loaded = read.flatMap((text) => [...text.matchAll(/(?:\burl\(\s*|@import\s*|\b(?:src|href)=)["']?([^"')\s>]+)/g)].map(([, url]) => url))
+  expect(loaded.length).toBeGreaterThan(1)
+  expect(loaded.filter((url) => !url?.startsWith('/assets/'))).toEqual([])
+})
+
+// The addresses in the scripts that are never loaded. An address that is not here has to be looked at.
+const neverLoaded = [
+  // Names that React gives the browser when it makes these elements. They only look like addresses.
+  'http://www.w3.org/1998/Math/MathML',
+  'http://www.w3.org/1999/xlink',
+  'http://www.w3.org/2000/svg',
+  'http://www.w3.org/XML/1998/namespace',
+  // React and Base UI write these in an error, for a developer who wants to read more.
+  'https://react.dev/errors/',
+  'https://base-ui.com/production-error',
+]
+const outside = (code: string) => code.match(/\b(?:https?|wss?):[^\s"'`\\)]*|(?<=["'`=(\s])\/\/[\w[$][^\s"'`\\)]*/gi) ?? []
+
+test('ui/S12 the scripts that shops get, with those of the libraries, name no address on the internet', () => {
+  const scripts = output.filter((file) => /\.[cm]?js$/.test(file.fileName)).map(textOf)
+  expect(scripts.join('')).toContain('PharmaFlow')
+  expect([...new Set(scripts.flatMap(outside))].toSorted()).toEqual(neverLoaded.toSorted())
+})
+
+test('ui/S12 every way that a script names an address on the internet is found', () => {
+  const ways = ['s.src="https://a.example/x.js"', "import('http://a.example/x.js')", 'new WebSocket(`wss://a.example`)', '"ws://"+host', '"HTTPS:"+rest', 's.src="//a.example/x.js"', 's.src=`//${host}/x.js`', '`//a.example/${name}`', '"<script src=//a.example/x.js>"', '"url(//a.example/x.woff2)"']
+  expect(ways.filter((way) => outside(way).length === 0)).toEqual([])
+  expect(['"/assets/x.js"', '`/api/${id}`', 'a.replace(/\\//g,"")'].flatMap(outside)).toEqual([])
+})
