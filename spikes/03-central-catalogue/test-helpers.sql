@@ -9,26 +9,49 @@ begin
     set constraints all immediate;
   exception when others then
     perform t.ok(name, sqlerrm ~ says);
-    if sqlerrm !~ says then raise notice '%: %', name, sqlerrm; end if;
+    if sqlerrm !~ says then raise warning '%: %', name, sqlerrm; end if;
     return;
   end;
   perform t.ok(name, false);
 end $$;
-create function t.item(c text) returns bigint language sql return (select id from drugref.item where code = 'ITM-' || c);
-create function t.code(prefix text, n int) returns text language sql immutable return prefix || lpad(n::text, 5, '0');
--- An item as the data tool writes it. extra replaces any key.
-create function t.body(name text, form text, strength text, parts jsonb, extra jsonb default '{}') returns jsonb language sql return
-  jsonb_build_object('kind', 'drug', 'status', 'active', 'replaced_by', null, 'trade_name', name, 'name_th', null, 'form', form, 'strength', strength, 'amount', null, 'amount_unit', null, 'manufacturer', 'โรงงานสมมติ',
-    'registration_no', null, 'base_unit', case form when 'syrup' then 'ขวด' else 'เม็ด' end, 'is_kit', false, 'has_ingredient', case when jsonb_array_length(parts) > 0 then true end, 'ingredients', parts, 'units', '[]'::jsonb, 'barcodes', '[]'::jsonb,
-    'formula', drugref.formula(form, parts)) || extra;
-create function t.put(kind text, code text, body jsonb) returns void language sql as 'insert into drugref.incoming values ($1, $2, $3)';
-create function t.content(extra jsonb) returns jsonb language sql return '{"urgent": false, "source": "สมมติ", "withdrawn_reason": null}'::jsonb || extra;
+create function t.item(n int) returns bigint language sql return (select id from drugref.item where code = 'ITM-00000' || n);
+create function t.cid(c text) returns bigint language sql return (select id from drugref.content where code = c);
+create function t.now() returns bigint language sql return (select max(id) from drugref.release);
+
+-- One item, or a new revision of it. Parts are [[ingredient, strength, unit, per, per unit]]
+create function t.put(n int, change text, name text, form text, parts jsonb default '[]', complete boolean default true, kit boolean default false, kind text default 'drug') returns bigint language plpgsql as $$
+declare i bigint; r bigint;
+begin
+  insert into drugref.item (code, kind) values ('ITM-00000' || n, $8) on conflict (code) do nothing;
+  i := t.item(n);
+  insert into drugref.item_revision (item_id, no, release_id, source, trade_name, dosage_form, is_kit, has_ingredient, ingredients_complete)
+    select i, count(*) + 1, t.now(), 'สมมติ', name, form, kit, case when jsonb_array_length(parts) > 0 then true when complete then false end, complete from drugref.item_revision where item_id = i returning id into r;
+  insert into drugref.item_ingredient select r, k, (p ->> 0)::bigint, (p ->> 1)::numeric, p ->> 2, (p ->> 3)::numeric, p ->> 4 from jsonb_array_elements(parts) with ordinality x(p, k);
+  update drugref.item set current_revision_id = r where id = i;
+  insert into drugref.item_change values (t.now(), i, $2);
+  return i;
+end $$;
+-- A new revision of a content. The caller fills the table of its kind.
+create function t.content(c text, k text, what text default 'new', urgent text default null) returns bigint language plpgsql as $$
+declare r bigint;
+begin
+  insert into drugref.content (code, kind, origin) values (c, k, 'project') on conflict (code) do nothing;
+  insert into drugref.content_revision (content_id, kind, release_id, source) values (t.cid(c), k, t.now(), 'สมมติ') returning id into r;
+  update drugref.content set current_revision_id = r where code = c;
+  insert into drugref.content_change values (t.cid(c), t.now(), what, urgent);
+  return r;
+end $$;
+create function t.decide(c text, entity bigint default 1, d text default 'accepted', rev bigint default null) returns void language sql as
+  $$insert into drugref.content_acceptance (legal_entity_id, content_id, revision_id, seen_release_id, decision, reason, pharmacist_id, license_no, accepted_at_shop_id)
+    select entity, id, coalesce(rev, current_revision_id), (select max(release_id) from drugref.content_change where content_id = content.id), d, 'สมมติ', 7, 'ภ.0', entity from drugref.content where code = c$$;
 -- What the screen does when the shop picks an item: it copies everything.
 create function t.copy(item bigint, new_code text) returns bigint language plpgsql as $$
 declare p bigint;
 begin
-  insert into catalog.product (organization_id, code, item_id, item_revision_id, kind, trade_name, name_th, generic_name, strength_text, dosage_form, content_amount, content_unit, formula, manufacturer, registration_no, is_kit, has_ingredient, tax_type)
-    select 1, new_code, i.id, r.id, i.kind, r.trade_name, r.name_th, r.generic_name, r.strength_text, r.dosage_form, r.content_amount, r.content_unit, r.formula, r.manufacturer, r.registration_no, r.is_kit, r.has_ingredient, 'vat'
+  insert into catalog.product (organization_id, code, item_id, item_revision_id, seen_release_id, kind, trade_name, name_th, generic_name, strength_text, dosage_form, size_text, content_amount, content_unit, manufacturer, importer, country,
+      registration_kind, registration_no, storage, is_kit, has_ingredient, ingredients_complete, tax_type)
+    select 1, new_code, i.id, r.id, t.now(), i.kind, r.trade_name, r.name_th, r.generic_name, r.strength_text, r.dosage_form, r.size_text, r.content_amount, r.content_unit, r.manufacturer, r.importer, r.country,
+      r.registration_kind, r.registration_no, r.storage, r.is_kit, r.has_ingredient, r.ingredients_complete, 'vat'
     from drugref.item i join drugref.item_revision r on r.id = i.current_revision_id where i.id = item returning id into p;
   insert into catalog.product_ingredient select p, g.position, n.name_en, g.ingredient_id, g.strength, g.strength_unit, g.per_amount, g.per_unit
     from drugref.item i join drugref.item_ingredient g on g.item_revision_id = i.current_revision_id join drugref.ingredient n on n.id = g.ingredient_id where i.id = item;
