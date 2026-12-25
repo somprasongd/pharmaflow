@@ -22,6 +22,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/disk"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/server"
@@ -154,7 +155,7 @@ func closing(pg *pgconn.PgError) bool {
 // read by then.
 func refusals(err any) (all []*pgconn.PgError) {
 	switch e := err.(type) {
-	case *pgconn.ConnectError:
+	case *pgconn.ConnectError, *refused:
 	case *pgconn.PgError:
 		all = append(all, e)
 	case interface{ Unwrap() error }:
@@ -238,6 +239,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 var patience = 7 * time.Second
 
 func start(ctx context.Context) error {
+	disk.Start(ctx, logFolder()) // first, because a full disk can be why the database does not answer
 	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool) })
 }
 
@@ -270,7 +272,15 @@ func shut(ctx context.Context, pool *pgxpool.Pool) {
 	}
 }
 
-func listen(ctx context.Context, pool *pgxpool.Pool) error {
+func listen(ctx context.Context, pool *pgxpool.Pool) (err error) {
+	ctx, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	answers := time.AfterFunc(starting, func() { giveUp(errLate) })
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), errLate) && !errors.Is(err, db.ErrBehind) {
+			err = fmt.Errorf("%w: %w", errLate, err)
+		}
+	}()
 	if err := db.Check(ctx, pool); err != nil {
 		if errors.Is(err, db.ErrBehind) {
 			return behind(err, func() (bool, error) { return audit.Reopened(ctx, pool) }, func() (bool, error) { return db.Older(ctx, pool) })
@@ -300,6 +310,9 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 			log.Error(ctx, "a job was not finished when the server stopped, and begins again after the next start", log.Job(string(kind)))
 		}
 	}()
+	if !answers.Stop() {
+		return errLate
+	}
 	app := server.New(version, pool, web.Files())
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)
