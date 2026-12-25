@@ -122,7 +122,7 @@ func TestNobodyIsSignedIn(t *testing.T) {
 	closed, _ := start(t, api.Spec)
 	for _, o := range all {
 		path := regexp.MustCompile(`:\w+`).ReplaceAllString(o.path, "1")
-		real := &client{app: New("1.2.3", d.App, fstest.MapFS{})} // as the program runs it
+		real := &client{app: New("1.2.3", d.App, fstest.MapFS{}, nil)} // as the program runs it
 		status, body := real.send(t, real, o.method, path, "{}")
 		if o.permission == public {
 			if status == http.StatusUnauthorized {
@@ -255,7 +255,7 @@ func TestEveryOperationIsChecked(t *testing.T) {
 	}
 	for _, o := range all {
 		n := 0
-		for _, r := range New("1.2.3", d.App, fstest.MapFS{}).GetRoutes() {
+		for _, r := range New("1.2.3", d.App, fstest.MapFS{}, nil).GetRoutes() {
 			if r.Method == o.method && r.Path == o.path {
 				n++
 			}

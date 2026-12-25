@@ -84,7 +84,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
 		t.Fatal(err)
 	}
-	app := func() *fiber.App { return New("1.2.3", d.App, fstest.MapFS{}) }
+	app := func() *fiber.App { return New("1.2.3", d.App, fstest.MapFS{}, nil) }
 	b := &browser{app: app()}
 
 	if text := b.must(t, 200, "POST", "/api/device/sign-in", signInBody(phrase, "null", "null", "null", false)); text != `[{"devices":[],"id":1,"name":"ร้านสมมติ"}]` || b.cookie != nil {
@@ -231,7 +231,7 @@ func TestWhatThePageSends(t *testing.T) {
 	if _, err := d.Owner.Exec(t.Context(), people); err != nil {
 		t.Fatal(err)
 	}
-	real := New("1.2.3", d.App, fstest.MapFS{})
+	real := New("1.2.3", d.App, fstest.MapFS{}, nil)
 	token := strings.Repeat("a", 43)
 	if _, err := d.Owner.Exec(t.Context(), `insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
 		insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (1, 1, 1, sha256('`+token+`'));
