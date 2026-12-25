@@ -265,7 +265,8 @@ func TestWrongPassword(t *testing.T) {
 	}
 
 	exec(t, owner, "delete from org.password_attempt")
-	if all := atOnce(20, func(int) error { return try("", "owner-1", "ผิด") }); times(all, "wrong_login") != 5 || times(all, "password_paused") != 15 {
+	many := make(slots, 10) // the one slot of outsiders would hide a missing lock
+	if all := atOnce(20, func(int) error { _, err := s.proveOwner(t.Context(), many, "", "owner-1", "ผิด"); return err }); times(all, "wrong_login") != 5 || times(all, "password_paused") != 15 {
 		t.Errorf("SYS-03/S6 20 at once: %v", all)
 	}
 	if err := try("", "owner-1", phrase); said(err) != "password_paused" {
@@ -587,6 +588,7 @@ func TestWrongPIN(t *testing.T) {
 	}
 
 	exec(t, owner, "delete from org.pin_attempt")
+	s.inside = make(slots, 10) // two at a time would hide a missing lock now and then
 	if all := atOnce(20, func(i int) error { return s.unlock(t.Context(), devices[i%2], floats, wrongPIN) }); times(all, "wrong_pin") != 4 || times(all, "pin_paused") != 16 {
 		t.Errorf("SYS-03/S19 %v", all)
 	}

@@ -65,7 +65,7 @@ var (
 			insert into org.staff_shop (shop_id, staff_id, role, valid_until, created_by, updated_by) values (1, 1, 'owner', null, 1, 1), (1, 1, 'pharmacist', '2099-12-31', 1, 1);
 			insert into org.staff_permission (shop_id, staff_id, permission, allowed, created_by, updated_by) values (1, 1, 'track-and-trace', true, 1, 1);
 			insert into org.staff_name_change (organization_id, staff_id, name, license_no, created_by) values (1, 1, 'made up before', 'MADE-UP-0', 1);`,
-		12: `insert into org.device (shop_id, code, name, revoked_at, created_by) values (1, 'A', 'made up', now(), 1);
+		10: `insert into org.device (shop_id, code, name, revoked_at, created_by) values (1, 'A', 'made up', now(), 1);
 			insert into org.account (organization_id, staff_id, login, password_hash, created_by) values (1, 1, 'made-up', '$argon2id$made-up', 1);
 			insert into org.password_attempt (organization_id, login_hash, device_id, staff_id, was_right) values (1, sha256('x'), 1, 1, true);
 			insert into org.device_session (shop_id, device_id, staff_id, token_hash, ended_at, ended_by) values (1, 1, 1, sha256('x'), now(), 1);
