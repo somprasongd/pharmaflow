@@ -76,7 +76,7 @@ type DeviceToSignIn struct {
 	Code string `json:"code"`
 	Id   int64  `json:"id"`
 
-	// InUse Another browser is signed in as this device
+	// InUse Another browser is signed in as this device, and its session still works
 	InUse bool   `json:"inUse"`
 	Name  string `json:"name"`
 }

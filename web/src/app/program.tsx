@@ -1,0 +1,12 @@
+import { App } from './app'
+import { Gate } from './gate'
+import { allRights } from './menu'
+import { PersonMenu } from './person-menu'
+
+export function Program() {
+  return (
+    <Gate>
+      {(me, lock) => <App rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} person={<PersonMenu me={me} onLock={lock} />} />}
+    </Gate>
+  )
+}

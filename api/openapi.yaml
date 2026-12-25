@@ -1,5 +1,5 @@
 # Contract between the web app and the server. Run `make gen` after every change.
-# The tag of an operation is the module that serves it (internal/modules/<tag>).
+# The tag of an operation is the module that serves it (internal/modules/<tag>), and files is internal/server/files.go.
 # x-permission is the right that the caller needs, from internal/modules/org/rights.go, or one of these. The server checks
 # it before the module is reached, and does not start when an operation has none.
 #   public: anybody · device: a device that is signed in, also when it is locked · person: anybody who unlocked it
@@ -371,6 +371,31 @@ paths:
           description: No pause
         default:
           $ref: "#/components/responses/Problem"
+  /api/files/{kind}/{id}:
+    get:
+      tags: [files]
+      operationId: getFile
+      x-permission: person
+      summary: One picture or PDF. No operation gives a list
+      description: >-
+        The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it.
+        503 files_busy or files_unavailable: try again later
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [logo, prescription] }
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The file as it was stored. No browser may keep it, run anything in it or load anything for it
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            application/pdf: { schema: { type: string, format: binary } }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -603,7 +628,7 @@ components:
         id: { type: integer, format: int64 }
         code: { type: string, description: It is in the numbers of bills }
         name: { type: string }
-        inUse: { type: boolean, description: Another browser is signed in as this device, and its session still works }
+        inUse: { type: boolean, description: "Another browser is signed in as this device, and its session still works" }
     LockScreen:
       type: object
       required: [shop, device, people]

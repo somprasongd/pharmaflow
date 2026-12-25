@@ -1,5 +1,5 @@
 import { Construction, Lock } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { SystemStatus } from '@/features/ops/system-status'
 import { StaffPage } from '@/features/org/staff-page'
 import { Button } from '@/ui/button'
@@ -9,13 +9,14 @@ import { navigate, usePath } from './location'
 import { menuFor, pageAt, type Right } from './menu'
 import { Shell } from './shell'
 
-type AppProps = { rights: ReadonlySet<Right> }
+/** person: their menu, for the bar. */
+type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode }
 
-export function App({ rights }: AppProps) {
-  return <AppView path={usePath()} rights={rights} />
+export function App(props: AppProps) {
+  return <AppView path={usePath()} {...props} />
 }
 
-export function AppView({ path: typed, rights }: AppProps & { path: string }) {
+export function AppView({ path: typed, rights, person }: AppProps & { path: string }) {
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
@@ -23,7 +24,7 @@ export function AppView({ path: typed, rights }: AppProps & { path: string }) {
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
-  return <Shell groups={groups} path={path}>{content()}</Shell>
+  return <Shell groups={groups} path={path} person={person}>{content()}</Shell>
 
   function content() {
     if (path === '/') return <SystemStatus />

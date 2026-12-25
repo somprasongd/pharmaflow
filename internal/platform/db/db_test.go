@@ -100,7 +100,9 @@ var (
 			insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint) values (1, 1, 1, '$argon2id$made-up', '\x000102030405060708090a0b0c0d0e0f', 7);
 			insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by) values (1, 1, 1, 1, 'owner', 'lifted', 1);`,
 		13: `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
-		15: `update org.legal_entity set kind = 'company', tax_id = '0000000000001', vat_registered = true, vat_rate = 700, updated_at = now(), updated_by = 1 where id = 1;
+		15: `insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size, encryption_key, deleted_at)
+			values (1, 1, 1, 'prescription', repeat('a', 64), 'image/jpeg', 1, decode(repeat('01', 32), 'hex'), now());`,
+		16: `update org.legal_entity set kind = 'company', tax_id = '0000000000001', vat_registered = true, vat_rate = 700, updated_at = now(), updated_by = 1 where id = 1;
 			update org.shop set address_short = 'made up', tax_address = 'made up', province = 'made up', phone = 'made up', license_no = 'made up', license_hours = 'made up', tax_branch = 'made up', updated_at = now(), updated_by = 1;
 			insert into org.legal_entity_change (legal_entity_id, name, tax_id, created_by) values (1, 'made up', '0000000000002', 1);`,
 	}

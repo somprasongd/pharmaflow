@@ -125,6 +125,14 @@ var hidden = map[string]string{
 	"org.staff_pin.hint_salt":       "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.hint":            "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
+
+	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
+	"platform.file_object.is_health_data": "PostgreSQL makes it from the kind",
+	"platform.file_object.storage_key":    "says which picture it is to somebody who has the files. The row keeps it, and the server may not change it",
+	"platform.file_object.mime":           "the row keeps it, and the server may not change it",
+	"platform.file_object.size":           "helps to tell which picture it is. The row keeps it, and the server may not change it",
+	"platform.file_object.encryption_key": "opens a file with health data. The server may not change it",
+	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. The server may not change it yet",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with
