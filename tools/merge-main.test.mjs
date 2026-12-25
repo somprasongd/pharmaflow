@@ -81,4 +81,11 @@ test('gate/S38 make merge waits only before a gate runs again, and takes in main
   dirty.onMain({ 'docs/one.md': 'x\n' })
   await assert.rejects(dirty.merge({ turn: async () => { dirty.write('docs/later.md', 'x\n'); return true } }), /ยังไม่ commit/)
   assert.equal(dirty.git('diff', '--cached', '--name-only'), '')
+  // Whatever turn() says: it can give up waiting too.
+  for (const change of [(m) => m.git('switch', '--quiet', '--create', 'other'), (m) => { m.write('docs/later.md', 'x\n'); m.commit('later') }]) {
+    const m = await ready(t)
+    m.onMain({ 'docs/one.md': 'x\n' })
+    await assert.rejects(m.merge({ turn: async () => { change(m); return false } }), /เปลี่ยนไประหว่างรอ/)
+    assert.deepEqual([m.calls, m.onGitHub('work'), m.onGitHub('other')], [[], '', ''])
+  }
 })

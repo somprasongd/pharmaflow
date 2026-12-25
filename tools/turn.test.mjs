@@ -10,8 +10,9 @@ import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { copyTools } from './gate-repo.mjs'
-import { work } from './merge-repo.mjs'
+import { ready, work } from './merge-repo.mjs'
 import { root } from './run.mjs'
+import { everyStepReads } from './steps.mjs'
 
 const listen = (server, port) => new Promise((done) => server.once('error', () => done(false)).listen(port, '127.0.0.1', () => done(true)))
 const close = (server) => new Promise((done) => server.close(done))
@@ -64,6 +65,9 @@ function start(t, port, args, cwd = root) {
   return { child, ended, until, text: () => said, kill: (how = 'SIGKILL') => { child.kill(how); return ended } }
 }
 
+/** What make runs for this target, without node. */
+const recipe = (name) => new RegExp(`^${name}:\\n\\t@?node (.+)$`, 'm').exec(readFileSync(join(root, 'Makefile'), 'utf8'))[1].split(' ')
+
 const turn = (dir) => JSON.stringify(pathToFileURL(join(dir, 'tools/turn.mjs')).href)
 /** A command that waits for its turn, says so, and does its work. */
 const gate = (t, port, { dir = root, name = 'make verify', work = 'setInterval(() => {}, 1000)' } = {}) =>
@@ -80,8 +84,9 @@ test('gate/S36 three worktrees that start at the same moment run one after anoth
   const first = all.find((g) => /started/.test(g.text()))
   const others = all.filter((g) => g !== first)
   await Promise.all(others.map((g) => g.until(/รอคิว: /)))
-  await first.kill()
+  // It does nothing any more. After the kill the next one could write first.
   appendFileSync(file, `out ${first.child.pid}\n`)
+  await first.kill()
   assert.deepEqual(await Promise.all(others.map((g) => g.ended)), [0, 0])
   const lines = readFileSync(file, 'utf8').trim().split('\n').map((l) => l.split(' '))
   assert.deepEqual(lines.map(([what]) => what), ['in', 'out', 'in', 'out', 'in', 'out'])
@@ -117,7 +122,7 @@ test('gate/S36 make verify, make test and make ready wait before they do anythin
   const w = work(t)
   copyTools(w.root)
   w.commit('tools')
-  const all = ['verify', 'test', 'ready'].map((name) => start(t, port, [`tools/${name}.mjs`], w.root))
+  const all = ['verify', 'test', 'ready'].map((name) => start(t, port, recipe(name), w.root))
   await Promise.all(all.map((c) => c.until(/รอคิว: make other/)))
   await wait(500)
   for (const c of all) {
@@ -131,7 +136,7 @@ test('gate/S36 make verify, make test and make ready wait before they do anythin
   w.write('tools/turn.mjs', readFileSync(join(w.root, 'tools/turn.mjs'), 'utf8').replace('return waited\n}', 'await new Promise((done) => setTimeout(done, 3600_000))\n}'))
   w.commit('stay')
   for (const name of ['verify', 'test', 'ready']) {
-    const c = start(t, port, [`tools/${name}.mjs`], w.root)
+    const c = start(t, port, recipe(name), w.root)
     const end = Date.now() + 40_000
     let gate
     while (!(gate = (await ask(port))?.gate)) { assert.ok(Date.now() < end, c.text()); await wait(20) }
@@ -202,6 +207,35 @@ for (const [file, ...args] of [[process.execPath, 'tools/inner.mjs'], ['make', '
   assert.equal(await g.ended, 0)
   assert.equal(g.text().match(/^inner false$/gm)?.length, 3, g.text())
   assert.doesNotMatch(g.text(), /รอคิว/)
+})
+
+test('gate/S38 make merge is in the queue by itself', async (t) => {
+  const port = await free()
+  const w = await ready(t)
+  w.onMain({ 'docs/one.md': 'x\n' })
+  process.env.GATE_TURN = String(port)
+  let gate
+  await w.merge({ again: async () => { gate = (await ask(port))?.gate } })
+  assert.equal(gate?.command, 'make merge')
+  assert.equal(process.env.GATE_TURN, 'none')
+})
+
+test('gate/S41 the gate is loaded after the wait, also when the wait is given up', async (t) => {
+  for (const [name, file] of [['verify', 'steps'], ['verify', 'run'], ['test', 'run']]) for (const gone of [true, false]) {
+    const dir = worktree(t)
+    const { port, server } = await answering(t, (socket) => {
+      const path = join(dir, `tools/${file}.mjs`)
+      writeFileSync(path, `${readFileSync(path, 'utf8')}\nconsole.log('the new one')\nprocess.exit(7)\n`)
+      // It ends, or it turns out to be another program.
+      if (gone) server.close()
+      socket.end(gone ? word() : 'no\n')
+    })
+    const c = start(t, port, recipe(name), dir)
+    assert.equal(await c.ended, 7, c.text())
+    assert.match(c.text(), gone ? /ถึงคิวแล้ว[^\n]*\nthe new one/ : /ใช้คิวของด่านในเครื่องนี้ไม่ได้[^\n]*\nthe new one/)
+  }
+  // Results that an older one gave count for nothing.
+  assert.ok(everyStepReads('tools/turn.mjs'))
 })
 
 test('gate/S39 make check does not wait', async (t) => {

@@ -2,11 +2,14 @@
 // Who has the turn listens on a local port. The system lets one program do that, and takes it back when the program
 // ends, however it ends, so nothing can be left behind. Those who wait stay connected and notice at once.
 // What must hold is in test/scenarios/gate.md.
+// This file imports nothing of ours: the gate can change during the wait, and is loaded after it.
 import { connect, createServer } from 'node:net'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
-import { root } from './run.mjs'
 
+const root = dirname(import.meta.dirname)
 // Below the ports that systems hand out by themselves.
 const port = 28184
 // How often whoever has the turn says that it still runs.
@@ -110,4 +113,11 @@ async function queue(settings) {
   return waited
 }
 
+// node tools/turn.mjs tools/verify.mjs: waits, and then runs that file as if it had been started now.
+if (isMainThread && import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const file = join(root, process.argv[2])
+  await takeTurn(`make ${basename(file, '.mjs')}`)
+  process.argv.splice(1, 2, file)
+  await import(pathToFileURL(file).href)
+}
 if (!isMainThread && workerData?.queue) parentPort.postMessage({ waited: await queue(workerData.queue) })

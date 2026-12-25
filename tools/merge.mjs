@@ -184,13 +184,13 @@ export async function merge(root, options) {
   if (round > 3) refuse('main ขยับตลอดเวลาที่ตรวจ ให้รันใหม่ภายหลัง')
   fetchMain(root)
   const branch = branchOf(root)
+  const began = git(root, ['rev-parse', 'HEAD'])
   const text = pullRequest(root)
   const next = async () => {
     log('main ขยับ กำลังรวมแล้วตรวจใหม่')
-    if (await turn()) {
-      branchOf(root)
-      fetchMain(root)
-    }
+    await turn()
+    if (branchOf(root) !== branch || git(root, ['rev-parse', 'HEAD']) !== began) refuse('branch หรือ commit เปลี่ยนไประหว่างรอ ให้รัน make merge ใหม่')
+    fetchMain(root)
     takeMain(root)
     return again(round + 1)
   }

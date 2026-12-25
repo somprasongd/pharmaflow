@@ -52,7 +52,7 @@ check:
 	node tools/check.mjs
 
 test:
-	node tools/test.mjs
+	node tools/turn.mjs tools/test.mjs
 
 build:
 	npm run build --workspace design-system
@@ -60,7 +60,7 @@ build:
 	go build -trimpath -o bin/ ./cmd/...
 
 verify:
-	node tools/verify.mjs
+	node tools/turn.mjs tools/verify.mjs
 
 review:
 	@node tools/review.mjs
