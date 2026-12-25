@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
@@ -52,6 +53,13 @@ func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 	f.routes = log.NewRoutes(patterns...)
 	return app
 }
+
+// Jobs is every kind of job and what does it, one line each:
+//
+//	{Kind: sale.Sold, Do: law.OnSold}
+//
+// No module has one yet.
+func Jobs(*pgxpool.Pool) []jobs.Work { return nil }
 
 const requestID = "X-Request-Id"
 

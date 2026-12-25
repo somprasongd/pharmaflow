@@ -92,6 +92,19 @@ func Status(code int) Attr {
 	return Attr{slog.Int("status", code)}
 }
 
+var jobKind = regexp.MustCompile(`^[a-z]{1,30}\.[a-z_]{1,60}$`)
+
+// IsJob reports whether Job writes the kind as it is.
+func IsJob(kind string) bool { return jobKind.MatchString(kind) }
+
+// Job is the kind of a job in the background, such as sale.sold. The row that it is about stays out.
+func Job(kind string) Attr {
+	if !IsJob(kind) {
+		kind = unknown
+	}
+	return Attr{slog.String("job", kind)}
+}
+
 // fixed holds the errors that Err can name, each with a text from source code.
 var fixed = struct {
 	sync.RWMutex

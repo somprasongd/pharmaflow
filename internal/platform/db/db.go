@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 
 	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/internal/accountdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs/schema"
 )
 
 var (
@@ -184,6 +186,17 @@ func Check(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
+// Older reports whether a migration of this program is missing. Check does not look at that when the account may
+// create temporary things.
+func Older(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	p, err := provider(pool)
+	if err != nil {
+		return false, err
+	}
+	defer p.Close()
+	return p.HasPending(ctx)
+}
+
 func notAhead(ctx context.Context, p *goose.Provider) error {
 	current, newest, err := p.GetVersions(ctx)
 	if err != nil {
@@ -200,6 +213,12 @@ func provider(pool *pgxpool.Pool) (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir,
-		goose.WithTableName("public.goose_db_version")) // or an account named stock would get its own in that schema
+	options := []goose.ProviderOption{goose.WithTableName("public.goose_db_version")} // or an account named stock would get its own in that schema
+	if migrations == fs.FS(files.Migrations) {                                        // the files of a test have a version 7 of their own
+		// River uses its own connection. The transaction is for goose, which writes the version down: without one it
+		// waits for a second connection, and the pool may have only one.
+		queue := func(ctx context.Context, _ *sql.Tx) error { return schema.First(ctx, pool) }
+		options = append(options, goose.WithGoMigrations(goose.NewGoMigration(7, &goose.GoFunc{RunTx: queue}, nil)))
+	}
+	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir, options...)
 }
