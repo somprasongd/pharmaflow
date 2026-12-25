@@ -1,0 +1,219 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { ColorMode, Problem, Settings } from '@/api/api.gen.schemas'
+import { changeColorMode, changeSetting, getGetSettingsQueryKey, getSettings } from '@/api/org'
+import { Button } from '@/ui/button'
+import { useScanGuard } from '@/ui/dialog'
+import { Empty } from '@/ui/empty'
+import { RadioField, SelectField, TextField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
+import { Page } from '@/ui/page'
+import { RadioCard, RadioCards } from '@/ui/radio-group'
+import { Saving } from '@/ui/saving'
+import { Tabs } from '@/ui/tabs'
+import { inTime } from './attempt'
+import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
+import { failureOf, loaded, type Failure } from './shop-form'
+import { card, NoRight, ShopForms } from './shop-page'
+
+function useSettings() {
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getGetSettingsQueryKey(), 'forms'], queryFn: () => loaded(getSettings(inTime())), retry: false, networkMode: 'always' })
+  const onReload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
+  const problem = error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void onReload()}>ลองใหม่</Button>}>{data ? 'โหลดค่าตั้งล่าสุดไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : 'โหลดค่าตั้งไม่ได้'}</Notice>
+  return { settings: data, problem, onReload }
+}
+
+const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => each.key === key)
+
+export function SettingsPage({ title }: { title: string }) {
+  const { settings, problem, onReload } = useSettings()
+  const [typed, setTyped] = useState('')
+  const [picked, setPicked] = useState('shop')
+  const shop = settings?.shop
+  const mayNot = settings && !shop
+  const storedOf = (key: string) => settings && keyIn(key)(settings)
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), mode: !!settings }
+  const shows = (id: SettingId) => has[id] && isFound(id, typed)
+
+  const theme = storedOf('theme')
+  const sections: { id: string; title: string; holds: SettingId[]; content: ReactNode }[] = [
+    { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'theme'], content: (
+      <>
+        <ShopForms shows={shows} />
+        {theme && (
+          <Card title="สีของร้าน" isHidden={!shows('theme')} about="ใช้กับทุกเครื่องในสาขานี้ สีเตือน สีกั้นการขาย ฉลากยา และใบเสร็จไม่เปลี่ยน ส่วนโหมดสว่างหรือมืดเลือกแยกแต่ละเครื่อง">
+            <SettingForm name="สีของร้าน" now={theme} nameOf={(id) => themes.find((each) => each.id === id)?.name ?? id} save={(change) => changeSetting({ key: 'theme', ...change }, inTime())} onReload={onReload} read={keyIn('theme')}>
+              {(value, onChange) => <ThemeField value={value} onChange={onChange} />}
+            </SettingForm>
+          </Card>
+        )}
+      </>
+    ) },
+    { id: 'sale', title: 'การขาย', holds: ['lock'], content: (
+      <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
+        {lockTimes.map(({ key, label, options }) => {
+          const now = storedOf(key)
+          return now && (
+            <SettingForm key={key} name={`เวลาล็อกจอ ${label}`} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
+              {(value, onChange) => <SelectField label={label} options={options} value={value} onChange={onChange} />}
+            </SettingForm>
+          )
+        })}
+      </Card>
+    ) },
+    { id: 'device', title: 'เครื่องนี้', holds: ['mode'], content: (
+      <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
+    ) },
+  ]
+  const found = sections.filter(({ holds }) => holds.some(shows))
+  const current = found.some(({ id }) => id === picked) ? picked : found[0]?.id
+  return (
+    <Page title={title}>
+      <div className="w-full max-w-md"><TextField label="ค้นหาค่าตั้ง" type="search" autoComplete="off" placeholder="เช่น vat, ล็อกจอ, มืด" value={typed} onChange={setTyped} /></div>
+      {problem}
+      {mayNot && <NoRight />}
+      <div role="status" className="empty:hidden">{settings && found.length === 0 && <Empty>ไม่พบค่าตั้งที่ตรงกับ “{typed.trim()}” ลองคำอื่น</Empty>}</div>
+      {/* Those that are not found stay too, with what somebody typed in them. */}
+      <Tabs label="หมวดของค่าตั้ง" tabs={sections.filter(({ holds }) => holds.some((id) => has[id])).map((each) => ({ ...each, isHidden: !found.includes(each) }))} value={current} onChange={setPicked} />
+    </Page>
+  )
+}
+
+function Card({ title, about, isHidden, children }: { title: string; about: string; isHidden: boolean; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} hidden={isHidden} className={card}>
+      <h2 id={id} className="text-lg font-semibold">{title}</h2>
+      <p className="text-md text-muted-foreground">{about}</p>
+      {children}
+    </section>
+  )
+}
+
+/** Of the device that asks. Everybody who unlocked it may change it, so it is in the menu of the person too. */
+export function ColorModeForm() {
+  const { settings, problem, onReload } = useSettings()
+  return (
+    <>
+      {problem}
+      {settings && <ColorModeSetting settings={settings} onReload={onReload} />}
+    </>
+  )
+}
+
+function ColorModeSetting({ settings, onReload }: { settings: Settings; onReload: Reload }) {
+  return (
+    <SettingForm name="โหมดสีของเครื่องนี้" now={settings.colorMode} nameOf={(value) => textIn(modes, value)} save={({ version, value }) => changeColorMode({ version, value: value as ColorMode }, inTime())} onReload={onReload} read={({ colorMode }) => colorMode}>
+      {(value, onChange) => <RadioField label="โหมดสีของเครื่องนี้" hint="ค่าเริ่มต้นคือสว่าง · ตามเครื่อง คือสว่างหรือมืดตามที่ตั้งไว้ใน Windows หรือระบบของเครื่อง" options={modes} value={value} onChange={onChange} />}
+    </SettingForm>
+  )
+}
+
+function ThemeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <RadioCards aria-label="สีของร้าน" value={value} onChange={onChange}>
+      {themes.map(({ id, name, use }) => (
+        <RadioCard key={id} value={id}>
+          <span data-theme={id} aria-hidden className="flex size-9 shrink-0 overflow-hidden rounded-sm border border-border"><span className="flex-1 bg-primary" /><span className="flex-1 bg-action" /></span>
+          <span className="min-w-0 flex-1"><span className="block font-display font-semibold">{name}</span><span className="block text-sm text-muted-foreground">{use}</span></span>
+        </RadioCard>
+      ))}
+    </RadioCards>
+  )
+}
+
+/** value: what somebody chose. version: the one that they saw then, so nothing newer is overwritten without a word. */
+type Stored = { value: string; version: number }
+/** Undefined when that did not work. */
+type Reload = () => Promise<Settings | undefined>
+type SettingFormProps = {
+  /** For somebody who hears the page: its button says no more than save. */
+  name: string
+  now: Stored
+  nameOf: (value: string) => string
+  save: (change: Stored) => Promise<{ status: number; data: unknown }>
+  onReload: Reload
+  /** This setting in what was loaded. */
+  read: (settings: Settings) => Stored | undefined
+  children: (value: string, onChange: (value: string) => void) => ReactNode
+}
+
+/** One setting with its own button. */
+function SettingForm({ name, now, nameOf, save, onReload, read, children }: SettingFormProps) {
+  const [chosen, setMine] = useState<Stored & { isSaved?: true }>()
+  // Saved, and what the server has came later.
+  const mine = chosen?.isSaved && chosen.version !== now.version ? undefined : chosen
+  const [failure, setFailure] = useState<Failure>()
+  const [done, setDone] = useState('')
+  const [busy, setBusy] = useState(false)
+  // The state only changes with the next render, which is too late for a second press.
+  const running = useRef(false)
+  /** The version that was sent with a save that nobody knows the result of. */
+  const unsure = useRef<number>(undefined)
+  const message = useRef<HTMLDivElement>(null)
+  const said = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (failure) message.current?.focus() }, [failure])
+
+  function choose(value?: string) {
+    setFailure(undefined)
+    setDone('')
+    setMine(value === undefined || value === now.value ? undefined : { value, version: mine?.version ?? now.version })
+  }
+
+  // Also what the page shows already: the server may have something else by now.
+  async function submit({ value, version }: Stored = mine ?? now) {
+    if (running.current) return
+    running.current = true
+    const sent = { value, version }
+    setMine(sent)
+    setBusy(true)
+    setFailure(undefined)
+    setDone('')
+    const answer = await save(sent).catch(() => undefined)
+    const problem = answer?.data as Partial<Problem> | undefined
+    const isLost = !(answer && answer.status < 300) && !problem?.message
+    const failed = answer && answer.status < 300 ? undefined : failureOf([], problem, unsure.current === version)
+    // Without the right, the settings of the shop go with the new answer.
+    const all = !failed || failed.isOld || isLost || answer?.status === 403 ? await onReload() : undefined
+    const fresh = all && read(all)
+    if (isLost || (!failed && !fresh)) unsure.current = version
+    if (failed && !(isLost && fresh?.value === value)) setFailure(failed)
+    else {
+      setMine(fresh ? undefined : { ...sent, isSaved: true })
+      setDone('บันทึกแล้ว')
+      said.current?.focus()
+    }
+    running.current = false
+    setBusy(false)
+  }
+
+  // Not when the value of the other one could not be loaded. Then saving again asks once more.
+  const other = failure?.isOld && mine && mine.version !== now.version ? now : undefined
+  return (
+    <form className="flex flex-col gap-3" {...useScanGuard()} onSubmit={(event) => { event.preventDefault(); if (!other) void submit() }}>
+      <Saving value={busy}>{children(mine?.value ?? now.value, choose)}</Saving>
+      {failure && (
+        <div ref={message} tabIndex={-1} className="rounded-md">
+          {other && mine ? (
+            <Notice
+              kind="block"
+              title={failure.title}
+              actions={
+                <>
+                  <Button variant="outline" onClick={() => { said.current?.focus(); void submit({ value: mine.value, version: other.version }) }}>เปลี่ยนเป็น {nameOf(mine.value)}</Button>
+                  <Button variant="outline" onClick={() => { choose(); said.current?.focus() }}>ใช้ {nameOf(other.value)} ต่อ</Button>
+                </>
+              }
+            >
+              ตอนนี้เป็น {nameOf(other.value)}
+            </Notice>
+          ) : <Notice kind="block" title={failure.title}>{failure.isOld ? 'โหลดค่าตอนนี้ไม่ได้ กดบันทึกอีกครั้งเพื่อลองใหม่' : failure.lines.map((line) => <p key={line}>{line}</p>)}</Notice>}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="submit" aria-label={`บันทึก ${name}`} busy={busy} disabledReason={other && 'เลือกก่อนว่าจะใช้ค่าใด'}>บันทึก</Button>
+        <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{busy ? 'กำลังบันทึก…' : done}</p>
+      </div>
+    </form>
+  )
+}

@@ -174,7 +174,8 @@
   --spacing-control-lg: var(--control-lg);
 }
 
-:root {
+:root,
+[data-theme="mangosteen"] { /* ตัวอย่างสีของมังคุดในหน้าที่ใช้ธีมอื่น */
   /* พื้นหน้าต่างจากการ์ดเล็กน้อย กรอบเนื้อหาจึงแยกออกโดยไม่ต้องใช้เงา */
   --background: var(--color-neutral-50);
   --foreground: var(--color-neutral-900);

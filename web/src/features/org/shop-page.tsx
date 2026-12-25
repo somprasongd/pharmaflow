@@ -6,45 +6,40 @@ import { Button } from '@/ui/button'
 import { useScanGuard } from '@/ui/dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { Page } from '@/ui/page'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime } from './attempt'
-import { entityForm, failureOf, inWords, percentOf, shopForm, wrongHere, type Failure, type FormInfo, type Texts } from './shop-form'
-import { unreachable } from './staff-form'
+import { entityForm, failureOf, inWords, loaded, percentOf, shopForm, wrongHere, type Failure, type FormInfo, type Texts } from './shop-form'
 
-/** A refusal is an error here, so the forms and what was typed in them outlive an answer that went wrong. */
-async function loadShop() {
-  // What the browser says when nothing answers is in English.
-  const answer = await getShop(inTime()).catch(() => undefined)
-  if (answer?.status !== 200) throw new Error((answer?.data as Partial<Problem> | undefined)?.message || unreachable)
-  return answer.data
-}
+export const NoRight = () => <Notice kind="block" title="ไม่มีสิทธิ์จัดการร้านแล้ว">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>
 
-export function ShopPage({ title }: { title: string }) {
+/** shows: whether the search left it on the page. */
+export function ShopForms({ shows = () => true }: { shows?: (id: 'shop' | 'entity') => boolean }) {
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
-  const { data: shop, error, isFetching, refetch } = useQuery({ queryKey: [...getGetShopQueryKey(), 'forms'], queryFn: loadShop, retry: false, networkMode: 'always' })
+  const { data: shop, error, isFetching, refetch } = useQuery({ queryKey: [...getGetShopQueryKey(), 'forms'], queryFn: () => loaded(getShop(inTime())), retry: false, networkMode: 'always' })
   const reload = async () => (await refetch()).isSuccess
   const retry = <Button variant="outline" busy={isFetching} onClick={() => void reload()}>ลองใหม่</Button>
   const forms = shop?.forms
   return (
-    <Page title={title}>
+    <>
       {!shop && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="warn" title={error.message} actions={retry}>{shop && 'โหลดข้อมูลล่าสุดไม่ได้ ที่เห็นอาจเป็นค่าเก่า'}</Notice>}
-      {shop && !forms && <Notice kind="block" title="ไม่มีสิทธิ์จัดการร้านแล้ว">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>}
-      {forms && <DetailsForm title="ข้อมูลร้าน" info={shopForm} now={forms.shop} save={changeShop} button="บันทึกข้อมูลร้าน" onReload={reload} />}
-      {forms?.legalEntity && (
-        // ADR 0028: a single shop does not hear of the layer above it.
-        <DetailsForm title={forms.otherShops ? 'นิติบุคคลและภาษี' : 'ผู้เสียภาษีและ VAT'} info={entityForm} now={forms.legalEntity} save={changeLegalEntity} button={forms.otherShops ? `บันทึกทั้ง ${forms.otherShops + 1} สาขา` : 'บันทึกข้อมูลผู้เสียภาษี'} onReload={reload}>
-          {forms.otherShops > 0 && <Notice kind="warn" title={`อีก ${forms.otherShops} สาขาใช้ข้อมูลนี้ร่วมกัน`}>บันทึกแล้วเปลี่ยนที่สาขาเหล่านั้นด้วยทันที</Notice>}
-        </DetailsForm>
-      )}
-      {shop && forms && !forms.legalEntity && <EntityToRead printed={shop.printed} otherShops={forms.otherShops} />}
-    </Page>
+      {shop && !forms && <NoRight />}
+      {forms && <div hidden={!shows('shop')}><DetailsForm title="ข้อมูลร้าน" info={shopForm} now={forms.shop} save={changeShop} button="บันทึกข้อมูลร้าน" onReload={reload} /></div>}
+      <div hidden={!shows('entity')} className="empty:hidden">
+        {forms?.legalEntity && (
+          // ADR 0028: a single shop does not hear of the layer above it.
+          <DetailsForm title={forms.otherShops ? 'นิติบุคคลและภาษี' : 'ผู้เสียภาษีและ VAT'} info={entityForm} now={forms.legalEntity} save={changeLegalEntity} button={forms.otherShops ? `บันทึกทั้ง ${forms.otherShops + 1} สาขา` : 'บันทึกข้อมูลผู้เสียภาษี'} onReload={reload}>
+            {forms.otherShops > 0 && <Notice kind="warn" title={`อีก ${forms.otherShops} สาขาใช้ข้อมูลนี้ร่วมกัน`}>บันทึกแล้วเปลี่ยนที่สาขาเหล่านั้นด้วยทันที</Notice>}
+          </DetailsForm>
+        )}
+        {shop && forms && !forms.legalEntity && <EntityToRead printed={shop.printed} otherShops={forms.otherShops} />}
+      </div>
+    </>
   )
 }
 
-const card = 'flex w-full max-w-4xl flex-col gap-4 rounded-lg border border-border bg-card p-4 text-card-foreground md:p-5'
+export const card = 'flex w-full max-w-4xl flex-col gap-4 rounded-lg border border-border bg-card p-4 text-card-foreground md:p-5'
 
 /**
  * now: what the server had when somebody began to type. Its version goes with everything they save.
@@ -72,6 +67,8 @@ function DetailsForm<Change extends ShopChange | LegalEntityChange>({ title, inf
   const [busy, setBusy] = useState(false)
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
+  /** The version that was sent with a save that nobody knows the result of. */
+  const unsure = useRef<number>(undefined)
   const form = useRef<HTMLFormElement>(null)
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
@@ -108,11 +105,15 @@ function DetailsForm<Change extends ShopChange | LegalEntityChange>({ title, inf
     setFailure(undefined)
     if ('wrong' in read) return setFailure(wrongHere(read.wrong))
     const answer = await save({ ...sent.now, details: read.details }, inTime()).catch(() => undefined)
-    const failed = answer && answer.status < 300 ? undefined : failureOf(shown.map(({ name }) => name), answer?.data as Partial<Problem> | undefined)
+    const problem = answer?.data as Partial<Problem> | undefined
+    const failed = answer && answer.status < 300 ? undefined : failureOf(shown.map(({ name }) => name), problem, unsure.current === sent.now.version)
+    if (failed && !problem?.message) unsure.current = sent.now.version
     // Without the right, the forms and the tax number go with the new answer.
     if (failed?.isOld || answer?.status === 403) await onReload()
     if (failed) return setFailure(failed)
-    setEdit(await onReload() ? undefined : { ...sent, isSaved: true })
+    const isNew = await onReload()
+    if (!isNew) unsure.current = sent.now.version
+    setEdit(isNew ? undefined : { ...sent, isSaved: true })
     setDone('บันทึกแล้ว')
   })
 

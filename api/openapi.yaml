@@ -859,7 +859,7 @@ components:
         minutes: { type: integer, format: int32, description: How long it can be used }
     Me:
       type: object
-      required: [id, name, roles, rights, shopId, shop, device, deviceCode, idleSeconds]
+      required: [id, name, roles, rights, shopId, shop, device, deviceCode, idleSeconds, theme, colorMode]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -875,3 +875,5 @@ components:
         device: { type: string }
         deviceCode: { type: string }
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
+        theme: { type: string, description: An id in design-system/tokens.mjs }
+        colorMode: { $ref: "#/components/schemas/ColorMode" }

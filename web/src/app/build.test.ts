@@ -32,6 +32,11 @@ test('SYS-03/S69 the page has no script or style of its own, which the server te
   expect(page).not.toMatch(/<script(?![^>]*\ssrc=)|<style|<base|\sstyle=|\son\w+=|\bdata:/i)
 })
 
+test('SYS-09/S18 nothing is drawn before the script has put on the colours of this device', () => {
+  const page = output.filter((file) => file.fileName === 'index.html').map(textOf).join('')
+  expect(page.split('</head>')[0]).toMatch(/<script type="module" blocking="render"[^>]* src=/)
+})
+
 // The addresses in the scripts that are never loaded. An address that is not here has to be looked at.
 const neverLoaded = [
   // Names that React gives the browser when it makes these elements. They only look like addresses.

@@ -154,6 +154,9 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if text := b.must(t, 200, "GET", "/api/settings", "") + b.must(t, 200, "GET", "/api/me", ""); !strings.Contains(text, `{"isSet":true,"key":"other_lock_minutes","value":"15","version":1}`) || !strings.Contains(text, `"value":"dark"`) || !strings.Contains(text, `"idleSeconds":900`) {
 		t.Errorf("SYS-09/S5 %s", text)
 	}
+	if text := b.must(t, 200, "GET", "/api/me", ""); !strings.Contains(text, `"theme":"mangosteen"`) || !strings.Contains(text, `"colorMode":"dark"`) {
+		t.Errorf("SYS-09/S16 %s", text)
+	}
 	if status, text := b.send(t, "POST", "/api/settings/change", `{"key":"other_lock_minutes","version":1,"value":"0"}`); status != 422 || !strings.Contains(text, "ปิดการล็อกจอไม่ได้") {
 		t.Errorf("SYS-09/S2 %d %s", status, text)
 	}

@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
-import { getChangeShopUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
+import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { changed, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
+import { wear } from './look'
 import { useActivity } from './use-activity'
 
 // asking: no answer yet. locking and lock-failed: covered until the server has taken the lock, whatever else it says.
@@ -22,6 +23,10 @@ const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' &
 }
 const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
+/** How often an open page asks what changed on other devices: the lock time, the colours, the rights. */
+const askEvery = 30_000
+/** What /api/me tells is not the same after one of these. */
+const changesMe: unknown[] = [getChangeShopUrl(), getChangeSettingUrl(), getChangeColorModeUrl()]
 const inTime = () => ({ signal: AbortSignal.timeout(10_000) })
 
 async function whereWeAre(): Promise<At> {
@@ -50,6 +55,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     const to = await whereWeAre()
     if (mine !== asked.current) return
     if (to.at !== 'no-answer') known.current = to
+    if (to.at === 'open') wear(to.me)
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
   }, [])
   const askAgain = useCallback(() => ask(true), [ask])
@@ -121,6 +127,13 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     }
   }, [isOwed, sendLock, release])
 
+  const isOpen = state.at === 'open'
+  useEffect(() => {
+    if (!isOpen) return
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void ask(false) }, askEvery)
+    return () => clearInterval(timer)
+  }, [isOpen, ask])
+
   useEffect(() => {
     const lost = read(unsure, 'sessionStorage')
     void (read(owed) ? sendLock() : lost ? onLost(Number(lost)) : askAgain())
@@ -146,8 +159,9 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     const watched: typeof fetch = async (...request) => {
       const answer = await send(...request)
       if (answer.status === 401 && request[0] !== getGetMeUrl()) void ask(false)
-      // The shop may have another name now.
-      if (answer.ok && request[0] === getChangeShopUrl()) void ask(false)
+      if (answer.ok && changesMe.includes(request[0])) void ask(false)
+      // The locked screen has its colours from here.
+      if (answer.ok && request[0] === getGetLockScreenUrl()) wear(await answer.clone().json())
       return answer
     }
     globalThis.fetch = watched

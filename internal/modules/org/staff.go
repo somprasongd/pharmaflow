@@ -219,7 +219,8 @@ func readPerson(ctx context.Context, tx *db.Tx, id int64, today string) (now sta
 func saveWork(ctx context.Context, tx *db.Tx, id int64, f staffForm) error {
 	q, by := orgdb.New(tx), tx.Actor().Staff
 	roles, rights := []string{}, []string{}
-	if err := q.LockIdle(ctx, orgdb.LockIdleParams{Staff: &id}); err != nil {
+	after, err := beforeNewLimits(ctx, q, &id)
+	if err != nil {
 		return err
 	}
 	for _, r := range f.roles {
@@ -242,7 +243,7 @@ func saveWork(ctx context.Context, tx *db.Tx, id int64, f staffForm) error {
 			return err
 		}
 	}
-	return q.LockIdle(ctx, orgdb.LockIdleParams{Staff: &id, IsNew: true})
+	return after()
 }
 
 // refused turns what only the database can know into words. It also holds when a check above was forgotten.

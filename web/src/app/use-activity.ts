@@ -11,8 +11,10 @@ const since = (then: ReturnType<typeof now>) => Math.max(performance.now() - the
 export function useActivity(idleSeconds: number, onIdle: () => void) {
   const lock = useRef(onIdle)
   useEffect(() => { lock.current = onIdle })
+  // Another lock time does not begin to count anew.
+  const last = useRef<ReturnType<typeof now>>(undefined)
   useEffect(() => {
-    let used = now()
+    let used = last.current ??= now()
     let told: typeof used | undefined
     function isOver() {
       if (since(used) < idleSeconds * 1000) return false
@@ -20,7 +22,7 @@ export function useActivity(idleSeconds: number, onIdle: () => void) {
       const wall = Number(read(lastUse))
       const ago = Date.now() - wall
       if (ago >= 0 && ago < idleSeconds * 1000) {
-        used = { steady: performance.now() - ago, wall }
+        used = last.current = { steady: performance.now() - ago, wall }
         return false
       }
       clearInterval(timer)
@@ -30,7 +32,7 @@ export function useActivity(idleSeconds: number, onIdle: () => void) {
     function use(event: Event) {
       // The timers may not have run yet when the machine wakes up. Then this key is of somebody new.
       if ((event instanceof KeyboardEvent && event.repeat) || isOver()) return
-      used = now()
+      used = last.current = now()
       write(lastUse, `${used.wall}`)
       if (told && since(told) < tellEvery) return
       const mine = told = used
