@@ -95,6 +95,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   }, [startLock])
 
   function onChange() {
+    write(unsure, null, 'sessionStorage')
     write(changed, `${Date.now()}`)
     return askAgain()
   }
@@ -189,6 +190,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
 
 function Round({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient())
+  useEffect(() => () => client.clear(), [client])
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 

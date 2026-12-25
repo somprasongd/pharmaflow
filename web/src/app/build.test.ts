@@ -26,6 +26,12 @@ test('ui/S12 the style sheet and the page that shops get load only their own fil
   expect(loaded.filter((url) => !url?.startsWith('/assets/'))).toEqual([])
 })
 
+test('SYS-03/S69 the page has no script or style of its own, which the server tells browsers to refuse', () => {
+  const page = output.filter((file) => file.fileName === 'index.html').map(textOf).join('')
+  expect(page).toContain('<script')
+  expect(page).not.toMatch(/<script(?![^>]*\ssrc=)|<style|<base|\sstyle=|\son\w+=|\bdata:/i)
+})
+
 // The addresses in the scripts that are never loaded. An address that is not here has to be looked at.
 const neverLoaded = [
   // Names that React gives the browser when it makes these elements. They only look like addresses.

@@ -185,6 +185,7 @@ func TestHowAFileIsSent(t *testing.T) {
 			"Cache-Control":                "no-store",
 			"Content-Security-Policy":      "default-src 'none'; sandbox; frame-ancestors 'none'",
 			"Cross-Origin-Resource-Policy": "same-origin",
+			"Referrer-Policy":              "same-origin", // SYS-03/S69
 			"Content-Disposition":          fmt.Sprintf(`inline; filename="file-%d.%s"`, c.id, c.name),
 		} {
 			if got := header.Values(name); len(got) != 1 || got[0] != want {

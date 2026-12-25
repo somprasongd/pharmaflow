@@ -61,7 +61,7 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	fiberlog.SetOutput(log.Library())
 	var f failures
 	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes})
-	app.Use(numbered, f.caught)
+	app.Use(numbered, onlyFromHere, f.caught)
 
 	if err := unlisted(all, modules); err != nil {
 		panic(err)
@@ -107,6 +107,20 @@ const requestID = "X-Request-Id"
 func numbered(c fiber.Ctx) error {
 	c.SetContext(log.WithRequest(c.Context()))
 	c.Set(requestID, log.RequestID(c.Context()))
+	return c.Next()
+}
+
+// pageMay is what the page needs: its own files and this server. The build puts no script, style or picture into the page
+// itself (web/src/app/build.test.ts).
+const pageMay = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// onlyFromHere tells the browser to load nothing from elsewhere, to show the program in no frame, to take every file for
+// what we say it is, and to tell no other site which page was open. fileAPI has a stricter rule of its own. Not
+// "no-referrer": with it a browser may send "Origin: null" for our own requests, and the guard would refuse them.
+func onlyFromHere(c fiber.Ctx) error {
+	c.Set(fiber.HeaderContentSecurityPolicy, pageMay)
+	c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
+	c.Set(fiber.HeaderReferrerPolicy, "same-origin")
 	return c.Next()
 }
 

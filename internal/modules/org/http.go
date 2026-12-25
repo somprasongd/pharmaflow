@@ -3,7 +3,6 @@ package org
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -56,14 +55,6 @@ func (s signedIn) VisitSignInDeviceResponse(c fiber.Ctx) error {
 // that lives never gets old.
 func (s signedIn) VisitUnlockDeviceResponse(c fiber.Ctx) error { return s.VisitSignInDeviceResponse(c) }
 
-type signedOut struct{}
-
-// VisitSignOutDeviceResponse removes the cookie. A browser does that only for one with the same name, path and Secure.
-func (signedOut) VisitSignOutDeviceResponse(c fiber.Ctx) error {
-	c.Cookie(&fiber.Cookie{Name: cookie, Path: "/", Secure: true, HTTPOnly: true, SameSite: fiber.CookieSameSiteStrictMode, Expires: time.Unix(1, 0)})
-	return c.SendStatus(fiber.StatusNoContent)
-}
-
 func (h handlers) SignInDevice(ctx context.Context, r orgapi.SignInDeviceRequestObject) (orgapi.SignInDeviceResponseObject, error) {
 	b := r.Body
 	token, choices, err := h.s.signIn(ctx, tokenOf(ctx), deviceForm{b.Login, b.Password, b.ShopId, b.DeviceId, b.NewDevice, b.TakeOver})
@@ -100,8 +91,10 @@ func (h handlers) UnlockDevice(ctx context.Context, r orgapi.UnlockDeviceRequest
 	return signedIn{tokenOf(ctx)}, h.s.unlock(ctx, CallerOf(ctx).Session, r.Body.StaffId, r.Body.Pin)
 }
 
+// SignOutDevice leaves the cookie: its session has ended, so it opens nothing, and the browser is still known by it when
+// the owner signs in again (proveOwner).
 func (h handlers) SignOutDevice(ctx context.Context, r orgapi.SignOutDeviceRequestObject) (orgapi.SignOutDeviceResponseObject, error) {
-	return signedOut{}, h.s.signOut(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Body.Login, r.Body.Password)
+	return orgapi.SignOutDevice204Response{}, h.s.signOut(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Body.Login, r.Body.Password)
 }
 
 func (h handlers) LockDevice(ctx context.Context, _ orgapi.LockDeviceRequestObject) (orgapi.LockDeviceResponseObject, error) {

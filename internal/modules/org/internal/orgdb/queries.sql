@@ -176,6 +176,17 @@ from t left join last on true;
 insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by)
 values (org.organization(), sqlc.arg(staff), org.shop(), sqlc.arg(device), sqlc.arg(source), sqlc.arg(result), nullif(sqlc.arg(by)::bigint, 0));
 
+-- name: LiftsOfDay :one
+-- After LockPeople, like PinTries. A time that is still to come is from before the clock went back: it does not count, or
+-- a wrong clock could keep somebody out for long.
+select count(*) from org.pin_attempt a
+where a.staff_id = sqlc.arg(staff) and a.result = 'lifted' and a.at > clock_timestamp() - interval '24 hours' and a.at <= clock_timestamp();
+
+-- name: CodesOfDay :one
+-- Like LiftsOfDay. Hours: until the first of them is a day old.
+select count(*) as made, coalesce(ceil(extract(epoch from min(c.created_at) + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours
+from org.pin_code c where c.staff_id = sqlc.arg(staff) and c.created_at > clock_timestamp() - interval '24 hours' and c.created_at <= clock_timestamp();
+
 -- name: PinsOf :many
 select p.hash::text as hash, p.hint_salt::bytea as hint_salt, p.hint::smallint as hint from org.pins_of(sqlc.arg(staff)::bigint) p;
 

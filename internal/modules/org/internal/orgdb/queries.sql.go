@@ -166,6 +166,24 @@ func (q *Queries) BeginPassword(ctx context.Context, arg BeginPasswordParams) (B
 	return i, err
 }
 
+const codesOfDay = `-- name: CodesOfDay :one
+select count(*) as made, coalesce(ceil(extract(epoch from min(c.created_at) + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours
+from org.pin_code c where c.staff_id = $1 and c.created_at > clock_timestamp() - interval '24 hours' and c.created_at <= clock_timestamp()
+`
+
+type CodesOfDayRow struct {
+	Made  int64
+	Hours int32
+}
+
+// Like LiftsOfDay. Hours: until the first of them is a day old.
+func (q *Queries) CodesOfDay(ctx context.Context, staff int64) (CodesOfDayRow, error) {
+	row := q.db.QueryRow(ctx, codesOfDay, staff)
+	var i CodesOfDayRow
+	err := row.Scan(&i.Made, &i.Hours)
+	return i, err
+}
+
 const countDevices = `-- name: CountDevices :one
 select count(*) from org.device d where d.shop_id = org.shop()
 `
@@ -269,6 +287,20 @@ type EndSessionParams struct {
 func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	_, err := q.db.Exec(ctx, endSession, arg.By, arg.Device, arg.Session)
 	return err
+}
+
+const liftsOfDay = `-- name: LiftsOfDay :one
+select count(*) from org.pin_attempt a
+where a.staff_id = $1 and a.result = 'lifted' and a.at > clock_timestamp() - interval '24 hours' and a.at <= clock_timestamp()
+`
+
+// After LockPeople, like PinTries. A time that is still to come is from before the clock went back: it does not count, or
+// a wrong clock could keep somebody out for long.
+func (q *Queries) LiftsOfDay(ctx context.Context, staff int64) (int64, error) {
+	row := q.db.QueryRow(ctx, liftsOfDay, staff)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const listDevices = `-- name: ListDevices :many

@@ -104,7 +104,7 @@ func hasPIN(t *testing.T, owner *pgxpool.Pool, pin string, staff ...int64) {
 func later(t *testing.T, owner *pgxpool.Pool, by string) {
 	t.Helper()
 	exec(t, owner, strings.ReplaceAll(`update org.pin_attempt set at = at - interval 'T'; update org.password_attempt set at = at - interval 'T';
-		update org.staff_unlock set active_at = active_at - interval 'T'; update org.pin_code set valid_until = valid_until - interval 'T'`, "T", by))
+		update org.staff_unlock set active_at = active_at - interval 'T'; update org.pin_code set valid_until = valid_until - interval 'T', created_at = created_at - interval 'T'`, "T", by))
 }
 
 func atOnce(t *testing.T, n int, do func(i int) error) []error {
@@ -721,6 +721,153 @@ func TestLiftPause(t *testing.T) {
 	if got := said(s.liftPause(t.Context(), at, token, other, "owner-1", phrase)); got != "not_found" {
 		t.Errorf("SYS-03/S20 somebody of another shop: %s", got)
 	}
+}
+
+// Floats works in shops 1 and 2, and owner-5 owns both.
+func TestLiftsAndCodesOfADay(t *testing.T) {
+	s, owner, first := shopWithAccounts(t)
+	hasPIN(t, owner, goodPIN, floats, helper)
+	shop := int64(2)
+	second := signIn(t, s, "", deviceForm{login: "owner-5", password: phrase, shop: &shop, name: ptr("สาขาสอง")})
+	at := map[string]Session{first: device(t, s, first), second: device(t, s, second)}
+	wrong := func(token string) string {
+		t.Helper()
+		return said(s.unlock(t.Context(), at[token], floats, wrongPIN))
+	}
+	lift := func(token string) error {
+		return s.liftPause(t.Context(), at[token], token, floats, "owner-5", phrase)
+	}
+	issue := func(token string) (string, error) {
+		return s.issueCode(t.Context(), at[token], token, floats, "owner-5", phrase)
+	}
+	for range 5 {
+		wrong(first)
+	}
+	if _, err := issue(second); err != nil || wrong(first) != "pin_paused" {
+		t.Fatalf("SYS-03/S66 a code ends the first pause: %v", err)
+	}
+	if err := lift(second); err != nil {
+		t.Errorf("SYS-03/S66 the second: %v", err)
+	}
+	for range 3 {
+		if err := lift(first); err != nil {
+			t.Errorf("SYS-03/S66 there is no pause: %v", err)
+		}
+	}
+	wrong(second)
+	if all := atOnce(t, 4, func(i int) error { return lift([]string{first, second}[i%2]) }); times(all, "<nil>") != 4 || wrong(first) != "pin_paused" {
+		t.Errorf("SYS-03/S66 the third, asked for at once: %v", all)
+	}
+	exec(t, owner, "delete from platform.audit_log")
+	all := atOnce(t, 4, func(i int) error { return lift([]string{first, second}[i%2]) })
+	if times(all, "lifts_used") != 4 || !strings.Contains(message(all[0]), "ออกรหัสตั้ง PIN") || said(s.unlock(t.Context(), at[first], floats, goodPIN)) != "pin_paused" {
+		t.Errorf("SYS-03/S66 one more: %v", all)
+	}
+	if n := rows(t, owner, "select count(*)::text from platform.audit_log"); n != "0" {
+		t.Errorf("SYS-03/S66 %s entries say that it was lifted", n)
+	}
+	for range 5 {
+		_ = s.unlock(t.Context(), at[first], helper, wrongPIN)
+	}
+	if err := s.liftPause(t.Context(), at[first], first, helper, "owner-1", phrase); err != nil || s.unlock(t.Context(), at[first], helper, goodPIN) != nil {
+		t.Errorf("SYS-03/S66 of somebody else: %v", err)
+	}
+
+	// Codes go on. One of the five was made above.
+	code, err := issue(first)
+	if err != nil || said(s.setPINWithCode(t.Context(), at[first], floats, code, nextPIN)) != "<nil>" {
+		t.Errorf("SYS-03/S67 a code after three lifts: %v", err)
+	}
+	later(t, owner, "2 hours")
+	codes := make([]string, 6)
+	all = atOnce(t, 6, func(i int) (err error) { codes[i], err = issue([]string{first, second}[i%2]); return err })
+	if times(all, "<nil>") != 3 || times(all, "codes_used") != 3 {
+		t.Errorf("SYS-03/S67 six more at once: %v", all)
+	}
+	if _, err := issue(first); !strings.Contains(message(err), "อีกราว 22 ชั่วโมง") {
+		t.Errorf("SYS-03/S67 when there is one again: %v", err)
+	}
+	if n := rows(t, owner, "select count(*)::text from org.pin_code"); n != "5" {
+		t.Errorf("SYS-03/S67 %s codes were made", n)
+	}
+	exec(t, owner, "update org.pin_attempt set result = 'right' where result = 'wrong'") // no pause while the codes are tried
+	last := 0
+	for _, code := range codes { // the one that was made last works
+		if code != "" && s.setPINWithCode(t.Context(), at[first], floats, code, "604183") == nil {
+			last++
+		}
+	}
+	if last != 1 {
+		t.Errorf("SYS-03/S67 %d of the codes work", last)
+	}
+	if _, err := s.issueCode(t.Context(), at[first], first, helper, "owner-1", phrase); err != nil {
+		t.Errorf("SYS-03/S67 for somebody else: %v", err)
+	}
+	later(t, owner, "22 hours 1 minute")
+	if _, err := issue(first); err != nil {
+		t.Errorf("SYS-03/S67 a day after the first: %v", err)
+	}
+	for range 5 {
+		wrong(first)
+	}
+	if err := lift(first); err != nil {
+		t.Errorf("SYS-03/S66 a day later: %v", err)
+	}
+	// The clock of the server was a month ahead and is put right.
+	for range 2 {
+		wrong(first)
+		_ = lift(first)
+	}
+	later(t, owner, "-30 days")
+	if _, err := issue(first); err != nil {
+		t.Errorf("SYS-03/S67 after the clock went back: %v", err)
+	}
+	for range 5 {
+		wrong(first)
+	}
+	if err := lift(first); err != nil {
+		t.Errorf("SYS-03/S67 a lift after the clock went back: %v", err)
+	}
+}
+
+func TestBrowserAfterItsSession(t *testing.T) {
+	s, owner, old := shopWithAccounts(t)
+	exec(t, owner, "delete from org.password_attempt")
+	try := func(token, password string) string {
+		_, err := s.proveOwner(t.Context(), s.outside, token, "owner-1", password)
+		return said(err)
+	}
+	until := func(token string) {
+		t.Helper()
+		for range 5 {
+			try(token, "ผิด")
+		}
+		if got := try(token, phrase); got != "password_paused" {
+			t.Fatalf("SYS-03/S68 five wrong ones: %s", got)
+		}
+	}
+	replaced := signIn(t, s, "", form1(as(1, true)))
+	is := signIn(t, s, "", form1(as(1, true)))
+	until(old)
+	if got := try(is, phrase); got != "<nil>" {
+		t.Errorf("SYS-03/S68 the browser that is the device now: %s", got)
+	}
+	if err := s.signOut(t.Context(), device(t, s, is), is, "owner-1", phrase); err != nil {
+		t.Fatal(err)
+	}
+	until("")
+	if got := try(replaced, phrase); got != "<nil>" {
+		t.Errorf("SYS-03/S68 another one that was the device: %s", got)
+	}
+	signIn(t, s, is, form1(as(1, false)))
+}
+
+// message is what a person reads about a refusal.
+func message(err error) string {
+	if p, ok := errors.AsType[*problem.Problem](err); ok {
+		return p.Message
+	}
+	return ""
 }
 
 // waits is how long a refusal says that somebody has to wait, in whole minutes, or -1 when it is none.
