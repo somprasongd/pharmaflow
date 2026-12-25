@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	password = "ประโยคสมมติสำหรับทดสอบ"
+	phrase   = "ประโยคสมมติสำหรับทดสอบ"
 	goodPIN  = "271604"
 	nextPIN  = "830592"
 	wrongPIN = "495138"
@@ -33,14 +33,14 @@ func init() { patience = time.Minute }
 func shopWithAccounts(t *testing.T) (s *Service, owner *pgxpool.Pool, token string) {
 	t.Helper()
 	s, owner = setup(t)
-	exec(t, owner, `insert into org.account (organization_id, staff_id, login, password_hash) select 1, id, 'owner-' || id, '`+hashOf(password)+`' from org.staff where id in (1, 5, 7)`)
+	exec(t, owner, `insert into org.account (organization_id, staff_id, login, password_hash) select 1, id, 'owner-' || id, '`+hashOf(phrase)+`' from org.staff where id in (1, 5, 7)`)
 	return s, owner, signIn(t, s, "", form1(func(f *deviceForm) { f.name = ptr("หน้าร้าน") }))
 }
 
 // form1 signs in to shop 1 as boss.
 func form1(how func(*deviceForm)) deviceForm {
 	shop := int64(1)
-	f := deviceForm{login: "owner-1", password: password, shop: &shop}
+	f := deviceForm{login: "owner-1", password: phrase, shop: &shop}
 	if how != nil {
 		how(&f)
 	}
@@ -233,7 +233,7 @@ func TestWrongPassword(t *testing.T) {
 		return err.Error()
 	}
 	same := in("owner-1", "ผิด")
-	for name, one := range map[string][2]string{"no such name": {"nobody", password}, "not a name": {"a\x00' or", password}, "nothing": {"", ""}, "an owner before": {"owner-9", password}} {
+	for name, one := range map[string][2]string{"no such name": {"nobody", phrase}, "not a name": {"a\x00' or", phrase}, "nothing": {"", ""}, "an owner before": {"owner-9", phrase}} {
 		if got := in(one[0], one[1]); got != same {
 			t.Errorf("SYS-03/S5 %s: %q, a wrong password: %q", name, got, same)
 		}
@@ -249,7 +249,7 @@ func TestWrongPassword(t *testing.T) {
 		}
 		for _, wait := range []struct{ short, rest string }{{"50 seconds", "11 seconds"}, {"110 seconds", "11 seconds"}, {"230 seconds", "11 seconds"}, {"470 seconds", "11 seconds"}, {"890 seconds", "11 seconds"}, {"890 seconds", "11 seconds"}} {
 			later(t, owner, wait.short)
-			if err := try("", login, password); said(err) != "password_paused" {
+			if err := try("", login, phrase); said(err) != "password_paused" {
 				t.Errorf("SYS-03/S6 %s after %s: %v", login, wait.short, err)
 			}
 			later(t, owner, wait.rest)
@@ -263,20 +263,20 @@ func TestWrongPassword(t *testing.T) {
 	if all := atOnce(20, func(int) error { return try("", "owner-1", "ผิด") }); times(all, "wrong_login") != 5 || times(all, "password_paused") != 15 {
 		t.Errorf("SYS-03/S6 20 at once: %v", all)
 	}
-	if err := try("", "owner-1", password); said(err) != "password_paused" {
+	if err := try("", "owner-1", phrase); said(err) != "password_paused" {
 		t.Errorf("SYS-03/S7 a browser that nobody knows: %v", err)
 	}
-	if err := try(known, "owner-1", password); err != nil {
+	if err := try(known, "owner-1", phrase); err != nil {
 		t.Errorf("SYS-03/S7 a device of the shop: %v", err)
 	}
 	exec(t, owner, "update org.device_session set ended_at = now(), ended_by = 1")
-	if err := try(known, "owner-1", password); err != nil {
+	if err := try(known, "owner-1", phrase); err != nil {
 		t.Errorf("SYS-03/S7 a device that has to sign in again: %v", err)
 	}
 	for range 5 {
 		_ = try(known, "owner-1", "ผิด")
 	}
-	if err := try(known, "owner-1", password); said(err) != "password_paused" {
+	if err := try(known, "owner-1", phrase); said(err) != "password_paused" {
 		t.Errorf("SYS-03/S7 a known browser has its own count: %v", err)
 	}
 	// Names that nobody has are not kept.
@@ -295,7 +295,7 @@ func TestSameWorkForEveryName(t *testing.T) {
 	if matches("", "x") || matches(nobodys(), "x") {
 		t.Error("SYS-03/S5 nobody has a password")
 	}
-	for _, hash := range []string{nobodys(), hashOf(password)} {
+	for _, hash := range []string{nobodys(), hashOf(phrase)} {
 		if !strings.HasPrefix(hash, "$argon2id$v=19$m=19456,t=2,p=1$") {
 			t.Errorf("SYS-03/S5 the cost is %.35s", hash)
 		}
@@ -641,7 +641,7 @@ func TestLiftPause(t *testing.T) {
 		wrong()
 	}
 	exec(t, owner, "delete from platform.audit_log")
-	for want, one := range map[string][2]string{"forbidden": {"owner-7", password}, "wrong_login": {"owner-1", goodPIN}} {
+	for want, one := range map[string][2]string{"forbidden": {"owner-7", phrase}, "wrong_login": {"owner-1", goodPIN}} {
 		if got := lift(one[0], one[1]); got != want {
 			t.Errorf("SYS-03/S20 %s: %s, want %s", one[0], got, want)
 		}
@@ -650,7 +650,7 @@ func TestLiftPause(t *testing.T) {
 		t.Errorf("SYS-03/S20 nobody ended it: %s", got)
 	}
 	for range 2 { // the second time there is nothing to end, and nothing to write down
-		if got := lift("owner-1", password); got != "<nil>" {
+		if got := lift("owner-1", phrase); got != "<nil>" {
 			t.Errorf("SYS-03/S20 %s", got)
 		}
 	}
@@ -670,7 +670,7 @@ func TestLiftPause(t *testing.T) {
 	if got := said(s.unlock(t.Context(), at, helper, goodPIN)); got != "pin_paused" {
 		t.Errorf("SYS-03/S20 the next pause is longer: %s", got)
 	}
-	if got := said(s.liftPause(t.Context(), at, token, other, "owner-1", password)); got != "not_found" {
+	if got := said(s.liftPause(t.Context(), at, token, other, "owner-1", phrase)); got != "not_found" {
 		t.Errorf("SYS-03/S20 somebody of another shop: %s", got)
 	}
 }
@@ -680,7 +680,7 @@ func TestSetPIN(t *testing.T) {
 	at := device(t, s, token)
 	issue := func(staff int64) string {
 		t.Helper()
-		code, err := s.issueCode(t.Context(), at, token, staff, "owner-1", password)
+		code, err := s.issueCode(t.Context(), at, token, staff, "owner-1", phrase)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -766,7 +766,7 @@ func TestWhoGetsACode(t *testing.T) {
 	at := device(t, s, token)
 	issue := func(login string, staff int64) string {
 		t.Helper()
-		_, err := s.issueCode(t.Context(), at, token, staff, login, password)
+		_, err := s.issueCode(t.Context(), at, token, staff, login, phrase)
 		return said(err)
 	}
 	if got := issue("owner-1", floats); got != "works_elsewhere" {
@@ -931,7 +931,7 @@ func TestSlots(t *testing.T) {
 		if err := s.unlock(t.Context(), Session{}, helper, goodPIN); said(err) != "busy" {
 			t.Errorf("SYS-03/S28 a PIN while all places are taken: %v", err)
 		}
-		if _, err := s.issueCode(t.Context(), Session{}, "", helper, "owner-1", password); said(err) != "busy" {
+		if _, err := s.issueCode(t.Context(), Session{}, "", helper, "owner-1", phrase); said(err) != "busy" {
 			t.Errorf("SYS-03/S28 a password on a device that is signed in: %v", err)
 		}
 		if n := cap(s.inside) + cap(s.outside); n*hashMemory > 60*1024 {
@@ -943,7 +943,7 @@ func TestSlots(t *testing.T) {
 func TestFirstShop(t *testing.T) {
 	d := dbtest.New(t)
 	s := New(db.New(d.App))
-	first := FirstShop{"กลุ่มสมมติ", "บริษัทสมมติ", "ร้านสมมติ", "สมมติ เจ้าของ", "Made-Up", password}
+	first := FirstShop{"กลุ่มสมมติ", "บริษัทสมมติ", "ร้านสมมติ", "สมมติ เจ้าของ", "Made-Up", phrase}
 	for want, how := range map[string]func(*FirstShop){
 		"invalid organization": func(f *FirstShop) { f.Organization = " " }, "invalid legalEntity": func(f *FirstShop) { f.LegalEntity = "" }, "invalid shop": func(f *FirstShop) { f.Shop = strings.Repeat("ก", 101) },
 		"invalid owner": func(f *FirstShop) { f.Owner = "\u200b" }, "invalid login": func(f *FirstShop) { f.Login = "ก" },
@@ -979,9 +979,9 @@ func TestFirstShop(t *testing.T) {
 	}
 
 	// The rest of the way leaves a trace too, and each kind has a sentence for the page.
-	token := signIn(t, s, "", deviceForm{login: "made-up", password: password, name: ptr("หน้าร้าน")})
+	token := signIn(t, s, "", deviceForm{login: "made-up", password: phrase, name: ptr("หน้าร้าน")})
 	at := device(t, s, token)
-	code, err := s.issueCode(t.Context(), at, token, 1, "made-up", password)
+	code, err := s.issueCode(t.Context(), at, token, 1, "made-up", phrase)
 	if err == nil {
 		err = s.setPINWithCode(t.Context(), at, 1, code, goodPIN)
 	}
@@ -991,7 +991,7 @@ func TestFirstShop(t *testing.T) {
 	for range 5 {
 		_ = s.unlock(t.Context(), at, 1, wrongPIN)
 	}
-	if err := s.liftPause(t.Context(), at, token, 1, "made-up", password); err != nil {
+	if err := s.liftPause(t.Context(), at, token, 1, "made-up", phrase); err != nil {
 		t.Fatal(err)
 	}
 	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")

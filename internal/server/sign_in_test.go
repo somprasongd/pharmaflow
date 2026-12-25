@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	login, password = "made-up.owner", "ประโยคสมมติสำหรับทดสอบ"
-	firstPIN        = "271604"
-	secondPIN       = "830592"
+	login, phrase = "made-up.owner", "ประโยคสมมติสำหรับทดสอบ"
+	firstPIN      = "271604"
+	secondPIN     = "830592"
 )
 
 // browser keeps the cookie that the program gave, as a real one does.
@@ -43,7 +43,7 @@ func (b *browser) send(t *testing.T, method, path, body string, headers ...strin
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if b.cookie != nil {
-		req.AddCookie(&http.Cookie{Name: b.cookie.Name, Value: b.cookie.Value})
+		req.Header.Set("Cookie", b.cookie.Name+"="+b.cookie.Value)
 	}
 	for i := 0; i < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
@@ -79,16 +79,16 @@ func TestFromFirstShopToWork(t *testing.T) {
 	dir := t.TempDir()
 	closeLog := log.Open(dir)
 	d := dbtest.New(t)
-	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: password}); err != nil {
+	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
 		t.Fatal(err)
 	}
 	app := func() *fiber.App { return New("1.2.3", d.App, fstest.MapFS{}) }
 	b := &browser{app: app()}
 
-	if text := b.must(t, 200, "POST", "/api/device/sign-in", signInBody(password, "null", "null", "null", false)); text != `[{"devices":[],"id":1,"name":"ร้านสมมติ"}]` || b.cookie != nil {
+	if text := b.must(t, 200, "POST", "/api/device/sign-in", signInBody(phrase, "null", "null", "null", false)); text != `[{"devices":[],"id":1,"name":"ร้านสมมติ"}]` || b.cookie != nil {
 		t.Errorf("SYS-03/S2 nothing is chosen: %s, cookie %v", text, b.cookie)
 	}
-	b.must(t, 204, "POST", "/api/device/sign-in", signInBody(password, "1", "null", `"เครื่องหน้าร้าน"`, false))
+	b.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "null", `"เครื่องหน้าร้าน"`, false))
 	c := b.cookie
 	if c == nil || c.Name != "__Host-pharmaflow" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" || len(c.Value) != 43 || c.MaxAge < 86400 {
 		t.Fatalf("SYS-03/S1 the cookie: %+v", c)
@@ -108,7 +108,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if status, text := b.send(t, "POST", "/api/device/unlock", unlock(firstPIN)); status != 409 || !strings.Contains(text, `"code":"no_pin"`) {
 		t.Errorf("SYS-03/S31 no PIN yet: %d %s", status, text)
 	}
-	account := fmt.Sprintf(`{"login":%q,"password":%q}`, login, password)
+	account := fmt.Sprintf(`{"login":%q,"password":%q}`, login, phrase)
 	var made struct {
 		Code    string
 		Minutes int
@@ -142,16 +142,16 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 
 	second := &browser{app: b.app}
-	if status, text := second.send(t, "POST", "/api/device/sign-in", signInBody(password, "null", "1", "null", false)); status != 409 || !strings.Contains(text, `"code":"device_in_use"`) || second.cookie != nil {
+	if status, text := second.send(t, "POST", "/api/device/sign-in", signInBody(phrase, "null", "1", "null", false)); status != 409 || !strings.Contains(text, `"code":"device_in_use"`) || second.cookie != nil {
 		t.Errorf("SYS-03/S3 somebody is this device: %d %s", status, text)
 	}
-	second.must(t, 204, "POST", "/api/device/sign-in", signInBody(password, "null", "1", "null", true))
+	second.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "null", "1", "null", true))
 	if status, text := b.send(t, "GET", "/api/device", ""); status != 401 || !strings.Contains(text, `"code":"signed_out"`) {
 		t.Errorf("SYS-03/S3 the older browser: %d %s", status, text)
 	}
 
 	// Something that is wrong with the request, or with the database, names no secret either.
-	b.send(t, "POST", "/api/device/sign-in", `{"login":1,"password":"`+password+`"}`)
+	b.send(t, "POST", "/api/device/sign-in", `{"login":1,"password":"`+phrase+`"}`)
 	if _, err := d.Owner.Exec(t.Context(), "alter table org.pin_attempt rename to gone"); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 		t.Errorf("SYS-03/S16 a wrong PIN that cannot be saved: %d %s", status, text)
 	}
 	closeLog()
-	secrets := []string{password, made.Code, firstPIN, secondPIN, "999999", c.Value, second.cookie.Value, "สมมติ เจ้าของ", login}
+	secrets := []string{phrase, made.Code, firstPIN, secondPIN, "999999", c.Value, second.cookie.Value, "สมมติ เจ้าของ", login}
 	files, _ := fs.Glob(os.DirFS(dir), "*")
 	written := ""
 	for _, name := range files {

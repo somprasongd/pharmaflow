@@ -211,12 +211,12 @@ func TestEveryOperationIsChecked(t *testing.T) {
 		"paths: [": "openapi.yaml",
 	} {
 		if _, err := operations([]byte(spec)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("SYS-02/S11 %s: %v", spec, err)
+			t.Errorf("SYS-02/S11 SYS-03/S30 %s: %v", spec, err)
 		}
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("SYS-02/S11 the server starts with %s", spec)
+					t.Errorf("SYS-02/S11 SYS-03/S30 the server starts with %s", spec)
 				}
 			}()
 			build([]byte(spec), fstest.MapFS{}, nobody, nil)
