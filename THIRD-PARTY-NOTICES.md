@@ -31,6 +31,15 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | github.com/molecule-man/go-brrr | v1.3.2-0.20261101111244-7f3bd1ff320b | MIT |
 | github.com/philhofer/fwd | v1.2.1 | MIT |
 | github.com/pressly/goose/v3 | v3.30.2 | MIT |
+| github.com/riverqueue/river | v0.51.3 | MPL-2.0 |
+| github.com/riverqueue/river/riverdriver | v0.51.3 | MPL-2.0 |
+| github.com/riverqueue/river/riverdriver/riverpgxv5 | v0.51.3 | MPL-2.0 |
+| github.com/riverqueue/river/rivershared | v0.51.3 | MPL-2.0 |
+| github.com/riverqueue/river/rivertype | v0.51.3 | MPL-2.0 |
+| github.com/tidwall/gjson | v1.20.0 | MIT |
+| github.com/tidwall/match | v1.2.0 | MIT |
+| github.com/tidwall/pretty | v1.2.1 | MIT |
+| github.com/tidwall/sjson | v1.2.5 | MIT |
 | github.com/tinylib/msgp | v1.6.5 | MIT |
 | github.com/valyala/bytebufferpool | v1.0.0 | MIT |
 | github.com/valyala/fasthttp | v1.83.0 | MIT |
@@ -40,6 +49,19 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.51.0 | BSD-3-Clause |
 | golang.org/x/text | v0.45.0 | BSD-3-Clause |
+
+### Source code of libraries under MPL-2.0
+
+These libraries are part of the server, unmodified, and stay under the Mozilla Public License 2.0.
+The source code of exactly the version that is used, and the licence:
+
+| Library | Source code | Licence |
+|---|---|---|
+| github.com/riverqueue/river | [v0.51.3](https://proxy.golang.org/github.com/riverqueue/river/@v/v0.51.3.zip) | [MPL-2.0](https://pkg.go.dev/github.com/riverqueue/river@v0.51.3?tab=licenses) |
+| github.com/riverqueue/river/riverdriver | [v0.51.3](https://proxy.golang.org/github.com/riverqueue/river/riverdriver/@v/v0.51.3.zip) | [MPL-2.0](https://pkg.go.dev/github.com/riverqueue/river/riverdriver@v0.51.3?tab=licenses) |
+| github.com/riverqueue/river/riverdriver/riverpgxv5 | [v0.51.3](https://proxy.golang.org/github.com/riverqueue/river/riverdriver/riverpgxv5/@v/v0.51.3.zip) | [MPL-2.0](https://pkg.go.dev/github.com/riverqueue/river/riverdriver/riverpgxv5@v0.51.3?tab=licenses) |
+| github.com/riverqueue/river/rivershared | [v0.51.3](https://proxy.golang.org/github.com/riverqueue/river/rivershared/@v/v0.51.3.zip) | [MPL-2.0](https://pkg.go.dev/github.com/riverqueue/river/rivershared@v0.51.3?tab=licenses) |
+| github.com/riverqueue/river/rivertype | [v0.51.3](https://proxy.golang.org/github.com/riverqueue/river/rivertype/@v/v0.51.3.zip) | [MPL-2.0](https://pkg.go.dev/github.com/riverqueue/river/rivertype@v0.51.3?tab=licenses) |
 
 ### Web app
 

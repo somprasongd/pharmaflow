@@ -367,6 +367,7 @@ func TestOnlyFixedText(t *testing.T) {
 			log.Listen(private), log.Listen("Madeup-Name:80"), log.Listen("127.0.0.1:Madeup"),
 			routes.Route("GET", "/api/customers/"+private), routes.Route(private, "/api/customers/:id"), routes.Route("GET", "/"+private), routes.Route("GET", private),
 			log.Status(812345678), {},
+			log.Job(private), log.Job("sale.sold " + private), log.Job("sale.sold\n0812345678"), log.Job("0812345678.sold"), log.Job("Madeup.sold"),
 		} {
 			text, lines := written(t, func() { log.Info(t.Context(), "started", a) })
 			clean(t, text)
@@ -387,8 +388,9 @@ func TestOnlyFixedText(t *testing.T) {
 		text, _ := written(t, func() {
 			log.Info(t.Context(), "started", log.Version("1.2.3-rc.1"), log.Listen("127.0.0.1:8080"), routes.Route("GET", "/api/customers/:id"), log.Status(501), log.Status(100), log.Status(599))
 			log.Info(t.Context(), "started", log.Version("dev"), log.Listen(":8443"), log.Listen("localhost:80"), log.Listen("[::1]:80"))
+			log.Info(t.Context(), "started", log.Job("sale.close_month"))
 		})
-		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`, `"status":501`, `"status":100`, `"status":599`} {
+		for _, want := range []string{`"1.2.3-rc.1"`, `"dev"`, `"127.0.0.1:8080"`, `":8443"`, `"localhost:80"`, `"[::1]:80"`, `"GET /api/customers/:id"`, `"status":501`, `"status":100`, `"status":599`, `"job":"sale.close_month"`} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s is not in %s", want, text)
 			}
