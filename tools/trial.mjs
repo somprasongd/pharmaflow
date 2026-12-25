@@ -225,18 +225,21 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }
 }
 
-/** The records there are. busy: the tool or its command still runs. */
-export function left(root) {
+/** The records there are. busy: the tool or its command still runs. strange: gets the files that this tool did not write. */
+export function left(root, strange = () => {}) {
   const records = recordsOf(root)
   if (!existsSync(records)) return []
   return readdirSync(records).filter((f) => f.endsWith('.json')).flatMap((f) => {
     const id = basename(f, '.json')
+    const no = () => { strange(join(records, f)); return [] }
+    if (!/^[0-9a-f]{32}$/.test(id)) return no()
     let record
     // A record that cannot be read still has its number, and that is enough to find the rest.
     try { record = JSON.parse(readFileSync(join(records, f), 'utf8')) } catch (e) {
       if (e.code === 'ENOENT') return []
       record = { id, folder: join(realpathSync(tmpdir()), `pf-trial-${id}`), containers: [null] }
     }
+    if (record?.id !== id || typeof record.folder !== 'string' || !Array.isArray(record.containers)) return no()
     // Its whole group: the shell of the command may have ended before the rest.
     const pid = [record.pid, windows ? record.child : -record.child].find(alive)
     return [{ record, pid, busy: pid !== undefined }]
@@ -246,7 +249,8 @@ export function left(root) {
 /** Removes what trials that ended without cleaning up left behind. Returns whether nothing is left of them. */
 export async function clean(root, { docker = realDocker, log = console.log } = {}) {
   const problems = []
-  const all = left(root)
+  const all = left(root, (file) => problems.push(`${file} ไม่ใช่บันทึกที่เครื่องมือนี้เขียน ไม่แตะ ให้ดูเอง`))
+  if (problems.length) log(problems.join('\n'))
   for (const { record, busy, pid } of all) {
     if (busy) log(`ข้าม ${record.folder} ยังทำงานอยู่ (pid ${Math.abs(pid)}) ถ้าโปรแกรมเลขนี้ไม่ใช่ของที่ทดลอง เช่น หลังเปิดเครื่องใหม่ ให้รันอีกครั้งเมื่อโปรแกรมนั้นจบ`)
     else {
@@ -255,7 +259,7 @@ export async function clean(root, { docker = realDocker, log = console.log } = {
       problems.push(...more)
     }
   }
-  if (!all.length) log('ไม่มีที่ทดลองค้างอยู่')
+  if (!all.length && !problems.length) log('ไม่มีที่ทดลองค้างอยู่')
   return !problems.length
 }
 

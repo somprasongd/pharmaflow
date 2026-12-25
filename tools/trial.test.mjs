@@ -10,7 +10,9 @@ import { root } from './run.mjs'
 import { clean, inGroup, left, recordsOf, Stopped, tellLeft, trial } from './trial.mjs'
 
 // These tests may run in a trial themselves.
-for (const name of ['PF_TRIALS', 'COMPOSE_FILE', 'COMPOSE_PROJECT_NAME']) delete process.env[name]
+for (const name of ['PF_TRIALS', 'COMPOSE_FILE', 'COMPOSE_PROJECT_NAME', 'DOCKER_CONTEXT']) delete process.env[name]
+// make prove breaks the code that removes containers. The real ones must be out of its reach.
+process.env.DOCKER_HOST = 'unix:///nowhere/docker.sock'
 
 const quiet = { log: () => {} }
 const node = (code) => `"${process.execPath}" -e "${code}"`
@@ -51,7 +53,8 @@ function docker() {
     if (!c) throw new Error(`Error response from daemon: No such container: ${id}`)
     if (args[0] === 'start') d.started?.(id)
     if (args[0] === 'port') return `127.0.0.1:${c.port}\n`
-    if (args[0] === 'container') return `${c.label.split('=')[1]}\n`
+    // Docker shows a label that is not there as nothing.
+    if (args[0] === 'container') return `${c.label?.split('=')[1] ?? ''}\n`
     if (args[0] === 'rm') containers.delete(id)
     return ''
   }
@@ -159,7 +162,7 @@ test('chores/S1 make hands every value over as it was typed', (t) => {
   assert.notEqual(seven.status, 0, 'make has a code of its own')
   assert.match(seven.stderr, /pf-trial-/)
   const typed = `go test -run '^TestX$' "a$" $HOME \${HOME} $(pwd) $(shell echo no) $$ $'x' \`y\` # z % \\`
-  const names = { trial: ['CMD', 'TREE'], prove: ['FILE'], ready: ['ISSUE', 'COMMENT'], finish: ['DIR'] }
+  const names = { trial: ['CMD', 'TREE', 'DB'], prove: ['FILE', 'DB', 'WORKERS'], ready: ['ISSUE', 'COMMENT'], finish: ['DIR'] }
   for (const [target, values] of Object.entries(names)) {
     r.write(`tools/${target}.mjs`, `console.log(JSON.stringify(${JSON.stringify(values)}.map((v) => process.env[v])))\n`)
     const { stdout, stderr } = make(target, ...values.map((v) => `${v}=${typed}`))
@@ -411,11 +414,64 @@ test('chores/S5 only what still carries the written id is removed', async (t) =>
   assert.deepEqual([...d.containers.keys()], ['f'.repeat(64)])
 })
 
+test('chores/S5 a record is believed only when it carries the number of its file', async (t) => {
+  const r = withTools(t)
+  const d = docker()
+  const theirs = 'e'.repeat(64)
+  d.containers.set(theirs, {})
+  r.write('theirs/id', '')
+  const [a, b] = ['a', 'b'].map((x) => x.repeat(32))
+  const all = { pid: dead(), folder: join(r.root, 'theirs'), containers: [theirs] }
+  const bad = {
+    [a]: [null, {}, [], 7, all, ...['', b, a.toUpperCase()].map((id) => ({ ...all, id })), { ...all, id: a, folder: 7 }, { ...all, id: a, containers: 'x' }],
+    '': [{ ...all, id: '' }],
+    short: [{ ...all, id: 'short' }, 'not JSON'],
+    [`${a}0`]: [{ ...all, id: `${a}0` }],
+  }
+  mkdirSync(recordsOf(r.root), { recursive: true })
+  const put = (name, text) => { const file = join(recordsOf(r.root), `${name}.json`); writeFileSync(file, text); return file }
+  for (const [name, contents] of Object.entries(bad)) for (const content of contents) {
+    const text = content === 'not JSON' ? content : JSON.stringify(content)
+    const file = put(name, text)
+    // One of ours next to it still goes.
+    put(b, JSON.stringify({ id: b, folder: join(r.root, 'gone'), containers: [] }))
+    const said = []
+    assert.equal(await clean(r.root, { docker: d, log: (l) => said.push(l) }), false, text)
+    assert.ok(said.join('\n').includes(file), text)
+    tellLeft(r.root, () => assert.fail('there is nothing that make trial-clean would remove'))
+    assert.deepEqual([d.calls, records(r), readFileSync(file, 'utf8')], [[], [`${name}.json`], text])
+    rmSync(file)
+  }
+  // Believed, and still nothing without our label goes.
+  put(a, JSON.stringify({ ...all, id: a, folder: join(r.root, 'gone') }))
+  assert.equal(await clean(r.root, { ...quiet, docker: d }), false)
+  assert.ok(d.containers.has(theirs))
+  // As a command, which knows only the real Docker, and that is out of reach here.
+  assert.notEqual(spawnSync('docker', ['version']).status, 0)
+  put(a, 'null')
+  const ran = spawnSync(...command(r, {}, ['clean']))
+  assert.equal(ran.status, 1)
+  assert.match(ran.stdout, new RegExp(`${a}\\.json`))
+})
+
+test('chores/S5 a link in the place of the folder is not followed', async (t) => {
+  const r = repo(t)
+  const id = 'c'.repeat(32)
+  r.write('theirs/id', id)
+  r.write('theirs/work', '')
+  const folder = join(r.root, `pf-trial-${id}`)
+  symlinkSync(join(r.root, 'theirs'), folder, 'junction')
+  mkdirSync(recordsOf(r.root), { recursive: true })
+  writeFileSync(join(recordsOf(r.root), `${id}.json`), JSON.stringify({ id, folder, containers: [] }))
+  assert.equal(await clean(r.root, { ...quiet, docker: docker() }), false)
+  assert.ok(existsSync(join(r.root, 'theirs/work')))
+})
+
 test('chores/S5 a trial that still runs is left alone', async (t) => {
   const r = repo(t)
   await trial(r.root, quiet, async ({ code, run }) => {
     const said = []
-    assert.equal(await clean(r.root, { log: (l) => said.push(l) }), true)
+    assert.equal(await clean(r.root, { docker: docker(), log: (l) => said.push(l) }), true)
     assert.match(said.join('\n'), /ยังทำงานอยู่/)
     assert.ok(existsSync(code))
     // The tool was killed, and its command goes on.

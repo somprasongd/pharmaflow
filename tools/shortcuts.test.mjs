@@ -40,8 +40,9 @@ test('merge/S9 shortcuts around make merge are stopped', () => {
 test('chores/S17 the command for make trial is looked into', () => {
   for (const command of [
     'make trial CMD="gh pr merge 1 --merge"', "make -C ../m trial TREE=x CMD='git push origin main'", 'CMD="git push origin main" make trial', 'CMD="x && gh pr merge 1" node tools/trial.mjs', 'export CMD="gh pr merge 1"; make trial', '$env:CMD="git push origin main"; make trial', "make trial CMD='bash -c \"gh pr merge 1\"'", 'make trial "CMD=git push origin main"',
+    ...[':=', '::=', ':::=', '?=', '+=', '!=', ' = ', ' := '].map((is) => `make trial "CMD${is}git push origin main"`), "make trial CMD:='gh pr merge 1'",
   ]) assert.ok(shortcut(command, 'work'), command)
-  for (const command of ['make trial CMD="go test ./..."', 'make trial CMD="grep -rn \'gh pr merge\' docs"', 'echo make trial CMD="gh pr merge 1"', 'make trial CMD="git push origin work"', 'CMD= make trial']) assert.equal(shortcut(command, 'work'), undefined, command)
+  for (const command of ['make trial CMD="go test ./..."', 'make trial CMD="grep -rn \'gh pr merge\' docs"', 'echo make trial CMD="gh pr merge 1"', 'make trial CMD="git push origin work"', 'CMD= make trial', "make trial CMD:='go test ./...'"]) assert.equal(shortcut(command, 'work'), undefined, command)
 })
 
 test('merge/S9 a long command does not take long', () => {

@@ -95,7 +95,7 @@ export function shortcut(text, branch) {
     for (const [i, word] of words.entries()) {
       const rest = words.slice(i + 1)
       // What make trial runs in its copy.
-      const inTrial = /^(?:\$env:)?CMD=(.*)$/is.exec(word)
+      const inTrial = /^(?:\$env:)?CMD\s*(?::{1,3}|[?+!])?=(.*)$/is.exec(word)
       const why = inTrial && shortcut(inTrial[1], here)
       if (why) return why
       if (name(word) === 'gh') {

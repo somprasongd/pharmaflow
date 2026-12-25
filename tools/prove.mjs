@@ -1,10 +1,12 @@
 // make prove: breaks the code on purpose, one place at a time in a trial copy, and shows which tests notice
 // (docs/design/11-ai-sdlc.md section 2). What must hold is in test/scenarios/chores.md.
+import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bin, git, refuse, root as here } from './run.mjs'
+import { parseScenarios } from './scenarios.mjs'
 import { stoppable, tellLeft, trial } from './trial.mjs'
 import { treeOf } from './verify.mjs'
 import { vitestRun } from './web-tests.mjs'
@@ -186,6 +188,16 @@ export async function prove(root, text, { db, signal, docker, limit = 6 * 60_000
   return breaks
 }
 
+/** The scenarios that this change adds or edits and that no break is written for. A person looks at those with (manual: ...). */
+export function without(root, breaks) {
+  const main = spawnSync('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
+  const files = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'test/scenarios']).split('\0').filter((f) => f.endsWith('.md') && existsSync(join(root, f)))
+  return [...new Set(files)].sort().flatMap((f) => {
+    const was = new Set(parseScenarios(spawnSync('git', ['show', `${main}:${f}`], { cwd: root, encoding: 'utf8' }).stdout).map((s) => s.id + s.line))
+    return parseScenarios(readFileSync(join(root, f), 'utf8')).filter((s) => !s.manual && !was.has(s.id + s.line)).map((s) => `${posix.basename(f, '.md')}/${s.id}`)
+  }).filter((id) => !breaks.some((b) => b.scenario === id))
+}
+
 const cell = (text) => short(text.replace(/\s+/g, ' ').trim(), 120).replaceAll('|', '\\|')
 const code = (text) => `\`${cell(text).replaceAll('`', "'")}\``
 
@@ -215,6 +227,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const breaks = await prove(here, readFileSync(file, 'utf8'), { db: DB && DB !== '0', signal, ...(WORKERS && { workers: Math.max(1, Number(WORKERS) || 1) }) })
     const caught = breaks.filter((b) => b.result === 'caught').length
     console.log(`${table(breaks)}\n\nจับได้ ${caught} จาก ${breaks.length} ข้อ`)
+    const rest = without(here, breaks)
+    if (rest.length) console.log(`scenario ที่งานนี้เพิ่มหรือแก้ แต่ไม่มีในรายการ: ${rest.join(', ')}`)
     return caught === breaks.length ? 0 : 1
   })
 }

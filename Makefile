@@ -14,7 +14,9 @@ override FILE := $(value FILE)
 override ISSUE := $(value ISSUE)
 override COMMENT := $(value COMMENT)
 override DIR := $(value DIR)
-export CMD TREE FILE ISSUE COMMENT DIR
+override DB := $(value DB)
+override WORKERS := $(value WORKERS)
+export CMD TREE FILE ISSUE COMMENT DIR DB WORKERS
 
 .PHONY: help setup dev gen check test build verify review merge trial trial-clean prove ready finish
 

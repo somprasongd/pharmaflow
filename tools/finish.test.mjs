@@ -1,12 +1,13 @@
 // Tests of make finish. See test/scenarios/chores.md.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { finish } from './finish.mjs'
 import { tools } from './gate-repo.mjs'
 import { work } from './merge-repo.mjs'
+import { root } from './run.mjs'
 
 /** A main folder with two worktrees, and what GitHub does when a PR is merged there. */
 function jobs(t) {
@@ -19,6 +20,7 @@ function jobs(t) {
     return tools(join(around, name))
   })
   job.write('docs/job.md', 'job\n')
+  for (const f of ['.gitignore', 'design-system/.gitignore']) job.write(f, readFileSync(join(root, f), 'utf8'))
   job.commit('job')
   job.git('push', '--quiet', 'origin', 'job')
   const merged = () => {
@@ -41,6 +43,8 @@ test('chores/S15 the worktree and its local branch go, and nothing else', (t) =>
   other.write('docs/busy.md', 'busy\n')
   const main = w.git('rev-parse', 'main')
   mkdirSync(join(job.root, 'docs/deeper'))
+  // What can be made again goes without a word.
+  for (const file of ['node_modules/a/.env', 'web/node_modules/a/x', '.tools/x', 'bin/x', 'web/dist/assets/x', 'design-system/.build/x']) job.write(file, 'x\n')
   run(join(job.root, 'docs/deeper'))
   assert.equal(existsSync(job.root), false)
   assert.deepEqual(branches(w), ['main', 'other', 'work'])
@@ -116,11 +120,23 @@ test('chores/S16 nothing goes while something would be lost, or when nobody can 
   job.write('secret.txt', 'x\n')
   stays(/secret\.txt/)
   job.remove('secret.txt')
+  // The repository hides these, and nobody can make them again.
+  for (const file of ['.env', 'web/.env', '.claude/worktrees/notes.txt', 'docs/bin/.env']) {
+    job.write(file, 'x\n')
+    stays(new RegExp(`สร้างใหม่ไม่ได้.*\n${file.replaceAll('.', '\\.')}$`))
+    job.remove(file)
+  }
   // Another worktree in a folder that the repository ignores.
   job.write('.verify/x', '')
   w.git('worktree', 'add', '--quiet', '--detach', join(job.root, '.verify/inside'), 'main')
   stays(/อยู่ข้างใน[\s\S]*inside/)
   w.git('worktree', 'remove', join(job.root, '.verify/inside'))
+  // A repository of its own, in folders that would go without a word, and where Git sees it.
+  for (const [at, ...how] of [['.verify/clone'], ['node_modules/a/clone'], ['.verify/copy.git', '--bare'], ['docs/clone']]) {
+    w.git('clone', '--quiet', ...how, w.root, join(job.root, at))
+    stays(new RegExp(`อยู่ข้างใน[\\s\\S]*${at.split('/').at(-1)}$`))
+    rmSync(join(job.root, at), { recursive: true })
+  }
   w.git('worktree', 'add', '--quiet', '--force', join(w.root, '.verify/twice'), 'job')
   stays(/branch เดียวกัน/)
   w.git('worktree', 'remove', join(w.root, '.verify/twice'))

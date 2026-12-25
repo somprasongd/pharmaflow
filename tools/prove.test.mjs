@@ -5,12 +5,14 @@ import { constants, cpSync, existsSync, readdirSync, readFileSync } from 'node:f
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { repo } from './gate-repo.mjs'
-import { prove, readBreaks, table } from './prove.mjs'
+import { prove, readBreaks, table, without } from './prove.mjs'
 import { root } from './run.mjs'
 import { checks } from './steps.mjs'
 import { recordsOf } from './trial.mjs'
 
-delete process.env.PF_TRIALS
+for (const name of ['PF_TRIALS', 'DOCKER_CONTEXT']) delete process.env[name]
+// As in trial.test.mjs: nothing here may reach the real Docker.
+process.env.DOCKER_HOST = 'unix:///nowhere/docker.sock'
 
 /** Vitest, TypeScript and what they need, as npm would find them. A trial copies all of it every time. */
 const { packages } = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
@@ -159,14 +161,19 @@ test('chores/S9 the table says what was added, removed and changed', () => {
   assert.equal(row('a()\nb()', 'a()\nd()'), '`b()` → `d()`')
 })
 
-test('chores/S9 the command fails unless every break is caught by its own number', (t) => {
-  const r = program(t)
+/** make prove as a command, in a copy of the tools. */
+function command(r) {
   cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
-  const ran = (...list) => {
+  return (...list) => {
     r.write('.verify/breaks.json', JSON.stringify(list))
     // As the Makefile hands it over when nobody gave a file.
     return spawnSync(process.execPath, ['tools/prove.mjs'], { cwd: r.root, encoding: 'utf8', env: { ...process.env, FILE: '' } })
   }
+}
+
+test('chores/S9 the command fails unless every break is caught by its own number', (t) => {
+  const r = program(t)
+  const ran = command(r)
   const good = js('sale/S2', '=> 1', '=> 3', { note: 'บอกผิด | หนึ่ง' })
   const all = ran(good)
   assert.equal(all.status, 0, all.stderr)
@@ -243,6 +250,30 @@ test('chores/S11 every break starts from the same code, and the worktree does no
   r.remove('node_modules/x/index.js')
   assert.equal(r.git('status', '--porcelain'), before)
   assert.deepEqual(readdirSync(recordsOf(r.root)), [])
+})
+
+test('chores/S11 somebody changes the worktree while it runs', async (t) => {
+  const r = program(t)
+  // After the first look at the tests, one() would not be 1 for whoever reads the worktree again.
+  const log = () => r.write('tools/b.mjs', 'export const one = () => 9\nexport const two = () => 2\nexport const three = () => 3\n')
+  assert.deepEqual(await proved(r, [js('sale/S2', '=> 3', '=> 7'), js('sale/S2', '=> 1', '=> 7')], { workers: 1, log }), ['missed', 'caught'])
+})
+
+test('chores/S18 scenarios of this change that no break is written for are named', (t) => {
+  const r = program(t)
+  r.write('test/scenarios/sale.md', 'S1 a\nS2 b\nS3 c\n')
+  r.commit('before')
+  r.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  assert.deepEqual(without(r.root, []), [])
+  // S2 changed, S4 and stock/S1 are new, a person looks at S5, and S3 went.
+  r.write('test/scenarios/sale.md', 'S1 a\nS2 bb\nS4 d\nS5 e (manual: x.md)\n')
+  r.commit('sale')
+  r.write('test/scenarios/stock.md', 'S1 a\n')
+  assert.deepEqual(without(r.root, [{ scenario: 'sale/S1' }]), ['sale/S2', 'sale/S4', 'stock/S1'])
+  assert.deepEqual(without(r.root, [{ scenario: 'sale/S2' }, { scenario: 'stock/S1' }]), ['sale/S4'])
+  const { status, stdout } = command(r)(js('sale/S2', '=> 1', '=> 3'))
+  assert.equal(status, 0, 'it is only said')
+  assert.match(stdout, /จับได้ 1 จาก 1 ข้อ\n.*: sale\/S4, stock\/S1$/m)
 })
 
 test('gate/S14 these tests run again after an update of Vitest or of what TypeScript asks for', () => {
