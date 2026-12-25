@@ -7,36 +7,39 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/dbaddress"
 )
 
-const name = "pharmaflow_dev"
+const (
+	setting = "PF_DEV_DATABASE_URL"
+	name    = "pharmaflow_dev"
+)
 
 func main() {
 	log.SetFlags(0)
-	if err := run(os.Getenv("PF_DEV_DATABASE_URL")); err != nil {
+	if err := run(os.Getenv(setting)); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func run(address string) error {
-	at, err := parse(address)
-	if err != nil {
+	if _, err := dbaddress.Check(setting, address); err != nil {
 		return err
 	}
 	ctx := context.Background()
-	err = dbtest.Create(ctx, address, name)
+	err := dbtest.Create(ctx, address, name)
 	if pg, ok := errors.AsType[*pgconn.PgError](err); err != nil && (!ok || pg.Code != "42P04") { // it exists already
 		return err
 	}
 	for _, account := range []string{"pharmaflow_app", "pharmaflow_owner"} {
-		conn, err := pgx.Connect(ctx, addressOf(at, account))
+		conn, err := pgx.Connect(ctx, addressOf(address, account))
 		if err != nil {
 			return fmt.Errorf("เข้าด้วยบัญชี %s ไม่ได้ ถ้าบัญชีนี้มีอยู่ก่อนและใช้รหัสอื่น ให้ใช้ PostgreSQL อีกชุดสำหรับพัฒนา: %w", account, err)
 		}
@@ -45,24 +48,18 @@ func run(address string) error {
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]string{
-		"app": addressOf(at, "pharmaflow_app"), "owner": addressOf(at, "pharmaflow_owner"),
+		"app": addressOf(address, "pharmaflow_app"), "owner": addressOf(address, "pharmaflow_owner"),
 	})
 }
 
-func parse(address string) (*url.URL, error) {
-	at, err := url.Parse(address)
-	if err != nil || at.Scheme != "postgres" && at.Scheme != "postgresql" || at.Host == "" && at.Query().Get("host") == "" {
-		return nil, errors.New("PF_DEV_DATABASE_URL ต้องเป็นรูปแบบ postgres://บัญชี:รหัส@เครื่อง:พอร์ต/ฐาน") // the cause may hold the password
+// addressOf is an address that was checked, for another account and the database of make dev. The hosts and the
+// options stay as they are written, so the driver reads the same servers from it.
+func addressOf(address, account string) string {
+	_, rest, _ := strings.Cut(address, "@") // it has one
+	rest, options, some := strings.Cut(rest, "?")
+	servers, _, _ := strings.Cut(rest, "/")
+	if some {
+		options = "?" + options
 	}
-	return at, nil
-}
-
-// addressOf is the same server with another account and the database of make dev.
-func addressOf(at *url.URL, account string) string {
-	u, more := *at, at.Query()
-	for _, key := range []string{"user", "password", "dbname", "database"} { // these win over the rest of the address
-		more.Del(key)
-	}
-	u.User, u.Path, u.RawQuery = url.UserPassword(account, "dev"), "/"+name, more.Encode()
-	return u.String()
+	return "postgres://" + account + ":dev@" + servers + "/" + name + options
 }
