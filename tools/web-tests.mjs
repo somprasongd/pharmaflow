@@ -26,8 +26,9 @@ export async function webTests(root, memory, since, parts, vitest = realVitest) 
 /** Vitest without its cache on disk, which does not notice a change in a style sheet that another one imports. */
 export const vitestRun = () => [bin('vitest'), 'run', '--fsModuleCache=false']
 
-// Whether Vitest writes in colour depends on who runs it: yes on GitHub, no for an AI. The gate gets the same text everywhere.
-export const plain = { NO_COLOR: '1', FORCE_COLOR: undefined }
+// Vitest looks at who runs it. Outside CI it lets test.only hide the other tests and writes a snapshot that
+// is missing, and for an AI it writes no colour. The gate runs it as on GitHub, always without colour.
+export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined }
 
 export async function realVitest(at, tests) {
   // Vitest finds and names files by where they really are, so a link in the path would match none of them.
@@ -37,7 +38,7 @@ export async function realVitest(at, tests) {
     const report = join(dir, 'report.json')
     const path = (f) => join(root, f).replaceAll('\\', '/')
     const args = [...vitestRun(), ...tests.map(path), '--reporter=default', `--reporter=${join(here, 'tools/web-reporter.mjs').replaceAll('\\', '/')}`]
-    const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, ...plain, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
+    const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, ...sameForAll, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
     if (!existsSync(report)) throw failure ?? new Error('Vitest ไม่ได้เขียนผล')
     const { files, errors } = JSON.parse(readFileSync(report, 'utf8'))
     const ran = files.map(([f, state, count]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), state, count])

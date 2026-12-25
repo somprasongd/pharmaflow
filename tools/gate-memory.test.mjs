@@ -8,7 +8,7 @@ import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
-import { plain, realVitest, vitestRun, webTests } from './web-tests.mjs'
+import { realVitest, sameForAll, vitestRun, webTests } from './web-tests.mjs'
 
 const quiet = () => {}
 
@@ -183,13 +183,30 @@ test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
   assert.match((await r.web()).text, /FAIL +src\/whole\.test\.ts/)
 })
 
-test('gate/S28 the text of the web tests has no colour, whoever runs them', async (t) => {
-  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
-  r.write('web/src/a.ts', 'export const a = 2\n')
-  const { ok, text } = await r.web()
-  assert.equal(ok, false)
-  assert.match(text, /FAIL +src\/a\.test\.ts/)
-  assert.ok(!text.includes('\x1b'), JSON.stringify(text))
+test('gate/S28 the web tests give the same result and text, whoever runs them', async (t) => {
+  const before = { ...process.env }
+  const as = (env) => {
+    for (const name of ['CI', 'GITHUB_ACTIONS', 'AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE']) delete process.env[name]
+    Object.assign(process.env, env)
+  }
+  t.after(() => as(before))
+  const head = "import { expect, test } from 'vitest'\n"
+  const bad = {
+    'a test that fails': [`${head}test('a', () => { expect(1).toBe(2) })\n`, /FAIL +src\/a\.test\.ts/],
+    'test.only, which hides a test that fails': [`${head}test.only('a', () => {})\ntest('b', () => { expect(1).toBe(2) })\n`, /Unexpected \.only modifier/],
+    'a snapshot that is missing': [`${head}test('a', () => { expect(1).toMatchSnapshot() })\n`, /Snapshot .* mismatched/],
+  }
+  const r = vitestRepo(t, { 'web/src/a.test.ts': `${head}test('a', () => {})\n` })
+  for (const [who, env] of Object.entries({ person: {}, AI: { AI_AGENT: 'some-agent' }, GitHub: { CI: 'true', GITHUB_ACTIONS: 'true' } })) {
+    as(env)
+    for (const [what, [text, expected]] of Object.entries(bad)) {
+      r.write('web/src/a.test.ts', text)
+      const got = await r.web()
+      assert.ok(!got.ok, `${who}: ${what}`)
+      assert.match(got.text, expected, `${who}: ${what}: ${got.text}`)
+      assert.ok(!got.text.includes('\x1b'), `${who}: ${JSON.stringify(got.text)}`)
+    }
+  }
 })
 
 test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
@@ -198,7 +215,7 @@ test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
   const kept = join(r.root, 'kept')
   mkdirSync(kept)
   // The database is never asked for.
-  const env = { ...process.env, ...plain, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
+  const env = { ...process.env, ...sameForAll, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
   delete env.NODE_TEST_CONTEXT
   assert.match(spawnSync(process.execPath, ['tools/test.mjs'], { cwd: r.root, encoding: 'utf8', env }).stdout, /Test Files +1 passed/)
   assert.deepEqual(readdirSync(kept), [])
