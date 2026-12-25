@@ -251,8 +251,13 @@ func TestNobodyGivesForLonger(t *testing.T) {
 			t.Errorf("SYS-02/S21 %s: got %s, want %s", name, got, want)
 		}
 	}
+	every := []Right{}
+	for r := range known {
+		every = append(every, r)
+	}
 	for who, second := range map[int64]string{manager: "gives_longer", guest: "owner_only"} {
 		add(who, "gives_longer", "no last day", ends(Assistant, nil))
+		add(who, "gives_longer", "no last day, and no right", rights(false, every...))
 		add(who, "gives_longer", "a day later", ends(Assistant, ptr(after)))
 		add(who, "<nil>", "the same day", ends(Assistant, ptr(last)))
 		sub := add(who, "<nil>", "a day before, who may manage", func(f *staffForm) { ends(Assistant, ptr(before))(f); rights(true, ManageShop)(f) })
@@ -266,6 +271,9 @@ func TestNobodyGivesForLonger(t *testing.T) {
 	version := func(id int64) int32 { return form(t, s, at(1, boss), id).version }
 	try(manager, helper, "stays_longer", "a name of somebody who stays", func(f *staffForm) { f.name = "สมมติ x" })
 	try(manager, helper, "stays_longer", "less for somebody who stays", rights(false, "sell"))
+	try(boss, books, "<nil>", "without any right", rights(false, every...))
+	try(manager, books, "stays_longer", "somebody who stays, without any right", func(f *staffForm) { f.name = "สมมติ x" })
+	try(boss, books, "<nil>", "with the rights of the role", rights(false))
 	if err := s.closeStaff(t.Context(), at(1, manager), helper, version(helper), false); said(err) != "stays_longer" {
 		t.Errorf("SYS-02/S21 a manager closes somebody who stays: %v", err)
 	}

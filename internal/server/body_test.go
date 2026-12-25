@@ -196,6 +196,7 @@ func TestBodiesThatNothingCanCheck(t *testing.T) {
 		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Gone' } } } }":                                          "there is no such schema",
 		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }":                                            "only a name for itself",
 		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { allOf: [] } } } } } }":                             "a: a request body has a type everywhere",
+		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { minLength: 1 } } } } } }":                          "a: a request body has a type everywhere",
 		"{ required: true, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }":                       "a request body has a type everywhere",
 		"{ required: true, content: { application/json: { schema: { type: array, items: { type: object, required: [b], properties: { a: {} } } } } } }": "b is required and not described",
 	} {
