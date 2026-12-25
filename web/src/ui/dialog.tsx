@@ -46,8 +46,9 @@ const quickestPerson = 50
 /**
  * Keeps a barcode scanner from confirming and from changing a choice. Only a key that a person
  * presses may do that. The Enter that opened the dialog and is still held down: held-enter.ts.
+ * Also for a form on a page, where Enter saves.
  */
-function useScanGuard() {
+export function useScanGuard() {
   const last = useRef(-Infinity)
   const spaceIsDown = useRef(false)
   useLayoutEffect(() => {

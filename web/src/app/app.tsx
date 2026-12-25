@@ -1,6 +1,7 @@
 import { Construction, Lock } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { SystemStatus } from '@/features/ops/system-status'
+import { ShopPage } from '@/features/org/shop-page'
 import { StaffPage } from '@/features/org/staff-page'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
@@ -28,6 +29,7 @@ export function AppView({ path: typed, rights, person }: AppProps & { path: stri
 
   function content() {
     if (path === '/') return <SystemStatus />
+    if (page?.path === '/settings/shop') return <ShopPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
     const closed = pageAt(path)

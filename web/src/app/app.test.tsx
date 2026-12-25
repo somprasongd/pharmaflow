@@ -85,6 +85,16 @@ test('menu/S8 a typed address does not get around the menu', () => {
   expect(mainOf(show('/nowhere', allRights))).toContain('ไม่พบหน้านี้')
 })
 
+test('SYS-01/S20 the page of the shop is only for who may manage the shop, also by its address', () => {
+  expect(pagesFor(pharmacist)).not.toContain('ร้าน เครื่อง และระบบ')
+  const main = mainOf(show('/settings/shop', pharmacist))
+  expect(main).toContain('ไม่มีสิทธิ์เปิดหน้านี้')
+  expect(main).not.toContain('กำลังโหลด')
+  const mine = mainOf(show('/settings/shop', ['manage-shop']))
+  expect(mine).toContain('>ร้าน เครื่อง และระบบ</h1>')
+  expect(mine).toContain('กำลังโหลด')
+})
+
 test('menu/S8 a slash at the end opens the same page', () => {
   expect(show('/stock/receive/', allRights)).toBe(show('/stock/receive', allRights))
   expect(show('/sale/', allRights)).toBe(show('/sale', allRights))
