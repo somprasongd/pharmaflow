@@ -25,9 +25,11 @@ create function org.setting(shop bigint, key text) returns text language sql sta
   return coalesce((select s.value from org.shop_setting s where s.shop_id = $1 and s.key = $2),
     case $2 when 'theme' then 'mangosteen' when 'pharmacist_lock_minutes' then '2' when 'other_lock_minutes' then '10' end);
 
--- As in 00012, with the minutes of the shop.
+-- As in 00012, with the minutes of the shop. A right of a pharmacist (document 03, note 1) that is given to one person
+-- counts like the role. One that is taken from a pharmacist changes nothing.
 create or replace function org.idle_limit(shop bigint, staff bigint) returns interval language sql stable
-  return (select make_interval(mins => org.setting($1, case when bool_or(p.role = 'pharmacist') then 'pharmacist_lock_minutes' else 'other_lock_minutes' end)::integer)
+  return (select make_interval(mins => org.setting($1, case when bool_or(p.role = 'pharmacist')
+      or exists (select from org.staff_permission c where c.shop_id = $1 and c.staff_id = $2 and c.needs_licence) then 'pharmacist_lock_minutes' else 'other_lock_minutes' end)::integer)
     from org.staff_shop p join org.staff s on s.id = p.staff_id
     where p.shop_id = $1 and s.id = $2 and s.active and (p.valid_until is null or p.valid_until >= org.today()) having count(*) > 0);
 

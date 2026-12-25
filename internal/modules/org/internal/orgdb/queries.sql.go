@@ -166,6 +166,24 @@ func (q *Queries) BeginPassword(ctx context.Context, arg BeginPasswordParams) (B
 	return i, err
 }
 
+const codesOfDay = `-- name: CodesOfDay :one
+select count(*) as made, coalesce(ceil(extract(epoch from min(c.created_at) + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours
+from org.pin_code c where c.staff_id = $1 and c.created_at > clock_timestamp() - interval '24 hours' and c.created_at <= clock_timestamp()
+`
+
+type CodesOfDayRow struct {
+	Made  int64
+	Hours int32
+}
+
+// Like LiftsOfDay. Hours: until the first of them is a day old.
+func (q *Queries) CodesOfDay(ctx context.Context, staff int64) (CodesOfDayRow, error) {
+	row := q.db.QueryRow(ctx, codesOfDay, staff)
+	var i CodesOfDayRow
+	err := row.Scan(&i.Made, &i.Hours)
+	return i, err
+}
+
 const countDevices = `-- name: CountDevices :one
 select count(*) from org.device d where d.shop_id = org.shop()
 `
@@ -269,6 +287,20 @@ type EndSessionParams struct {
 func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	_, err := q.db.Exec(ctx, endSession, arg.By, arg.Device, arg.Session)
 	return err
+}
+
+const liftsOfDay = `-- name: LiftsOfDay :one
+select count(*) from org.pin_attempt a
+where a.staff_id = $1 and a.result = 'lifted' and a.at > clock_timestamp() - interval '24 hours' and a.at <= clock_timestamp()
+`
+
+// After LockPeople, like PinTries. A time that is still to come is from before the clock went back: it does not count, or
+// a wrong clock could keep somebody out for long.
+func (q *Queries) LiftsOfDay(ctx context.Context, staff int64) (int64, error) {
+	row := q.db.QueryRow(ctx, liftsOfDay, staff)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const listDevices = `-- name: ListDevices :many
@@ -472,13 +504,20 @@ func (q *Queries) LockDevices(ctx context.Context) error {
 
 const lockIdle = `-- name: LockIdle :exec
 update org.staff_unlock u set locked_at = case when $1::boolean then now() else u.active_at + org.idle_limit(u.shop_id, u.staff_id) end, locked_why = 'idle'
-where u.shop_id = org.shop() and u.locked_at is null and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - interval '30 seconds'
+where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce($2::bigint, u.staff_id)
+  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - case when $1::boolean then interval '0' else interval '30 seconds' end
 `
 
-// Locks who was idle for too long, as org.session_of does at the next request. Before a new lock time is saved they
-// ended back then. After it the others end now: until now they had more time.
-func (q *Queries) LockIdle(ctx context.Context, isNew bool) error {
-	_, err := q.db.Exec(ctx, lockIdle, isNew)
+type LockIdleParams struct {
+	IsNew bool
+	Staff *int64
+}
+
+// Locks who was idle for too long: this person, or null for everybody in the shop. Before the time that they have
+// changes, they ended back then, as org.session_of does at the next request. After it the others end now, because until
+// now they had more time, and without the 30 seconds: org.session_of would write down a moment before the change.
+func (q *Queries) LockIdle(ctx context.Context, arg LockIdleParams) error {
+	_, err := q.db.Exec(ctx, lockIdle, arg.IsNew, arg.Staff)
 	return err
 }
 

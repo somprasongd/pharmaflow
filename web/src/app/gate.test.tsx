@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { useQuery } from '@tanstack/react-query'
-import { act, useState } from 'react'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { act, StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Me } from '@/api/api.gen.schemas'
 import { choose, click, find, mount, press } from '@/ui/testing'
@@ -54,10 +54,11 @@ const comesBack = async () => { await act(async () => document.dispatchEvent(new
 const pass = async (seconds: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(seconds * 1000) }); await settle() }
 const count = (path: string) => sent.filter((each) => each === path).length
 
+let client: QueryClient
 /** Something that loads data, and a form that somebody is filling in. */
 function Work({ who, lock }: { who: Me; lock: () => void }) {
   const [text, setText] = useState('')
-  const { data } = useQuery({ queryKey: ['secret'], queryFn: async () => (await fetch('/api/secret')).status, retry: false, staleTime: Infinity })
+  const { data } = useQuery({ queryKey: ['secret'], queryFn: async (asked) => { client = asked.client; return (await fetch('/api/secret')).status }, retry: false, staleTime: Infinity })
   return <><h1>งานของ {who.name}</h1><p>{data}</p><input value={text} onChange={(event) => setText(event.target.value)} /><button onClick={lock}>ล็อก</button></>
 }
 async function open(first: Reply) {
@@ -141,6 +142,25 @@ test('SYS-03/S49 after a lock the same person starts again without the old data 
   replies['/api/me'] = is(me())
   await comesBack()
   expect([title(), find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['งานของ สมมติ หนึ่ง', '', 2])
+})
+
+test('SYS-03/S71 what one person loaded is dropped after a lock and when somebody else is there', async () => {
+  await open(is(me()))
+  const first = client
+  expect(first.getQueryCache().getAll().length).toBe(1)
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
+  await comesBack()
+  expect([title(), first.getQueryCache().getAll().length, client.getQueryCache().getAll().length]).toEqual(['งานของ สมมติ สอง', 0, 1])
+  replies['/api/me'] = locked
+  await push('ล็อก')
+  expect([title(), client.getQueryCache().getAll().length]).toEqual(['ใครใช้เครื่องนี้', 0])
+})
+
+test('SYS-03/S71 what is loaded stays while the person works, also when React starts everything twice', async () => {
+  replies['/api/me'] = is(me())
+  await mount(<StrictMode><Gate>{(who, lock) => <Work who={who} lock={lock} />}</Gate></StrictMode>)
+  await settle()
+  expect([title(), client.getQueryCache().getAll().length]).toEqual(['งานของ สมมติ หนึ่ง', 1])
 })
 
 test('SYS-03/S55 the screen is covered before the server has answered', async () => {
@@ -322,6 +342,33 @@ test('SYS-03/S65 a page that is loaded again while it asks who is there locks th
   await open(is(me()))
   await settle()
   expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-03/S70 an unlock ends the doubt about an earlier PIN, so a page that is loaded again locks nobody', async () => {
+  await open(locked)
+  sessionStorage.setItem('pharmaflow-pin-unsure', '1')
+  await push('สมมติ หนึ่ง')
+  replies['/api/me'] = is(me())
+  for (const digit of '804026') await press(digit)
+  await settle()
+  expect([title(), sessionStorage.getItem('pharmaflow-pin-unsure')]).toEqual(['งานของ สมมติ หนึ่ง', null])
+})
+
+test('SYS-03/S70 a lock that another tab sent ends the doubt too', async () => {
+  const show = await open(locked)
+  replies['/api/me'] = is(me())
+  replies['/api/device/lock'] = 'no answer'
+  await losePin()
+  expect(title()).toBe('ยังล็อกไม่สำเร็จ')
+  replies['/api/me'] = locked
+  await otherTab(owed, null)
+  await settle()
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+  // The person unlocks in the other tab, and this page is loaded again.
+  const locks = count('/api/device/lock')
+  await show(null)
+  await open(is(me()))
+  expect([title(), count('/api/device/lock') - locks]).toEqual(['งานของ สมมติ หนึ่ง', 0])
 })
 
 test('SYS-03/S64 an unlock is told to the other windows, and one that hears of it starts anew', async () => {

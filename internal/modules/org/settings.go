@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -58,6 +59,9 @@ func (s *Service) changeSetting(ctx context.Context, who db.Actor, key, value st
 		return problem.Wrong(problem.Field{Name: "key", Message: "โปรแกรมรุ่นนี้ไม่มีค่าตั้งนี้"})
 	}
 	about := shopSettings[i]
+	if strings.ContainsRune(value, 0) { // PostgreSQL takes no NUL, so its check never sees it
+		return problem.Wrong(problem.Field{Name: "value", Message: about.wrong})
+	}
 	err := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
 		if _, err := lockAuthority(ctx, tx); err != nil {
@@ -79,14 +83,14 @@ func (s *Service) changeSetting(ctx context.Context, who db.Actor, key, value st
 			return err
 		}
 		if about.isLockTime {
-			if err := q.LockIdle(ctx, false); err != nil {
+			if err := q.LockIdle(ctx, orgdb.LockIdleParams{}); err != nil {
 				return err
 			}
 		}
 		if err := q.SaveSetting(ctx, orgdb.SaveSettingParams{Key: key, Value: value, By: who.Staff}); err != nil || !about.isLockTime {
 			return err
 		}
-		return q.LockIdle(ctx, true)
+		return q.LockIdle(ctx, orgdb.LockIdleParams{IsNew: true})
 	})
 	if db.Violated(err) == "shop_setting_known" {
 		return problem.Wrong(problem.Field{Name: "value", Message: about.wrong})

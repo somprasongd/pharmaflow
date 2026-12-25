@@ -119,9 +119,9 @@ func TestWhatASettingMayBe(t *testing.T) {
 	s, owner, _, _ := shopWithTwoTills(t)
 	who := on(1, boss, 1)
 	for key, wrong := range map[string][]string{
-		pharmacistLock: {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null"},
+		pharmacistLock: {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null", "2\x00"},
 		otherLock:      {"0", "16", "", "100", "1e1", "never"},
-		"theme":        {"", "Pandan", "red", "pandan "},
+		"theme":        {"", "Pandan", "red", "pandan ", "\x00"},
 	} {
 		for _, value := range wrong {
 			if err := set(t, s, who, key, value); said(err) != "invalid value" {
@@ -200,6 +200,14 @@ func TestLockTimeOfTheShop(t *testing.T) {
 	ended := func(device int64) string { // when, counted back from now and from the last use
 		return rows(t, owner, fmt.Sprintf("select concat_ws(' ', locked_why, round(extract(epoch from now() - locked_at) / 60), round(extract(epoch from locked_at - active_at) / 60)) from org.staff_unlock where device_id = %d order by id desc limit 1", device))
 	}
+	for key, value := range map[string]string{pharmacistLock: "5", otherLock: "15"} { // org.session_of runs as the owner, so no policy keeps the shops apart
+		if err := set(t, s, on(3, other, 3), key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rows(t, owner, "select concat_ws(' ', org.idle_limit(1, 2), org.idle_limit(1, 3))"); got != "00:02:00 00:10:00" {
+		t.Errorf("SYS-09/S11 the times of shop 3 in shop 1: %s", got)
+	}
 	for key, one := range map[string]struct {
 		id         int64
 		value, sec string
@@ -243,6 +251,53 @@ func TestLockTimeOfTheShop(t *testing.T) {
 	}
 	if got := ended(2); got != "idle 2 4" {
 		t.Errorf("SYS-09/S6 a longer time opens nothing again: %q", got)
+	}
+	// Over the new time by less than the 30 seconds that a report may take.
+	if err := set(t, s, on(1, boss, 1), otherLock, "7"); err != nil {
+		t.Fatal(err)
+	}
+	open(first, helper)
+	idle(first, "70 seconds")
+	if err := set(t, s, on(1, boss, 1), otherLock, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ended(1); got != "idle 0 1" {
+		t.Errorf("SYS-09/S6 a little over the new time: %q", got)
+	}
+	if err := set(t, s, on(1, boss, 1), otherLock, "7"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A right of a pharmacist counts like the role, here for the helper.
+	rights := func(id int64, changes ...rightChange) {
+		t.Helper()
+		f := form(t, s, at(1, boss), id)
+		f.licenseNo, f.changes = ptr(fmt.Sprint("MADE-UP-", id)), changes
+		if err := s.changeStaff(t.Context(), at(1, boss), id, f.version, f.staffForm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit := func(id int64) string { return rows(t, owner, fmt.Sprintf("select org.idle_limit(1, %d)::text", id)) }
+	open(first, helper)
+	open(second, pharm)
+	idle(first, "6 minutes")
+	idle(second, "5 minutes 10 seconds")
+	if rights(helper, rightChange{"edit-products", true}); limit(helper) != "00:07:00" || now(t, s, first) != fmt.Sprint(helper) {
+		t.Errorf("SYS-09/S5 a right that needs no licence: %s", limit(helper))
+	}
+	if rights(helper, rightChange{Dispense, true}); limit(helper) != "00:05:00" || ended(1) != "idle 0 6" {
+		t.Errorf("SYS-09/S5 SYS-09/S6 a right of a pharmacist: %s, %q", limit(helper), ended(1))
+	}
+	if is := now(t, s, second); is != fmt.Sprint(pharm) {
+		t.Errorf("SYS-09/S6 somebody else was locked too: %s", is)
+	}
+	open(first, helper)
+	idle(first, "6 minutes")
+	if rights(helper); limit(helper) != "00:07:00" || ended(1) != "idle 1 5" {
+		t.Errorf("SYS-09/S6 without the right again: %s, %q", limit(helper), ended(1))
+	}
+	if rights(pharm, rightChange{Dispense, false}, rightChange{"override-safety-gate", false}); limit(pharm) != "00:05:00" {
+		t.Errorf("SYS-09/S5 a right taken from a pharmacist: %s", limit(pharm))
 	}
 }
 

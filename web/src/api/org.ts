@@ -2374,7 +2374,7 @@ export const getIssuePinCodeUrl = (id: number,) => {
 }
 
 /**
- * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+ * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too. 409 codes_used: this person got 5 codes in 24 hours. The message says when there is one again
  * @summary Make a code that lets one person set a PIN once. It also ends their pause
  */
 export const issuePinCode = async (id: number,
@@ -2435,7 +2435,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type IssuePinCodeMutationVariables = {id: number;data: OwnerAccount}
 
     /**
- * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+ * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too. 409 codes_used: this person got 5 codes in 24 hours. The message says when there is one again
  * @summary Make a code that lets one person set a PIN once. It also ends their pause
  */
 export const useIssuePinCode = <TError = ProblemResponse,
@@ -2476,6 +2476,7 @@ export const getLiftPinPauseUrl = (id: number,) => {
 }
 
 /**
+ * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. The message says whether a code still helps, or when
  * @summary End the pause after wrong PINs. The count stays
  */
 export const liftPinPause = async (id: number,
@@ -2535,7 +2536,10 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type LiftPinPauseMutationError = ProblemResponse
     export type LiftPinPauseMutationVariables = {id: number;data: OwnerAccount}
 
-    /** @summary End the pause after wrong PINs. The count stays */
+    /**
+ * 409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. The message says whether a code still helps, or when
+ * @summary End the pause after wrong PINs. The count stays
+ */
 export const useLiftPinPause = <TError = ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof liftPinPause>>, TError,LiftPinPauseMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<
