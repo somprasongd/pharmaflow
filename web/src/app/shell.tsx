@@ -93,7 +93,7 @@ function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObje
 const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้', '/tasks': 'งานค้าง', '/sale': 'ขายยา', '/catalog/products': 'สินค้า' }
 const bottomItem = 'flex h-control-lg flex-col items-center justify-center gap-0.5 border-y-3 border-transparent font-display text-xs font-semibold -outline-offset-2 hover:text-bar-foreground aria-[current=page]:border-t-current'
 
-export function Shell({ groups, path, children }: { groups: MenuGroup[]; path: string; children: ReactNode }) {
+export function Shell({ groups, path, person, children }: { groups: MenuGroup[]; path: string; person?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const shown = useRef(path)
@@ -113,6 +113,7 @@ export function Shell({ groups, path, children }: { groups: MenuGroup[]; path: s
         <IconButton label="เปิด Menu" onBar aria-haspopup="dialog" onClick={() => setOpen(true)}><Menu className="size-5" /></IconButton>
         <img src={mark} alt="PharmaFlow" className="size-8 md:hidden" />
         <img src={logo} alt="PharmaFlow" className="h-8.5 max-md:hidden" />
+        {person}
       </header>
       {/* relative: without it the hidden names stretch the whole page. The same for main. */}
       <div className="on-plum relative overflow-y-auto [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin] max-md:hidden"><MainMenu groups={groups} path={path} look={onSale ? 'icons' : 'wide'} /></div>

@@ -514,7 +514,7 @@ components:
         id: { type: integer, format: int64 }
         code: { type: string, description: It is in the numbers of bills }
         name: { type: string }
-        inUse: { type: boolean, description: Another browser is signed in as this device, and its session still works }
+        inUse: { type: boolean, description: "Another browser is signed in as this device, and its session still works" }
     LockScreen:
       type: object
       required: [shop, device, people]
