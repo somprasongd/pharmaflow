@@ -124,6 +124,8 @@ var hidden = map[string]string{
 
 	"org.account.login":             "lets someone in, together with the password. The server may not change it yet",
 	"org.account.password_hash":     "lets someone in. The server may not change it yet",
+	"org.device.revoked_by":         "the row keeps it, and an entry says who as well. It changes once",
+	"org.device.revoked_reason":     "the row keeps it, and an entry has it as the reason. It changes once",
 	"org.device_session.token_hash": "lets someone in. The server may not change it",
 	"org.device_session.ended_at":   "the row keeps it, and an entry says when as well. It changes once",
 	"org.device_session.ended_by":   "the row keeps it, and an entry says who as well. It changes once",

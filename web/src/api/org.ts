@@ -24,7 +24,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AfterRevoke,
   ColorModeChange,
+  Device,
+  DeviceName,
+  DeviceRevoke,
   DeviceSignIn,
   LegalEntityChange,
   LockScreen,
@@ -1725,7 +1729,334 @@ export function useGetLockScreen<TData = Awaited<ReturnType<typeof getLockScreen
 
 
 
-export type unlockDeviceResponse204 = {
+export type listDevicesResponse200 = {
+  data: Device[]
+  status: 200
+}
+
+export type listDevicesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listDevicesResponseSuccess = (listDevicesResponse200) & {
+  headers: Headers;
+};
+export type listDevicesResponseError = (listDevicesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listDevicesResponse = (listDevicesResponseSuccess | listDevicesResponseError)
+
+export const getListDevicesUrl = () => {
+
+
+
+
+  return `/api/devices`
+}
+
+/**
+ * @summary Every device of this shop, also those that were revoked
+ */
+export const listDevices = async ( options?: RequestInit): Promise<listDevicesResponse> => {
+
+  const res = await fetch(getListDevicesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listDevicesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listDevicesResponse
+}
+
+
+
+
+
+export const getListDevicesQueryKey = () => {
+    const queryKey = [
+    `/api/devices`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listDevices>>, ProblemResponse>;
+    }
+
+
+export const getListDevicesQueryOptions = <TData = Awaited<ReturnType<typeof listDevices>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDevicesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDevices>>> = ({ signal }) => listDevices({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> }
+}
+
+export type ListDevicesQueryResult = NonNullable<Awaited<ReturnType<typeof listDevices>>>
+export type ListDevicesQueryError = ProblemResponse
+
+
+/** @summary Every device of this shop, also those that were revoked */
+export function useListDevices<TData = Awaited<ReturnType<typeof listDevices>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDevices>>,
+          TError,
+          Awaited<ReturnType<typeof listDevices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> }
+/** @summary Every device of this shop, also those that were revoked */
+export function useListDevices<TData = Awaited<ReturnType<typeof listDevices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDevices>>,
+          TError,
+          Awaited<ReturnType<typeof listDevices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> }
+/** @summary Every device of this shop, also those that were revoked */
+export function useListDevices<TData = Awaited<ReturnType<typeof listDevices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> }
+/** @summary Every device of this shop, also those that were revoked */
+export function useListDevices<TData = Awaited<ReturnType<typeof listDevices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDevices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> } {
+
+  const queryOptions = getListDevicesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listDevices>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type renameDeviceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type renameDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type renameDeviceResponseSuccess = (renameDeviceResponse204) & {
+  headers: Headers;
+};
+export type renameDeviceResponseError = (renameDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type renameDeviceResponse = (renameDeviceResponseSuccess | renameDeviceResponseError)
+
+export const getRenameDeviceUrl = (id: number,) => {
+
+
+
+
+  return `/api/devices/${id}/rename`
+}
+
+/**
+ * @summary Change the name of a device. Its code never changes
+ */
+export const renameDevice = async (id: number,
+    deviceName: DeviceName, options?: RequestInit): Promise<renameDeviceResponse> => {
+
+  const res = await fetch(getRenameDeviceUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deviceName)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: renameDeviceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as renameDeviceResponse
+}
+
+
+
+
+
+export const getRenameDeviceMutationKey = () => ['renameDevice'] as const;
+
+export const getRenameDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameDevice>>, TError,RenameDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof renameDevice>>, TError,RenameDeviceMutationVariables, TContext> => {
+
+const mutationKey = getRenameDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameDevice>>, RenameDeviceMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  renameDevice(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenameDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof renameDevice>>>
+    export type RenameDeviceMutationBody = DeviceName
+    export type RenameDeviceMutationError = ProblemResponse
+    export type RenameDeviceMutationVariables = {id: number;data: DeviceName}
+
+    /** @summary Change the name of a device. Its code never changes */
+export const useRenameDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameDevice>>, TError,RenameDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renameDevice>>,
+        TError,
+        RenameDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenameDeviceMutationOptions(options), queryClient);
+    }
+    export type revokeDeviceResponse200 = {
+  data: AfterRevoke
+  status: 200
+}
+
+export type revokeDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type revokeDeviceResponseSuccess = (revokeDeviceResponse200) & {
+  headers: Headers;
+};
+export type revokeDeviceResponseError = (revokeDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type revokeDeviceResponse = (revokeDeviceResponseSuccess | revokeDeviceResponseError)
+
+export const getRevokeDeviceUrl = (id: number,) => {
+
+
+
+
+  return `/api/devices/${id}/revoke`
+}
+
+/**
+ * An owner of the shop proves who they are with the account, as for signing out. Whoever works on the device is out at once, also when it is the one that asks. 409 last_device: the only device of the shop, while this owner can add no other today.
+ * @summary Stop a device for good. It cannot be undone
+ */
+export const revokeDevice = async (id: number,
+    deviceRevoke: DeviceRevoke, options?: RequestInit): Promise<revokeDeviceResponse> => {
+
+  const res = await fetch(getRevokeDeviceUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deviceRevoke)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: revokeDeviceResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as revokeDeviceResponse
+}
+
+
+
+
+
+export const getRevokeDeviceMutationKey = () => ['revokeDevice'] as const;
+
+export const getRevokeDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeDevice>>, TError,RevokeDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeDevice>>, TError,RevokeDeviceMutationVariables, TContext> => {
+
+const mutationKey = getRevokeDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeDevice>>, RevokeDeviceMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  revokeDevice(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof revokeDevice>>>
+    export type RevokeDeviceMutationBody = DeviceRevoke
+    export type RevokeDeviceMutationError = ProblemResponse
+    export type RevokeDeviceMutationVariables = {id: number;data: DeviceRevoke}
+
+    /**
+ * An owner of the shop proves who they are with the account, as for signing out. Whoever works on the device is out at once, also when it is the one that asks. 409 last_device: the only device of the shop, while this owner can add no other today.
+ * @summary Stop a device for good. It cannot be undone
+ */
+export const useRevokeDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeDevice>>, TError,RevokeDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeDevice>>,
+        TError,
+        RevokeDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeDeviceMutationOptions(options), queryClient);
+    }
+    export type unlockDeviceResponse204 = {
   data: void
   status: 204
 }

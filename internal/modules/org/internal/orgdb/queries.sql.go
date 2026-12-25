@@ -223,6 +223,33 @@ func (q *Queries) CreateFirstShop(ctx context.Context, arg CreateFirstShopParams
 	return column_1, err
 }
 
+const devicesOfDay = `-- name: DevicesOfDay :one
+select a.made::bigint as made, coalesce(ceil(extract(epoch from a.frees_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
+  exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> $1::bigint)::boolean as others
+from org.devices_added($2::bigint, $3::integer) a
+`
+
+type DevicesOfDayParams struct {
+	But   int64
+	Owner int64
+	Most  int32
+}
+
+type DevicesOfDayRow struct {
+	Made   int64
+	Hours  int32
+	Others bool
+}
+
+// Those that this owner added, in every shop. After LockPeople. Hours: until fewer than most of them are from the last day. Others: in this shop,
+// that are not revoked.
+func (q *Queries) DevicesOfDay(ctx context.Context, arg DevicesOfDayParams) (DevicesOfDayRow, error) {
+	row := q.db.QueryRow(ctx, devicesOfDay, arg.But, arg.Owner, arg.Most)
+	var i DevicesOfDayRow
+	err := row.Scan(&i.Made, &i.Hours, &i.Others)
+	return i, err
+}
+
 const dropPermissions = `-- name: DropPermissions :exec
 delete from org.staff_permission where shop_id = org.shop() and staff_id = $1 and permission <> all ($2::text[])
 `
@@ -605,6 +632,18 @@ func (q *Queries) LockSession(ctx context.Context, session int64) (int64, error)
 	return id, err
 }
 
+const lockSessionOfDevice = `-- name: LockSessionOfDevice :one
+select s.id from org.device_session s where s.shop_id = org.shop() and s.device_id = $1 and s.ended_at is null for no key update
+`
+
+// After LockPeople, like LockSession. Whoever revokes the device waits, or was first and then there is no row.
+func (q *Queries) LockSessionOfDevice(ctx context.Context, device int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockSessionOfDevice, device)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockShop = `-- name: LockShop :exec
 select from org.shop h where h.id = org.shop() for no key update
 `
@@ -877,6 +916,58 @@ func (q *Queries) ReadLegalEntity(ctx context.Context) (ReadLegalEntityRow, erro
 	return i, err
 }
 
+const readRegister = `-- name: ReadRegister :many
+select d.id, d.code, d.name, d.version, d.revoked_at, r.name as revoked_by, d.revoked_reason,
+  exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and org.session_lives(s.shop_id, s.id))::boolean as signed_in,
+  greatest((select max(s.created_at) from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id),
+    (select max(u.active_at) from org.staff_unlock u where u.shop_id = d.shop_id and u.device_id = d.id))::timestamptz as seen_at
+from org.device d left join org.staff r on r.id = d.revoked_by
+where d.shop_id = org.shop() and ($1::bigint = 0 or d.id = $1::bigint) order by char_length(d.code), d.code
+`
+
+type ReadRegisterRow struct {
+	ID            int64
+	Code          string
+	Name          string
+	Version       int32
+	RevokedAt     pgtype.Timestamptz
+	RevokedBy     *string
+	RevokedReason *string
+	SignedIn      bool
+	SeenAt        pgtype.Timestamptz
+}
+
+// Every device of the shop, or one, also the revoked ones. Seen: when it was last signed in, or somebody last worked on it.
+func (q *Queries) ReadRegister(ctx context.Context, device int64) ([]ReadRegisterRow, error) {
+	rows, err := q.db.Query(ctx, readRegister, device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadRegisterRow
+	for rows.Next() {
+		var i ReadRegisterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Version,
+			&i.RevokedAt,
+			&i.RevokedBy,
+			&i.RevokedReason,
+			&i.SignedIn,
+			&i.SeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readSettings = `-- name: ReadSettings :many
 select k.key::text as key, org.setting(org.shop(), k.key)::text as value, (s.key is not null)::boolean as is_set, coalesce(s.version, 0)::integer as version
 from unnest($1::text[]) with ordinality k (key, nr) left join org.shop_setting s on s.shop_id = org.shop() and s.key = k.key order by k.nr
@@ -977,6 +1068,39 @@ func (q *Queries) ReadStaff(ctx context.Context, staff int64) (ReadStaffRow, err
 		&i.Mine,
 	)
 	return i, err
+}
+
+const renameDevice = `-- name: RenameDevice :exec
+update org.device set name = $1, version = version + 1, updated_at = now(), updated_by = $2::bigint
+where shop_id = org.shop() and id = $3
+`
+
+type RenameDeviceParams struct {
+	Name   string
+	By     int64
+	Device int64
+}
+
+func (q *Queries) RenameDevice(ctx context.Context, arg RenameDeviceParams) error {
+	_, err := q.db.Exec(ctx, renameDevice, arg.Name, arg.By, arg.Device)
+	return err
+}
+
+const revokeDevice = `-- name: RevokeDevice :exec
+update org.device set revoked_at = now(), revoked_by = $1::bigint, revoked_reason = $2::text,
+  version = version + 1, updated_at = now(), updated_by = $1::bigint
+where shop_id = org.shop() and id = $3
+`
+
+type RevokeDeviceParams struct {
+	By     int64
+	Reason string
+	Device int64
+}
+
+func (q *Queries) RevokeDevice(ctx context.Context, arg RevokeDeviceParams) error {
+	_, err := q.db.Exec(ctx, revokeDevice, arg.By, arg.Reason, arg.Device)
+	return err
 }
 
 const rolesOf = `-- name: RolesOf :many
@@ -1234,6 +1358,37 @@ type UnlockParams struct {
 func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 	_, err := q.db.Exec(ctx, unlock, arg.Device, arg.Session, arg.Staff)
 	return err
+}
+
+const whoUsedDevice = `-- name: WhoUsedDevice :many
+select s.id, s.name from org.staff s where s.active and exists (select from org.pin_attempt a
+  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = $1 and a.result = 'right') order by s.name, s.id
+`
+
+type WhoUsedDeviceRow struct {
+	ID   int64
+	Name string
+}
+
+// Whose right PIN was typed there. Also who left the shop: the PIN is the same in every shop.
+func (q *Queries) WhoUsedDevice(ctx context.Context, device int64) ([]WhoUsedDeviceRow, error) {
+	rows, err := q.db.Query(ctx, whoUsedDevice, device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WhoUsedDeviceRow
+	for rows.Next() {
+		var i WhoUsedDeviceRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const working = `-- name: Working :one

@@ -77,6 +77,8 @@ var doors = map[string]door{
 		"keeps the old name and tax number of the row that changed, shows nothing, and the server may not call it (SYS-01/S10)"},
 	"org.other_shops()": {"5ae00c46401a2503eda583f05cad115af77432c02246dccaf00e255586d36fc6",
 		"shows how many other shops the legal entity of the transaction has, and whether the one who works owns and may manage them all. None and no without a scope (SYS-01/S7)"},
+	"org.devices_added(bigint,integer)": {"a5e1f1aba1b35349989e28932e9d9ee7e71f42c82e16f7d568268b552bfc9c18",
+		"shows how many devices one person of the group added in 24 hours, in every shop, and when there is room for one more, but not where. None without a scope (SYS-05/S12)"},
 	"org.keep_account()": {"76a5d370e8d5b600612537a6beb6fe94ba8ef7ed980f427d786f5b2ee340a609",
 		"refuses the change that takes the last owner with an account from a shop, shows nothing, and the server may not call it (SYS-03/S9)"},
 	"org.end_unlocks()": {"8a324f8468a1be3908a48a0e8951d2a503afb050e254003f8c153a03ec7f6ce9",

@@ -87,6 +87,27 @@ func (h handlers) GetLockScreen(ctx context.Context, _ orgapi.GetLockScreenReque
 	return out, nil
 }
 
+// ListDevices says nothing about how a browser is known, or from where it asks.
+func (h handlers) ListDevices(ctx context.Context, _ orgapi.ListDevicesRequestObject) (orgapi.ListDevicesResponseObject, error) {
+	who := CallerOf(ctx).Actor
+	all, err := h.s.devices(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.ListDevices200JSONResponse{}
+	for _, d := range all {
+		one := orgapi.Device{Id: d.ID, Code: d.Code, Name: d.Name, Version: d.Version, IsThis: d.ID == who.Device, SignedIn: d.SignedIn}
+		if d.SeenAt.Valid {
+			one.LastSeenAt = &d.SeenAt.Time
+		}
+		if d.RevokedAt.Valid {
+			one.Revoked = &orgapi.DeviceRevoked{At: d.RevokedAt.Time, By: d.RevokedBy, Reason: d.RevokedReason}
+		}
+		out = append(out, one)
+	}
+	return out, nil
+}
+
 // GetSettings gives everybody what the page needs to look right, and the settings of the shop to whoever may change them.
 func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestObject) (orgapi.GetSettingsResponseObject, error) {
 	who := CallerOf(ctx)
@@ -104,6 +125,22 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 	}
 	if who.May(ManageShop) {
 		out.Shop = &shop
+	}
+	return out, nil
+}
+
+func (h handlers) RenameDevice(ctx context.Context, r orgapi.RenameDeviceRequestObject) (orgapi.RenameDeviceResponseObject, error) {
+	return orgapi.RenameDevice204Response{}, h.s.renameDevice(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, r.Body.Name)
+}
+
+func (h handlers) RevokeDevice(ctx context.Context, r orgapi.RevokeDeviceRequestObject) (orgapi.RevokeDeviceResponseObject, error) {
+	people, err := h.s.revokeDevice(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Id, r.Body.Reason, r.Body.Login, r.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.RevokeDevice200JSONResponse{ChangePin: []orgapi.PersonToUnlock{}}
+	for _, p := range people {
+		out.ChangePin = append(out.ChangePin, orgapi.PersonToUnlock{Id: p.ID, Name: p.Name})
 	}
 	return out, nil
 }
@@ -151,7 +188,7 @@ func (h handlers) GetMe(ctx context.Context, _ orgapi.GetMeRequestObject) (orgap
 }
 
 func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestObject) (orgapi.ChangeMyPinResponseObject, error) {
-	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Actor, r.Body.Pin, r.Body.NewPin)
+	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Session, r.Body.Pin, r.Body.NewPin)
 }
 
 func (h handlers) SetPin(ctx context.Context, r orgapi.SetPinRequestObject) (orgapi.SetPinResponseObject, error) {
