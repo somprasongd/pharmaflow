@@ -563,7 +563,7 @@ func TestWrongPIN(t *testing.T) {
 		tries := rows(t, owner, "select count(*)::text from org.pin_attempt")
 		for i := range 4 {
 			if got := try(i, goodPIN); got != "pin_paused" {
-				t.Errorf("SYS-03/S18 a right PIN in the pause of %d minutes: %s", minutes, got)
+				t.Errorf("SYS-03/S17 SYS-03/S18 a right PIN in the pause of %d minutes: %s", minutes, got)
 			}
 		}
 		if n := rows(t, owner, "select count(*)::text from org.pin_attempt"); n != tries {
@@ -614,8 +614,14 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	}
 	answer := make(chan error, 1)
 	go func() { answer <- s.unlock(t.Context(), at, helper, wrongPIN) }()
-	for waiting := "0"; waiting != "1"; waiting = rows(t, owner, "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") {
-		time.Sleep(20 * time.Millisecond)
+	defer hold.Rollback(context.Background())
+	waits := "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())"
+	for rows(t, owner, waits) != "1" {
+		select {
+		case err := <-answer:
+			t.Fatalf("SYS-03/S16 it answers %v and saves nothing", err)
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	select {
 	case err := <-answer:
@@ -647,10 +653,11 @@ func TestLiftPause(t *testing.T) {
 	for range 5 {
 		wrong()
 	}
-	exec(t, owner, "delete from platform.audit_log")
-	for want, one := range map[string][2]string{"forbidden": {"owner-7", phrase}, "wrong_login": {"owner-1", goodPIN}} {
-		if got := lift(one[0], one[1]); got != want {
-			t.Errorf("SYS-03/S20 %s: %s, want %s", one[0], got, want)
+	// Owner-8 was an owner before, and may still manage the shop.
+	exec(t, owner, `insert into org.account (organization_id, staff_id, login, password_hash) select 1, 8, 'owner-8', password_hash from org.account where staff_id = 1; delete from platform.audit_log`)
+	for _, one := range [][3]string{{"owner-7", phrase, "forbidden"}, {"owner-8", phrase, "forbidden"}, {"owner-1", goodPIN, "wrong_login"}} {
+		if got := lift(one[0], one[1]); got != one[2] {
+			t.Errorf("SYS-03/S20 %s: %s, want %s", one[0], got, one[2])
 		}
 	}
 	if got := said(s.unlock(t.Context(), at, helper, goodPIN)); got != "pin_paused" {
@@ -926,21 +933,28 @@ func TestSlots(t *testing.T) {
 		if _, err := s.outside.take(gone); !errors.Is(err, context.Canceled) {
 			t.Errorf("SYS-03/S28 whoever asked is gone: %v", err)
 		}
-		// Which requests wait for which. There is no database here, so one that got a slot would panic.
-		if _, _, err := s.signIn(t.Context(), "", form1(nil)); said(err) != "busy" {
-			t.Errorf("SYS-03/S28 somebody signs in while all places of outsiders are taken: %v", err)
+		// Which requests wait for which. There is no database here, so one that got a slot panics.
+		busy := func(what string, do func() error) {
+			defer func() {
+				if recover() != nil {
+					t.Errorf("SYS-03/S28 %s got a slot", what)
+				}
+			}()
+			if err := do(); said(err) != "busy" {
+				t.Errorf("SYS-03/S28 %s: %v", what, err)
+			}
 		}
+		busy("an outsider while their slot is taken", func() error { _, _, err := s.signIn(t.Context(), "", form1(nil)); return err })
 		for range cap(s.inside) {
 			if _, err := s.inside.take(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := s.unlock(t.Context(), Session{}, helper, goodPIN); said(err) != "busy" {
-			t.Errorf("SYS-03/S28 a PIN while all places are taken: %v", err)
-		}
-		if _, err := s.issueCode(t.Context(), Session{}, "", helper, "owner-1", phrase); said(err) != "busy" {
-			t.Errorf("SYS-03/S28 a password on a device that is signed in: %v", err)
-		}
+		busy("a PIN while all slots are taken", func() error { return s.unlock(t.Context(), Session{}, helper, goodPIN) })
+		busy("a password on a device that is signed in", func() error {
+			_, err := s.issueCode(t.Context(), Session{}, "", helper, "owner-1", phrase)
+			return err
+		})
 		if n := cap(s.inside) + cap(s.outside); n*hashMemory > 60*1024 {
 			t.Errorf("SYS-03/S28 %d hashes at once take %d MiB", n, n*hashMemory/1024)
 		}
