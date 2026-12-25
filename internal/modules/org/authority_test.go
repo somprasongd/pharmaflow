@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 func newcomer(how func(*staffForm)) staffForm {
@@ -129,7 +131,7 @@ func meanwhile(t *testing.T, owner *pgxpool.Pool, sql string, do func() error) e
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return <-ended
+	return soon.From(t, "the end of what waited for the other connection", ended)
 }
 
 func TestRightsTakenAMomentAgo(t *testing.T) {
@@ -193,7 +195,7 @@ func TestSameNameAtTheSameMoment(t *testing.T) {
 				answers <- said(err)
 			}()
 		}
-		if got := []string{<-answers, <-answers}; !slices.Contains(got, "<nil>") || !slices.Contains(got, "invalid name") || named(owner) != "1" {
+		if got := []string{soon.From(t, "the answer to one caller", answers), soon.From(t, "the answer to the other caller", answers)}; !slices.Contains(got, "<nil>") || !slices.Contains(got, "invalid name") || named(owner) != "1" {
 			t.Fatalf("SYS-02/S20 two callers: %v, %s people", got, named(owner))
 		}
 		exec(t, owner, "update org.staff set active = false where name = 'สมมติ คนใหม่'")

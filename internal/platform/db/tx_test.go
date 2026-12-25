@@ -17,6 +17,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // Shops 1 and 2 belong to one legal entity, shop 3 to another. The table has the policies that every
@@ -265,7 +266,7 @@ func TestDeadlockRunsAgain(t *testing.T) {
 					if i == 1 && first { // both hold one row before they ask for the other
 						first = false
 						both.Done()
-						both.Wait()
+						soon.Ended(t, "the first row of the other transaction", both.Wait)
 					}
 					if _, err := tx.Exec(ctx, "update stock.box set qty = qty + 1 where id = $1", id); err != nil {
 						return err
@@ -278,7 +279,7 @@ func TestDeadlockRunsAgain(t *testing.T) {
 			}
 		})
 	}
-	done.Wait()
+	soon.Ended(t, "two transactions", done.Wait)
 	if got := list(t, pools.Owner, "select sum(qty)::text from stock.box")[0]; runs.Load() != 3 || got != "4" {
 		t.Errorf("db/S7: %d runs, sum %s", runs.Load(), got)
 	}

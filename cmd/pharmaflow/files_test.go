@@ -18,6 +18,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // Every test here keeps files in a folder of its own run, whatever the settings of this machine or .env say.
@@ -63,7 +64,7 @@ func TestSettingsOfTheStorage(t *testing.T) {
 				t.Setenv(name, c.set[name])
 			}
 			var screen bytes.Buffer
-			if code := run(t.Context(), []string{"serve"}, io.Discard, &screen); code != 1 {
+			if code := run(aMinute(t), []string{"serve"}, io.Discard, &screen); code != 1 {
 				t.Error("exit code", code)
 			}
 			for _, want := range c.screen {
@@ -115,7 +116,8 @@ func TestServeWithoutTheStorage(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
 	}))
-	defer silent.Close()
+	// The question of the check goes on when the server has stopped, and Close waits a minute for it.
+	defer func() { silent.CloseClientConnections(); silent.Close() }()
 	folder := filepath.Join(t.TempDir(), "files")
 	if err := os.Mkdir(folder, 0o700); err != nil {
 		t.Fatal(err)
@@ -154,7 +156,7 @@ func TestServeWithoutTheStorage(t *testing.T) {
 			ended := make(chan int, 1)
 			go func() { ended <- run(ctx, []string{"serve"}, io.Discard, io.Discard) }()
 			waitFor(t, "an answer", func() bool {
-				answer, err := http.Get("http://" + listen + "/api/health")
+				answer, err := browser.Get("http://" + listen + "/api/health")
 				if err != nil {
 					return false
 				}
@@ -165,7 +167,7 @@ func TestServeWithoutTheStorage(t *testing.T) {
 				waitFor(t, want, func() bool { return strings.Contains(read(t, dir), want) })
 			}
 			stop()
-			if code := <-ended; code != 0 {
+			if code := soon.From(t, "the end of the server", ended); code != 0 {
 				t.Error("exit code", code)
 			}
 			if text := read(t, dir); c.want == nil && strings.Contains(text, bad) || strings.Contains(text, "made-up") {
@@ -177,6 +179,9 @@ func TestServeWithoutTheStorage(t *testing.T) {
 		t.Error("files/S12 the check left a file:", err)
 	}
 }
+
+// browser asks our server. One that takes the question and says nothing may not hold up a test for ever.
+var browser = http.Client{Timeout: time.Minute}
 
 func waitFor(t *testing.T, what string, there func() bool) {
 	t.Helper()

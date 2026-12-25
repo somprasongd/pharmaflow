@@ -21,6 +21,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 const (
@@ -106,13 +107,14 @@ func later(t *testing.T, owner *pgxpool.Pool, by string) {
 		update org.staff_unlock set active_at = active_at - interval 'T'; update org.pin_code set valid_until = valid_until - interval 'T'`, "T", by))
 }
 
-func atOnce(n int, do func(i int) error) []error {
+func atOnce(t *testing.T, n int, do func(i int) error) []error {
+	t.Helper()
 	all := make([]error, n)
 	var wait sync.WaitGroup
 	for i := range n {
 		wait.Go(func() { all[i] = do(i) })
 	}
-	wait.Wait()
+	soon.Ended(t, "all that began at once", wait.Wait)
 	return all
 }
 
@@ -167,7 +169,7 @@ func TestDevices(t *testing.T) {
 	// Two owners: one of them alone waits for their own row, which would hide a missing lock.
 	s.outside = make(slots, 4)
 	owners := func(i int) string { return []string{"owner-1", "owner-5"}[i%2] }
-	all := atOnce(10, func(i int) error {
+	all := atOnce(t, 10, func(i int) error {
 		_, _, err := s.signIn(t.Context(), "", form1(func(f *deviceForm) { f.login, f.name = owners(i), ptr(fmt.Sprint("เครื่อง ", i)) }))
 		return err
 	})
@@ -189,7 +191,7 @@ func TestDevices(t *testing.T) {
 	}
 	old := device(t, s, first)
 	tokens := make([]string, 6)
-	all = atOnce(len(tokens), func(i int) (err error) {
+	all = atOnce(t, len(tokens), func(i int) (err error) {
 		f := form1(as(1, true))
 		f.login = owners(i)
 		tokens[i], _, err = s.signIn(t.Context(), "", f)
@@ -270,7 +272,7 @@ func TestWrongPassword(t *testing.T) {
 
 	exec(t, owner, "delete from org.password_attempt")
 	many := make(slots, 10) // the one slot of outsiders would hide a missing lock
-	if all := atOnce(20, func(int) error { _, err := s.proveOwner(t.Context(), many, "", "owner-1", "ผิด"); return err }); times(all, "wrong_login") != 5 || times(all, "password_paused") != 15 {
+	if all := atOnce(t, 20, func(int) error { _, err := s.proveOwner(t.Context(), many, "", "owner-1", "ผิด"); return err }); times(all, "wrong_login") != 5 || times(all, "password_paused") != 15 {
 		t.Errorf("SYS-03/S6 20 at once: %v", all)
 	}
 	if err := try("", "owner-1", phrase); said(err) != "password_paused" {
@@ -411,7 +413,7 @@ func TestLastAccountStaysAtOnce(t *testing.T) {
 		"give a last day": "update org.staff_shop set valid_until = '2099-12-31' where shop_id = 1 and role = 'owner' and staff_id = %d",
 		"take the right":  "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, %d, 'manage-shop', false)",
 	} {
-		all := atOnce(2, func(i int) error {
+		all := atOnce(t, 2, func(i int) error {
 			_, err := owner.Exec(t.Context(), fmt.Sprintf(sql, []int64{boss, both}[i]))
 			return err
 		})
@@ -460,7 +462,7 @@ func TestUnlock(t *testing.T) {
 		t.Errorf("SYS-03/S11 who worked here: %s", got)
 	}
 	// Two at once: one of them has it, and the other one is written down as done.
-	if all := atOnce(6, func(i int) error { return s.unlock(t.Context(), at, []int64{helper, floats}[i%2], goodPIN) }); times(all, "<nil>") != 6 {
+	if all := atOnce(t, 6, func(i int) error { return s.unlock(t.Context(), at, []int64{helper, floats}[i%2], goodPIN) }); times(all, "<nil>") != 6 {
 		t.Errorf("SYS-03/S11 at once: %v", all)
 	}
 	if n := rows(t, owner, "select count(*) filter (where locked_at is null) || ' of ' || count(*) from org.staff_unlock"); n != "1 of 8" {
@@ -617,7 +619,7 @@ func TestWrongPIN(t *testing.T) {
 
 	exec(t, owner, "delete from org.pin_attempt")
 	s.inside = make(slots, 10) // two at a time would hide a missing lock now and then
-	if all := atOnce(20, func(i int) error { return s.unlock(t.Context(), devices[i%2], floats, wrongPIN) }); times(all, "wrong_pin") != 4 || times(all, "pin_paused") != 16 {
+	if all := atOnce(t, 20, func(i int) error { return s.unlock(t.Context(), devices[i%2], floats, wrongPIN) }); times(all, "wrong_pin") != 4 || times(all, "pin_paused") != 16 {
 		t.Errorf("SYS-03/S19 %v", all)
 	}
 	if n := rows(t, owner, "select count(*) || ' ' || count(*) filter (where result = 'wrong') from org.pin_attempt"); n != "5 5" {
@@ -644,8 +646,11 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	go func() { answer <- s.unlock(t.Context(), at, helper, wrongPIN) }()
 	defer func() { _ = hold.Rollback(context.Background()) }()
 	waits := "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())"
+	never := time.After(time.Minute)
 	for rows(t, owner, waits) != "1" {
 		select {
+		case <-never:
+			t.Fatal("SYS-03/S16 nothing waits for the lock")
 		case err := <-answer:
 			t.Fatalf("SYS-03/S16 it answers %v and saves nothing", err)
 		case <-time.After(20 * time.Millisecond):
@@ -657,7 +662,7 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	_ = hold.Rollback(t.Context())
-	if err := <-answer; said(err) != "wrong_pin" {
+	if err := soon.From(t, "the answer after the attempt is saved", answer); said(err) != "wrong_pin" {
 		t.Errorf("SYS-03/S16 after it is saved: %v", err)
 	}
 	if got := rows(t, owner, "select concat_ws(' ', staff_id, at_shop_id, device_id, source, result) from org.pin_attempt"); got != "3 1 1 unlock wrong" {
@@ -1192,7 +1197,7 @@ func TestSetPIN(t *testing.T) {
 			t.Errorf("SYS-03/S21 not a code: %s", got)
 		}
 	}
-	all := atOnce(2, func(i int) error {
+	all := atOnce(t, 2, func(i int) error {
 		return s.setPINWithCode(t.Context(), at, helper, code, []string{goodPIN, nextPIN}[i])
 	})
 	if times(all, "<nil>") != 1 || times(all, "wrong_code") != 1 {
@@ -1456,7 +1461,7 @@ func TestFirstShop(t *testing.T) {
 	if n := rows(t, d.Owner, "select count(*)::text from org.organization"); n != "0" {
 		t.Fatalf("SYS-03/S33 %s groups were made", n)
 	}
-	if all := atOnce(4, func(int) error { _, err := s.CreateFirstShop(t.Context(), first); return err }); times(all, "<nil>") != 1 || times(all, "has_shop") != 3 {
+	if all := atOnce(t, 4, func(int) error { _, err := s.CreateFirstShop(t.Context(), first); return err }); times(all, "<nil>") != 1 || times(all, "has_shop") != 3 {
 		t.Errorf("SYS-03/S32 at once: %v", all)
 	}
 	if _, err := s.CreateFirstShop(t.Context(), first); said(err) != "has_shop" {

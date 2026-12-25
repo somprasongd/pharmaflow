@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -102,10 +103,12 @@ var (
 	}
 )
 
-// upgrades tries every version from since on as the one that a shop has. It returns what went wrong.
-func upgrades(t *testing.T, data map[int64]string, changed changes, since int64) (wrong []string) {
+// upgrades tries every version from since on as the one that a shop has. It returns what went wrong. One database goes
+// from version to version and gets the rows of data after each, and every shop is a copy of it. A database that is
+// already at version since, with its rows, spares the versions before.
+func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes, since int64) (wrong []string) {
 	t.Helper()
-	versions, err := db.Versions(dbtest.Empty(t).Owner)
+	versions, err := db.Versions(d.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,31 +130,48 @@ func upgrades(t *testing.T, data map[int64]string, changed changes, since int64)
 			}
 		}
 	}
-	for i, from := range versions {
-		if from >= since {
-			for _, problem := range upgrade(t, versions[:i+1], versions[i+1:], data, changed) {
-				wrong = append(wrong, fmt.Sprintf("from %d: %s", from, problem))
-			}
+	var one sync.Mutex
+	found := func(from int64, problems ...string) {
+		one.Lock()
+		defer one.Unlock()
+		for _, problem := range problems {
+			wrong = append(wrong, fmt.Sprintf("from %d: %s", from, problem))
 		}
 	}
+	t.Run("from", func(t *testing.T) { // ends when all shops are at the newest version
+		few := make(chan struct{}, 3) // each holds all the central data in memory
+		for i, from := range versions {
+			if from < since {
+				continue
+			}
+			if from != since {
+				if err := db.MigrateTo(t.Context(), d.Owner, from); err != nil {
+					for _, version := range versions[i:] {
+						found(version, fmt.Sprintf("cannot get there: %v", err))
+					}
+					return
+				}
+				exec(t, d.Owner, data[from])
+			}
+			shop := dbtest.Copy(t, d)
+			t.Run(fmt.Sprint(from), func(t *testing.T) {
+				t.Parallel()
+				few <- struct{}{}
+				defer func() { <-few }()
+				found(from, upgrade(t, shop, versions[i+1:], changed)...)
+			})
+		}
+	})
 	slices.Sort(wrong)
 	return wrong
 }
 
-// upgrade takes a new database through the versions in had, with the rows of data, and from there over
-// those in left to the newest in one go, as a shop that skips versions does. A migration may add
-// columns and rows, but every value that was there must still be there.
-func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed changes) (wrong []string) {
+// upgrade takes the database of a shop over the versions in left to the newest in one go, as a shop that skips
+// versions does. A migration may add columns and rows, but every value that was there must still be there.
+func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []string) {
 	t.Helper()
-	ctx, d := t.Context(), dbtest.Empty(t)
+	ctx := t.Context()
 	problem := func(format string, about ...any) { wrong = append(wrong, fmt.Sprintf(format, about...)) }
-	for _, version := range had {
-		if err := db.MigrateTo(ctx, d.Owner, version); err != nil {
-			problem("cannot get there: %v", err)
-			return wrong
-		}
-		exec(t, d.Owner, data[version])
-	}
 	// Without this the open right alone would make it ErrBehind, whatever the version is.
 	exec(t, d.Owner, "revoke temporary on database "+d.App.Config().ConnConfig.Database+" from public")
 	if err := db.Check(ctx, d.App); len(left) > 0 && !errors.Is(err, db.ErrBehind) {
@@ -284,9 +304,27 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 // Version 3 is the first with tables, so version 4 is the first that runs over rows. TestMigrateFindsLostData
 // shows that a mistake is found.
 func TestMigrateFromEarlierVersion(t *testing.T) {
-	for _, wrong := range upgrades(t, data, changed, 0) {
+	for _, wrong := range upgrades(t, dbtest.Empty(t), data, changed, 0) {
 		t.Errorf("db/S17 %s", wrong)
 	}
+}
+
+// atVersion3 is a shop at the version after which ReplaceMigrations puts those of a test.
+func atVersion3(t *testing.T) dbtest.DB {
+	t.Helper()
+	restore, err := db.ReplaceMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore()
+	d := dbtest.Empty(t)
+	for version := range int64(3) {
+		if err := db.MigrateTo(t.Context(), d.Owner, version+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(t, d.Owner, data[3])
+	return d
 }
 
 // Nobody can know which entries of an earlier version one transaction wrote.
@@ -308,6 +346,7 @@ func TestOldEntriesGetNoNumber(t *testing.T) {
 }
 
 func TestMigrateFindsLostData(t *testing.T) {
+	three := atVersion3(t)
 	const box, code = "create table stock.box (id bigint, name text)", "alter table org.shop add column code text"
 	const rename = "alter table org.shop rename column name to title"
 	const boxRow, codeValue = "insert into stock.box values (1, 'old');", "update org.shop set code = 'x' where id = 1;"
@@ -415,7 +454,7 @@ func TestMigrateFindsLostData(t *testing.T) {
 			defer restore()
 			rows := map[int64]string{3: data[3]}
 			maps.Copy(rows, c.data)
-			if wrong := upgrades(t, rows, c.changed, 3); !slices.EqualFunc(wrong, c.want, strings.HasPrefix) {
+			if wrong := upgrades(t, dbtest.Copy(t, three), rows, c.changed, 3); !slices.EqualFunc(wrong, c.want, strings.HasPrefix) {
 				t.Errorf("got %q, want %q", wrong, c.want)
 			}
 		})
