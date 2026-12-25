@@ -6,6 +6,7 @@ package orgapi
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
@@ -74,6 +75,12 @@ func (e SalesScope) Valid() bool {
 	}
 }
 
+// AfterRevoke defines model for AfterRevoke.
+type AfterRevoke struct {
+	// ChangePin Whoever typed their PIN on this device has to change it
+	ChangePin []PersonToUnlock `json:"changePin"`
+}
+
 // ColorMode defines model for ColorMode.
 type ColorMode string
 
@@ -91,6 +98,51 @@ type ColorModeSetting struct {
 	IsSet   bool      `json:"isSet"`
 	Value   ColorMode `json:"value"`
 	Version int32     `json:"version"`
+}
+
+// Device defines model for Device.
+type Device struct {
+	// Code It is in the numbers of bills
+	Code string `json:"code"`
+	Id   int64  `json:"id"`
+
+	// IsThis The device that asks
+	IsThis bool `json:"isThis"`
+
+	// LastSeenAt When it was last signed in or somebody last worked on it. A locked screen does not count
+	LastSeenAt *time.Time     `json:"lastSeenAt"`
+	Name       string         `json:"name"`
+	Revoked    *DeviceRevoked `json:"revoked"`
+
+	// SignedIn A browser is signed in as this device, and its session still works
+	SignedIn bool  `json:"signedIn"`
+	Version  int32 `json:"version"`
+}
+
+// DeviceName defines model for DeviceName.
+type DeviceName struct {
+	Name string `json:"name"`
+
+	// Version The version that the user saw. An older one is refused with 409
+	Version int32 `json:"version"`
+}
+
+// DeviceRevoke defines model for DeviceRevoke.
+type DeviceRevoke struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+
+	// Reason At most 200 characters. It stays in the audit log for ever, so nothing about a customer
+	Reason string `json:"reason"`
+}
+
+// DeviceRevoked defines model for DeviceRevoked.
+type DeviceRevoked struct {
+	At time.Time `json:"at"`
+
+	// By The name of the owner
+	By     *string `json:"by"`
+	Reason *string `json:"reason"`
 }
 
 // DeviceSignIn defines model for DeviceSignIn.
@@ -166,9 +218,10 @@ type LockScreen struct {
 
 // Me defines model for Me.
 type Me struct {
-	Device     string `json:"device"`
-	DeviceCode string `json:"deviceCode"`
-	Id         int64  `json:"id"`
+	ColorMode  ColorMode `json:"colorMode"`
+	Device     string    `json:"device"`
+	DeviceCode string    `json:"deviceCode"`
+	Id         int64     `json:"id"`
 
 	// IdleSeconds The page locks itself after this long without a key or a touch
 	IdleSeconds int32  `json:"idleSeconds"`
@@ -181,6 +234,9 @@ type Me struct {
 	// Shop The name. It can change while somebody works
 	Shop   string `json:"shop"`
 	ShopId int64  `json:"shopId"`
+
+	// Theme An id in design-system/tokens.mjs
+	Theme string `json:"theme"`
 }
 
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
@@ -471,6 +527,12 @@ type SignOutDeviceJSONRequestBody = OwnerAccount
 // UnlockDeviceJSONRequestBody defines body for UnlockDevice for application/json ContentType.
 type UnlockDeviceJSONRequestBody = Unlock
 
+// RenameDeviceJSONRequestBody defines body for RenameDevice for application/json ContentType.
+type RenameDeviceJSONRequestBody = DeviceName
+
+// RevokeDeviceJSONRequestBody defines body for RevokeDevice for application/json ContentType.
+type RevokeDeviceJSONRequestBody = DeviceRevoke
+
 // ChangeLegalEntityJSONRequestBody defines body for ChangeLegalEntity for application/json ContentType.
 type ChangeLegalEntityJSONRequestBody = LegalEntityChange
 
@@ -527,6 +589,15 @@ type ServerInterface interface {
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(c fiber.Ctx) error
+	// ListDevices Every device of this shop, also those that were revoked
+	// (GET /api/devices)
+	ListDevices(c fiber.Ctx) error
+	// RenameDevice Change the name of a device. Its code never changes
+	// (POST /api/devices/{id}/rename)
+	RenameDevice(c fiber.Ctx, id Id) error
+	// RevokeDevice Stop a device for good. It cannot be undone
+	// (POST /api/devices/{id}/revoke)
+	RevokeDevice(c fiber.Ctx, id Id) error
 	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
 	// (POST /api/legal-entity/change)
 	ChangeLegalEntity(c fiber.Ctx) error
@@ -699,6 +770,82 @@ func (siw *ServerInterfaceWrapper) UnlockDevice(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.UnlockDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListDevices operation middleware
+func (siw *ServerInterfaceWrapper) ListDevices(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListDevices(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// RenameDevice operation middleware
+func (siw *ServerInterfaceWrapper) RenameDevice(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RenameDevice(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// RevokeDevice operation middleware
+func (siw *ServerInterfaceWrapper) RevokeDevice(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RevokeDevice(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1119,6 +1266,12 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/device", wrapper.GetLockScreen)
 
+	router.Get(options.BaseURL+"/api/devices", wrapper.ListDevices)
+
+	router.Post(options.BaseURL+"/api/devices/:id/rename", wrapper.RenameDevice)
+
+	router.Post(options.BaseURL+"/api/devices/:id/revoke", wrapper.RevokeDevice)
+
 	router.Post(options.BaseURL+"/api/device/unlock", wrapper.UnlockDevice)
 
 	router.Post(options.BaseURL+"/api/device/lock", wrapper.LockDevice)
@@ -1338,6 +1491,93 @@ type UnlockDevicedefaultJSONResponse struct {
 }
 
 func (response UnlockDevicedefaultJSONResponse) VisitUnlockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListDevicesRequestObject struct {
+}
+
+type ListDevicesResponseObject interface {
+	VisitListDevicesResponse(ctx fiber.Ctx) error
+}
+
+type ListDevices200JSONResponse []Device
+
+func (response ListDevices200JSONResponse) VisitListDevicesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListDevicesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListDevicesdefaultJSONResponse) VisitListDevicesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type RenameDeviceRequestObject struct {
+	Id   Id `json:"id"`
+	Body *RenameDeviceJSONRequestBody
+}
+
+type RenameDeviceResponseObject interface {
+	VisitRenameDeviceResponse(ctx fiber.Ctx) error
+}
+
+type RenameDevice204Response struct {
+}
+
+func (response RenameDevice204Response) VisitRenameDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type RenameDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RenameDevicedefaultJSONResponse) VisitRenameDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type RevokeDeviceRequestObject struct {
+	Id   Id `json:"id"`
+	Body *RevokeDeviceJSONRequestBody
+}
+
+type RevokeDeviceResponseObject interface {
+	VisitRevokeDeviceResponse(ctx fiber.Ctx) error
+}
+
+type RevokeDevice200JSONResponse AfterRevoke
+
+func (response RevokeDevice200JSONResponse) VisitRevokeDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RevokeDevicedefaultJSONResponse) VisitRevokeDeviceResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1823,6 +2063,15 @@ type StrictServerInterface interface {
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(ctx context.Context, request UnlockDeviceRequestObject) (UnlockDeviceResponseObject, error)
+	// ListDevices Every device of this shop, also those that were revoked
+	// (GET /api/devices)
+	ListDevices(ctx context.Context, request ListDevicesRequestObject) (ListDevicesResponseObject, error)
+	// RenameDevice Change the name of a device. Its code never changes
+	// (POST /api/devices/{id}/rename)
+	RenameDevice(ctx context.Context, request RenameDeviceRequestObject) (RenameDeviceResponseObject, error)
+	// RevokeDevice Stop a device for good. It cannot be undone
+	// (POST /api/devices/{id}/revoke)
+	RevokeDevice(ctx context.Context, request RevokeDeviceRequestObject) (RevokeDeviceResponseObject, error)
 	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
 	// (POST /api/legal-entity/change)
 	ChangeLegalEntity(ctx context.Context, request ChangeLegalEntityRequestObject) (ChangeLegalEntityResponseObject, error)
@@ -2145,6 +2394,113 @@ func (sh *strictHandler) UnlockDevice(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(UnlockDeviceResponseObject); ok {
 		if err := validResponse.VisitUnlockDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListDevices operation middleware
+func (sh *strictHandler) ListDevices(ctx fiber.Ctx) error {
+	var request ListDevicesRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListDevices(ctx.Context(), request.(ListDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDevices")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListDevicesResponseObject); ok {
+		if err := validResponse.VisitListDevicesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RenameDevice operation middleware
+func (sh *strictHandler) RenameDevice(ctx fiber.Ctx, id Id) error {
+	var request RenameDeviceRequestObject
+
+	request.Id = id
+
+	var body RenameDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RenameDevice(ctx.Context(), request.(RenameDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RenameDeviceResponseObject); ok {
+		if err := validResponse.VisitRenameDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RevokeDevice operation middleware
+func (sh *strictHandler) RevokeDevice(ctx fiber.Ctx, id Id) error {
+	var request RevokeDeviceRequestObject
+
+	request.Id = id
+
+	var body RevokeDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RevokeDevice(ctx.Context(), request.(RevokeDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RevokeDeviceResponseObject); ok {
+		if err := validResponse.VisitRevokeDeviceResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

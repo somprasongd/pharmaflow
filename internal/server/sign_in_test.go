@@ -154,6 +154,9 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if text := b.must(t, 200, "GET", "/api/settings", "") + b.must(t, 200, "GET", "/api/me", ""); !strings.Contains(text, `{"isSet":true,"key":"other_lock_minutes","value":"15","version":1}`) || !strings.Contains(text, `"value":"dark"`) || !strings.Contains(text, `"idleSeconds":900`) {
 		t.Errorf("SYS-09/S5 %s", text)
 	}
+	if text := b.must(t, 200, "GET", "/api/me", ""); !strings.Contains(text, `"theme":"mangosteen"`) || !strings.Contains(text, `"colorMode":"dark"`) {
+		t.Errorf("SYS-09/S16 %s", text)
+	}
 	if status, text := b.send(t, "POST", "/api/settings/change", `{"key":"other_lock_minutes","version":1,"value":"0"}`); status != 422 || !strings.Contains(text, "ปิดการล็อกจอไม่ได้") {
 		t.Errorf("SYS-09/S2 %d %s", status, text)
 	}
@@ -235,6 +238,59 @@ func TestFromFirstShopToWork(t *testing.T) {
 			t.Errorf("SYS-03/S27 secret %d is in the log", i)
 		}
 	}
+}
+
+func TestDevicesOfTheShop(t *testing.T) {
+	d := dbtest.New(t)
+	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Owner.Exec(t.Context(), "insert into org.staff (organization_id, name) values (1, 'สมมติ ผู้ช่วย'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 2, 'assistant')"); err != nil {
+		t.Fatal(err)
+	}
+	app := New("1.2.3", d.App, fstest.MapFS{}, nil)
+	account := fmt.Sprintf(`"login":%q,"password":%q`, login, phrase)
+	sit := func(name string, staff int) *browser {
+		b := &browser{app: app}
+		b.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "null", name, false))
+		var made struct{ Code string }
+		if err := json.Unmarshal([]byte(b.must(t, 200, "POST", fmt.Sprintf("/api/staff/%d/pin-code", staff), "{"+account+"}")), &made); err != nil {
+			t.Fatal(err)
+		}
+		b.must(t, 204, "POST", fmt.Sprintf("/api/staff/%d/pin", staff), fmt.Sprintf(`{"code":%q,"newPin":%q}`, made.Code, firstPIN))
+		b.must(t, 204, "POST", "/api/device/unlock", fmt.Sprintf(`{"staffId":%d,"pin":%q}`, staff, firstPIN))
+		return b
+	}
+	boss, helper := sit(`"หน้าร้าน"`, 1), sit(`"หลังร้าน"`, 2)
+	rename, revoke := `{"version":1,"name":"ชั้นสอง"}`, `{"reason":"หาย",`+account+`}`
+	refused := func(status int, code string) {
+		t.Helper()
+		for _, one := range [][3]string{{"GET", "/api/devices", ""}, {"POST", "/api/devices/1/rename", rename}, {"POST", "/api/devices/1/revoke", revoke}} {
+			if got, text := helper.send(t, one[0], one[1], one[2]); got != status || !strings.Contains(text, `"code":"`+code+`"`) {
+				t.Errorf("SYS-05/S2 %s %s: %d %s", one[0], one[1], got, text)
+			}
+		}
+	}
+	refused(403, "forbidden")
+	helper.must(t, 204, "POST", "/api/device/lock", "{}")
+	refused(401, "locked")
+
+	boss.must(t, 204, "POST", "/api/devices/2/rename", rename)
+	if text := boss.must(t, 200, "POST", "/api/devices/2/revoke", revoke); text != `{"changePin":[{"id":2,"name":"สมมติ ผู้ช่วย"}]}` {
+		t.Errorf("SYS-05/S11 %s", text)
+	}
+	refused(401, "signed_out")
+	at := regexp.MustCompile(`"20[^"]*Z"|"20[^"]*\+07:00"`)
+	want := `[{"code":"A","id":1,"isThis":true,"lastSeenAt":T,"name":"หน้าร้าน","revoked":null,"signedIn":true,"version":1},` +
+		`{"code":"B","id":2,"isThis":false,"lastSeenAt":T,"name":"ชั้นสอง","revoked":{"at":T,"by":"สมมติ เจ้าของ","reason":"หาย"},"signedIn":false,"version":3}]`
+	if text := at.ReplaceAllString(boss.must(t, 200, "GET", "/api/devices", ""), "T"); text != want {
+		t.Errorf("SYS-05/S1 got\n%s\nwant\n%s", text, want)
+	}
+	boss.must(t, 200, "POST", "/api/devices/1/revoke", revoke)
+	if status, text := boss.send(t, "GET", "/api/device", ""); status != 401 || !strings.Contains(text, `"code":"signed_out"`) {
+		t.Errorf("SYS-05/S9 %d %s", status, text)
+	}
+	boss.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "null", `"หน้าร้าน"`, false))
 }
 
 func TestCookieComesAndGoes(t *testing.T) {

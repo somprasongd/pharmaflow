@@ -37,8 +37,10 @@ func badPIN(field, message string) error {
 // Write gives no error for it. A right one does what then says in the same transaction, or nothing. Until then who is
 // only a claim, and nothing is written in the audit log. The person is locked first, so of requests that arrive
 // together each one sees the count that the one before it left. Done says from their PINs, when typed is wrong, that this
-// was already done: then nobody was wrong. It is nil where that cannot be.
-func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, done func(pins []orgdb.PinsOfRow) bool, then func(ctx context.Context, tx *db.Tx, code int64) error) error {
+// was already done: then nobody was wrong. It is nil where that cannot be. A right one counts only while the session of
+// at lasts, so whoever revokes the device hears of every PIN that was right there.
+func (s *Service) try(ctx context.Context, at Session, source, typed string, done func(pins []orgdb.PinsOfRow) bool, then func(ctx context.Context, tx *db.Tx, code int64) error) error {
+	who := at.Actor
 	if who.Staff <= 0 { // what a request can say, and an Actor cannot be
 		return errNoStaff
 	}
@@ -84,6 +86,11 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, d
 		again := !right && done != nil && done(pins)
 		if right || again {
 			result = "right"
+			if _, err := q.LockSession(ctx, at.id); db.NoRow(err) { // it was revoked, or another browser became it
+				return errSignedOut
+			} else if err != nil {
+				return err
+			}
 		}
 		if err := q.AddPinTry(ctx, orgdb.AddPinTryParams{Staff: who.Staff, Device: who.Device, Source: source, Result: result}); err != nil {
 			return err
@@ -146,11 +153,11 @@ func (s *Service) setPINWithCode(ctx context.Context, at Session, staff int64, c
 	if !codeForm.MatchString(code) {
 		return badPIN("code", "ใส่รหัสตั้ง PIN เป็นตัวเลข 8 หลัก")
 	}
-	who := db.Actor{Shop: at.Shop, Staff: staff, Device: at.Device}
-	return s.try(ctx, who, byCode, code, nil, func(ctx context.Context, tx *db.Tx, code int64) error { return setPIN(ctx, tx, pin, code) })
+	at.Staff = staff
+	return s.try(ctx, at, byCode, code, nil, func(ctx context.Context, tx *db.Tx, code int64) error { return setPIN(ctx, tx, pin, code) })
 }
 
-func (s *Service) changePIN(ctx context.Context, who db.Actor, old, pin string) error {
+func (s *Service) changePIN(ctx context.Context, at Session, old, pin string) error {
 	if why := easyPIN(pin); why != "" {
 		return badPIN("newPin", why)
 	}
@@ -161,7 +168,7 @@ func (s *Service) changePIN(ctx context.Context, who db.Actor, old, pin string) 
 	done := func(pins []orgdb.PinsOfRow) bool {
 		return len(pins) > 1 && matches(pins[1].Hash, old) && matches(pins[0].Hash, pin)
 	}
-	return s.try(ctx, who, byChange, old, done, func(ctx context.Context, tx *db.Tx, _ int64) error { return setPIN(ctx, tx, pin, 0) })
+	return s.try(ctx, at, byChange, old, done, func(ctx context.Context, tx *db.Tx, _ int64) error { return setPIN(ctx, tx, pin, 0) })
 }
 
 // codeMinutes is how long a code can be used. The query AddPinCode has the same.

@@ -11,7 +11,9 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
+import { Tabs } from '@/ui/tabs'
 
 const themes = ['mangosteen', 'butterfly', 'cinnamon', 'contrast', 'graphite', 'lotus', 'navy', 'pandan', 'ruby', 'sea', 'sky'].map((theme): [string, string] => [theme, theme])
 const units: [string, string][] = [['strip', 'แผง'], ['box', 'กล่อง'], ['bottle', 'ขวด']]
@@ -57,6 +59,8 @@ export function Samples() {
   const [amount, setAmount] = useState<string | null>(null)
   const [returned, setReturned] = useState<boolean | null>(null)
   const [selected, setSelected] = useState('2')
+  const [tab, setTab] = useState('cards')
+  const [card, setCard] = useState('a')
 
   const close = () => setOpen(undefined)
   const confirm = async () => {
@@ -100,6 +104,15 @@ export function Samples() {
           <Button variant="outline" onClick={() => setOpen('sheet')}>แผงด้านซ้าย</Button>
           <output>ยืนยัน {confirmed} ครั้ง</output>
         </section>
+        <Tabs
+          label="หมวดตัวอย่าง"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'cards', title: 'การ์ดให้เลือก', content: <RadioCards aria-label="การ์ดให้เลือก" value={card} onChange={setCard}>{['a', 'b', 'c'].map((each) => <RadioCard key={each} value={each}><span className="flex-1">แบบ {each}</span></RadioCard>)}</RadioCards> },
+            { id: 'text', title: 'พิมพ์ค้างไว้ได้', content: <TextField label="เปลี่ยนหมวดแล้วยังอยู่" /> },
+          ]}
+        />
         <section className="fields">
           <TextField label="เลข Lot" hint="ดูที่กล่อง" />
           <TextField label="วันหมดอายุ" defaultValue="13/70" error="เดือนต้องเป็น 01 ถึง 12" />

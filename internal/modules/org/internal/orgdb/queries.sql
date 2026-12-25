@@ -109,6 +109,36 @@ select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d
 -- name: AddDevice :one
 insert into org.device (shop_id, code, name, created_by) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by)) returning id;
 
+-- name: DevicesOfDay :one
+-- Those that this owner added, in every shop. After LockPeople. Hours: until fewer than most of them are from the last day. Others: in this shop,
+-- that are not revoked.
+select a.made::bigint as made, coalesce(ceil(extract(epoch from a.frees_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
+  exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> sqlc.arg(but)::bigint)::boolean as others
+from org.devices_added(sqlc.arg(owner)::bigint, sqlc.arg(most)::integer) a;
+
+-- name: ReadRegister :many
+-- Every device of the shop, or one, also the revoked ones. Seen: when it was last signed in, or somebody last worked on it.
+select d.id, d.code, d.name, d.version, d.revoked_at, r.name as revoked_by, d.revoked_reason,
+  exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and org.session_lives(s.shop_id, s.id))::boolean as signed_in,
+  greatest((select max(s.created_at) from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id),
+    (select max(u.active_at) from org.staff_unlock u where u.shop_id = d.shop_id and u.device_id = d.id))::timestamptz as seen_at
+from org.device d left join org.staff r on r.id = d.revoked_by
+where d.shop_id = org.shop() and (sqlc.arg(device)::bigint = 0 or d.id = sqlc.arg(device)::bigint) order by char_length(d.code), d.code;
+
+-- name: RenameDevice :exec
+update org.device set name = sqlc.arg(name), version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and id = sqlc.arg(device);
+
+-- name: RevokeDevice :exec
+update org.device set revoked_at = now(), revoked_by = sqlc.arg(by)::bigint, revoked_reason = sqlc.arg(reason)::text,
+  version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and id = sqlc.arg(device);
+
+-- name: WhoUsedDevice :many
+-- Whose right PIN was typed there. Also who left the shop: the PIN is the same in every shop.
+select s.id, s.name from org.staff s where s.active and exists (select from org.pin_attempt a
+  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right') order by s.name, s.id;
+
 -- name: AddSession :exec
 insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), sqlc.arg(device), sqlc.arg(staff), sqlc.arg(token_hash));
 
@@ -120,6 +150,10 @@ where shop_id = org.shop() and ended_at is null and (device_id = sqlc.arg(device
 -- name: LockSession :one
 -- One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
 select s.id from org.device_session s where s.shop_id = org.shop() and s.id = sqlc.arg(session) and s.ended_at is null for no key update;
+
+-- name: LockSessionOfDevice :one
+-- After LockPeople, like LockSession. Whoever revokes the device waits, or was first and then there is no row.
+select s.id from org.device_session s where s.shop_id = org.shop() and s.device_id = sqlc.arg(device) and s.ended_at is null for no key update;
 
 -- name: LockScreens :exec
 -- Ends every unlock of sessions that have ended, and of this device. One that was idle for too long ended back then.
@@ -236,12 +270,23 @@ insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.
 on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by;
 
 -- name: LockIdle :exec
--- Locks who was idle for too long: this person, or null for everybody in the shop. Before the time that they have
--- changes, they ended back then, as org.session_of does at the next request. After it the others end now, because until
--- now they had more time, and without the 30 seconds: org.session_of would write down a moment before the change.
-update org.staff_unlock u set locked_at = case when sqlc.arg(is_new)::boolean then now() else u.active_at + org.idle_limit(u.shop_id, u.staff_id) end, locked_why = 'idle'
+-- Before a lock time changes. Locks who was idle for too long: this person, or null for everybody in the shop. They
+-- ended back then, as org.session_of does at the next request.
+update org.staff_unlock u set locked_at = u.active_at + org.idle_limit(u.shop_id, u.staff_id), locked_why = 'idle'
 where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce(sqlc.narg(staff)::bigint, u.staff_id)
-  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - case when sqlc.arg(is_new)::boolean then interval '0' else interval '30 seconds' end;
+  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - interval '30 seconds';
+
+-- name: IdleLimits :many
+-- What the others have until it changes.
+select u.id, extract(epoch from org.idle_limit(u.shop_id, u.staff_id))::integer as seconds from org.staff_unlock u
+where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce(sqlc.narg(staff)::bigint, u.staff_id) and org.idle_limit(u.shop_id, u.staff_id) is not null;
+
+-- name: LockShortened :exec
+-- After it changed. Who has less time now and is over it ends now, because until now they had more, and without the 30
+-- seconds: org.session_of would write down a moment before the change.
+update org.staff_unlock u set locked_at = now(), locked_why = 'idle'
+where u.shop_id = org.shop() and u.locked_at is null
+  and org.idle_limit(u.shop_id, u.staff_id) < make_interval(secs => (sqlc.arg(seconds)::integer[])[array_position(sqlc.arg(ids)::bigint[], u.id)]) and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id);
 
 -- name: ReadColorMode :one
 select coalesce(d.color_mode, 'light')::text as value, (d.color_mode is not null)::boolean as is_set, d.version

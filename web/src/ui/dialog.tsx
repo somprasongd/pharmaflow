@@ -12,10 +12,10 @@ export function DialogOverlay() {
 
 const field = ':is(input, select, textarea):not([aria-hidden], [type=hidden], :disabled), [role=checkbox]:not([aria-disabled=true]), [role=radio][tabindex="0"]'
 
-type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string }
+type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean }
 
 /** Starts at the first field. Without a field it starts at the dialog itself, never at a button. */
-export function DialogContent({ className = '', ...rest }: DialogContentProps) {
+export function DialogContent({ className = '', startAtTop = false, ...rest }: DialogContentProps) {
   const popup = useRef<HTMLDivElement>(null)
   return (
     <DialogPrimitive.Portal>
@@ -25,7 +25,7 @@ export function DialogContent({ className = '', ...rest }: DialogContentProps) {
         data-slot="dialog-content"
         {...rest}
         {...useScanGuard()}
-        initialFocus={() => popup.current?.querySelector<HTMLElement>(field) ?? popup.current}
+        initialFocus={() => (startAtTop ? undefined : popup.current?.querySelector<HTMLElement>(field)) ?? popup.current}
         className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[94dvh] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-0 max-sm:max-w-none max-sm:rounded-b-none ${className}`}
       />
     </DialogPrimitive.Portal>

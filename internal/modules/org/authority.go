@@ -36,11 +36,23 @@ type authority struct {
 // right from the caller at this moment comes before it, and counts, or after all of it. Both are locked at once in
 // one order, so two people who change each other do not wait for each other.
 func lockAuthority(ctx context.Context, tx *db.Tx, staff ...int64) (a authority, err error) {
-	q, me := orgdb.New(tx), tx.Actor().Staff
-	if err := q.LockPeople(ctx, append(staff, me)); err != nil {
+	q, me := orgdb.New(tx), tx.Actor()
+	if err := q.LockPeople(ctx, append(staff, me.Staff)); err != nil {
 		return a, err
 	}
-	now, err := q.Working(ctx, me)
+	if me.Device != 0 { // none yet while it signs in
+		if _, err := q.LockSessionOfDevice(ctx, me.Device); db.NoRow(err) { // revoked or signed out after the guard let it in
+			return a, errSignedOut
+		} else if err != nil {
+			return a, err
+		}
+	}
+	return readAuthority(ctx, q, me.Staff)
+}
+
+// readAuthority is what somebody who may manage the shop may do now. Somebody else is refused.
+func readAuthority(ctx context.Context, q *orgdb.Queries, staff int64) (a authority, err error) {
+	now, err := q.Working(ctx, staff)
 	if db.NoRow(err) {
 		return a, errSignedOut
 	} else if err != nil {

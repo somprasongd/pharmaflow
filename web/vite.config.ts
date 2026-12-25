@@ -3,7 +3,10 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), {
+    // Nothing is drawn before the program has put on the colours of this device (app/look.ts). Vite drops this from index.html.
+    name: 'colours-first', apply: 'build', transformIndexHtml: { order: 'post', handler: (page) => page.replace('<script type="module"', '<script type="module" blocking="render"') },
+  }],
   resolve: { alias: { '@': `${import.meta.dirname}/src` } },
   build: { assetsInlineLimit: 0 },
   test: {
