@@ -29,6 +29,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/dbaddress"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // The account and the two halves of the password of no database at all.
@@ -45,7 +46,7 @@ func tried(t *testing.T, command, address string) (screen, logged string) {
 	t.Setenv("PF_LOG_DIR", dir)
 	t.Setenv(commands[command], address)
 	var stdout, stderr bytes.Buffer
-	if code := run(t.Context(), []string{command}, &stdout, &stderr); code != 1 || stdout.Len() > 0 {
+	if code := run(aMinute(t), []string{command}, &stdout, &stderr); code != 1 || stdout.Len() > 0 {
 		t.Errorf("exit code %d, stdout %s", code, &stdout)
 	}
 	if command == "serve" {
@@ -579,7 +580,7 @@ func TestCertificateOfAnotherHost(t *testing.T) {
 			if !strings.Contains(screen, "(failed to connect): "+c.why.Error()+" ") || calls.Load() != 1 {
 				t.Error(calls.Load(), screen)
 			}
-			if account := <-entered; account != c.account {
+			if account := soon.From(t, "the connection to "+c.host, entered); account != c.account {
 				t.Errorf("the account %q was sent", account)
 			}
 		})
@@ -1079,7 +1080,7 @@ func TestMigrateThatCannotClose(t *testing.T) {
 		do(`do $$ begin execute format('revoke temporary on database %I from pharmaflow_app cascade', current_database()); end $$`)
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var screen bytes.Buffer
-		if code := run(t.Context(), []string{"migrate"}, io.Discard, &screen); code != 0 { // so only the revoke is left to do
+		if code := migrates(t, io.Discard, &screen); code != 0 { // so only the revoke is left to do
 			t.Fatal(screen.String())
 		}
 		do(`do $$ begin execute format('alter database %I set default_transaction_read_only = on', current_database()); end $$`)
@@ -1096,7 +1097,7 @@ func TestMigrateThatCannotClose(t *testing.T) {
 		done := make(chan string, 1)
 		go func() {
 			var screen bytes.Buffer
-			_ = run(t.Context(), []string{"migrate"}, io.Discard, &screen)
+			_ = migrates(t, io.Discard, &screen)
 			done <- screen.String()
 		}()
 		for tries := 0; ; tries++ {
@@ -1166,6 +1167,7 @@ func send(t *testing.T, listen, text string) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(time.Minute)) // no test waits for ever for an answer
 	if _, err := io.WriteString(conn, text); err != nil {
 		t.Fatal(err)
 	}
@@ -1175,7 +1177,7 @@ func send(t *testing.T, listen, text string) net.Conn {
 func TestServerThatStops(t *testing.T) {
 	address, do, _ := prepared(t)
 	t.Setenv("PF_OWNER_DATABASE_URL", address)
-	if code := run(t.Context(), []string{"migrate"}, io.Discard, io.Discard); code != 0 {
+	if code := migrates(t, io.Discard, io.Discard); code != 0 {
 		t.Fatal("migrate failed")
 	}
 	at, err := pgx.ParseConfig(address)
@@ -1237,7 +1239,7 @@ func TestServerThatStops(t *testing.T) {
 			ended := make(chan int, 1)
 			go func() { ended <- run(ctx, []string{"serve"}, io.Discard, io.Discard) }()
 			ask := func() (int, error) {
-				answer, err := http.Get("http://" + listen + "/api/health")
+				answer, err := browser.Get("http://" + listen + "/api/health")
 				if err != nil {
 					return 0, err
 				}
@@ -1254,7 +1256,7 @@ func TestServerThatStops(t *testing.T) {
 			c.before(t, listen, ask)
 			time.Sleep(300 * time.Millisecond)
 			stop()
-			if code := <-ended; code != 0 {
+			if code := soon.From(t, "the end of the server", ended); code != 0 {
 				t.Error("exit code", code)
 			}
 			text := read(t, dir)

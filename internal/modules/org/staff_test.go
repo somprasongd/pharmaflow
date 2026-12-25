@@ -17,6 +17,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // Made-up people. Shops 1 and 2 belong to one legal entity, shop 3 to another. The number is the id.
@@ -410,7 +411,7 @@ func TestTwoSaveTheSamePerson(t *testing.T) {
 			answers[i] = said(s.changeStaff(t.Context(), at(1, boss), helper, seen.version, f))
 		})
 	}
-	wg.Wait()
+	soon.Ended(t, "four changes at the same moment", wg.Wait)
 	if slices.Sort(answers); !slices.Equal(answers, []string{"<nil>", "changed", "changed", "changed"}) || len(form(t, s, at(1, boss), helper).changes) != 1 {
 		t.Errorf("SYS-02/S13 at the same moment: %v", answers)
 	}
@@ -458,7 +459,7 @@ func TestShopKeepsAnOwner(t *testing.T) {
 		answers := make([]string, 2)
 		wg.Go(func() { answers[0] = said(s.closeStaff(t.Context(), at(1, boss), 10, theirs, false)) })
 		wg.Go(func() { answers[1] = said(s.closeStaff(t.Context(), at(1, 10), boss, mine, false)) })
-		wg.Wait()
+		soon.Ended(t, "two owners who close each other", wg.Wait)
 		if n := rows(t, owner, "select count(*)::text from org.staff where id in (1, 10) and active"); n != "1" || !slices.Contains(answers, "<nil>") {
 			t.Fatalf("SYS-02/S14 %s owners left: %v", n, answers)
 		}

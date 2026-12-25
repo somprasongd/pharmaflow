@@ -17,6 +17,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 func TestMigrateWithTwoConnections(t *testing.T) {
@@ -33,7 +34,7 @@ func TestMigrateWithTwoConnections(t *testing.T) {
 		t.Run(fmt.Sprint("jobs/S13 with ", c.connections), func(t *testing.T) {
 			do(fmt.Sprintf("alter database %s connection limit %d", at.Database, c.connections+1)) // and the one of this test
 			var out bytes.Buffer
-			if code := run(t.Context(), []string{"migrate"}, &out, &out); code != c.code || !strings.Contains(out.String(), c.screen) {
+			if code := migrates(t, &out, &out); code != c.code || !strings.Contains(out.String(), c.screen) {
 				t.Errorf("exit code %d, screen %s", code, &out)
 			}
 		})
@@ -124,7 +125,7 @@ func TestServerStopsInTime(t *testing.T) {
 			ended := make(chan int, 1)
 			go func() { ended <- run(ctx, []string{"serve"}, io.Discard, io.Discard) }()
 			ask := func() (int, error) {
-				answer, err := http.Get("http://" + listen + "/api/health")
+				answer, err := browser.Get("http://" + listen + "/api/health")
 				if err != nil {
 					return 0, err
 				}
@@ -144,7 +145,7 @@ func TestServerStopsInTime(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				<-began
+				soon.From(t, "the begin of the job", began)
 				if c.state == "scheduled" { // as the queue of another program does, which thinks that this one is gone
 					if _, err := owner.Exec(t.Context(), "update platform.river_job set state = 'available'"); err != nil {
 						t.Fatal(err)
@@ -189,7 +190,7 @@ func TestServerStopsInTime(t *testing.T) {
 			}
 			begin := time.Now()
 			stop()
-			if code := <-ended; code != 0 {
+			if code := soon.From(t, "the end of the server", ended); code != 0 {
 				t.Error("exit code", code)
 			}
 			if took := time.Since(begin); took < c.least || took > c.most {

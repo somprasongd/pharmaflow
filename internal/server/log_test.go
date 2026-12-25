@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	fiberlog "github.com/gofiber/fiber/v3/log"
@@ -178,6 +179,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			_ = conn.SetDeadline(time.Now().Add(time.Minute)) // or a server that says nothing holds up the test for ever
 			_, _ = io.WriteString(conn, c.text)
 			res, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			if err != nil {
