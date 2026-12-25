@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -73,8 +74,44 @@ func create(t testing.TB, from string) DB {
 	if err := Create(ctx, url, name+" template "+from); err != nil {
 		t.Fatalf("no database for this test: %v", err)
 	}
-	t.Cleanup(func() { admin(t, url, "drop database "+name+" with (force)") })
+	t.Cleanup(func() { drop(t, url, name) })
 	return DB{App: As(t, name, "pharmaflow_app"), Owner: As(t, name, "pharmaflow_owner")}
+}
+
+// drops are the last ones that PostgreSQL works on. For each it writes everything to the disk, which took more time than
+// the tests. Those that wait at the same moment share that, so a test goes on while it happens. PostgreSQL also
+// ends what it began when this program is gone. The number is small because each has a connection.
+var drops = make(chan func() error, 4)
+
+func drop(t testing.TB, url, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), patience) // cleanup runs after the test's own context has ended
+	defer cancel()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := conn.PgConn().Conn()
+	_ = socket.SetDeadline(time.Now().Add(patience))
+	result, err := send(context.Background(), conn, "drop database "+name+" with (force)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := func() error {
+		_ = socket.SetDeadline(time.Now().Add(patience)) // the time counts from when somebody waits for it
+		result.Close()
+		return errors.Join(result.Err(), conn.Close(context.Background()))
+	}
+	for {
+		select {
+		case drops <- end:
+			return
+		case oldest := <-drops: // there is no place for this one
+			if err := oldest(); err != nil {
+				t.Errorf("a database of this package is not dropped: %v", err)
+			}
+		}
+	}
 }
 
 func address(t testing.TB) string {
@@ -160,9 +197,14 @@ func run(ctx context.Context, conn *pgx.Conn, sql string) error {
 }
 
 func ask(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
-	rows, err := conn.Query(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
+	rows, err := send(ctx, conn, sql)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// send does not wait until the statement ends. Reading or closing the rows does.
+func send(ctx context.Context, conn *pgx.Conn, sql string) (pgx.Rows, error) {
+	return conn.Query(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
 }
