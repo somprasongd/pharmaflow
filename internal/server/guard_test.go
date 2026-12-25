@@ -128,6 +128,19 @@ func TestNobodyIsSignedIn(t *testing.T) {
 	}
 }
 
+// Signing in may know who it was and still say no, as for a locked screen. The name alone opens nothing.
+func TestKnownButNotSignedIn(t *testing.T) {
+	d := dbtest.New(t)
+	if _, err := d.Owner.Exec(t.Context(), people); err != nil {
+		t.Fatal(err)
+	}
+	staff := org.New(db.New(d.App))
+	locked := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (db.Actor, bool, error) { return db.Actor{Shop: 1, Staff: boss}, false, nil }, staff, staff)}
+	if status, body := locked.send(t, locked, "GET", "/api/staff", ""); status != http.StatusUnauthorized {
+		t.Errorf("SYS-02/S8 known, and not signed in: %d %s", status, body)
+	}
+}
+
 func TestCostStaysOnTheServer(t *testing.T) {
 	g := &goods{}
 	c, _ := start(t, []byte(goodsSpec), g)
