@@ -11,13 +11,12 @@ import { scenarioProblems } from './scenarios.mjs'
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
-const alsoRead = { 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/ }
+const alsoRead = { 'tools/gate-memory.test.mjs': /^(package-lock|web\/package)\.json$/, 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum))$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/ }
 const isTest = (f) => /\.test\.mjs$/.test(f)
 
 export const reads = {
   generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
   go,
-  web,
   libraries: (f) => go(f) || npm(f),
   build: (f) => go(f) || web(f),
 }
@@ -83,6 +82,7 @@ export function memory(root, tree, day = today()) {
   const path = (key, ending) => join(dir, `${day}-${key}.${ending}`)
   return {
     day,
+    tree,
     files: files.map(([file]) => file),
     /** The name of a result: the same only when everything the step reads is the same. */
     key: (name, reads, ...more) => createHash('sha256').update(JSON.stringify([name, more, outside, files.filter(([f]) => !/^spikes\//.test(f) && (reads(f) || everyStepReads(f)))])).digest('hex').slice(0, 40),
