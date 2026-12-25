@@ -3,7 +3,10 @@
 // status of HTTP, and nobody else does.
 package problem
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 type Kind int
 
@@ -26,6 +29,7 @@ type Problem struct {
 	Kind          Kind
 	Code, Message string
 	Fields        []Field
+	Wait          time.Duration // of TooMany: how long until it can be tried again
 }
 
 func New(kind Kind, code, message string) *Problem {
@@ -38,9 +42,9 @@ const MostFields = 50
 // Wrong refuses a request because of its fields.
 func Wrong(fields ...Field) *Problem {
 	if len(fields) > MostFields {
-		return &Problem{Invalid, "invalid", fmt.Sprintf("ข้อมูลยังไม่ถูกต้อง มีช่องที่ผิดมากกว่านี้ แสดงแค่ %d ช่องแรก", MostFields), fields[:MostFields]}
+		return &Problem{Kind: Invalid, Code: "invalid", Message: fmt.Sprintf("ข้อมูลยังไม่ถูกต้อง มีช่องที่ผิดมากกว่านี้ แสดงแค่ %d ช่องแรก", MostFields), Fields: fields[:MostFields]}
 	}
-	return &Problem{Invalid, "invalid", "ข้อมูลยังไม่ถูกต้อง", fields}
+	return &Problem{Kind: Invalid, Code: "invalid", Message: "ข้อมูลยังไม่ถูกต้อง", Fields: fields}
 }
 
 func (p *Problem) Error() string { return "problem: " + p.Code }

@@ -27,6 +27,8 @@ const (
 
 var plain64 = base64.RawStdEncoding
 
+var stretch = argon2.IDKey // a test counts how often it runs
+
 func random(n int) []byte {
 	b := make([]byte, n)
 	_, _ = rand.Read(b) // never fails: Go stops the program instead
@@ -36,7 +38,7 @@ func random(n int) []byte {
 // hashOf makes a hash to keep. Only while a slot is taken.
 func hashOf(secret string) string {
 	salt := random(16)
-	key := argon2.IDKey([]byte(secret), salt, hashPasses, hashMemory, 1, 32)
+	key := stretch([]byte(secret), salt, hashPasses, hashMemory, 1, 32)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s", argon2.Version, hashMemory, hashPasses, plain64.EncodeToString(salt), plain64.EncodeToString(key))
 }
 
@@ -58,7 +60,7 @@ func matches(hash, secret string) bool {
 	if wrongSalt != nil || wrongKey != nil || len(key) != 32 {
 		return false
 	}
-	return subtle.ConstantTimeCompare(argon2.IDKey([]byte(secret), salt, passes, memory, 1, 32), key) == 1 && exists
+	return subtle.ConstantTimeCompare(stretch([]byte(secret), salt, passes, memory, 1, 32), key) == 1 && exists
 }
 
 var nobodys = sync.OnceValue(func() string { return hashOf(rand.Text()) })
@@ -119,5 +121,7 @@ func (p pause) paused(code string, wrong int64, last, now time.Time) error {
 		return nil
 	}
 	thai := until.Add(time.Minute - 1).In(time.FixedZone("", 7*60*60)).Format("15:04")
-	return problem.New(problem.TooMany, code, "ใส่ผิดหลายครั้งจึงพักไว้ก่อน ลองใหม่ได้ตั้งแต่ "+thai+" น.")
+	refusal := problem.New(problem.TooMany, code, "ใส่ผิดหลายครั้งจึงพักไว้ก่อน ลองใหม่ได้ตั้งแต่ "+thai+" น.")
+	refusal.Wait = until.Sub(now)
+	return refusal
 }

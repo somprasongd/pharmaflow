@@ -136,7 +136,7 @@ update org.staff_unlock set locked_at = now(), locked_why = 'locked' where shop_
 -- name: StayActive :exec
 -- Not when it is too late already: the same limit as in org.session_of.
 update org.staff_unlock set active_at = now() where shop_id = org.shop() and id = sqlc.arg(unlock) and locked_at is null
-  and active_at > now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds';
+  and active_at between now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds' and now() + interval '30 seconds';
 
 -- name: ListPeople :many
 -- Who may be chosen on a locked screen. Nothing else about them: nobody has said who they are yet.
@@ -149,14 +149,26 @@ select s.name, extract(epoch from org.idle_limit(org.shop(), s.id))::int as idle
     and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles
 from org.staff s where s.id = sqlc.arg(staff) and org.idle_limit(org.shop(), s.id) is not null;
 
+-- name: NoteClock :exec
+-- Before PinTries: writes down, once, that something was tried later than the clock says now.
+insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result)
+select org.organization(), sqlc.arg(staff), org.shop(), sqlc.arg(device), 'clock', 'clock'
+from (select max(a.id) as id from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.at > clock_timestamp()) f
+where f.id is not null and not exists (select from org.pin_attempt c where c.staff_id = sqlc.arg(staff) and c.source = 'clock' and c.id > f.id);
+
 -- name: PinTries :one
 -- The wrong ones in the 24 hours before the last wrong one, and whether an owner ended the pause after it. After
--- LockPeople, so that nobody else is in between.
-with last as (select max(a.at) as wrong from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'wrong')
-select coalesce(last.wrong, 'epoch')::timestamptz as last_wrong, clock_timestamp()::timestamptz as at,
-  (select count(*) from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'wrong' and a.at > last.wrong - interval '24 hours') as wrong,
-  exists (select from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'lifted' and a.at > last.wrong) as lifted
-from last;
+-- LockPeople, so that nobody else is in between. What was tried before a row of NoteClock and is later counts
+-- as of that row. org.begin_password does the same for passwords.
+with t as (select clock_timestamp() as at),
+  tries as (select a.id, least(a.at, (select min(c.at) from org.pin_attempt c
+      where c.staff_id = sqlc.arg(staff) and c.source = 'clock' and c.id > a.id)) as at
+    from org.pin_attempt a, t where a.staff_id = sqlc.arg(staff) and a.result = 'wrong' and a.at > t.at - interval '25 hours'),
+  last as (select w.id, w.at from tries w order by w.at desc, w.id desc limit 1)
+select coalesce(last.at, 'epoch')::timestamptz as last_wrong, t.at::timestamptz as at,
+  (select count(*) from tries w where w.at > last.at - interval '24 hours') as wrong,
+  exists (select from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'lifted' and a.id > last.id) as lifted
+from t left join last on true;
 
 -- name: AddPinTry :exec
 insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by)

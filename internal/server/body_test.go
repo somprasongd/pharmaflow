@@ -310,14 +310,16 @@ func TestWhatIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := []string{}
-	for _, o := range all {
-		if o.permission == public {
-			found = append(found, o.method+" "+o.path)
+	for permission, known := range map[string]map[string]string{public: open, device: onDevice, person: onPerson} {
+		found := []string{}
+		for _, o := range all {
+			if o.permission == permission {
+				found = append(found, o.method+" "+o.path)
+			}
 		}
-	}
-	if slices.Sort(found); !slices.Equal(found, slices.Sorted(maps.Keys(open))) {
-		t.Errorf("SYS-02/S28 open without signing in: %v, and this test knows %v", found, open)
+		if slices.Sort(found); !slices.Equal(found, slices.Sorted(maps.Keys(known))) {
+			t.Errorf("SYS-02/S28 SYS-03/S30 open with only %q: %v, and this test knows %v", permission, found, known)
+		}
 	}
 }
 

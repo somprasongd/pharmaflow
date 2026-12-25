@@ -27,7 +27,17 @@ export interface Problem {
   requestId?: string;
   /** What is wrong with which field of the request. At most 50, and message says when there are more */
   fields?: FieldProblem[];
+  /**
+     * Only of a pause (429): how long until it can be tried again
+     * @minimum 1
+     */
+  retryAfterSeconds?: number;
 }
+
+/**
+ * Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
+ */
+export interface Nothing { [key: string]: unknown }
 
 export type Role = typeof Role[keyof typeof Role];
 

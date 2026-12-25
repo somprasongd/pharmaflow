@@ -188,6 +188,11 @@ paths:
       operationId: lockDevice
       x-permission: person
       summary: Lock this device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
       responses:
         "204":
           description: Locked
@@ -201,6 +206,11 @@ paths:
       summary: Say that somebody is using this device
       description: >-
         The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
       responses:
         "204":
           description: Noted
@@ -326,6 +336,10 @@ components:
           type: array
           description: What is wrong with which field of the request. At most 50, and message says when there are more
           items: { $ref: "#/components/schemas/FieldProblem" }
+        retryAfterSeconds: { type: integer, minimum: 1, description: "Only of a pause (429): how long until it can be tried again" }
+    Nothing:
+      type: object
+      description: "Always {}. Without a body the page sends no Content-Type, and the server takes only JSON"
     FieldProblem:
       type: object
       required: [field, message]

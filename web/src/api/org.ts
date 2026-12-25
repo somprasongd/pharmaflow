@@ -27,6 +27,7 @@ import type {
   DeviceSignIn,
   LockScreen,
   Me,
+  Nothing,
   OwnerAccount,
   PinChange,
   PinCode,
@@ -1102,14 +1103,14 @@ export const getLockDeviceUrl = () => {
 /**
  * @summary Lock this device
  */
-export const lockDevice = async ( options?: RequestInit): Promise<lockDeviceResponse> => {
+export const lockDevice = async (nothing: Nothing, options?: RequestInit): Promise<lockDeviceResponse> => {
 
   const res = await fetch(getLockDeviceUrl(),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(nothing)
   }
 )
 
@@ -1127,8 +1128,8 @@ export const lockDevice = async ( options?: RequestInit): Promise<lockDeviceResp
 export const getLockDeviceMutationKey = () => ['lockDevice'] as const;
 
 export const getLockDeviceMutationOptions = <TError = ProblemResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,void, TContext>, fetch?: RequestInit}
-): UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,void, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext> => {
 
 const mutationKey = getLockDeviceMutationKey();
 const {mutation: mutationOptions, fetch: fetchOptions} = options ?
@@ -1140,10 +1141,10 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof lockDevice>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof lockDevice>>, LockDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  lockDevice(fetchOptions)
+          return  lockDevice(data,fetchOptions)
         }
 
 
@@ -1154,17 +1155,17 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type LockDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof lockDevice>>>
-
+    export type LockDeviceMutationBody = Nothing
     export type LockDeviceMutationError = ProblemResponse
-
+    export type LockDeviceMutationVariables = {data: Nothing}
 
     /** @summary Lock this device */
 export const useLockDevice = <TError = ProblemResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,void, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof lockDevice>>,
         TError,
-        void,
+        LockDeviceMutationVariables,
         TContext
       > => {
       return useMutation(getLockDeviceMutationOptions(options), queryClient);
@@ -1200,14 +1201,14 @@ export const getStayActiveUrl = () => {
  * The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
  * @summary Say that somebody is using this device
  */
-export const stayActive = async ( options?: RequestInit): Promise<stayActiveResponse> => {
+export const stayActive = async (nothing: Nothing, options?: RequestInit): Promise<stayActiveResponse> => {
 
   const res = await fetch(getStayActiveUrl(),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(nothing)
   }
 )
 
@@ -1225,8 +1226,8 @@ export const stayActive = async ( options?: RequestInit): Promise<stayActiveResp
 export const getStayActiveMutationKey = () => ['stayActive'] as const;
 
 export const getStayActiveMutationOptions = <TError = ProblemResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,void, TContext>, fetch?: RequestInit}
-): UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,void, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext> => {
 
 const mutationKey = getStayActiveMutationKey();
 const {mutation: mutationOptions, fetch: fetchOptions} = options ?
@@ -1238,10 +1239,10 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stayActive>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stayActive>>, StayActiveMutationVariables> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  stayActive(fetchOptions)
+          return  stayActive(data,fetchOptions)
         }
 
 
@@ -1252,20 +1253,20 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type StayActiveMutationResult = NonNullable<Awaited<ReturnType<typeof stayActive>>>
-
+    export type StayActiveMutationBody = Nothing
     export type StayActiveMutationError = ProblemResponse
-
+    export type StayActiveMutationVariables = {data: Nothing}
 
     /**
  * The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
  * @summary Say that somebody is using this device
  */
 export const useStayActive = <TError = ProblemResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,void, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof stayActive>>,
         TError,
-        void,
+        StayActiveMutationVariables,
         TContext
       > => {
       return useMutation(getStayActiveMutationOptions(options), queryClient);

@@ -55,7 +55,7 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 			return err
 		}
 		var err error
-		if refusal, err = pausedPIN(ctx, q, who.Staff); refusal != nil || err != nil {
+		if refusal, err = pausedPIN(ctx, tx, who.Staff); refusal != nil || err != nil {
 			return err // not looked at and not counted
 		}
 		hash, code, wrong, result := "", int64(0), errWrongPIN, "wrong"
@@ -84,7 +84,7 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 		if result == "right" {
 			return then(ctx, tx, code)
 		}
-		if refusal, err = pausedPIN(ctx, q, who.Staff); refusal == nil {
+		if refusal, err = pausedPIN(ctx, tx, who.Staff); refusal == nil {
 			refusal = wrong
 		}
 		return err
@@ -96,7 +96,11 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 }
 
 // pausedPIN is why this person may not try now, or nil. After LockPeople.
-func pausedPIN(ctx context.Context, q *orgdb.Queries, staff int64) (refusal, err error) {
+func pausedPIN(ctx context.Context, tx *db.Tx, staff int64) (refusal, err error) {
+	q := orgdb.New(tx)
+	if err := q.NoteClock(ctx, orgdb.NoteClockParams{Staff: staff, Device: tx.Actor().Device}); err != nil {
+		return nil, err
+	}
 	t, err := q.PinTries(ctx, staff)
 	if err != nil || t.Lifted {
 		return nil, err
@@ -104,7 +108,8 @@ func pausedPIN(ctx context.Context, q *orgdb.Queries, staff int64) (refusal, err
 	return pinPause.paused("pin_paused", t.Wrong, t.LastWrong.Time, t.At.Time), nil
 }
 
-// setPIN keeps a new PIN of the one who works in tx, unless they had it before. In a slot of try.
+// setPIN keeps a new PIN of the one who works in tx, unless they had it before. In a slot of try. The trigger end_unlocks
+// ends what they have open on other devices.
 func setPIN(ctx context.Context, tx *db.Tx, pin string, code int64) error {
 	q, me := orgdb.New(tx), tx.Actor().Staff
 	before, err := q.PinsOf(ctx, me)
@@ -212,11 +217,10 @@ func (s *Service) liftPause(ctx context.Context, at Session, token string, staff
 }
 
 func lift(ctx context.Context, tx *db.Tx, staff int64) (was bool, err error) {
-	q := orgdb.New(tx)
-	if refusal, err := pausedPIN(ctx, q, staff); err != nil || refusal == nil {
+	if refusal, err := pausedPIN(ctx, tx, staff); err != nil || refusal == nil {
 		return false, err
 	}
-	return true, q.AddPinTry(ctx, orgdb.AddPinTryParams{Staff: staff, Device: tx.Actor().Device, Source: byOwner, Result: "lifted", By: tx.Actor().Staff})
+	return true, orgdb.New(tx).AddPinTry(ctx, orgdb.AddPinTryParams{Staff: staff, Device: tx.Actor().Device, Source: byOwner, Result: "lifted", By: tx.Actor().Staff})
 }
 
 // ownerFor locks the owner who works in tx and a person who works in this shop now.

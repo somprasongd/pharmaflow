@@ -5,18 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/argon2"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 const (
@@ -316,6 +320,30 @@ func TestSameWorkForEveryName(t *testing.T) {
 	for _, broken := range []string{"x", "$argon2id$v=19$m=19456,t=2,p=1$", "$argon2id$v=19$m=19456,t=2,p=1$AAAA$", "$argon2id$v=16$m=8,t=1,p=1$AAAA$AAAA"} {
 		if matches(broken, "") {
 			t.Errorf("SYS-03/S5 %q is right", broken)
+		}
+	}
+}
+
+// Counted, not timed: a name that nobody has costs exactly what a real one does.
+func TestEveryNameIsHashedOnce(t *testing.T) {
+	s, owner, token := shopWithAccounts(t)
+	exec(t, owner, "insert into org.account (organization_id, staff_id, login, password_hash) select 1, 8, 'owner-8', password_hash from org.account where staff_id = 1")
+	matches("", "") // makes the hash of nobody
+	var ran atomic.Int32
+	stretch = func(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+		ran.Add(1)
+		return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+	}
+	defer func() { stretch = argon2.IDKey }()
+	for name, login := range map[string]string{"a real one": "owner-1", "nobody has it": "owner-99", "no owner any more": "owner-8", "no name at all": "ชื่อ\x00", "empty": ""} {
+		for _, from := range []string{token, ""} {
+			ran.Store(0)
+			if _, _, err := s.signIn(t.Context(), from, deviceForm{login: login, password: "x"}); said(err) != "wrong_login" {
+				t.Errorf("SYS-03/S5 %s: %v", name, err)
+			}
+			if n := ran.Load(); n != 1 {
+				t.Errorf("SYS-03/S5 %s: hashed %d times, want 1", name, n)
+			}
 		}
 	}
 }
@@ -686,6 +714,246 @@ func TestLiftPause(t *testing.T) {
 	}
 	if got := said(s.liftPause(t.Context(), at, token, other, "owner-1", phrase)); got != "not_found" {
 		t.Errorf("SYS-03/S20 somebody of another shop: %s", got)
+	}
+}
+
+// waits is how long a refusal says that somebody has to wait, in whole minutes, or -1 when it is none.
+func waits(err error) int {
+	if p, ok := errors.AsType[*problem.Problem](err); ok && p.Wait > 0 {
+		return int(math.Ceil(p.Wait.Minutes()))
+	}
+	return -1
+}
+
+// The clock of the server is wrong and is put right: everything that is stored moves, and the clock of the test stays.
+func TestClockMovesPIN(t *testing.T) {
+	for _, by := range []string{"1 day", "30 days"} {
+		s, owner, token := shopWithAccounts(t)
+		hasPIN(t, owner, goodPIN, helper)
+		at := device(t, s, token)
+		try := func(pin string) error { t.Helper(); return s.unlock(t.Context(), at, helper, pin) }
+		wrong := func(n int, want string) {
+			t.Helper()
+			for i := range n {
+				if got := said(try(wrongPIN)); got != want {
+					t.Errorf("SYS-03/S34 %s, wrong PIN %d: %s, want %s", by, i+1, got, want)
+				}
+			}
+		}
+		works := func(when string) {
+			t.Helper()
+			if err := try(goodPIN); err != nil {
+				t.Errorf("SYS-03/S34 %s, %s: %v", by, when, err)
+			}
+		}
+		paused := func(when string, minutes int) {
+			t.Helper()
+			if err := try(goodPIN); said(err) != "pin_paused" || waits(err) != minutes {
+				t.Errorf("SYS-03/S34 %s, %s: %v for %d minutes, want %d", by, when, err, waits(err), minutes)
+			}
+		}
+
+		wrong(4, "wrong_pin")
+		later(t, owner, "-"+by)
+		works("4 wrong ones that lie ahead")
+		wrong(1, "pin_paused") // the fifth
+		paused("the fifth wrong one", 5)
+		later(t, owner, "-"+by)
+		paused("a pause that lies ahead", 5)
+		later(t, owner, "3 minutes")
+		paused("and the next try does not begin it again", 2)
+		if n := rows(t, owner, "select count(*)::text from org.pin_attempt where result = 'clock'"); n != "2" {
+			t.Errorf("SYS-03/S34 %s, %s notes about a clock that went back twice", by, n)
+		}
+		later(t, owner, "2 minutes 1 second")
+		works("the pause is over")
+		wrong(1, "pin_paused")
+		paused("the count is still there", 10)
+
+		later(t, owner, "-"+by)
+		if err := s.liftPause(t.Context(), at, token, helper, "owner-1", phrase); err != nil {
+			t.Fatal(err)
+		}
+		works("an owner ended the pause")
+		wrong(1, "pin_paused")
+		later(t, owner, "-"+by)
+		code, err := s.issueCode(t.Context(), at, token, helper, "owner-1", phrase)
+		if err == nil {
+			err = s.setPINWithCode(t.Context(), at, helper, code, nextPIN)
+		}
+		if err != nil {
+			t.Errorf("SYS-03/S34 %s, a code: %v", by, err)
+		}
+		exec(t, owner, "delete from org.staff_pin where hint_salt = (select hint_salt from org.staff_pin order by id desc limit 1)")
+
+		wrong(1, "pin_paused")
+		later(t, owner, "-"+by)
+		paused("a pause that lies ahead again", 40)
+		later(t, owner, "23 hours 59 minutes")
+		works("the wrong ones will soon be there again, or not for long")
+		later(t, owner, "2 minutes")
+		works("a day later no pause comes back")
+		wrong(4, "wrong_pin")
+		wrong(1, "pin_paused")
+		later(t, owner, by)
+		later(t, owner, "1 minute") // from the first wrong one to the last there are some seconds
+		wrong(4, "wrong_pin")       // the other way it is as if that much time had passed
+	}
+}
+
+func TestClockMovesPassword(t *testing.T) {
+	for _, by := range []string{"1 day", "30 days"} {
+		s, owner, token := shopWithAccounts(t)
+		for who, from := range map[string][2]string{"a known browser": {"owner-1", token}, "another browser": {"owner-1", ""}, "a name that nobody has": {"owner-99", ""}} {
+			real := from[0] == "owner-1"
+			try := func(password string) error {
+				t.Helper()
+				_, err := s.proveOwner(t.Context(), s.inside, from[1], from[0], password)
+				return err
+			}
+			wrong := func(n int) {
+				t.Helper()
+				for i := range n {
+					if got := said(try("x")); got != "wrong_login" {
+						t.Errorf("SYS-03/S34 %s, %s, wrong password %d: %s", by, who, i+1, got)
+					}
+				}
+			}
+			works := func(when string) {
+				t.Helper()
+				if got := said(try(phrase)); real && got != "<nil>" || !real && got != "wrong_login" {
+					t.Errorf("SYS-03/S34 %s, %s, %s: %s", by, who, when, got)
+				}
+			}
+			paused := func(when string, minutes int) {
+				t.Helper()
+				note := "select count(*)::text from org.password_attempt where was_right is null"
+				err, noted := try(phrase), rows(t, owner, note)
+				if _ = try(phrase); rows(t, owner, note) != noted {
+					t.Errorf("SYS-03/S34 %s, %s, %s: every try writes a note", by, who, when)
+				}
+				if said(err) != "password_paused" || waits(err) != minutes {
+					t.Errorf("SYS-03/S34 %s, %s, %s: %v for %d minutes, want %d", by, who, when, err, waits(err), minutes)
+				}
+			}
+			wrong(3)
+			later(t, owner, "-"+by)
+			works("3 wrong ones that lie ahead")
+			if wrong(1); real { // for a name that nobody has, the try before was a wrong one too
+				wrong(1)
+			}
+			paused("the fifth wrong one", 1)
+			later(t, owner, "-"+by)
+			paused("a pause that lies ahead", 1)
+			later(t, owner, "40 seconds")
+			paused("and the next try does not begin it again", 1)
+			later(t, owner, "21 seconds")
+			wrong(1)
+			paused("the count is still there", 2)
+			later(t, owner, "-"+by)
+			paused("ahead once more", 2)
+			later(t, owner, "23 hours 59 minutes")
+			if real { // for the other one it would be one more wrong one
+				works("the wrong ones will soon be there again, or not for long")
+			}
+			later(t, owner, "2 minutes")
+			works("a day later no pause comes back")
+			works("nor after the old notes were removed")
+			later(t, owner, by)
+			later(t, owner, "1 minute")
+			wrong(4)
+			works("the other way it is as if that much time had passed")
+			later(t, owner, "60 days")
+		}
+	}
+}
+
+func TestClockMovesScreen(t *testing.T) {
+	s, owner, token := shopWithAccounts(t)
+	hasPIN(t, owner, goodPIN, helper)
+	for _, by := range []string{"-30 days", "-1 day", "-31 seconds", "1 day", "30 days"} {
+		if err := s.unlock(t.Context(), device(t, s, token), helper, goodPIN); err != nil {
+			t.Fatal(err)
+		}
+		at := device(t, s, token)
+		later(t, owner, by)
+		if is := now(t, s, token); is != "locked" {
+			t.Errorf("SYS-03/S34 %s, the screen: %s", by, is)
+		}
+		if err := s.stayActive(t.Context(), at); err != nil || now(t, s, token) != "locked" {
+			t.Errorf("SYS-03/S34 %s, a report opens it: %v", by, err)
+		}
+	}
+}
+
+func TestChangedPersonUnlocksAgain(t *testing.T) {
+	s, owner, token := shopWithAccounts(t)
+	hasPIN(t, owner, goodPIN, both, helper)
+	exec(t, owner, "insert into org.staff_shop (shop_id, staff_id, role) values (2, 3, 'assistant')")
+	name := func(shop int64, name string) string {
+		return signIn(t, s, "", form1(func(f *deviceForm) { f.login = "owner-5"; *f.shop = shop; f.name = ptr(name) }))
+	}
+	// Helper is on three devices in two shops, and somebody else on a fourth.
+	here, there, far, others := token, name(1, "สอง"), name(2, "สาขาสอง"), name(1, "สาม")
+	unlock := func(pin string) {
+		t.Helper()
+		for _, token := range []string{here, there, far} {
+			if err := s.unlock(t.Context(), device(t, s, token), helper, pin); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.unlock(t.Context(), device(t, s, others), both, goodPIN); err != nil {
+		t.Fatal(err)
+	}
+	is := func(what, want string) {
+		t.Helper()
+		if got := strings.Join([]string{now(t, s, here), now(t, s, there), now(t, s, far), now(t, s, others)}, " "); got != want+" 5" {
+			t.Errorf("SYS-03/S35 %s: %s, want %s 5", what, got, want)
+		}
+	}
+	unlock(goodPIN)
+	who := device(t, s, here).Actor
+	if got := said(s.changePIN(t.Context(), who, wrongPIN, nextPIN)); got != "wrong_pin" {
+		t.Fatal(got)
+	}
+	is("nothing changed", "3 3 3")
+	if err := s.changePIN(t.Context(), who, goodPIN, nextPIN); err != nil {
+		t.Fatal(err)
+	}
+	is("a new PIN", "3 locked locked")
+	if got := rows(t, owner, "select string_agg(distinct locked_why, ' ') || ' ' || count(*) from org.staff_unlock where locked_at is not null"); got != "changed 2" {
+		t.Errorf("SYS-03/S35 written down: %s", got)
+	}
+	unlock(nextPIN)
+	code, err := s.issueCode(t.Context(), device(t, s, others), others, helper, "owner-5", phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setPINWithCode(t.Context(), device(t, s, others), helper, code, "604183"); err != nil {
+		t.Fatal(err)
+	}
+	is("a new PIN with a code, on the device of somebody else", "locked locked locked")
+
+	unlock("604183")
+	if err := change(t, s, at(1, both), helper, roles(Accountant)); err != nil {
+		t.Fatal(err)
+	}
+	is("another role", "locked locked locked")
+	unlock("604183")
+	for _, active := range []bool{false, true} {
+		version := rows(t, owner, "select version::text from org.staff where id = 3")
+		var n int32
+		_, _ = fmt.Sscan(version, &n)
+		if err := s.closeStaff(t.Context(), at(1, both), helper, n, active); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("closed, and open again", "locked locked locked")
+	unlock("604183")
+	exec(t, owner, "update org.staff_unlock set active_at = active_at - interval '20 minutes' where staff_id = 3 and locked_at is null; delete from org.staff_shop where shop_id = 1 and staff_id = 3")
+	if got := rows(t, owner, "select count(*)::text from org.staff_unlock where locked_why = 'idle' and locked_at = active_at + interval '10 minutes'"); got != "3" {
+		t.Errorf("SYS-03/S35 %s of 3 ended when they were idle", got)
 	}
 }
 

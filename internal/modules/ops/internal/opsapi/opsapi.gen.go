@@ -41,6 +41,9 @@ type Problem struct {
 
 	// RequestId Number of the request in the log
 	RequestId *string `json:"requestId,omitempty"`
+
+	// RetryAfterSeconds Only of a pause (429): how long until it can be tried again
+	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
 // ServerInterface represents all server handlers.

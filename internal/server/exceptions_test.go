@@ -8,3 +8,20 @@ var open = map[string]string{
 	"GET /api/health":          "says that the program and the database work, and their versions",
 	"POST /api/device/sign-in": "there is no other way in. It takes a name and a password, says the same for every wrong one, and is slowed down (SYS-03/S5, S6)",
 }
+
+// Each of these answers a device that is signed in, also when it is locked and nobody has said who they are.
+var onDevice = map[string]string{
+	"GET /api/device":                "names to choose from, and nothing else about anybody (SYS-03/S10)",
+	"POST /api/device/unlock":        "nobody has unlocked it yet. It takes the PIN of the person",
+	"POST /api/staff/:id/pin":        "who has no PIN cannot unlock. It takes a code from an owner",
+	"POST /api/staff/:id/pin-code":   "it takes the account of an owner, who need not unlock the device for it",
+	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",
+}
+
+// Each of these answers anybody who unlocked the device, without a right, and only about themselves.
+var onPerson = map[string]string{
+	"GET /api/me":             "who you are and what you may do",
+	"POST /api/me/pin":        "your own PIN, with the one from before",
+	"POST /api/device/lock":   "ends only what you opened on this device",
+	"POST /api/device/active": "says that you are still there, on this device",
+}

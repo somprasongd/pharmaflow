@@ -36,11 +36,12 @@ create table org.password_attempt (
   login_hash      bytea not null check (octet_length(login_hash) = 32),
   device_id       bigint, -- the browser was signed in as this one before. Null: a browser that nobody knows
   staff_id        bigint references org.staff, -- null: there is no such account
-  was_right       boolean not null,
+  was_right       boolean, -- null: nobody tried. The clock of the server had gone back, see org.begin_password
   at              timestamptz not null default clock_timestamp()
 );
 create index on org.password_attempt (login_hash, at);
 create index on org.password_attempt (at) where staff_id is null; -- to remove them
+create index password_attempt_clock on org.password_attempt (login_hash, id) where was_right is null;
 
 create table org.device_session (
   shop_id    bigint not null references org.shop,
@@ -68,7 +69,7 @@ create table org.staff_unlock (
   unlocked_at timestamptz not null default now(),
   active_at   timestamptz not null default now(), -- when the page last said that somebody is using it
   locked_at   timestamptz,
-  locked_why  text check (locked_why in ('locked', 'idle', 'next_person', 'signed_out')),
+  locked_why  text check (locked_why in ('locked', 'idle', 'next_person', 'signed_out', 'changed')),
   primary key (shop_id, id),
   foreign key (shop_id, device_id) references org.device,
   foreign key (shop_id, session_id) references org.device_session,
@@ -106,21 +107,23 @@ create table org.staff_pin (
 create index on org.staff_pin (staff_id, id);
 
 -- Every PIN and code that was tried, without what was typed, and every pause that an owner ended. Counted per person
--- over all shops, so a row belongs to the group.
+-- over all shops, so a row belongs to the group. A row 'clock' says that the clock of the server had gone back: what
+-- was tried before that row and is later counts as of that row, so it keeps nobody out for long and is not forgotten either.
 create table org.pin_attempt (
   id              bigint generated always as identity primary key,
   organization_id bigint not null references org.organization,
   staff_id        bigint not null references org.staff,
   at_shop_id      bigint not null,
   device_id       bigint not null,
-  source          text not null check (source in ('unlock', 'change', 'code', 'owner')),
-  result          text not null check (result in ('right', 'wrong', 'lifted')),
+  source          text not null check (source in ('unlock', 'change', 'code', 'owner', 'clock')),
+  result          text not null check (result in ('right', 'wrong', 'lifted', 'clock')),
   at              timestamptz not null default clock_timestamp(), -- after the wait for the lock, not when the transaction began
   created_by      bigint references org.staff, -- the owner who ended the pause
   foreign key (at_shop_id, device_id) references org.device,
-  check ((result = 'lifted') = (source = 'owner') and (result = 'lifted') = (created_by is not null))
+  check ((result = 'lifted') = (source = 'owner') and (result = 'lifted') = (created_by is not null) and (result = 'clock') = (source = 'clock'))
 );
 create index on org.pin_attempt (staff_id, at);
+create index pin_attempt_clock on org.pin_attempt (staff_id, id) where source = 'clock';
 
 -- An owner of a shop now, who may manage it: the same as in org.keep_owner.
 create function org.is_owner(shop bigint, staff bigint) returns boolean language sql stable
@@ -137,20 +140,22 @@ create function org.idle_limit(shop bigint, staff bigint) returns interval langu
 
 -- Who sends a request, from the hash of what is in the cookie. No row: sign in again. No person: locked. It is asked
 -- before there is a scope, for every request, so what was taken away from somebody counts at once. The page locks
--- itself. This is later by 30 seconds, for a report that is still on its way.
+-- itself. This is later by 30 seconds, for a report that is still on its way. Use that lies in the future is no use: the
+-- clock went back, and nobody knows when it was.
 create function org.session_of(token_hash bytea) returns table (shop_id bigint, device_id bigint, session_id bigint, unlock_id bigint, staff_id bigint)
   language sql stable security definer set search_path = '' as $$
   select s.shop_id, s.device_id, s.id, u.id, u.staff_id
   from org.device_session s join org.device d on d.shop_id = s.shop_id and d.id = s.device_id
     left join org.staff_unlock u on u.shop_id = s.shop_id and u.session_id = s.id and u.locked_at is null
-      and u.active_at > now() - org.idle_limit(u.shop_id, u.staff_id) - interval '30 seconds'
+      and u.active_at between now() - org.idle_limit(u.shop_id, u.staff_id) - interval '30 seconds' and now() + interval '30 seconds'
   where s.token_hash = $1 and s.ended_at is null and d.revoked_at is null and org.is_owner(s.shop_id, s.staff_id)
     and greatest(s.created_at, (select max(l.active_at) from org.staff_unlock l where l.shop_id = s.shop_id and l.session_id = s.id)) > now() - interval '30 days'
 $$;
 
 -- What decides about one password: the hash, and how often this name was tried wrong in the 24 hours before the last
 -- wrong time. A browser that was signed in once is counted apart, so nobody outside can stop it. The lock lets one
--- request for a name through at a time.
+-- request for a name through at a time. When the clock went back, the first request writes that down, and what was tried
+-- before and is later counts as of then. Older than 25 hours is nothing that a pause can still come from.
 -- +goose StatementBegin
 create function org.begin_password(login text, login_hash bytea, token_hash bytea)
   returns table (staff_id bigint, password_hash text, device_id bigint, wrong bigint, last_wrong timestamptz, at timestamptz)
@@ -158,22 +163,32 @@ create function org.begin_password(login text, login_hash bytea, token_hash byte
 #variable_conflict use_column
 declare
   device pg_catalog.int8 := (select s.device_id from org.device_session s where s.token_hash = $3 order by s.id limit 1);
-  last   pg_catalog.timestamptz;
+  moment pg_catalog.timestamptz;
 begin
   perform pg_advisory_xact_lock(hashtextextended(encode($2, 'hex'), 12));
-  select max(a.at) into last from org.password_attempt a where a.login_hash = $2 and not a.was_right and a.device_id is not distinct from device;
-  return query select o.staff_id, o.password_hash, device,
-      (select count(*) from org.password_attempt a where a.login_hash = $2 and not a.was_right and a.device_id is not distinct from device and a.at > last - interval '24 hours'),
-      last, clock_timestamp()
-    from (select) one left join org.account o on o.login = $1;
+  moment := clock_timestamp();
+  insert into org.password_attempt (organization_id, login_hash, device_id, at) select o.id, $2, device, moment
+    from org.organization o, (select max(a.id) as id from org.password_attempt a where a.login_hash = $2 and a.device_id is not distinct from device and a.at > moment) f
+    where f.id is not null and not exists (select from org.password_attempt c
+      where c.login_hash = $2 and c.device_id is not distinct from device and c.was_right is null and c.id > f.id);
+  return query with tries as (
+      select least(a.at, (select min(c.at) from org.password_attempt c
+          where c.login_hash = $2 and c.device_id is not distinct from device and c.was_right is null and c.id > a.id)) as at
+      from org.password_attempt a where a.login_hash = $2 and a.device_id is not distinct from device and not a.was_right and a.at > moment - interval '25 hours'),
+    last as (select max(w.at) as at from tries w)
+    select o.staff_id, o.password_hash, device, (select count(*) from tries w where w.at > last.at - interval '24 hours'), last.at, moment
+    from last left join org.account o on o.login = $1;
 end $$;
 -- +goose StatementEnd
 
--- Writes down how it ended. What was typed for a name that does not exist is kept for a day.
+-- Writes down how it ended. What was typed for a name that does not exist is kept for a day, and the note about the
+-- clock for as long as something can still count because of it.
 -- +goose StatementBegin
 create function org.end_password(login_hash bytea, device_id bigint, staff_id bigint, was_right boolean) returns void
   language sql security definer set search_path = '' as $$
-  delete from org.password_attempt a where a.staff_id is null and a.at < now() - interval '1 day';
+  delete from org.password_attempt a where a.staff_id is null and a.at < now() - interval '1 day'
+    and (a.was_right is not null or not exists (select from org.password_attempt l
+      where l.login_hash = a.login_hash and l.was_right is not null and l.at > now() - interval '25 hours'));
   insert into org.password_attempt (organization_id, login_hash, device_id, staff_id, was_right) select o.id, $1, $2, $3, $4 from org.organization o;
 $$;
 -- +goose StatementEnd
@@ -233,6 +248,25 @@ create trigger keep_account after update or delete on org.staff_shop for each ro
 create trigger keep_account after insert or update on org.staff_permission for each row
   when (new.permission = 'manage-shop' and not new.allowed) execute function org.keep_account();
 
+-- Whoever gets a new PIN, another role, or is closed has to unlock again, on every device: somebody else may be there in
+-- their name. The device that sets the PIN goes on. What was idle for too long ended back then, as in LockScreens.
+-- +goose StatementBegin
+create function org.end_unlocks() returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  person pg_catalog.int8 := to_jsonb(coalesce(new, old)) ->> case when tg_table_name = 'staff' then 'id' else 'staff_id' end;
+  here   pg_catalog.int8 := case when tg_table_name = 'staff_pin' then nullif(current_setting('pf.device_id', true), '') end;
+begin
+  update org.staff_unlock u set (locked_at, locked_why) =
+    (select least(l.at, now()), case when l.at < now() then 'idle' else 'changed' end
+      from (select u.active_at + coalesce(org.idle_limit(u.shop_id, u.staff_id), interval '10 minutes') as at) l)
+  where u.staff_id = person and u.locked_at is null and (u.shop_id = org.shop() and u.device_id = here) is not true;
+  return null;
+end $$;
+-- +goose StatementEnd
+create trigger end_unlocks after insert on org.staff_pin for each row execute function org.end_unlocks();
+create trigger end_unlocks after insert or update or delete on org.staff_shop for each row execute function org.end_unlocks();
+create trigger end_unlocks after update on org.staff for each row when (old.active and not new.active) execute function org.end_unlocks();
+
 create trigger trace after insert or update or delete on org.device for each row execute function platform.trace('code', 'name', 'revoked_at');
 create trigger trace after insert or update or delete on org.account for each row execute function platform.trace('staff_id');
 create trigger trace after insert or update or delete on org.device_session for each row execute function platform.trace('device_id', 'staff_id');
@@ -272,6 +306,9 @@ grant execute on function org.is_owner(bigint, bigint), org.idle_limit(bigint, b
 drop trigger keep_account on org.staff;
 drop trigger keep_account on org.staff_shop;
 drop trigger keep_account on org.staff_permission;
-drop function org.keep_account(), org.create_first_shop(text, text, text, text, text, text), org.pin_code_of(bigint), org.pins_of(bigint),
+drop trigger end_unlocks on org.staff;
+drop trigger end_unlocks on org.staff_shop;
+drop trigger end_unlocks on org.staff_pin;
+drop function org.end_unlocks(), org.keep_account(), org.create_first_shop(text, text, text, text, text, text), org.pin_code_of(bigint), org.pins_of(bigint),
   org.end_password(bytea, bigint, bigint, boolean), org.begin_password(text, bytea, bytea), org.session_of(bytea), org.idle_limit(bigint, bigint), org.is_owner(bigint, bigint);
 drop table org.pin_attempt, org.staff_pin, org.pin_code, org.staff_unlock, org.device_session, org.password_attempt, org.account, org.device;

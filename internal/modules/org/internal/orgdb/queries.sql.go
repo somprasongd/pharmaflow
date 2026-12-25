@@ -547,6 +547,24 @@ func (q *Queries) NameIsTaken(ctx context.Context, arg NameIsTakenParams) (bool,
 	return exists, err
 }
 
+const noteClock = `-- name: NoteClock :exec
+insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result)
+select org.organization(), $1, org.shop(), $2, 'clock', 'clock'
+from (select max(a.id) as id from org.pin_attempt a where a.staff_id = $1 and a.at > clock_timestamp()) f
+where f.id is not null and not exists (select from org.pin_attempt c where c.staff_id = $1 and c.source = 'clock' and c.id > f.id)
+`
+
+type NoteClockParams struct {
+	Staff  int64
+	Device int64
+}
+
+// Before PinTries: writes down, once, that something was tried later than the clock says now.
+func (q *Queries) NoteClock(ctx context.Context, arg NoteClockParams) error {
+	_, err := q.db.Exec(ctx, noteClock, arg.Staff, arg.Device)
+	return err
+}
+
 const permissionsOf = `-- name: PermissionsOf :many
 select c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = $1 order by c.permission
 `
@@ -593,11 +611,15 @@ func (q *Queries) PinCodeOf(ctx context.Context, staff int64) (PinCodeOfRow, err
 }
 
 const pinTries = `-- name: PinTries :one
-with last as (select max(a.at) as wrong from org.pin_attempt a where a.staff_id = $1 and a.result = 'wrong')
-select coalesce(last.wrong, 'epoch')::timestamptz as last_wrong, clock_timestamp()::timestamptz as at,
-  (select count(*) from org.pin_attempt a where a.staff_id = $1 and a.result = 'wrong' and a.at > last.wrong - interval '24 hours') as wrong,
-  exists (select from org.pin_attempt a where a.staff_id = $1 and a.result = 'lifted' and a.at > last.wrong) as lifted
-from last
+with t as (select clock_timestamp() as at),
+  tries as (select a.id, least(a.at, (select min(c.at) from org.pin_attempt c
+      where c.staff_id = $1 and c.source = 'clock' and c.id > a.id)) as at
+    from org.pin_attempt a, t where a.staff_id = $1 and a.result = 'wrong' and a.at > t.at - interval '25 hours'),
+  last as (select w.id, w.at from tries w order by w.at desc, w.id desc limit 1)
+select coalesce(last.at, 'epoch')::timestamptz as last_wrong, t.at::timestamptz as at,
+  (select count(*) from tries w where w.at > last.at - interval '24 hours') as wrong,
+  exists (select from org.pin_attempt a where a.staff_id = $1 and a.result = 'lifted' and a.id > last.id) as lifted
+from t left join last on true
 `
 
 type PinTriesRow struct {
@@ -608,7 +630,8 @@ type PinTriesRow struct {
 }
 
 // The wrong ones in the 24 hours before the last wrong one, and whether an owner ended the pause after it. After
-// LockPeople, so that nobody else is in between.
+// LockPeople, so that nobody else is in between. What was tried before a row of NoteClock and is later counts
+// as of that row. org.begin_password does the same for passwords.
 func (q *Queries) PinTries(ctx context.Context, staff int64) (PinTriesRow, error) {
 	row := q.db.QueryRow(ctx, pinTries, staff)
 	var i PinTriesRow
@@ -841,7 +864,7 @@ func (q *Queries) ShopName(ctx context.Context) (string, error) {
 
 const stayActive = `-- name: StayActive :exec
 update org.staff_unlock set active_at = now() where shop_id = org.shop() and id = $1 and locked_at is null
-  and active_at > now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds'
+  and active_at between now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds' and now() + interval '30 seconds'
 `
 
 // Not when it is too late already: the same limit as in org.session_of.

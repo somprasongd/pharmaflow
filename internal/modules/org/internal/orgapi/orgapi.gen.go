@@ -113,6 +113,9 @@ type Me struct {
 	Shop   string   `json:"shop"`
 }
 
+// Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
+type Nothing = map[string]any
+
 // OwnerAccount defines model for OwnerAccount.
 type OwnerAccount struct {
 	Login    string `json:"login"`
@@ -164,6 +167,9 @@ type Problem struct {
 
 	// RequestId Number of the request in the log
 	RequestId *string `json:"requestId,omitempty"`
+
+	// RetryAfterSeconds Only of a pause (429): how long until it can be tried again
+	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
 // RightChange defines model for RightChange.
@@ -282,6 +288,12 @@ type Unlock struct {
 
 // Id defines model for Id.
 type Id = int64
+
+// StayActiveJSONRequestBody defines body for StayActive for application/json ContentType.
+type StayActiveJSONRequestBody = Nothing
+
+// LockDeviceJSONRequestBody defines body for LockDevice for application/json ContentType.
+type LockDeviceJSONRequestBody = Nothing
 
 // SignInDeviceJSONRequestBody defines body for SignInDevice for application/json ContentType.
 type SignInDeviceJSONRequestBody = DeviceSignIn
@@ -816,6 +828,7 @@ func (response GetLockScreendefaultJSONResponse) VisitGetLockScreenResponse(ctx 
 }
 
 type StayActiveRequestObject struct {
+	Body *StayActiveJSONRequestBody
 }
 
 type StayActiveResponseObject interface {
@@ -843,6 +856,7 @@ func (response StayActivedefaultJSONResponse) VisitStayActiveResponse(ctx fiber.
 }
 
 type LockDeviceRequestObject struct {
+	Body *LockDeviceJSONRequestBody
 }
 
 type LockDeviceResponseObject interface {
@@ -1352,6 +1366,20 @@ func (sh *strictHandler) GetLockScreen(ctx fiber.Ctx) error {
 func (sh *strictHandler) StayActive(ctx fiber.Ctx) error {
 	var request StayActiveRequestObject
 
+	var body StayActiveJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
 	handler := func(ctx fiber.Ctx, request any) (any, error) {
 		return sh.ssi.StayActive(ctx.Context(), request.(StayActiveRequestObject))
 	}
@@ -1376,6 +1404,20 @@ func (sh *strictHandler) StayActive(ctx fiber.Ctx) error {
 // LockDevice operation middleware
 func (sh *strictHandler) LockDevice(ctx fiber.Ctx) error {
 	var request LockDeviceRequestObject
+
+	var body LockDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
 
 	handler := func(ctx fiber.Ctx, request any) (any, error) {
 		return sh.ssi.LockDevice(ctx.Context(), request.(LockDeviceRequestObject))

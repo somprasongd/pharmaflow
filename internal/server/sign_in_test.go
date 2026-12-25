@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -39,7 +41,7 @@ func (b *browser) send(t *testing.T, method, path, body string, headers ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method != http.MethodGet { // also without a body (SYS-02/S26)
+	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if b.cookie != nil {
@@ -132,8 +134,8 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	b.must(t, 200, "GET", "/api/staff", "") // a real right, through a real session
 	b.must(t, 204, "POST", "/api/me/pin", fmt.Sprintf(`{"pin":%q,"newPin":%q}`, firstPIN, secondPIN))
-	b.must(t, 204, "POST", "/api/device/active", "")
-	b.must(t, 204, "POST", "/api/device/lock", "")
+	b.must(t, 204, "POST", "/api/device/active", "{}")
+	b.must(t, 204, "POST", "/api/device/lock", "{}")
 	if status, text := b.send(t, "GET", "/api/staff", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
 		t.Errorf("SYS-03/S12 after locking: %d %s", status, text)
 	}
@@ -148,6 +150,13 @@ func TestFromFirstShopToWork(t *testing.T) {
 	second.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "null", "1", "null", true))
 	if status, text := b.send(t, "GET", "/api/device", ""); status != 401 || !strings.Contains(text, `"code":"signed_out"`) {
 		t.Errorf("SYS-03/S3 the older browser: %d %s", status, text)
+	}
+
+	for range 3 {
+		second.send(t, "POST", "/api/device/unlock", unlock("999999"))
+	}
+	if status, text := second.send(t, "POST", "/api/device/unlock", unlock("999999")); status != 429 || !strings.Contains(text, `"code":"pin_paused"`) || !regexp.MustCompile(`"retryAfterSeconds":(300|29\d)\b`).MatchString(text) {
+		t.Errorf("SYS-03/S36 the fifth wrong PIN: %d %s", status, text)
 	}
 
 	// Something that is wrong with the request, or with the database, names no secret either.
@@ -200,6 +209,106 @@ func TestFromFirstShopToWork(t *testing.T) {
 	for i, secret := range secrets {
 		if strings.Contains(written, secret) {
 			t.Errorf("SYS-03/S27 secret %d is in the log", i)
+		}
+	}
+}
+
+// What the page sends to lock and to say that somebody is there: web/src/app/page-sends.test.ts holds the generated code
+// to the same file.
+func TestWhatThePageSends(t *testing.T) {
+	text, err := os.ReadFile("testdata/page-sends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []struct {
+		Method, URL, Body string
+		Headers           map[string]string
+	}
+	if err := json.Unmarshal(text, &calls); err != nil || len(calls) != 2 {
+		t.Fatalf("%d calls: %v", len(calls), err)
+	}
+	d := dbtest.New(t)
+	if _, err := d.Owner.Exec(t.Context(), people); err != nil {
+		t.Fatal(err)
+	}
+	real := New("1.2.3", d.App, fstest.MapFS{})
+	token := strings.Repeat("a", 43)
+	if _, err := d.Owner.Exec(t.Context(), `insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
+		insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (1, 1, 1, sha256('`+token+`'));
+		insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (1, 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range []string{"cross-site", "same-origin"} { // the last one of ours locks
+		for _, call := range calls {
+			req, err := http.NewRequestWithContext(t.Context(), call.Method, "http://shop.test"+call.URL, strings.NewReader(call.Body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, value := range call.Headers {
+				req.Header.Set(name, value)
+			}
+			req.Header.Set("Sec-Fetch-Site", site) // the browser adds these two
+			req.Header.Set("Cookie", "__Host-pharmaflow="+token)
+			res, err := real.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if want := map[string]int{"cross-site": 403, "same-origin": 204}[site]; res.StatusCode != want {
+				t.Errorf("SYS-03/S37 %s from %s: %d, want %d", call.URL, site, res.StatusCode, want)
+			}
+		}
+	}
+	if n := count(t, d.Owner, "select count(*) from org.staff_unlock where locked_why = 'locked'"); n != 1 {
+		t.Errorf("SYS-03/S37 the device is not locked")
+	}
+}
+
+// Every request that changes something has a body, or the generated code sends no Content-Type and gets 415.
+func TestEveryChangeHasABody(t *testing.T) {
+	all, err := operations(api.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range all {
+		if o.method != http.MethodGet && o.body == nil {
+			t.Errorf("SYS-03/S37 %s %s has no body in openapi.yaml: give it the schema Nothing", o.method, o.path)
+		}
+	}
+}
+
+func TestNoAnswerIsKept(t *testing.T) {
+	c, _ := start(t, []byte(goodsSpec), &goods{})
+	failing := &client{app: build([]byte(goodsSpec), fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { panic("made up") }, nil, &goods{})}
+	out := &client{app: build([]byte(goodsSpec), fstest.MapFS{}, nobody, nil, &goods{})}
+	for _, one := range []struct {
+		from               *client
+		method, path, site string
+		status             int
+	}{
+		{c, "GET", "/api/test-cost", "", 200},
+		{c, "GET", "/API/Test-Cost/", "", 200},
+		{c, "GET", "/api/nowhere", "", 404},
+		{c, "POST", "/api/test-open", "cross-site", 403},
+		{c, "POST", "/api/test-open", "", 415},
+		{out, "GET", "/api/test-cost", "", 401},
+		{failing, "GET", "/api/test-cost", "", 500},
+	} {
+		c.who = in(1, boss).who
+		req, err := http.NewRequestWithContext(t.Context(), one.method, "http://shop.test"+one.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if one.site != "" {
+			req.Header.Set("Sec-Fetch-Site", one.site)
+		}
+		res, err := one.from.app.Test(req, fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if kept := res.Header.Get("Cache-Control"); res.StatusCode != one.status || kept != "no-store" {
+			t.Errorf("SYS-03/S38 %s %s: %d with %q, want %d with no-store", one.method, one.path, res.StatusCode, kept, one.status)
 		}
 	}
 }
