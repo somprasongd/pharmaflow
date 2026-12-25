@@ -213,6 +213,51 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 }
 
+func TestCookieComesAndGoes(t *testing.T) {
+	d := dbtest.New(t)
+	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
+		t.Fatal(err)
+	}
+	b := &browser{app: New("1.2.3", d.App, fstest.MapFS{})}
+	b.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "null", `"เครื่องหน้าร้าน"`, false))
+	first := b.cookie
+	account := func(password string) string { return fmt.Sprintf(`{"login":%q,"password":%q}`, login, password) }
+	var made struct{ Code string }
+	if err := json.Unmarshal([]byte(b.must(t, 200, "POST", "/api/staff/1/pin-code", account(phrase))), &made); err != nil {
+		t.Fatal(err)
+	}
+	b.must(t, 204, "POST", "/api/staff/1/pin", fmt.Sprintf(`{"code":%q,"newPin":%q}`, made.Code, firstPIN))
+	b.must(t, 403, "POST", "/api/device/unlock", fmt.Sprintf(`{"staffId":1,"pin":%q}`, secondPIN))
+	b.must(t, 200, "GET", "/api/device", "")
+	if b.cookie != first {
+		t.Error("SYS-03/S44 a cookie came without an unlock")
+	}
+	b.must(t, 204, "POST", "/api/device/unlock", fmt.Sprintf(`{"staffId":1,"pin":%q}`, firstPIN))
+	if b.cookie == first || b.cookie.Raw != first.Raw {
+		t.Errorf("SYS-03/S44 after unlocking: MaxAge %d, the same as before: %t", b.cookie.MaxAge, b.cookie.Raw == first.Raw)
+	}
+
+	for id := range 2 {
+		if status, text := b.send(t, "POST", "/api/device/unlock", fmt.Sprintf(`{"staffId":%d,"pin":%q}`, -id, firstPIN)); status != 404 {
+			t.Errorf("SYS-03/S46 number %d: %d %s", -id, status, text)
+		}
+	}
+
+	again := b.cookie
+	if text := b.must(t, 403, "POST", "/api/device/sign-out", account("ผิด")); !strings.Contains(text, `"code":"wrong_login"`) || b.cookie != again {
+		t.Errorf("SYS-03/S41 a wrong password: %s", text)
+	}
+	b.must(t, 204, "POST", "/api/device/lock", "{}")
+	b.must(t, 204, "POST", "/api/device/sign-out", account(phrase))
+	if c := b.cookie; c.Name != first.Name || c.Value != "" || c.Path != "/" || !c.Secure || c.Expires.IsZero() || c.Expires.Year() > 2000 {
+		t.Errorf("SYS-03/S41 the cookie stays: %+v", c)
+	}
+	b.cookie = again
+	if text := b.must(t, 401, "GET", "/api/device", ""); !strings.Contains(text, `"code":"signed_out"`) {
+		t.Errorf("SYS-03/S41 the old cookie: %s", text)
+	}
+}
+
 // What the page sends to lock and to say that somebody is there: web/src/app/page-sends.test.ts holds the generated code
 // to the same file.
 func TestWhatThePageSends(t *testing.T) {

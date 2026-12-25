@@ -28,6 +28,7 @@ var Sentences = map[string]string{
 	staffReactivated: "เปิดการใช้งานพนักงานอีกครั้ง",
 	shopCreated:      "ตั้งร้านครั้งแรก",
 	deviceSignedIn:   "ให้เครื่องเข้าใช้ด้วยบัญชีเจ้าของ",
+	deviceSignedOut:  "ให้เครื่องออกจากการเข้าใช้",
 	pinCodeIssued:    "ออกรหัสตั้ง PIN",
 	pinSet:           "ตั้งหรือเปลี่ยน PIN ของตัวเอง",
 	pauseLifted:      "ปลดพักหลังใส่ PIN ผิดหลายครั้ง",
@@ -40,6 +41,7 @@ const (
 	staffReactivated = "staff.reactivated"
 	shopCreated      = "shop.created"
 	deviceSignedIn   = "device.signed_in"
+	deviceSignedOut  = "device.signed_out"
 	pinCodeIssued    = "pin.code_issued"
 	pinSet           = "pin.set"
 	pauseLifted      = "pin.pause_lifted"
