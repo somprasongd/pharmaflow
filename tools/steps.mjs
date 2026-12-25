@@ -17,7 +17,6 @@ const isTest = (f) => /\.test\.mjs$/.test(f)
 export const reads = {
   generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
   go,
-  web,
   libraries: (f) => go(f) || npm(f),
   build: (f) => go(f) || web(f),
 }
@@ -83,6 +82,7 @@ export function memory(root, tree, day = today()) {
   const path = (key, ending) => join(dir, `${day}-${key}.${ending}`)
   return {
     day,
+    tree,
     files: files.map(([file]) => file),
     /** The name of a result: the same only when everything the step reads is the same. */
     key: (name, reads, ...more) => createHash('sha256').update(JSON.stringify([name, more, outside, files.filter(([f]) => !/^spikes\//.test(f) && (reads(f) || everyStepReads(f)))])).digest('hex').slice(0, 40),

@@ -225,8 +225,8 @@ export function gatesFor(root, change, needs, remember, does = real) {
     does.checks(root).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
     [
       !needs.docsOnly && step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
-      // Also after a change in documents alone: a web test may read any file.
-      { name: 'การทดสอบเว็บ', run: (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.changed, parts) },
+      // Also after a change in documents alone, and again after a change in any file: a web test may read it.
+      step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
       !needs.docsOnly && step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
     ].filter(Boolean),
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
