@@ -287,8 +287,8 @@ test('gate/S29 every change in what the tests let through and forbid is listed',
   assert.deepEqual(between(lists([a, b], [c]), lists([wide(b), wide(a)], [c])), says(1, 1), 'also when the spaces change')
   assert.deepEqual(between(lists([a, b], [c]), lists([wide(a), wide(b)], [c])), [])
   // The lists themselves are where the gate looks.
-  for (const [file, names] of [['audit', ['untraced', 'shown', 'hidden', 'unwatched', 'emptying', 'undecided', 'named', 'kept', 'careless', 'ofEntity', 'raises', 'countRaises']], ['db', ['changed', 'ownRules', 'doors', 'sharedTables', 'doorsNow', 'reachable', 'filled', 'noRowSecurity', 'openPolicy', 'readsAsOwner', 'emptied', 'homeless', 'callable', 'mixed', 'inexact', 'compared']]]) {
-    const text = readFileSync(join(root, `internal/platform/${file}/exceptions_test.go`), 'utf8')
+  for (const [file, names] of [['server', ['open']], ['platform/audit', ['untraced', 'shown', 'hidden', 'unwatched', 'emptying', 'undecided', 'named', 'kept', 'careless', 'ofEntity', 'raises', 'countRaises']], ['platform/db', ['changed', 'ownRules', 'doors', 'sharedTables', 'doorsNow', 'reachable', 'filled', 'noRowSecurity', 'openPolicy', 'readsAsOwner', 'emptied', 'homeless', 'callable', 'mixed', 'inexact', 'compared']]]) {
+    const text = readFileSync(join(root, `internal/${file}/exceptions_test.go`), 'utf8')
     for (const name of names) assert.match(text, new RegExp(`^(var|const|func) ${name}\\b`, 'm'), name)
   }
 })

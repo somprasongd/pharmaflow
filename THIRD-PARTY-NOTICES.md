@@ -16,6 +16,7 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | Library | Version | Licence |
 |---|---|---|
 | Go standard library |  | BSD-3-Clause |
+| github.com/apapsch/go-jsonmerge/v2 | v2.0.0 | MIT |
 | github.com/gofiber/fiber/v3 | v3.8.0 | MIT |
 | github.com/gofiber/schema | v1.11.2 | BSD-3-Clause |
 | github.com/gofiber/utils/v2 | v2.6.6 | MIT |
@@ -24,11 +25,12 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | github.com/jackc/pgservicefile | v0.0.0-20240606120523-5a60cdf6a761 | MIT |
 | github.com/jackc/pgx/v5 | v5.13.0 | MIT |
 | github.com/jackc/puddle/v2 | v2.2.3 | MIT |
-| github.com/klauspost/compress | v1.20.5 | Apache-2.0 |
+| github.com/klauspost/compress | v1.20.5 | MIT AND BSD-3-Clause AND Apache-2.0 |
 | github.com/mattn/go-colorable | v0.1.16 | MIT |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/mfridman/interpolate | v0.2.0 | MIT |
 | github.com/molecule-man/go-brrr | v1.3.2-0.20261101111244-7f3bd1ff320b | MIT |
+| github.com/oapi-codegen/runtime | v1.10.0 | Apache-2.0 |
 | github.com/philhofer/fwd | v1.2.1 | MIT |
 | github.com/pressly/goose/v3 | v3.30.2 | MIT |
 | github.com/riverqueue/river | v0.51.3 | MPL-2.0 |
@@ -44,6 +46,7 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | github.com/valyala/bytebufferpool | v1.0.0 | MIT |
 | github.com/valyala/fasthttp | v1.83.0 | MIT |
 | go.uber.org/multierr | v1.11.0 | MIT |
+| go.yaml.in/yaml/v3 | v3.0.6 | MIT AND Apache-2.0 |
 | golang.org/x/crypto | v0.61.0 | BSD-3-Clause |
 | golang.org/x/net | v0.65.0 | BSD-3-Clause |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause |

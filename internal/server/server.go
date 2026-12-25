@@ -12,28 +12,61 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-type problem struct {
-	Code    string `json:"code"`
+// answer is Problem in openapi.yaml.
+type answer struct {
+	Code      string       `json:"code"`
+	Message   string       `json:"message"`
+	RequestID string       `json:"requestId,omitempty"`
+	Fields    []wrongField `json:"fields,omitempty"`
+}
+
+type wrongField struct {
+	Field   string `json:"field"`
 	Message string `json:"message"`
 }
 
+// module is the API of one module.
+type module interface{ Register(fiber.Router) }
+
 // New builds the HTTP server. web holds the built web app; without index.html only the API works.
 func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
+	staff := org.New(db.New(pool))
+	return build(api.Spec, web, nobody, staff, staff, ops.New(version, pool))
+}
+
+// mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
+const mostBytes = 1 << 20
+
+// build puts the server together: staff says what a caller may do, and modules serve the contract. It panics
+// when the contract is wrong: that is a mistake in the program, which every test of the server finds.
+func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...module) *fiber.App {
+	all, err := operations(spec)
+	if err != nil {
+		panic(err)
+	}
 	fiberlog.SetOutput(log.Library())
 	var f failures
-	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError})
+	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes})
 	app.Use(numbered, f.caught)
 
-	ops.New(version, pool).Register(app)
-
-	app.All("/api/*", func(c fiber.Ctx) error {
-		return c.Status(http.StatusNotFound).JSON(problem{"not_found", "ไม่พบรายการที่เรียก"})
-	})
+	if err := unlisted(all, modules); err != nil {
+		panic(err)
+	}
+	guard(app, all, who, staff)
+	for _, m := range modules {
+		m.Register(app)
+	}
+	// In the contract, but no module serves it.
+	app.All("/api/*", func(fiber.Ctx) error { return errNotFound })
 	app.Use(static.New("", static.Config{FS: web}))
 	// A page from before an upgrade may ask for a file that is gone. It must not get a page instead.
 	app.Get("/assets/*", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNotFound) })
@@ -86,34 +119,75 @@ func (f *failures) caught(c fiber.Ctx) (err error) {
 	return c.Next()
 }
 
+var errNotFound = problem.New(problem.NotFound, "not_found", "ไม่พบรายการที่เรียก")
+
+// The only place that knows which status a problem has.
+var statuses = map[problem.Kind]int{
+	problem.SignedOut:   http.StatusUnauthorized,
+	problem.Forbidden:   http.StatusForbidden,
+	problem.NotFound:    http.StatusNotFound,
+	problem.Conflict:    http.StatusConflict,
+	problem.Invalid:     http.StatusUnprocessableEntity,
+	problem.Unavailable: http.StatusServiceUnavailable,
+	problem.NotJSON:     http.StatusUnsupportedMediaType,
+}
+
+func say(c fiber.Ctx, status int, a answer) error {
+	a.RequestID = log.RequestID(c.Context())
+	return c.Status(status).JSON(a)
+}
+
 // onError tells the caller only what they can act on.
 func (f *failures) onError(c fiber.Ctx, err error) error {
+	if p := problemOf(err); p != nil && statuses[p.Kind] != 0 {
+		a := answer{Code: p.Code, Message: p.Message}
+		for _, w := range p.Fields {
+			a.Fields = append(a.Fields, wrongField{w.Name, w.Message})
+		}
+		return say(c, statuses[p.Kind], a)
+	}
+	if find[*db.Unavailable](err) != nil {
+		f.log(c, log.Err(err))
+		return say(c, http.StatusServiceUnavailable, answer{Code: "database_unavailable", Message: "ฐานข้อมูลไม่ตอบหรือไม่ว่าง ลองใหม่อีกครั้ง"})
+	}
 	switch code := statusOf(err); {
 	case code == 0:
 		return f.failed(c, log.Err(err))
 	case code < http.StatusInternalServerError:
-		return c.Status(code).JSON(problem{"bad_request", "คำขอไม่ถูกต้อง"})
+		return say(c, code, answer{Code: "bad_request", Message: "คำขอไม่ถูกต้อง"})
 	default:
 		return f.failed(c, log.Status(code), log.Err(err))
 	}
 }
 
-func (f *failures) failed(c fiber.Ctx, values ...log.Attr) error {
+func (f *failures) log(c fiber.Ctx, values ...log.Attr) {
 	values = append([]log.Attr{f.routes.Route(c.Method(), c.Route().Path)}, values...)
 	log.Error(c.Context(), "request failed", values...)
-	return c.Status(http.StatusInternalServerError).JSON(problem{"internal", "ระบบขัดข้อง ลองใหม่อีกครั้ง"})
 }
 
-// statusOf is the status that Fiber gave an error, or 0. Nothing catches a panic here, and an error with
-// a bug of its own must not stop the server.
-func statusOf(err error) (code int) {
+func (f *failures) failed(c fiber.Ctx, values ...log.Attr) error {
+	f.log(c, values...)
+	return say(c, http.StatusInternalServerError, answer{Code: "internal", Message: "ระบบขัดข้อง ลองใหม่อีกครั้ง"})
+}
+
+// statusOf is the status that Fiber gave an error, or 0.
+func statusOf(err error) int {
+	if e := find[*fiber.Error](err); e != nil {
+		return e.Code
+	}
+	return 0
+}
+
+func problemOf(err error) *problem.Problem { return find[*problem.Problem](err) }
+
+// find looks for an error of type T, or gives nil. Nothing catches a panic here, and an error with a bug of
+// its own must not stop the server.
+func find[T error](err error) (found T) {
 	defer func() {
 		if recover() != nil {
-			code = 0
+			found = *new(T)
 		}
 	}()
-	if e, ok := errors.AsType[*fiber.Error](err); ok {
-		code = e.Code
-	}
-	return code
+	found, _ = errors.AsType[T](err)
+	return found
 }

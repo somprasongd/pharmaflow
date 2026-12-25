@@ -192,6 +192,16 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 	return items, nil
 }
 
+const setLimit = `-- name: SetLimit :exec
+select set_config('statement_timeout', '30s', true)
+`
+
+// How long one statement may take, for a transaction without a scope.
+func (q *Queries) SetLimit(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setLimit)
+	return err
+}
+
 const setScope = `-- name: SetScope :execrows
 select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('pf.legal_entity_id', s.legal_entity_id::text, true),
@@ -226,6 +236,30 @@ func (q *Queries) SetScope(ctx context.Context, arg SetScopeParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const shopsOf = `-- name: ShopsOf :many
+select org.shops_of($1::bigint)::bigint
+`
+
+func (q *Queries) ShopsOf(ctx context.Context, staff int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, shopsOf, staff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var column_1 int64
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const withoutRowSecurity = `-- name: WithoutRowSecurity :many

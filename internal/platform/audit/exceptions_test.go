@@ -9,6 +9,7 @@ package audit_test
 //   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete": "it is the log",
+	"org.staff_name_change: insert":            "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
 
 	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
 	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
@@ -44,6 +45,17 @@ const emptying = `select p.oid::regprocedure::text from pg_proc p join pg_namesp
 var shown = map[string]string{
 	"org.organization.name": "the name of the group",
 	"org.shop.name":         "the name on the sign",
+
+	"org.staff.licensed":              "whether there is a licence number, not the number",
+	"org.staff.active":                "whether the person may sign in",
+	"org.staff.sales_scope":           "all or own",
+	"org.staff_shop.staff_id":         "a number, and who it is stays in org.staff",
+	"org.staff_shop.role":             "one of four words",
+	"org.staff_shop.valid_until":      "the last day in this role, without why",
+	"org.staff_permission.staff_id":   "a number, and who it is stays in org.staff",
+	"org.staff_permission.permission": "the text of a right in internal/modules/org/rights.go",
+	"org.staff_permission.allowed":    "yes or no",
+	"org.staff_name_change.staff_id":  "a number, and who it is stays in org.staff",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -53,6 +65,13 @@ var shown = map[string]string{
 // sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
 	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
+
+	"org.staff.name":                     "the name of a person, old value in org.staff_name_change",
+	"org.staff.license_no":               "the number of a person, old value in org.staff_name_change",
+	"org.staff_name_change.name":         "the name of a person. Only org.keep_old_name writes it",
+	"org.staff_name_change.license_no":   "the number of a person. Only org.keep_old_name writes it",
+	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
+	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with

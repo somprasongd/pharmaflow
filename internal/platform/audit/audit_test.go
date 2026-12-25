@@ -617,7 +617,7 @@ func TestStructureLeavesTracesInPartitions(t *testing.T) {
 		show := func(table, column string) string {
 			return "create trigger more after update on " + table + " for each row execute function platform.trace('" + column + "');"
 		}
-		want := append(list(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
+		want := append(inOrder(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
 		exec(t, d.Owner, parts+show("stock.lost", "shop_id")+strings.Replace(show("stock.lost_1", "id"), "more", "own", 1))
 		found := list(t, d.Owner, named)
 		slices.Sort(found) // PostgreSQL has its own order for a dot
@@ -686,20 +686,26 @@ func TestStructureKeepsNothingInBookkeeping(t *testing.T) {
 	}
 }
 
+// inOrder is list in the order of Go: PostgreSQL has the order of a language, where a_b.c can come before a.c.
+func inOrder(t *testing.T, pool *pgxpool.Pool, sql string) []string {
+	t.Helper()
+	return slices.Sorted(slices.Values(list(t, pool, sql)))
+}
+
 func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 	d := dbtest.New(t)
 	allowed := slices.Sorted(maps.Keys(shown))
-	if found := list(t, d.Owner, named); !slices.Equal(found, allowed) {
+	if found := inOrder(t, d.Owner, named); !slices.Equal(found, allowed) {
 		t.Errorf("SYS-06/S8 an entry holds %v, want only %v", found, allowed)
 	}
 	decided := slices.Sorted(maps.Keys(hidden))
-	if found := list(t, d.Owner, undecided); !slices.Equal(found, decided) {
+	if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, decided) {
 		t.Errorf("SYS-06/S8 an entry does not hold %v, want only %v", found, decided)
 	}
 	t.Run("SYS-06/S8 a forgotten column", func(t *testing.T) {
 		exec(t, d.Owner, `create table stock.lost (id bigint, shop_id bigint, name text, exp_date date, created_at timestamptz, updated_at timestamptz, updated_by bigint, version bigint);
 			create trigger trace after update on stock.lost for each row execute function platform.trace('name')`)
-		if found := list(t, d.Owner, undecided); !slices.Equal(found, append(slices.Clone(decided), "stock.lost.exp_date")) {
+		if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, append(slices.Clone(decided), "stock.lost.exp_date")) {
 			t.Errorf("got %v", found)
 		}
 		exec(t, d.Owner, "drop table stock.lost")
@@ -720,7 +726,7 @@ func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 			exec(t, d.Owner, "create table "+table+" (id bigint"+extra+"); create trigger trace after update on "+table+" for each row execute function platform.trace('"+name+"')")
 			want := append(slices.Clone(allowed), strings.TrimSpace(f[0]+" "+f[2]))
 			slices.Sort(want)
-			if found := list(t, d.Owner, named); !slices.Equal(found, want) {
+			if found := inOrder(t, d.Owner, named); !slices.Equal(found, want) {
 				t.Errorf("got %q, want %q", found, want)
 			}
 			exec(t, d.Owner, "drop table "+table)
