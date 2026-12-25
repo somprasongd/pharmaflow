@@ -143,10 +143,14 @@ func inShort(pg *pgconn.PgError) string {
 
 var inClose = regexp.MustCompile(`(?m)^PL/pgSQL function platform\.close_database\(\) line [0-9]+ at `)
 
-// closing reports whether the error comes from taking away the right to create temporary things, whatever
-// the reason. A row can at most make somebody read that advice for nothing.
+// closing reports whether the right to create temporary things could not be taken away because of the rights of
+// an account. Any other reason, such as a full disk, says itself what to do. A row can at most make somebody
+// read that advice for nothing.
 func closing(pg *pgconn.PgError) bool {
-	return inClose.MatchString(pg.Where) || pg.Code == "42501" && pg.Message == "permission denied for function close_database"
+	if pg.Code == "42501" && pg.Message == "permission denied for function close_database" {
+		return true
+	}
+	return inClose.MatchString(pg.Where) && (pg.Code == "42501" || pg.Code == "2BP01" || log.Raised(pg))
 }
 
 // refusals returns every error of PostgreSQL inside err, but not why it refused a connection: no row was
@@ -245,9 +249,9 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	return err
 }
 
-// patience is how long the server waits for its last requests. Fiber closes a connection that sent no
-// request after 5 seconds, so it is longer than that. Docker kills the program after 10, and the last lines
-// of the log must be written before.
+// patience is how long the server waits for its last requests. Fiber closes a connection that did not
+// send the whole header of its first request after 5 seconds, so it is longer than that. Docker kills the program
+// after 10, and the last lines of the log must be written before.
 var patience = 7 * time.Second
 
 func start(ctx context.Context) error {
@@ -255,7 +259,8 @@ func start(ctx context.Context) error {
 }
 
 // stopped says whether a request was still running. Fiber gives another error than that the time was over
-// only when nothing was running any more.
+// only when nothing was running any more. Half a header on a connection that had an answer before counts as
+// running: Fiber does not tell the two apart.
 func stopped(ctx context.Context, err error) {
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Error(ctx, "a request was not finished when the server stopped", log.Err(err))

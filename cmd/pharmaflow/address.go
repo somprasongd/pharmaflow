@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,10 +27,16 @@ const machine = " ค่านี้อาจมาจากตัวแปร�
 
 // What can be wrong with the address of the database.
 var (
+	errScheme = errors.New("ที่อยู่ต้องขึ้นต้นด้วย postgres:// หรือ postgresql://")
+	errBlank  = errors.New("มีช่องว่าง การขึ้นบรรทัดใหม่ หรืออักขระที่มองไม่เห็น")
 	errForm   = errors.New("อ่านที่อยู่นี้ไม่ได้")
 	errAt     = errors.New("มี @ หรือ ? ในที่ที่ไม่ควรมี บัญชีหรือรหัสอาจมีอักขระที่ต้องเขียนแทน")
+	errTwice  = errors.New("บอกค่าเดียวกันไว้สองที่ เช่น เครื่องหรือรหัสอยู่ทั้งก่อนและหลัง ? หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน")
+	errLast   = errors.New("รหัสที่อยู่หลัง ? ต้องเป็นค่าสุดท้าย ถ้ารหัสมี & ให้เขียนเป็น %26 หรือย้ายรหัสไปไว้หน้า @")
+	errEmpty  = errors.New("มีตัวเลือกที่ไม่ได้ใส่ค่า")
 	errPort   = errors.New("พอร์ตไม่ใช่เลข 1-65535" + machine)
-	errName   = errors.New("มีชื่อตัวเลือกที่โปรแกรมไม่รู้จัก ชื่อเป็นตัวพิมพ์เล็กทั้งหมด เช่น password หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน")
+	errCount  = errors.New("จำนวนพอร์ตไม่เท่าจำนวนเครื่อง" + machine)
+	errName   = errors.New("มีชื่อตัวเลือกที่โปรแกรมไม่รู้จัก ชื่อเป็นตัวพิมพ์เล็กทั้งหมด เช่น password หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน" + machine)
 	errOption = errors.New("ตัวเลือก เช่น sslmode หรือไฟล์ที่ตัวเลือกชี้ไป ใช้ไม่ได้" + machine)
 
 	errNoHost     = errors.New("หาเครื่องชื่อนี้ไม่พบ")
@@ -39,15 +46,22 @@ var (
 	errRight      = errors.New("บัญชีนี้ไม่มีสิทธิ์เข้าฐานนี้ หรือไม่มีสิทธิ์ใช้ตัวเลือกในที่อยู่")
 	errNoDatabase = errors.New("ไม่มีฐานชื่อนี้")
 	errBusy       = errors.New("PostgreSQL ยังไม่พร้อม กำลังเปิด กำลังปิด หรือมีผู้ใช้เต็ม ให้ลองใหม่")
+	errKind       = errors.New("ไม่มีเครื่องใดตรงกับ target_session_attrs เช่น ต้องการเครื่องที่เขียนได้ แต่เครื่องนั้นอ่านได้อย่างเดียว" + machine)
 	errSetting    = errors.New("PostgreSQL ไม่รับตัวเลือกในที่อยู่นี้" + machine)
 	errTalk       = errors.New("เริ่มคุยกับ PostgreSQL ไม่ได้ ดูว่าพอร์ตเป็นของ PostgreSQL และ sslmode ถูก")
 )
 
 // knownAddress lets the log say it too.
 func knownAddress() {
+	log.Known(errScheme, "database address: it does not begin with postgres://")
+	log.Known(errBlank, "database address: a space or a character that nobody sees")
 	log.Known(errForm, "database address: it cannot be read")
 	log.Known(errAt, "database address: an @ or ? too many")
+	log.Known(errTwice, "database address: something is there twice")
+	log.Known(errLast, "database address: something follows the password")
+	log.Known(errEmpty, "database address: an option has no value")
 	log.Known(errPort, "database address: the port is wrong")
+	log.Known(errCount, "database address: the ports do not match the hosts")
 	log.Known(errName, "database address: an option is not known")
 	log.Known(errOption, "database address: an option is wrong")
 	log.Known(errNoHost, "database: no such host")
@@ -57,6 +71,7 @@ func knownAddress() {
 	log.Known(errRight, "database: the account has no right to enter or to an option in the address")
 	log.Known(errNoDatabase, "database: no such database")
 	log.Known(errBusy, "database: not ready")
+	log.Known(errKind, "database: no host of the kind that the address asks for")
 	log.Known(errSetting, "database: an option in the address is refused")
 	log.Known(errTalk, "database: the connection cannot begin")
 }
@@ -152,16 +167,35 @@ func reason(err error) error {
 		}
 		return errTalk
 	}
+	for _, kind := range []error{pgconn.ErrReadOnlyConnection, pgconn.ErrReadWriteConnection, pgconn.ErrPrimaryConnection, pgconn.ErrStandbyConnection} {
+		if errors.Is(err, kind) {
+			return errKind
+		}
+	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return errNoHost
+	}
+	if closed(err) { // also when another host was silent
+		return errNoAnswer
 	}
 	if late, ok := errors.AsType[net.Error](err); ok && late.Timeout() || errors.Is(err, context.DeadlineExceeded) {
 		return errLate
 	}
-	if dial, ok := errors.AsType[*net.OpError](err); ok && dial.Op == "dial" {
-		return errNoAnswer
-	}
 	return errTalk
+}
+
+// closed reports whether one of the hosts refused the connection. There is an error for each host, and
+// errors.As stops at the first.
+func closed(err any) bool {
+	switch e := err.(type) {
+	case *net.OpError:
+		return e.Op == "dial" && !e.Timeout()
+	case interface{ Unwrap() error }:
+		return closed(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		return slices.ContainsFunc(e.Unwrap(), func(one error) bool { return closed(one) })
+	}
+	return false
 }
 
 // sent are the options that go to PostgreSQL. All others that an address may have are the driver's own, such as
@@ -173,31 +207,55 @@ var sent = []string{
 	"timezone",         // PGTZ of the machine sets it
 }
 
+// alias are the two options with another name.
+var alias = map[string]string{"dbname": "database", "ssl": "sslmode"}
+
 var (
-	placeSetting  = regexp.MustCompile(`(host|port|dbname|database|user)\s*=`)
 	plainHost     = regexp.MustCompile(`^(/[A-Za-z0-9_./-]*|[A-Za-z0-9_.:-]+)$`)
 	plainDatabase = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	inBrackets    = regexp.MustCompile(`\[[^\]]*\]`) // a host with its number of IPv6
 )
 
 // inspect finds what is wrong with an address before anything is sent. The driver reads some addresses in
-// another way than their author meant: after a password with an @ comes the rest of it as the host.
+// another way than their author meant: after a password with an @ comes the rest of it as the host. So an
+// address that can be read in two ways is refused, and one of the form key=value too: a value that is
+// missing there takes the next key as its value.
 func inspect(address string) (at place, why, cause error) {
-	begin, rest, isURL := strings.Cut(address, "://")
-	if isURL && begin != "postgres" && begin != "postgresql" {
-		if !strings.Contains(begin, "=") {
-			return at, errForm, nil
-		}
-		isURL = false // it stands in the value of an option
+	scheme, rest, isURL := strings.Cut(address, "://")
+	if !isURL || scheme != "postgres" && scheme != "postgresql" {
+		return at, errScheme, nil
 	}
-	account, tail, options := "", rest, ""
-	if isURL {
-		if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
-			account, tail = rest[:i], rest[i+1:]
+	if strings.ContainsFunc(rest, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) }) {
+		return at, errBlank, nil
+	}
+	account, tail := "", rest
+	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
+		account, tail = rest[:i], rest[i+1:]
+	}
+	if strings.Contains(account, "?") || strings.Contains(tail, "@") {
+		return at, errAt, nil
+	}
+	tail, options, _ := strings.Cut(tail, "?")
+	given := inFront(account, tail)
+	secret := false // the option before was a password. What looks like the next option can be the rest of it, after an &
+	for option := range strings.SplitSeq(options, "&") {
+		if secret {
+			return at, errLast, nil
 		}
-		tail, options, _ = strings.Cut(tail, "?")
-		if strings.Contains(account, "?") || strings.Contains(tail, "@") || strayAt(options) {
-			return at, errAt, nil
+		name, value, whole := strings.Cut(option, "=")
+		name, err := url.PathUnescape(name)
+		if !whole || err != nil {
+			continue // the driver refuses it
 		}
+		name = cmp.Or(alias[name], name)
+		if value == "" {
+			return at, errEmpty, nil
+		}
+		if given[name] {
+			return at, errTwice, nil
+		}
+		given[name] = true
+		secret = name == "password" || name == "sslpassword"
 	}
 	conf, err := pgxpool.ParseConfig(address)
 	if err != nil {
@@ -206,72 +264,37 @@ func inspect(address string) (at place, why, cause error) {
 			return at, errForm, err
 		case strings.HasSuffix(text, ": invalid port"):
 			return at, errPort, err
+		case strings.Contains(text, "could not match"):
+			return at, errCount, err
 		}
 		return at, errOption, err
-	}
-	if !isURL && swallowed(address) {
-		return at, errForm, nil
 	}
 	for name := range conf.ConnConfig.RuntimeParams {
 		if !slices.Contains(sent, name) {
 			return at, errName, nil
 		}
 	}
-	hosts, name := true, true // that these are what they seem
-	if isURL {
-		twice := strings.Contains(options, "host") && tail != "" && !strings.HasPrefix(tail, "/")
-		nobody := account == "" && !strings.Contains(options, "user") // then the host can be the account
-		secret := strings.Contains(strings.ToLower(options), "pass")  // it can hold an & and what looks like another option
-		if strings.Contains(options, "@") || twice || nobody || secret {
-			hosts, name = false, false
-		}
-	} else if i := strings.Index(strings.ToLower(address), "pass"); i >= 0 {
-		// A password with a space ends there, and the rest can look like a host. So only what comes first counts.
-		first, err := pgxpool.ParseConfig(address[:i])
-		hosts = err == nil && list(first) == list(conf)
-		name = err == nil && first.ConnConfig.Database == conf.ConnConfig.Database
+	if account == "" && !given["user"] { // without an account, what looks like the host can be it
+		return at, nil, nil
 	}
-	said := map[string]bool{}
-	for _, m := range placeSetting.FindAllStringSubmatch(address, -1) {
-		if said[m[1]] { // the last one counts, and it can be a part of the account
-			hosts, name = false, false
-		}
-		said[m[1]] = true
-	}
-	if hosts {
-		at.hosts = list(conf)
-	}
-	if name && plainDatabase.MatchString(conf.ConnConfig.Database) {
+	at.hosts = list(conf)
+	if plainDatabase.MatchString(conf.ConnConfig.Database) {
 		at.database = conf.ConnConfig.Database
 	}
 	return at, nil, nil
 }
 
-var written = regexp.MustCompile(`(?:^|\s)(host|port)\s*=`)
-
-// swallowed reports whether host or port stands in an address without URL and the driver did not find it: a
-// value before it is empty or ends in \, so it became a part of that. The driver would ask this machine.
-func swallowed(address string) bool {
-	for _, m := range written.FindAllStringSubmatch(address, -1) {
-		one, err := pgx.ParseConfig(m[1] + "=1 " + address)
-		two, failed := pgx.ParseConfig(m[1] + "=2 " + address)
-		if err == nil && failed == nil && (one.Host != two.Host || one.Port != two.Port) { // what stands later counts, if it is found
-			return true
-		}
+// inFront is what an address says before the ?, by the names that the options have.
+func inFront(account, tail string) map[string]bool {
+	user, password, _ := strings.Cut(account, ":")
+	servers, database, _ := strings.Cut(tail, "/")
+	given := map[string]bool{"user": user != "", "password": password != "", "database": database != ""}
+	for server := range strings.SplitSeq(inBrackets.ReplaceAllString(servers, "x"), ",") {
+		host, port, _ := strings.Cut(server, ":")
+		given["host"] = given["host"] || host != ""
+		given["port"] = given["port"] || port != ""
 	}
-	return false
-}
-
-// strayAt reports whether an @ stands somewhere else than in the value of user or password. Then the options
-// are a part of the password, and what comes before them is not the host.
-func strayAt(options string) bool {
-	for option := range strings.SplitSeq(options, "&") {
-		name, _, _ := strings.Cut(option, "=")
-		if strings.Contains(option, "@") && name != "user" && name != "password" {
-			return true
-		}
-	}
-	return false
+	return given
 }
 
 // list is every host with its port, or "" when one of them does not look like a host.
