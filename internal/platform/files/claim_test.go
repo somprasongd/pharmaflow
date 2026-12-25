@@ -68,13 +68,17 @@ const claims = "select count(*) from platform.file_claim"
 
 func TestSlowStorageHoldsNoConnection(t *testing.T) {
 	s, owner := shelf(t)
-	s.wait = 200 * time.Millisecond
+	s.wait, s.limit = 200*time.Millisecond, time.Minute
 	o := oddly(s)
 	begun, goOn := make(chan struct{}, 9), make(chan struct{})
 	o.storing = func(ctx context.Context, name string, data []byte) error {
 		begun <- struct{}{}
-		<-goOn
-		return o.place.put(ctx, name, data)
+		select {
+		case <-goOn:
+			return o.place.put(ctx, name, data)
+		case <-ctx.Done():
+			return &trouble{why: errDisk, cause: ctx.Err()}
+		}
 	}
 	ends := make(chan error, MostStored)
 	for i := range byte(MostStored) {
