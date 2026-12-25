@@ -13,6 +13,7 @@ var open = map[string]string{
 var onDevice = map[string]string{
 	"GET /api/device":                "names to choose from, and nothing else about anybody (SYS-03/S10)",
 	"POST /api/device/unlock":        "nobody has unlocked it yet. It takes the PIN of the person",
+	"POST /api/device/sign-out":      "it takes the account of an owner, who need not unlock the device for it (SYS-03/S41)",
 	"POST /api/staff/:id/pin":        "who has no PIN cannot unlock. It takes a code from an owner",
 	"POST /api/staff/:id/pin-code":   "it takes the account of an owner, who need not unlock the device for it",
 	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",

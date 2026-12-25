@@ -35,8 +35,12 @@ func badPIN(field, message string) error {
 // try checks a PIN or code of who, in their shop. A wrong one is saved before anybody hears that it was wrong: fn of
 // Write gives no error for it. A right one does what then says in the same transaction, or nothing. Until then who is
 // only a claim, and nothing is written in the audit log. The person is locked first, so of requests that arrive
-// together each one sees the count that the one before it left.
-func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, then func(ctx context.Context, tx *db.Tx, code int64) error) error {
+// together each one sees the count that the one before it left. Done says from their PINs, when typed is wrong, that this
+// was already done: then nobody was wrong. It is nil where that cannot be.
+func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, done func(pins []orgdb.PinsOfRow) bool, then func(ctx context.Context, tx *db.Tx, code int64) error) error {
+	if who.Staff <= 0 { // what a request can say, and an Actor cannot be
+		return errNoStaff
+	}
 	free, err := s.inside.take(ctx)
 	if err != nil {
 		return err
@@ -59,6 +63,7 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 			return err // not looked at and not counted
 		}
 		hash, code, wrong, result := "", int64(0), errWrongPIN, "wrong"
+		var pins []orgdb.PinsOfRow
 		if source == byCode {
 			c, err := q.PinCodeOf(ctx, who.Staff)
 			if err != nil && !db.NoRow(err) {
@@ -66,8 +71,7 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 			}
 			hash, code, wrong = c.Hash, c.ID, errWrongCode
 		} else {
-			pins, err := q.PinsOf(ctx, who.Staff)
-			if err != nil {
+			if pins, err = q.PinsOf(ctx, who.Staff); err != nil {
 				return err
 			}
 			if len(pins) == 0 {
@@ -75,13 +79,18 @@ func (s *Service) try(ctx context.Context, who db.Actor, source, typed string, t
 			}
 			hash = pins[0].Hash
 		}
-		if matches(hash, typed) {
+		right := matches(hash, typed)
+		again := !right && done != nil && done(pins)
+		if right || again {
 			result = "right"
 		}
 		if err := q.AddPinTry(ctx, orgdb.AddPinTryParams{Staff: who.Staff, Device: who.Device, Source: source, Result: result}); err != nil {
 			return err
 		}
-		if result == "right" {
+		if again {
+			return nil
+		}
+		if right {
 			return then(ctx, tx, code)
 		}
 		if refusal, err = pausedPIN(ctx, tx, who.Staff); refusal == nil {
@@ -137,7 +146,7 @@ func (s *Service) setPINWithCode(ctx context.Context, at Session, staff int64, c
 		return badPIN("code", "ใส่รหัสตั้ง PIN เป็นตัวเลข 8 หลัก")
 	}
 	who := db.Actor{Shop: at.Shop, Staff: staff, Device: at.Device}
-	return s.try(ctx, who, byCode, code, func(ctx context.Context, tx *db.Tx, code int64) error { return setPIN(ctx, tx, pin, code) })
+	return s.try(ctx, who, byCode, code, nil, func(ctx context.Context, tx *db.Tx, code int64) error { return setPIN(ctx, tx, pin, code) })
 }
 
 func (s *Service) changePIN(ctx context.Context, who db.Actor, old, pin string) error {
@@ -147,7 +156,11 @@ func (s *Service) changePIN(ctx context.Context, who db.Actor, old, pin string) 
 	if !pinForm.MatchString(old) {
 		return badPIN("pin", msgPINForm)
 	}
-	return s.try(ctx, who, byChange, old, func(ctx context.Context, tx *db.Tx, _ int64) error { return setPIN(ctx, tx, pin, 0) })
+	// The answer to the first request was lost. Both PINs have to fit, or this would be a second guess for one try.
+	done := func(pins []orgdb.PinsOfRow) bool {
+		return len(pins) > 1 && matches(pins[1].Hash, old) && matches(pins[0].Hash, pin)
+	}
+	return s.try(ctx, who, byChange, old, done, func(ctx context.Context, tx *db.Tx, _ int64) error { return setPIN(ctx, tx, pin, 0) })
 }
 
 // codeMinutes is how long a code can be used. The query AddPinCode has the same.
