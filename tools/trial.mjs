@@ -4,11 +4,12 @@
 // What must hold is in test/scenarios/chores.md.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, globSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { constants as files, existsSync, globSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { constants, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseEnv } from 'node:util'
 import { git, refuse, Refused, root as here, run as output } from './run.mjs'
 import { sameAsRepo, treeOf } from './verify.mjs'
 
@@ -16,34 +17,42 @@ const windows = process.platform === 'win32'
 const label = 'pharmaflow.trial'
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 // Settings of the caller that would lead the copy back to the repository, or belong to the caller's own run.
-const forget = Object.fromEntries(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'CMD', 'DB', 'TREE', 'FILE', 'WORKERS', 'NODE_TEST_CONTEXT'].map((name) => [name, undefined]))
+const forget = Object.fromEntries(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'CMD', 'DB', 'TREE', 'FILE', 'WORKERS', 'DIR', 'ISSUE', 'COMMENT', 'NODE_TEST_CONTEXT'].map((name) => [name, undefined]))
+// What run.mjs took from .env, and the database for development wherever its address came from.
+const ofThisMachine = () => Object.fromEntries([...Object.keys(existsSync(join(here, '.env')) ? parseEnv(readFileSync(join(here, '.env'), 'utf8')) : {}), ...Object.keys(process.env).filter((name) => name.startsWith('PF_'))].map((name) => [name, undefined]))
 
 export class Stopped extends Error {
   constructor(signal) { super(`ถูกหยุดด้วย ${signal}`); this.signal = signal }
 }
 
 /** Runs a command. It and everything it started end together: when it ends, at the limit, or when the tool is stopped. */
-export function inGroup(cwd, file, args, { signal, limit, started, ...options } = {}) {
+export function inGroup(cwd, file, args, { signal, limit, patience = 10_000, started, ...options } = {}) {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { cwd, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], ...options })
     const text = { stdout: [], stderr: [] }
     for (const from of ['stdout', 'stderr']) child[from]?.on('data', (d) => text[from].push(d))
+    // Whether any of them was still there. 0 only asks.
     const kill = (how) => {
       if (windows) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
-      else try { process.kill(-child.pid, how) } catch { /* ended already */ }
+      else try { return process.kill(-child.pid, how) } catch { /* ended already */ }
+      return false
     }
     let force
     let late = false
-    const stop = (how) => { kill(how); force ??= setTimeout(kill, 10_000, 'SIGKILL') }
+    let gone
+    const stop = (how) => { kill(how); force ??= setTimeout(kill, patience, 'SIGKILL') }
+    // The first of them may end long before the others have cleaned up.
+    const others = async () => { while (force && kill(0)) await wait(50); kill('SIGKILL') }
     const asked = () => stop(signal.reason.signal)
     const timer = limit && setTimeout(() => { late = true; stop('SIGTERM') }, limit)
     const end = () => { clearTimeout(force); clearTimeout(timer); signal?.removeEventListener('abort', asked) }
     signal?.addEventListener('abort', asked)
     child.on('error', (e) => { end(); reject(e) })
     child.on('spawn', () => started?.(child.pid))
-    child.on('exit', () => kill('SIGKILL'))
-    child.on('close', (code, how) => {
+    child.on('exit', () => { gone = others() })
+    child.on('close', async (code, how) => {
+      await gone
       end()
       if (signal?.aborted) reject(signal.reason)
       else resolve({ code: code ?? 128 + constants.signals[how], late, stdout: Buffer.concat(text.stdout).toString('utf8'), stderr: Buffer.concat(text.stderr).toString('utf8') })
@@ -66,8 +75,8 @@ function save(records, record) {
 }
 
 /**
- * use({ code, home, run, database }): code is the copy, home the folder around it. run is inGroup in the copy.
- * database() makes a new, empty PostgreSQL for what runs from then on, and removes the one before.
+ * use({ code, home, run }): code is the copy, home the folder around it. run is inGroup in the copy.
+ * db: with a new, empty PostgreSQL. Without it nothing in there reaches the one that all worktrees share.
  */
 export async function trial(root, { tree, db, signal, docker = realDocker, log = console.error }, use) {
   const id = randomBytes(16).toString('hex')
@@ -76,23 +85,21 @@ export async function trial(root, { tree, db, signal, docker = realDocker, log =
   const note = (more) => save(records, Object.assign(record, more))
   // What the command leaves among the temporary files goes with the trial.
   const temporary = join(record.folder, 'tmp')
-  let env = { ...process.env, ...forget, PF_TRIALS: records, TMPDIR: temporary, TMP: temporary, TEMP: temporary }
+  const env = {
+    ...process.env, ...forget, ...ofThisMachine(), PF_TRIALS: records, TMPDIR: temporary, TMP: temporary, TEMP: temporary,
+    // There is no such file, so docker compose stops and says its name.
+    COMPOSE_FILE: join(record.folder, 'ที่ทดลองใช้ฐานข้อมูลร่วมไม่ได้ ให้ใส่ DB=1'), COMPOSE_PROJECT_NAME: `pf-trial-${id}`,
+  }
   let failed
   let result
   try {
     note()
     const code = await copy(root, record, tree, log)
     mkdirSync(temporary)
-    const database = async () => {
-      const left = await removeContainers(record, docker, note)
-      if (left.length) refuse(left.join('\n'))
-      const url = await postgres(root, record, docker, note, signal)
-      env = { ...env, PF_DEV_DATABASE_URL: url, PF_TEST_DATABASE_URL: url }
-    }
     const run = (file, args, options) => inGroup(code, file, args, { env, signal, ...options, started: (child) => { note({ child }); options?.started?.(child) } })
     signal?.throwIfAborted()
-    if (db) await database()
-    result = await use({ code, home: record.folder, run, database })
+    if (db) env.PF_DEV_DATABASE_URL = env.PF_TEST_DATABASE_URL = await postgres(code, record, docker, note, signal)
+    result = await use({ code, home: record.folder, run })
   } catch (e) {
     failed = e
   }
@@ -117,20 +124,34 @@ async function copy(root, { id, folder }, tree, log) {
   writeFileSync(join(code, '.git/objects/info/alternates'), `${git(root, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], forget)}\n`)
   git(code, ['reset', '--quiet', '--hard', commit], forget)
 
-  // Copied and not linked: packages of this repo are links in there, and have to lead to the copy.
+  // Copied and not linked. Packages of this repo are links in there, on Windows with the whole path, and have to
+  // lead to the copy.
+  const real = realpathSync(root)
   for (const f of globSync(['node_modules', '*/node_modules', 'packages/*/node_modules'], { cwd: root })) {
-    if (existsSync(dirname(join(code, f)))) await cp(join(root, f), join(code, f), { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
+    const [from, to] = [join(root, f), join(code, f)]
+    if (!existsSync(dirname(to))) continue
+    const whole = new Map()
+    for (const link of [from, ...readdirSync(from, { recursive: true, withFileTypes: true }).filter((e) => e.isSymbolicLink()).map((e) => join(e.parentPath, e.name))]) {
+      if (!lstatSync(link).isSymbolicLink()) continue
+      const at = existsSync(link) ? relative(real, realpathSync(link)) : undefined
+      if (at?.startsWith('..') || isAbsolute(at ?? '')) refuse(`${relative(root, link)} ชี้ออกไปนอก worktree นี้ ให้ลบแล้วรัน make setup`)
+      if (isAbsolute(readlinkSync(link))) whole.set(link, at)
+    }
+    // A filter makes this several times slower.
+    await cp(from, to, { recursive: true, verbatimSymlinks: true, mode: files.COPYFILE_FICLONE, ...(whole.size && { filter: (x) => !whole.has(x) }) })
+    for (const [link, at] of whole) if (at !== undefined) symlinkSync(join(code, at), join(code, relative(root, link)), 'junction')
   }
   try { sameAsRepo(code) } catch (e) { log(e.message) }
-  // The tools of tools/pinned.mjs, each a link: a new version that the copy installs stays in the copy.
+  // The tools of tools/pinned.mjs. All worktrees share them, so these are copied too.
   const tools = join(dirname(gitFolder(root)), '.tools')
   mkdirSync(join(code, '.tools'), { recursive: true })
-  if (existsSync(tools)) for (const name of readdirSync(tools)) if (/-v\d+\.\d+\.\d+$/.test(name)) symlinkSync(join(tools, name), join(code, '.tools', name), 'junction')
+  if (existsSync(tools)) for (const name of readdirSync(tools)) if (/-v\d+\.\d+\.\d+$/.test(name)) await cp(join(tools, name), join(code, '.tools', name), { recursive: true, mode: files.COPYFILE_FICLONE })
   return code
 }
 
-async function postgres(root, record, docker, note, signal) {
-  const image = /^\s*image:\s*(postgres:\S+)/m.exec(readFileSync(join(root, 'compose.yaml'), 'utf8'))[1]
+async function postgres(code, record, docker, note, signal) {
+  const compose = join(code, 'compose.yaml')
+  const image = (existsSync(compose) && /^\s*image:\s*(postgres:\S+)/m.exec(readFileSync(compose, 'utf8'))?.[1]) || refuse('โค้ดชุดนี้ไม่มี image ของ PostgreSQL ใน compose.yaml จึงใช้ DB=1 ไม่ได้')
   const password = randomBytes(16).toString('hex')
   // null: Docker is making one, and it carries the number of this trial.
   note({ containers: [null] })
@@ -180,8 +201,12 @@ function removeFolder({ id, folder }) {
     else if (!ours || !existsSync(mark) || readFileSync(mark, 'utf8') !== id) return [`${folder} ไม่ใช่ของที่จดไว้ ไม่ลบ`]
     else {
       // The number goes last, so that a removal that stopped halfway can go on.
-      for (const f of readdirSync(folder)) if (f !== 'id') rmSync(join(folder, f), { recursive: true, force: true, maxRetries: 5 })
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
+      const all = () => { for (const f of [...readdirSync(folder).filter((f) => f !== 'id'), '.']) rmSync(join(folder, f), { recursive: true, force: true, maxRetries: 5 }) }
+      try { all() } catch {
+        // Go lets nobody write in the folders of its modules.
+        if (!windows) spawnSync('chmod', ['-R', 'u+rwx', folder], { stdio: 'ignore' })
+        all()
+      }
     }
     return []
   } catch (e) {
@@ -212,7 +237,8 @@ export function left(root) {
       if (e.code === 'ENOENT') return []
       record = { id, folder: join(realpathSync(tmpdir()), `pf-trial-${id}`), containers: [null] }
     }
-    const pid = [record.pid, record.child].find(alive)
+    // Its whole group: the shell of the command may have ended before the rest.
+    const pid = [record.pid, windows ? record.child : -record.child].find(alive)
     return [{ record, pid, busy: pid !== undefined }]
   })
 }
@@ -222,7 +248,7 @@ export async function clean(root, { docker = realDocker, log = console.log } = {
   const problems = []
   const all = left(root)
   for (const { record, busy, pid } of all) {
-    if (busy) log(`ข้าม ${record.folder} ยังทำงานอยู่ (pid ${pid})`)
+    if (busy) log(`ข้าม ${record.folder} ยังทำงานอยู่ (pid ${Math.abs(pid)}) ถ้าโปรแกรมเลขนี้ไม่ใช่ของที่ทดลอง เช่น หลังเปิดเครื่องใหม่ ให้รันอีกครั้งเมื่อโปรแกรมนั้นจบ`)
     else {
       const more = await remove(recordsOf(root), record, docker, false)
       log(more.length ? more.join('\n') : `ลบแล้ว ${record.folder}`)
@@ -254,11 +280,11 @@ export function tellLeft(root, log = console.error) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  // Make hands these over as settings, so the command reaches no shell but the one in the copy.
+  // The Makefile hands these over as they were typed, so no shell and not make itself runs a part of them here.
   const { CMD, DB, TREE } = process.env
   await stoppable(async (signal) => {
     if (process.argv[2] === 'clean') return await clean(here) ? 0 : 1
-    if (!CMD?.trim()) refuse('บอกคำสั่งที่จะลอง เช่น make trial CMD="go test ./internal/..." · ขอฐานข้อมูลด้วย DB=1 · ใช้โค้ดชุดอื่นด้วย TREE=<commit>')
+    if (!CMD?.trim()) refuse('บอกคำสั่งที่จะลอง เช่น make trial CMD=\'go test ./internal/...\' · ขอฐานข้อมูลด้วย DB=1 · ใช้โค้ดชุดอื่นด้วย TREE=<commit>')
     tellLeft(here)
     return trial(here, { tree: TREE, db: DB && DB !== '0', signal }, async ({ code, run }) => {
       console.error(`ที่ทดลอง ${code}`)

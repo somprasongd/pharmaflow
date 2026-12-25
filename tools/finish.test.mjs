@@ -1,6 +1,6 @@
 // Tests of make finish. See test/scenarios/chores.md.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -28,9 +28,9 @@ function jobs(t) {
   const calls = []
   const lines = []
   const boxes = { 5: '- [x] done\n- [ ] ลองกับเครื่องจริง\n', 6: '- [x] done\n' }
-  const gh = (args) => { calls.push(args); return JSON.stringify({ body: boxes[args[2]] ?? assert.fail('no such issue') }) }
+  const gh = (args) => { calls.push(args); job.asked?.(); return JSON.stringify({ body: boxes[args[2]] ?? assert.fail('no such issue') }) }
   const state = () => [w, job, other].map((x) => existsSync(x.root)).concat(w.git('for-each-ref', 'refs/heads'))
-  return { w, job, other, merged, calls, lines, state, run: (folder = job.root) => finish(folder, { gh, log: (l) => lines.push(l) }) }
+  return { w, job, other, merged, calls, lines, state, run: (folder = job.root) => finish(folder, { root: w.root, gh, log: (l) => lines.push(l) }) }
 }
 const branches = (r) => r.git('for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n')
 
@@ -50,6 +50,33 @@ test('chores/S15 the worktree and its local branch go, and nothing else', (t) =>
   assert.notEqual(w.onGitHub('job'), '', 'the branch on GitHub is not ours to remove')
   assert.match(lines.join('\n'), /#5 ยังไม่ติ๊ก 1 ข้อ.*\n- \[ \] ลองกับเครื่องจริง\n#6 ไม่มีข้อที่ยังไม่ติ๊ก/)
   assert.ok(calls.every((c) => c.slice(0, 2).join(' ') === 'issue view'), 'it only reads')
+})
+
+test('chores/S15 a branch that was sent under its own name goes too', (t) => {
+  const { w, job, merged, run } = jobs(t)
+  job.git('branch', '--quiet', '--set-upstream-to=origin/job')
+  merged()
+  // GitHub removed the branch after the merge, and the main folder is behind and on the work of somebody else.
+  w.git('--git-dir', w.remote, 'update-ref', '-d', 'refs/heads/job')
+  w.git('switch', '--quiet', 'work')
+  const [head, main] = [w.git('rev-parse', 'HEAD'), w.git('rev-parse', 'main')]
+  run()
+  assert.deepEqual(branches(w), ['main', 'other', 'work'])
+  assert.deepEqual([w.git('rev-parse', 'HEAD'), w.git('rev-parse', 'main'), w.git('symbolic-ref', '--short', 'HEAD').trim()], [head, main, 'work'])
+  assert.doesNotMatch(w.git('config', '--list', '--local'), /branch\.job\./)
+})
+
+test('chores/S15 a branch that cannot go is said, and so are the boxes', (t) => {
+  const { w, job, merged, run, lines } = jobs(t)
+  merged()
+  job.write('.verify/pr.md', 'Add job\n\nCloses #5\n')
+  const head = job.git('rev-parse', 'HEAD').trim()
+  // As when another Git is busy with it.
+  writeFileSync(join(w.root, '.git/refs/heads/job.lock'), '')
+  assert.throws(() => run(), new RegExp(`git update-ref -d refs/heads/job ${head}`))
+  assert.equal(existsSync(job.root), false)
+  assert.ok(branches(w).includes('job'))
+  assert.match(lines.join('\n'), /ลองกับเครื่องจริง/)
 })
 
 test('chores/S15 what is not known about the boxes is said', (t) => {
@@ -84,6 +111,29 @@ test('chores/S16 nothing goes while something would be lost, or when nobody can 
   job.git('switch', '--quiet', '--detach')
   stays(/ไม่ได้อยู่บน branch/)
   job.git('switch', '--quiet', 'job')
+  // This machine alone hides it.
+  writeFileSync(join(w.root, '.git/info/exclude'), 'secret.txt\n')
+  job.write('secret.txt', 'x\n')
+  stays(/secret\.txt/)
+  job.remove('secret.txt')
+  // Another worktree in a folder that the repository ignores.
+  job.write('.verify/x', '')
+  w.git('worktree', 'add', '--quiet', '--detach', join(job.root, '.verify/inside'), 'main')
+  stays(/อยู่ข้างใน[\s\S]*inside/)
+  w.git('worktree', 'remove', join(job.root, '.verify/inside'))
+  w.git('worktree', 'add', '--quiet', '--force', join(w.root, '.verify/twice'), 'job')
+  stays(/branch เดียวกัน/)
+  w.git('worktree', 'remove', join(w.root, '.verify/twice'))
+  const theirs = jobs(t)
+  theirs.merged()
+  stays(/ไม่ใช่ worktree ของ repo นี้/, theirs.job.root)
+  assert.ok(existsSync(theirs.job.root))
+  // Written while the tool was looking.
+  job.write('.verify/pr.md', 'Add job\n\nCloses #5\n')
+  job.asked = () => job.write('docs/late.md', 'x\n')
+  stays(/late|untracked/)
+  job.asked = undefined
+  job.remove('docs/late.md')
   renameSync(w.remote, `${w.remote}-away`)
   stays(/ติดต่อ GitHub ไม่ได้/)
   renameSync(`${w.remote}-away`, w.remote)

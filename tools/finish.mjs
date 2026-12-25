@@ -2,7 +2,7 @@
 // (docs/design/11-ai-sdlc.md section 2). It asks Git and never forces, and it changes nothing on GitHub.
 // What must hold is in test/scenarios/chores.md.
 import { readFileSync, realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { github } from './ready.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
@@ -27,9 +27,9 @@ function open(folder, gh) {
   })
 }
 
-/** folder: any path of the worktree to remove. */
-export function finish(folder, { gh, log = console.log }) {
-  const all = worktrees(folder)
+/** folder: any path of the worktree to remove. root: of the repository that it has to belong to. */
+export function finish(folder, { root = here, gh, log = console.log }) {
+  const all = worktrees(root)
   const top = realpathSync(git(folder, ['rev-parse', '--show-toplevel']))
   const mine = all.findIndex((w) => quietly(() => realpathSync(w.worktree)) === top)
   if (mine < 0) refuse(`${top} ไม่ใช่ worktree ของ repo นี้`)
@@ -37,7 +37,14 @@ export function finish(folder, { gh, log = console.log }) {
   const { branch: ref } = all[mine]
   const branch = ref?.replace(/^refs\/heads\//, '')
   if (!branch || branch === 'main') refuse('worktree นี้ไม่ได้อยู่บน branch ของงาน')
+  const others = all.filter((_, i) => i !== mine)
+  if (others.some((w) => w.branch === ref)) refuse(`มี worktree อื่นอยู่บน branch เดียวกัน: ${branch}`)
+  // Git ignores the folder that they are in, and would remove them without a word.
+  const inside = others.map((w) => w.worktree).filter((w) => { const at = quietly(() => relative(top, realpathSync(w))); return at && !at.startsWith('..') && !isAbsolute(at) })
+  if (inside.length) refuse(`มี worktree อื่นอยู่ข้างใน ให้ย้ายหรือจบงานนั้นก่อน:\n${inside.join('\n')}`)
   if (git(top, ['rev-parse', 'HEAD^{tree}']) !== treeOf(top)) refuse(`มีไฟล์ที่ยังไม่ commit ใน ${top}`)
+  const hidden = git(top, ['ls-files', '--others', '--exclude-per-directory=.gitignore'])
+  if (hidden) refuse(`มีไฟล์ที่การตั้งค่า Git ของเครื่องนี้ซ่อนไว้ ไม่ได้อยู่ใน repo:\n${hidden.split('\n').slice(0, 10).join('\n')}`)
 
   // What this machine remembers of main may be old.
   try { git(top, ['fetch', '--quiet', '--prune', 'origin']) } catch (e) { refuse(`ติดต่อ GitHub ไม่ได้ จึงไม่รู้ว่า merge แล้วหรือยัง:\n${e.stderr || e.message}`) }
@@ -48,11 +55,15 @@ export function finish(folder, { gh, log = console.log }) {
 
   const boxes = open(top, gh)
   const [{ worktree: home }] = all
-  // Without --force and with -d, Git looks once more itself. It is told to compare with main on GitHub, because
-  // the main folder may be behind.
+  // Without --force Git looks once more itself.
   git(home, ['worktree', 'remove', top])
-  git(home, ['-c', `branch.${branch}.remote=origin`, '-c', `branch.${branch}.merge=refs/heads/main`, 'branch', '--quiet', '-d', branch])
-  log(`ลบ ${top} และ branch ${branch} ในเครื่องแล้ว\n${boxes.join('\n')}`)
+  log(`ลบ ${top} แล้ว\n${boxes.join('\n')}`)
+  // Not git branch -d, which asks what the main folder is on or where the branch was sent, and not main on GitHub.
+  // This removes the branch only while it is at the commit that was looked for above.
+  const last = ['update-ref', '-d', ref, head]
+  try { git(home, last) } catch (e) { throw new Error(`branch ${branch} ยังอยู่ในเครื่อง ลบด้วย git ${last.join(' ')}\n${e.stderr || e.message}`) }
+  quietly(() => git(home, ['config', '--local', '--remove-section', `branch.${branch}`]))
+  log(`ลบ branch ${branch} ในเครื่องแล้ว`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
