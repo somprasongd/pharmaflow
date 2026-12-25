@@ -329,7 +329,7 @@ func listen(ctx context.Context, pool *pgxpool.Pool, store *files.Store) (err er
 		return errLate
 	}
 	go tryStorage(ctx, store) // nobody waits for it: the shop sells without pictures
-	app := server.New(version, pool, web.Files())
+	app := server.New(version, pool, web.Files(), store)
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)
 		return nil

@@ -1,9 +1,10 @@
 // Package files keeps pictures and PDFs outside the database, in a folder or in a storage with the S3 protocol
-// (docs/adr/0017-file-storage.md). What it does not do is in docs/design/08-tech-stack.md section 11: the row of a
-// file, who may open it, and who did.
+// (docs/adr/0017-file-storage.md). A Store is the storage alone. A Shelf adds the row of each file, and is what the
+// program uses. Which person may open a kind of file is in internal/server/files.go. What is not done yet is in
+// docs/design/08-tech-stack.md section 11.
 //
-// The caller first puts the file and then saves its row. Nothing here may hold up a sale: call it outside the
-// transaction of a sale, and when it gives ErrUnavailable keep the picture and try again later.
+// Nothing here may hold up a sale: call it outside the transaction of a sale, and when it gives ErrUnavailable keep the
+// picture and try again later.
 package files
 
 import (
@@ -55,6 +56,9 @@ func KnownToLog() {
 	log.Known(ErrDamaged, "files: the file is not what was stored")
 	log.Known(ErrKey, "files: the key does not open this file")
 	log.Known(ErrName, "files: not a name of a stored file")
+	log.Known(ErrKind, "files: no rule says yet how this kind of file is kept")
+	log.Known(ErrNone, "files: there is no such file for this shop")
+	log.Known(ErrBusy, "files: too many files are open")
 	log.Known(ErrUnchecked, "files: not known whether others can get at the files there")
 	log.Known(ErrSize, "files: larger than 10 MB")
 	log.Known(ErrPixels, "files: a picture of more than 65 million pixels")

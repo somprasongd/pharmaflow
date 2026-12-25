@@ -130,7 +130,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 
 	t.Run("log/S7 a page breaks while the address holds customer data", func(t *testing.T) {
 		all := logged(t)
-		app := server.New("1.2.3", data.App, brokenDisk{func() error { panic(everything) }})
+		app := server.New("1.2.3", data.App, brokenDisk{func() error { panic(everything) }}, nil)
 		status, _, body := send(t, app, request(t, http.MethodGet, ""))
 		text := all()
 		if status != 500 {
@@ -146,7 +146,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 		other := dbtest.As(t, "no_such_database", "pharmaflow_app")
 		req := request(t, http.MethodGet, "")
 		req.URL.Path = "/api/health"
-		status, header, _ := send(t, server.New("1.2.3", other, built), req)
+		status, header, _ := send(t, server.New("1.2.3", other, built, nil), req)
 		text := all()
 		if status != 503 {
 			t.Error(status)
@@ -157,7 +157,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 
 	t.Run("log/S7 requests that are wrong or not even HTTP", func(t *testing.T) {
 		all := logged(t)
-		app := server.New("1.2.3", data.App, built)
+		app := server.New("1.2.3", data.App, built, nil)
 		send(t, app, request(t, http.MethodPost, `{"name":"`+everything+`"`))
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -204,7 +204,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 	// These two add an address to the real server, because no module keeps customers yet.
 	t.Run("log/S8 the database refuses a row", func(t *testing.T) {
 		all := logged(t)
-		app := server.New("1.2.3", data.App, built)
+		app := server.New("1.2.3", data.App, built, nil)
 		for i, sql := range []string{
 			`insert into customer_madeup values ($1), ($1)`, // "Key (name)=(...) already exists" is in the detail
 			`select $1::text::bigint`,                       // the value is in the message
@@ -237,7 +237,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 	t.Run("log/S9 the code breaks with a customer in hand", func(t *testing.T) {
 		type customer struct{ Name, Allergy string }
 		all := logged(t)
-		app := server.New("1.2.3", data.App, built)
+		app := server.New("1.2.3", data.App, built, nil)
 		values := []any{everything, customer{everything, everything}, errors.New(everything), map[string]string{everything: everything}}
 		for i, value := range values {
 			app.Post(fmt.Sprintf("/test/%d/*", i), func(fiber.Ctx) error { panic(value) })
@@ -267,7 +267,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 			{"return a nil error of Fiber", func() error { var e *fiber.Error; return e }, `"types":["*fiber.Error"]`},
 		} {
 			all := logged(t)
-			app := server.New("1.2.3", data.App, built)
+			app := server.New("1.2.3", data.App, built, nil)
 			app.Post("/test/*", func(fiber.Ctx) error { return c.fail() })
 			req := request(t, http.MethodPost, everything)
 			req.URL.Path = "/test/x"
@@ -289,7 +289,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 
 	t.Run("log/S15 the same bad request again and again", func(t *testing.T) {
 		all := logged(t)
-		app := server.New("1.2.3", data.App, built)
+		app := server.New("1.2.3", data.App, built, nil)
 		app.Post("/test/*", func(fiber.Ctx) error { return fiber.ErrBadGateway })
 		app.Post("/other/*", func(fiber.Ctx) error { panic(everything) })
 		for n := range 61 {
@@ -312,7 +312,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 
 	t.Run("log/S10 Fiber writes a line of its own", func(t *testing.T) {
 		all := logged(t)
-		server.New("1.2.3", data.App, built)
+		server.New("1.2.3", data.App, built, nil)
 		fiberlog.Errorf("bad value %s", everything)
 		text := all()
 		private(t, text)
@@ -323,7 +323,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 func TestRequestID(t *testing.T) {
 	t.Run("log/S12 the answer and the log line have the same number", func(t *testing.T) {
 		all := logged(t)
-		app := server.New("1.2.3", nil, brokenDisk{func() error { panic(everything) }})
+		app := server.New("1.2.3", nil, brokenDisk{func() error { panic(everything) }}, nil)
 		_, first, _ := send(t, app, request(t, http.MethodGet, ""))
 		_, second, _ := send(t, app, request(t, http.MethodGet, ""))
 		a, b := first.Get("X-Request-Id"), second.Get("X-Request-Id")

@@ -41,6 +41,8 @@ const (
 	Dispense   Right = "dispense-controlled"
 	ViewCost   Right = "view-cost"
 	ManageShop Right = "manage-shop"
+	ViewHealth Right = "view-health"
+	OpenHealth Right = "open-health-when-needed"
 )
 
 type line struct {
@@ -90,8 +92,8 @@ var table = []line{
 		{"view-customers", "ดูชื่อลูกค้า และประวัติซื้อของลูกค้าที่ยินยอม", of(Owner, Pharmacist, Assistant), Logged}}},
 	{"ดูข้อมูลสุขภาพอื่น นอกจากประวัติซื้อ", []right{
 		{"view-allergies", "ดูแพ้ยา", of(Pharmacist, Assistant), 0},
-		{"view-health", "ดูข้อมูลสุขภาพทั้งหมด", of(Pharmacist), 0},
-		{"open-health-when-needed", "เปิดข้อมูลสุขภาพเมื่อจำเป็น ลงบันทึกทุกครั้ง", of(Owner), Logged}}},
+		{ViewHealth, "ดูข้อมูลสุขภาพทั้งหมด", of(Pharmacist), 0},
+		{OpenHealth, "เปิดข้อมูลสุขภาพเมื่อจำเป็น ลงบันทึกทุกครั้ง", of(Owner), Logged}}},
 	{"บันทึกความยินยอมเรื่องสุขภาพ และรับการถอนหรือคำตอบว่าไม่ยินยอม ซึ่งมีผลทันที (04 ข้อ 5)", []right{
 		{"record-health-consent", "บันทึกความยินยอมเรื่องสุขภาพ และรับการถอน", of(Owner, Pharmacist, Assistant), 0}}},
 	{"รับทราบการถอนหรือไม่ยินยอมเรื่องสุขภาพ แล้วลบข้อมูลที่ล็อกไว้", []right{{"erase-locked-health", "", of(Pharmacist), Licensed}}},
