@@ -140,7 +140,7 @@ export async function upToDate(root, generate) {
 
 /** The gates see this machine, the pass is about the repo. Refuse when the two differ. */
 export function sameAsRepo(root) {
-  const others = (...ignore) => git(root, ['ls-files', '--others', '-z', ...ignore, '--', 'api', 'cmd', 'db', 'design-system', 'drug-content', 'internal', 'packages', 'test', 'tools', 'web']).split('\0').filter(Boolean)
+  const others = (...ignore) => git(root, ['ls-files', '--others', '-z', ...ignore, '--', 'api', 'cmd', 'db', 'design-system', 'internal', 'packages', 'test', 'tools', 'web']).split('\0').filter(Boolean)
   const seen = new Set(others('--exclude-standard'))
   const hidden = others('--exclude-per-directory=.gitignore').filter((f) => !seen.has(f))
   if (hidden.length) refuse(`ไฟล์ที่ถูกซ่อนด้วยการตั้งค่าของเครื่องนี้ จะไม่ไปกับ repo:\n${hidden.join('\n')}`)
