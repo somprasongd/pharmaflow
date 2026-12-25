@@ -5,19 +5,20 @@ import { getGetMeUrl, getMe, lockDevice } from '@/api/org'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
-import { owed, read, write } from './between-tabs'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { changed, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
 import { useActivity } from './use-activity'
 
 // asking: no answer yet. locking and lock-failed: covered until the server has taken the lock, whatever else it says.
 type At = { at: 'asking' | 'no-answer' | 'sign-in' | 'who' | 'locking' | 'lock-failed' } | { at: 'open'; me: Me }
 /** With another round everything under the gate starts anew: loaded data, dialogs and forms. */
-type State = At & { round: number }
+type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean }
 
 const isSame = (a: Me, b: Me) => a.id === b.id && a.shop === b.shop && a.deviceCode === b.deviceCode
-const go = (now: State, to: At): State => {
-  if (now.at === 'open' && to.at === 'open' && isSame(now.me, to.me)) return { ...to, round: now.round }
-  return now.at === to.at && to.at !== 'open' ? now : { ...to, round: now.round + 1 }
+const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' && to.at !== 'open' && to.at !== 'sign-in'): State => {
+  if (now.at === 'open' && to.at === 'open' && isSame(now.me, to.me)) return { ...to, round: now.round, isPinLost: isPinLost || now.isPinLost }
+  return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost }
 }
 const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
@@ -40,13 +41,15 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const isSending = useRef(false)
   /** This tab has a lock to send, also when the browser keeps nothing. */
   const isMine = useRef(false)
-  const [isPinLost, setPinLost] = useState(false)
+  /** The newest thing that the server said, in words that leave no doubt. */
+  const known = useRef<At>(undefined)
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
     const mine = ++asked.current
     const to = await whereWeAre()
     if (mine !== asked.current) return
+    if (to.at !== 'no-answer') known.current = to
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
   }, [])
   const askAgain = useCallback(() => ask(true), [ask])
@@ -62,23 +65,38 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     if (isLocked) {
       isMine.current = false
       write(owed, null)
+      write(unsure, null, 'sessionStorage')
+      known.current = { at: 'who' }
       // Whoever was asked before this may still say that the person is there.
       asked.current++
     }
     setState((now) => (isLocking(now) ? go(now, { at: isLocked ? 'who' : 'lock-failed' }) : now))
   }, [])
 
-  function lock() {
-    setState((now) => go(now, { at: 'locking' }))
-    setPinLost(false)
+  const startLock = useCallback((isPinLost?: boolean) => {
+    setState((now) => go(now, { at: 'locking' }, isPinLost))
     isMine.current = true
     write(owed, '1')
     void sendLock()
-  }
+  }, [sendLock])
+  const lock = () => startLock()
+
   /** The server may have unlocked for a PIN whose answer never came. */
-  function onLost() {
-    lock()
-    setPinLost(true)
+  const onLost = useCallback(async (staff: number) => {
+    write(unsure, `${staff}`, 'sessionStorage')
+    known.current = undefined
+    const mine = ++asked.current
+    const answer = await whereWeAre()
+    const to = (mine === asked.current ? undefined : known.current) ?? answer
+    if (to.at !== 'open' || to.me.id === staff) return startLock(true)
+    // Somebody else unlocked in another window. They are not to be locked for this.
+    write(unsure, null, 'sessionStorage')
+    setState((now) => (isLocking(now) ? now : go(now, to, true)))
+  }, [startLock])
+
+  function onChange() {
+    write(changed, `${Date.now()}`)
+    return askAgain()
   }
 
   /** The lock of another tab is over. Whoever is there now starts with nothing of the last person. */
@@ -102,7 +120,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   }, [isOwed, sendLock, release])
 
   useEffect(() => {
-    void (read(owed) ? sendLock() : askAgain())
+    const lost = read(unsure, 'sessionStorage')
+    void (read(owed) ? sendLock() : lost ? onLost(Number(lost)) : askAgain())
     // Another tab may have locked it, or somebody else may be there now.
     const cover = () => setState((now) => (now.at === 'sign-in' || isLocking(now) ? now : go(now, { at: 'locking' })))
     const onVisible = () => {
@@ -113,6 +132,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     }
     // Both the start and the end of a lock arrive, however short it was.
     const onStorage = ({ key, newValue }: StorageEvent) => {
+      if (key === changed && !isMine.current && !read(owed)) release()
       if (key !== owed) return
       if (newValue) cover()
       else if (!isSending.current) release()
@@ -132,18 +152,25 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       removeEventListener('storage', onStorage)
       if (globalThis.fetch === watched) globalThis.fetch = send
     }
-  }, [ask, askAgain, sendLock, release])
+  }, [ask, askAgain, onLost, sendLock, release])
 
   return <Round key={state.round}>{content()}</Round>
 
   function content() {
-    if (state.at === 'open') return <Open me={state.me} onIdle={lock}>{children(state.me, lock)}</Open>
+    if (state.at === 'open') return (
+      <Open me={state.me} onIdle={lock}>
+        {children(state.me, lock)}
+        {state.isPinLost && (
+          <ConfirmDialog title={`${state.me.name} ใช้เครื่องนี้อยู่`} description="PIN ที่ใส่เมื่อครู่ไม่ได้คำตอบจากเซิร์ฟเวอร์ คุณจึงยังไม่ได้เข้าใช้ งานที่ทำต่อที่จอนี้จะเป็นของคนที่ใช้อยู่" confirm="สลับคน" cancel={`ใช้ต่อในชื่อ ${state.me.name}`} onConfirm={lock} onCancel={() => setState((now) => ({ ...now, isPinLost: false }))} />
+        )}
+      </Open>
+    )
     return <Front>{front()}</Front>
   }
   function front() {
     switch (state.at) {
-      case 'sign-in': return <SignIn onDone={askAgain} />
-      case 'who': return <Who isPinLost={isPinLost} onChange={() => { setPinLost(false); return askAgain() }} onLost={onLost} />
+      case 'sign-in': return <SignIn onDone={onChange} />
+      case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLost={onLost} />
       case 'locking': return <p role="status">กำลังล็อก…</p>
       case 'lock-failed': return (
         <Covered title="ยังล็อกไม่สำเร็จ" action="ลองล็อกอีกครั้ง" onAction={lock}>

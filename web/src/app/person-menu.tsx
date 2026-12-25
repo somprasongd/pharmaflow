@@ -1,17 +1,20 @@
-import { Lock, Users, X } from 'lucide-react'
+import { KeyRound, Lock, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
 import { Avatar } from '@/features/org/avatar'
+import { ChangePin } from '@/features/org/new-pin'
 import { roleNames } from '@/features/org/staff-form'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 
-/** Who is there, and the way out. Both buttons lock: the next person starts at the list of names. */
+/** Who is there, their PIN, and the way out. The last two buttons lock: the next person starts at the list of names. */
 export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
   const [open, setOpen] = useState(false)
+  const [isChanging, setChanging] = useState(false)
+  const [isChanged, setChanged] = useState(false)
   return (
     <>
-      <Button variant="bar" size="icon-sm" className="ml-auto" aria-label={`บัญชีของ ${me.name}`} title={me.name} aria-haspopup="dialog" onClick={() => setOpen(true)}><Avatar name={me.name} /></Button>
+      <Button variant="bar" size="icon-sm" className="ml-auto" aria-label={`บัญชีของ ${me.name}`} title={me.name} aria-haspopup="dialog" onClick={() => { setChanged(false); setOpen(true) }}><Avatar name={me.name} /></Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
@@ -19,12 +22,14 @@ export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
             <IconButton label="ปิด" onClick={() => setOpen(false)}><X className="size-5" /></IconButton>
           </DialogHeader>
           <div className="flex flex-col gap-3 px-5 py-4">
-            <DialogDescription className="text-muted-foreground">{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />เครื่อง {me.deviceCode} · {me.device} · {me.shop}</DialogDescription>
+            <DialogDescription className="text-muted-foreground">{isChanged && <strong className="block text-foreground">เปลี่ยน PIN แล้ว</strong>}{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />เครื่อง {me.deviceCode} · {me.device} · {me.shop}</DialogDescription>
+            <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>
           </div>
         </DialogContent>
       </Dialog>
+      {isChanging && <ChangePin onDone={() => { setChanging(false); setChanged(true); setOpen(true) }} onCancel={() => { setChanging(false); setOpen(true) }} />}
     </>
   )
 }

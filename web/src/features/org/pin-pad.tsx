@@ -1,28 +1,26 @@
 import { Delete } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { unlockDevice } from '@/api/org'
 import { Button } from '@/ui/button'
-import { Countdown, noAnswer, type useAttempt } from './attempt'
+import { Countdown, type Attempt } from './attempt'
 
-const LENGTH = 6
 /** In milliseconds. A scanner that works as a keyboard is faster between two keys, a person is slower. */
 const quickestPerson = 50
 const modifiers = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']
 
 type PinPadProps = {
-  staffId: number
-  attempt: ReturnType<typeof useAttempt>
-  onDone: () => Promise<void>
-  /** No answer came, so the server may have unlocked. */
-  onLost: () => void
+  label: string
+  length?: number
+  attempt: Attempt
+  /** At the last digit. The digits are gone from here when it ends. */
+  onFull: (digits: string) => Promise<void>
 }
 
-/** Sends the PIN of this person at the last digit. The page shows only how many digits there are. */
-export function PinPad({ staffId, attempt, onDone, onLost }: PinPadProps) {
+/** For a PIN or a code. The page shows only how many digits there are. */
+export function PinPad({ label, length = 6, attempt, onFull }: PinPadProps) {
   const digits = useRef('')
   const [count, setCount] = useState(0)
   const lastKey = useRef(-Infinity)
-  const { send, refusal, setRefusal, busy, secondsLeft } = attempt
+  const { refusal, setRefusal, busy, secondsLeft } = attempt
   const isOff = busy || secondsLeft > 0
 
   function put(next: string) {
@@ -31,20 +29,15 @@ export function PinPad({ staffId, attempt, onDone, onLost }: PinPadProps) {
   }
   async function add(digit: string) {
     // The last digit is there until the answer comes, also before the next render.
-    if (isOff || digits.current.length === LENGTH) return
+    if (isOff || digits.current.length === length) return
     setRefusal(undefined)
     put(digits.current + digit)
-    if (digits.current.length < LENGTH) return
-    const refused = await send(async () => {
-      const answer = await unlockDevice({ staffId, pin: digits.current }, { signal: AbortSignal.timeout(10_000) })
-      if (answer.status < 300) await onDone()
-      return answer
-    })
-    if (refused) put('')
-    if (refused === noAnswer) onLost()
+    if (digits.current.length < length) return
+    await onFull(digits.current)
+    put('')
   }
   function remove() {
-    if (!isOff && digits.current.length < LENGTH) put(digits.current.slice(0, -1))
+    if (!isOff && digits.current.length < length) put(digits.current.slice(0, -1))
   }
 
   function onKey(event: KeyboardEvent) {
@@ -56,7 +49,7 @@ export function PinPad({ staffId, attempt, onDone, onLost }: PinPadProps) {
     if (isScanned) {
       // Enter at the end of a code would press the button that has the focus.
       event.preventDefault()
-      if (isOff || digits.current.length === LENGTH) return
+      if (isOff || digits.current.length === length) return
       put('')
       setRefusal({ code: '', message: 'ใส่ PIN จากเครื่องสแกนไม่ได้ กดทีละตัว' })
     } else if (digit) {
@@ -74,13 +67,13 @@ export function PinPad({ staffId, attempt, onDone, onLost }: PinPadProps) {
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <p className="text-sm text-muted-foreground">ใส่ PIN {LENGTH} หลัก</p>
+      <p aria-live="polite" className="text-sm text-muted-foreground">{label}</p>
       <div role="img" aria-label={`ใส่แล้ว ${count} หลัก`} className="flex gap-3">
-        {Array.from({ length: LENGTH }, (_, index) => <span key={index} className={`size-3.5 rounded-full border border-input ${index < count ? 'bg-primary' : 'bg-card'}`} />)}
+        {Array.from({ length: length }, (_, index) => <span key={index} className={`size-3.5 rounded-full border border-input ${index < count ? 'bg-primary' : 'bg-card'}`} />)}
       </div>
       {/* Always there, so a screen reader hears the words arrive. */}
       <div className="flex min-h-12 flex-col items-center text-center text-md">
-        <p role="alert" className="font-semibold">{refusal?.message}</p>
+        <p role="alert" className="font-semibold">{refusal?.fields?.[0]?.message ?? refusal?.message}</p>
         <p role="status" className="text-muted-foreground">{busy && 'กำลังตรวจ…'}</p>
         <Countdown seconds={secondsLeft} />
       </div>

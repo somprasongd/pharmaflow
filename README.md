@@ -55,7 +55,7 @@ make dev-shop
 make dev
 ```
 
-Open http://127.0.0.1:5173. The page asks for the account of an owner first, and then for the PIN of a person. There is no screen to set the first PIN yet: only the API has it. There are no pharmacy features yet.
+Open http://127.0.0.1:5173. The page asks for the account of an owner first, and then for the PIN of a person. For the first PIN, choose the name, then "ตั้ง PIN ด้วยรหัสจากเจ้าของ" and "ออกรหัสด้วยบัญชีเจ้าของ": the account of the owner gives a code to set it with. There are no pharmacy features yet.
 
 `make dev-shop` makes a made-up shop with its first owner, once for each database. It asks for the names, a login name and a password of at least 15 characters. Do not use a password that you use elsewhere.
 
