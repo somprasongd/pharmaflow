@@ -90,6 +90,7 @@ var (
 			insert into drugref.interaction_pair values (4, 1, 2, '{eye}', '{eye}', 'x', true, 'avoid', 'x', 'x'); insert into drugref.interaction_gap values (1, 'x');
 			insert into drugref.legal_item values ('x', 'x', 'x', 'x', 1); insert into drugref.legal_rule values (5, 'legal_class', 1, '{eye}', 'x', true);
 			insert into drugref.legal_exception values ('x', '{x}', 'x', 'x', 'x');`,
+		13: `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
 	}
 )
 
@@ -277,6 +278,24 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 func TestMigrateFromEarlierVersion(t *testing.T) {
 	for _, wrong := range upgrades(t, data, changed, 0) {
 		t.Errorf("db/S17 %s", wrong)
+	}
+}
+
+// Nobody can know which entries of an earlier version one transaction wrote.
+func TestOldEntriesGetNoNumber(t *testing.T) {
+	d := dbtest.Empty(t)
+	if err := db.MigrateTo(t.Context(), d.Owner, 11); err != nil {
+		t.Fatal(err)
+	}
+	const more = `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`
+	exec(t, d.Owner, data[3]+more+more)
+	if _, err := db.Migrate(t.Context(), d.Owner); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d.Owner, more)
+	const numbers = "select concat(write_id, '/', transaction_id is not null) from platform.audit_log order by id"
+	if got := list(t, d.Owner, numbers); !slices.Equal(got, []string{"/f", "/f", "1/t"}) {
+		t.Errorf("SYS-06/S22 got %q", got)
 	}
 }
 
