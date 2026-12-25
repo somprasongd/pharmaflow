@@ -71,7 +71,11 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 	if err != nil {
 		return "", nil, err
 	}
-	shops, err := s.ownedShops(ctx, owner)
+	before, _, err := s.find(ctx, old)
+	if err != nil {
+		return "", nil, err
+	}
+	shops, err := s.ownedShops(ctx, owner, before.id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -87,10 +91,6 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 	if len(shops) > 1 || f.device == nil && f.name == nil {
 		return "", shops, nil
 	}
-	before, _, err := s.find(ctx, old)
-	if err != nil {
-		return "", nil, err
-	}
 	who := db.Actor{Shop: shops[0].id, Staff: owner}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
@@ -105,7 +105,7 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 		if err := audit.Do(ctx, tx, deviceSignedIn, ""); err != nil {
 			return err
 		}
-		device, err := chooseDevice(ctx, q, f, owner)
+		device, err := chooseDevice(ctx, q, f, owner, before.id)
 		if err != nil {
 			return err
 		}
@@ -113,11 +113,7 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 		if before.Shop == who.Shop { // this browser stops being the other device
 			left = before.id
 		}
-		// The older session first: a PIN on its way there waits for this row, or finds it ended.
-		if err := q.EndSession(ctx, orgdb.EndSessionParams{By: owner, Device: device, Session: left}); err != nil {
-			return err
-		}
-		if err := q.LockScreens(ctx, orgdb.LockScreensParams{Why: "signed_out", Device: device}); err != nil {
+		if err := endSession(ctx, tx, owner, device, left); err != nil {
 			return err
 		}
 		token = newToken()
@@ -126,11 +122,53 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 	if err != nil {
 		return "", nil, err
 	}
+	if before.id != 0 && before.Shop != who.Shop {
+		// This owner may have no part in the shop that the browser leaves, so nobody of that shop does it. When it
+		// fails, the browser hears so and stays there.
+		leaves := db.Actor{Shop: before.Shop, Device: before.Device, Job: "sign-in"}
+		if err := s.db.Write(ctx, leaves, func(ctx context.Context, tx *db.Tx) error {
+			if err := audit.Do(ctx, tx, deviceSignedOut, ""); err != nil {
+				return err
+			}
+			return endSession(ctx, tx, owner, 0, before.id)
+		}); err != nil {
+			return "", nil, err
+		}
+	}
 	return token, nil, nil
 }
 
-// chooseDevice finds or adds the device of the form, after LockDevices.
-func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner int64) (int64, error) {
+// signOut ends the session of a device. It takes the account of an owner, or anybody at the counter could stop the shop.
+func (s *Service) signOut(ctx context.Context, at Session, token, login, password string) error {
+	owner, err := s.proveOwner(ctx, s.inside, token, login, password)
+	if err != nil {
+		return err
+	}
+	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+		if may, err := lockAuthority(ctx, tx); err != nil {
+			return err
+		} else if may.owner == "" {
+			return ErrForbidden
+		}
+		if err := audit.Do(ctx, tx, deviceSignedOut, ""); err != nil {
+			return err
+		}
+		return endSession(ctx, tx, owner, 0, at.id)
+	})
+}
+
+// endSession ends the session of a device, or the one with this id, and who works in it. The session first: a PIN on
+// its way there waits for this row, or finds it ended.
+func endSession(ctx context.Context, tx *db.Tx, by, device, session int64) error {
+	q := orgdb.New(tx)
+	if err := q.EndSession(ctx, orgdb.EndSessionParams{By: by, Device: device, Session: session}); err != nil {
+		return err
+	}
+	return q.LockScreens(ctx, orgdb.LockScreensParams{Why: "signed_out", Device: device})
+}
+
+// chooseDevice finds or adds the device of the form, after LockDevices. Mine is the session of the browser that asks.
+func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner, mine int64) (int64, error) {
 	if f.device == nil {
 		n, err := q.CountDevices(ctx)
 		if err != nil {
@@ -142,7 +180,7 @@ func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner int
 		}
 		return id, err
 	}
-	all, err := q.ListDevices(ctx)
+	all, err := q.ListDevices(ctx, mine)
 	if err != nil {
 		return 0, err
 	}
@@ -164,8 +202,8 @@ func deviceCode(n int64) (code string) {
 	return code
 }
 
-// ownedShops are the shops that somebody owns and may manage today.
-func (s *Service) ownedShops(ctx context.Context, staff int64) (all []shopChoice, err error) {
+// ownedShops are the shops that somebody owns and may manage today. Mine is the session of the browser that asks.
+func (s *Service) ownedShops(ctx context.Context, staff, mine int64) (all []shopChoice, err error) {
 	ids, err := s.db.ShopsOf(ctx, staff)
 	if err != nil {
 		return nil, err
@@ -186,7 +224,7 @@ func (s *Service) ownedShops(ctx context.Context, staff int64) (all []shopChoice
 			if one.name, err = q.ShopName(ctx); err != nil {
 				return err
 			}
-			one.devices, err = q.ListDevices(ctx)
+			one.devices, err = q.ListDevices(ctx, mine)
 			all = append(all, one)
 			return err
 		})

@@ -272,7 +272,8 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 }
 
 const listDevices = `-- name: ListDevices :many
-select d.id, d.code, d.name, exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and s.ended_at is null) as in_use
+select d.id, d.code, d.name, exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id
+  and s.id <> $1::bigint and org.session_lives(s.shop_id, s.id)) as in_use
 from org.device d where d.shop_id = org.shop() and d.revoked_at is null order by char_length(d.code), d.code
 `
 
@@ -283,8 +284,9 @@ type ListDevicesRow struct {
 	InUse bool
 }
 
-func (q *Queries) ListDevices(ctx context.Context) ([]ListDevicesRow, error) {
-	rows, err := q.db.Query(ctx, listDevices)
+// In use: by another browser than the one with the session mine, which can still work there.
+func (q *Queries) ListDevices(ctx context.Context, mine int64) ([]ListDevicesRow, error) {
+	rows, err := q.db.Query(ctx, listDevices, mine)
 	if err != nil {
 		return nil, err
 	}

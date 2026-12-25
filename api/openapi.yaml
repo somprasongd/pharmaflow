@@ -150,6 +150,24 @@ paths:
           description: Signed in. The cookie holds the session, and no script can read it
         default:
           $ref: "#/components/responses/Problem"
+  /api/device/sign-out:
+    post:
+      tags: [org]
+      operationId: signOutDevice
+      x-permission: device
+      summary: Stop using this browser as a device of the shop
+      description: >-
+        An owner of the shop proves who they are with the account. 403 wrong_login or forbidden, or 429 password_paused, and nothing changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnerAccount" }
+      responses:
+        "204":
+          description: Signed out. The cookie is gone
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device:
     get:
       tags: [org]
@@ -179,7 +197,7 @@ paths:
             schema: { $ref: "#/components/schemas/Unlock" }
       responses:
         "204":
-          description: Unlocked
+          description: Unlocked. It sends the cookie of the session again, which then lasts as long as a new one
         default:
           $ref: "#/components/responses/Problem"
   /api/device/lock:

@@ -298,6 +298,9 @@ type LockDeviceJSONRequestBody = Nothing
 // SignInDeviceJSONRequestBody defines body for SignInDevice for application/json ContentType.
 type SignInDeviceJSONRequestBody = DeviceSignIn
 
+// SignOutDeviceJSONRequestBody defines body for SignOutDevice for application/json ContentType.
+type SignOutDeviceJSONRequestBody = OwnerAccount
+
 // UnlockDeviceJSONRequestBody defines body for UnlockDevice for application/json ContentType.
 type UnlockDeviceJSONRequestBody = Unlock
 
@@ -339,6 +342,9 @@ type ServerInterface interface {
 	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
 	// (POST /api/device/sign-in)
 	SignInDevice(c fiber.Ctx) error
+	// SignOutDevice Stop using this browser as a device of the shop
+	// (POST /api/device/sign-out)
+	SignOutDevice(c fiber.Ctx) error
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(c fiber.Ctx) error
@@ -445,6 +451,24 @@ func (siw *ServerInterfaceWrapper) SignInDevice(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.SignInDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SignOutDevice operation middleware
+func (siw *ServerInterfaceWrapper) SignOutDevice(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SignOutDevice(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -777,6 +801,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/device/sign-in", wrapper.SignInDevice)
 
+	router.Post(options.BaseURL+"/api/device/sign-out", wrapper.SignOutDevice)
+
 	router.Get(options.BaseURL+"/api/device", wrapper.GetLockScreen)
 
 	router.Post(options.BaseURL+"/api/device/unlock", wrapper.UnlockDevice)
@@ -914,6 +940,34 @@ type SignInDevicedefaultJSONResponse struct {
 }
 
 func (response SignInDevicedefaultJSONResponse) VisitSignInDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SignOutDeviceRequestObject struct {
+	Body *SignOutDeviceJSONRequestBody
+}
+
+type SignOutDeviceResponseObject interface {
+	VisitSignOutDeviceResponse(ctx fiber.Ctx) error
+}
+
+type SignOutDevice204Response struct {
+}
+
+func (response SignOutDevice204Response) VisitSignOutDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SignOutDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignOutDevicedefaultJSONResponse) VisitSignOutDeviceResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1278,6 +1332,9 @@ type StrictServerInterface interface {
 	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
 	// (POST /api/device/sign-in)
 	SignInDevice(ctx context.Context, request SignInDeviceRequestObject) (SignInDeviceResponseObject, error)
+	// SignOutDevice Stop using this browser as a device of the shop
+	// (POST /api/device/sign-out)
+	SignOutDevice(ctx context.Context, request SignOutDeviceRequestObject) (SignOutDeviceResponseObject, error)
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(ctx context.Context, request UnlockDeviceRequestObject) (UnlockDeviceResponseObject, error)
@@ -1471,6 +1528,45 @@ func (sh *strictHandler) SignInDevice(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(SignInDeviceResponseObject); ok {
 		if err := validResponse.VisitSignInDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SignOutDevice operation middleware
+func (sh *strictHandler) SignOutDevice(ctx fiber.Ctx) error {
+	var request SignOutDeviceRequestObject
+
+	var body SignOutDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SignOutDevice(ctx.Context(), request.(SignOutDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignOutDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SignOutDeviceResponseObject); ok {
+		if err := validResponse.VisitSignOutDeviceResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -845,6 +845,107 @@ export const useSignInDevice = <TError = ProblemResponse,
       > => {
       return useMutation(getSignInDeviceMutationOptions(options), queryClient);
     }
+    export type signOutDeviceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type signOutDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type signOutDeviceResponseSuccess = (signOutDeviceResponse204) & {
+  headers: Headers;
+};
+export type signOutDeviceResponseError = (signOutDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type signOutDeviceResponse = (signOutDeviceResponseSuccess | signOutDeviceResponseError)
+
+export const getSignOutDeviceUrl = () => {
+
+
+
+
+  return `/api/device/sign-out`
+}
+
+/**
+ * An owner of the shop proves who they are with the account. 403 wrong_login or forbidden, or 429 password_paused, and nothing changes.
+ * @summary Stop using this browser as a device of the shop
+ */
+export const signOutDevice = async (ownerAccount: OwnerAccount, options?: RequestInit): Promise<signOutDeviceResponse> => {
+
+  const res = await fetch(getSignOutDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownerAccount)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: signOutDeviceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as signOutDeviceResponse
+}
+
+
+
+
+
+export const getSignOutDeviceMutationKey = () => ['signOutDevice'] as const;
+
+export const getSignOutDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutDevice>>, TError,SignOutDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof signOutDevice>>, TError,SignOutDeviceMutationVariables, TContext> => {
+
+const mutationKey = getSignOutDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOutDevice>>, SignOutDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  signOutDevice(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignOutDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof signOutDevice>>>
+    export type SignOutDeviceMutationBody = OwnerAccount
+    export type SignOutDeviceMutationError = ProblemResponse
+    export type SignOutDeviceMutationVariables = {data: OwnerAccount}
+
+    /**
+ * An owner of the shop proves who they are with the account. 403 wrong_login or forbidden, or 429 password_paused, and nothing changes.
+ * @summary Stop using this browser as a device of the shop
+ */
+export const useSignOutDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutDevice>>, TError,SignOutDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signOutDevice>>,
+        TError,
+        SignOutDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSignOutDeviceMutationOptions(options), queryClient);
+    }
     export type getLockScreenResponse200 = {
   data: LockScreen
   status: 200
