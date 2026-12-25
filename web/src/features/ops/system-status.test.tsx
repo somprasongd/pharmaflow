@@ -22,3 +22,13 @@ test('an unreachable server never shows the last good answer', () => {
   expect(html).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้')
   expect(html).not.toContain('พร้อมใช้งาน')
 })
+
+test('an answer without a reason, as from a proxy, still says what is wrong', () => {
+  const fromProxy = { status: 502, data: {}, headers } as unknown as Parameters<typeof toStatus>[0]
+  expect(text(fromProxy, false)).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้')
+})
+
+test('a problem is read out once, not twice', () => {
+  const html = text(undefined, true)
+  expect(html.match(/ (aria-live|role)="(polite|status|alert)"/g)).toEqual([' aria-live="polite"'])
+})
