@@ -106,6 +106,9 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if status, text := b.send(t, "GET", "/api/me", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
 		t.Errorf("SYS-03/S10 who am I, locked: %d %s", status, text)
 	}
+	if status, text := b.send(t, "GET", "/api/shop", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
+		t.Errorf("SYS-01/S4 the shop, locked: %d %s", status, text)
+	}
 	unlock := func(pin string) string { return fmt.Sprintf(`{"staffId":1,"pin":%q}`, pin) }
 	if status, text := b.send(t, "POST", "/api/device/unlock", unlock(firstPIN)); status != 409 || !strings.Contains(text, `"code":"no_pin"`) {
 		t.Errorf("SYS-03/S31 no PIN yet: %d %s", status, text)
@@ -133,6 +136,14 @@ func TestFromFirstShopToWork(t *testing.T) {
 		t.Errorf("SYS-03/S15 a right that this person does not have: %s", me)
 	}
 	b.must(t, 200, "GET", "/api/staff", "") // a real right, through a real session
+	b.must(t, 204, "POST", "/api/shop/change", `{"version":1,"details":{"name":"ร้านสมมติ","addressShort":null,"taxAddress":null,"province":null,"phone":"0","licenseNo":null,"licenseHours":null,"taxBranch":null}}`)
+	b.must(t, 204, "POST", "/api/legal-entity/change", `{"version":1,"details":{"kind":"company","name":"บริษัทสมมติ","taxId":null,"vatRegistered":false,"vatRate":null}}`)
+	if text := b.must(t, 200, "GET", "/api/shop", ""); !strings.Contains(text, `"phone":"0"`) || !strings.Contains(text, `"kind":"company"`) || !strings.Contains(text, `"version":2`) {
+		t.Errorf("SYS-01/S1 %s", text)
+	}
+	if status, text := b.send(t, "POST", "/api/legal-entity/change", `{"version":2,"details":{"kind":null,"name":"x","taxId":"1","vatRegistered":null,"vatRate":null}}`); status != 422 || !strings.Contains(text, `"details.taxId"`) {
+		t.Errorf("SYS-01/S3 %d %s", status, text)
+	}
 	b.must(t, 204, "POST", "/api/me/pin", fmt.Sprintf(`{"pin":%q,"newPin":%q}`, firstPIN, secondPIN))
 	b.must(t, 204, "POST", "/api/device/active", "{}")
 	b.must(t, 204, "POST", "/api/device/lock", "{}")

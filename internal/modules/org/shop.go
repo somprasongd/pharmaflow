@@ -1,0 +1,189 @@
+package org
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"regexp"
+	"strings"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+// The details as the forms show them. nil: not known.
+type (
+	shopForm   = orgdb.ReadShopRow
+	entityForm = orgdb.ReadLegalEntityRow
+)
+
+type shopDetails struct {
+	shop       shopForm
+	entity     entityForm
+	otherShops int64 // of the same legal entity
+	mayEntity  bool  // the caller owns all of those
+}
+
+var (
+	errDetailsChanged = problem.New(problem.Conflict, "changed", "มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
+	errSharedDetails  = problem.New(problem.Forbidden, "other_shops", "ข้อมูลนิติบุคคลใช้ร่วมกันทุกสาขา แก้ได้เฉพาะคนที่เป็นเจ้าของทุกสาขาของนิติบุคคลนี้")
+	errTaxIDTaken     = problem.Field{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้กับนิติบุคคลนี้ไม่ได้"}
+
+	taxIDForm = regexp.MustCompile(`^[0-9]{13}$`)
+	taxIDOnly = strings.NewReplacer(" ", "", "-", "", "๐", "0", "๑", "1", "๒", "2", "๓", "3", "๔", "4", "๕", "5", "๖", "6", "๗", "7", "๘", "8", "๙", "9")
+)
+
+// shopDetails is everything. The handler leaves out what the caller may not see.
+func (s *Service) shopDetails(ctx context.Context, who db.Actor) (d shopDetails, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		q := orgdb.New(r)
+		if d.shop, err = q.ReadShop(ctx); err != nil {
+			return err
+		}
+		if d.entity, err = q.ReadLegalEntity(ctx); err != nil {
+			return err
+		}
+		others, err := q.OtherShops(ctx)
+		d.otherShops, d.mayEntity = others.Shops, others.Mine
+		return err
+	})
+	return d, err
+}
+
+func (s *Service) changeShop(ctx context.Context, who db.Actor, f shopForm) error {
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		q, f := orgdb.New(tx), f
+		if _, err := lockAuthority(ctx, tx); err != nil {
+			return err
+		}
+		if err := q.LockShop(ctx); err != nil {
+			return err
+		}
+		now, err := q.ReadShop(ctx)
+		if err != nil {
+			return err
+		} else if now.Version != f.Version {
+			return errDetailsChanged
+		}
+		var wrong wrongDetails
+		wrong.name(&f.Name)
+		wrong.text("addressShort", &f.AddressShort, 200)
+		wrong.text("taxAddress", &f.TaxAddress, 300)
+		wrong.text("province", &f.Province, 50)
+		wrong.text("phone", &f.Phone, 50)
+		wrong.text("licenseNo", &f.LicenseNo, 50)
+		wrong.text("licenseHours", &f.LicenseHours, 200)
+		wrong.text("taxBranch", &f.TaxBranch, 50)
+		if len(wrong) > 0 {
+			return problem.Wrong(wrong...)
+		}
+		if reflect.DeepEqual(now, f) {
+			return nil
+		}
+		action := shopChanged
+		if !same(now.LicenseNo, f.LicenseNo) || !same(now.LicenseHours, f.LicenseHours) {
+			action = licenceChanged
+		}
+		if err := audit.Do(ctx, tx, action, ""); err != nil {
+			return err
+		}
+		return q.SaveShop(ctx, orgdb.SaveShopParams{Name: f.Name, AddressShort: f.AddressShort, TaxAddress: f.TaxAddress, Province: f.Province,
+			Phone: f.Phone, LicenseNo: f.LicenseNo, LicenseHours: f.LicenseHours, TaxBranch: f.TaxBranch, By: who.Staff})
+	})
+}
+
+// changeEntity needs an owner of the other shops too: what it saves counts there at once.
+func (s *Service) changeEntity(ctx context.Context, who db.Actor, f entityForm) error {
+	err := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		q, f := orgdb.New(tx), f
+		if _, err := lockAuthority(ctx, tx); err != nil {
+			return err
+		}
+		if others, err := q.OtherShops(ctx); err != nil {
+			return err
+		} else if !others.Mine {
+			return errSharedDetails
+		}
+		if err := q.LockLegalEntity(ctx); err != nil {
+			return err
+		}
+		now, err := q.ReadLegalEntity(ctx)
+		if err != nil {
+			return err
+		} else if now.Version != f.Version {
+			return errDetailsChanged
+		}
+		if wrong := cleanEntity(&f); len(wrong) > 0 {
+			return problem.Wrong(wrong...)
+		}
+		if reflect.DeepEqual(now, f) {
+			return nil
+		}
+		action := entityChanged
+		if !reflect.DeepEqual([]any{now.VatRegistered, now.VatRate}, []any{f.VatRegistered, f.VatRate}) {
+			action = vatChanged
+		}
+		if err := audit.Do(ctx, tx, action, ""); err != nil {
+			return err
+		}
+		return q.SaveLegalEntity(ctx, orgdb.SaveLegalEntityParams{Kind: f.Kind, Name: f.Name, TaxID: f.TaxID, VatRegistered: f.VatRegistered, VatRate: f.VatRate, By: who.Staff})
+	})
+	if db.Violated(err) == "legal_entity_tax_id_once" {
+		return problem.Wrong(errTaxIDTaken)
+	}
+	return err
+}
+
+func cleanEntity(f *entityForm) (wrong wrongDetails) {
+	if f.Kind != nil && *f.Kind == "" {
+		f.Kind = nil
+	}
+	if f.Kind != nil && *f.Kind != "person" && *f.Kind != "company" {
+		wrong.add("kind", "เลือกบุคคลธรรมดาหรือนิติบุคคล หรือเว้นว่างถ้าไม่ทราบ")
+	}
+	wrong.name(&f.Name)
+	if f.TaxID != nil {
+		no := taxIDOnly.Replace(plain(*f.TaxID))
+		if f.TaxID = &no; no == "" {
+			f.TaxID = nil
+		} else if !taxIDForm.MatchString(no) {
+			wrong.add("taxId", "ใส่เลขประจำตัวผู้เสียภาษี 13 หลัก หรือเว้นว่างถ้าไม่ทราบ")
+		}
+	}
+	switch {
+	case f.VatRate == nil:
+	case f.VatRegistered == nil || !*f.VatRegistered:
+		wrong.add("vatRate", "ใส่อัตราได้เฉพาะเมื่อจด VAT")
+	case *f.VatRate < 1 || *f.VatRate > 10000:
+		wrong.add("vatRate", "ใส่อัตรามากกว่า 0 ไม่เกิน 100% หรือเว้นว่างถ้าไม่ทราบ")
+	}
+	return wrong
+}
+
+// wrongDetails cleans what was typed and says everything that is wrong at once.
+type wrongDetails []problem.Field
+
+func (w *wrongDetails) add(field, message string) {
+	*w = append(*w, problem.Field{Name: field, Message: message})
+}
+
+func (w *wrongDetails) name(s *string) {
+	if *s = plain(*s); !readable(*s, 100) {
+		w.add("name", msgName)
+	}
+}
+
+// text makes nil of a field with nothing in it: nobody knows, or somebody took it out.
+func (w *wrongDetails) text(field string, s **string, most int) {
+	if *s == nil {
+		return
+	}
+	clean := plain(**s)
+	if *s = &clean; clean == "" {
+		*s = nil
+	} else if !readable(clean, most) {
+		w.add(field, fmt.Sprintf("ใส่ข้อความไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
+	}
+}

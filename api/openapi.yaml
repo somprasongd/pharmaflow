@@ -127,6 +127,54 @@ paths:
           description: Open again
         default:
           $ref: "#/components/responses/Problem"
+  /api/shop:
+    get:
+      tags: [org]
+      operationId: getShop
+      x-permission: person
+      summary: The details of this shop and its legal entity
+      responses:
+        "200":
+          description: What receipts and labels show, and the forms for who may manage the shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/shop/change:
+    post:
+      tags: [org]
+      operationId: changeShop
+      x-permission: manage-shop
+      summary: Save the details of this shop as the form shows them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShopChange" }
+      responses:
+        "204":
+          description: Saved. 409 changed when somebody saved after the form was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/legal-entity/change:
+    post:
+      tags: [org]
+      operationId: changeLegalEntity
+      x-permission: manage-shop
+      summary: Save the details of the legal entity. They hold for all its shops
+      description: >-
+        403 other_shops for somebody who does not own every other shop of this legal entity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LegalEntityChange" }
+      responses:
+        "204":
+          description: Saved. 409 changed when somebody saved after the form was read
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device/sign-in:
     post:
       tags: [org]
@@ -457,6 +505,71 @@ components:
           type: array
           description: What holds again when a role is opened
           items: { $ref: "#/components/schemas/RightChange" }
+    Shop:
+      type: object
+      required: [printed]
+      properties:
+        printed: { $ref: "#/components/schemas/ShopPrinted" }
+        forms: { $ref: "#/components/schemas/ShopForms" }
+    ShopPrinted:
+      type: object
+      description: "What receipts, tax documents and labels show. Null: not known"
+      required: [name, addressShort, taxAddress, phone, licenseNo, taxBranch, legalName, vatRegistered, vatRate]
+      properties:
+        name: { type: string }
+        addressShort: { type: [string, "null"] }
+        taxAddress: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        licenseNo: { type: [string, "null"] }
+        taxBranch: { type: [string, "null"] }
+        legalName: { type: string }
+        taxId: { type: string, description: Only when it is known and the legal entity is registered for VAT }
+        vatRegistered: { type: [boolean, "null"] }
+        vatRate: { type: [integer, "null"], format: int32, description: "In hundredths of a percent: 700 is 7%" }
+    ShopForms:
+      type: object
+      description: Only for who may manage the shop
+      required: [shop, legalEntity, otherShops, mayChangeLegalEntity]
+      properties:
+        shop: { $ref: "#/components/schemas/ShopChange" }
+        legalEntity: { $ref: "#/components/schemas/LegalEntityChange" }
+        otherShops: { type: integer, format: int64, description: How many other shops share the details of the legal entity. A change holds for them too }
+        mayChangeLegalEntity: { type: boolean, description: The caller owns all those shops }
+    ShopChange:
+      type: object
+      required: [version, details]
+      properties:
+        version: { type: integer, format: int32, description: The one that came with the form }
+        details: { $ref: "#/components/schemas/ShopDetails" }
+    ShopDetails:
+      type: object
+      description: "Null: not known"
+      required: [name, addressShort, taxAddress, province, phone, licenseNo, licenseHours, taxBranch]
+      properties:
+        name: { type: string }
+        addressShort: { type: [string, "null"], description: For receipts and labels }
+        taxAddress: { type: [string, "null"], description: For tax documents }
+        province: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        licenseNo: { type: [string, "null"] }
+        licenseHours: { type: [string, "null"], description: As the licence of the shop says }
+        taxBranch: { type: [string, "null"] }
+    LegalEntityChange:
+      type: object
+      required: [version, details]
+      properties:
+        version: { type: integer, format: int32, description: The one that came with the form }
+        details: { $ref: "#/components/schemas/LegalEntityDetails" }
+    LegalEntityDetails:
+      type: object
+      description: "Null: not known"
+      required: [kind, name, taxId, vatRegistered, vatRate]
+      properties:
+        kind: { type: [string, "null"], description: person or company }
+        name: { type: string }
+        taxId: { type: [string, "null"], description: 13 digits. Of a person it is the number of the ID card }
+        vatRegistered: { type: [boolean, "null"] }
+        vatRate: { type: [integer, "null"], format: int32, description: "In hundredths of a percent: 700 is 7%. Only when registered for VAT" }
     OwnerAccount:
       type: object
       required: [login, password]

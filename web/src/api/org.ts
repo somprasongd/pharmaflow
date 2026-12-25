@@ -25,6 +25,7 @@ import type {
 
 import type {
   DeviceSignIn,
+  LegalEntityChange,
   LockScreen,
   Me,
   Nothing,
@@ -35,6 +36,8 @@ import type {
   ProblemResponse,
   RightInfo,
   Seen,
+  Shop,
+  ShopChange,
   ShopToSignIn,
   Staff,
   StaffAdded,
@@ -738,6 +741,331 @@ export const useReactivateStaff = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getReactivateStaffMutationOptions(options), queryClient);
+    }
+    export type getShopResponse200 = {
+  data: Shop
+  status: 200
+}
+
+export type getShopResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getShopResponseSuccess = (getShopResponse200) & {
+  headers: Headers;
+};
+export type getShopResponseError = (getShopResponseDefault) & {
+  headers: Headers;
+};
+
+export type getShopResponse = (getShopResponseSuccess | getShopResponseError)
+
+export const getGetShopUrl = () => {
+
+
+
+
+  return `/api/shop`
+}
+
+/**
+ * @summary The details of this shop and its legal entity
+ */
+export const getShop = async ( options?: RequestInit): Promise<getShopResponse> => {
+
+  const res = await fetch(getGetShopUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getShopResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getShopResponse
+}
+
+
+
+
+
+export const getGetShopQueryKey = () => {
+    const queryKey = [
+    `/api/shop`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getShop>>, ProblemResponse>;
+    }
+
+
+export const getGetShopQueryOptions = <TData = Awaited<ReturnType<typeof getShop>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetShopQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getShop>>> = ({ signal }) => getShop({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> }
+}
+
+export type GetShopQueryResult = NonNullable<Awaited<ReturnType<typeof getShop>>>
+export type GetShopQueryError = ProblemResponse
+
+
+/** @summary The details of this shop and its legal entity */
+export function useGetShop<TData = Awaited<ReturnType<typeof getShop>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShop>>,
+          TError,
+          Awaited<ReturnType<typeof getShop>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> }
+/** @summary The details of this shop and its legal entity */
+export function useGetShop<TData = Awaited<ReturnType<typeof getShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShop>>,
+          TError,
+          Awaited<ReturnType<typeof getShop>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> }
+/** @summary The details of this shop and its legal entity */
+export function useGetShop<TData = Awaited<ReturnType<typeof getShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> }
+/** @summary The details of this shop and its legal entity */
+export function useGetShop<TData = Awaited<ReturnType<typeof getShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShop>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> } {
+
+  const queryOptions = getGetShopQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShop>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type changeShopResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeShopResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeShopResponseSuccess = (changeShopResponse204) & {
+  headers: Headers;
+};
+export type changeShopResponseError = (changeShopResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeShopResponse = (changeShopResponseSuccess | changeShopResponseError)
+
+export const getChangeShopUrl = () => {
+
+
+
+
+  return `/api/shop/change`
+}
+
+/**
+ * @summary Save the details of this shop as the form shows them
+ */
+export const changeShop = async (shopChange: ShopChange, options?: RequestInit): Promise<changeShopResponse> => {
+
+  const res = await fetch(getChangeShopUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shopChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeShopResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeShopResponse
+}
+
+
+
+
+
+export const getChangeShopMutationKey = () => ['changeShop'] as const;
+
+export const getChangeShopMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeShop>>, TError,ChangeShopMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeShop>>, TError,ChangeShopMutationVariables, TContext> => {
+
+const mutationKey = getChangeShopMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeShop>>, ChangeShopMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeShop(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeShopMutationResult = NonNullable<Awaited<ReturnType<typeof changeShop>>>
+    export type ChangeShopMutationBody = ShopChange
+    export type ChangeShopMutationError = ProblemResponse
+    export type ChangeShopMutationVariables = {data: ShopChange}
+
+    /** @summary Save the details of this shop as the form shows them */
+export const useChangeShop = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeShop>>, TError,ChangeShopMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeShop>>,
+        TError,
+        ChangeShopMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeShopMutationOptions(options), queryClient);
+    }
+    export type changeLegalEntityResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeLegalEntityResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeLegalEntityResponseSuccess = (changeLegalEntityResponse204) & {
+  headers: Headers;
+};
+export type changeLegalEntityResponseError = (changeLegalEntityResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeLegalEntityResponse = (changeLegalEntityResponseSuccess | changeLegalEntityResponseError)
+
+export const getChangeLegalEntityUrl = () => {
+
+
+
+
+  return `/api/legal-entity/change`
+}
+
+/**
+ * 403 other_shops for somebody who does not own every other shop of this legal entity
+ * @summary Save the details of the legal entity. They hold for all its shops
+ */
+export const changeLegalEntity = async (legalEntityChange: LegalEntityChange, options?: RequestInit): Promise<changeLegalEntityResponse> => {
+
+  const res = await fetch(getChangeLegalEntityUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(legalEntityChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeLegalEntityResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeLegalEntityResponse
+}
+
+
+
+
+
+export const getChangeLegalEntityMutationKey = () => ['changeLegalEntity'] as const;
+
+export const getChangeLegalEntityMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeLegalEntity>>, TError,ChangeLegalEntityMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeLegalEntity>>, TError,ChangeLegalEntityMutationVariables, TContext> => {
+
+const mutationKey = getChangeLegalEntityMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeLegalEntity>>, ChangeLegalEntityMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeLegalEntity(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeLegalEntityMutationResult = NonNullable<Awaited<ReturnType<typeof changeLegalEntity>>>
+    export type ChangeLegalEntityMutationBody = LegalEntityChange
+    export type ChangeLegalEntityMutationError = ProblemResponse
+    export type ChangeLegalEntityMutationVariables = {data: LegalEntityChange}
+
+    /**
+ * 403 other_shops for somebody who does not own every other shop of this legal entity
+ * @summary Save the details of the legal entity. They hold for all its shops
+ */
+export const useChangeLegalEntity = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeLegalEntity>>, TError,ChangeLegalEntityMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeLegalEntity>>,
+        TError,
+        ChangeLegalEntityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeLegalEntityMutationOptions(options), queryClient);
     }
     export type signInDeviceResponse200 = {
   data: ShopToSignIn[]

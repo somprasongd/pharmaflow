@@ -90,6 +90,29 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// LegalEntityChange defines model for LegalEntityChange.
+type LegalEntityChange struct {
+	// Details Null: not known
+	Details LegalEntityDetails `json:"details"`
+
+	// Version The one that came with the form
+	Version int32 `json:"version"`
+}
+
+// LegalEntityDetails Null: not known
+type LegalEntityDetails struct {
+	// Kind person or company
+	Kind *string `json:"kind"`
+	Name string  `json:"name"`
+
+	// TaxId 13 digits. Of a person it is the number of the ID card
+	TaxId *string `json:"taxId"`
+
+	// VatRate In hundredths of a percent: 700 is 7%. Only when registered for VAT
+	VatRate       *int32 `json:"vatRate"`
+	VatRegistered *bool  `json:"vatRegistered"`
+}
+
 // LockScreen defines model for LockScreen.
 type LockScreen struct {
 	Device string           `json:"device"`
@@ -203,6 +226,71 @@ type Seen struct {
 	Version int32 `json:"version"`
 }
 
+// Shop defines model for Shop.
+type Shop struct {
+	// Forms Only for who may manage the shop
+	Forms *ShopForms `json:"forms,omitempty"`
+
+	// Printed What receipts, tax documents and labels show. Null: not known
+	Printed ShopPrinted `json:"printed"`
+}
+
+// ShopChange defines model for ShopChange.
+type ShopChange struct {
+	// Details Null: not known
+	Details ShopDetails `json:"details"`
+
+	// Version The one that came with the form
+	Version int32 `json:"version"`
+}
+
+// ShopDetails Null: not known
+type ShopDetails struct {
+	// AddressShort For receipts and labels
+	AddressShort *string `json:"addressShort"`
+
+	// LicenseHours As the licence of the shop says
+	LicenseHours *string `json:"licenseHours"`
+	LicenseNo    *string `json:"licenseNo"`
+	Name         string  `json:"name"`
+	Phone        *string `json:"phone"`
+	Province     *string `json:"province"`
+
+	// TaxAddress For tax documents
+	TaxAddress *string `json:"taxAddress"`
+	TaxBranch  *string `json:"taxBranch"`
+}
+
+// ShopForms Only for who may manage the shop
+type ShopForms struct {
+	LegalEntity LegalEntityChange `json:"legalEntity"`
+
+	// MayChangeLegalEntity The caller owns all those shops
+	MayChangeLegalEntity bool `json:"mayChangeLegalEntity"`
+
+	// OtherShops How many other shops share the details of the legal entity. A change holds for them too
+	OtherShops int64      `json:"otherShops"`
+	Shop       ShopChange `json:"shop"`
+}
+
+// ShopPrinted What receipts, tax documents and labels show. Null: not known
+type ShopPrinted struct {
+	AddressShort *string `json:"addressShort"`
+	LegalName    string  `json:"legalName"`
+	LicenseNo    *string `json:"licenseNo"`
+	Name         string  `json:"name"`
+	Phone        *string `json:"phone"`
+	TaxAddress   *string `json:"taxAddress"`
+	TaxBranch    *string `json:"taxBranch"`
+
+	// TaxId Only when it is known and the legal entity is registered for VAT
+	TaxId *string `json:"taxId,omitempty"`
+
+	// VatRate In hundredths of a percent: 700 is 7%
+	VatRate       *int32 `json:"vatRate"`
+	VatRegistered *bool  `json:"vatRegistered"`
+}
+
 // ShopToSignIn defines model for ShopToSignIn.
 type ShopToSignIn struct {
 	Devices []DeviceToSignIn `json:"devices"`
@@ -304,8 +392,14 @@ type SignOutDeviceJSONRequestBody = OwnerAccount
 // UnlockDeviceJSONRequestBody defines body for UnlockDevice for application/json ContentType.
 type UnlockDeviceJSONRequestBody = Unlock
 
+// ChangeLegalEntityJSONRequestBody defines body for ChangeLegalEntity for application/json ContentType.
+type ChangeLegalEntityJSONRequestBody = LegalEntityChange
+
 // ChangeMyPinJSONRequestBody defines body for ChangeMyPin for application/json ContentType.
 type ChangeMyPinJSONRequestBody = PinChange
+
+// ChangeShopJSONRequestBody defines body for ChangeShop for application/json ContentType.
+type ChangeShopJSONRequestBody = ShopChange
 
 // AddStaffJSONRequestBody defines body for AddStaff for application/json ContentType.
 type AddStaffJSONRequestBody = StaffInput
@@ -348,6 +442,9 @@ type ServerInterface interface {
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(c fiber.Ctx) error
+	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
+	// (POST /api/legal-entity/change)
+	ChangeLegalEntity(c fiber.Ctx) error
 	// GetMe Who unlocked this device, and what they may do in this shop
 	// (GET /api/me)
 	GetMe(c fiber.Ctx) error
@@ -357,6 +454,12 @@ type ServerInterface interface {
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
+	// GetShop The details of this shop and its legal entity
+	// (GET /api/shop)
+	GetShop(c fiber.Ctx) error
+	// ChangeShop Save the details of this shop as the form shows them
+	// (POST /api/shop/change)
+	ChangeShop(c fiber.Ctx) error
 	// ListStaff Everyone who works or worked in this shop
 	// (GET /api/staff)
 	ListStaff(c fiber.Ctx) error
@@ -500,6 +603,24 @@ func (siw *ServerInterfaceWrapper) UnlockDevice(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ChangeLegalEntity operation middleware
+func (siw *ServerInterfaceWrapper) ChangeLegalEntity(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeLegalEntity(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(c fiber.Ctx) error {
 
@@ -541,6 +662,42 @@ func (siw *ServerInterfaceWrapper) ListRights(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListRights(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetShop operation middleware
+func (siw *ServerInterfaceWrapper) GetShop(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetShop(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeShop operation middleware
+func (siw *ServerInterfaceWrapper) ChangeShop(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeShop(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -799,6 +956,12 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/staff/:id/reactivate", wrapper.ReactivateStaff)
 
+	router.Get(options.BaseURL+"/api/shop", wrapper.GetShop)
+
+	router.Post(options.BaseURL+"/api/shop/change", wrapper.ChangeShop)
+
+	router.Post(options.BaseURL+"/api/legal-entity/change", wrapper.ChangeLegalEntity)
+
 	router.Post(options.BaseURL+"/api/device/sign-in", wrapper.SignInDevice)
 
 	router.Post(options.BaseURL+"/api/device/sign-out", wrapper.SignOutDevice)
@@ -1002,6 +1165,34 @@ func (response UnlockDevicedefaultJSONResponse) VisitUnlockDeviceResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ChangeLegalEntityRequestObject struct {
+	Body *ChangeLegalEntityJSONRequestBody
+}
+
+type ChangeLegalEntityResponseObject interface {
+	VisitChangeLegalEntityResponse(ctx fiber.Ctx) error
+}
+
+type ChangeLegalEntity204Response struct {
+}
+
+func (response ChangeLegalEntity204Response) VisitChangeLegalEntityResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeLegalEntitydefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeLegalEntitydefaultJSONResponse) VisitChangeLegalEntityResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -1080,6 +1271,62 @@ type ListRightsdefaultJSONResponse struct {
 }
 
 func (response ListRightsdefaultJSONResponse) VisitListRightsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetShopRequestObject struct {
+}
+
+type GetShopResponseObject interface {
+	VisitGetShopResponse(ctx fiber.Ctx) error
+}
+
+type GetShop200JSONResponse Shop
+
+func (response GetShop200JSONResponse) VisitGetShopResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetShopdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetShopdefaultJSONResponse) VisitGetShopResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeShopRequestObject struct {
+	Body *ChangeShopJSONRequestBody
+}
+
+type ChangeShopResponseObject interface {
+	VisitChangeShopResponse(ctx fiber.Ctx) error
+}
+
+type ChangeShop204Response struct {
+}
+
+func (response ChangeShop204Response) VisitChangeShopResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeShopdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeShopdefaultJSONResponse) VisitChangeShopResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1338,6 +1585,9 @@ type StrictServerInterface interface {
 	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
 	// (POST /api/device/unlock)
 	UnlockDevice(ctx context.Context, request UnlockDeviceRequestObject) (UnlockDeviceResponseObject, error)
+	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
+	// (POST /api/legal-entity/change)
+	ChangeLegalEntity(ctx context.Context, request ChangeLegalEntityRequestObject) (ChangeLegalEntityResponseObject, error)
 	// GetMe Who unlocked this device, and what they may do in this shop
 	// (GET /api/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -1347,6 +1597,12 @@ type StrictServerInterface interface {
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
+	// GetShop The details of this shop and its legal entity
+	// (GET /api/shop)
+	GetShop(ctx context.Context, request GetShopRequestObject) (GetShopResponseObject, error)
+	// ChangeShop Save the details of this shop as the form shows them
+	// (POST /api/shop/change)
+	ChangeShop(ctx context.Context, request ChangeShopRequestObject) (ChangeShopResponseObject, error)
 	// ListStaff Everyone who works or worked in this shop
 	// (GET /api/staff)
 	ListStaff(ctx context.Context, request ListStaffRequestObject) (ListStaffResponseObject, error)
@@ -1614,6 +1870,45 @@ func (sh *strictHandler) UnlockDevice(ctx fiber.Ctx) error {
 	return nil
 }
 
+// ChangeLegalEntity operation middleware
+func (sh *strictHandler) ChangeLegalEntity(ctx fiber.Ctx) error {
+	var request ChangeLegalEntityRequestObject
+
+	var body ChangeLegalEntityJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeLegalEntity(ctx.Context(), request.(ChangeLegalEntityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeLegalEntity")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeLegalEntityResponseObject); ok {
+		if err := validResponse.VisitChangeLegalEntityResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(ctx fiber.Ctx) error {
 	var request GetMeRequestObject
@@ -1695,6 +1990,70 @@ func (sh *strictHandler) ListRights(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ListRightsResponseObject); ok {
 		if err := validResponse.VisitListRightsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetShop operation middleware
+func (sh *strictHandler) GetShop(ctx fiber.Ctx) error {
+	var request GetShopRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetShop(ctx.Context(), request.(GetShopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetShop")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetShopResponseObject); ok {
+		if err := validResponse.VisitGetShopResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeShop operation middleware
+func (sh *strictHandler) ChangeShop(ctx fiber.Ctx) error {
+	var request ChangeShopRequestObject
+
+	var body ChangeShopJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeShop(ctx.Context(), request.(ChangeShopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeShop")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeShopResponseObject); ok {
+		if err := validResponse.VisitChangeShopResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

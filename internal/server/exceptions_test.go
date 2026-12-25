@@ -19,9 +19,10 @@ var onDevice = map[string]string{
 	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",
 }
 
-// Each of these answers anybody who unlocked the device, without a right, and only about themselves.
+// Each of these answers anybody who unlocked the device, without a right, and only about themselves or what the shop prints for its customers.
 var onPerson = map[string]string{
 	"GET /api/me":             "who you are and what you may do",
+	"GET /api/shop":           "what receipts and labels show. The forms are only in the answer for who may manage the shop (SYS-01/S4)",
 	"POST /api/me/pin":        "your own PIN, with the one from before",
 	"POST /api/device/lock":   "ends only what you opened on this device",
 	"POST /api/device/active": "says that you are still there, on this device",

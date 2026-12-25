@@ -209,16 +209,21 @@ func (h handlers) AddStaff(ctx context.Context, r orgapi.AddStaffRequestObject) 
 }
 
 func (h handlers) ChangeStaff(ctx context.Context, r orgapi.ChangeStaffRequestObject) (orgapi.ChangeStaffResponseObject, error) {
-	err := h.s.changeStaff(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, formOf(r.Body.Person))
-	if p, ok := errors.AsType[*problem.Problem](err); ok && len(p.Fields) > 0 {
-		inside := *p
-		inside.Fields = nil
-		for _, f := range p.Fields { // the form is one part of this request
-			inside.Fields = append(inside.Fields, problem.Field{Name: "person." + f.Name, Message: f.Message})
-		}
-		err = &inside
+	return orgapi.ChangeStaff204Response{}, inside("person", h.s.changeStaff(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, formOf(r.Body.Person)))
+}
+
+// inside names the fields that are wrong for a form that is one part of the request.
+func inside(part string, err error) error {
+	p, ok := errors.AsType[*problem.Problem](err)
+	if !ok || len(p.Fields) == 0 {
+		return err
 	}
-	return orgapi.ChangeStaff204Response{}, err
+	named := *p
+	named.Fields = nil
+	for _, f := range p.Fields {
+		named.Fields = append(named.Fields, problem.Field{Name: part + "." + f.Name, Message: f.Message})
+	}
+	return &named
 }
 
 func (h handlers) DeactivateStaff(ctx context.Context, r orgapi.DeactivateStaffRequestObject) (orgapi.DeactivateStaffResponseObject, error) {
@@ -227,4 +232,40 @@ func (h handlers) DeactivateStaff(ctx context.Context, r orgapi.DeactivateStaffR
 
 func (h handlers) ReactivateStaff(ctx context.Context, r orgapi.ReactivateStaffRequestObject) (orgapi.ReactivateStaffResponseObject, error) {
 	return orgapi.ReactivateStaff204Response{}, h.s.closeStaff(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, true)
+}
+
+// GetShop gives everybody what the shop prints, and the forms to whoever may manage it. The tax number of a person is
+// the number of the ID card, so others see it only when the documents of the shop carry it.
+func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (orgapi.GetShopResponseObject, error) {
+	who := CallerOf(ctx)
+	d, err := h.s.shopDetails(ctx, who.Actor)
+	if err != nil {
+		return nil, err
+	}
+	a, e := d.shop, d.entity
+	out := orgapi.GetShop200JSONResponse{Printed: orgapi.ShopPrinted{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress, Phone: a.Phone,
+		LicenseNo: a.LicenseNo, TaxBranch: a.TaxBranch, LegalName: e.Name, VatRegistered: e.VatRegistered, VatRate: e.VatRate}}
+	if e.VatRegistered != nil && *e.VatRegistered {
+		out.Printed.TaxId = e.TaxID
+	}
+	if who.May(ManageShop) {
+		out.Forms = &orgapi.ShopForms{OtherShops: d.otherShops, MayChangeLegalEntity: d.mayEntity,
+			Shop: orgapi.ShopChange{Version: a.Version, Details: orgapi.ShopDetails{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress,
+				Province: a.Province, Phone: a.Phone, LicenseNo: a.LicenseNo, LicenseHours: a.LicenseHours, TaxBranch: a.TaxBranch}},
+			LegalEntity: orgapi.LegalEntityChange{Version: e.Version, Details: orgapi.LegalEntityDetails{Kind: e.Kind, Name: e.Name, TaxId: e.TaxID,
+				VatRegistered: e.VatRegistered, VatRate: e.VatRate}}}
+	}
+	return out, nil
+}
+
+func (h handlers) ChangeShop(ctx context.Context, r orgapi.ChangeShopRequestObject) (orgapi.ChangeShopResponseObject, error) {
+	in := r.Body.Details
+	return orgapi.ChangeShop204Response{}, inside("details", h.s.changeShop(ctx, CallerOf(ctx).Actor, shopForm{Name: in.Name, AddressShort: in.AddressShort,
+		TaxAddress: in.TaxAddress, Province: in.Province, Phone: in.Phone, LicenseNo: in.LicenseNo, LicenseHours: in.LicenseHours, TaxBranch: in.TaxBranch, Version: r.Body.Version}))
+}
+
+func (h handlers) ChangeLegalEntity(ctx context.Context, r orgapi.ChangeLegalEntityRequestObject) (orgapi.ChangeLegalEntityResponseObject, error) {
+	in := r.Body.Details
+	return orgapi.ChangeLegalEntity204Response{}, inside("details", h.s.changeEntity(ctx, CallerOf(ctx).Actor, entityForm{Kind: in.Kind, Name: in.Name,
+		TaxID: in.TaxId, VatRegistered: in.VatRegistered, VatRate: in.VatRate, Version: r.Body.Version}))
 }
