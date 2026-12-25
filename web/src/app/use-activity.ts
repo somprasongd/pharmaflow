@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { stayActive } from '@/api/org'
+import { lastUse, read, write } from './between-tabs'
 
 const tellEvery = 30_000
 // Both clocks: one may stop while the machine sleeps, the other moves when somebody sets it.
@@ -15,6 +16,13 @@ export function useActivity(idleSeconds: number, onIdle: () => void) {
     let told: typeof used | undefined
     function isOver() {
       if (since(used) < idleSeconds * 1000) return false
+      // The same person may work in another tab. A time in the future is from before somebody set the clock.
+      const wall = Number(read(lastUse))
+      const ago = Date.now() - wall
+      if (ago >= 0 && ago < idleSeconds * 1000) {
+        used = { steady: performance.now() - ago, wall }
+        return false
+      }
       clearInterval(timer)
       lock.current()
       return true
@@ -23,6 +31,7 @@ export function useActivity(idleSeconds: number, onIdle: () => void) {
       // The timers may not have run yet when the machine wakes up. Then this key is of somebody new.
       if ((event instanceof KeyboardEvent && event.repeat) || isOver()) return
       used = now()
+      write(lastUse, `${used.wall}`)
       if (told && since(told) < tellEvery) return
       const mine = told = used
       const failed = () => { if (told === mine) told = undefined }

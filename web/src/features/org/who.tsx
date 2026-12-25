@@ -11,32 +11,30 @@ import { Refused, useAttempt } from './attempt'
 import { Avatar } from './avatar'
 import { PinPad } from './pin-pad'
 
-/** The locked screen. onChange: somebody unlocked it, or the device left the shop. */
-export function Who({ onChange }: { onChange: () => Promise<void> }) {
+type WhoProps = {
+  /** Somebody unlocked it, or the device left the shop. */
+  onChange: () => Promise<void>
+  onLost: () => void
+  /** That happened just now. */
+  isPinLost?: boolean
+}
+
+/** The locked screen. */
+export function Who({ onChange, onLost, isPinLost }: WhoProps) {
   // The server may be in the shop, so it also answers when the browser says that there is no internet.
   const { data: answer, isPending, refetch } = useGetLockScreen({ query: { retry: false, networkMode: 'always' } })
   const [person, setPerson] = useState<PersonToUnlock>()
   const [isLeaving, setLeaving] = useState(false)
   const screen = answer?.status === 200 ? answer.data : undefined
 
-  if (person) {
-    return (
-      <>
-        <div className="flex items-center gap-2">
-          <IconButton label="เลือกคนอื่น" onClick={() => setPerson(undefined)}><ChevronLeft className="size-5" /></IconButton>
-          <Avatar name={person.name} />
-          <Title>{person.name}</Title>
-        </div>
-        <PinPad staffId={person.id} onDone={onChange} />
-      </>
-    )
-  }
+  if (person) return <Unlock person={person} onBack={() => setPerson(undefined)} onDone={onChange} onLost={onLost} />
   return (
     <>
       <div>
         <Title>ใครใช้เครื่องนี้</Title>
         {screen && <p className="text-sm text-muted-foreground">เครื่อง {screen.device} · {screen.shop}</p>}
       </div>
+      {isPinLost && <Notice kind="unknown" title="ใส่ PIN เมื่อครู่ไม่สำเร็จ">ไม่ได้คำตอบจากเซิร์ฟเวอร์ จอจึงล็อกไว้ เลือกชื่อแล้วใส่ใหม่</Notice>}
       {isPending && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {!isPending && !screen && <Notice kind="unknown" title="โหลดรายชื่อไม่ได้" actions={<Button variant="outline" onClick={() => void refetch()}>ลองใหม่</Button>}>ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์อยู่</Notice>}
       {screen?.people.length === 0 && <Empty>วันนี้ไม่มีพนักงานที่ใช้เครื่องนี้ได้ ให้เจ้าของตรวจวันสุดท้ายของบทบาท</Empty>}
@@ -49,6 +47,21 @@ export function Who({ onChange }: { onChange: () => Promise<void> }) {
       </ul>
       <Button variant="ghost" className="self-start" onClick={() => setLeaving(true)}><LogOut className="size-5" />ออกจากบัญชีร้าน</Button>
       {isLeaving && <SignOut onDone={onChange} onCancel={() => setLeaving(false)} />}
+    </>
+  )
+}
+
+function Unlock({ person, onBack, onDone, onLost }: { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void>; onLost: () => void }) {
+  const attempt = useAttempt()
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        {/* Off while the PIN is checked: the program would open for this person while another one types. */}
+        <IconButton label="เลือกคนอื่น" busy={attempt.busy} onClick={onBack}><ChevronLeft className="size-5" /></IconButton>
+        <Avatar name={person.name} />
+        <Title>{person.name}</Title>
+      </div>
+      <PinPad staffId={person.id} attempt={attempt} onDone={onDone} onLost={onLost} />
     </>
   )
 }

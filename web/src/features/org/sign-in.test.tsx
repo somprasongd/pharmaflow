@@ -139,7 +139,7 @@ test('SYS-03/S51 a device that another browser uses is replaced only after someb
 })
 
 const page = () => document.documentElement.outerHTML + location.href
-const openPad = async () => { await show(<Who onChange={finished} />); await push('สมมติ สอง') }
+const openPad = async () => { await show(<Who onChange={finished} onLost={() => {}} />); await push('สมมติ สอง') }
 const type = async (digits: string) => { for (const digit of digits) await press(digit); await settle() }
 const entered = () => /\d+/.exec(find('[aria-label^="ใส่แล้ว"]').getAttribute('aria-label') ?? '')?.[0]
 const tries = () => sent.map(({ body }) => body.pin)
@@ -176,6 +176,30 @@ test('SYS-03/S52 a person without a PIN reads what to do', async () => {
   replies['/api/device/unlock'] = refuse(409, 'no_pin', 'ยังไม่ได้ตั้ง PIN ให้ขอรหัสตั้ง PIN จากเจ้าของ')
   await type('804026')
   expect(find('[role=alert]').textContent).toContain('ขอรหัสตั้ง PIN จากเจ้าของ')
+})
+
+test('SYS-03/S52 nobody else can be chosen while a PIN is checked', async () => {
+  await openPad()
+  const { promise, answer } = later()
+  hold = promise
+  replies['/api/device/unlock'] = refuse(403, 'wrong_pin', 'PIN ไม่ถูกต้อง')
+  await type('804026')
+  await push('เลือกคนอื่น')
+  expect(find('h1').textContent).toBe('สมมติ สอง')
+  answer()
+  await settle()
+  await push('เลือกคนอื่น')
+  expect(find('h1').textContent).toBe('ใครใช้เครื่องนี้')
+})
+
+test('SYS-03/S50 an answer that says nothing is told in words, and can be tried again', async () => {
+  await show(<SignIn onDone={finished} />)
+  await typeAccount()
+  replies['/api/device/sign-in'] = { status: 502 }
+  await push('ต่อไป')
+  expect(find('[role=alert]').textContent).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้')
+  await push('ต่อไป')
+  expect(sent).toHaveLength(2)
 })
 
 test('SYS-03/S52 the PIN and the password are not in the page, the address or the console', async () => {
@@ -247,7 +271,7 @@ test('SYS-03/S54 digits that come while the server thinks are not sent, then or 
 })
 
 test('SYS-03/S57 the shop account is left only with the login of an owner', async () => {
-  await show(<Who onChange={finished} />)
+  await show(<Who onChange={finished} onLost={() => {}} />)
   await push('ออกจากบัญชีร้าน')
   await typeAccount()
   replies['/api/device/sign-out'] = refuse(403, 'wrong_login', 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง')
@@ -262,7 +286,7 @@ test('SYS-03/S57 the shop account is left only with the login of an owner', asyn
 })
 
 test('SYS-03/S57 after leaving, the gate is asked what comes next', async () => {
-  await show(<Who onChange={finished} />)
+  await show(<Who onChange={finished} onLost={() => {}} />)
   await push('ออกจากบัญชีร้าน')
   await typeAccount()
   await push('ออกจากบัญชี')

@@ -3,7 +3,8 @@ import type { Problem } from '@/api/api.gen.schemas'
 import { Notice } from '@/ui/notice'
 
 export type Refusal = Pick<Problem, 'code' | 'message' | 'fields' | 'retryAfterSeconds'>
-const noAnswer: Refusal = { code: '', message: 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์อยู่แล้วลองอีกครั้ง' }
+/** Nobody knows whether the server did it. */
+export const noAnswer: Refusal = { code: '', message: 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์อยู่แล้วลองอีกครั้ง' }
 
 /** Sends a PIN or a password: one at a time, and none during the pause after too many wrong ones. */
 export function useAttempt() {
@@ -31,7 +32,7 @@ export function useAttempt() {
     running.current = true
     setBusy(true)
     setRefusal(undefined)
-    const refused = await request().then(({ status, data }) => (status < 300 ? undefined : (data as Refusal)), () => noAnswer)
+    const refused = await request().then(({ status, data }) => (status < 300 ? undefined : (data as Refusal | undefined)?.message ? (data as Refusal) : noAnswer), () => noAnswer)
     running.current = false
     setBusy(false)
     setRefusal(refused)

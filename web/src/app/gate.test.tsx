@@ -31,7 +31,7 @@ beforeEach(() => {
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
   })
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 const settle = () => act(async () => { await new Promise((ready) => setTimeout(ready, 20)) })
 const title = () => document.querySelector('h1')?.textContent
@@ -111,6 +111,10 @@ test('SYS-03/S49 another person finds nothing of the one before, and the same pe
   replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
   await comesBack()
   expect([title(), find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['งานของ สมมติ สอง', '', 2])
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง', shop: 'ร้านสมมติอีกสาขา' }))
+  await comesBack()
+  expect([find<HTMLInputElement>('input').value, count('/api/secret')]).toEqual(['', 3])
 })
 
 test('SYS-03/S49 after a lock the same person starts again without the old data and forms', async () => {
@@ -139,7 +143,8 @@ test('SYS-03/S55 the screen is covered before the server has answered', async ()
   expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
 })
 
-test.each(['no answer', { status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }] as Reply[])('SYS-03/S55 a lock that fails keeps the screen covered, says so, and is sent again until it works (%#)', async (reply) => {
+const online = async () => { await act(async () => window.dispatchEvent(new Event('online'))); await settle() }
+test.each([['no answer', online], [{ status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }, () => pass(11)]] as [Reply, () => Promise<void>][])('SYS-03/S55 a lock that fails keeps the screen covered, says so, and is sent again until it works (%#)', async (reply, wake) => {
   await open(is(me()))
   replies['/api/device/lock'] = reply
   await push('ล็อก')
@@ -149,8 +154,7 @@ test.each(['no answer', { status: 503, body: { code: 'busy', message: 'ไม่
   expect(document.body.textContent).not.toContain('งานของ')
   replies['/api/device/lock'] = { status: 204 }
   const before = count('/api/device/lock')
-  await act(async () => window.dispatchEvent(new Event('online')))
-  await settle()
+  await wake()
   expect([title(), count('/api/device/lock') - before]).toEqual(['ใครใช้เครื่องนี้', 1])
   await pass(60)
   expect(count('/api/device/lock') - before).toBe(1)
@@ -178,6 +182,77 @@ test('SYS-03/S55 an answer from before the lock does not open the screen', async
   expect(title()).toBe('ใครใช้เครื่องนี้')
 })
 
+/** What another tab does to the place that all tabs share. */
+const otherTab = async (key: string, newValue: string | null) => {
+  if (newValue === null) localStorage.removeItem(key)
+  else localStorage.setItem(key, newValue)
+  await act(async () => window.dispatchEvent(Object.assign(new Event('storage'), { key, newValue })))
+}
+const owed = 'pharmaflow-lock-owed'
+const used = 'pharmaflow-last-use'
+
+test('SYS-03/S55 a lock in another tab covers this one, which starts anew when somebody is there again', async () => {
+  await open(is(me()))
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  await otherTab(owed, '1')
+  await comesBack()
+  expect(document.body.textContent).not.toContain('งานของ')
+  replies['/api/me'] = locked
+  await otherTab(owed, null)
+  await settle()
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+  replies['/api/me'] = is(me())
+  await comesBack()
+  expect(find<HTMLInputElement>('input').value).toBe('')
+})
+
+test.each([[locked, 'ใครใช้เครื่องนี้'], ['no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้']] as [Reply, string][])('SYS-03/S55 a lock in another tab that is over at once still covers this one (%#)', async (reply, expected) => {
+  await open(is(me()))
+  replies['/api/me'] = reply
+  // Only the end of it arrives.
+  await otherTab(owed, null)
+  await settle()
+  expect(title()).toBe(expected)
+})
+
+test.each([['is shown again', comesBack], ['waits', () => pass(11)]] as const)('SYS-03/S55 a tab that %s sends the lock when the tab that owes it is gone', async (_, wake) => {
+  await open(is(me()))
+  await otherTab(owed, '1')
+  expect(count('/api/device/lock')).toBe(0)
+  await wake()
+  expect([title(), count('/api/device/lock'), localStorage.getItem(owed)]).toEqual(['ใครใช้เครื่องนี้', 1, null])
+})
+
+test('SYS-03/S55 a browser that keeps nothing still covers the screen and sends the lock', async () => {
+  await open(is(me()))
+  const refuse = vi.fn(() => { throw new Error('not allowed') })
+  vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse, removeItem: refuse })
+  replies['/api/device/lock'] = 'no answer'
+  await push('ล็อก')
+  expect(title()).toBe('ยังล็อกไม่สำเร็จ')
+  expect(refuse).toHaveBeenCalled()
+  replies['/api/device/lock'] = { status: 204 }
+  await pass(11)
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+})
+
+test.each(['no answer', { status: 502 }] as Reply[])('SYS-03/S52 a PIN without an answer is followed by a lock, and the screen says to choose again (%#)', async (reply) => {
+  await open(locked)
+  replies['/api/device/unlock'] = reply
+  replies['/api/device/lock'] = 'no answer'
+  // The server did unlock.
+  replies['/api/me'] = is(me())
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  await settle()
+  await comesBack()
+  expect(title()).toBe('ยังล็อกไม่สำเร็จ')
+  replies['/api/device/lock'] = { status: 204 }
+  await pass(11)
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+  expect(document.body.textContent).toContain('ใส่ PIN เมื่อครู่ไม่สำเร็จ')
+})
+
 test('SYS-03/S55 the menu of the person switches and locks', async () => {
   replies['/api/me'] = is(me({ roles: ['owner', 'pharmacist'] }))
   for (const name of ['สลับคน', 'Lock จอ']) {
@@ -194,7 +269,6 @@ test('SYS-03/S55 the menu of the person switches and locks', async () => {
   }
   expect(count('/api/device/lock')).toBe(2)
 })
-
 
 test('SYS-03/S56 use is told at most every 30 seconds, and a key that is held down is no use', async () => {
   await open(is(me()))
@@ -218,6 +292,26 @@ test('SYS-03/S56 a screen that nobody uses locks itself and tells the server', a
   replies['/api/device/lock'] = 'no answer'
   await pass(4)
   expect([title(), count('/api/device/lock')]).toEqual(['ยังล็อกไม่สำเร็จ', 1])
+})
+
+test('SYS-03/S56 a tab that nobody touches does not lock a person who works in another tab', async () => {
+  await open(is(me({ idleSeconds: 120 })))
+  await pass(100)
+  await otherTab(used, `${Date.now()}`)
+  await pass(118)
+  await comesBack()
+  expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ หนึ่ง', 0])
+  await pass(4)
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-03/S56 a use is written down for the other tabs, and one in the future does not count', async () => {
+  await open(is(me({ idleSeconds: 120 })))
+  await press('a')
+  expect(Number(localStorage.getItem(used))).toBe(Date.now())
+  await otherTab(used, `${Date.now() + 3_600_000}`)
+  await pass(122)
+  expect(title()).toBe('ใครใช้เครื่องนี้')
 })
 
 test.each([['the tab', () => document.dispatchEvent(new Event('visibilitychange'))], ['a key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))]] as const)('SYS-03/S56 after a long sleep %s does not go on with the work', async (_, wake) => {
