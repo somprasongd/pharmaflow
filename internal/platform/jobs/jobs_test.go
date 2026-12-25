@@ -652,5 +652,9 @@ func TestRegular(t *testing.T) {
 	}
 	work.Every = 24 * time.Hour
 	start(t, d.App, work)
-	wait(t, who) // at the start, not a day later
+	select {
+	case <-who:
+	case <-time.After(30 * time.Second):
+		t.Error("jobs/S18 it does not begin at the start, but a day later")
+	}
 }
