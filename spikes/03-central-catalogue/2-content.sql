@@ -128,7 +128,7 @@ create table drugref.warning (
   disease_code text,
   min_value    numeric, -- years for age, ml/min for kidney
   max_value    numeric,
-  route        text,    -- null: every route
+  route        text check (route in ('oral', 'oromucosal', 'topical', 'eye', 'ear', 'nasal', 'inhaled', 'vaginal', 'rectal', 'injection', 'other')), -- null: every route
   severity     text not null check (severity in ('stop', 'caution', 'inform')),
   message_th   text not null,
   advice_th    text,
@@ -150,7 +150,7 @@ create table drugref.interaction (
   revision_id   bigint primary key,
   kind          text not null default 'interaction' check (kind = 'interaction'),
   severity      text not null check (severity in ('stop', 'caution', 'inform')),
-  route         text,
+  route         text check (route in ('oral', 'oromucosal', 'topical', 'eye', 'ear', 'nasal', 'inhaled', 'vaginal', 'rectal', 'injection', 'other')),
   effect_th     text not null,
   management_th text not null,
   foreign key (revision_id, kind) references drugref.content_revision (id, kind)
@@ -269,19 +269,26 @@ create view drugref.revision_ingredient as
   union all select revision_id, 'group', ingredient_id from drugref.ingredient_group_member
   union all select revision_id, 'property', ingredient_id from drugref.ingredient_property;
 
+-- A warning about tablets does not belong to a cream. When the route of the product is not known, every one does.
+create function drugref.fits_route(revision bigint, product_route text) returns boolean language sql stable
+  return product_route is null or not exists (select from drugref.warning where revision_id = revision and route <> product_route)
+    and not exists (select from drugref.interaction where revision_id = revision and route <> product_route);
+
 create view drugref.item_content as -- what the centre has about a central item. Drafts, until a pharmacist accepts them
   select f.item_id, c.id as content_id, x.kind, x.revision_id from drugref.item i join drugref.item_formula f on f.item_revision_id = i.current_revision_id
     join drugref.revision_formula x on x.formula = f.formula join drugref.content c on c.current_revision_id = x.revision_id and c.withdrawn_at is null and c.origin = 'project'
   union
   select i.id, c.id, x.kind, x.revision_id from drugref.item i join drugref.item_ingredient g on g.item_revision_id = i.current_revision_id
-    join drugref.revision_ingredient x on x.ingredient_id = g.ingredient_id join drugref.content c on c.current_revision_id = x.revision_id and c.withdrawn_at is null and c.origin = 'project';
+    join drugref.revision_ingredient x on x.ingredient_id = g.ingredient_id join drugref.content c on c.current_revision_id = x.revision_id and c.withdrawn_at is null and c.origin = 'project'
+    join drugref.item_revision v on v.id = i.current_revision_id where drugref.fits_route(x.revision_id, v.route);
 
 create view catalog.product_content as -- every revision about a product. Join it with content_in_use before using it
   select f.product_id, f.organization_id, r.content_id, x.kind, x.revision_id from catalog.product_formula f
     join drugref.revision_formula x on x.formula = f.formula join drugref.content_revision r on r.id = x.revision_id
   union
   select p.id, p.organization_id, r.content_id, x.kind, x.revision_id from catalog.product p join catalog.product_ingredient g on g.product_id = p.id
-    join drugref.revision_ingredient x on x.ingredient_id = g.ingredient_id join drugref.content_revision r on r.id = x.revision_id;
+    join drugref.revision_ingredient x on x.ingredient_id = g.ingredient_id join drugref.content_revision r on r.id = x.revision_id
+    where drugref.fits_route(x.revision_id, p.route);
 
 -- What waits for the pharmacist: something about a product that the shop has, or that they decided on before.
 create view catalog.content_to_review as

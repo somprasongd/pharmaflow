@@ -10,6 +10,7 @@ select t.put(1, 'added', 'ZORBA (สมมติ)', 'tablet', '[[1, 10, "mg"]]')
   t.put(3, 'added', 'PANDU (สมมติ)', 'syrup', '[[3, 125, "mg", 5, "mL"]]'), t.put(4, 'added', 'ZORBA-X (สมมติ)', 'Tablet', '[[1, "10.0", "mg"]]'),
   t.put(5, 'added', 'GUM (สมมติ)', 'tablet', '[[1, 10, "mg"]]', false), t.put(6, 'added', 'HARD (สมมติ)', 'tablet', '[]', false),
   t.put(7, 'added', 'ชุดรวม (สมมติ)', 'tablet', '[[1, 10, "mg"], [3, 5, "mg"]]', true, true), t.put(8, 'added', 'ผ้าก๊อซสมมติ', null, '[]', true, false, 'medical_supply');
+insert into drugref.unit_name (name) values ('เม็ด'), ('แผง'), ('กล่อง'), ('ซอง');
 insert into drugref.item_unit (item_id, name, factor, is_base) select id, 'เม็ด', 1, true from drugref.item order by id;
 insert into drugref.item_unit (item_id, name, factor) values (1, 'แผง', 10), (1, 'กล่อง', 100), (3, 'กล่อง', 1);
 insert into drugref.item_barcode (item_unit_id, barcode, source) values (9, '200000000011', 'สมมติ'), (10, '200000000028', 'สมมติ');
@@ -64,6 +65,14 @@ select t.refused('ของฝากขายที่ไม่รู้ว่�
 select t.refused('ส่วนแบ่งฝากขายทั้งสองแบบพร้อมกัน', $$insert into purchase.consignment_term (shop_id, supplier_id, product_id, pay_satang, shop_share, starts_on) values (1, 5, 1, 100, 30, '2027-01-01')$$, 'check constraint');
 insert into stock.serial (shop_id, lot_id, serial_no, status) values (1, 1, 'SN-1', 'in_stock');
 select t.refused('เลขเครื่องซ้ำในล็อต', $$insert into stock.serial (shop_id, lot_id, serial_no, status) values (1, 1, 'SN-1', 'in_stock')$$, 'unique');
+
+select t.refused('ชื่อหน่วยกลางที่สะกดผิด', $$insert into drugref.item_unit (item_id, name, factor) values (2, 'ก่ลอง', 12)$$, 'foreign key');
+insert into drugref.item_category (kind, code, name_th) values ('cosmetic', 'cosmetic-test', 'หมวดสมมติ');
+select t.refused('หมวดของเครื่องสำอางบนยา', $$update catalog.product set category_id = 1 where id = 1$$, 'foreign key');
+select t.refused('ข้อความข้างกล่องบนยา', $$update catalog.product set pack_use_text = 'สมมติ' where id = 1$$, 'check constraint');
+update catalog.product set pack_use_text = 'สมมติ' where code = 'G3';
+select t.ok('ข้อความข้างกล่องของที่ไม่ใช่ยา', (select pack_use_text = 'สมมติ' from catalog.product where code = 'G3'));
+select t.refused('บาร์โค้ดเดิมที่เติมศูนย์ข้างหน้า', $$insert into catalog.product_barcode (organization_id, product_unit_id, barcode, confirmed_by, confirmed_at) values (1, 1, '0200000000011', 7, now())$$, 'product_barcode_one_unit');
 
 -- ---------------------------------------------------------------- labels, warnings, interactions
 insert into drugref.language values ('en', 'อังกฤษ', 'ltr'), ('ar', 'อาหรับ', 'rtl');
@@ -153,4 +162,9 @@ insert into drugref.warning_ingredient values (t.rev('WRN-00002'), 1);
 insert into drugref.ingredient (code, name_en) values ('ING-00004', 'Quillofen');
 insert into drugref.warning (revision_id, condition, severity, message_th) values (t.content('WRN-00003', 'warning'), 'always', 'inform', 'สมมติ');
 insert into drugref.warning_ingredient values (t.rev('WRN-00003'), 4);
+update drugref.warning set route = 'oral' where revision_id = t.rev('WRN-00002');
+create function t.warned(r text) returns boolean language plpgsql as $$ begin update catalog.product set route = r where id = 1; return exists (select from catalog.product_content where product_id = 1 and revision_id = t.rev('WRN-00002')); end $$;
+select t.ok('คำเตือนของยากินไม่ขึ้นกับยาทา', not t.warned('topical'));
+select t.ok('คำเตือนของยากินขึ้นกับยากิน', t.warned('oral'));
+select t.ok('ไม่รู้ทางที่ใช้ ยังเตือน', t.warned(null));
 select t.ok('งานค้างขึ้นเฉพาะยาที่ร้านมี', t.waits('WRN-00002') is not null and t.waits('WRN-00003') is null);
