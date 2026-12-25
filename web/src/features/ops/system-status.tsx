@@ -11,10 +11,12 @@ export function SystemStatus() {
 }
 
 export function toStatus(res: getHealthResponse | undefined, unreachable: boolean): Status {
-  if (unreachable) return { kind: 'failed', message: 'ติดต่อเซิร์ฟเวอร์ไม่ได้' }
+  const noAnswer: Status = { kind: 'failed', message: 'ติดต่อเซิร์ฟเวอร์ไม่ได้' }
+  if (unreachable) return noAnswer
   if (!res) return { kind: 'loading' }
   if (res.status === 200) return { kind: 'ready', health: res.data }
-  return { kind: 'failed', message: res.data.message }
+  // A proxy in front of a server that is down answers without a message.
+  return res.data.message ? { kind: 'failed', message: res.data.message } : noAnswer
 }
 
 export function SystemStatusView({ status }: { status: Status }) {
