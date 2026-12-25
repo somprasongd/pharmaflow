@@ -1,5 +1,9 @@
 # Contract between the web app and the server. Run `make gen` after every change.
 # The tag of an operation is the module that serves it (internal/modules/<tag>).
+# x-permission is the right that the caller needs, from internal/modules/org/rights.go, or public. The server checks it
+# before the module is reached, and does not start when an operation has none.
+# The server takes only application/json, and refuses a request without a required property, or with null where the
+# schema has no null, before the module is reached. Mark a property as required unless leaving it out means something.
 openapi: 3.1.0
 info:
   title: PharmaFlow
@@ -9,6 +13,7 @@ paths:
     get:
       tags: [ops]
       operationId: getHealth
+      x-permission: public
       summary: Is the server ready, and which versions does it run
       responses:
         "200":
@@ -18,7 +23,116 @@ paths:
               schema: { $ref: "#/components/schemas/Health" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/rights:
+    get:
+      tags: [org]
+      operationId: listRights
+      x-permission: manage-shop
+      summary: Every right, and which roles have it, to show and to change for one person
+      responses:
+        "200":
+          description: The rights in the order of the design document
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/RightInfo" } }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff:
+    get:
+      tags: [org]
+      operationId: listStaff
+      x-permission: manage-shop
+      summary: Everyone who works or worked in this shop
+      responses:
+        "200":
+          description: By name. First those who are active, then those who are closed, then those who left
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Staff" } }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [org]
+      operationId: addStaff
+      x-permission: manage-shop
+      summary: Add a person to this shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StaffInput" }
+      responses:
+        "201":
+          description: The person was added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/change:
+    post:
+      tags: [org]
+      operationId: changeStaff
+      x-permission: manage-shop
+      summary: Save a person as the form shows them. Roles and rights are those of this shop
+      description: >-
+        Of somebody who left this shop, licenseNo null means that the number stays as it is, and salesScope changes
+        nothing. Their name and number can change when the same request opens a role.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StaffChange" }
+      responses:
+        "204":
+          description: Saved. A right that changed holds from the next request
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/deactivate:
+    post:
+      tags: [org]
+      operationId: deactivateStaff
+      x-permission: manage-shop
+      summary: Close a person, in every shop. Nobody is removed
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Seen" }
+      responses:
+        "204":
+          description: Closed, from the next request
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/reactivate:
+    post:
+      tags: [org]
+      operationId: reactivateStaff
+      x-permission: manage-shop
+      summary: Open a closed person again, with the roles and rights from before
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Seen" }
+      responses:
+        "204":
+          description: Open again
+        default:
+          $ref: "#/components/responses/Problem"
 components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
   responses:
     Problem:
       description: The request failed
@@ -38,3 +152,107 @@ components:
       properties:
         code: { type: string, description: Stable name for the program to act on }
         message: { type: string, description: Thai text for the user }
+        requestId: { type: string, description: Number of the request in the log }
+        fields:
+          type: array
+          description: What is wrong with which field of the request. At most 50, and message says when there are more
+          items: { $ref: "#/components/schemas/FieldProblem" }
+    FieldProblem:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string, description: "Where it is in the request, such as roles.0 or person.licenseNo" }
+        message: { type: string, description: Thai text for the user }
+    Role:
+      type: string
+      enum: [owner, pharmacist, assistant, accountant]
+    SalesScope:
+      type: string
+      enum: [all, own]
+      description: "own: sees only their own bills"
+    RightInfo:
+      type: object
+      required: [id, name, roles, licensed]
+      properties:
+        id: { type: string }
+        name: { type: string, description: Thai text for the user }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+        licensed: { type: boolean, description: Only for a person with a licence number }
+    StaffRole:
+      type: object
+      required: [role, validUntil]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        validUntil: { type: [string, "null"], description: "The last day, in Thai time: 2026-12-31. Null: no end" }
+    RightChange:
+      type: object
+      required: [right, allowed]
+      properties:
+        right: { type: string }
+        allowed: { type: boolean, description: "true: also this right. false: not this right, whatever the role" }
+    StaffInput:
+      type: object
+      required: [name, licenseNo, salesScope, roles, changes]
+      properties:
+        name: { type: string }
+        licenseNo: { type: [string, "null"], description: "Null: not known" }
+        salesScope: { $ref: "#/components/schemas/SalesScope" }
+        roles:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/StaffRole" }
+        changes:
+          type: array
+          maxItems: 200
+          description: What this person may do more or less than the roles say
+          items: { $ref: "#/components/schemas/RightChange" }
+    Seen:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int32, description: "The version that the user saw. An older one is refused with 409" }
+    StaffChange:
+      type: object
+      required: [version, person]
+      properties:
+        version: { type: integer, format: int32, description: "The version that the user saw. An older one is refused with 409" }
+        person: { $ref: "#/components/schemas/StaffInput" }
+    StaffAdded:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+    Staff:
+      type: object
+      required: [id, version, isYou]
+      description: Has either now, or left
+      properties:
+        id: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        isYou: { type: boolean, description: The person who asks. Nobody takes away their own rights }
+        now: { $ref: "#/components/schemas/StaffNow" }
+        left: { $ref: "#/components/schemas/StaffLeft" }
+    StaffNow:
+      type: object
+      description: Somebody who works in this shop
+      required: [active, isElsewhere, person]
+      properties:
+        active: { type: boolean }
+        isElsewhere: { type: boolean, description: "Also works in a shop that the caller does not own, or not for as long: only roles and rights here can change" }
+        person: { $ref: "#/components/schemas/StaffInput" }
+    StaffLeft:
+      type: object
+      description: Somebody whose work in this shop has ended. What is new about them since is not for this shop
+      required: [name, roles, changes]
+      properties:
+        name: { type: string }
+        roles:
+          type: array
+          description: What they were, and until when
+          items: { $ref: "#/components/schemas/StaffRole" }
+        changes:
+          type: array
+          description: What holds again when a role is opened
+          items: { $ref: "#/components/schemas/RightChange" }

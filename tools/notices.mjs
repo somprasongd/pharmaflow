@@ -26,11 +26,13 @@ function licenceOf(dir) {
     const plain = text.trim().replace('http://mozilla.org/MPL/2.0/', 'https://mozilla.org/MPL/2.0/') // as River has it
     return files.length === 1 && createHash('sha256').update(plain).digest('hex') === mplText ? mpl : 'unknown'
   }
-  if (/Apache License,? Version 2\.0/i.test(text)) return 'Apache-2.0'
-  if (/Permission is hereby granted, free of charge/.test(text)) return 'MIT'
-  if (/Permission to use, copy, modify, and\/or distribute/.test(text)) return 'ISC'
-  if (/Redistribution and use in source and binary forms/.test(text)) return /Neither the name/i.test(text) ? 'BSD-3-Clause' : 'BSD-2-Clause'
-  return 'unknown'
+  // One file may hold the licences of several parts, and every one of them holds.
+  const found = []
+  if (/Permission is hereby granted, free of charge/.test(text)) found.push('MIT')
+  if (/Permission to use, copy, modify, and\/or distribute/.test(text)) found.push('ISC')
+  if (/Redistribution and use in source and binary forms/.test(text)) found.push(/Neither the name/i.test(text) ? 'BSD-3-Clause' : 'BSD-2-Clause')
+  if (/Apache License,? Version 2\.0/i.test(text)) found.push('Apache-2.0')
+  return found.join(' AND ') || 'unknown'
 }
 
 /** What the program in dir ships on either system: [{ name, version, licence, replaced }] */
@@ -65,7 +67,7 @@ export function problems(go, npm) {
   const line = ({ name, version, licence }) => `${name} ${version} ${licence}`
   return [
     ...go.filter((l) => ofRiver(l) && l.replaced).map((l) => `${line(l)}: ถูกแทนด้วยตัวอื่นใน go.mod หรือ go.work ถ้าแก้ไฟล์ของไลบรารีนี้ ต้องเผยแพร่ไฟล์ที่แก้ (ADR 0011)`),
-    ...[...go.filter((l) => !ofRiver(l)), ...npm].filter((l) => !accepted.includes(l.licence)).map((l) => `${line(l)}: อยู่นอกรายการที่ยอมรับ`),
+    ...[...go.filter((l) => !ofRiver(l) && !l.licence.split(' AND ').every((one) => accepted.includes(one))), ...npm.filter((l) => !accepted.includes(l.licence))].map((l) => `${line(l)}: อยู่นอกรายการที่ยอมรับ`),
   ]
 }
 
