@@ -100,7 +100,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 
 	b.app = app() // the program starts again
-	if text := b.must(t, 200, "GET", "/api/device", ""); text != `{"device":"เครื่องหน้าร้าน","people":[{"id":1,"name":"สมมติ เจ้าของ"}],"shop":"ร้านสมมติ"}` {
+	if text := b.must(t, 200, "GET", "/api/device", ""); text != `{"colorMode":"light","device":"เครื่องหน้าร้าน","people":[{"id":1,"name":"สมมติ เจ้าของ"}],"shop":"ร้านสมมติ","theme":"mangosteen"}` {
 		t.Errorf("SYS-03/S10 a locked screen: %s", text)
 	}
 	if status, text := b.send(t, "GET", "/api/me", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
@@ -108,6 +108,11 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	if status, text := b.send(t, "GET", "/api/shop", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
 		t.Errorf("SYS-01/S4 the shop, locked: %d %s", status, text)
+	}
+	for path, body := range map[string]string{"/api/settings/change": `{"key":"theme","version":0,"value":"sea"}`, "/api/device/color-mode": `{"version":1,"value":"dark"}`} {
+		if status, text := b.send(t, "POST", path, body); status != 401 || !strings.Contains(text, `"code":"locked"`) {
+			t.Errorf("SYS-09/S9 %s, locked: %d %s", path, status, text)
+		}
 	}
 	unlock := func(pin string) string { return fmt.Sprintf(`{"staffId":1,"pin":%q}`, pin) }
 	if status, text := b.send(t, "POST", "/api/device/unlock", unlock(firstPIN)); status != 409 || !strings.Contains(text, `"code":"no_pin"`) {
@@ -143,6 +148,14 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	if status, text := b.send(t, "POST", "/api/legal-entity/change", `{"version":2,"details":{"kind":null,"name":"x","taxId":"1","vatRegistered":null,"vatRate":null}}`); status != 422 || !strings.Contains(text, `"details.taxId"`) {
 		t.Errorf("SYS-01/S3 %d %s", status, text)
+	}
+	b.must(t, 204, "POST", "/api/settings/change", `{"key":"other_lock_minutes","version":0,"value":"15"}`)
+	b.must(t, 204, "POST", "/api/device/color-mode", `{"version":1,"value":"dark"}`)
+	if text := b.must(t, 200, "GET", "/api/settings", "") + b.must(t, 200, "GET", "/api/me", ""); !strings.Contains(text, `{"isSet":true,"key":"other_lock_minutes","value":"15","version":1}`) || !strings.Contains(text, `"value":"dark"`) || !strings.Contains(text, `"idleSeconds":900`) {
+		t.Errorf("SYS-09/S5 %s", text)
+	}
+	if status, text := b.send(t, "POST", "/api/settings/change", `{"key":"other_lock_minutes","version":1,"value":"0"}`); status != 422 || !strings.Contains(text, "ปิดการล็อกจอไม่ได้") {
+		t.Errorf("SYS-09/S2 %d %s", status, text)
 	}
 	b.must(t, 204, "POST", "/api/me/pin", fmt.Sprintf(`{"pin":%q,"newPin":%q}`, firstPIN, secondPIN))
 	b.must(t, 204, "POST", "/api/device/active", "{}")

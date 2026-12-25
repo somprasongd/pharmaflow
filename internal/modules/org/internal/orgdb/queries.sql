@@ -225,3 +225,32 @@ update org.shop set name = sqlc.arg(name), address_short = sqlc.narg(address_sho
 -- name: SaveLegalEntity :exec
 update org.legal_entity set kind = sqlc.narg(kind), name = sqlc.arg(name), tax_id = sqlc.narg(tax_id), vat_registered = sqlc.narg(vat_registered),
   vat_rate = sqlc.narg(vat_rate), version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where id = org.legal_entity();
+
+-- name: ReadSettings :many
+-- Of this shop, also those that nobody set: version 0, with the default of org.setting.
+select k.key::text as key, org.setting(org.shop(), k.key)::text as value, (s.key is not null)::boolean as is_set, coalesce(s.version, 0)::integer as version
+from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.shop_setting s on s.shop_id = org.shop() and s.key = k.key order by k.nr;
+
+-- name: SaveSetting :exec
+insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.shop(), sqlc.arg(key), sqlc.arg(value), sqlc.arg(by)::bigint)
+on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by;
+
+-- name: LockIdle :exec
+-- Locks who was idle for too long: this person, or null for everybody in the shop. Before the time that they have
+-- changes, they ended back then, as org.session_of does at the next request. After it the others end now, because until
+-- now they had more time, and without the 30 seconds: org.session_of would write down a moment before the change.
+update org.staff_unlock u set locked_at = case when sqlc.arg(is_new)::boolean then now() else u.active_at + org.idle_limit(u.shop_id, u.staff_id) end, locked_why = 'idle'
+where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce(sqlc.narg(staff)::bigint, u.staff_id)
+  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - case when sqlc.arg(is_new)::boolean then interval '0' else interval '30 seconds' end;
+
+-- name: ReadColorMode :one
+select coalesce(d.color_mode, 'light')::text as value, (d.color_mode is not null)::boolean as is_set, d.version
+from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) and d.revoked_at is null;
+
+-- name: LockDevice :exec
+-- Before ReadColorMode, so that two people who save it come one after the other.
+select from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) for no key update;
+
+-- name: SaveColorMode :exec
+update org.device set color_mode = sqlc.arg(value)::text, version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and id = sqlc.arg(device);

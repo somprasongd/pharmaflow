@@ -80,11 +80,40 @@ func (h handlers) GetLockScreen(ctx context.Context, _ orgapi.GetLockScreenReque
 	if err != nil {
 		return nil, err
 	}
-	out := orgapi.GetLockScreen200JSONResponse{Shop: l.shop, Device: l.device, People: []orgapi.PersonToUnlock{}}
+	out := orgapi.GetLockScreen200JSONResponse{Shop: l.shop, Device: l.device, Theme: l.theme, ColorMode: orgapi.ColorMode(l.mode), People: []orgapi.PersonToUnlock{}}
 	for _, p := range l.people {
 		out.People = append(out.People, orgapi.PersonToUnlock{Id: p.ID, Name: p.Name})
 	}
 	return out, nil
+}
+
+// GetSettings gives everybody what the page needs to look right, and the settings of the shop to whoever may change them.
+func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestObject) (orgapi.GetSettingsResponseObject, error) {
+	who := CallerOf(ctx)
+	all, mode, err := h.s.settings(ctx, who.Actor)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.GetSettings200JSONResponse{ColorMode: orgapi.ColorModeSetting{Value: orgapi.ColorMode(mode.Value), IsSet: mode.IsSet, Version: mode.Version}}
+	shop := []orgapi.ShopSetting{}
+	for _, one := range all {
+		if one.Key == themeKey {
+			out.Theme = one.Value
+		}
+		shop = append(shop, orgapi.ShopSetting{Key: one.Key, Value: one.Value, IsSet: one.IsSet, Version: one.Version})
+	}
+	if who.May(ManageShop) {
+		out.Shop = &shop
+	}
+	return out, nil
+}
+
+func (h handlers) ChangeSetting(ctx context.Context, r orgapi.ChangeSettingRequestObject) (orgapi.ChangeSettingResponseObject, error) {
+	return orgapi.ChangeSetting204Response{}, h.s.changeSetting(ctx, CallerOf(ctx).Actor, r.Body.Key, r.Body.Value, r.Body.Version)
+}
+
+func (h handlers) ChangeColorMode(ctx context.Context, r orgapi.ChangeColorModeRequestObject) (orgapi.ChangeColorModeResponseObject, error) {
+	return orgapi.ChangeColorMode204Response{}, h.s.changeColorMode(ctx, CallerOf(ctx).Actor, string(r.Body.Value), r.Body.Version)
 }
 
 func (h handlers) UnlockDevice(ctx context.Context, r orgapi.UnlockDeviceRequestObject) (orgapi.UnlockDeviceResponseObject, error) {
