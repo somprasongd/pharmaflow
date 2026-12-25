@@ -1,16 +1,6 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { useId, type ComponentProps, type KeyboardEvent } from 'react'
-
-/** An Enter that is held down presses a button again and again. The one that confirmed a dialog would
- *  also press the button that gets the focus back, and open the dialog again. */
-function ignoreHeldEnter(event: KeyboardEvent) {
-  if (event.key === 'Enter' && event.repeat) event.preventDefault()
-}
-
-/** For the few places that look like something else, such as the name of a row. Everywhere else use Button. */
-export function PlainButton(props: Omit<ComponentProps<'button'>, 'type' | 'onKeyDown'>) {
-  return <button {...props} type="button" onKeyDown={ignoreHeldEnter} />
-}
+import { useId } from 'react'
+import './held-enter'
 
 const light = 'not-data-disabled:hover:bg-secondary not-data-disabled:hover:text-secondary-foreground'
 const variants = {
@@ -43,17 +33,13 @@ type ButtonProps = Omit<ButtonPrimitive.Props, 'disabled' | 'focusableWhenDisabl
   busy?: boolean
 }
 
-export function Button({ variant = 'default', size = variant === 'action' ? 'lg' : 'default', shortcut, disabledReason, busy = false, className = '', 'aria-describedby': described, onKeyDown, children, ...rest }: ButtonProps) {
+export function Button({ variant = 'default', size = variant === 'action' ? 'lg' : 'default', shortcut, disabledReason, busy = false, className = '', 'aria-describedby': described, children, ...rest }: ButtonProps) {
   const reason = useId()
   return (
     <>
       <ButtonPrimitive
         data-slot="button"
         {...rest}
-        onKeyDown={(event) => {
-          ignoreHeldEnter(event)
-          onKeyDown?.(event)
-        }}
         disabled={!!disabledReason || busy}
         focusableWhenDisabled={busy && !disabledReason}
         aria-describedby={[described, disabledReason && reason].filter(Boolean).join(' ') || undefined}

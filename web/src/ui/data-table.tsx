@@ -1,5 +1,4 @@
 import { createColumnHelper, tableFeatures, useTable, type ColumnDef, type RowData } from '@tanstack/react-table'
-import { PlainButton } from './button'
 import { Empty } from './empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from './table'
 import { UNKNOWN } from './unknown'
@@ -53,7 +52,7 @@ export function DataTable<Row extends RowData>({ label, columns, rows, rowKey, s
               if (index > 0) return <TableCell key={cell.id} header={header && <table.FlexRender header={header} />} className={columnDef.meta?.number ? numbers : ''}>{shown}</TableCell>
               return (
                 <TableRowHead key={cell.id}>
-                  {onSelect ? <PlainButton aria-current={row.id === selected || undefined} onClick={() => onSelect(row.id)} className="rounded-sm text-left font-sans text-link underline underline-offset-3 after:absolute after:inset-0">{shown}</PlainButton> : shown}
+                  {onSelect ? <button type="button" aria-current={row.id === selected || undefined} onClick={() => onSelect(row.id)} className="rounded-sm text-left font-sans text-link underline underline-offset-3 after:absolute after:inset-0">{shown}</button> : shown}
                 </TableRowHead>
               )
             })}

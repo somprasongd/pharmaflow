@@ -2,7 +2,7 @@ import { parseSync, Visitor } from 'vite'
 import { expect, test } from 'vitest'
 
 // The text of every file that ends up in the app, so a rule also holds for screens written later.
-const files = Object.entries(import.meta.glob<string>(['/index.html', '/src/**/*.{ts,tsx,js,jsx,mjs,css}', '!/src/**/*.test.*', '!/src/ui/testing.tsx', '!/src/api/**'], { query: '?raw', import: 'default', eager: true }))
+const files = Object.entries(import.meta.glob<string>(['/index.html', '/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,css}', '!/src/**/*.test.*', '!/src/ui/testing.tsx', '!/src/api/**'], { query: '?raw', import: 'default', eager: true }))
 
 // Every style sheet the app may import: ours, those of the design system and those of libraries.
 const sheets = Object.fromEntries(
@@ -40,7 +40,10 @@ function pressed(text: string, file = 'file.tsx') {
   const tags: string[] = []
   new Visitor({
     JSXOpeningElement({ name, attributes }) {
-      const names = attributes.map((each) => (each.type === 'JSXAttribute' && each.name.type === 'JSXIdentifier' ? each.name.name : ''))
+      const names = attributes.flatMap((each) => {
+        if (each.type === 'JSXAttribute') return each.name.type === 'JSXIdentifier' ? each.name.name : []
+        return each.argument.type === 'ObjectExpression' ? each.argument.properties.map((own) => (own.type === 'Property' && own.key.type === 'Identifier' ? own.key.name : '')) : []
+      })
       if (name.type === 'JSXIdentifier' && /^[a-z]/.test(name.name) && names.some((each) => /^on(Click|DoubleClick|Pointer\w+|Mouse\w+)$/.test(each))) tags.push(name.name)
     },
   }).visit(program)
@@ -48,7 +51,7 @@ function pressed(text: string, file = 'file.tsx') {
 }
 
 test('ui/S1 only elements that the keyboard reaches can be pressed', () => {
-  const scripts = files.filter(([file]) => /\.[jt]sx?$|\.mjs$/.test(file))
+  const scripts = files.filter(([file]) => !/\.(html|css)$/.test(file))
   expect(scripts.length).toBeGreaterThan(20)
   expect(scripts.flatMap(([file, text]) => pressed(text, file).filter((tag) => !/^(button|a|input|select)$/.test(tag)).map((tag) => `${file} ${tag}`))).toEqual([])
 })
@@ -63,6 +66,7 @@ test('ui/S1 every way to write an element that can be pressed is found', () => {
     '<div data-x={"}"} onClick={open} />',
     '<div title={/* don\'t */ `${name}\'s`} onClick={open} />',
     '<div {...rest} onMouseUp={open}><b /></div>',
+    '<div {...{ onClick: open }} />',
     '<Card action={<div onClick={open} />} />',
   ]
   for (const way of ways) expect(pressed(way), way).toEqual(['div'])
@@ -70,9 +74,8 @@ test('ui/S1 every way to write an element that can be pressed is found', () => {
   expect(pressed('<div className={a > b ? c : d}><Button onClick={open} /></div>')).toEqual([])
 })
 
-test('ui/S1 only the parts for buttons write a button of their own', () => {
-  // The others get it from there, so all of them ignore an Enter that is held down.
-  expect(files.filter(([, text]) => /<button\b/.test(text)).map(([file]) => file)).toEqual(['/src/ui/button.tsx'])
+test('ui/S1 only our button is made from the one of the library', () => {
+  expect(files.filter(([, text]) => text.includes('@base-ui/react/button')).map(([file]) => file)).toEqual(['/src/ui/button.tsx'])
 })
 
 const noRing = /\boutline-(none|hidden|0)\b|outline(-width|-style)?:\s*(none|0)/

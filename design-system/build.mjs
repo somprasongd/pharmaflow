@@ -65,6 +65,8 @@ const pairList = [
 const measure = (theme, mode) => {
   const from = themed(theme, mode)
   return pairList.map(([fg, bg, min, use, opacity = 1]) => {
+    // อ่านได้เฉพาะ # กับเลขฐานสิบหก 6 หลัก สีโปร่งใสหรือแบบอื่นคำนวณแล้วผิด จึงต้องหยุด
+    for (const name of [fg, bg]) if (!/^#[0-9a-f]{6}$/i.test(resolve(name, from))) throw new Error(`${theme} ${mode} ${name} เป็น ${resolve(name, from)} ต้องเป็น # กับเลขฐานสิบหก 6 หลัก`)
     const under = resolve(bg, from)
     const color = faded(resolve(fg, from), under, opacity)
     return { theme, mode, fg, bg, min, use, color, value: ratio(color, under) }
@@ -73,7 +75,7 @@ const measure = (theme, mode) => {
 const pairs = measure('mangosteen', 'light')
 const all = themes.flatMap((t) => ['light', 'dark'].flatMap((mode) => measure(t.id, mode)))
 
-// เขียนกลับด้านไว้ เพราะสีที่คำนวณไม่ได้ให้ค่า NaN ซึ่งไม่น้อยกว่าเลขใด
+// เขียนกลับด้านไว้ เพราะ NaN ไม่น้อยกว่าเลขใด
 const failed = all.filter((p) => !(p.value >= p.min))
 if (failed.length) {
   for (const p of failed) console.error(`ชัดไม่พอ: ${p.theme} ${p.mode} ${p.use} ${p.fg} บน ${p.bg} = ${p.value.toFixed(2)} ต้อง ${p.min}`)

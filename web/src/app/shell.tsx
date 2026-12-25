@@ -2,7 +2,7 @@ import { Menu, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import logo from '../../../assets/pharmaflow-logo-dark.svg'
 import mark from '../../../assets/pharmaflow-mark-dark.svg'
-import { IconButton, PlainButton } from '@/ui/button'
+import { IconButton } from '@/ui/button'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { navigate, opensHere } from './location'
 import type { MenuGroup, MenuPage } from './menu'
@@ -121,7 +121,7 @@ export function Shell({ groups, path, children }: { groups: MenuGroup[]; path: s
         {groups.flatMap((group) => group.pages).filter((page) => page.path in bottomPages).map((page) => (
           <PageLink key={page.path} page={page} current={path} text={bottomPages[page.path]} className={bottomItem} />
         ))}
-        <PlainButton aria-haspopup="dialog" onClick={() => setOpen(true)} className={bottomItem}><Menu className="size-5" />Menu</PlainButton>
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={bottomItem}><Menu className="size-5" />Menu</button>
       </nav>
       {open && <MenuDrawer groups={groups} path={path} main={main} onClose={() => setOpen(false)} />}
     </div>

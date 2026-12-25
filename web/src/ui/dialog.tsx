@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
+import './held-enter'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTitle = DialogPrimitive.Title
@@ -43,8 +44,8 @@ export function DialogFooter({ className = '', ...rest }: ComponentProps<'div'>)
 const quickestPerson = 50
 
 /**
- * Keeps a barcode scanner from confirming and from changing a choice, and ignores the Enter that
- * opened the dialog and is still held down. Only a key that a person presses may do that.
+ * Keeps a barcode scanner from confirming and from changing a choice. Only a key that a person
+ * presses may do that. The Enter that opened the dialog and is still held down: held-enter.ts.
  */
 function useScanGuard() {
   const last = useRef(-Infinity)
@@ -63,7 +64,7 @@ function useScanGuard() {
       // A letter in a list takes the first choice that starts with it, and the first key of a code
       // looks like that of a person. The arrow keys do the same work, so no letter is let through.
       const letter = key.length === 1 && key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey
-      if ((key === 'Enter' && (event.repeat || scanned)) || (key === ' ' && scanned && !typing) || (letter && target instanceof HTMLSelectElement)) event.preventDefault()
+      if ((scanned && (key === 'Enter' || (key === ' ' && !typing))) || (letter && target instanceof HTMLSelectElement)) event.preventDefault()
       if (key === ' ') spaceIsDown.current = !event.defaultPrevented
     },
     // Checkboxes and choices act when Space comes up, whatever happened when it went down.

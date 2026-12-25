@@ -186,31 +186,42 @@ test('ui/S13 an Enter that is still held down does not confirm, and a new one do
 // Everything that can open a dialog and has the focus again after it.
 const row = columnsOf<{ id: string }>()
 const columns = row.columns([row.accessor('id', { header: 'บิล' })])
-const openers: [name: string, opener: (open: () => void) => ReactNode][] = [
+const inForm = (field: ReactNode, open: () => void) => <form onSubmit={(event) => { event.preventDefault(); open() }}>{field}<button type="submit">ค้นหา</button></form>
+const openers: [name: string, opener: (open: () => void) => ReactNode, control?: string][] = [
   ['a button', (open) => <Button onClick={open}>ยกเลิกบิล</Button>],
   ['a row', (open) => <DataTable label="บิล" columns={columns} rows={[{ id: 'บิล 1' }]} rowKey={({ id }) => id} onSelect={open} />],
+  ['a text field', (open) => inForm(<TextField label="เลขที่บิล" />, open), 'input'],
+  ['a list', (open) => inForm(<SelectField label="กะ" options={[['1', 'เช้า']]} value="1" onChange={onChange} />, open), 'select'],
+  ['a group of choices', (open) => inForm(<RadioField label="กะ" options={[['1', 'เช้า']]} value="1" onChange={onChange} />, open), '[role=radio]'],
 ]
 function Opened({ opener }: { opener: (open: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   return <>{opener(() => setOpen(true))}{open && <ConfirmDialog title="?" confirm="ยืนยัน" onConfirm={() => { onConfirm(); setOpen(false) }} onCancel={onCancel}><TextField label="เหตุผล" /></ConfirmDialog>}</>
 }
 
-test.each(openers)('ui/S13 an Enter that confirmed and is still held down does not press %s that opened the dialog', async (_, opener) => {
+test.each(openers)('ui/S13 an Enter that confirmed and is still held down does not open the dialog again from %s', async (_, opener, control = 'button') => {
   await mount(<Opened opener={opener} />)
-  find('button').focus()
+  find(control).focus()
   await press('Enter')
   expect(document.activeElement).toBe(find('[role=dialog] input'))
   await press('Enter')
-  await expect.poll(() => document.activeElement).toBe(find('button'))
+  await expect.poll(() => document.activeElement).toBe(find(control))
   for (let time = 0; time < 5; time++) await press('Enter', { repeat: true, after: 33 })
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(onConfirm).toHaveBeenCalledOnce()
   // A new press of either key still works.
-  for (const key of ['Enter', ' ']) {
+  for (const key of control === 'button' ? ['Enter', ' '] : ['Enter']) {
     await press(key)
     expect(document.querySelector('[role=dialog]')).not.toBeNull()
     await press('Enter')
-    await expect.poll(() => document.activeElement).toBe(find('button'))
+    await expect.poll(() => document.activeElement).toBe(find(control))
+  }
+})
+
+test('ui/S13 an Enter that is held down still makes new lines in a long text', async () => {
+  await mount(<><textarea /><input /></>)
+  for (const [field, passes] of [['textarea', true], ['input', false]] as const) {
+    expect(find(field).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }))).toBe(passes)
   }
 })
 
