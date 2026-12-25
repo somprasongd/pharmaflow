@@ -154,11 +154,13 @@ func TestServerHasNoRight(t *testing.T) {
 	if found := list(t, pools.Owner, rights); len(found) != 0 {
 		t.Errorf("SYS-06/S1 the server may %v", found)
 	}
-	for _, right := range []string{"select", "insert", "update", "delete", "maintain", "usage"} {
+	for _, right := range []string{"select", "insert", "update", "delete", "maintain", "usage", "usage on sequence platform.audit_log_write_id_seq"} {
 		t.Run("SYS-06/S1 a later migration grants "+right, func(t *testing.T) {
 			on := " on platform.audit_log "
 			if right == "usage" {
 				on = " on sequence platform.audit_log_id_seq "
+			} else if strings.Contains(right, " on ") {
+				on = " "
 			}
 			exec(t, pools.Owner, "grant "+right+on+"to pharmaflow_app")
 			if found := list(t, pools.Owner, rights); len(found) != 1 {
