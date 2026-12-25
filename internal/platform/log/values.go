@@ -137,8 +137,8 @@ func KnownRaise(function, text message) {
 // raisedIn is the first line of the context. PostgreSQL writes it itself, so no row can change it.
 var raisedIn = regexp.MustCompile(`^PL/pgSQL function ([a-z_]+\.[a-z_]+)\([^\n]*\) line [0-9]+ at RAISE(\n|$)`)
 
-// RaisedBy is the function whose raise this is, with its schema, or nothing.
-func RaisedBy(pg *pgconn.PgError) string {
+// raisedBy is the function whose raise this is, with its schema, or nothing.
+func raisedBy(pg *pgconn.PgError) string {
 	if m := raisedIn.FindStringSubmatch(pg.Where); Raised(pg) && m != nil {
 		return m[1]
 	}
@@ -149,7 +149,7 @@ func RaisedBy(pg *pgconn.PgError) string {
 func raisedText(pg *pgconn.PgError) string {
 	raises.RLock()
 	defer raises.RUnlock()
-	function := RaisedBy(pg)
+	function := raisedBy(pg)
 	for r, form := range raises.forms {
 		if r.function == function && form.MatchString(pg.Message) {
 			return r.function + ": " + r.text

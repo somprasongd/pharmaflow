@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,7 +20,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
+	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
@@ -110,7 +114,7 @@ var harmless = map[string]*regexp.Regexp{
 func explain(err error) string {
 	text := err.Error()
 	for _, pg := range refusals(err) {
-		if form := harmless[pg.Code]; form != nil && form.MatchString(pg.Message) && !log.Raised(pg) {
+		if form := harmless[pg.Code]; form != nil && form.MatchString(pg.Message) && !log.Raised(pg) && !closing(pg) {
 			continue
 		}
 		short := inShort(pg)
@@ -127,14 +131,22 @@ func inShort(pg *pgconn.PgError) string {
 	switch {
 	case log.SharedMemoryFull(pg):
 		return "หน่วยความจำร่วมของ PostgreSQL เต็ม ไม่ใช่ดิสก์เต็ม (รหัส 53100) ถ้าใช้ Docker ให้เพิ่ม shm_size ของ PostgreSQL แล้วรันใหม่"
-	case log.RaisedBy(pg) == "platform.close_database":
-		return "ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ เซิร์ฟเวอร์จึงยังเปิดไม่ได้ ให้ PF_OWNER_DATABASE_URL ใช้บัญชีเจ้าของฐาน และให้บัญชีอื่นที่เคยให้สิทธิ์ TEMPORARY ถอนสิทธิ์นั้น แล้วรัน pharmaflow migrate ใหม่"
+	case closing(pg):
+		return "ถอนสิทธิ์สร้างของชั่วคราวของบัญชี pharmaflow_app ไม่สำเร็จ (รหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก") + ") เซิร์ฟเวอร์จึงยังเปิดไม่ได้ ให้ PF_OWNER_DATABASE_URL ใช้บัญชีเจ้าของฐาน และให้ทุกบัญชีที่เคยให้สิทธิ์ TEMPORARY ต่อ รวมถึง pharmaflow_app ถอนสิทธิ์นั้น แล้วรัน pharmaflow migrate ใหม่"
 	}
 	short := "PostgreSQL แจ้งข้อผิดพลาดรหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก")
 	if name := log.Constraint(pg); name != "" {
 		short += " constraint " + name
 	}
 	return short + " (ไม่แสดงข้อความ เพราะอาจมีข้อมูลในแถว)"
+}
+
+var inClose = regexp.MustCompile(`(?m)^PL/pgSQL function platform\.close_database\(\) line [0-9]+ at `)
+
+// closing reports whether the error comes from taking away the right to create temporary things, whatever
+// the reason. A row can at most make somebody read that advice for nothing.
+func closing(pg *pgconn.PgError) bool {
+	return inClose.MatchString(pg.Where) || pg.Code == "42501" && pg.Message == "permission denied for function close_database"
 }
 
 // refusals returns every error of PostgreSQL inside err, but not why it refused a connection: no row was
@@ -176,8 +188,37 @@ func migrate(ctx context.Context, stdout io.Writer) error {
 	})
 }
 
-// errReopened is db.ErrBehind when the structure may well be right.
-var errReopened = errors.New("บัญชี pharmaflow_app สร้างของชั่วคราวในฐานนี้ได้ มักเกิดหลังกู้ข้อมูลหรือคัดลอกฐาน ให้รันคำสั่ง pharmaflow migrate ก่อน")
+// What db.ErrBehind means when the account may create temporary things: that, or that too.
+var (
+	errReopened      = errors.New("บัญชี pharmaflow_app สร้างของชั่วคราวในฐานนี้ได้ มักเกิดหลังกู้ข้อมูลหรือคัดลอกฐาน ให้รันคำสั่ง pharmaflow migrate ก่อน")
+	errReopenedOlder = errors.New("ฐานข้อมูลเก่ากว่าโปรแกรมรุ่นนี้ และบัญชี pharmaflow_app สร้างของชั่วคราวในฐานนี้ได้ มักเกิดหลังกู้ข้อมูลเก่า ให้รันคำสั่ง pharmaflow migrate ก่อน")
+)
+
+// behind says which of them it is. When a question fails it says no more than what is known.
+func behind(err error, reopened, older func() (bool, error)) error {
+	if open, failed := reopened(); failed != nil || !open {
+		return err
+	}
+	if old, failed := older(); failed == nil && old {
+		return errReopenedOlder
+	}
+	return errReopened
+}
+
+// older reports whether a migration of this program is missing. db.Check does not look at that when the
+// account may create temporary things.
+func older(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	dir, err := fs.Sub(files.Migrations, "migrations")
+	if err != nil {
+		return false, err
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir, goose.WithTableName("public.goose_db_version"))
+	if err != nil {
+		return false, err
+	}
+	defer p.Close()
+	return p.HasPending(ctx)
+}
 
 // serve runs work, which is the server, with the log open until the last line.
 func serve(ctx context.Context, work func(context.Context) error) error {
@@ -189,6 +230,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrNoActor, "db: no actor")
 	log.Known(db.ErrNoShop, "db: no such shop")
 	log.Known(errReopened, "db: the account may create temporary things, as after a restore, run migrate")
+	log.Known(errReopenedOlder, "db: the structure is older than this program and the account may create temporary things, run migrate")
 	knownAddress()
 	audit.KnownToLog()
 	defer log.Open(logFolder())()
@@ -201,8 +243,10 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	return err
 }
 
-// patience is how long the server waits for its last requests.
-var patience = 10 * time.Second
+// patience is how long the server waits for its last requests. Fiber closes a connection that sent no
+// request after 5 seconds, so it is longer than that. Docker kills the program after 10, and the last lines
+// of the log must be written before.
+var patience = 7 * time.Second
 
 func start(ctx context.Context) error {
 	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool) })
@@ -224,9 +268,7 @@ func stopped(ctx context.Context, err error) {
 func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := db.Check(ctx, pool); err != nil {
 		if errors.Is(err, db.ErrBehind) {
-			if open, failed := audit.Reopened(ctx, pool); failed == nil && open {
-				return errReopened
-			}
+			return behind(err, func() (bool, error) { return audit.Reopened(ctx, pool) }, func() (bool, error) { return older(ctx, pool) })
 		}
 		return err
 	}

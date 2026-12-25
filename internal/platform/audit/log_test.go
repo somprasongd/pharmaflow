@@ -87,13 +87,14 @@ func TestLogTellsWhy(t *testing.T) {
 	})
 }
 
-// A migration that adds a raise to these functions must add it to audit.KnownToLog.
+// A migration that adds a raise to a function in the schema platform must add it to audit.KnownToLog. Only
+// close_database is left out: migrate calls it, and shows what to do instead.
 func TestLogKnowsEveryRaise(t *testing.T) {
 	_, pools := setup(t)
 	raises := list(t, pools.Owner, `select p.oid::regproc || '|' || replace(m[1], '''''', '''') from pg_proc p, regexp_matches(p.prosrc, 'raise\s+exception\s+''((?:[^'']|'''')*)''', 'gi') m
-		where p.pronamespace = 'platform'::regnamespace and p.prosrc ~ 'audit_log'`)
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`)
 	if total := list(t, pools.Owner, `select count(*)::text from pg_proc p, regexp_matches(p.prosrc, '\mraise\M\s+(?!notice|warning|info|log|debug)', 'gi') m
-		where p.pronamespace = 'platform'::regnamespace and p.prosrc ~ 'audit_log'`); len(total) != 1 || len(raises) < 9 || total[0] != strconv.Itoa(len(raises)) {
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`); len(total) != 1 || len(raises) < 9 || total[0] != strconv.Itoa(len(raises)) {
 		t.Fatalf("log/S18 %d of %v raises can be read", len(raises), total)
 	}
 	for _, r := range raises {
