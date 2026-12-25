@@ -12,6 +12,7 @@ import (
 	fiberlog "github.com/gofiber/fiber/v3/log"
 	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/valyala/fasthttp"
 
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
@@ -61,7 +62,10 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	fiberlog.SetOutput(log.Library())
 	var f failures
 	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes})
-	app.Use(numbered, f.caught)
+	app.Use(numbered, func(c fiber.Ctx) error { onlyFromHere(c.Set); return c.Next() }, f.caught)
+	// Fiber answers an unknown method before all of these.
+	serve := app.Server().Handler
+	app.Server().Handler = func(c *fasthttp.RequestCtx) { onlyFromHere(c.Response.Header.Set); serve(c) }
 
 	if err := unlisted(all, modules); err != nil {
 		panic(err)
@@ -108,6 +112,19 @@ func numbered(c fiber.Ctx) error {
 	c.SetContext(log.WithRequest(c.Context()))
 	c.Set(requestID, log.RequestID(c.Context()))
 	return c.Next()
+}
+
+// pageMay is what the page needs: its own files and this server. The build puts no script, style or picture into the page
+// itself (web/src/app/build.test.ts).
+const pageMay = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// onlyFromHere tells the browser to load nothing from elsewhere, to show the program in no frame, to take every file for
+// what we say it is, and to tell no other site which page was open. fileAPI has a stricter rule of its own. Not
+// "no-referrer": with it a browser may send "Origin: null" for our own requests, and the guard would refuse them.
+func onlyFromHere(set func(name, value string)) {
+	set(fiber.HeaderContentSecurityPolicy, pageMay)
+	set(fiber.HeaderXContentTypeOptions, "nosniff")
+	set(fiber.HeaderReferrerPolicy, "same-origin")
 }
 
 // notKept keeps answers out of the disk of a till that several people use: they hold names and licence numbers.

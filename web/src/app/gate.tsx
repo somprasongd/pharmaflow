@@ -95,6 +95,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   }, [startLock])
 
   function onChange() {
+    write(unsure, null, 'sessionStorage')
     write(changed, `${Date.now()}`)
     return askAgain()
   }
@@ -102,6 +103,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   /** The lock of another tab is over. Whoever is there now starts with nothing of the last person. */
   const release = useCallback(() => {
     isMine.current = false
+    write(unsure, null, 'sessionStorage')
     setState((now) => (now.at === 'open' || isLocking(now) ? go(now, { at: 'asking' }) : now))
     void ask(false)
   }, [ask])
@@ -191,6 +193,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
 
 function Round({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient())
+  useEffect(() => () => client.clear(), [client])
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 

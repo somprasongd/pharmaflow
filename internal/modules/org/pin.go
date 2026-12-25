@@ -25,6 +25,7 @@ var (
 
 	errWrongPIN  = problem.New(problem.Forbidden, "wrong_pin", "PIN ไม่ถูกต้อง")
 	errWrongCode = problem.New(problem.Forbidden, "wrong_code", "รหัสตั้ง PIN ไม่ถูกต้อง ใช้ไปแล้ว หรือหมดเวลา")
+	errLiftsUsed = problem.New(problem.Conflict, "lifts_used", "ปลดพักให้คนนี้ครบ 3 ครั้งใน 24 ชั่วโมงแล้ว ให้ออกรหัสตั้ง PIN แทน")
 	errNoPIN     = problem.New(problem.Conflict, "no_pin", "ยังไม่ได้ตั้ง PIN ให้ขอรหัสตั้ง PIN จากเจ้าของ")
 )
 
@@ -166,6 +167,15 @@ func (s *Service) changePIN(ctx context.Context, who db.Actor, old, pin string) 
 // codeMinutes is how long a code can be used. The query AddPinCode has the same.
 const codeMinutes = 15
 
+// How often in 24 hours one person gets help, over all shops and devices: each time gives one more try before the pause
+// is over. ADR 0031 says how long guessing takes with these. A pause that ended because of a code is a lift too.
+const mostLifts, mostCodes = 3, 5
+
+// used is the refusal when there is no code left for what was asked. Hours: until there is one again.
+func used(code, what string, hours int32) error {
+	return problem.New(problem.Conflict, code, fmt.Sprintf("%sครบ %d รหัสใน 24 ชั่วโมงแล้ว ออกรหัสใหม่ได้ในอีกราว %d ชั่วโมง", what, mostCodes, hours))
+}
+
 // issueCode makes a code for one person. An owner asks, and proves it with the account.
 func (s *Service) issueCode(ctx context.Context, at Session, token string, staff int64, login, password string) (string, error) {
 	owner, err := s.proveOwner(ctx, s.inside, token, login, password)
@@ -196,14 +206,23 @@ func (s *Service) issueCode(ctx context.Context, at Session, token string, staff
 		if !person.mine {
 			return errOtherShops
 		}
+		q := orgdb.New(tx)
+		if day, err := q.CodesOfDay(ctx, staff); err != nil {
+			return err
+		} else if day.Made >= mostCodes {
+			return used("codes_used", "ออกรหัสตั้ง PIN ให้คนนี้", day.Hours)
+		}
 		if err := audit.Do(ctx, tx, pinCodeIssued, ""); err != nil {
 			return err
 		}
-		if err := orgdb.New(tx).AddPinCode(ctx, orgdb.AddPinCodeParams{Staff: staff, Hash: hash, By: owner}); err != nil {
+		if err := q.AddPinCode(ctx, orgdb.AddPinCodeParams{Staff: staff, Hash: hash, By: owner}); err != nil {
 			return err
 		}
-		_, err = lift(ctx, tx, staff)
-		return err
+		// Also after the last lift of the day: the code is what helps then.
+		if paused, err := pausedPIN(ctx, tx, staff); err != nil || paused == nil {
+			return err
+		}
+		return lift(ctx, tx, staff)
 	})
 	if err != nil {
 		return "", err
@@ -211,8 +230,7 @@ func (s *Service) issueCode(ctx context.Context, at Session, token string, staff
 	return code, nil
 }
 
-// liftPause lets somebody try again. The count stays, so one more wrong PIN pauses them for longer than before, and an
-// owner who does this again and again gets one guess each time.
+// liftPause lets somebody try again. The count stays, so one more wrong PIN pauses them for longer than before.
 func (s *Service) liftPause(ctx context.Context, at Session, token string, staff int64, login, password string) error {
 	owner, err := s.proveOwner(ctx, s.inside, token, login, password)
 	if err != nil {
@@ -222,18 +240,29 @@ func (s *Service) liftPause(ctx context.Context, at Session, token string, staff
 		if _, _, err := ownerFor(ctx, tx, staff); err != nil {
 			return err
 		}
-		if was, err := lift(ctx, tx, staff); err != nil || !was {
+		if paused, err := pausedPIN(ctx, tx, staff); err != nil || paused == nil {
+			return err
+		}
+		if n, err := orgdb.New(tx).LiftsOfDay(ctx, staff); err != nil {
+			return err
+		} else if n >= mostLifts {
+			if day, err := orgdb.New(tx).CodesOfDay(ctx, staff); err != nil {
+				return err
+			} else if day.Made >= mostCodes {
+				return used("lifts_used", "ปลดพักให้คนนี้ครบ 3 ครั้ง และออกรหัสตั้ง PIN ", day.Hours)
+			}
+			return errLiftsUsed
+		}
+		if err := lift(ctx, tx, staff); err != nil {
 			return err
 		}
 		return audit.Event(ctx, tx, pauseLifted, "", audit.Row{Table: "org.staff", ID: staff})
 	})
 }
 
-func lift(ctx context.Context, tx *db.Tx, staff int64) (was bool, err error) {
-	if refusal, err := pausedPIN(ctx, tx, staff); err != nil || refusal == nil {
-		return false, err
-	}
-	return true, orgdb.New(tx).AddPinTry(ctx, orgdb.AddPinTryParams{Staff: staff, Device: tx.Actor().Device, Source: byOwner, Result: "lifted", By: tx.Actor().Staff})
+// lift ends the pause of somebody who has one.
+func lift(ctx context.Context, tx *db.Tx, staff int64) error {
+	return orgdb.New(tx).AddPinTry(ctx, orgdb.AddPinTryParams{Staff: staff, Device: tx.Actor().Device, Source: byOwner, Result: "lifted", By: tx.Actor().Staff})
 }
 
 // ownerFor locks the owner who works in tx and a person who works in this shop now.

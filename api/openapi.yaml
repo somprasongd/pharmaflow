@@ -213,7 +213,7 @@ paths:
             schema: { $ref: "#/components/schemas/OwnerAccount" }
       responses:
         "204":
-          description: Signed out. The cookie is gone
+          description: Signed out. The cookie opens nothing any more. The browser keeps it, so that it is known when an owner signs in again
         default:
           $ref: "#/components/responses/Problem"
   /api/device:
@@ -338,6 +338,7 @@ paths:
       summary: Make a code that lets one person set a PIN once. It also ends their pause
       description: >-
         An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+        409 codes_used: this person got 5 codes in 24 hours. The message says when there is one again
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -359,6 +360,8 @@ paths:
       operationId: liftPinPause
       x-permission: device
       summary: End the pause after wrong PINs. The count stays
+      description: >-
+        409 lifts_used: this person had 3 pauses ended in 24 hours, those ended by a code included. The message says whether a code still helps, or when
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
