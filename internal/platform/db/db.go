@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
+	"regexp"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -75,7 +77,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 			return 0, errors.Join(fmt.Errorf("%w %s", ErrNotOwner, other[0]), err)
 		}
 	}
-	if fix, err := account.OwnerMustRun(ctx, app); err != nil {
+	creates, err := createsSchema(ctx, account, p)
+	if err != nil {
+		return 0, err
+	}
+	if fix, err := account.OwnerMustRun(ctx, accountdb.OwnerMustRunParams{App: app, Creates: creates}); err != nil {
 		return 0, err
 	} else if len(fix) > 0 {
 		return 0, fmt.Errorf("%w %s", ErrNotDatabaseOwner, fix[0])
@@ -91,6 +97,38 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		return len(done), err
 	}
 	return len(done), whole(ctx, account) // or this says that all is well and the server does not start
+}
+
+var (
+	// the way back and the comments, which do not run
+	notRun   = regexp.MustCompile(`(?s)-- \+goose Down.*|--[^\n]*|/\*.*?\*/`)
+	creating = regexp.MustCompile(`(?i)\bcreate\s+(schema|extension)\b`)
+)
+
+// createsSchema reports whether a missing migration creates a schema or an extension. PostgreSQL then asks for a
+// right on the database, which the owner of the tables may have had only for the first migrate. It reads the SQL
+// files, so it does not see what a migration written in Go creates.
+func createsSchema(ctx context.Context, account *accountdb.Queries, p *goose.Provider) (bool, error) {
+	if old, err := account.HasVersions(ctx); err != nil || !old {
+		return true, err
+	}
+	all, err := p.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, one := range all {
+		if one.State != goose.StatePending || one.Source.Type != goose.TypeSQL {
+			continue
+		}
+		text, err := fs.ReadFile(migrations, path.Join("migrations", one.Source.Path))
+		if err != nil {
+			return false, err
+		}
+		if creating.Match(notRun.ReplaceAll(text, nil)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // whole asks for what a backup can lose when it is restored, and what migrate does not bring back.
