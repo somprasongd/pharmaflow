@@ -235,7 +235,7 @@ func (h handlers) ReactivateStaff(ctx context.Context, r orgapi.ReactivateStaffR
 }
 
 // GetShop gives everybody what the shop prints, and the forms to whoever may manage it. The tax number of a person is
-// the number of the ID card, so others see it only when the documents of the shop carry it.
+// the number of the ID card, so only who may change the legal entity gets it before the documents of the shop carry it.
 func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (orgapi.GetShopResponseObject, error) {
 	who := CallerOf(ctx)
 	d, err := h.s.shopDetails(ctx, who.Actor)
@@ -249,11 +249,13 @@ func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (o
 		out.Printed.TaxId = e.TaxID
 	}
 	if who.May(ManageShop) {
-		out.Forms = &orgapi.ShopForms{OtherShops: d.otherShops, MayChangeLegalEntity: d.mayEntity,
+		out.Forms = &orgapi.ShopForms{OtherShops: d.otherShops,
 			Shop: orgapi.ShopChange{Version: a.Version, Details: orgapi.ShopDetails{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress,
-				Province: a.Province, Phone: a.Phone, LicenseNo: a.LicenseNo, LicenseHours: a.LicenseHours, TaxBranch: a.TaxBranch}},
-			LegalEntity: orgapi.LegalEntityChange{Version: e.Version, Details: orgapi.LegalEntityDetails{Kind: e.Kind, Name: e.Name, TaxId: e.TaxID,
-				VatRegistered: e.VatRegistered, VatRate: e.VatRate}}}
+				Province: a.Province, Phone: a.Phone, LicenseNo: a.LicenseNo, LicenseHours: a.LicenseHours, TaxBranch: a.TaxBranch}}}
+		if d.mayEntity {
+			out.Forms.LegalEntity = &orgapi.LegalEntityChange{Version: e.Version, Details: orgapi.LegalEntityDetails{Kind: e.Kind, Name: e.Name, TaxId: e.TaxID,
+				VatRegistered: e.VatRegistered, VatRate: e.VatRate}}
+		}
 	}
 	return out, nil
 }

@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 const madeUpTaxID = "0000000000001"
@@ -91,7 +93,7 @@ func TestShopDetails(t *testing.T) {
 
 	// Taken out again, in each way that shows nothing.
 	if err := editShop(t, s, at(1, both), func(f *shopForm) {
-		*f = shopForm{Name: " ร้าน\u200b  สมมติ ", AddressShort: ptr(""), TaxAddress: ptr("  "), Province: ptr("\u200b"), Phone: ptr("\t"), LicenseNo: nil, LicenseHours: ptr(""), TaxBranch: ptr("\u00a0"), Version: f.Version}
+		*f = shopForm{Name: " ร้าน\u200b  สมมติ ", AddressShort: ptr(""), TaxAddress: ptr("  "), Province: ptr("\u200b"), Phone: ptr(" - "), LicenseNo: nil, LicenseHours: ptr(""), TaxBranch: ptr("\u00a0"), Version: f.Version}
 	}); err != nil {
 		t.Errorf("SYS-01/S2 %v", err)
 	}
@@ -108,11 +110,17 @@ func TestShopDetails(t *testing.T) {
 func TestWrongShopDetails(t *testing.T) {
 	s, owner := setup(t)
 	before := everything(t, owner)
-	long := ptr(strings.Repeat("ก", 301))
-	if err := editShop(t, s, at(1, boss), func(f *shopForm) {
-		*f = shopForm{Name: " ", AddressShort: long, TaxAddress: long, Province: long, Phone: ptr("---"), LicenseNo: long, LicenseHours: long, TaxBranch: long, Version: f.Version}
-	}); said(err) != "invalid name addressShort taxAddress province phone licenseNo licenseHours taxBranch" {
+	filled := func(more int) func(*shopForm) {
+		long := func(most int) *string { return ptr(strings.Repeat("ก", most+more)) }
+		return func(f *shopForm) {
+			*f = shopForm{Name: *long(100), AddressShort: long(200), TaxAddress: long(300), Province: long(50), Phone: long(50), LicenseNo: long(50), LicenseHours: long(200), TaxBranch: long(50), Version: f.Version}
+		}
+	}
+	if err := editShop(t, s, at(1, boss), filled(1)); said(err) != "invalid name addressShort taxAddress province phone licenseNo licenseHours taxBranch" {
 		t.Errorf("SYS-01/S3 the shop: %v", said(err))
+	}
+	if err := editShop(t, s, at(1, boss), func(f *shopForm) { f.Name, f.Phone = " ", ptr("...") }); said(err) != "invalid name phone" {
+		t.Errorf("SYS-01/S3 nothing to read: %v", said(err))
 	}
 	for _, one := range []struct {
 		want string
@@ -134,6 +142,9 @@ func TestWrongShopDetails(t *testing.T) {
 	if after := everything(t, owner); after != before {
 		t.Errorf("SYS-01/S3 something changed\n%s", after)
 	}
+	if err := editShop(t, s, at(1, boss), filled(0)); err != nil {
+		t.Errorf("SYS-01/S3 as long as it may be: %v", err)
+	}
 	if err := editEntity(t, s, at(1, both), func(f *entityForm) {
 		f.TaxID, f.VatRegistered = ptr("๐ 0000-00000-00 1"), yes(true)
 	}); err != nil {
@@ -142,8 +153,9 @@ func TestWrongShopDetails(t *testing.T) {
 	if got := details(t, s, at(1, both)).entity; got.TaxID == nil || *got.TaxID != madeUpTaxID || got.VatRate != nil {
 		t.Errorf("SYS-01/S3 got %+v", got)
 	}
-	if err := editEntity(t, s, at(3, other), func(f *entityForm) { f.TaxID = ptr(madeUpTaxID) }); said(err) != "invalid taxId" || strings.Contains(err.Error(), madeUpTaxID) {
-		t.Errorf("SYS-01/S6 the number of another legal entity: %v", err)
+	err := editEntity(t, s, at(3, other), func(f *entityForm) { f.TaxID = ptr(madeUpTaxID) })
+	if p, ok := errors.AsType[*problem.Problem](err); !ok || !slices.Equal(p.Fields, []problem.Field{{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้กับนิติบุคคลนี้ไม่ได้"}}) {
+		t.Errorf("SYS-01/S6 the number of another legal entity: %+v", err)
 	}
 	if err := s.db.Write(t.Context(), at(1, both), func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, "shop.tried", ""); err != nil {
@@ -154,7 +166,7 @@ func TestWrongShopDetails(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(t, owner, "select name from org.shop where phone = '1' union all select name from org.legal_entity where kind = 'company'"); got != "one\na" {
+	if got := rows(t, owner, "select 'shop ' || id from org.shop where phone = '1' union all select 'legal entity ' || id from org.legal_entity where kind = 'company'"); got != "shop 1\nlegal entity 1" {
 		t.Errorf("SYS-01/S6 a query that forgets the shop changed %q", got)
 	}
 	for name, sql := range map[string]string{
@@ -219,6 +231,11 @@ func TestWhoChangesShopDetails(t *testing.T) {
 		}
 		exec(t, owner, sql[1])
 	}
+	e := details(t, s, at(1, both)).entity
+	fullEntity(&e)
+	if err := meanwhile(t, owner, "select from org.staff where id = 5 for update; delete from org.staff_shop where shop_id = 2 and staff_id = 5", func() error { return s.changeEntity(t.Context(), at(1, both), e) }); said(err) != "other_shops" {
+		t.Errorf("SYS-01/S7 the other shop was taken at the same moment: %v", err)
+	}
 	f := details(t, s, at(1, manager)).shop
 	f.Name = "ชื่ออื่น"
 	if err := meanwhile(t, owner, "select from org.staff where id = 8 for update; delete from org.staff_permission where staff_id = 8", func() error { return s.changeShop(t.Context(), at(1, manager), f) }); said(err) != "forbidden" {
@@ -250,6 +267,25 @@ func TestTwoSaveShopDetails(t *testing.T) {
 		if err := meanwhile(t, owner, "update "+table+" set version = version + 1 where id = 1", save); said(err) != "changed" {
 			t.Errorf("SYS-01/S8 %s at the same moment: %v", table, err)
 		}
+	}
+}
+
+func TestSaveShopDetailsAgain(t *testing.T) {
+	s, owner := setup(t)
+	d := details(t, s, at(1, both))
+	fullShop(&d.shop)
+	fullEntity(&d.entity)
+	save := func() [2]string {
+		return [2]string{said(s.changeShop(t.Context(), at(1, both), d.shop)), said(s.changeEntity(t.Context(), at(1, both), d.entity))}
+	}
+	first := save()
+	before := everything(t, owner)
+	if again := save(); first != [2]string{"<nil>", "<nil>"} || again != first || everything(t, owner) != before {
+		t.Errorf("SYS-01/S12 first %v, again %v", first, again)
+	}
+	exec(t, owner, "update org.shop set phone = '1', version = 3 where id = 1; update org.legal_entity set vat_rate = 1, version = 3 where id = 1")
+	if after := save(); after != [2]string{"changed", "changed"} {
+		t.Errorf("SYS-01/S12 somebody else saved in between: %v", after)
 	}
 }
 
@@ -302,8 +338,8 @@ func TestWhoReadsShopDetails(t *testing.T) {
 	if err := editShop(t, s, at(1, both), fullShop); err != nil {
 		t.Fatal(err)
 	}
-	read := func(staff int64) string {
-		c, err := s.Caller(t.Context(), at(1, staff))
+	read := func(who db.Actor) string {
+		c, err := s.Caller(t.Context(), who)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,12 +364,22 @@ func TestWhoReadsShopDetails(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, who := range []int64{pharm, helper, books, floats} {
-			if got := read(who); got != printed+rest {
+			if got := read(at(1, who)); got != printed+rest {
 				t.Errorf("SYS-01/S4 %d reads %s, want %s", who, got, printed+rest)
 			}
 		}
-		if got := read(manager); !strings.Contains(got, `"taxId":"`+madeUpTaxID) || !strings.Contains(got, `"province":"จังหวัดสมมติ"`) || !strings.Contains(got, `"mayChangeLegalEntity":false`) || !strings.Contains(got, `"otherShops":1`) {
-			t.Errorf("SYS-01/S4 who may manage the shop reads %s", got)
+		var got struct{ Forms, Printed map[string]any }
+		if err := json.Unmarshal([]byte(read(at(1, manager))), &got); err != nil {
+			t.Fatal(err)
 		}
+		if _, there := got.Printed["taxId"]; got.Forms["shop"] == nil || got.Forms["legalEntity"] != nil || got.Forms["otherShops"] != 1.0 || there != strings.Contains(rest, "taxId") {
+			t.Errorf("SYS-01/S4 who manages the shop and may not change the legal entity reads %v", got)
+		}
+		if got := read(at(1, both)); !strings.Contains(got, `"taxId":"`+madeUpTaxID) || !strings.Contains(got, `"kind":"company"`) || !strings.Contains(got, `"province":"จังหวัดสมมติ"`) {
+			t.Errorf("SYS-01/S4 who may change the legal entity reads %s", got)
+		}
+	}
+	if got := read(at(3, other)); !strings.Contains(got, `"otherShops":0`) || !strings.Contains(got, `"legalEntity":{`) {
+		t.Errorf("SYS-01/S7 the only shop of a legal entity: %s", got)
 	}
 }

@@ -263,10 +263,8 @@ type ShopDetails struct {
 
 // ShopForms Only for who may manage the shop
 type ShopForms struct {
-	LegalEntity LegalEntityChange `json:"legalEntity"`
-
-	// MayChangeLegalEntity The caller owns all those shops
-	MayChangeLegalEntity bool `json:"mayChangeLegalEntity"`
+	// LegalEntity Only for who may change it, as the owner of all other shops of the legal entity
+	LegalEntity *LegalEntityChange `json:"legalEntity,omitempty"`
 
 	// OtherShops How many other shops share the details of the legal entity. A change holds for them too
 	OtherShops int64      `json:"otherShops"`

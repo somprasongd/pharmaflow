@@ -247,11 +247,10 @@ export interface LegalEntityChange {
  */
 export interface ShopForms {
   shop: ShopChange;
-  legalEntity: LegalEntityChange;
+  /** Only for who may change it, as the owner of all other shops of the legal entity */
+  legalEntity?: LegalEntityChange;
   /** How many other shops share the details of the legal entity. A change holds for them too */
   otherShops: number;
-  /** The caller owns all those shops */
-  mayChangeLegalEntity: boolean;
 }
 
 export interface Shop {

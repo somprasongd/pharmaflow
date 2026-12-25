@@ -529,12 +529,13 @@ components:
     ShopForms:
       type: object
       description: Only for who may manage the shop
-      required: [shop, legalEntity, otherShops, mayChangeLegalEntity]
+      required: [shop, otherShops]
       properties:
         shop: { $ref: "#/components/schemas/ShopChange" }
-        legalEntity: { $ref: "#/components/schemas/LegalEntityChange" }
+        legalEntity:
+          description: Only for who may change it, as the owner of all other shops of the legal entity
+          $ref: "#/components/schemas/LegalEntityChange"
         otherShops: { type: integer, format: int64, description: How many other shops share the details of the legal entity. A change holds for them too }
-        mayChangeLegalEntity: { type: boolean, description: The caller owns all those shops }
     ShopChange:
       type: object
       required: [version, details]

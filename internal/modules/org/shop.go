@@ -64,8 +64,6 @@ func (s *Service) changeShop(ctx context.Context, who db.Actor, f shopForm) erro
 		now, err := q.ReadShop(ctx)
 		if err != nil {
 			return err
-		} else if now.Version != f.Version {
-			return errDetailsChanged
 		}
 		var wrong wrongDetails
 		wrong.name(&f.Name)
@@ -76,11 +74,13 @@ func (s *Service) changeShop(ctx context.Context, who db.Actor, f shopForm) erro
 		wrong.text("licenseNo", &f.LicenseNo, 50)
 		wrong.text("licenseHours", &f.LicenseHours, 200)
 		wrong.text("taxBranch", &f.TaxBranch, 50)
-		if len(wrong) > 0 {
-			return problem.Wrong(wrong...)
-		}
-		if reflect.DeepEqual(now, f) {
+		version := f.Version
+		if f.Version = now.Version; reflect.DeepEqual(now, f) { // also sent again, because the first answer was lost
 			return nil
+		} else if version != now.Version {
+			return errDetailsChanged
+		} else if len(wrong) > 0 {
+			return problem.Wrong(wrong...)
 		}
 		action := shopChanged
 		if !same(now.LicenseNo, f.LicenseNo) || !same(now.LicenseHours, f.LicenseHours) {
@@ -112,14 +112,14 @@ func (s *Service) changeEntity(ctx context.Context, who db.Actor, f entityForm) 
 		now, err := q.ReadLegalEntity(ctx)
 		if err != nil {
 			return err
-		} else if now.Version != f.Version {
-			return errDetailsChanged
 		}
-		if wrong := cleanEntity(&f); len(wrong) > 0 {
-			return problem.Wrong(wrong...)
-		}
-		if reflect.DeepEqual(now, f) {
+		version, wrong := f.Version, cleanEntity(&f)
+		if f.Version = now.Version; reflect.DeepEqual(now, f) {
 			return nil
+		} else if version != now.Version {
+			return errDetailsChanged
+		} else if len(wrong) > 0 {
+			return problem.Wrong(wrong...)
 		}
 		action := entityChanged
 		if !reflect.DeepEqual([]any{now.VatRegistered, now.VatRate}, []any{f.VatRegistered, f.VatRate}) {
@@ -175,15 +175,15 @@ func (w *wrongDetails) name(s *string) {
 	}
 }
 
-// text makes nil of a field with nothing in it: nobody knows, or somebody took it out.
+// text makes nil of a field with nothing in it, or only a dash: nobody knows, or somebody took it out.
 func (w *wrongDetails) text(field string, s **string, most int) {
 	if *s == nil {
 		return
 	}
 	clean := plain(**s)
-	if *s = &clean; clean == "" {
+	if *s = &clean; strings.Trim(clean, "-–— ") == "" {
 		*s = nil
 	} else if !readable(clean, most) {
-		w.add(field, fmt.Sprintf("ใส่ข้อความไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
+		w.add(field, fmt.Sprintf("ใส่ข้อความที่มีตัวอักษรหรือตัวเลข ไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
 	}
 }
