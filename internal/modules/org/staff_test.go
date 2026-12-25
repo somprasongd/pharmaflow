@@ -465,7 +465,7 @@ func TestPersonOfTwoShops(t *testing.T) {
 		t.Error("SYS-02/S16 the list does not say so")
 	}
 	if err := change(t, s, at(1, boss), floats, roles(Accountant)); err != nil || may(t, s, at(2, floats), "sell") != "true" {
-		t.Errorf("SYS-02/S16 the role in this shop only: %v", err)
+		t.Errorf("SYS-02/S16 a role in one shop: %v", err)
 	}
 	if err := change(t, s, at(1, both), floats, func(f *staffForm) { f.name = "สมมติ x" }); err != nil {
 		t.Errorf("SYS-02/S16 the owner of both shops: %v", err)
