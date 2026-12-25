@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { LegalEntityDetails, Shop, ShopDetails } from '@/api/api.gen.schemas'
 import { choose, click, described, find, mount, press, scan } from '@/ui/testing'
 import { percentOf, rateOf } from './shop-form'
-import { ShopPage } from './shop-page'
+import { ShopForms } from './shop-page'
 
 // The shop, the company and every number are made up.
 const details: ShopDetails = { name: 'ร้านสมมติ', addressShort: '1 ถนนสมมติ', taxAddress: null, province: 'จังหวัดสมมติ', phone: '000', licenseNo: 'สมมติ 1', licenseHours: null, taxBranch: null }
@@ -52,7 +52,7 @@ beforeEach(() => {
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
 async function open() {
-  await mount(<QueryClientProvider client={new QueryClient()}><ShopPage title="ร้าน เครื่อง และระบบ" /></QueryClientProvider>)
+  await mount(<QueryClientProvider client={new QueryClient()}><ShopForms /></QueryClientProvider>)
   await settle()
 }
 const text = () => document.body.textContent
@@ -352,6 +352,19 @@ test('SYS-01/S19 saved, but the new values do not load: both are said', async ()
   expect(seen('เบอร์โทร')).toBe('111 อย่างที่เก็บ')
   await push(saveShop)
   expect(sent.at(-1)?.body.version).toBe(6)
+})
+
+test('SYS-01/S19 the save before this one may be what changed it: nobody else is blamed', async () => {
+  await open()
+  await choose(field('เบอร์โทร'), '111')
+  replies[toShop] = 'no answer'
+  await push(saveShop)
+  await choose(field('เบอร์โทร'), '222')
+  shop = { version: 6, details: { ...details, phone: '111' } }
+  replies[toShop] = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
+  await push(saveShop)
+  expect(find('[role=alert]').textContent).toContain('อาจเป็นครั้งก่อนที่บันทึกจากหน้านี้เอง')
+  expect(find('[role=alert]').textContent).not.toContain('มีคนแก้')
 })
 
 test.each([['shop', saveShop], ['taxpayer', saveEntity]])('SYS-01/S20 the right is taken away while the page is open, and the %s is saved: no forms, and the reason', async (_, button) => {

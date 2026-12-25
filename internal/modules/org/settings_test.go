@@ -301,6 +301,28 @@ func TestLockTimeOfTheShop(t *testing.T) {
 	}
 }
 
+func TestLockTimeThatStays(t *testing.T) {
+	s, owner, first, _ := shopWithTwoTills(t)
+	hasPIN(t, owner, goodPIN, helper)
+	if err := s.unlock(t.Context(), device(t, s, first), helper, goodPIN); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, owner, "update org.staff_unlock set active_at = now() - interval '10 minutes 10 seconds'")
+	if err := set(t, s, on(1, boss, 2), pharmacistLock, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if is := now(t, s, first); is != fmt.Sprint(helper) {
+		t.Errorf("SYS-09/S23 only the pharmacists have less time, and the helper is %s", is)
+	}
+	// A role that is over, and a right in another shop.
+	exec(t, owner, `update org.staff set license_no = 'MADE-UP-' || id where id in (3, 6);
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 3, 'pharmacist', org.today() - 1);
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (2, 6, 'dispense-controlled', true)`)
+	if got := rows(t, owner, "select concat_ws(' ', org.idle_limit(1, 3), org.idle_limit(1, 6), org.idle_limit(2, 6))"); got != "00:10:00 00:10:00 00:02:00" {
+		t.Errorf("SYS-09/S23 what does not count: %s", got)
+	}
+}
+
 func TestWhoChangesSettings(t *testing.T) {
 	s, owner, first, _ := shopWithTwoTills(t)
 	before := rows(t, owner, allSettings)
