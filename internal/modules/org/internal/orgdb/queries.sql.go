@@ -224,14 +224,15 @@ func (q *Queries) CreateFirstShop(ctx context.Context, arg CreateFirstShopParams
 }
 
 const devicesOfDay = `-- name: DevicesOfDay :one
-select a.made::bigint as made, coalesce(ceil(extract(epoch from a.first_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
+select a.made::bigint as made, coalesce(ceil(extract(epoch from a.frees_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
   exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> $1::bigint)::boolean as others
-from org.devices_added($2::bigint) a
+from org.devices_added($2::bigint, $3::integer) a
 `
 
 type DevicesOfDayParams struct {
 	But   int64
 	Owner int64
+	Most  int32
 }
 
 type DevicesOfDayRow struct {
@@ -240,10 +241,10 @@ type DevicesOfDayRow struct {
 	Others bool
 }
 
-// Those that this owner added, in every shop. After LockPeople. Hours: until the first is a day old. Others: in this shop,
+// Those that this owner added, in every shop. After LockPeople. Hours: until fewer than most of them are from the last day. Others: in this shop,
 // that are not revoked.
 func (q *Queries) DevicesOfDay(ctx context.Context, arg DevicesOfDayParams) (DevicesOfDayRow, error) {
-	row := q.db.QueryRow(ctx, devicesOfDay, arg.But, arg.Owner)
+	row := q.db.QueryRow(ctx, devicesOfDay, arg.But, arg.Owner, arg.Most)
 	var i DevicesOfDayRow
 	err := row.Scan(&i.Made, &i.Hours, &i.Others)
 	return i, err
@@ -601,6 +602,18 @@ select s.id from org.device_session s where s.shop_id = org.shop() and s.id = $1
 // One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
 func (q *Queries) LockSession(ctx context.Context, session int64) (int64, error) {
 	row := q.db.QueryRow(ctx, lockSession, session)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockSessionOfDevice = `-- name: LockSessionOfDevice :one
+select s.id from org.device_session s where s.shop_id = org.shop() and s.device_id = $1 and s.ended_at is null for no key update
+`
+
+// After LockPeople, like LockSession. Whoever revokes the device waits, or was first and then there is no row.
+func (q *Queries) LockSessionOfDevice(ctx context.Context, device int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockSessionOfDevice, device)
 	var id int64
 	err := row.Scan(&id)
 	return id, err

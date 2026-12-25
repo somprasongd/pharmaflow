@@ -14,14 +14,9 @@ func (s *Service) unlock(ctx context.Context, at Session, staff int64, pin strin
 	if !pinForm.MatchString(pin) {
 		return badPIN("pin", msgPINForm)
 	}
-	who := db.Actor{Shop: at.Shop, Staff: staff, Device: at.Device}
-	return s.try(ctx, who, byUnlock, pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
+	at.Staff = staff
+	return s.try(ctx, at, byUnlock, pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
 		q := orgdb.New(tx)
-		if _, err := q.LockSession(ctx, at.id); db.NoRow(err) { // another browser became this device meanwhile
-			return errSignedOut
-		} else if err != nil {
-			return err
-		}
 		if err := q.LockScreens(ctx, orgdb.LockScreensParams{Why: "next_person", Device: at.Device}); err != nil {
 			return err
 		}

@@ -108,7 +108,7 @@ var (
 		17: `insert into platform.file_claim (storage_key, removing, until) values (repeat('a', 64), true, now());`,
 		19: `insert into org.shop_setting (shop_id, key, value, updated_by) values (1, 'other_lock_minutes', '15', 1);
 			update org.device set color_mode = 'dark', updated_at = now(), updated_by = 1;`,
-		20: `update org.device set revoked_by = 1, revoked_reason = 'made up', updated_at = now(), updated_by = 1;`,
+		20: `insert into org.device (shop_id, code, name, created_by, revoked_at, revoked_by, revoked_reason) select shop_id, 'ZZ', name, 1, now(), 1, 'made up' from org.device where shop_id = 1 limit 1;`,
 	}
 )
 

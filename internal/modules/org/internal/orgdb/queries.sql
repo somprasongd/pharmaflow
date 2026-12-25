@@ -110,11 +110,11 @@ select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d
 insert into org.device (shop_id, code, name, created_by) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by)) returning id;
 
 -- name: DevicesOfDay :one
--- Those that this owner added, in every shop. After LockPeople. Hours: until the first is a day old. Others: in this shop,
+-- Those that this owner added, in every shop. After LockPeople. Hours: until fewer than most of them are from the last day. Others: in this shop,
 -- that are not revoked.
-select a.made::bigint as made, coalesce(ceil(extract(epoch from a.first_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
+select a.made::bigint as made, coalesce(ceil(extract(epoch from a.frees_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
   exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> sqlc.arg(but)::bigint)::boolean as others
-from org.devices_added(sqlc.arg(owner)::bigint) a;
+from org.devices_added(sqlc.arg(owner)::bigint, sqlc.arg(most)::integer) a;
 
 -- name: ReadRegister :many
 -- Every device of the shop, or one, also the revoked ones. Seen: when it was last signed in, or somebody last worked on it.
@@ -150,6 +150,10 @@ where shop_id = org.shop() and ended_at is null and (device_id = sqlc.arg(device
 -- name: LockSession :one
 -- One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
 select s.id from org.device_session s where s.shop_id = org.shop() and s.id = sqlc.arg(session) and s.ended_at is null for no key update;
+
+-- name: LockSessionOfDevice :one
+-- After LockPeople, like LockSession. Whoever revokes the device waits, or was first and then there is no row.
+select s.id from org.device_session s where s.shop_id = org.shop() and s.device_id = sqlc.arg(device) and s.ended_at is null for no key update;
 
 -- name: LockScreens :exec
 -- Ends every unlock of sessions that have ended, and of this device. One that was idle for too long ended back then.

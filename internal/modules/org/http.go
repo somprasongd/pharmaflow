@@ -188,7 +188,7 @@ func (h handlers) GetMe(ctx context.Context, _ orgapi.GetMeRequestObject) (orgap
 }
 
 func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestObject) (orgapi.ChangeMyPinResponseObject, error) {
-	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Actor, r.Body.Pin, r.Body.NewPin)
+	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Session, r.Body.Pin, r.Body.NewPin)
 }
 
 func (h handlers) SetPin(ctx context.Context, r orgapi.SetPinRequestObject) (orgapi.SetPinResponseObject, error) {

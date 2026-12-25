@@ -357,7 +357,7 @@ func TestSessionEnds(t *testing.T) {
 		"the owner is closed":       {"update org.staff set active = false where id = 1", "update org.staff set active = true where id = 1"},
 		"is no owner now":           {"update org.staff_shop set valid_until = org.today() - 1 where shop_id = 1 and staff_id = 1", "update org.staff_shop set valid_until = null where shop_id = 1 and staff_id = 1"},
 		"may not manage it":         {"insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'manage-shop', false)", "delete from org.staff_permission where staff_id = 1"},
-		"the device is revoked":     {"update org.device set revoked_at = now()", "update org.device set revoked_at = null"},
+		"the device is revoked":     {"update org.device set revoked_at = now()", "alter table org.device disable trigger keep_revoked; update org.device set revoked_at = null; alter table org.device enable trigger keep_revoked"},
 		"nobody for 30 days":        {"update org.device_session set created_at = now() - interval '30 days 1 minute'", "update org.device_session set created_at = now() - interval '29 days'"},
 		"a token that was never so": {"update org.device_session set token_hash = sha256(token_hash)", "update org.device_session set token_hash = '\\x" + fmt.Sprintf("%x", digest(token)) + "'"},
 	} {
@@ -1231,7 +1231,7 @@ func TestChangePINTwice(t *testing.T) {
 	if err := s.unlock(t.Context(), device(t, s, token), helper, goodPIN); err != nil {
 		t.Fatal(err)
 	}
-	who := device(t, s, token).Actor
+	who := device(t, s, token)
 	for range 7 { // more often than anybody may be wrong
 		if err := s.changePIN(t.Context(), who, goodPIN, nextPIN); err != nil {
 			t.Fatalf("SYS-03/S45 the same change again: %v", err)
@@ -1291,7 +1291,7 @@ func TestChangedPersonUnlocksAgain(t *testing.T) {
 		}
 	}
 	unlock(goodPIN)
-	who := device(t, s, here).Actor
+	who := device(t, s, here)
 	if got := said(s.changePIN(t.Context(), who, wrongPIN, nextPIN)); got != "wrong_pin" {
 		t.Fatal(got)
 	}
@@ -1394,7 +1394,7 @@ func TestSetPIN(t *testing.T) {
 	}
 
 	// Changing it, with the one from before.
-	who := db.Actor{Shop: 1, Staff: helper, Device: 1}
+	who := Session{db.Actor{Shop: 1, Staff: helper, Device: 1}, at.id, 0}
 	changePIN := func(old, pin string) string { t.Helper(); return said(s.changePIN(t.Context(), who, old, pin)) }
 	for want, one := range map[string][2]string{"wrong_pin": {goodPIN, "604183"}, "invalid pin": {"", "604183"}, "invalid newPin": {nextPIN, goodPIN}} {
 		if got := changePIN(one[0], one[1]); got != want {
@@ -1661,13 +1661,15 @@ func TestFirstShop(t *testing.T) {
 	if err := s.liftPause(t.Context(), at, token, 1, "made-up", phrase); err != nil {
 		t.Fatal(err)
 	}
+	at.Staff = 1
+	signIn(t, s, "", deviceForm{login: "made-up", password: phrase, name: ptr("หลังร้าน")})
+	if err := s.renameDevice(t.Context(), at.Actor, 2, 1, "ชื่อใหม่"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.revokeDevice(t.Context(), at, token, 2, why, "made-up", phrase); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.signOut(t.Context(), at, token, "made-up", phrase); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.renameDevice(t.Context(), db.Actor{Shop: 1, Staff: 1}, 1, 1, "ชื่อใหม่"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.revokeDevice(t.Context(), at, token, 1, why, "made-up", phrase); err != nil {
 		t.Fatal(err)
 	}
 	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")

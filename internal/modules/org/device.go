@@ -22,19 +22,23 @@ var (
 // devices is the register of the shop, also with the revoked ones.
 func (s *Service) devices(ctx context.Context, who db.Actor) (all []orgdb.ReadRegisterRow, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		all, err = orgdb.New(r).ReadRegister(ctx, 0)
+		q := orgdb.New(r)
+		if _, err := readAuthority(ctx, q, who.Staff); err != nil { // the right may be gone since the guard looked
+			return err
+		}
+		all, err = q.ReadRegister(ctx, 0)
 		return err
 	})
 	return all, err
 }
 
 // lockDevice reads one device after LockDevices and lockAuthority, in this order as in signIn.
-func lockDevice(ctx context.Context, tx *db.Tx, id int64) (d orgdb.ReadRegisterRow, may authority, err error) {
+func lockDevice(ctx context.Context, tx *db.Tx, id int64, staff ...int64) (d orgdb.ReadRegisterRow, may authority, err error) {
 	q := orgdb.New(tx)
 	if err := q.LockDevices(ctx); err != nil {
 		return d, may, err
 	}
-	if may, err = lockAuthority(ctx, tx); err != nil {
+	if may, err = lockAuthority(ctx, tx, staff...); err != nil {
 		return d, may, err
 	}
 	if id <= 0 { // what a request can say. 0 would be all of them
@@ -89,14 +93,17 @@ func (s *Service) revokeDevice(ctx context.Context, at Session, token string, id
 	}
 	err = s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
-		now, may, err := lockDevice(ctx, tx, id)
+		now, may, err := lockDevice(ctx, tx, id, at.Staff)
 		if err != nil {
 			return err
 		} else if may.owner == "" {
 			return ErrForbidden
 		}
+		if _, err := readAuthority(ctx, q, at.Staff); err != nil { // who unlocked the device that asks
+			return err
+		}
 		if !now.RevokedAt.Valid {
-			if day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner, But: id}); err != nil {
+			if day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner, But: id, Most: mostDevices}); err != nil {
 				return err
 			} else if day.Made >= mostDevices && !day.Others {
 				return problem.New(problem.Conflict, "last_device", fmt.Sprintf("สาขานี้เหลือเครื่องนี้เครื่องเดียว และบัญชีนี้ตั้งเครื่องใหม่ครบ %d เครื่องใน 24 ชั่วโมงแล้ว เพิกถอนได้ในอีกราว %d ชั่วโมง ระหว่างนี้ให้ออกจากบัญชีร้านแทน", mostDevices, day.Hours))
@@ -119,7 +126,7 @@ func (s *Service) revokeDevice(ctx context.Context, at Session, token string, id
 
 // mayAdd refuses one device too many of an owner in a day. After lockAuthority, so that two shops do not count at once.
 func mayAdd(ctx context.Context, q *orgdb.Queries, owner int64) error {
-	day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner})
+	day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner, Most: mostDevices})
 	if err != nil || day.Made < mostDevices || !day.Others {
 		return err
 	}

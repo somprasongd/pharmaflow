@@ -43,10 +43,14 @@ func register(t *testing.T, s *Service, who db.Actor) map[string]orgdb.ReadRegis
 	return by
 }
 
-// revoke is asked for at the device of token, with the account of an owner.
+// revoke is asked for at the device of token, with the account of an owner. Boss is there when nobody unlocked it.
 func revoke(t *testing.T, s *Service, token string, id int64, login string) ([]orgdb.WhoUsedDeviceRow, error) {
 	t.Helper()
-	return s.revokeDevice(t.Context(), device(t, s, token), token, id, " เครื่อง\u200bหาย ", login, phrase)
+	on := device(t, s, token)
+	if on.Staff == 0 {
+		on.Staff = boss
+	}
+	return s.revokeDevice(t.Context(), on, token, id, " เครื่อง\u200bหาย ", login, phrase)
 }
 
 func TestRegister(t *testing.T) {
@@ -84,8 +88,12 @@ func TestWhoChangesDevices(t *testing.T) {
 	name := func(who db.Actor, id int64) string {
 		return said(s.renameDevice(t.Context(), who, id, 1, "ชื่อใหม่"))
 	}
-	if got := name(at(1, helper), 1); got != "forbidden" {
-		t.Errorf("SYS-05/S2 an assistant: %s", got)
+	on := device(t, s, a)
+	on.Staff = helper // whose right is gone since the request was let in
+	_, list := s.devices(t.Context(), on.Actor)
+	_, revoked := s.revokeDevice(t.Context(), on, a, 2, why, "owner-1", phrase)
+	if got := name(on.Actor, 1); got != "forbidden" || said(list) != "forbidden" || said(revoked) != "forbidden" {
+		t.Errorf("SYS-05/S2 an assistant: a name %s, the list %v, revoking %v", got, list, revoked)
 	}
 	for _, id := range []int64{device(t, s, third).Device, 99, 0, -1} {
 		if _, err := revoke(t, s, a, id, "owner-1"); name(at(1, boss), id) != "not_found" || said(err) != "not_found" {
@@ -172,6 +180,10 @@ func TestRevokeDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(t, owner, "delete from org.staff_shop where shop_id = 1 and staff_id = 6") // floats works only in shop 2 now
+	code, err := s.issueCode(t.Context(), device(t, s, a), a, pharm, "owner-1", phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
 	people, err := revoke(t, s, a, 2, "owner-1")
 	if err != nil || len(people) != 2 || people[0].ID != helper && people[1].ID != helper || people[0].ID != floats && people[1].ID != floats {
 		t.Errorf("SYS-05/S11 who used it: %+v, %v", people, err)
@@ -184,6 +196,18 @@ func TestRevokeDevice(t *testing.T) {
 	_, me := s.me(t.Context(), Caller{Session: Session{Actor: db.Actor{Shop: 1, Staff: helper, Device: 2}}})
 	if late != "signed_out" || said(screen) != "signed_out" || said(me) != "signed_out" {
 		t.Errorf("SYS-05/S6 on its way: a PIN %s, the screen %v, who am I %v", late, screen, me)
+	}
+	on.Staff = manager
+	for what, err := range map[string]error{
+		"a PIN with a code": s.setPINWithCode(t.Context(), on, pharm, code, nextPIN),
+		"a new PIN":         s.changePIN(t.Context(), Session{db.Actor{Shop: 1, Staff: helper, Device: 2}, on.id, 0}, goodPIN, nextPIN),
+		"a name":            s.renameDevice(t.Context(), on.Actor, 1, 1, "ชื่อใหม่"),
+		"a setting":         s.changeSetting(t.Context(), on.Actor, "other_lock_minutes", "9", 0),
+		"a person":          s.closeStaff(t.Context(), on.Actor, helper, 1, false),
+	} {
+		if said(err) != "signed_out" {
+			t.Errorf("SYS-05/S6 on its way: %s, %v", what, err)
+		}
 	}
 	before := register(t, s, at(1, boss))["B"]
 	exec(t, owner, "update org.staff set active = false where id = 3; delete from platform.audit_log")
@@ -207,6 +231,11 @@ func TestRevokeDevice(t *testing.T) {
 	if err := asServer(t, s, "update org.device set revoked_at = null, revoked_by = null, revoked_reason = null, name = 'x' where id = 2"); err == nil || !strings.Contains(err.Error(), "a revoked device stays as it is") {
 		t.Errorf("SYS-05/S7 the server changes a revoked device: %v", err)
 	}
+	exec(t, owner, "insert into org.device (shop_id, code, name, created_by, revoked_at) values (1, 'Z', 'ก่อนมีทะเบียน', 1, now())")
+	if err := asServer(t, s, "update org.device set revoked_at = null where code = 'Z'"); err == nil || !strings.Contains(err.Error(), "a revoked device stays as it is") {
+		t.Errorf("SYS-05/S7 one from before anybody wrote down who did it: %v", err)
+	}
+	exec(t, owner, "delete from org.device where code = 'Z'")
 	_, _, err = s.signIn(t.Context(), b, form1(added("หลังร้าน")))
 	if d := register(t, s, at(1, boss))["C"]; err != nil || !d.SignedIn || d.Name != "หลังร้าน" {
 		t.Errorf("SYS-05/S8 the device that was found: %+v, %v", d, err)
@@ -260,14 +289,22 @@ func TestLastDevice(t *testing.T) {
 	if _, err := revoke(t, s, last, id, "owner-5"); err != nil {
 		t.Errorf("SYS-05/S13 another owner can add one: %v", err)
 	}
-	if _, _, err := s.signIn(t.Context(), "", form1(added("หน้าร้าน"))); err != nil {
-		t.Errorf("SYS-05/S13 the first of a shop, after five others: %v", err)
+	last, _, err := s.signIn(t.Context(), "", form1(added("หน้าร้าน")))
+	if err != nil {
+		t.Fatalf("SYS-05/S13 the first of a shop, after five others: %v", err)
 	}
-	if _, _, err := s.signIn(t.Context(), "", form1(added("อีกเครื่อง"))); said(err) != "devices_used" {
-		t.Errorf("SYS-05/S13 after the first of a shop: %v", err)
+	exec(t, owner, "update org.device set created_at = created_at - interval '22 hours' where code = 'A'") // no room when this one is a day old
+	if _, _, err := s.signIn(t.Context(), "", form1(added("อีกเครื่อง"))); said(err) != "devices_used" || !strings.Contains(message(err), "อีกราว 24 ชั่วโมง") {
+		t.Errorf("SYS-05/S13 after the first of a shop: %v %s", err, message(err))
 	}
 	if codes := rows(t, owner, "select string_agg(code, ' ' order by id) from org.device where shop_id = 1"); codes != "A B C D E F" {
 		t.Errorf("SYS-05/S8 codes %s", codes)
+	}
+	// Another owner revokes the other one of the last two, and has not saved it yet. It holds what LockDevices locks.
+	exec(t, owner, "insert into org.device (shop_id, code, name, created_by) values (1, 'G', 'หลังร้าน', 5)")
+	const first = "select pg_advisory_xact_lock(hashtextextended('org.device', 1)); update org.device set revoked_at = now() where code = 'G'"
+	if err := meanwhile(t, owner, first, func() error { _, err := revoke(t, s, last, device(t, s, last).Device, "owner-1"); return err }); said(err) != "last_device" || !strings.Contains(message(err), "อีกราว 24 ชั่วโมง") {
+		t.Errorf("SYS-05/S13 the last two at once: %v %s", err, message(err))
 	}
 }
 
@@ -298,7 +335,7 @@ func TestDevicesOfADay(t *testing.T) {
 	}
 	outside := 1
 	if err := s.db.Unscoped(t.Context(), "test", func(ctx context.Context, tx *db.Tx) error {
-		return tx.QueryRow(ctx, "select made from org.devices_added(5)").Scan(&outside)
+		return tx.QueryRow(ctx, "select made from org.devices_added(5, 5)").Scan(&outside)
 	}); err != nil || outside != 0 {
 		t.Errorf("SYS-05/S12 without a shop it shows %d, %v", outside, err)
 	}
