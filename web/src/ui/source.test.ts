@@ -32,9 +32,25 @@ test('reads the files of the app', () => {
   expect(inApp).toEqual(expect.arrayContaining(['src/app/styles.css', 'design-system/tokens.css', 'design-system/themes.css', 'node_modules/tailwindcss/index.css']))
 })
 
-/** The elements in this text that can be pressed. Without quoted text: a class may have a > in it. */
+/** What an element is given, without the values: those are in quotes or braces, and may have a > in them. */
+function given(text: string) {
+  let names = ''
+  let quote = ''
+  let depth = 0
+  for (const char of text) {
+    if (quote) quote = char === quote ? '' : quote
+    else if (char === '{') depth++
+    else if (char === '}') depth--
+    else if (depth) continue
+    else if (char === '"' || char === "'") quote = char
+    else if (char === '>') break
+    else names += char
+  }
+  return names
+}
+/** The elements in this text that can be pressed, also inside a value of another one. */
 const pressed = (text: string) =>
-  [...text.replaceAll('=>', '').replaceAll(/=("[^"]*"|'[^']*'|\{`[^`]*`\})/g, '=').matchAll(/<([a-z]\w*)\b[^<>]*\bon(Click|DoubleClick|Pointer\w+|Mouse\w+)=/g)].map(([, tag]) => tag)
+  [...text.matchAll(/<([a-z]\w*)\b/g)].filter(({ 0: start, index }) => /\bon(Click|DoubleClick|Pointer\w+|Mouse\w+)=/.test(given(text.slice(index + start.length)))).map(([, tag]) => tag)
 
 test('ui/S1 only elements that the keyboard reaches can be pressed', () => {
   expect(files.flatMap(([file, text]) => pressed(text).filter((tag) => !/^(button|a|input|select)$/.test(tag ?? '')).map((tag) => `${file} ${tag}`))).toEqual([])
@@ -48,10 +64,15 @@ test('ui/S1 every way to write an element that can be pressed is found', () => {
     '<div className={`[&>svg]:size-4 ${look}`} onClick={open}>',
     '<div ref={(it) => keep(it)} onClick={open}>',
     '<div\n  className="a > b"\n  onPointerDown={open}\n>',
+    '<div data-x={a > b} onClick={open}>',
+    '<div className={count > 0 ? "a" : `b ${c}`} style={{ width: a > b ? 1 : 2 }} onClick={open}>',
+    '<Card action={<div onClick={open} />} />',
   ]
   for (const way of ways) expect(pressed(way), way).toEqual(['div'])
   expect(pressed('<div className="a"><button onClick={open}>')).toEqual(['button'])
+  expect(pressed('<button icon={<div onClick={open} />} onClick={open}>')).toEqual(['button', 'div'])
   expect(pressed('<Button onClick={open}>')).toEqual([])
+  expect(pressed('<div className={a > b ? c : d}><Button onClick={open}>')).toEqual([])
 })
 
 const noRing = /\boutline-(none|hidden|0)\b|outline(-width|-style)?:\s*(none|0)/

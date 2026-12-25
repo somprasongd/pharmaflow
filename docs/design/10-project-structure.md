@@ -120,6 +120,7 @@ web/
    ├─ app/                 เส้นทาง เมนู กันหน้าตามสิทธิ์
    ├─ features/            หน้าจอ ชื่อเดียวกับส่วนฝั่ง Go: sale/ stock/ catalog/ …
    ├─ ui/                  ปุ่ม ฟอร์ม ตาราง แถบกั้น/เตือน/ไม่ทราบ
+   ├─ samples/             หน้าตัวอย่างส่วนประกอบ เปิดที่ /samples.html ตอนพัฒนาเท่านั้น
    ├─ local/               ข้อมูลในเครื่อง คิวบิล ซิงก์ PIN ออฟไลน์
    ├─ device/              โปรแกรมช่วยพิมพ์ และวาดฉลากเป็นภาพ
    ├─ api/                 โค้ดที่ Orval สร้าง ห้ามแก้มือ
@@ -206,7 +207,7 @@ packages/rules/src/
 | River | `platform/jobs` | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
-| shadcn/ui | `web/src/ui` | หน้าจอไม่เปลี่ยน |
+| shadcn/ui, Base UI, TanStack Table | `web/src/ui` | หน้าจอไม่เปลี่ยน |
 | เครื่องพิมพ์ ลิ้นชัก | repo ของ POS agent | เว็บไม่เปลี่ยน |
 
 - เพิ่มไลบรารีใหม่ต้องตอบได้ว่าเขียนเองไม่คุ้มเพราะอะไร และจดใน [THIRD-PARTY-NOTICES](../../THIRD-PARTY-NOTICES.md)
