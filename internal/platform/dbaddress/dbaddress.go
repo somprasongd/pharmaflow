@@ -5,15 +5,20 @@ package dbaddress
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/jackc/pgservicefile"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -178,6 +183,9 @@ func read(address string) (at Place, why, cause error) {
 	if servers, _, _ := strings.Cut(strings.ReplaceAll(tail, "?", "/"), "/"); slices.ContainsFunc(strings.Split(servers, ","), unclosed) {
 		return at, ErrBrackets, nil
 	}
+	if tooLong(options) {
+		return at, ErrOption, nil
+	}
 	conf, err := pgxpool.ParseConfig(address)
 	if err != nil {
 		switch text := err.Error(); { // only to choose, never to show
@@ -197,8 +205,6 @@ func read(address string) (at Place, why, cause error) {
 	}
 	database := conf.ConnConfig.Database
 	switch {
-	case conf.ConnConfig.ConnectTimeout < 0: // more seconds than the driver can hold
-		return at, ErrOption, nil
 	case !name.MatchString(conf.ConnConfig.User):
 		return at, ErrAccount, nil
 	case strings.IndexAny(tail, "/:") == 0 && strings.Contains(database, "/"): // no host in front of it
@@ -222,6 +228,47 @@ func read(address string) (at Place, why, cause error) {
 		at.Hosts = strings.Join(hosts, ", ")
 	}
 	return at, nil, nil
+}
+
+// tooLong reports whether connect_timeout is more seconds than the driver can hold: it would take another number,
+// which can be a very short time. It is looked for where the driver finds it, in the same order.
+func tooLong(options string) bool {
+	const key = "connect_timeout"
+	given, _ := url.ParseQuery(options) // the driver refuses what is wrong
+	seconds := given.Get(key)
+	if seconds == "" {
+		seconds = ofService(key)
+	}
+	if seconds == "" {
+		seconds = os.Getenv("PGCONNECT_TIMEOUT")
+	}
+	n, err := strconv.ParseInt(seconds, 10, 64)
+	return err == nil && n > int64(math.MaxInt64/time.Second)
+}
+
+// ofService is what the file of PGSERVICE says, or "". The driver reports what is wrong with the file.
+func ofService(key string) string {
+	name := os.Getenv("PGSERVICE")
+	if name == "" {
+		return ""
+	}
+	path := os.Getenv("PGSERVICEFILE")
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(home, ".pg_service.conf")
+	}
+	file, err := pgservicefile.ReadServicefile(path)
+	if err != nil {
+		return ""
+	}
+	service, err := file.GetService(name)
+	if err != nil {
+		return ""
+	}
+	return service.Settings[key]
 }
 
 // unclosed reports whether server is IPv6 without brackets, or has a bracket too few. The driver would take a part

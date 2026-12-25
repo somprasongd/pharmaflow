@@ -272,7 +272,15 @@ func shut(ctx context.Context, pool *pgxpool.Pool) {
 	}
 }
 
-func listen(ctx context.Context, pool *pgxpool.Pool) error {
+func listen(ctx context.Context, pool *pgxpool.Pool) (err error) {
+	ctx, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	answers := time.AfterFunc(starting, func() { giveUp(errLate) })
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), errLate) && !errors.Is(err, db.ErrBehind) {
+			err = fmt.Errorf("%w: %w", errLate, err)
+		}
+	}()
 	if err := db.Check(ctx, pool); err != nil {
 		if errors.Is(err, db.ErrBehind) {
 			return behind(err, func() (bool, error) { return audit.Reopened(ctx, pool) }, func() (bool, error) { return db.Older(ctx, pool) })
@@ -302,6 +310,9 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 			log.Error(ctx, "a job was not finished when the server stopped, and begins again after the next start", log.Job(string(kind)))
 		}
 	}()
+	if !answers.Stop() {
+		return errLate
+	}
 	app := server.New(version, pool, web.Files())
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)

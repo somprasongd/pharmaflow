@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -533,6 +534,99 @@ func TestStepsThatHang(t *testing.T) {
 	}
 }
 
+// overTLS does with a connection what PostgreSQL does before the first message, and says who enters.
+func overTLS(conn net.Conn, web *httptest.Server) (b *pgproto3.Backend, secret bool, who string) {
+	b = pgproto3.NewBackend(conn, conn)
+	start, err := b.ReceiveStartupMessage()
+	if _, asked := start.(*pgproto3.SSLRequest); err == nil && asked {
+		_, _ = conn.Write([]byte("S"))
+		conn = tls.Server(conn, &tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
+		b, secret = pgproto3.NewBackend(conn, conn), true
+		start, err = b.ReceiveStartupMessage()
+	}
+	if message, ok := start.(*pgproto3.StartupMessage); err == nil && ok {
+		who = message.Parameters["user"]
+	}
+	return b, secret, who
+}
+
+// The names are looked up by us, and the certificate still has to be that of the name in the address.
+func TestCertificateOfAnotherHost(t *testing.T) {
+	web := httptest.NewTLSServer(nil) // its certificate is for example.com and 127.0.0.1
+	defer web.Close()
+	file := t.TempDir() + "/root.pem"
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan string, 10)
+	port, calls := answering(t, func(conn net.Conn) {
+		b, _, account := overTLS(conn, web)
+		entered <- account
+		if account != "" {
+			b.Send(&pgproto3.ErrorResponse{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "28P01", Message: "no"})
+			_ = b.Flush()
+		}
+	})
+	for _, c := range []struct {
+		host, account string
+		why           error
+	}{{"example.com", who, errLogin}, {"other.invalid", "", errTalk}} {
+		t.Run("log/S29 "+c.host, func(t *testing.T) {
+			named(t, c.host, port)
+			calls.Store(0)
+			screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@"+c.host+"/shop?sslmode=verify-full&sslrootcert="+url.QueryEscape(file))
+			if !strings.Contains(screen, "(failed to connect): "+c.why.Error()+" ") || calls.Load() != 1 {
+				t.Error(calls.Load(), screen)
+			}
+			if account := <-entered; account != c.account {
+				t.Errorf("the account %q was sent", account)
+			}
+		})
+	}
+}
+
+// PostgreSQL lets us in and answers, and then one of the questions at the start gets no answer.
+func TestSilentWhileTheServerStarts(t *testing.T) {
+	old := starting
+	defer func() { starting = old }()
+	conf := dbtest.New(t).Owner.Config().ConnConfig
+	ours := asServer(t, conf.Database)
+	for _, question := range []string{"IsTooStrong", "goose_db_version", "river_job"} {
+		t.Run("log/S25 "+question, func(t *testing.T) {
+			starting = 2 * time.Second
+			asked := &atomic.Bool{}
+			port, _ := answering(t, func(conn net.Conn) {
+				leadsTo(conf)(quietAfter{conn, question, asked})
+			})
+			around, _ := cutServers(ours)
+			begin := time.Now()
+			screen, logged := tried(t, "serve", around[0]+"127.0.0.1:"+port+around[1])
+			if took := time.Since(begin); took > 10*time.Second || !asked.Load() || !strings.Contains(screen, "(failed to connect): "+errLate.Error()+" ") || !strings.Contains(logged, "database: no answer in time") {
+				t.Error(took, asked.Load(), screen, logged)
+			}
+		})
+	}
+}
+
+// quietAfter passes nothing on any more once somebody asks the question.
+type quietAfter struct {
+	net.Conn
+	question string
+	asked    *atomic.Bool
+}
+
+func (q quietAfter) Read(p []byte) (int, error) {
+	for {
+		n, err := q.Conn.Read(p)
+		if bytes.Contains(p[:n], []byte(q.question)) {
+			q.asked.Store(true)
+		}
+		if err != nil || !q.asked.Load() {
+			return n, err
+		}
+	}
+}
+
 // PostgreSQL can have rules for TLS that it has not without, and the other way round.
 func TestAnswersWithAndWithoutTLS(t *testing.T) {
 	web := httptest.NewTLSServer(nil)
@@ -544,24 +638,23 @@ func TestAnswersWithAndWithoutTLS(t *testing.T) {
 		"only without TLS it looks for the database": {"28000", "3D000", "3D000", errNoDatabase},
 		"it is full, and wants TLS":                  {"53300", "28000", "53300", errBusy},
 		"nobody may enter in either way":             {"28000", "28000", "28000", errLogin},
+		"it is full, and silent without TLS":         {"53300", "", "53300", errBusy},
 	} {
 		t.Run("log/S25 "+name, func(t *testing.T) {
 			port, _ := answering(t, func(conn net.Conn) {
-				code, b := c.without, pgproto3.NewBackend(conn, conn)
-				start, err := b.ReceiveStartupMessage()
-				if _, asked := start.(*pgproto3.SSLRequest); err == nil && asked {
-					_, _ = conn.Write([]byte("S"))
-					secret := tls.Server(conn, &tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
-					code, b = c.with, pgproto3.NewBackend(secret, secret)
-					_, err = b.ReceiveStartupMessage()
+				b, secret, _ := overTLS(conn, web)
+				code := c.without
+				if secret {
+					code = c.with
 				}
-				if err != nil {
+				if code == "" {
+					_, _ = io.Copy(io.Discard, conn)
 					return
 				}
 				b.Send(&pgproto3.ErrorResponse{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: code, Message: "no"})
 				_ = b.Flush()
 			})
-			screen, logged := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:"+port+"/shop")
+			screen, logged := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:"+port+"/shop?connect_timeout=1")
 			if !strings.Contains(screen, "(failed to connect): "+c.why.Error()+" (รหัส "+c.code+")") || !strings.Contains(logged, `"code":"`+c.code+`"`) {
 				t.Error(screen, logged)
 			}

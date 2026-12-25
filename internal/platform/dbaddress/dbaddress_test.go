@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,11 +115,38 @@ func TestCharactersOfAHost(t *testing.T) {
 }
 
 func TestTimeForAHost(t *testing.T) {
-	t.Run("log/S25 more than the driver can hold", func(t *testing.T) {
-		if _, why := Check(setting, "postgres://"+who+":"+left+"@a/shop?connect_timeout=9223372037"); !errors.Is(why, ErrOption) {
-			t.Error(why)
+	at := "postgres://" + who + ":" + left + "@a/shop"
+	file := filepath.Join(t.TempDir(), "service")
+	for seconds, want := range map[string]error{
+		"9223372036": nil, "9223372037": ErrOption, "18446744074": ErrOption, "36893488148": ErrOption, "36028797018963968": ErrOption, "9223372036854775808": ErrOption,
+	} {
+		check := func(t *testing.T, address string) {
+			t.Helper()
+			if got, why := Check(setting, address); !errors.Is(why, want) || want == nil && got.Wait != 9223372036*time.Second {
+				t.Error(got.Wait, why)
+			}
 		}
-	})
+		t.Run("log/S25 in the address "+seconds, func(t *testing.T) {
+			check(t, at+"?connect_timeout="+seconds)
+			check(t, at+"?connect%5Ftimeout=%3"+seconds[:1]+seconds[1:])
+		})
+		t.Run("log/S25 of the machine "+seconds, func(t *testing.T) {
+			t.Setenv("PGCONNECT_TIMEOUT", seconds)
+			check(t, at)
+			if got, why := Check(setting, at+"?connect_timeout=5"); why != nil || got.Wait != 5*time.Second {
+				t.Error("the address wins: ", got.Wait, why)
+			}
+		})
+		t.Run("log/S25 in the file of PGSERVICE "+seconds, func(t *testing.T) {
+			if err := os.WriteFile(file, []byte("[shop]\nconnect_timeout="+seconds+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PGSERVICEFILE", file)
+			t.Setenv("PGSERVICE", "shop")
+			t.Setenv("PGCONNECT_TIMEOUT", "5")
+			check(t, at)
+		})
+	}
 	for more, want := range map[string]time.Duration{"": 0, "?connect_timeout=0": 0, "?connect_timeout=30": 30 * time.Second} {
 		t.Run("log/S25 "+more, func(t *testing.T) {
 			at, why := Check(setting, "postgres://"+who+":"+left+"@a,b,a/shop"+more)

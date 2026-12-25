@@ -56,8 +56,9 @@ type Watch struct {
 	last  State         // that could be measured
 	told  time.Time
 
-	mu    sync.Mutex
-	space Space
+	mu     sync.Mutex
+	space  Space
+	looked time.Time
 }
 
 type measured struct {
@@ -89,10 +90,14 @@ func start(ctx context.Context, folder string, free func(string) (uint64, error)
 	return w
 }
 
-// Space is what is known now, for the page with the health of the system (OPS-04).
+// Space is what is known now, for the page with the health of the system (OPS-04). When nobody looked for a while,
+// whatever the reason, that is nothing.
 func (w *Watch) Space() Space {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if time.Since(w.looked) > 3*every {
+		return Space{}
+	}
 	return w.space
 }
 
@@ -105,7 +110,7 @@ func (w *Watch) look(ctx context.Context) {
 	}
 	w.mu.Lock()
 	was, state, now := w.space.State, space.State, time.Now()
-	w.space = space
+	w.space, w.looked = space, now
 	w.mu.Unlock() // the log can be on a disk that hangs
 	wait, repeats := again[state]
 	if !w.told.IsZero() && state == was && (!repeats || now.Sub(w.told) < wait) {

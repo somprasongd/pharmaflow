@@ -93,6 +93,10 @@ const (
 	steps   = 20        // for one host: twice to find the name, and twice for each of nine addresses
 )
 
+// starting is how long all questions to the database may take before the server listens. A database can let us in and
+// go silent after that.
+var starting = time.Minute
+
 var lookup pgconn.LookupFunc = net.DefaultResolver.LookupHost
 
 // within opens the database in the setting for work, and closes it.
@@ -112,6 +116,9 @@ func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error)
 	if err == nil {
 		defer shut(ctx, pool)
 		err = work(pool)
+	}
+	if errors.Is(err, errLate) { // it let us in, and then a question got no answer
+		return &refused{setting, at, errLate, err}
 	}
 	// also later: a connection that was lost is opened again
 	if connect, failed := errors.AsType[*pgconn.ConnectError](err); failed {

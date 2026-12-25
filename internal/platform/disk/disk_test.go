@@ -222,6 +222,19 @@ func TestSpaceThatCannotBeMeasured(t *testing.T) {
 			close(end)
 		})
 	})
+	t.Run("OPS-04/S5 nobody looks any more", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			w := start(ctx, "", func(string) (uint64, error) { return 9000 << 20, nil })
+			stop()
+			time.Sleep(3 * time.Minute)
+			if s := w.Space(); s.State != Enough {
+				t.Error(s)
+			}
+			time.Sleep(time.Second)
+			nothing(t)(w)
+		})
+	})
 	t.Run("OPS-04/S5 the code breaks", func(t *testing.T) {
 		got := watched(t, 5*time.Minute, func(since time.Duration) (uint64, error) {
 			if since > 90*time.Second && since < 150*time.Second {
