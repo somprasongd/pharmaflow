@@ -217,7 +217,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrNested, "db: a transaction inside another one")
 	log.Known(db.ErrNoActor, "db: no actor")
 	log.Known(db.ErrNoShop, "db: no such shop")
-	log.Known(jobs.ErrJob, "jobs: a job needs a kind such as sale.sold and the id of a row")
+	log.Known(jobs.ErrJob, "jobs: a job needs a kind such as sale.sold, listed once with who does it and no limit below 0, and the id of a row")
 	log.Known(errReopened, "db: the account may create temporary things, as after a restore, run migrate")
 	log.Known(errReopenedOlder, "db: the structure is older than this program and the account may create temporary things, run migrate")
 	knownAddress()
@@ -284,8 +284,8 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	log.Info(ctx, "server starting", log.Version(version), log.Listen(listen))
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	late := make(chan struct{}) // the server waited as long as it may
-	context.AfterFunc(ctx, func() { time.AfterFunc(patience, func() { close(late) }) })
+	late, wait := make(chan struct{}), patience // late is when the server waited as long as it may
+	context.AfterFunc(ctx, func() { time.AfterFunc(wait, func() { close(late) }) })
 	queue, err := jobs.Start(ctx, pool, kinds(pool)...)
 	if err != nil {
 		return err
@@ -294,10 +294,10 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 		stop() // also when the port is in use
 		select {
 		case <-queue.Stopped():
-		case <-late:
-			if queue.Busy() { // or only the requests took all the time, or PostgreSQL does not answer
-				log.Error(ctx, "a job was not finished when the server stopped, and begins again after the next start")
-			}
+		case <-late: // also when only the requests took all the time, or PostgreSQL does not answer
+		}
+		for _, kind := range queue.Running() {
+			log.Error(ctx, "a job was not finished when the server stopped, and begins again after the next start", log.Job(string(kind)))
 		}
 	}()
 	app := server.New(version, pool, web.Files())
@@ -308,6 +308,6 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	return app.Listen(listen, fiber.ListenConfig{
 		DisableStartupMessage: true,
 		GracefulContext:       ctx,
-		ShutdownTimeout:       patience,
+		ShutdownTimeout:       wait,
 	})
 }

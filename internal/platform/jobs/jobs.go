@@ -7,10 +7,10 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
-	"regexp"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,9 +29,7 @@ import (
 // main file.
 type Kind string
 
-var form = regexp.MustCompile(`^[a-z]+\.[a-z_]+$`)
-
-var ErrJob = errors.New("jobs: a job needs a kind such as sale.sold, declared once, and the id of a row")
+var ErrJob = errors.New("jobs: a job needs a kind such as sale.sold, listed once with who does it and no limit below 0, and the id of a row")
 
 // Work is what does the jobs of one kind. internal/server has the list.
 type Work struct {
@@ -50,7 +48,8 @@ type Work struct {
 var (
 	limit  = time.Minute
 	rescue = 2 * time.Minute
-	soft   = 5 * time.Second // for jobs to finish when the program stops. Then they are told to stop.
+	look   = 30 * time.Second // between two looks for jobs that were given up
+	soft   = 5 * time.Second  // for jobs to finish when the program stops. Then they are told to stop.
 )
 
 const (
@@ -70,7 +69,7 @@ func (a args) Kind() string { return string(a.kind) }
 // Add puts a job in the queue when tx is saved, and not at all when it is not. The id says which row it is about.
 // Everything else is in that row.
 func Add(ctx context.Context, tx *db.Tx, kind Kind, id int64) error {
-	if !form.MatchString(string(kind)) || id <= 0 {
+	if !log.IsJob(string(kind)) || id <= 0 {
 		return ErrJob
 	}
 	queue, err := adding()
@@ -108,31 +107,62 @@ func (borrowed) Prepare(context.Context, string, string) (*pgconn.StatementDescr
 // Queue is the jobs that this program works on.
 type Queue struct {
 	stopped <-chan struct{}
-	running atomic.Int32
+
+	mu   sync.Mutex
+	here map[int64]Kind // the jobs that run in this program, by their number in the queue
 }
 
 // Stopped is closed when the last job has ended after a stop. That can take longer than the program has, because a
-// job may not listen to its context, or PostgreSQL may not answer.
+// job may not listen to its context, or PostgreSQL may not answer. River forgets a job that it began twice, so look
+// at Running too.
 func (q *Queue) Stopped() <-chan struct{} { return q.stopped }
 
-// Busy reports whether a job is running. When the program ends now, that one begins again after the next start.
-func (q *Queue) Busy() bool { return q.running.Load() > 0 }
+// Running is the kinds of the jobs that run now. When the program ends, they begin again after the next start.
+func (q *Queue) Running() []Kind {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return slices.Sorted(maps.Values(q.here))
+}
+
+func (q *Queue) runs(job int64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.here[job] != ""
+}
+
+// begin reports whether the job may run, which it may not when it runs here already.
+func (q *Queue) begin(job int64, kind Kind) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.here[job] != "" {
+		return false
+	}
+	q.here[job] = kind
+	return true
+}
+
+func (q *Queue) end(job int64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.here, job)
+}
 
 // Start works on the jobs until ctx ends.
 func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error) {
-	q := &Queue{}
+	q := &Queue{here: map[int64]Kind{}}
+	workers, known := river.NewWorkers(), map[Kind]bool{}
+	for _, one := range list {
+		if !log.IsJob(string(one.Kind)) || known[one.Kind] || one.Do == nil || one.Limit < 0 {
+			return nil, ErrJob
+		}
+		known[one.Kind] = true
+		river.AddWorkerArgs(workers, args{kind: one.Kind}, &worker{one: one, queue: q})
+	}
 	if len(list) == 0 { // River does not start without work
 		none := make(chan struct{})
 		close(none)
 		q.stopped = none
-		return q, nil
-	}
-	workers := river.NewWorkers()
-	for _, one := range list {
-		if !form.MatchString(string(one.Kind)) || one.Do == nil {
-			return nil, ErrJob
-		}
-		river.AddWorkerArgs(workers, args{kind: one.Kind}, &worker{one: one, running: &q.running})
+		return q, waiting(ctx, pool)
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema:  schema.Name,
@@ -146,15 +176,12 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 		SoftStopTimeout:      soft,
 		JobStuckThreshold:    stuck,
 
-		DiscardedJobRetentionPeriod: -1,         // a job that failed for good stays until somebody looks at it
+		CancelledJobRetentionPeriod: -1, // a job that ended without success stays until somebody looks at it
+		DiscardedJobRetentionPeriod: -1,
 		ReindexerIndexNames:         []string{}, // needs the owner of the tables, and there are few jobs
 
-		ErrorHandler: failures{},
-		JobStuckHandler: func(ctx context.Context, p river.JobStuckHandlerParams) river.JobStuckHandlerResult {
-			log.Error(ctx, "a job does not stop although its time is over", log.Job(p.Kind))
-			// It keeps its place, or jobs like it would take every connection from the till.
-			return river.JobStuckHandlerResult{}
-		},
+		ErrorHandler:    failures{},
+		JobStuckHandler: hangs,
 	})
 	if err != nil {
 		return nil, err
@@ -163,18 +190,110 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 		return nil, err
 	}
 	q.stopped = client.Stopped()
+	go func() {
+		for ctx.Err() == nil {
+			if err := ended(ctx, client); err != nil && ctx.Err() == nil {
+				log.Error(ctx, "the jobs that ended without success cannot be read", log.Err(err))
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(look):
+			}
+		}
+	}()
 	return q, nil
+}
+
+// hangs is called once for each job that still runs after its limit. It keeps its place, or jobs like it would take
+// every connection from the till.
+func hangs(ctx context.Context, p river.JobStuckHandlerParams) river.JobStuckHandlerResult {
+	log.Error(ctx, "a job does not stop although its time is over, and keeps its place until it ends", log.Job(p.Kind))
+	if p.TotalStuckJobs >= atOnce {
+		log.Error(ctx, "such jobs have every place, so no job begins any more: start the server again")
+	}
+	return river.JobStuckHandlerResult{}
+}
+
+// waiting writes to the log which jobs wait although this version has no jobs at all.
+func waiting(ctx context.Context, pool *pgxpool.Pool) error {
+	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: schema.Name, Logger: slog.New(quiet{})})
+	if err != nil {
+		return err
+	}
+	found, err := client.JobList(ctx, river.NewJobListParams().First(1000).
+		States(rivertype.JobStateAvailable, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled))
+	if err != nil {
+		return err
+	}
+	told := map[string]bool{}
+	for _, job := range found.Jobs {
+		if !told[job.Kind] {
+			told[job.Kind] = true
+			log.Error(ctx, "jobs wait that this version of the program does not know", log.Job(job.Kind))
+		}
+	}
+	return nil
+}
+
+// ended looks for jobs that ended without success since the last look, in the table because River does not tell all of
+// them. Each is written to the log once: the job then holds the time that was told, so a new end is told again.
+func ended(ctx context.Context, client *river.Client[pgx.Tx]) error {
+	for {
+		found, err := client.JobList(ctx, river.NewJobListParams().First(100).
+			States(rivertype.JobStateDiscarded, rivertype.JobStateCancelled).
+			Where("metadata ->> 'output' is distinct from (extract(epoch from finalized_at) * 1000000)::bigint::text"))
+		if err != nil {
+			return err
+		}
+		for _, job := range found.Jobs {
+			if job.State == rivertype.JobStateDiscarded && job.Attempt < job.MaxAttempts {
+				// River does this to a job that ran when the program was killed, when the next one does not know its
+				// kind. It has to wait for one that does.
+				if _, err := client.JobRetry(ctx, job.ID); err != nil {
+					return err
+				}
+				continue
+			}
+			if job.State == rivertype.JobStateCancelled {
+				log.Error(ctx, "a job was cancelled in the database. It stays in the database and does not run again", log.Job(job.Kind))
+			} else {
+				log.Error(ctx, "a job failed for the last time. It stays in the database and does not run again", log.Job(job.Kind))
+			}
+			if _, err := client.JobUpdate(ctx, job.ID, &river.JobUpdateParams{Output: job.FinalizedAt.UnixMicro()}); err != nil {
+				return err
+			}
+		}
+		if len(found.Jobs) < 100 {
+			return nil
+		}
+	}
 }
 
 type worker struct {
 	river.WorkerDefaults[args]
-	one     Work
-	running *atomic.Int32
+	one   Work
+	queue *Queue
 }
 
-func (w *worker) Timeout(*river.Job[args]) time.Duration { return w.one.Limit }
+// Timeout is also what River asks before it gives a job to somebody else, because its program seems to be gone. Below 0
+// means not to do that.
+func (w *worker) Timeout(job *river.Job[args]) time.Duration {
+	if w.queue.runs(job.ID) {
+		return -1
+	}
+	return w.one.Limit
+}
 
 func (w *worker) Work(ctx context.Context, job *river.Job[args]) error {
+	if !w.queue.begin(job.ID, w.one.Kind) {
+		// The River of another program on this database gave it away. The one in this program then loses count.
+		log.Error(ctx, "a job still runs here and was to begin again, so it lost its place: start the server again", log.Job(job.Kind))
+		return river.JobSnooze(rescue)
+	}
+	defer w.queue.end(job.ID)
+	if n := len(job.Errors); n > 0 && strings.Contains(job.Errors[n-1].Error, "rescued") {
+		log.Error(ctx, "a job begins again, because the server ended in the middle of it", log.Job(job.Kind))
+	}
 	err := w.do(ctx, db.Actor{Shop: job.Args.Shop, Job: string(w.one.Kind)}, job.Args.ID)
 	switch {
 	case err == nil:
@@ -187,11 +306,12 @@ func (w *worker) Work(ctx context.Context, job *river.Job[args]) error {
 
 // do also catches a panic. River would do that too, but write the value into its table and its log.
 func (w *worker) do(ctx context.Context, who db.Actor, id int64) (err error) {
-	w.running.Add(1)
 	defer func() {
-		w.running.Add(-1)
 		if r := recover(); r != nil {
 			err = log.Caught(r)
+			if errors.Is(ctx.Err(), context.Canceled) { // no failure for River, so nobody else tells it
+				log.Error(ctx, "the code of a job broke after it was told to stop", log.Job(string(w.one.Kind)), log.Err(err))
+			}
 		}
 	}()
 	return w.one.Do(ctx, who, id)
@@ -204,13 +324,14 @@ func (f *failed) Error() string { return "failed, the log of the server says why
 func (f *failed) Unwrap() error { return f.cause }
 
 // failures writes to the log why a job failed. River then tries it again, later each time, for about three weeks.
+// After the last time, ended says that too.
 type failures struct{}
 
 func (failures) HandleError(ctx context.Context, job *rivertype.JobRow, err error) *river.ErrorHandlerResult {
 	if job.Attempt < job.MaxAttempts {
 		log.Error(ctx, "a job failed and will be tried again", log.Job(job.Kind), log.Err(err))
 	} else {
-		log.Error(ctx, "a job failed for the last time", log.Job(job.Kind), log.Err(err))
+		log.Error(ctx, "a job failed", log.Job(job.Kind), log.Err(err))
 	}
 	return nil
 }

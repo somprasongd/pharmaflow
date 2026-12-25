@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,10 +19,31 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 )
 
+func TestMigrateWithTwoConnections(t *testing.T) {
+	address, do, _ := prepared(t)
+	at, err := pgx.ParseConfig(address)
+	if err != nil {
+		t.Fatal("the address cannot be read")
+	}
+	t.Setenv("PF_OWNER_DATABASE_URL", strings.Replace(asServer(t, at.Database), "pharmaflow_app", "pharmaflow_owner", 1))
+	for _, c := range []struct {
+		connections, code int
+		screen            string
+	}{{1, 1, "53300"}, {2, 0, "ฐานข้อมูลตรงกับโปรแกรมแล้ว"}} {
+		t.Run(fmt.Sprint("jobs/S13 with ", c.connections), func(t *testing.T) {
+			do(fmt.Sprintf("alter database %s connection limit %d", at.Database, c.connections+1)) // and the one of this test
+			var out bytes.Buffer
+			if code := run(t.Context(), []string{"migrate"}, &out, &out); code != c.code || !strings.Contains(out.String(), c.screen) {
+				t.Errorf("exit code %d, screen %s", code, &out)
+			}
+		})
+	}
+}
+
 func TestServerStopsInTime(t *testing.T) {
 	const (
 		busyRequest = "a request was not finished when the server stopped"
-		busyJob     = "a job was not finished when the server stopped"
+		busyJob     = `"a job was not finished when the server stopped, and begins again after the next start","job":"sale.sold"`
 		inUse       = "a connection to the database was still in use when the server stopped"
 	)
 	old := kinds
@@ -43,6 +66,9 @@ func TestServerStopsInTime(t *testing.T) {
 			return ctx.Err()
 		}
 	}
+	hangs := func(*pgxpool.Pool) func(context.Context, db.Actor, int64) error {
+		return func(context.Context, db.Actor, int64) error { began <- true; select {} }
+	}
 	for _, c := range []struct {
 		name        string
 		patience    time.Duration
@@ -57,6 +83,8 @@ func TestServerStopsInTime(t *testing.T) {
 			nil, []string{busyRequest, busyJob, inUse, "ERROR"}, "available"},
 		{"a job has a connection and does not listen", 500 * time.Millisecond, hold, true, false, 0, 2 * time.Second,
 			[]string{busyJob, inUse}, []string{busyRequest}, "running"},
+		{"a job does not listen, and the queue wants to begin it again", 500 * time.Millisecond, hangs, true, false, 0, 2 * time.Second,
+			[]string{busyJob, "so it lost its place"}, []string{busyRequest, inUse}, "scheduled"},
 		{"a request has a connection", 500 * time.Millisecond, hold, false, true, 0, 2 * time.Second,
 			[]string{busyRequest, inUse}, []string{busyJob}, ""},
 	} {
@@ -113,6 +141,19 @@ func TestServerStopsInTime(t *testing.T) {
 					t.Fatal(err)
 				}
 				<-began
+				if c.state == "scheduled" { // as the queue of another program does, which thinks that this one is gone
+					if _, err := owner.Exec(t.Context(), "update platform.river_job set state = 'available'"); err != nil {
+						t.Fatal(err)
+					}
+					for end, state := time.Now().Add(20*time.Second), ""; state != "scheduled"; time.Sleep(50 * time.Millisecond) {
+						if err := owner.QueryRow(t.Context(), "select state from platform.river_job").Scan(&state); err != nil || time.Now().After(end) {
+							t.Fatal(state, err)
+						}
+					}
+					if len(began) > 0 {
+						t.Error("jobs/S8 it began twice")
+					}
+				}
 			}
 			if c.asks {
 				do("begin")

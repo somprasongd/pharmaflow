@@ -1,24 +1,31 @@
 // Part of make gen: list the libraries that ship in the program, in THIRD-PARTY-NOTICES.md.
 // Stops when a library has a licence we have not accepted, so a person decides.
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { root } from './run.mjs'
 
 const accepted = ['MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'ISC', '0BSD', 'OFL-1.1']
-// Works file by file: our program keeps its own terms while we ship the files as they came, so not a changed copy
-// and not mixed into the built web app (docs/adr/0011-no-extra-services.md).
-const acceptedUnmodified = 'MPL-2.0'
+// Only for River, and only as it came (docs/adr/0011-no-extra-services.md). For another library a person decides again.
+const mpl = 'MPL-2.0'
+const isRiver = (name) => /^github\.com\/riverqueue\/river(\/|$)/.test(name)
+// The text of https://www.mozilla.org/media/MPL/2.0/index.txt with one space for all white space. Everything counts:
+// a file that says more, or less, is another licence.
+const mplText = 'e8ba82e63ba908724aaee6043943c5a2629b9ebf1af581ea0eea19a713123685'
 // Build tools whose output ends up in the web app.
 const bundled = ['tailwindcss']
 // Types only: nothing of them is in the built files.
 const typesOnly = (name) => name.startsWith('@types/') || name === 'csstype'
 
 function licenceOf(dir) {
-  const file = readdirSync(dir).find((f) => /^(licen[sc]e|copying)/i.test(f))
-  const text = file ? readFileSync(join(dir, file), 'utf8').replace(/\s+/g, ' ') : ''
-  if (/^\s*Mozilla Public License,? Version 2\.0/i.test(text)) return 'MPL-2.0'
+  const files = readdirSync(dir).filter((f) => /^(licen[sc]e|copying)/i.test(f))
+  const text = files.length ? readFileSync(join(dir, files[0]), 'utf8').replace(/\s+/g, ' ') : ''
+  if (/Mozilla Public License/i.test(text)) {
+    const plain = text.trim().replace('http://mozilla.org/MPL/2.0/', 'https://mozilla.org/MPL/2.0/') // as River has it
+    return files.length === 1 && createHash('sha256').update(plain).digest('hex') === mplText ? mpl : 'unknown'
+  }
   if (/Apache License,? Version 2\.0/i.test(text)) return 'Apache-2.0'
   if (/Permission is hereby granted, free of charge/.test(text)) return 'MIT'
   if (/Permission to use, copy, modify, and\/or distribute/.test(text)) return 'ISC'
@@ -29,11 +36,13 @@ function licenceOf(dir) {
 /** What the program in dir ships on either system: [{ name, version, licence, replaced }] */
 export function goLibraries(dir) {
   const found = new Map()
+  // A library that go.work brings in is a main module too, and a copy that somebody may have changed.
+  const own = execFileSync('go', ['list', '-m'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GOWORK: 'off' } }).trim()
   for (const GOOS of ['windows', 'linux']) {
-    const out = execFileSync('go', ['list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{.Path}}|{{.Version}}|{{.Dir}}|{{if .Replace}}replaced{{end}}{{end}}{{end}}', './cmd/...'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GOOS, GOARCH: 'amd64', CGO_ENABLED: '0' } })
+    const out = execFileSync('go', ['list', '-deps', '-f', '{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}|{{if or .Main .Replace}}replaced{{end}}{{end}}', './cmd/...'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GOOS, GOARCH: 'amd64', CGO_ENABLED: '0' } })
     for (const line of out.split(/\r?\n/).filter(Boolean)) {
       const [name, version, folder, replaced] = line.split('|')
-      found.set(name, { name, version, licence: licenceOf(folder), replaced: replaced !== '' })
+      if (name !== own) found.set(name, { name, version, licence: licenceOf(folder), replaced: replaced !== '' })
     }
   }
   return [...found.values()].sort(byName)
@@ -52,21 +61,22 @@ function npmLibraries() {
 
 /** Why these libraries may not ship, one line each. */
 export function problems(go, npm) {
+  const ofRiver = (l) => l.licence === mpl && isRiver(l.name)
   const line = ({ name, version, licence }) => `${name} ${version} ${licence}`
   return [
-    ...go.filter((l) => l.licence === acceptedUnmodified && l.replaced).map((l) => `${line(l)}: ถูกแทนด้วย replace ใน go.mod ถ้าแก้ไฟล์ของไลบรารีนี้ ต้องเผยแพร่ไฟล์ที่แก้ (ADR 0011)`),
-    ...[...go.filter((l) => l.licence !== acceptedUnmodified), ...npm].filter((l) => !accepted.includes(l.licence)).map((l) => `${line(l)}: อยู่นอกรายการที่ยอมรับ`),
+    ...go.filter((l) => ofRiver(l) && l.replaced).map((l) => `${line(l)}: ถูกแทนด้วยตัวอื่นใน go.mod หรือ go.work ถ้าแก้ไฟล์ของไลบรารีนี้ ต้องเผยแพร่ไฟล์ที่แก้ (ADR 0011)`),
+    ...[...go.filter((l) => !ofRiver(l)), ...npm].filter((l) => !accepted.includes(l.licence)).map((l) => `${line(l)}: อยู่นอกรายการที่ยอมรับ`),
   ]
 }
 
 /** What MPL-2.0 section 3.2 asks for: where the source is, and the licence. */
 export function unmodified(go) {
-  const rows = go.filter((l) => l.licence === acceptedUnmodified).map(({ name, version }) => {
+  const rows = go.filter((l) => l.licence === mpl).map(({ name, version }) => {
     const path = name.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`) // how the proxy of Go writes a capital letter
-    return `| ${name} | [${version}](https://proxy.golang.org/${path}/@v/${version}.zip) | [${acceptedUnmodified}](https://pkg.go.dev/${name}@${version}?tab=licenses) |`
+    return `| ${name} | [${version}](https://proxy.golang.org/${path}/@v/${version}.zip) | [${mpl}](https://pkg.go.dev/${name}@${version}?tab=licenses) |`
   })
   if (!rows.length) return ''
-  return `### Source code of libraries under ${acceptedUnmodified}\n\nThese libraries are part of the server, unmodified, and stay under the Mozilla Public License 2.0.\nThe source code of exactly the version that is used, and the licence:\n\n| Library | Source code | Licence |\n|---|---|---|\n${rows.join('\n')}\n\n`
+  return `### Source code of libraries under ${mpl}\n\nThese libraries are part of the server, unmodified, and stay under the Mozilla Public License 2.0.\nThe source code of exactly the version that is used, and the licence:\n\n| Library | Source code | Licence |\n|---|---|---|\n${rows.join('\n')}\n\n`
 }
 
 function write() {
@@ -91,4 +101,5 @@ function write() {
   writeFileSync(file, before + body + rest.split(end)[1])
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) write()
+// Also through a link: ending without a word would look like success.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) write()
