@@ -16,7 +16,7 @@
 ```
 pharmaflow/
 ├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (สำเนาสัญญาของ POS agent)
-├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
+├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง), drugpack/ (สร้างแพ็กเกจเนื้อหายา ใช้เฉพาะโครงการ) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
 │  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), auth, audit, files, jobs, log, money, thaidate
