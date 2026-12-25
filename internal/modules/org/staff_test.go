@@ -684,6 +684,10 @@ func TestOldNameStays(t *testing.T) {
 
 func TestClosedWhileTheRequestIsChecked(t *testing.T) {
 	s, owner := setup(t)
+	exec(t, owner, "update org.staff set active = false where id = 4")
+	if shops, err := s.db.ShopsOf(t.Context(), 4); err != nil || len(shops) != 0 {
+		t.Errorf("SYS-02/S3 somebody who is closed may enter %v: %v", shops, err)
+	}
 	exec(t, owner, "update org.staff set active = false where id = 3; create or replace function org.shops_of(staff bigint) returns setof bigint language sql stable as 'select 1::bigint'") // what it said a moment ago
 	if _, err := s.Caller(t.Context(), at(1, helper)); said(err) != "signed_out" {
 		t.Errorf("SYS-02/S30 closed after the first question: %v", err)
