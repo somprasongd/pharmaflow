@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -231,6 +233,8 @@ func TestHostThatCannotBe(t *testing.T) {
 		{"log/S27 the first bracket is missing", first + "::1]:" + port + "/shop", dbaddress.ErrBrackets},
 		{"log/S27 no : before the port", first + "[::1]" + port + "/shop", dbaddress.ErrBrackets},
 		{"log/S27 the brackets are in code", first + "%5B::1%5D:" + port + "/shop", dbaddress.ErrBrackets},
+		{"log/S27 IPv4 with two ports is not IPv6", first + "127.0.0.1:" + port + ":5433/shop", dbaddress.ErrPort},
+		{"log/S27 a short name with two ports is not IPv6", first + "db:" + port + ":5433/shop", dbaddress.ErrPort},
 		{"log/S27 nothing in the brackets", first + "[]:" + port + "/shop", dbaddress.ErrBrackets},
 	} {
 		for command, setting := range commands {
@@ -402,6 +406,169 @@ func TestOneHostAnswersAndOneDoesNot(t *testing.T) {
 	}
 }
 
+// named makes one name lead to these ports of this machine, each as an address of its own. The driver takes a port from
+// a lookup too. Not every machine has two addresses that a test can listen on.
+func named(t *testing.T, name string, ports ...string) {
+	t.Helper()
+	old := lookup
+	t.Cleanup(func() { lookup = old })
+	lookup = func(ctx context.Context, host string) (found []string, err error) {
+		if host != name {
+			return old(ctx, host)
+		}
+		for _, port := range ports {
+			found = append(found, "127.0.0.1:"+port)
+		}
+		return found, nil
+	}
+}
+
+// Without sslmode the driver tries every address with TLS, and then every address again without.
+func TestNameWithTwoAddresses(t *testing.T) {
+	old := reach
+	defer func() { reach = old }()
+	conf := dbtest.New(t).Owner.Config().ConnConfig
+	ours := changed(t, asServer(t, conf.Database), func(at *url.URL) {
+		more := at.Query()
+		more.Del("sslmode")
+		at.RawQuery = more.Encode()
+	})
+	silent := func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) }
+	quiet, _ := answering(t, silent)
+	quiet2, _ := answering(t, silent)
+	noTLS, _ := answering(t, saysNoTLS)
+	noTLS2, _ := answering(t, saysNoTLS)
+	real, _ := answering(t, leadsTo(conf))
+
+	reach = 2 * time.Second
+	for name, c := range map[string]struct {
+		ports []string
+		hosts string
+	}{
+		"both are silent, and the next host lets us in":  {[]string{quiet, quiet2}, "two.invalid,127.0.0.1:" + real},
+		"the first is silent, and the second lets us in": {[]string{quiet, real}, "two.invalid"},
+	} {
+		t.Run("log/S25 "+name, func(t *testing.T) {
+			named(t, "two.invalid", c.ports...)
+			at, _ := cutServers(ours)
+			t.Setenv("PF_DATABASE_URL", at[0]+c.hosts+at[1])
+			if err := within(t.Context(), "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return pool.Ping(t.Context()) }); err != nil {
+				t.Error(explain(err))
+			}
+		})
+	}
+	for name, ports := range map[string][]string{"both": {noTLS, noTLS2}, "the first": {noTLS, "1"}, "the second": {"1", noTLS}} {
+		for command := range commands {
+			t.Run("log/S26 "+command+" "+name, func(t *testing.T) {
+				named(t, "two.invalid", ports...)
+				if screen, _ := tried(t, command, "postgres://"+who+":"+left+"@two.invalid/shop?connect_timeout=1"); !strings.Contains(screen, "(failed to connect): "+errLate.Error()+" ") {
+					t.Error(screen)
+				}
+			})
+		}
+	}
+}
+
+// Whoever asks for the address of a name may wait for ever too.
+func TestStepsThatHang(t *testing.T) {
+	old, oldLookup := reach, lookup
+	defer func() { reach, lookup = old, oldLookup }()
+	reach = 200 * time.Millisecond
+	no, _ := answering(t, refusing("28P01", "no"))
+	t.Run("log/S25 nobody says where the first host is", func(t *testing.T) {
+		lookup = func(ctx context.Context, host string) ([]string, error) {
+			if host == "slow.invalid" {
+				<-ctx.Done()
+				return nil, &net.DNSError{Err: "timeout", Name: host, IsTimeout: true}
+			}
+			return oldLookup(ctx, host)
+		}
+		begin := time.Now()
+		screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@slow.invalid,127.0.0.1:"+no+"/shop")
+		if took := time.Since(begin); took > 5*time.Second || !strings.Contains(screen, errLogin.Error()) {
+			t.Error(took, screen)
+		}
+	})
+	t.Run("log/S25 nine addresses are silent", func(t *testing.T) { // as many as document 07 promises
+		reach = 300 * time.Millisecond
+		var ports []string
+		var tries []*atomic.Int32
+		for range 9 {
+			port, calls := answering(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) })
+			ports, tries = append(ports, port), append(tries, calls)
+		}
+		named(t, "nine.invalid", ports...)
+		if screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@nine.invalid/shop"); !strings.Contains(screen, errLate.Error()) {
+			t.Error(screen)
+		}
+		for i, calls := range tries {
+			if n := calls.Load(); n != 2 {
+				t.Errorf("address %d was tried %d times", i+1, n)
+			}
+		}
+	})
+	t.Run("log/S25 it lets us in, and then says nothing", func(t *testing.T) {
+		port, _ := answering(t, func(conn net.Conn) {
+			b := pgproto3.NewBackend(conn, conn)
+			if _, err := b.ReceiveStartupMessage(); err != nil {
+				return
+			}
+			b.Send(&pgproto3.AuthenticationOk{})
+			b.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+			_ = b.Flush()
+			_, _ = io.Copy(io.Discard, conn)
+		})
+		begin := time.Now()
+		screen, _ := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:"+port+"/shop?sslmode=disable")
+		if took := time.Since(begin); took > 3*time.Second || !strings.Contains(screen, errLate.Error()) {
+			t.Error(took, screen)
+		}
+	})
+	for _, seconds := range []string{"2147483647", "4700000000", "9223372036"} {
+		t.Run("log/S25 connect_timeout="+seconds, func(t *testing.T) {
+			if screen, _ := tried(t, "migrate", "postgres://"+who+":"+left+"@127.0.0.1:1,127.0.0.1:2,127.0.0.1:3/shop?connect_timeout="+seconds); !strings.Contains(screen, errNoAnswer.Error()) {
+				t.Error(screen)
+			}
+		})
+	}
+}
+
+// PostgreSQL can have rules for TLS that it has not without, and the other way round.
+func TestAnswersWithAndWithoutTLS(t *testing.T) {
+	web := httptest.NewTLSServer(nil)
+	defer web.Close()
+	for name, c := range map[string]struct {
+		with, without, code string
+		why                 error
+	}{
+		"only without TLS it looks for the database": {"28000", "3D000", "3D000", errNoDatabase},
+		"it is full, and wants TLS":                  {"53300", "28000", "53300", errBusy},
+		"nobody may enter in either way":             {"28000", "28000", "28000", errLogin},
+	} {
+		t.Run("log/S25 "+name, func(t *testing.T) {
+			port, _ := answering(t, func(conn net.Conn) {
+				code, b := c.without, pgproto3.NewBackend(conn, conn)
+				start, err := b.ReceiveStartupMessage()
+				if _, asked := start.(*pgproto3.SSLRequest); err == nil && asked {
+					_, _ = conn.Write([]byte("S"))
+					secret := tls.Server(conn, &tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
+					code, b = c.with, pgproto3.NewBackend(secret, secret)
+					_, err = b.ReceiveStartupMessage()
+				}
+				if err != nil {
+					return
+				}
+				b.Send(&pgproto3.ErrorResponse{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: code, Message: "no"})
+				_ = b.Flush()
+			})
+			screen, logged := tried(t, "serve", "postgres://"+who+":"+left+"@127.0.0.1:"+port+"/shop")
+			if !strings.Contains(screen, "(failed to connect): "+c.why.Error()+" (รหัส "+c.code+")") || !strings.Contains(logged, `"code":"`+c.code+`"`) {
+				t.Error(screen, logged)
+			}
+		})
+	}
+}
+
 // The address does not say how long to wait, so the first host may not take the time of the others.
 func TestTheFirstHostIsSilent(t *testing.T) {
 	old := reach
@@ -471,14 +638,16 @@ func TestHostsThatAnswerDifferently(t *testing.T) {
 	}
 }
 
+func saysNoTLS(conn net.Conn) {
+	if _, err := pgproto3.NewBackend(conn, conn).ReceiveStartupMessage(); err == nil {
+		_, _ = conn.Write([]byte("N"))
+		_, _ = io.Copy(io.Discard, conn)
+	}
+}
+
 // PostgreSQL without TLS says so, and then something in it takes too long.
 func TestSilentAfterItSaysThatItHasNoTLS(t *testing.T) {
-	port, calls := answering(t, func(conn net.Conn) {
-		if _, err := pgproto3.NewBackend(conn, conn).ReceiveStartupMessage(); err == nil {
-			_, _ = conn.Write([]byte("N"))
-			_, _ = io.Copy(io.Discard, conn)
-		}
-	})
+	port, calls := answering(t, saysNoTLS)
 	for command := range commands {
 		for more, why := range map[string]error{"": errLate, "&sslmode=prefer": errLate, "&sslmode=require": errTalk} {
 			t.Run("log/S26 "+command+" "+more, func(t *testing.T) {
@@ -492,21 +661,64 @@ func TestSilentAfterItSaysThatItHasNoTLS(t *testing.T) {
 	}
 }
 
+// leadsTo passes everything on to the PostgreSQL of the tests.
+func leadsTo(at *pgx.ConnConfig) func(net.Conn) {
+	network, address := pgconn.NetworkAddress(at.Host, at.Port)
+	return func(conn net.Conn) {
+		to, err := net.Dial(network, address)
+		if err != nil {
+			return
+		}
+		go func() { _, _ = io.Copy(to, conn); _ = to.Close() }()
+		_, _ = io.Copy(conn, to)
+	}
+}
+
+// The database of the tests is behind a real socket here, whatever make test was given.
+func TestDatabaseBehindASocket(t *testing.T) {
+	conf := dbtest.Empty(t).Owner.Config().ConnConfig
+	dir, err := os.MkdirTemp("", "pf") // that of the test has a name too long for a socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	l, err := net.Listen(pgconn.NetworkAddress(dir, 5432))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var calls atomic.Int32
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			calls.Add(1)
+			go func() { defer conn.Close(); leadsTo(conf)(conn) }()
+		}
+	}()
+	at, _ := cutServers(os.Getenv("PF_TEST_DATABASE_URL"))
+	t.Setenv("PF_TEST_DATABASE_URL", at[0]+url.QueryEscape(dir)+at[1])
+	t.Run("log/S28 the server and migrate", func(t *testing.T) {
+		name := dbtest.New(t).Owner.Config().ConnConfig.Database
+		t.Setenv("PF_DATABASE_URL", asServer(t, name))
+		if err := within(t.Context(), "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return db.Check(t.Context(), pool) }); err != nil {
+			t.Error(explain(err))
+		}
+	})
+	t.Run("log/S28 a test that needs a host", TestPostgreSQLOnOneOfTwoAddresses)
+	if calls.Load() == 0 {
+		t.Error("log/S28 nobody used the socket")
+	}
+}
+
 // PostgreSQL itself is there, and cannot give the TLS that the address asks for.
 func TestPostgreSQLOnOneOfTwoAddresses(t *testing.T) {
 	at := dbtest.Empty(t).Owner.Config().ConnConfig
 	port := fmt.Sprint(at.Port)
 	if strings.HasPrefix(at.Host, "/") { // the addresses below are for a host, so one leads to the same PostgreSQL
-		port, _ = answering(t, func(conn net.Conn) {
-			network, socket := pgconn.NetworkAddress(at.Host, at.Port)
-			to, err := net.Dial(network, socket)
-			if err != nil {
-				return
-			}
-			defer to.Close()
-			go func() { _, _ = io.Copy(to, conn) }()
-			_, _ = io.Copy(conn, to)
-		})
+		port, _ = answering(t, leadsTo(at))
 		at.Host = "127.0.0.1"
 	}
 	for name, hosts := range map[string]string{

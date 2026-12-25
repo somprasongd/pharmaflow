@@ -82,8 +82,18 @@ func (r *refused) Error() string {
 	return text + dbaddress.Format
 }
 
-// reach is how long one host of the address may take to let us in, when the address does not say.
+// reach is how long each step may take when the address does not say: to find a name, to be let in at one address of
+// it, and to get a first answer there.
 var reach = 10 * time.Second
+
+// The driver tries every address of a name, with TLS and then all of them again without, and gives each its own time.
+// So these only end what is not a normal setup. They are in docs/design/07-self-hosting.md section 8.
+const (
+	longest = time.Hour // for one step
+	steps   = 20        // for one host: twice to find the name, and twice for each of nine addresses
+)
+
+var lookup pgconn.LookupFunc = net.DefaultResolver.LookupHost
 
 // within opens the database in the setting for work, and closes it.
 func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error) error {
@@ -95,11 +105,10 @@ func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error)
 	if err != nil {
 		return err
 	}
-	wait := cmp.Or(at.Wait, reach)
-	// One name can be two addresses, as localhost often is. The driver gives its reason only when it is done before this.
-	soon, cancel := context.WithTimeout(ctx, 2*max(wait, reach)*time.Duration(at.Count))
+	wait := min(cmp.Or(at.Wait, reach), longest)
+	soon, cancel := context.WithTimeout(ctx, steps*wait*time.Duration(at.Count))
 	defer cancel()
-	pool, err := db.Open(soon, address, wait)
+	pool, err := db.Open(soon, address, wait, lookup)
 	if err == nil {
 		defer shut(ctx, pool)
 		err = work(pool)
@@ -121,8 +130,9 @@ func answer(err error) (first *pgconn.PgError) {
 	if !ok {
 		return nil
 	}
-	for _, pg := range refusals(connect.Unwrap()) {
-		if !errors.Is(said(pg), errBusy) {
+	for _, one := range outcomes(connect) {
+		pg, ok := errors.AsType[*pgconn.PgError](one)
+		if ok && !errors.Is(said(pg), errBusy) {
 			return pg
 		}
 		first = cmp.Or(first, pg)
@@ -162,22 +172,38 @@ func reason(err error, manyHosts bool) error {
 	if manyHosts {
 		order = []error{errTalk, errNoHost, errNoAnswer, errLate}
 	}
-	all := each(err)
-	if len(all) == 0 {
-		all = []error{err}
-	}
 	var found []error
-	for i, one := range all {
-		// The driver asks first with TLS and then without, unless the address wants only one of them. That there is
-		// no TLS is then no reason, but what came after it.
-		if i+1 == len(all) || place(one) != place(all[i+1]) {
-			found = append(found, missed(one))
-		}
+	for _, one := range outcomes(err) {
+		found = append(found, missed(one))
 	}
 	return order[slices.IndexFunc(order, func(why error) bool { return slices.Contains(found, why) })]
 }
 
-// each is why each address failed, which the driver joins into one error.
+// outcomes is why each address failed in the end. The driver asks first with TLS and then without, unless the address
+// wants only one of them: that there is no TLS is then no reason, but what came after it. What PostgreSQL itself said
+// stays, unless it only said that nobody may enter in that way, which is 28000.
+func outcomes(err error) (last []error) {
+	all := each(err)
+	if len(all) == 0 {
+		return []error{err}
+	}
+	at := map[string]int{}
+	for _, one := range all {
+		i, before := at[place(one)]
+		if !before {
+			at[place(one)] = len(last)
+			last = append(last, one)
+			continue
+		}
+		pg, answered := errors.AsType[*pgconn.PgError](one)
+		if old, ok := errors.AsType[*pgconn.PgError](last[i]); !ok || answered && (old.Code == "28000" || pg.Code != "28000") {
+			last[i] = one
+		}
+	}
+	return last
+}
+
+// each is why each try failed, which the driver joins into one error.
 func each(err any) []error {
 	switch e := err.(type) {
 	case interface{ Unwrap() []error }:

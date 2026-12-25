@@ -128,7 +128,6 @@ var (
 	// what follows a password. PostgreSQL writes both names in its log.
 	name = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-	bare     = regexp.MustCompile(`^[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f.]*(%.*)?$`) // IPv6, perhaps with a port
 	brackets = regexp.MustCompile(`^\[[^\[\]]+\](:[^\[\]]*)?$`)
 )
 
@@ -198,6 +197,8 @@ func read(address string) (at Place, why, cause error) {
 	}
 	database := conf.ConnConfig.Database
 	switch {
+	case conf.ConnConfig.ConnectTimeout < 0: // more seconds than the driver can hold
+		return at, ErrOption, nil
 	case !name.MatchString(conf.ConnConfig.User):
 		return at, ErrAccount, nil
 	case strings.IndexAny(tail, "/:") == 0 && strings.Contains(database, "/"): // no host in front of it
@@ -230,20 +231,30 @@ func unclosed(server string) bool {
 	if err != nil {
 		return false // the driver refuses it
 	}
+	if isSocket(plain) {
+		return false
+	}
 	if strings.ContainsAny(plain, "[]") {
 		return !brackets.MatchString(server)
 	}
-	return bare.MatchString(server)
+	if ipv6(plain) {
+		return true
+	}
+	i := strings.LastIndex(plain, ":") // and perhaps a port
+	return i >= 0 && ipv6(plain[:i])
+}
+
+func ipv6(host string) bool {
+	at, err := netip.ParseAddr(host)
+	return err == nil && at.Is6()
+}
+
+func isSocket(host string) bool {
+	network, _ := pgconn.NetworkAddress(host, 0)
+	return network == "unix"
 }
 
 // possible reports whether there can be such a host: a folder with a socket, a number or a name.
 func possible(at *pgconn.FallbackConfig) bool {
-	if network, _ := pgconn.NetworkAddress(at.Host, at.Port); network == "unix" {
-		return true
-	}
-	if strings.Contains(at.Host, ":") {
-		_, err := netip.ParseAddr(at.Host)
-		return err == nil
-	}
-	return name.MatchString(at.Host)
+	return isSocket(at.Host) || ipv6(at.Host) || name.MatchString(at.Host)
 }

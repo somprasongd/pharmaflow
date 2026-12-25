@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -45,19 +46,29 @@ var needsCreate = map[int64][]string{}
 
 var migrations fs.FS = files.Migrations // a test adds its own
 
-// Open connects to the database. Wait is for one address of one host, also later when a connection is opened again.
-func Open(ctx context.Context, url string, wait time.Duration) (*pgxpool.Pool, error) {
+// Open connects to the database. Each step may take wait: to find a name, to be let in at one address of it, and to get
+// a first answer. The first two also later, when a connection is opened again.
+func Open(ctx context.Context, url string, wait time.Duration, lookup pgconn.LookupFunc) (*pgxpool.Pool, error) {
 	conf, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	conf.ConnConfig.ConnectTimeout = wait
+	conf.ConnConfig.LookupFunc = func(ctx context.Context, host string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		return lookup(ctx, host)
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, conf)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
+	if err := pool.AcquireFunc(ctx, func(conn *pgxpool.Conn) error {
+		ctx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		return conn.Ping(ctx)
+	}); err != nil {
+		go pool.Close() // it waits long for a connection that says nothing
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
 	return pool, nil

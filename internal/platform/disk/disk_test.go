@@ -112,6 +112,23 @@ func TestStateThatLasts(t *testing.T) {
 	}
 }
 
+func TestMarginAfterALookThatFails(t *testing.T) {
+	t.Run("OPS-04/S4 it was filling up before", func(t *testing.T) {
+		got := watched(t, 10*time.Minute, func(since time.Duration) (uint64, error) {
+			switch {
+			case since < time.Minute:
+				return 4900 << 20, nil
+			case since < 2*time.Minute:
+				return 0, errors.New("gone")
+			case since < 5*time.Minute:
+				return 5130 << 20, nil
+			}
+			return 5632 << 20, nil
+		}, nil)
+		compare(t, got, filling+"4900", unknown, filling+"5130", enough+"5632")
+	})
+}
+
 func TestSpaceThatCannotBeMeasured(t *testing.T) {
 	nothing := func(t *testing.T) func(*Watch) {
 		return func(w *Watch) {
@@ -162,20 +179,48 @@ func TestSpaceThatCannotBeMeasured(t *testing.T) {
 			t.Error(left, err)
 		}
 	})
-	t.Run("OPS-04/S5 the look hangs", func(t *testing.T) {
-		var end chan bool
-		got := watched(t, 5*time.Minute, func(since time.Duration) (uint64, error) {
-			if since == 0 {
-				end = make(chan bool)
-			} else if since > 90*time.Second {
-				<-end
+	for _, c := range []struct {
+		name  string
+		hangs time.Duration // since the start
+		want  []string
+	}{
+		{"a look hangs", time.Minute, []string{enough, unknown, enough}},
+		{"the first look hangs", 0, []string{unknown, enough}},
+	} {
+		t.Run("OPS-04/S5 "+c.name, func(t *testing.T) {
+			calls := 0
+			got := watched(t, 5*time.Minute+10*time.Second, func(since time.Duration) (uint64, error) {
+				if calls++; since >= c.hangs && since < c.hangs+time.Second {
+					time.Sleep(4*time.Minute - 30*time.Second)
+				}
+				return 9000 << 20, nil
+			}, func(w *Watch) {
+				if s := w.Space(); s.State != Enough {
+					t.Error(s)
+				}
+			})
+			compare(t, got, c.want...)
+			if len(got) > 1 && !strings.Contains(strings.Join(got, ""), "does not answer") {
+				t.Error("the log does not say why: ", got)
 			}
-			return 9000 << 20, nil
-		}, func(w *Watch) {
+			if calls > 4 { // not once more every minute while it hangs
+				t.Error(calls, "looks")
+			}
+		})
+	}
+	t.Run("OPS-04/S5 a look that hangs does not hold up the start", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			begin, end := time.Now(), make(chan bool)
+			ctx, stop := context.WithCancel(t.Context())
+			w := start(ctx, "", func(string) (uint64, error) { <-end; return 9000 << 20, nil })
+			if took := time.Since(begin); took > soon {
+				t.Error(took)
+			}
+			time.Sleep(time.Hour)
 			nothing(t)(w)
+			stop()
 			close(end)
 		})
-		compare(t, got, enough)
 	})
 	t.Run("OPS-04/S5 the code breaks", func(t *testing.T) {
 		got := watched(t, 5*time.Minute, func(since time.Duration) (uint64, error) {

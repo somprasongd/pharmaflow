@@ -198,7 +198,12 @@ func TestServerStopsInTime(t *testing.T) {
 			if c.asks {
 				do("rollback")
 			}
-			text := read(t, dir)
+			var text string
+			for line := range strings.Lines(read(t, dir)) {
+				if !strings.Contains(line, "the disk with the folder of this log") { // this machine may be full
+					text += line
+				}
+			}
 			for _, want := range append(c.want, `"server stopped"`) {
 				if !strings.Contains(text, want) {
 					t.Errorf("%s is not in %s", want, text)

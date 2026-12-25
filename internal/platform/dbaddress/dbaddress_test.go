@@ -77,7 +77,7 @@ func TestPlace(t *testing.T) {
 
 // The driver knows these, and they are not names that somebody is asked for.
 func TestHostsThatAreNotShown(t *testing.T) {
-	for _, host := range []string{"[fe80::1%25lo0]", "%2Frun%2Fa+b", "db.local,%2Frun%2Fa+b"} {
+	for _, host := range []string{"[fe80::1%25lo0]", "%2Frun%2Fa+b", "db.local,%2Frun%2Fa+b", "%2Frun%2Fpg%5B1%5D", "%2Frun%2F%5B"} {
 		t.Run("log/S24 "+host, func(t *testing.T) {
 			at, why := Check(setting, "postgres://"+who+":"+left+"@"+host+":5432/shop")
 			if why != nil || at.Hosts != "" || at.Count != strings.Count(host, ",")+1 {
@@ -113,6 +113,11 @@ func TestCharactersOfAHost(t *testing.T) {
 }
 
 func TestTimeForAHost(t *testing.T) {
+	t.Run("log/S25 more than the driver can hold", func(t *testing.T) {
+		if _, why := Check(setting, "postgres://"+who+":"+left+"@a/shop?connect_timeout=9223372037"); !errors.Is(why, ErrOption) {
+			t.Error(why)
+		}
+	})
 	for more, want := range map[string]time.Duration{"": 0, "?connect_timeout=0": 0, "?connect_timeout=30": 30 * time.Second} {
 		t.Run("log/S25 "+more, func(t *testing.T) {
 			at, why := Check(setting, "postgres://"+who+":"+left+"@a,b,a/shop"+more)

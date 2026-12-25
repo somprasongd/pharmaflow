@@ -22,8 +22,10 @@ const (
 	margin     = gb / 2 // more than the limit by this much, before it is better again
 )
 
-// every is how often it looks.
-const every = time.Minute
+const (
+	every = time.Minute     // is how often it looks
+	soon  = 2 * time.Second // is how long a look may take: also the first one, which the start of the server waits for
+)
 
 // again is how long a state lasts before the log says it once more. Enough is said once.
 var again = map[State]time.Duration{Unknown: 24 * time.Hour, Low: 24 * time.Hour, AlmostFull: time.Hour}
@@ -50,10 +52,17 @@ type Watch struct {
 	folder string
 	free   func(folder string) (uint64, error)
 
-	mu     sync.Mutex
-	space  Space
-	looked time.Time
-	told   time.Time
+	asked chan measured // of a look that still runs
+	last  State         // that could be measured
+	told  time.Time
+
+	mu    sync.Mutex
+	space Space
+}
+
+type measured struct {
+	left uint64
+	err  error
 }
 
 // Start looks at the disk of the folder of the log, now and until ctx ends.
@@ -61,6 +70,7 @@ func Start(ctx context.Context, folder string) *Watch { return start(ctx, folder
 
 func start(ctx context.Context, folder string, free func(string) (uint64, error)) *Watch {
 	log.Known(errNoSize, "disk: this file system does not tell its size")
+	log.Known(errSlow, "disk: this file system does not answer")
 	log.Info(ctx, "only the disk with the folder of this log is watched for free space. PostgreSQL may keep its data on another disk or another machine, which is not looked at")
 	w := &Watch{folder: folder, free: free}
 	w.look(ctx)
@@ -79,27 +89,24 @@ func start(ctx context.Context, folder string, free func(string) (uint64, error)
 	return w
 }
 
-// Space is what is known now, for the page with the health of the system (OPS-04). When the last look is too long ago,
-// because it hangs, that is nothing.
+// Space is what is known now, for the page with the health of the system (OPS-04).
 func (w *Watch) Space() Space {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if time.Since(w.looked) > 3*every {
-		return Space{}
-	}
 	return w.space
 }
 
 func (w *Watch) look(ctx context.Context) {
 	left, err := w.measure()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	was, now := w.space.State, time.Now()
-	w.space, w.looked = Space{}, now
+	var space Space
 	if err == nil {
-		w.space = Space{State: next(was, left), Free: &left}
+		w.last = next(w.last, left)
+		space = Space{State: w.last, Free: &left}
 	}
-	state := w.space.State
+	w.mu.Lock()
+	was, state, now := w.space.State, space.State, time.Now()
+	w.space = space
+	w.mu.Unlock() // the log can be on a disk that hangs
 	wait, repeats := again[state]
 	if !w.told.IsZero() && state == was && (!repeats || now.Sub(w.told) < wait) {
 		return
@@ -117,14 +124,29 @@ func (w *Watch) look(ctx context.Context) {
 	}
 }
 
-// measure catches a panic, as nobody else does that for this goroutine.
-func (w *Watch) measure() (left uint64, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = log.Caught(r)
-		}
-	}()
-	return w.free(w.folder)
+// measure does not wait for a disk that hangs, and does not ask it again before it answers.
+func (w *Watch) measure() (uint64, error) {
+	if w.asked == nil {
+		asked := make(chan measured, 1)
+		w.asked = asked
+		go func() {
+			var m measured
+			defer func() { // nobody else catches a panic here
+				if r := recover(); r != nil {
+					m.err = log.Caught(r)
+				}
+				asked <- m
+			}()
+			m.left, m.err = w.free(w.folder)
+		}()
+	}
+	select {
+	case m := <-w.asked:
+		w.asked = nil
+		return m.left, m.err
+	case <-time.After(soon):
+		return 0, errSlow
+	}
 }
 
 // next keeps a disk near a limit from changing its state again and again.
@@ -148,3 +170,5 @@ func next(was State, left uint64) State {
 // errNoSize is a file system that does not say how large it is, as some of another machine. What it says of free space,
 // often 0, means nothing.
 var errNoSize = errors.New("disk: this file system does not tell its size")
+
+var errSlow = errors.New("disk: this file system does not answer")

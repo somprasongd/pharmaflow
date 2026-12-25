@@ -170,16 +170,20 @@ func addressOf(t *testing.T, address, database string) string {
 func changed(t *testing.T, address string, change func(*url.URL)) string {
 	t.Helper()
 	const stand = "servers.invalid"
-	scheme, rest, _ := strings.Cut(address, "://")
-	end := strings.IndexAny(rest+"/", "/?")
-	begin := strings.LastIndex(rest[:end], "@") + 1
-	servers := rest[begin:end]
-	at, err := url.Parse(scheme + "://" + rest[:begin] + stand + rest[end:])
+	around, servers := cutServers(address)
+	at, err := url.Parse(around[0] + stand + around[1])
 	if err != nil {
 		t.Fatal("PF_TEST_DATABASE_URL cannot be read") // the cause may hold the password
 	}
 	change(at)
 	return strings.Replace(at.String(), stand, servers, 1)
+}
+
+func cutServers(address string) (around [2]string, servers string) {
+	begin := strings.Index(address, "://") + len("://")
+	end := begin + strings.IndexAny(address[begin:]+"/", "/?")
+	begin += strings.LastIndex(address[begin:end], "@") + 1
+	return [2]string{address[:begin], address[end:]}, address[begin:end]
 }
 
 func TestAddressOf(t *testing.T) {
