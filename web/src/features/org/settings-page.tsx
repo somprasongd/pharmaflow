@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import type { ColorMode, Problem } from '@/api/api.gen.schemas'
+import type { ColorMode, Problem, Settings } from '@/api/api.gen.schemas'
 import { changeColorMode, changeSetting, getGetSettingsQueryKey, getSettings } from '@/api/org'
 import { Button } from '@/ui/button'
 import { useScanGuard } from '@/ui/dialog'
@@ -18,10 +18,12 @@ import { card, NoRight, ShopForms } from './shop-page'
 
 function useSettings() {
   const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getGetSettingsQueryKey(), 'forms'], queryFn: () => loaded(getSettings(inTime())), retry: false, networkMode: 'always' })
-  const onReload = async () => (await refetch()).isSuccess
+  const onReload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
   const problem = error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void onReload()}>ลองใหม่</Button>}>{data ? 'โหลดค่าตั้งล่าสุดไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : 'โหลดค่าตั้งไม่ได้'}</Notice>
   return { settings: data, problem, onReload }
 }
+
+const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => each.key === key)
 
 export function SettingsPage({ title }: { title: string }) {
   const { settings, problem, onReload } = useSettings()
@@ -29,7 +31,7 @@ export function SettingsPage({ title }: { title: string }) {
   const [picked, setPicked] = useState('shop')
   const shop = settings?.shop
   const mayNot = settings && !shop
-  const storedOf = (key: string) => shop?.find((each) => each.key === key)
+  const storedOf = (key: string) => settings && keyIn(key)(settings)
   const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), mode: !!settings }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
@@ -40,7 +42,7 @@ export function SettingsPage({ title }: { title: string }) {
         <ShopForms shows={shows} />
         {theme && (
           <Card title="สีของร้าน" isHidden={!shows('theme')} about="ใช้กับทุกเครื่องในสาขานี้ สีเตือน สีกั้นการขาย ฉลากยา และใบเสร็จไม่เปลี่ยน ส่วนโหมดสว่างหรือมืดเลือกแยกแต่ละเครื่อง">
-            <SettingForm now={theme} nameOf={(id) => themes.find((each) => each.id === id)?.name ?? id} save={(change) => changeSetting({ key: 'theme', ...change }, inTime())} onReload={onReload}>
+            <SettingForm name="สีของร้าน" now={theme} nameOf={(id) => themes.find((each) => each.id === id)?.name ?? id} save={(change) => changeSetting({ key: 'theme', ...change }, inTime())} onReload={onReload} read={keyIn('theme')}>
               {(value, onChange) => <ThemeField value={value} onChange={onChange} />}
             </SettingForm>
           </Card>
@@ -52,7 +54,7 @@ export function SettingsPage({ title }: { title: string }) {
         {lockTimes.map(({ key, label, options }) => {
           const now = storedOf(key)
           return now && (
-            <SettingForm key={key} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload}>
+            <SettingForm key={key} name={`เวลาล็อกจอ ${label}`} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
               {(value, onChange) => <SelectField label={label} options={options} value={value} onChange={onChange} />}
             </SettingForm>
           )
@@ -60,7 +62,7 @@ export function SettingsPage({ title }: { title: string }) {
       </Card>
     ) },
     { id: 'device', title: 'เครื่องนี้', holds: ['mode'], content: (
-      <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้"><ColorModeForm /></Card>
+      <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
     ) },
   ]
   const found = sections.filter(({ holds }) => holds.some(shows))
@@ -94,12 +96,16 @@ export function ColorModeForm() {
   return (
     <>
       {problem}
-      {settings && (
-        <SettingForm now={settings.colorMode} nameOf={(value) => textIn(modes, value)} save={({ version, value }) => changeColorMode({ version, value: value as ColorMode }, inTime())} onReload={onReload}>
-          {(value, onChange) => <RadioField label="โหมดสีของเครื่องนี้" hint="ค่าเริ่มต้นคือสว่าง · ตามเครื่อง คือสว่างหรือมืดตามที่ตั้งไว้ใน Windows หรือระบบของเครื่อง" options={modes} value={value} onChange={onChange} />}
-        </SettingForm>
-      )}
+      {settings && <ColorModeSetting settings={settings} onReload={onReload} />}
     </>
+  )
+}
+
+function ColorModeSetting({ settings, onReload }: { settings: Settings; onReload: Reload }) {
+  return (
+    <SettingForm name="โหมดสีของเครื่องนี้" now={settings.colorMode} nameOf={(value) => textIn(modes, value)} save={({ version, value }) => changeColorMode({ version, value: value as ColorMode }, inTime())} onReload={onReload} read={({ colorMode }) => colorMode}>
+      {(value, onChange) => <RadioField label="โหมดสีของเครื่องนี้" hint="ค่าเริ่มต้นคือสว่าง · ตามเครื่อง คือสว่างหรือมืดตามที่ตั้งไว้ใน Windows หรือระบบของเครื่อง" options={modes} value={value} onChange={onChange} />}
+    </SettingForm>
   )
 }
 
@@ -118,23 +124,32 @@ function ThemeField({ value, onChange }: { value: string; onChange: (value: stri
 
 /** value: what somebody chose. version: the one that they saw then, so nothing newer is overwritten without a word. */
 type Stored = { value: string; version: number }
+/** Undefined when that did not work. */
+type Reload = () => Promise<Settings | undefined>
 type SettingFormProps = {
+  /** For somebody who hears the page: its button says no more than save. */
+  name: string
   now: Stored
   nameOf: (value: string) => string
   save: (change: Stored) => Promise<{ status: number; data: unknown }>
-  /** False when that did not work. */
-  onReload: () => Promise<boolean>
+  onReload: Reload
+  /** This setting in what was loaded. */
+  read: (settings: Settings) => Stored | undefined
   children: (value: string, onChange: (value: string) => void) => ReactNode
 }
 
 /** One setting with its own button. */
-function SettingForm({ now, nameOf, save, onReload, children }: SettingFormProps) {
-  const [mine, setMine] = useState<Stored>()
+function SettingForm({ name, now, nameOf, save, onReload, read, children }: SettingFormProps) {
+  const [chosen, setMine] = useState<Stored & { isSaved?: true }>()
+  // Saved, and what the server has came later.
+  const mine = chosen?.isSaved && chosen.version !== now.version ? undefined : chosen
   const [failure, setFailure] = useState<Failure>()
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
+  /** The version that was sent with a save that nobody knows the result of. */
+  const unsure = useRef<number>(undefined)
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (failure) message.current?.focus() }, [failure])
@@ -145,20 +160,26 @@ function SettingForm({ now, nameOf, save, onReload, children }: SettingFormProps
     setMine(value === undefined || value === now.value ? undefined : { value, version: mine?.version ?? now.version })
   }
 
-  async function submit(sent = mine) {
+  // Also what the page shows already: the server may have something else by now.
+  async function submit({ value, version }: Stored = mine ?? now) {
     if (running.current) return
-    if (!sent) return setDone(`ใช้ ${nameOf(now.value)} อยู่แล้ว`)
     running.current = true
+    const sent = { value, version }
+    setMine(sent)
     setBusy(true)
     setFailure(undefined)
     setDone('')
     const answer = await save(sent).catch(() => undefined)
-    const failed = answer && answer.status < 300 ? undefined : failureOf([], answer?.data as Partial<Problem> | undefined)
+    const problem = answer?.data as Partial<Problem> | undefined
+    const isLost = !(answer && answer.status < 300) && !problem?.message
+    const failed = answer && answer.status < 300 ? undefined : failureOf([], problem, unsure.current === version)
     // Without the right, the settings of the shop go with the new answer.
-    const isNew = !failed || failed.isOld || answer?.status === 403 ? await onReload() : false
-    if (failed) setFailure(failed)
+    const all = !failed || failed.isOld || isLost || answer?.status === 403 ? await onReload() : undefined
+    const fresh = all && read(all)
+    if (isLost || (!failed && !fresh)) unsure.current = version
+    if (failed && !(isLost && fresh?.value === value)) setFailure(failed)
     else {
-      if (isNew) setMine(undefined)
+      setMine(fresh ? undefined : { ...sent, isSaved: true })
       setDone('บันทึกแล้ว')
       said.current?.focus()
     }
@@ -190,7 +211,7 @@ function SettingForm({ now, nameOf, save, onReload, children }: SettingFormProps
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button type="submit" busy={busy} disabledReason={other && 'เลือกก่อนว่าจะใช้ค่าใด'}>บันทึก</Button>
+        <Button type="submit" aria-label={`บันทึก ${name}`} busy={busy} disabledReason={other && 'เลือกก่อนว่าจะใช้ค่าใด'}>บันทึก</Button>
         <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{busy ? 'กำลังบันทึก…' : done}</p>
       </div>
     </form>

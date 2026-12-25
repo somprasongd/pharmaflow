@@ -510,6 +510,28 @@ test('SYS-09/S20 a shorter lock time counts from the last use, and what is typed
   expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
 })
 
+test('SYS-09/S20 a longer lock time holds too', async () => {
+  await open(is(me({ idleSeconds: 120 })))
+  await pass(80)
+  replies['/api/me'] = is(me({ idleSeconds: 300 }))
+  await pass(31)
+  await pass(100)
+  expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ หนึ่ง', 0])
+  await pass(100)
+  expect(title()).toBe('ใครใช้เครื่องนี้')
+})
+
+test('SYS-09/S20 a window that nobody sees asks nothing until it is seen', async () => {
+  await open(is(me()))
+  const asked = count('/api/me')
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await pass(65)
+  expect(count('/api/me')).toBe(asked)
+  hidden.mockRestore()
+  await comesBack()
+  expect(count('/api/me')).toBe(asked + 1)
+})
+
 test('SYS-09/S20 a lock time that was saved here, and is over already, locks at once', async () => {
   await open(is(me({ idleSeconds: 600 })))
   await pass(130)
@@ -538,6 +560,10 @@ test('SYS-09/S19 whoever may not manage the shop finds the colour mode in their 
   expect(find('[role=dialog] [role=radiogroup]').textContent).toBe('สว่างมืดตามเครื่อง')
   expect(find('[role=dialog]').textContent).not.toContain('สีของร้าน')
   await click(find('[role=dialog] [role=radio]:nth-of-type(2)'))
-  await push('บันทึก')
+  await push('บันทึก โหมดสีของเครื่องนี้')
   expect(count('/api/device/color-mode')).toBe(1)
+  // The second time it begins at its start too, though the choices are there already.
+  await push('ปิด')
+  await push('บัญชีของ สมมติ หนึ่ง')
+  expect(document.activeElement).toBe(find('[role=dialog]'))
 })

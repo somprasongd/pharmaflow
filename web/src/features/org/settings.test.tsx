@@ -66,6 +66,7 @@ test('SYS-09/S14 three sections, each saying what it counts for and what the def
   await push('การขาย')
   expect(texts('section').join()).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect([0, 1].map((at) => [list(at).value, list(at).options.length, [...list(at).options].find(({ text }) => text.includes('ค่าเริ่มต้น'))?.value])).toEqual([['2', 5, '2'], ['10', 15, '10']])
+  expect(all('button[type=submit]').map((each) => each.getAttribute('aria-label'))).toEqual(['บันทึก เวลาล็อกจอ เภสัชกร และคนที่ได้สิทธิ์ของเภสัชกร', 'บันทึก เวลาล็อกจอ คนอื่น'])
   await push('เครื่องนี้')
   expect(texts('section').join()).toContain('เฉพาะเครื่องนี้')
   expect(texts('[role=radio][aria-checked=true]')).toEqual(['สว่าง'])
@@ -82,6 +83,12 @@ test('SYS-09/S14 settings that do not load: the reason, and the details of the s
   replies = {}
   await push('ลองใหม่')
   expect(texts('[role=tab]')).toHaveLength(3)
+  // One warning, also in the section of this device.
+  await push('เครื่องนี้')
+  replies['/api/settings'] = 'no answer'
+  await act(async () => { await client.refetchQueries() })
+  await settle()
+  expect(texts('button').filter((name) => name === 'ลองใหม่')).toHaveLength(1)
 })
 
 test('SYS-09/S14 the themes are those of the design system', () => {
@@ -100,6 +107,11 @@ test.each([['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อ�
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
   await open()
+  await search('โลโก้')
+  expect(texts('h2')).toEqual([])
+  // Not the tax of เสียภาษี.
+  await search('สี')
+  expect(texts('h2')).toEqual(['สีของร้าน'])
   await search('ไม่มีคำนี้')
   expect([texts('h2'), texts('[role=tab]')]).toEqual([[], []])
   expect(texts('[role=status]').join()).toContain('ไม่พบค่าตั้งที่ตรงกับ “ไม่มีคำนี้”')
@@ -163,4 +175,60 @@ test.each<[string, Reply, string]>([['refuses', refused(503, 'busy', 'ฐาน�
   await push('บันทึก')
   expect(sent).toHaveLength(2)
   expect(sent[1]).toEqual(sent[0])
+})
+
+const time = (version: number, value: string) => ['/api/settings/change', { key: pharmacists, version, value }]
+
+test('SYS-09/S21 another device changed it, and this page still shows the old value: saving asks the server', async () => {
+  await open()
+  await push('การขาย')
+  stored[pharmacists] = { value: '5', version: 1 }
+  replies['/api/settings/change'] = refused(409, 'changed', 'มีคนแก้ไปก่อน')
+  await push('บันทึก')
+  expect(sent).toEqual([time(0, '2')])
+  expect(texts('[role=alert]').join()).toContain('ตอนนี้เป็น 5 นาที')
+})
+
+test('SYS-09/S22 the answer was lost, but it was saved: the page finds out, and the old value can be chosen again', async () => {
+  await open()
+  await push('การขาย')
+  await choose(list(0), '5')
+  replies['/api/settings/change'] = 'no answer'
+  stored[pharmacists] = { value: '5', version: 1 }
+  await push('บันทึก')
+  expect([texts('[role=alert]'), list(0).value]).toEqual([[], '5'])
+  expect(texts('[role=status]').join()).toContain('บันทึกแล้ว')
+  replies = {}
+  await choose(list(0), '2')
+  await push('บันทึก')
+  expect(sent).toEqual([time(0, '5'), time(1, '2')])
+})
+
+test.each<[string, Reply]>([['the answer was lost', 'no answer'], ['it was saved', { status: 204 }]])('SYS-09/S22 %s, and nothing could be loaded: the old value is sent too, and nobody else is blamed', async (_, reply) => {
+  await open()
+  await push('การขาย')
+  await choose(list(0), '5')
+  replies = { '/api/settings': 'no answer', '/api/settings/change': reply }
+  await push('บันทึก')
+  await choose(list(0), '2')
+  stored[pharmacists] = { value: '5', version: 1 }
+  replies = { '/api/settings/change': refused(409, 'changed', 'มีคนแก้ไปก่อน') }
+  await push('บันทึก')
+  expect(sent).toEqual([time(0, '5'), time(0, '2')])
+  expect(texts('[role=alert]').join()).toContain('อาจเป็นครั้งก่อนที่บันทึกจากหน้านี้เอง')
+  expect(texts('[role=alert]').join()).toContain('ตอนนี้เป็น 5 นาที')
+})
+
+test('SYS-09/S22 saved, but the new value came later: the next save is of the new version', async () => {
+  await open()
+  await push('การขาย')
+  await choose(list(0), '5')
+  replies['/api/settings'] = 'no answer'
+  stored[pharmacists] = { value: '5', version: 1 }
+  await push('บันทึก')
+  replies = {}
+  await push('ลองใหม่')
+  await choose(list(0), '2')
+  await push('บันทึก')
+  expect(sent).toEqual([time(0, '5'), time(1, '2')])
 })

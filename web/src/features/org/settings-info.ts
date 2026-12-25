@@ -32,10 +32,12 @@ const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ la
 const words: Record<SettingId, string> = {
   shop: `ข้อมูลร้าน ${labels(shopForm)} โทรศัพท์ มือถือ สาขา address phone license`,
   entity: `นิติบุคคลและภาษี ผู้เสียภาษีและ VAT ${labels(entityForm)} บริษัท บัตรประชาชน แวต ภาษีมูลค่าเพิ่ม tax`,
-  theme: `สีของร้าน ธีม theme color ${themes.map(({ name, use }) => `${name} ${use}`).join(' ')}`,
+  theme: `สีของร้าน ธีม theme color เขียว ฟ้า น้ำเงิน ม่วง ชมพู แดง ส้ม ทอง เหลือง น้ำตาล ดำ ${themes.map(({ name }) => name).join(' ')}`,
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   mode: 'โหมดสี สว่าง มืด ตามเครื่อง กลางคืน ถนอมสายตา หน้าจอ dark light mode',
 }
 
 const plain = (text: string) => text.normalize('NFC').toLowerCase()
-export const isFound = (id: SettingId, typed: string) => plain(typed).split(/\s+/).every((word) => plain(words[id]).includes(word))
+/** A match does not begin inside a syllable, after the vowel that is written first: สี is not in เสีย. */
+const holds = (text: string, word: string) => text.split(word).slice(0, -1).some((before) => !/[เแโใไ]$/.test(before))
+export const isFound = (id: SettingId, typed: string) => plain(typed).split(/\s+/).filter(Boolean).every((word) => holds(plain(words[id]), word))

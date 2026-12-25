@@ -114,10 +114,13 @@ export type Failure = {
 
 export const wrongHere = (fields: Failure['fields']): Failure => ({ title: 'ยังไม่ได้บันทึก แก้ช่องที่ผิดก่อน', lines: [], fields })
 
-/** Without an answer, or with one from a proxy, nobody knows whether the server did it. shown: the fields on the screen. */
-export function failureOf(shown: string[], problem?: Partial<Problem>): Failure {
-  if (!problem?.message) return { title: unreachable, lines: ['ไม่ทราบว่าบันทึกแล้วหรือยัง ที่พิมพ์ไว้ยังอยู่ กดบันทึกอีกครั้งได้ ไม่บันทึกซ้ำ', 'ถ้าแก้ต่อแล้วขึ้นว่ามีคนแก้ไปก่อน อาจเป็นครั้งนี้เองที่บันทึกไปแล้ว'], fields: {} }
-  if (problem.code === 'changed') return { title: 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: [], fields: {}, isOld: true }
+/**
+ * Without an answer, or with one from a proxy, nobody knows whether the server did it. shown: the fields on the screen.
+ * isMaybeMine: what changed may be the save before this one, from here.
+ */
+export function failureOf(shown: string[], problem?: Partial<Problem>, isMaybeMine = false): Failure {
+  if (!problem?.message) return { title: unreachable, lines: ['ไม่ทราบว่าบันทึกแล้วหรือยัง ที่พิมพ์ไว้ยังอยู่ กดบันทึกอีกครั้งได้ ไม่บันทึกซ้ำ'], fields: {} }
+  if (problem.code === 'changed') return { title: isMaybeMine ? 'ข้อมูลเปลี่ยนไปแล้ว อาจเป็นครั้งก่อนที่บันทึกจากหน้านี้เอง ครั้งนี้จึงยังไม่ได้บันทึก' : 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: [], fields: {}, isOld: true }
   const failure: Failure = { title: problem.message, lines: [], fields: {} }
   for (const { field, message } of problem.fields ?? []) {
     const name = field.replace(/^details\./, '')

@@ -67,6 +67,8 @@ function DetailsForm<Change extends ShopChange | LegalEntityChange>({ title, inf
   const [busy, setBusy] = useState(false)
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
+  /** The version that was sent with a save that nobody knows the result of. */
+  const unsure = useRef<number>(undefined)
   const form = useRef<HTMLFormElement>(null)
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
@@ -103,11 +105,15 @@ function DetailsForm<Change extends ShopChange | LegalEntityChange>({ title, inf
     setFailure(undefined)
     if ('wrong' in read) return setFailure(wrongHere(read.wrong))
     const answer = await save({ ...sent.now, details: read.details }, inTime()).catch(() => undefined)
-    const failed = answer && answer.status < 300 ? undefined : failureOf(shown.map(({ name }) => name), answer?.data as Partial<Problem> | undefined)
+    const problem = answer?.data as Partial<Problem> | undefined
+    const failed = answer && answer.status < 300 ? undefined : failureOf(shown.map(({ name }) => name), problem, unsure.current === sent.now.version)
+    if (failed && !problem?.message) unsure.current = sent.now.version
     // Without the right, the forms and the tax number go with the new answer.
     if (failed?.isOld || answer?.status === 403) await onReload()
     if (failed) return setFailure(failed)
-    setEdit(await onReload() ? undefined : { ...sent, isSaved: true })
+    const isNew = await onReload()
+    if (!isNew) unsure.current = sent.now.version
+    setEdit(isNew ? undefined : { ...sent, isSaved: true })
     setDone('บันทึกแล้ว')
   })
 

@@ -354,6 +354,19 @@ test('SYS-01/S19 saved, but the new values do not load: both are said', async ()
   expect(sent.at(-1)?.body.version).toBe(6)
 })
 
+test('SYS-01/S19 the save before this one may be what changed it: nobody else is blamed', async () => {
+  await open()
+  await choose(field('เบอร์โทร'), '111')
+  replies[toShop] = 'no answer'
+  await push(saveShop)
+  await choose(field('เบอร์โทร'), '222')
+  shop = { version: 6, details: { ...details, phone: '111' } }
+  replies[toShop] = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
+  await push(saveShop)
+  expect(find('[role=alert]').textContent).toContain('อาจเป็นครั้งก่อนที่บันทึกจากหน้านี้เอง')
+  expect(find('[role=alert]').textContent).not.toContain('มีคนแก้')
+})
+
 test.each([['shop', saveShop], ['taxpayer', saveEntity]])('SYS-01/S20 the right is taken away while the page is open, and the %s is saved: no forms, and the reason', async (_, button) => {
   await open()
   has = 'no form'

@@ -56,3 +56,14 @@ test('SYS-09/S16 another window of this browser changed the colours', async () =
   dispatchEvent(new StorageEvent('storage', { key: 'another', newValue: 'navy light' }))
   expect(worn()).toBe('ruby dark')
 })
+
+test('SYS-09/S18 the program itself begins with the last colours of this device', async () => {
+  localStorage.setItem('pharmaflow-look', 'sea dark')
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  document.body.innerHTML = '<div id="root"></div>'
+  vi.resetModules()
+  delete dataset.theme
+  delete dataset.mode
+  await import('./main')
+  expect(worn()).toBe('sea dark')
+})
