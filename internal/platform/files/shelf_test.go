@@ -249,7 +249,7 @@ func TestOpenFile(t *testing.T) {
 		for _, err := range []error{refused(who, Prescription, logo), refused(who, Logo, secret), refused(who, Prescription, 99), refused(who, "receipt", logo),
 			refused(db.Actor{Shop: 2, Staff: 7}, Prescription, secret), refused(db.Actor{Shop: 3, Staff: 7}, Logo, logo)} {
 			if !errors.Is(err, ErrNone) {
-				t.Error("files/S21 S24", err)
+				t.Error("files/S21 files/S24", err)
 			}
 		}
 	}
