@@ -11,11 +11,132 @@ export interface Health {
   databaseVersion: string;
 }
 
+export interface FieldProblem {
+  /** Where it is in the request, such as roles.0 or person.licenseNo */
+  field: string;
+  /** Thai text for the user */
+  message: string;
+}
+
 export interface Problem {
   /** Stable name for the program to act on */
   code: string;
   /** Thai text for the user */
   message: string;
+  /** Number of the request in the log */
+  requestId?: string;
+  /** What is wrong with which field of the request. At most 50, and message says when there are more */
+  fields?: FieldProblem[];
+}
+
+export type Role = typeof Role[keyof typeof Role];
+
+
+export const Role = {
+  owner: 'owner',
+  pharmacist: 'pharmacist',
+  assistant: 'assistant',
+  accountant: 'accountant',
+} as const;
+
+/**
+ * own: sees only their own bills
+ */
+export type SalesScope = typeof SalesScope[keyof typeof SalesScope];
+
+
+export const SalesScope = {
+  all: 'all',
+  own: 'own',
+} as const;
+
+export interface RightInfo {
+  id: string;
+  /** Thai text for the user */
+  name: string;
+  roles: Role[];
+  /** Only for a person with a licence number */
+  licensed: boolean;
+}
+
+export interface StaffRole {
+  role: Role;
+  /**
+     * The last day, in Thai time: 2026-12-31. Null: no end
+     * @nullable
+     */
+  validUntil: string | null;
+}
+
+export interface RightChange {
+  right: string;
+  /** true: also this right. false: not this right, whatever the role */
+  allowed: boolean;
+}
+
+export interface StaffInput {
+  name: string;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  licenseNo: string | null;
+  salesScope: SalesScope;
+  /** @maxItems 10 */
+  roles: StaffRole[];
+  /**
+     * What this person may do more or less than the roles say
+     * @maxItems 200
+     */
+  changes: RightChange[];
+}
+
+export interface Seen {
+  /** The version that the user saw. An older one is refused with 409 */
+  version: number;
+}
+
+export interface StaffChange {
+  /** The version that the user saw. An older one is refused with 409 */
+  version: number;
+  person: StaffInput;
+}
+
+export interface StaffAdded {
+  id: number;
+}
+
+/**
+ * Somebody who works in this shop
+ */
+export interface StaffNow {
+  active: boolean;
+  /** Also works in a shop that the caller does not own, or not for as long: only roles and rights here can change */
+  isElsewhere: boolean;
+  person: StaffInput;
+}
+
+/**
+ * Somebody whose work in this shop has ended. What is new about them since is not for this shop
+ */
+export interface StaffLeft {
+  name: string;
+  /** What they were, and until when */
+  roles: StaffRole[];
+  /** What holds again when a role is opened */
+  changes: RightChange[];
+}
+
+/**
+ * Has either now, or left
+ */
+export interface Staff {
+  id: number;
+  version: number;
+  /** The person who asks. Nobody takes away their own rights */
+  isYou: boolean;
+  now?: StaffNow;
+  left?: StaffLeft;
 }
 
 /**
