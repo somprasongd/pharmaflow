@@ -45,13 +45,26 @@ test('chores/S17 the command for make trial is looked into', () => {
   for (const command of ['make trial CMD="go test ./..."', 'make trial CMD="grep -rn \'gh pr merge\' docs"', 'echo make trial CMD="gh pr merge 1"', 'make trial CMD="git push origin work"', 'CMD= make trial', "make trial CMD:='go test ./...'"]) assert.equal(shortcut(command, 'work'), undefined, command)
 })
 
-// Milliseconds of this thread alone, so other programs do not count. The best of three, because the first one also compiles.
-const took = (f) => Math.min(...[1, 2, 3].map(() => {
-  const start = process.threadCpuUsage()
-  f()
-  const { user, system } = process.threadCpuUsage(start)
-  return (user + system) / 1000
-}))
+// Milliseconds that this thread has worked. Other programs do not count.
+const worked = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000 }
+
+// How long f takes. Again and again until the clock has moved far, because on Windows it moves 15.6 ms at a time.
+function took(f, clock = worked) {
+  f() // this one also compiles
+  const start = clock()
+  let times = 0
+  do { f(); times++ } while (clock() - start < 50)
+  return (clock() - start) / times
+}
+
+test('merge/S9 a clock that moves in big steps measures the same', () => {
+  const coarse = () => Math.floor(worked() / 15.625) * 15.625
+  for (const n of [1e4, 1e6]) {
+    const work = () => { let x = 0; for (let i = 0; i < n; i++) x += Math.sqrt(i); return x }
+    const [fine, rough] = [took(work), took(work, coarse)]
+    assert.ok(rough > fine / 3 && rough < fine * 3, `${rough} ms, and ${fine} ms`)
+  }
+})
 
 // Against as much text in commands of the usual length, on the same machine right now. Usual is 0 to 12 times.
 test('merge/S9 a long command does not take long', () => {

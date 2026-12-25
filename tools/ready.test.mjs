@@ -1,9 +1,10 @@
 // Tests of make ready. See test/scenarios/chores.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { copyTools } from './gate-repo.mjs'
 import { work } from './merge-repo.mjs'
 import { ready } from './ready.mjs'
 import { root } from './run.mjs'
@@ -83,7 +84,7 @@ test('chores/S12 line endings of this machine do not stop main', async (t) => {
 
 test('chores/S12 the command itself runs the tools of the repo', (t) => {
   const w = work(t)
-  cpSync(join(root, 'tools'), join(w.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  copyTools(w.root)
   w.write('tools/verify.mjs', `${readFileSync(join(root, 'tools/verify.mjs'), 'utf8').split('if (import.meta.url')[0]}\nif (process.argv[1].endsWith('verify.mjs')) { console.log('the gate'); process.exitCode = 3 }\n`)
   w.commit('tools')
   const { status, stdout, stderr } = spawnSync(process.execPath, ['tools/ready.mjs'], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ISSUE: '' } })

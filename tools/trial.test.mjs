@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from './gate-repo.mjs'
+import { copyTools, repo } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { clean, inGroup, left, recordsOf, Stopped, tellLeft, trial } from './trial.mjs'
 
@@ -26,7 +26,7 @@ const change = (r, file, more) => writeFileSync(join(recordsOf(r.root), file), J
 /** A repository with the tools in it, to run them as a command. */
 function withTools(t) {
   const r = repo(t)
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  copyTools(r.root)
   cpSync(join(root, 'compose.yaml'), join(r.root, 'compose.yaml'))
   r.commit('tools')
   return r

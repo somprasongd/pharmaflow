@@ -1,11 +1,8 @@
 // Tests of what counts as a test that ran. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync } from 'node:fs'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from './gate-repo.mjs'
-import { root } from './run.mjs'
+import { copyTools, repo } from './gate-repo.mjs'
 import { checks, memory } from './steps.mjs'
 import { gatesFor } from './verify.mjs'
 
@@ -14,7 +11,7 @@ const later = 't.Skip("later")'
 
 test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
   const r = repo(t)
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  copyTools(r.root)
   r.write('go.mod', 'module shop\n\ngo 1.27\n')
   r.write('none/a.go', 'package a\n')
   r.write('good/a_test.go', go('func TestGood(t *testing.T) { t.Log("nobody reads this") }'))
@@ -37,16 +34,25 @@ test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
     assert.ok(!bad.ok && /ไม่มีการทดสอบใดได้รันใน shop\/bad$/m.test(bad.text), `${what}: ${bad.text}`)
   }
 
+  const says = `package a\n\nimport ("fmt"; "os"; "testing")\n\nfunc TestMain(m *testing.M) { fmt.Println("before"); code := m.Run(); fmt.Println("ok  \tpassword"); os.Exit(code) }\nfunc TestA(t *testing.T) {`
+  r.write('bad/a_test.go', `${says} }\n`)
+  const quiet = run()
+  assert.ok(quiet.ok && /^ok\s+shop\/bad\s/m.test(quiet.text) && !/before|password/.test(quiet.text), quiet.text)
+  r.write('bad/a_test.go', `${says} t.Fatal() }\n`)
+  assert.match(run().text, /before\n[^]*password/, 'of a package that failed')
+
   r.write('bad/a_test.go', go(`func TestA(t *testing.T) { t.Run("b", func(t *testing.T) { ${later} }); t.Run("c", func(t *testing.T) {}) }`))
   const some = run()
   assert.ok(some.ok && /^ข้าม 1 ข้อใน shop\/bad: TestA\/b$/m.test(some.text), some.text)
+  r.write('other/a.go', 'package a\n')
+  r.write(`other/a_${process.platform === 'win32' ? 'linux' : 'windows'}_test.go`, go('func TestA(t *testing.T) {}'))
   const change = r.change()
   const step = gatesFor(r.root, change, {}, memory(r.root, change.tree)).flat().find((g) => g.name === 'การทดสอบ Go')
   const before = { ...process.env }
   Object.assign(process.env, env)
   delete process.env.NODE_TEST_CONTEXT
   const note = await step.run().finally(() => Object.assign(process.env, before))
-  assert.equal(note.replace(/\d+ แพ็กเกจ/g, 'n แพ็กเกจ'), 'รัน n แพ็กเกจ · ใช้ผลเดิม n แพ็กเกจ\nข้าม 1 ข้อใน shop/bad: TestA/b')
+  assert.equal(note.replace(/\d+ แพ็กเกจ/g, 'n แพ็กเกจ').replace(/a_(linux|windows)_/, 'a_x_'), 'รัน n แพ็กเกจ · ใช้ผลเดิม n แพ็กเกจ\nข้าม 1 ข้อใน shop/bad: TestA/b\nข้าม 1 ไฟล์ทดสอบที่เครื่องนี้ไม่รันใน shop/other: a_x_test.go')
 
   r.write('bad/a_test.go', go('func TestA(t *testing.T) { t.Log("why"); t.Error("wrong total") }\nfunc TestB(t *testing.T) { t.Log("nobody reads this") }'))
   const failed = run()
@@ -60,21 +66,36 @@ test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
   assert.ok(!broken.ok && /undefined: nothing/.test(broken.text), broken.text)
 })
 
+// Runs the step that make check has for one test of the tools.
+async function step(r, text) {
+  r.write('tools/a.test.mjs', "import { describe, test } from 'node:test'\n" + text)
+  const one = checks(r.root).find((c) => c.name === 'tools/a.test.mjs')
+  const context = process.env.NODE_TEST_CONTEXT
+  delete process.env.NODE_TEST_CONTEXT
+  try { return await one.run().then(() => 'passed', (e) => e.message) } finally { if (context) process.env.NODE_TEST_CONTEXT = context }
+}
+
 test('gate/S31 a test file of the tools in which no test ran did not pass', async (t) => {
   const r = repo(t)
-  const head = "import { describe, test } from 'node:test'\n"
-  const step = async (text) => {
-    r.write('tools/a.test.mjs', head + text)
-    const one = checks(r.root).find((c) => c.name === 'tools/a.test.mjs')
-    const context = process.env.NODE_TEST_CONTEXT
-    delete process.env.NODE_TEST_CONTEXT
-    try { return await one.run().then(() => 'passed', (e) => e.message) } finally { if (context) process.env.NODE_TEST_CONTEXT = context }
-  }
   const off = '{ skip: true }'
-  assert.equal(await step("test('a', () => {})"), 'passed')
-  assert.equal(await step(`test('a', ${off}, () => {})\ntest('b', () => {})`), 'passed')
-  for (const text of ['', `test('a', ${off}, () => {})`, `describe('a', () => { test('b', ${off}, () => {}) })`, "test.todo('a', () => { throw new Error() })"]) {
-    assert.match(await step(text), /ไม่มีการทดสอบใดได้รันใน .*a\.test\.mjs/, text)
+  assert.equal(await step(r, "test('a', () => {})"), 'passed')
+  assert.equal(await step(r, `test('a', ${off}, () => {})\ntest('b', () => {})`), 'passed')
+  assert.equal(await step(r, `test('a', async (t) => { await t.test('b', ${off}, () => {}); await t.test('c', () => {}) })`), 'passed')
+  for (const text of ['', `test('a', ${off}, () => {})`, `describe('a', () => { test('b', ${off}, () => {}) })`, `test('a', async (t) => { await t.test('b', async (t) => { await t.test('c', ${off}, () => {}) }); await t.test('d', ${off}, () => {}) })`, "test.todo('a', () => { throw new Error() })"]) {
+    assert.match(await step(r, text), /ไม่มีการทดสอบใดได้รันใน .*a\.test\.mjs/, text)
   }
-  assert.match(await step("test('a', () => { throw new Error('wrong total') })"), /wrong total/)
+  assert.match(await step(r, "test('a', () => { throw new Error('wrong total') })"), /wrong total/)
+})
+
+test('gate/S35 a test of the tools that opens a file its step does not know about', async (t) => {
+  const r = repo(t)
+  r.write('api/a.yaml', 'a: 1\n')
+  r.write('.gitignore', '/.verify/\n/kept/\n')
+  r.write('kept/a.txt', 'one\n')
+  const opens = (...how) => step(r, `import fs from 'node:fs'\nimport { readFile } from 'node:fs/promises'\ntest('a', async () => { ${how.join('; ')} })`)
+  for (const how of ["fs.readFileSync('api/a.yaml')", "fs.closeSync(fs.openSync(new URL('../api/a.yaml', import.meta.url)))", "await readFile('api/a.yaml')", "fs.cpSync('api', 'kept/api', { recursive: true })"]) {
+    assert.match(await opens(how), /tools\/a\.test\.mjs เปิดไฟล์ที่ขั้นของมันไม่รู้ว่าอ่าน ให้เพิ่มใน alsoRead ของ tools\/steps\.mjs: api\/a\.yaml/, how)
+  }
+  // Every step reads a file that nobody knows, and what Git ignores is not in the repo.
+  assert.equal(await opens("fs.readFileSync('a.txt')", "fs.readFileSync('kept/a.txt')", "fs.readFileSync('tools/a.test.mjs')", "fs.existsSync('api/a.yaml')", 'fs.readFileSync(process.execPath)'), 'passed')
 })

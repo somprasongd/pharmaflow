@@ -11,8 +11,18 @@ import { scenarioProblems } from './scenarios.mjs'
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$/.test(f)
 const npm = (f) => /^package(-lock)?\.json$/.test(f)
 const web = (f) => /^(web|design-system|packages|assets|test\/cases)\//.test(f) || npm(f)
-const alsoRead = { 'tools/gate-memory.test.mjs': /^(package-lock|web\/package)\.json$/, 'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum)|internal\/platform\/jobs\/testdata\/.*)$/, 'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/, 'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/ }
+// What a test of the tools reads besides the tools. node-reads.mjs fails the test when a file that it opens itself is
+// missing here. What a program that it starts reads, such as golangci-lint, is known only from this list.
+const alsoRead = {
+  'tools/finish.test.mjs': /^design-system\/\.gitignore$/,
+  'tools/gate.test.mjs': /(^|\/)exceptions_test\.go$/,
+  'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum)|internal\/platform\/jobs\/testdata\/.*)$/,
+  'tools/gate-memory.test.mjs': /^(package-lock\.json|web\/(package\.json|vite\.config\.ts))$/,
+  'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/,
+  'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/,
+}
 const isTest = (f) => /\.test\.mjs$/.test(f)
+export const testReads = (test) => (f) => f === test || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || alsoRead[test]?.test(f) === true
 
 export const reads = {
   generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
@@ -44,8 +54,8 @@ export function checks(root) {
     { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
       name: file,
-      reads: (f) => f === file || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || alsoRead[file]?.test(f) === true,
-      run: node('.', '--test', ...alsoRan, file),
+      reads: testReads(file),
+      run: node('.', `--import=${new URL('./node-reads.mjs', import.meta.url).href}`, '--test', ...alsoRan, file),
     })),
   ]
 }
@@ -59,7 +69,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|impact|run|pinned|test)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|test)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 // Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.

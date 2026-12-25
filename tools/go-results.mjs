@@ -17,7 +17,8 @@ export async function goResults(stream, log = console.log) {
     if (e.Test) { ends.set(e.Test, e.Action); continue }
 
     // A test that did not end was cut off, and says why. Of a test that passed, go test says nothing.
-    const shown = said.filter(([test, text]) => (test ? e.Action === 'fail' && !/^(pass|skip)$/.test(ends.get(test)) && !/^=== (PAUSE|CONT|NAME)/.test(text) : e.Action === 'fail' || text !== 'PASS\n'))
+    // Of a package that passed, only its last line: what TestMain prints could hold the address of a database.
+    const shown = e.Action === 'fail' ? said.filter(([test, text]) => !test || (!/^(pass|skip)$/.test(ends.get(test)) && !/^=== (PAUSE|CONT|NAME)/.test(text))) : said.filter(([test]) => !test).slice(-1)
     log(shown.map(([, text]) => text).join('').trimEnd())
     // A test with parts says that it passed when all of them were skipped.
     const names = [...ends.keys()]

@@ -30,13 +30,6 @@ func printed(level string) string {
 	return fmt.Sprintf("(%[1]s_id = ( SELECT org.%[1]s() AS %[1]s))", level)
 }
 
-// filled is SQL that is true when every row of table c has a value in the column. attnotnull alone is not enough: with
-// "not valid" PostgreSQL does not look at the rows that were already there.
-func filled(column string) string {
-	return `exists (select from pg_attribute a join pg_constraint o on o.conrelid = a.attrelid and o.contype = 'n' and o.conkey = array[a.attnum] and o.convalidated
-		where a.attrelid = c.oid and a.attname = ` + column + ` and a.attnotnull)`
-}
-
 // openToOthers reads the structure, so it also covers the tables of later migrations.
 func openToOthers(t *testing.T, pool *pgxpool.Pool, own map[string]ownRule) (wrong []string) {
 	t.Helper()

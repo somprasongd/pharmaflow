@@ -864,15 +864,6 @@ func TestStructureNamesTypesInEveryFunction(t *testing.T) {
 	}
 }
 
-// The tables of payroll, which belong to the legal entity also when a row has a shop_id
-// (docs/design/05-data-model.md rule 15). Returns each one with its shop_id, if any, and its triggers.
-const ofEntity = `select c.oid::regclass || '|' || case when exists (select from pg_attribute a
-			where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped) then 'shop_id, ' else '' end
-		|| '|' || coalesce((select string_agg(pg_get_triggerdef(t.oid), ';') from pg_trigger t
-			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure), '')
-	from pg_class c join pg_namespace n on n.oid = c.relnamespace
-	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname = 'payroll' order by 1`
-
 // ofShop returns the tables that find names whose entries go to the shop, and which function does it. It asks
 // the functions themselves: a simple table takes the name of the real one, gets a row that is changed and
 // removed, and is the subject of an event. Then everything is undone.

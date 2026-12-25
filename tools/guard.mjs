@@ -1,5 +1,8 @@
 // Lists what a change takes away from the gate, so that the owner decides
 // (docs/design/11-ai-sdlc.md sections 3 and 4).
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { isGenerated, isOrders, isTooling } from './impact.mjs'
 import { parseScenarios } from './scenarios.mjs'
 
@@ -29,10 +32,19 @@ const asserted = /\bassert\b|\bexpect\(|\bt\.(Error|Fatal)f?\(/
 const imported = /^\s*(import\b.*|(\w+ )?"[\w./-]+")\s*$/
 const isComment = (line) => /^\s*(\/\/|\*|\/\*|#)/.test(line)
 const isTest = (f) => /(_test\.go|\.(test|spec)\.\w+)$/.test(f)
+// What a test reads as examples of what is right and wrong. Of the gate, every line is shown already.
+const isExample = (f) => /(^|\/)testdata\//.test(f) && !isGate(f)
 // What tests let through and what they forbid. One line more can be all it takes, so each is shown.
 const isExceptions = (f) => /(^|\/)exceptions_test\.go$/.test(f)
-// Go reads from these endings where a file runs (go help buildconstraint).
-const forSystem = /_(aix|android|darwin|dragonfly|freebsd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mips64|mips64le|mipsle|ppc64|ppc64le|riscv64|s390x|wasm)_test\.go$/
+// Go reads from the end of a name where a file runs (go help buildconstraint). Go itself has the list.
+let systems
+function forSystem(file) {
+  const [, end] = /_([a-z0-9]+)_test\.go$/.exec(file) ?? []
+  if (!end) return false
+  systems ??= new Set(readFileSync(join(execFileSync('go', ['env', 'GOROOT'], { encoding: 'utf8' }).trim(), 'src/internal/syslist/syslist.go'), 'utf8').match(/(?<=^\s*")\w+(?=":\s*true)/gm))
+  if (!systems.has('windows')) throw new Error('อ่านรายชื่อระบบของ Go ไม่ได้')
+  return systems.has(end)
+}
 // What is installed and the start of the development server do not decide what is checked.
 const isGate = (f) => isTooling(f) && !/(^|\/)package-lock\.json$|^(go\.sum|compose\.yaml|tools\/dev\.mjs)$/.test(f)
 const isVersion = (file, line) =>
@@ -52,10 +64,23 @@ function without(a, b) {
   })
 }
 
-/** diff: [{ file, created, deleted, added: [text], removed: [text] }]. Never repeats a line of code: it may hold a secret. */
+/** How many lines were added and removed, when a line that has only other spaces where it was does not count. */
+function changedLines(removed, added) {
+  const [old, now] = [removed, added].map((lines) => lines.map((l) => l.trim().replace(/\s+/g, ' ')).filter(Boolean))
+  // The most lines that both have in the same order.
+  let row = [0, ...now.map(() => 0)]
+  for (const l of old) {
+    const next = [0]
+    for (const [i, n] of now.entries()) next.push(l === n ? row[i] + 1 : Math.max(next[i], row[i + 1]))
+    row = next
+  }
+  return [now.length - row.at(-1), old.length - row.at(-1)]
+}
+
+/** diff: [{ file, created, deleted, added: [text], removed: [text], hunks: [{ added, removed }] }]. Never repeats a line of code: it may hold a secret. */
 export function weakened(diff) {
   const found = []
-  for (const { file, created, deleted, added, removed } of diff) {
+  for (const { file, created, deleted, added, removed, hunks = [{ added, removed }] } of diff) {
     const add = (what) => found.push(`${file}: ${what}`)
     // The rules above and the examples in their test have to spell out the words they look for.
     const example = (line, isOff) => (file === 'tools/guard.mjs' && /^ {2}\['|^const buildTag/.test(line)) || (file === 'tools/gate.test.mjs' && line.includes('change(') && !isOff(line.replace(anyText, '0')))
@@ -77,19 +102,21 @@ export function weakened(diff) {
       if (deleted) add('ลบคำสั่งของ AI')
       else if (changed) add(`แก้คำสั่งของ AI ${changed} บรรทัด`)
     } else if (isExceptions(file)) {
-      const [more, less] = [without(added, removed).length, without(removed, added).length]
+      // A line that moves can go from one list to another, so only what stays where it was cancels out.
+      const [more, less] = hunks.map((h) => changedLines(h.removed, h.added)).reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0])
       if (more + less) add(`แก้สิ่งที่การทดสอบยกเว้นหรือห้าม เพิ่ม ${more} ลบ ${less} บรรทัด`)
-    } else if (isTest(file)) {
-      const lost = (rule) => [removed, added].map((lines) => lines.filter((l) => rule.test(l) && !isComment(l)).length).reduce((a, b) => a - b)
-      if (added.some((l) => buildTag.test(l)) || (created && forSystem.test(file))) add('จำกัดเงื่อนไขที่จะรันการทดสอบ')
+    } else if (isTest(file) || isExample(file)) {
+      const lost = (...rules) => Math.max(0, [removed, added].map((lines) => lines.filter((l) => rules.every((rule) => rule.test(l)) && !isComment(l)).length).reduce((a, b) => a - b))
+      if (added.some((l) => buildTag.test(l)) || (created && forSystem(file))) add('จำกัดเงื่อนไขที่จะรันการทดสอบ')
       if (deleted) add('ลบไฟล์ทดสอบ')
       else {
-        if (lost(declared) > 0) add(`การทดสอบลดลง ${lost(declared)} รายการ`)
-        if (lost(asserted) > 0) add(`จุดตรวจผลลดลง ${lost(asserted)} จุด`)
-        // The two counts above hide what went when as much was added.
+        if (lost(declared)) add(`การทดสอบลดลง ${lost(declared)} รายการ`)
+        if (lost(asserted)) add(`จุดตรวจผลลดลง ${lost(asserted)} จุด`)
+        // The two counts above hide what went when as much was added. A line can be in both.
         const gone = without(removed, added).filter((l) => /[\p{L}\p{N}]/u.test(l) && !isComment(l) && !imported.test(l)).length
         const andMore = isGate(file) && more
-        if (gone > Math.max(0, lost(declared)) + Math.max(0, lost(asserted))) add(`แก้หรือลบของเดิมในการทดสอบ ${gone} บรรทัด${andMore ? ` เพิ่ม ${more} บรรทัด` : ''}`)
+        const told = Math.max(lost(declared), lost(asserted), lost(declared) + lost(asserted) - lost(declared, asserted))
+        if (gone > told) add(`แก้หรือลบของเดิมในการทดสอบ ${gone} บรรทัด${andMore ? ` เพิ่ม ${more} บรรทัด` : ''}`)
         else if (andMore) add(`เพิ่มในการทดสอบของด่าน ${more} บรรทัด`)
       }
     } else if (file.startsWith('test/cases/')) {
@@ -115,14 +142,16 @@ export function parseDiff(text) {
   for (const line of text.split('\n')) {
     if (line.startsWith('diff --git ')) {
       hunk = false
-      files.push({ file: /^diff --git a\/(.+) b\/\1\r?$/.exec(line)?.[1] ?? line, created: false, deleted: false, added: [], removed: [] })
-    } else if (line.startsWith('@@')) hunk = true
+      files.push({ file: /^diff --git a\/(.+) b\/\1\r?$/.exec(line)?.[1] ?? line, created: false, deleted: false, added: [], removed: [], hunks: [] })
+    } else if (line.startsWith('@@')) {
+      hunk = true
+      files.at(-1).hunks.push({ added: [], removed: [] })
+    }
     else if (!hunk) {
       if (line.startsWith('deleted file')) files.at(-1).deleted = true
       if (line.startsWith('new file')) files.at(-1).created = true
     }
-    else if (line[0] === '+') files.at(-1).added.push(line.slice(1))
-    else if (line[0] === '-') files.at(-1).removed.push(line.slice(1))
+    else if (/^[+-]/.test(line)) for (const to of [files.at(-1), files.at(-1).hunks.at(-1)]) to[line[0] === '+' ? 'added' : 'removed'].push(line.slice(1))
   }
   return files
 }

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
+import { always, copyTools, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
@@ -212,7 +212,7 @@ test('gate/S28 the web tests give the same result and text, whoever runs them', 
 
 test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
   const r = vitestRepo(t, { 'a.go': 'package a\n', 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  copyTools(r.root)
   const kept = join(r.root, 'kept')
   mkdirSync(kept)
   // The database is never asked for.
@@ -252,7 +252,7 @@ test('gate/S31 the result of the web tests names those that were skipped', async
 test('gate/S32 tests outside web run like those in it', async (t) => {
   const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n', 'tools/b.test.mjs': "throw new Error('not for Vitest')\n", 'spikes/c.test.ts': "throw new Error('not checked')\n" })
   cpSync(join(root, 'web/vite.config.ts'), join(r.root, 'web/vite.config.ts'))
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
+  copyTools(r.root)
   r.write('a.go', 'package a\n')
   const env = { ...process.env, ...sameForAll, PF_DEV_DATABASE_URL: 'postgres://nowhere' }
   delete env.NODE_TEST_CONTEXT

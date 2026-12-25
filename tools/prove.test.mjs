@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { constants, cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from './gate-repo.mjs'
+import { copyTools, repo } from './gate-repo.mjs'
 import { prove, readBreaks, table, without } from './prove.mjs'
 import { root } from './run.mjs'
 import { checks } from './steps.mjs'
@@ -163,7 +163,7 @@ test('chores/S9 the table says what was added, removed and changed', () => {
 
 /** make prove as a command, in a copy of the tools. */
 function command(r) {
-  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) })
+  copyTools(r.root)
   return (...list) => {
     r.write('.verify/breaks.json', JSON.stringify(list))
     // As the Makefile hands it over when nobody gave a file.

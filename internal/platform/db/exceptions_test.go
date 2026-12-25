@@ -84,3 +84,75 @@ var reachable = `with mixed as (select c.oid, c.oid::regclass::text as name from
 		' alter column shop_id set not null; or: revoke all on ' || name || ' from pharmaflow_app; and let functions of the owner read and write it (docs/design/12-api-design.md section 9)'
 	from mixed where has_table_privilege('pharmaflow_app', oid, 'select, insert, update, delete, truncate, references, trigger, maintain')
 		or has_any_column_privilege('pharmaflow_app', oid, 'select, insert, update, references') order by 1`
+
+// filled is SQL that is true when every row of table c has a value in the column. attnotnull alone is not enough: with
+// "not valid" PostgreSQL does not look at the rows that were already there.
+func filled(column string) string {
+	return `exists (select from pg_attribute a join pg_constraint o on o.conrelid = a.attrelid and o.contype = 'n' and o.conkey = array[a.attnum] and o.convalidated
+		where a.attrelid = c.oid and a.attname = ` + column + ` and a.attnotnull)`
+}
+
+// The mistakes of db/S11, each with what finds it.
+const noRowSecurity = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and not c.relrowsecurity
+	and exists (select from pg_attribute a where a.attrelid = c.oid and not a.attisdropped
+		and (a.attname in ('shop_id', 'legal_entity_id', 'organization_id') or n.nspname = 'org'))
+	order by 1`
+const openPolicy = `select schemaname || '.' || tablename from pg_policies where 'true' in (qual, with_check) order by 1`
+const readsAsOwner = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	and (c.relkind = 'm' or c.relkind = 'v' and not coalesce(c.reloptions::text ~ 'security_invoker=(true|on|1)', false))
+	order by 1`
+const emptied = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	and has_table_privilege('pharmaflow_app', c.oid, 'truncate') order by 1` // row security does not stop it
+const homeless = `select schemaname || '.' || tablename from pg_tables
+	where schemaname = 'public' and tablename <> 'goose_db_version' order by 1`
+const callable = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef
+	and (p.proacl is null or exists (select from aclexplode(p.proacl) where grantee = 0)
+		or not coalesce(p.proconfig::text, '') like '%search_path=%')
+	order by 1`
+
+// The two policies of docs/design/12-api-design.md section 9, as PostgreSQL prints them.
+const (
+	mayRead  = "(shop_id = ANY (( SELECT org.shops() AS shops)::bigint[]))"
+	mayWrite = "((shop_id = org.shop()) AND " + mayRead + ")"
+)
+
+// mixed finds each policy of a table with shop_id that is not one of the two. Without any policy nobody sees
+// a row. The tables of payroll follow the legal entity.
+const mixed = `select c.oid::regclass || ' ' || p.polname from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
+	where n.nspname <> 'payroll' and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
+		and not (p.polpermissive and case p.polcmd
+			when 'r' then pg_get_expr(p.polqual, c.oid) = '` + mayRead + `'
+			when 'a' then pg_get_expr(p.polwithcheck, c.oid) = '` + mayWrite + `'
+			when 'w' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `' and coalesce(pg_get_expr(p.polwithcheck, c.oid), '` + mayWrite + `') = '` + mayWrite + `'
+			when 'd' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `'
+			else false end) -- one policy for everything
+	order by 1`
+
+// inexact finds the columns of db/S16. A view may use timestamp: a report needs the Thai day of a timestamptz.
+// It follows each column into arrays, domains, ranges and composite types.
+const inexact = `with recursive part (tab, kind, col, typ) as (
+		select c.oid, c.relkind, a.attname, a.atttypid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+			join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+		where c.relkind in ('r', 'p', 'v', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+			and c.oid <> 'public.goose_db_version'::regclass -- made by goose, with a timestamp
+		union
+		select p.tab, p.kind, p.col, i.typ from part p join pg_type t on t.oid = p.typ cross join lateral (
+			select t.typelem union all select t.typbasetype
+			union all select r.rngsubtype from pg_range r where t.oid in (r.rngtypid, r.rngmultitypid)
+			union all select a.atttypid from pg_attribute a where a.attrelid = t.typrelid and a.attnum > 0 and not a.attisdropped
+		) i (typ) where i.typ <> 0
+	)
+	select distinct tab::regclass || '.' || col from part
+	where typ in ('real'::regtype, 'double precision'::regtype, 'money'::regtype,
+			'path'::regtype, 'polygon'::regtype, 'circle'::regtype) -- PostgreSQL does not say what these are made of
+		or kind in ('r', 'p') and typ in ('timestamp'::regtype, 'time'::regtype, 'timetz'::regtype)
+	order by 1`
+
+// compared are the tables whose values an upgrade must keep (db/S17).
+const compared = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where c.relkind in ('r', 'p') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and c.oid <> 'public.goose_db_version'::regclass`

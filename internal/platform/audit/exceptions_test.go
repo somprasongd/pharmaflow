@@ -96,3 +96,20 @@ const careless = `select distinct p.oid::regprocedure || ': ' || y.typname
 	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
 		and not exists (select from pg_get_keywords() k where k.word = y.typname and k.catcode in ('R', 'C'))
 	order by 1`
+
+// The tables of payroll, which belong to the legal entity also when a row has a shop_id
+// (docs/design/05-data-model.md rule 15). Returns each one with its shop_id, if any, and its triggers.
+const ofEntity = `select c.oid::regclass || '|' || case when exists (select from pg_attribute a
+			where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped) then 'shop_id, ' else '' end
+		|| '|' || coalesce((select string_agg(pg_get_triggerdef(t.oid), ';') from pg_trigger t
+			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure), '')
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname = 'payroll' order by 1`
+
+// The texts of the functions in the schema platform that the log must know (log/S18), and how many there are however
+// they are written. Only close_database is left out: migrate calls it, and shows what to do instead.
+const raises = `select p.oid::regproc || '|' || replace(m[1], '''''', '''') from pg_proc p, regexp_matches(p.prosrc, 'raise\s+exception\s+''((?:[^'']|'''')*)''', 'gi') m
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`
+
+const countRaises = `select count(*)::text from pg_proc p, regexp_matches(p.prosrc, '\mraise\M\s+(?!notice|warning|info|log|debug)', 'gi') m
+		where p.pronamespace = 'platform'::regnamespace and p.proname <> 'close_database'`
