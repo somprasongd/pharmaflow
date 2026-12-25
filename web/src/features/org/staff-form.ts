@@ -37,10 +37,11 @@ const fromRoles = (form: Form, right: RightInfo) => form.roles.some((each) => !h
 export const holds = (form: Form, right: RightInfo, needsNumber: boolean) =>
   form.changes.find((each) => each.right === right.id)?.allowed ?? (!needsNumber && fromRoles(form, right))
 
-/** Keeps only what differs from the roles. */
-export function withRight(form: Form, right: RightInfo, allowed: boolean): Form {
+/** Keeps only what differs from the roles, and what was stored: a role that has ended gives nothing, and a denial still counts when it comes back. */
+export function withRight(form: Form, right: RightInfo, allowed: boolean, stored: Form['changes']): Form {
   const others = form.changes.filter((each) => each.right !== right.id)
-  return { ...form, changes: allowed === fromRoles(form, right) ? others : [...others, { right: right.id, allowed }] }
+  const isStored = stored.some((each) => each.right === right.id && each.allowed === allowed)
+  return { ...form, changes: allowed === fromRoles(form, right) && !isStored ? others : [...others, { right: right.id, allowed }] }
 }
 
 /** How many rights are not those of the roles, in words. */

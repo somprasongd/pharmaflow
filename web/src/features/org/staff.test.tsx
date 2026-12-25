@@ -22,6 +22,7 @@ let people: Staff[]
 let replies: Record<string, Reply>
 let sent: { path: string; body: any }[]
 let hold: Promise<void> | undefined
+let slowList: Promise<void> | undefined
 const nothing = () => {}
 const problem = (status: number, message: string, fields?: { field: string; message: string }[]): Reply => ({ status, body: { code: 'made_up', message, fields } })
 
@@ -30,11 +31,13 @@ beforeEach(() => {
   replies = {}
   sent = []
   hold = undefined
+  slowList = undefined
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     if (method === 'POST') {
       sent.push({ path, body: JSON.parse(String(body)) })
       await hold
     }
+    if (path === '/api/staff' && method === 'GET') await slowList
     const reply = replies[path] ?? (path === '/api/staff' && method === 'GET' ? { status: 200, body: people } : path === '/api/rights' ? { status: 200, body: rights } : { status: 204 })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body), { status: reply.status })
@@ -216,6 +219,41 @@ test('SYS-02/S36 somebody else was first: the edit stays until the user asks for
   expect(isOpen()).toBe(false)
 })
 
+test.for(['สมมติ สอง', 'สมมติ หนึ่ง', 'เพิ่มพนักงาน'])('SYS-02/S36 what is there now comes late: the dialog that is open by then stays (%s)', async (next) => {
+  people = [works(1), works(2, { name: 'สมมติ สอง' })]
+  await open()
+  replies['/api/staff/1/change'] = problem(409, 'มีคนแก้พนักงานคนนี้ไปก่อน')
+  await push('สมมติ หนึ่ง')
+  await push('บันทึกพนักงาน')
+  let answer = nothing
+  slowList = new Promise((done) => { answer = done })
+  await push('โหลดข้อมูลล่าสุด')
+  await press('Escape')
+  await settle()
+  expect(isOpen()).toBe(false)
+  await push(next)
+  await choose(field('ชื่อ'), 'สมมติ พิมพ์ค้าง')
+  people = [{ ...works(1), version: 11 }, works(2, { name: 'สมมติ สอง' })]
+  answer()
+  await settle()
+  expect(find('[role=dialog] h2').textContent).toBe(next)
+  expect(field('ชื่อ').value).toBe('สมมติ พิมพ์ค้าง')
+})
+
+test('SYS-02/S37 a role that is taken away and given back keeps its last day', async () => {
+  people = [works(1, { roles: [{ role: 'pharmacist', validUntil: '2399-01-31' }] })]
+  await open()
+  await push('สมมติ หนึ่ง')
+  for (const day of ['2399-01-31', '2399-02-28']) {
+    await choose(field('วันสุดท้ายของบทบาทเภสัชกร'), day)
+    await toggle('เภสัชกร')
+    await toggle('เภสัชกร')
+    expect(field('วันสุดท้ายของบทบาทเภสัชกร').value).toBe(day)
+  }
+  await push('บันทึกพนักงาน')
+  expect(sent[0]?.body.person.roles).toEqual([{ role: 'pharmacist', validUntil: '2399-02-28' }])
+})
+
 test('SYS-02/S37 what nobody touched goes back as it was stored', async () => {
   const stored = person({ licenseNo: '00001', salesScope: 'own', roles: [{ role: 'accountant', validUntil: '2020-01-31' }, { role: 'pharmacist', validUntil: '2399-12-31' }], changes: [{ right: 'sell', allowed: true }, { right: 'unknown-here', allowed: false }] })
   people = [works(1, stored)]
@@ -228,6 +266,19 @@ test('SYS-02/S37 what nobody touched goes back as it was stored', async () => {
   await push('สมมติ หนึ่ง')
   await choose(field('วันสุดท้ายของบทบาทเภสัชกร'), '2570-12-31')
   expect(described(field('วันสุดท้ายของบทบาทเภสัชกร'))).toEqual(['ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570'])
+})
+
+test('SYS-02/S38 a right that was denied stays denied when somebody presses twice, also when the role has ended', async () => {
+  const changes = [{ right: 'refund', allowed: false }]
+  people = [works(1, { roles: [{ role: 'assistant', validUntil: null }, { role: 'pharmacist', validUntil: '2020-01-31' }], changes })]
+  await open()
+  await push('สมมติ หนึ่ง')
+  await toggle('คืนเงิน')
+  expect(isOn('คืนเงิน')).toBe('true')
+  await toggle('คืนเงิน')
+  expect([isOn('คืนเงิน'), ...described(field('คืนเงิน'))]).toEqual(['false', 'ลดเฉพาะคนนี้'])
+  await push('บันทึกพนักงาน')
+  expect(sent[0]?.body.person.changes).toEqual(changes)
 })
 
 test('SYS-02/S38 the rights of one person show what holds, and only the difference is sent', async () => {

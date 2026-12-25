@@ -18,13 +18,14 @@ export function StaffPage() {
   const staff = useListStaff({ query })
   const rights = useListRights({ query })
   // The person as they were when the dialog opened. A list that loads again behind it changes nothing in it.
+  // A copy for every dialog, so an answer that comes late finds out that its dialog is gone.
   const [open, setOpen] = useState<Staff | 'new'>()
   const [saved, setSaved] = useState('')
   const people = rowsOf(staff)
 
-  async function reload(id: number) {
-    const fresh = rowsOf(await staff.refetch())?.find((each) => each.id === id)
-    if (fresh) setOpen(fresh)
+  async function reload(asking: Staff) {
+    const fresh = rowsOf(await staff.refetch())?.find((each) => each.id === asking.id)
+    if (fresh) setOpen((now) => (now === asking ? { ...fresh } : now))
     return !!fresh
   }
 
@@ -42,7 +43,7 @@ export function StaffPage() {
         <p role="status" className="text-sm text-muted-foreground empty:absolute">{saved}</p>
         <Tabs.Panel value="people">
           <Answer query={staff}>
-            {(rows) => <DataTable label="พนักงาน" columns={staffColumns} rows={rows} rowKey={(each) => `${each.id}`} onSelect={(key) => { setSaved(''); setOpen(rows.find((each) => `${each.id}` === key)) }} />}
+            {(rows) => <DataTable label="พนักงาน" columns={staffColumns} rows={rows} rowKey={(each) => `${each.id}`} onSelect={(key) => { setSaved(''); const row = rows.find((each) => `${each.id}` === key); setOpen(row && { ...row }) }} />}
           </Answer>
         </Tabs.Panel>
         <Tabs.Panel value="rights" className="flex flex-col gap-3">
@@ -57,7 +58,7 @@ export function StaffPage() {
         </Tabs.Panel>
       </Tabs.Root>
       {open === 'new' && <StaffDialog rights={rowsOf(rights)} onSaved={done} onCancel={() => setOpen(undefined)} />}
-      {open && open !== 'new' && <StaffDialog key={`${open.id} ${open.version}`} staff={open} rights={rowsOf(rights)} onSaved={done} onCancel={() => setOpen(undefined)} onReload={() => reload(open.id)} />}
+      {open && open !== 'new' && <StaffDialog key={`${open.id} ${open.version}`} staff={open} rights={rowsOf(rights)} onSaved={done} onCancel={() => setOpen(undefined)} onReload={() => reload(open)} />}
     </Page>
   )
 

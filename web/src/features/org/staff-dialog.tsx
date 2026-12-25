@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useContext, useEffect, useId, useRef, useState, type ComponentProps } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { Problem, RightInfo, Staff, StaffInput, StaffRole } from '@/api/api.gen.schemas'
 import { addStaff, changeStaff, deactivateStaff, getListStaffQueryKey, reactivateStaff } from '@/api/org'
 import { Button } from '@/ui/button'
@@ -29,6 +29,7 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
   const [failure, setFailure] = useState<Failure>()
   const [asking, setAsking] = useState(false)
   const body = useRef<HTMLDivElement>(null)
+  const lastDays = useRef<LastDays>({})
   useEffect(() => {
     if (!failure) return
     const wrong = body.current?.querySelector<HTMLElement>('[aria-invalid=true], [data-wrong]')
@@ -87,7 +88,7 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
     <ConfirmDialog key="form" title={staff ? name : 'เพิ่มพนักงาน'} description={about} confirm={staff ? 'บันทึกพนักงาน' : 'เพิ่มพนักงาน'} cancel="ไม่บันทึก" onConfirm={save} onCancel={onCancel}>
       <div ref={body} className="flex flex-col gap-5">
         {notice}
-        <Fields form={form} onChange={(part) => setForm((old) => ({ ...old, ...part }))} errors={failure?.fields ?? {}} rights={rights} hasLeft={!!left} isElsewhere={!!now?.isElsewhere} />
+        <Fields form={form} stored={staff ? seen(staff).changes : []} lastDays={lastDays} onChange={(part) => setForm((old) => ({ ...old, ...part }))} errors={failure?.fields ?? {}} rights={rights} hasLeft={!!left} isElsewhere={!!now?.isElsewhere} />
         {now && !staff?.isYou && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <WhenIdle disabledReason={now.isElsewhere ? 'ให้คนที่เป็นเจ้าของทุกสาขาที่เขาทำงานเป็นคนปิด' : isDirty ? 'บันทึกที่แก้ไว้ก่อน' : undefined} onClick={() => { setFailure(undefined); setAsking(true) }}>
@@ -113,9 +114,12 @@ function dayHint(held: StaffRole) {
   return `${hasEnded(held) ? 'หมดเขตแล้ว' : 'ทำได้ถึงสิ้นวัน'} ${formatDate(held.validUntil)}`
 }
 
-type FieldsProps = { form: Form; onChange: (part: Partial<Form>) => void; errors: Failure['fields']; rights?: RightInfo[]; hasLeft: boolean; isElsewhere: boolean }
+/** Of the roles that were taken away in this dialog, for when they are given back. */
+type LastDays = Partial<Record<StaffRole['role'], StaffRole['validUntil']>>
 
-function Fields({ form, onChange, errors, rights, hasLeft, isElsewhere }: FieldsProps) {
+type FieldsProps = { form: Form; stored: Form['changes']; lastDays: RefObject<LastDays>; onChange: (part: Partial<Form>) => void; errors: Failure['fields']; rights?: RightInfo[]; hasLeft: boolean; isElsewhere: boolean }
+
+function Fields({ form, stored, lastDays, onChange, errors, rights, hasLeft, isElsewhere }: FieldsProps) {
   const [unfolded, setUnfolded] = useState(false)
   const id = useId()
   // Of somebody who left, the server knows whether there is a number and this shop does not.
@@ -135,7 +139,7 @@ function Fields({ form, onChange, errors, rights, hasLeft, isElsewhere }: Fields
           const held = form.roles.find((each) => each.role === role)
           return (
             <div key={role} className="flex flex-col gap-1">
-              <CheckboxField label={title} checked={!!held} error={errors[`role:${role}`]} onChange={(on) => setRole(role, on ? { role, validUntil: null } : undefined)} />
+              <CheckboxField label={title} checked={!!held} error={errors[`role:${role}`]} onChange={(on) => { if (held) lastDays.current[role] = held.validUntil; setRole(role, on ? { role, validUntil: lastDays.current[role] ?? null } : undefined) }} />
               {held && (
                 <div className="pb-2 pl-7.5">
                   <TextField type="date" label={`วันสุดท้ายของบทบาท${title}`} value={held.validUntil ?? ''} hint={dayHint(held)} onChange={(day) => setRole(role, { role, validUntil: day || null })} />
@@ -154,7 +158,7 @@ function Fields({ form, onChange, errors, rights, hasLeft, isElsewhere }: Fields
             const needsNumber = right.licensed && hasNoNumber
             const on = holds(form, right, needsNumber)
             const own = form.changes.find((each) => each.right === right.id)
-            return <CheckboxField key={right.id} label={right.name} checked={on} disabled={needsNumber && !on} hint={needsNumber ? 'ต้องมีเลขใบประกอบก่อน' : own && (own.allowed ? 'เพิ่มเฉพาะคนนี้' : 'ลดเฉพาะคนนี้')} error={errors[`right:${right.id}`]} onChange={(allowed) => onChange(withRight(form, right, allowed))} />
+            return <CheckboxField key={right.id} label={right.name} checked={on} disabled={needsNumber && !on} hint={needsNumber ? 'ต้องมีเลขใบประกอบก่อน' : own && (own.allowed ? 'เพิ่มเฉพาะคนนี้' : 'ลดเฉพาะคนนี้')} error={errors[`right:${right.id}`]} onChange={(allowed) => onChange(withRight(form, right, allowed, stored))} />
           })}
           {!rights && <p className="text-sm text-muted-foreground">โหลดรายการสิทธิ์ไม่ได้ ที่ปรับไว้เดิมยังอยู่</p>}
           {inRights.filter((key) => key !== 'salesScope' && !rights?.some((right) => key === `right:${right.id}`)).map((key) => <FieldError key={key}>{errors[key]}</FieldError>)}
