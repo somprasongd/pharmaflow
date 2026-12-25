@@ -6,6 +6,11 @@ export type Refusal = Pick<Problem, 'code' | 'message' | 'fields' | 'retryAfterS
 /** Nobody knows whether the server did it. */
 export const noAnswer: Refusal = { code: '', message: 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์อยู่แล้วลองอีกครั้ง' }
 
+/** Long enough for a slow server. After it nobody knows whether the server did it. */
+export const inTime = () => ({ signal: AbortSignal.timeout(10_000) })
+
+export type Attempt = ReturnType<typeof useAttempt>
+
 /** Sends a PIN or a password: one at a time, and none during the pause after too many wrong ones. */
 export function useAttempt() {
   const [refusal, setRefusal] = useState<Refusal>()
@@ -26,13 +31,14 @@ export function useAttempt() {
     return () => clearInterval(timer)
   }, [until])
 
-  /** Why it was refused, or undefined: accepted, or not sent. */
-  async function send(request: () => Promise<{ status: number; data: unknown }>) {
+  /** Why it was refused, or undefined: accepted, or not sent. onLost: no answer came, and nothing else is sent until this ends. */
+  async function send(request: () => Promise<{ status: number; data: unknown }>, onLost?: () => Promise<void>) {
     if (running.current || until) return
     running.current = true
     setBusy(true)
     setRefusal(undefined)
     const refused = await request().then(({ status, data }) => (status < 300 ? undefined : (data as Refusal | undefined)?.message ? (data as Refusal) : noAnswer), () => noAnswer)
+    if (refused === noAnswer) await onLost?.()
     running.current = false
     setBusy(false)
     setRefusal(refused)

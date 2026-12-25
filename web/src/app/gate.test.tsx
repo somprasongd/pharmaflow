@@ -253,6 +253,38 @@ test.each(['no answer', { status: 502 }] as Reply[])('SYS-03/S52 a PIN without a
   expect(document.body.textContent).toContain('ใส่ PIN เมื่อครู่ไม่สำเร็จ')
 })
 
+test('SYS-03/S52 a PIN without an answer does not lock somebody else who unlocked in another window', async () => {
+  await open(locked)
+  replies['/api/device/unlock'] = 'no answer'
+  replies['/api/me'] = is(me({ id: 2, name: 'สมมติ สอง' }))
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  await settle()
+  expect([title(), count('/api/device/lock')]).toEqual(['งานของ สมมติ สอง', 0])
+})
+
+test('SYS-03/S52 a PIN without an answer locks when nobody can say who is there', async () => {
+  await open(locked)
+  replies['/api/device/unlock'] = replies['/api/me'] = 'no answer'
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  await settle()
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-03/S60 the PIN is changed from the menu of the person, who goes on working', async () => {
+  replies['/api/me'] = is(me())
+  await mount(<Program />)
+  await expect.poll(() => document.querySelector('[aria-label="บัญชีของ สมมติ หนึ่ง"]')).not.toBeNull()
+  await push('บัญชีของ สมมติ หนึ่ง')
+  await push('เปลี่ยน PIN')
+  for (const digit of '804026913057913057') await press(digit)
+  await settle()
+  expect(count('/api/me/pin')).toBe(1)
+  expect(find('[role=dialog] [role=status]').textContent).toBe('เปลี่ยน PIN แล้ว')
+  expect(count('/api/device/lock')).toBe(0)
+})
+
 test('SYS-03/S55 the menu of the person switches and locks', async () => {
   replies['/api/me'] = is(me({ roles: ['owner', 'pharmacist'] }))
   for (const name of ['สลับคน', 'Lock จอ']) {

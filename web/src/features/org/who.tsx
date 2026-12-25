@@ -1,20 +1,21 @@
 import { ChevronLeft, LogOut } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PersonToUnlock } from '@/api/api.gen.schemas'
-import { signOutDevice, useGetLockScreen } from '@/api/org'
+import { setPin, signOutDevice, unlockDevice, useGetLockScreen } from '@/api/org'
 import { Button, IconButton } from '@/ui/button'
-import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
-import { AccountFields } from './account-fields'
-import { Refused, useAttempt } from './attempt'
+import { inTime, noAnswer, useAttempt } from './attempt'
 import { Avatar } from './avatar'
+import { NewPin } from './new-pin'
+import { GiveCode, OwnerDialog } from './owner-dialog'
 import { PinPad } from './pin-pad'
 
 type WhoProps = {
   /** Somebody unlocked it, or the device left the shop. */
   onChange: () => Promise<void>
-  onLost: () => void
+  /** No answer came to the PIN of this person, so the server may have unlocked. */
+  onLost: (staff: number) => Promise<void>
   /** That happened just now. */
   isPinLost?: boolean
 }
@@ -46,13 +47,43 @@ export function Who({ onChange, onLost, isPinLost }: WhoProps) {
         ))}
       </ul>
       <Button variant="ghost" className="self-start" onClick={() => setLeaving(true)}><LogOut className="size-5" />ออกจากบัญชีร้าน</Button>
-      {isLeaving && <SignOut onDone={onChange} onCancel={() => setLeaving(false)} />}
+      {isLeaving && <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={(account) => signOutDevice(account)} onDone={onChange} onCancel={() => setLeaving(false)} />}
     </>
   )
 }
 
-function Unlock({ person, onBack, onDone, onLost }: { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void>; onLost: () => void }) {
+function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void> }) {
+  // One for the PIN and the code: a pause holds for both.
   const attempt = useAttempt()
+  const [view, setView] = useState<'pin' | 'code' | 'owner'>('pin')
+  const [isUnsure, setUnsure] = useState(false)
+
+  function show(next: typeof view) {
+    if (!attempt.secondsLeft) attempt.setRefusal(undefined)
+    setView(next)
+  }
+  async function unlock(pin: string) {
+    await attempt.send(async () => {
+      const answer = await unlockDevice({ staffId: person.id, pin }, inTime())
+      if (answer.status < 300) await onDone()
+      return answer
+    }, () => onLost(person.id))
+  }
+  async function setWithCode(code: string, newPin: string) {
+    setUnsure(false)
+    const refused = await attempt.send(() => setPin(person.id, { code, newPin }, inTime()))
+    if (refused === noAnswer) {
+      // The code works once, so sending it again could be a wrong try.
+      setUnsure(true)
+      show('pin')
+    }
+    if (!refused) {
+      show('pin')
+      await unlock(newPin)
+    }
+    return refused
+  }
+
   return (
     <>
       <div className="flex items-center gap-2">
@@ -61,7 +92,24 @@ function Unlock({ person, onBack, onDone, onLost }: { person: PersonToUnlock; on
         <Avatar name={person.name} />
         <Title>{person.name}</Title>
       </div>
-      <PinPad staffId={person.id} attempt={attempt} onDone={onDone} onLost={onLost} />
+      {view === 'pin' && (
+        <>
+          {isUnsure && <Notice kind="unknown" title="ไม่รู้ว่าตั้ง PIN สำเร็จหรือไม่">ไม่ได้คำตอบจากเซิร์ฟเวอร์ ลองใส่ PIN ใหม่ก่อน ถ้าไม่ผ่านจึงใส่รหัสอีกครั้ง</Notice>}
+          <PinPad label="ใส่ PIN 6 หลัก" attempt={attempt} onFull={unlock} />
+          <Button variant="ghost" className="self-center" busy={attempt.busy} onClick={() => show('code')}>ตั้ง PIN ด้วยรหัสจากเจ้าของ</Button>
+        </>
+      )}
+      {/* The pad takes every digit on the page, so it is not there while the owner types. */}
+      {view === 'owner' && <GiveCode person={person} onClose={() => show('code')} />}
+      {view === 'code' && (
+        <>
+          <NewPin attempt={attempt} proof={{ label: 'ใส่รหัสตั้ง PIN 8 หลัก', length: 8 }} onSend={setWithCode} />
+          <div className="flex flex-col items-center">
+            <Button variant="ghost" busy={attempt.busy} onClick={() => show('owner')}>ออกรหัสด้วยบัญชีเจ้าของ</Button>
+            <Button variant="ghost" busy={attempt.busy} onClick={() => show('pin')}>กลับไปใส่ PIN</Button>
+          </div>
+        </>
+      )}
     </>
   )
 }
@@ -71,22 +119,4 @@ function Title({ children }: { children: ReactNode }) {
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => title.current?.focus(), [])
   return <h1 ref={title} tabIndex={-1} className="min-w-0 text-2xl font-semibold wrap-anywhere">{children}</h1>
-}
-
-function SignOut({ onDone, onCancel }: { onDone: () => Promise<void>; onCancel: () => void }) {
-  const [account, setAccount] = useState({ login: '', password: '' })
-  const { send, refusal, secondsLeft } = useAttempt()
-  const leave = async () => {
-    await send(async () => {
-      const answer = await signOutDevice(account)
-      if (answer.status < 300) await onDone()
-      return answer
-    })
-  }
-  return (
-    <ConfirmDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" onConfirm={leave} onCancel={onCancel}>
-      <AccountFields value={account} onChange={setAccount} refusal={refusal} />
-      <Refused refusal={refusal} secondsLeft={secondsLeft} shown={['login', 'password']} />
-    </ConfirmDialog>
-  )
 }

@@ -76,7 +76,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     void sendLock()
   }
   /** The server may have unlocked for a PIN whose answer never came. */
-  function onLost() {
+  async function onLost(staff: number) {
+    // Whatever was asked before may be older than that PIN.
+    asked.current++
+    const to = await whereWeAre()
+    // Somebody else unlocked in another window. They are not to be locked for this.
+    if (to.at === 'open' && to.me.id !== staff) return setState((now) => (isLocking(now) ? now : go(now, to)))
     lock()
     setPinLost(true)
   }

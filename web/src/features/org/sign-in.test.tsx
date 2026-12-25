@@ -4,6 +4,7 @@ import { act, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ShopToSignIn } from '@/api/api.gen.schemas'
 import { choose, click, find, mount, press, scan } from '@/ui/testing'
+import { ChangePin } from './new-pin'
 import { SignIn } from './sign-in'
 import { Who } from './who'
 
@@ -139,7 +140,7 @@ test('SYS-03/S51 a device that another browser uses is replaced only after someb
 })
 
 const page = () => document.documentElement.outerHTML + location.href
-const openPad = async () => { await show(<Who onChange={finished} onLost={() => {}} />); await push('สมมติ สอง') }
+const openPad = async () => { await show(<Who onChange={finished} onLost={async () => {}} />); await push('สมมติ สอง') }
 const type = async (digits: string) => { for (const digit of digits) await press(digit); await settle() }
 const entered = () => /\d+/.exec(find('[aria-label^="ใส่แล้ว"]').getAttribute('aria-label') ?? '')?.[0]
 const tries = () => sent.map(({ body }) => body.pin)
@@ -271,7 +272,7 @@ test('SYS-03/S54 digits that come while the server thinks are not sent, then or 
 })
 
 test('SYS-03/S57 the shop account is left only with the login of an owner', async () => {
-  await show(<Who onChange={finished} onLost={() => {}} />)
+  await show(<Who onChange={finished} onLost={async () => {}} />)
   await push('ออกจากบัญชีร้าน')
   await typeAccount()
   replies['/api/device/sign-out'] = refuse(403, 'wrong_login', 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง')
@@ -289,9 +290,106 @@ test('SYS-03/S57 the shop account is left only with the login of an owner', asyn
 })
 
 test('SYS-03/S57 after leaving, the gate is asked what comes next', async () => {
-  await show(<Who onChange={finished} onLost={() => {}} />)
+  await show(<Who onChange={finished} onLost={async () => {}} />)
   await push('ออกจากบัญชีร้าน')
   await typeAccount()
   await push('ออกจากบัญชี')
   expect(done).toBe(1)
+})
+
+const padSays = () => find('[aria-label^="ใส่แล้ว"]').previousElementSibling?.textContent
+const bodies = (path: string) => sent.filter((each) => each.path === path).map(({ body }) => body)
+const setPath = '/api/staff/2/pin'
+const newPin = refuse(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'newPin', message: 'PIN นี้เดาง่าย' }] })
+const openCode = async () => { await openPad(); await push('ตั้ง PIN ด้วยรหัสจากเจ้าของ') }
+
+test('SYS-03/S58 a code and twice the same PIN set it and open the program', async () => {
+  await openCode()
+  expect(padSays()).toBe('ใส่รหัสตั้ง PIN 8 หลัก')
+  await type('01234567')
+  expect(padSays()).toBe('ตั้ง PIN ใหม่ 6 หลัก')
+  await type('804026')
+  expect(padSays()).toBe('ใส่ PIN ใหม่อีกครั้ง')
+  expect(sent).toEqual([])
+  await type('804026')
+  expect(sent).toEqual([{ path: setPath, body: { code: '01234567', newPin: '804026' } }, { path: '/api/device/unlock', body: { staffId: 2, pin: '804026' } }])
+  expect(done).toBe(1)
+})
+
+test('SYS-03/S58 a new PIN that differs or is refused is asked for again without the code', async () => {
+  await openCode()
+  await type('01234567')
+  await type('804026')
+  await type('804027')
+  expect([padSays(), sent.length]).toEqual(['ตั้ง PIN ใหม่ 6 หลัก', 0])
+  expect(find('[role=alert]').textContent).toContain('ไม่ตรงกัน')
+  replies[setPath] = newPin
+  await type('111111')
+  await type('111111')
+  expect([padSays(), find('[role=alert]').textContent]).toEqual(['ตั้ง PIN ใหม่ 6 หลัก', 'PIN นี้เดาง่าย'])
+  replies[setPath] = refuse(403, 'wrong_code', 'รหัสตั้ง PIN ไม่ถูกต้อง')
+  await type('804026')
+  await type('804026')
+  expect(bodies(setPath).at(-1)).toEqual({ code: '01234567', newPin: '804026' })
+  expect([padSays(), find('[role=alert]').textContent, done]).toEqual(['ใส่รหัสตั้ง PIN 8 หลัก', 'รหัสตั้ง PIN ไม่ถูกต้อง', 0])
+})
+
+test('SYS-03/S58 a pause holds for the code and for the PIN', async () => {
+  await openCode()
+  replies[setPath] = refuse(429, 'pin_paused', 'พักไว้ก่อน', { retryAfterSeconds: 60 })
+  await type('01234567')
+  await type('804026')
+  await type('804026')
+  await push('กลับไปใส่ PIN')
+  await type('804026')
+  expect([sent.length, find('[role=timer]').textContent?.includes('ลองใหม่ได้ในอีก')]).toEqual([1, true])
+})
+
+test('SYS-03/S59 without an answer the new PIN is tried first, and the code is not sent again', async () => {
+  await openCode()
+  replies[setPath] = 'no answer'
+  await type('01234567')
+  await type('804026')
+  await type('804026')
+  expect(padSays()).toBe('ใส่ PIN 6 หลัก')
+  expect(text()).toContain('ลองใส่ PIN ใหม่ก่อน')
+  expect(sent).toHaveLength(1)
+  await type('804026')
+  expect([bodies(setPath).length, bodies('/api/device/unlock'), done]).toEqual([1, [{ staffId: 2, pin: '804026' }], 1])
+})
+
+test('SYS-03/S60 the present PIN comes first, and a wrong one is asked for again', async () => {
+  await show(<ChangePin onDone={() => { done += 1 }} onCancel={() => {}} />)
+  replies['/api/me/pin'] = refuse(403, 'wrong_pin', 'PIN ไม่ถูกต้อง')
+  expect(padSays()).toBe('ใส่ PIN เดิม 6 หลัก')
+  for (const pin of ['804026', '913057', '913057']) await type(pin)
+  expect([padSays(), find('[role=alert]').textContent, done]).toEqual(['ใส่ PIN เดิม 6 หลัก', 'PIN ไม่ถูกต้อง', 0])
+  replies['/api/me/pin'] = 'no answer'
+  for (const pin of ['804026', '913057', '913057']) await type(pin)
+  expect(find('[role=alert]').textContent).toContain('อาจเปลี่ยนไปแล้ว')
+  replies['/api/me/pin'] = { status: 204 }
+  for (const pin of ['804026', '913057', '913057']) await type(pin)
+  expect(bodies('/api/me/pin').map(({ pin, newPin: next }) => `${pin} ${next}`)).toEqual(['804026 913057', '804026 913057', '804026 913057'])
+  expect(done).toBe(1)
+})
+
+test('SYS-03/S61 SYS-03/S62 on the locked screen an owner gives a code, which is shown once and kept nowhere', async () => {
+  const written = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level))
+  await openCode()
+  await push('ออกรหัสด้วยบัญชีเจ้าของ')
+  expect(find('[role=dialog]').textContent).toContain('สมมติ สอง')
+  await typeAccount()
+  replies['/api/staff/2/pin-code'] = refuse(403, 'wrong_login', 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง')
+  await push('ออกรหัส')
+  expect(find('[role=dialog] [role=alert]').textContent).toContain('ไม่ถูกต้อง')
+  replies['/api/staff/2/pin-code'] = { status: 200, body: { code: '01234567', minutes: 15 } }
+  await push('ออกรหัส')
+  expect(bodies('/api/staff/2/pin-code')).toEqual([account, account])
+  expect(find('[role=dialog]').textContent).toMatch(/สมมติ สอง.*0123 4567.*15 นาที/)
+  await push('ปิดรหัส')
+  await type('01234567')
+  await type('804026')
+  expect(page()).not.toMatch(/0123 ?4567|804026|made up words/)
+  await type('804026')
+  expect(page() + JSON.stringify({ ...localStorage, ...sessionStorage }) + JSON.stringify(written.flatMap((each) => each.mock.calls))).not.toMatch(/0123 ?4567|804026|made up words/)
 })
