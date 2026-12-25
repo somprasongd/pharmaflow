@@ -57,6 +57,11 @@ test('licences/S3 a licence that nobody accepted', (t) => {
     assert.equal(lib.licence, 'unknown', text.slice(-90))
     assert.equal(problems([lib], []).length, 1)
   }
+  // Terms may also stand in a second file.
+  const two = program(t, mpl, { name: river })
+  assert.equal(goLibraries(two)[0].licence, 'MPL-2.0')
+  writeFileSync(join(two, 'lib/LICENSE-extra'), 'The License does not grant the right to Sell the Software.\n')
+  assert.equal(goLibraries(two)[0].licence, 'unknown')
   for (const name of ['example.com/lib', 'github.com/riverqueue/riverpro', 'github.com/riverqueue/river-ui', `example.com/${river}`]) {
     assert.match(problems([{ name, version: 'v1.0.0', licence: 'MPL-2.0', replaced: false }], [])[0] ?? '', /นอกรายการ/, name)
   }

@@ -84,7 +84,7 @@ func TestServerStopsInTime(t *testing.T) {
 		{"a job has a connection and does not listen", 500 * time.Millisecond, hold, true, false, 0, 2 * time.Second,
 			[]string{busyJob, inUse}, []string{busyRequest}, "running"},
 		{"a job does not listen, and the queue wants to begin it again", 500 * time.Millisecond, hangs, true, false, 0, 2 * time.Second,
-			[]string{busyJob, "so it lost its place"}, []string{busyRequest, inUse}, "scheduled"},
+			[]string{busyJob, `"a job was to begin again although it still runs here, so that has to wait","job":"sale.sold"`}, []string{busyRequest, inUse, "start the server again"}, "scheduled"},
 		{"a request has a connection", 500 * time.Millisecond, hold, false, true, 0, 2 * time.Second,
 			[]string{busyRequest, inUse}, []string{busyJob}, ""},
 	} {

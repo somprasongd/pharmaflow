@@ -412,11 +412,14 @@ func TestUnknownKind(t *testing.T) {
 	t.Run("jobs/S7 this version has no jobs", func(t *testing.T) {
 		d, text := shops(t), logged(t)
 		mustAdd(t, d.App, 5)
+		// More than the program reads at a time, and another kind behind them.
+		exec1(t, d.Owner, `insert into platform.river_job (max_attempts, args, kind)
+			select 25, '{}', case when n > 2500 then 'sale.last' else 'sale.sold' end from generate_series(1, 2501) n`)
 		start(t, d.App)()
-		if got := text(); !strings.Contains(got, `"job":"sale.sold"`) {
+		if got := text(); strings.Count(got, `"job":"sale.sold"`) != 1 || strings.Count(got, `"job":"sale.last"`) != 1 {
 			t.Error(got)
 		}
-		if got := ask(t, d.Owner, states); got != "available 0" {
+		if got := ask(t, d.Owner, "select count(*) from platform.river_job where state = 'available' and attempt = 0"); got != "2502" {
 			t.Error(got)
 		}
 	})
@@ -454,7 +457,7 @@ func TestDoesNotStop(t *testing.T) {
 	if got := copies.Load(); got != 1 {
 		t.Errorf("jobs/S8 %d copies of the job that does not stop, want 1", got)
 	}
-	if got := text(); !strings.Contains(got, "a job does not stop although its time is over") || !strings.Contains(got, `"job":"sale.hangs"`) || strings.Contains(got, full) || strings.Contains(got, "lost its place") {
+	if got := text(); !strings.Contains(got, "a job does not stop although its time is over") || !strings.Contains(got, `"job":"sale.hangs"`) || strings.Contains(got, full) || strings.Contains(got, "although it still runs here") {
 		t.Errorf("jobs/S8 %s", got)
 	}
 }
@@ -525,7 +528,7 @@ func TestBeginsAgain(t *testing.T) {
 	stop := start(t, d.App, jobs.Work{Kind: sold, Do: func(context.Context, db.Actor, int64) error { return nil }})
 	until(t, d.Owner, states, "completed 2")
 	stop()
-	if got := text(); !strings.Contains(got, "a job begins again, because the server ended in the middle of it") || !strings.Contains(got, `"job":"sale.sold"`) {
+	if got := text(); !strings.Contains(got, "a job begins again, and an earlier try never told how it ended") || !strings.Contains(got, `"job":"sale.sold"`) {
 		t.Errorf("jobs/S15 %s", got)
 	}
 }

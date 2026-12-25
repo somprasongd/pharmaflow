@@ -220,28 +220,39 @@ func waiting(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	found, err := client.JobList(ctx, river.NewJobListParams().First(1000).
-		States(rivertype.JobStateAvailable, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled))
-	if err != nil {
-		return err
-	}
+	// River gives rows and not kinds, so this reads all of them, some at a time.
+	const page = 1000
+	next := river.NewJobListParams().First(page).
+		States(rivertype.JobStateAvailable, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled)
 	told := map[string]bool{}
-	for _, job := range found.Jobs {
-		if !told[job.Kind] {
-			told[job.Kind] = true
-			log.Error(ctx, "jobs wait that this version of the program does not know", log.Job(job.Kind))
+	for {
+		found, err := client.JobList(ctx, next)
+		if err != nil {
+			return err
 		}
+		for _, job := range found.Jobs {
+			if !told[job.Kind] {
+				told[job.Kind] = true
+				log.Error(ctx, "jobs wait that this version of the program does not know", log.Job(job.Kind))
+			}
+		}
+		if len(found.Jobs) < page {
+			return nil
+		}
+		next = next.After(found.LastCursor)
 	}
-	return nil
 }
+
+// untold is a constant, so that no value can become a part of this SQL.
+const untold = "metadata ->> 'output' is distinct from (extract(epoch from finalized_at) * 1000000)::bigint::text"
 
 // ended looks for jobs that ended without success since the last look, in the table because River does not tell all of
 // them. Each is written to the log once: the job then holds the time that was told, so a new end is told again.
 func ended(ctx context.Context, client *river.Client[pgx.Tx]) error {
+	which := river.NewJobListParams().First(100).States(rivertype.JobStateDiscarded, rivertype.JobStateCancelled)
+	which = which.Where(untold) //nolint:forbidigo // sqlc cannot write a condition for a query of River
 	for {
-		found, err := client.JobList(ctx, river.NewJobListParams().First(100).
-			States(rivertype.JobStateDiscarded, rivertype.JobStateCancelled).
-			Where("metadata ->> 'output' is distinct from (extract(epoch from finalized_at) * 1000000)::bigint::text"))
+		found, err := client.JobList(ctx, which)
 		if err != nil {
 			return err
 		}
@@ -286,13 +297,15 @@ func (w *worker) Timeout(job *river.Job[args]) time.Duration {
 
 func (w *worker) Work(ctx context.Context, job *river.Job[args]) error {
 	if !w.queue.begin(job.ID, w.one.Kind) {
-		// The River of another program on this database gave it away. The one in this program then loses count.
-		log.Error(ctx, "a job still runs here and was to begin again, so it lost its place: start the server again", log.Job(job.Kind))
+		// Somebody else changed its row, such as the River of another program on this database. The one that runs
+		// keeps its place until it ends.
+		log.Error(ctx, "a job was to begin again although it still runs here, so that has to wait", log.Job(job.Kind))
 		return river.JobSnooze(rescue)
 	}
 	defer w.queue.end(job.ID)
 	if n := len(job.Errors); n > 0 && strings.Contains(job.Errors[n-1].Error, "rescued") {
-		log.Error(ctx, "a job begins again, because the server ended in the middle of it", log.Job(job.Kind))
+		// This stays in the row, so it says nothing about how the last try ended.
+		log.Error(ctx, "a job begins again, and an earlier try never told how it ended", log.Job(job.Kind))
 	}
 	err := w.do(ctx, db.Actor{Shop: job.Args.Shop, Job: string(w.one.Kind)}, job.Args.ID)
 	switch {

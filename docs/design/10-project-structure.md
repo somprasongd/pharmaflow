@@ -204,7 +204,7 @@ packages/rules/src/
 | ของภายนอก | เรียกได้จาก | ถ้าต้องเปลี่ยน |
 |---|---|---|
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
-| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `platform/dbaddress` ใช้แค่ตัวอ่านที่อยู่ ไม่เชื่อมต่อ · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · `platform/jobs` ส่งธุรกรรมกับ pool ให้ River · ทั้งสี่ไม่สั่ง SQL เอง | แก้ทีละส่วนได้ |
+| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `platform/dbaddress` ใช้แค่ตัวอ่านที่อยู่ ไม่เชื่อมต่อ · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · `platform/jobs` ส่งธุรกรรมกับ pool ให้ River · ทั้งสี่ไม่สั่ง SQL เอง ยกเว้นเงื่อนไขเดียวใน `platform/jobs` ที่เป็นข้อความตายตัวส่งให้ River หางานที่จบโดยไม่สำเร็จ (`forbidigo` กันไม่ให้เพิ่มที่อื่น) | แก้ทีละส่วนได้ |
 | River | `platform/jobs` (การทดสอบตรวจ) · migration 7 สร้างตารางด้วยโค้ดใน `platform/jobs/schema` จึงไม่มีไฟล์ใน `db/migrations` | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
