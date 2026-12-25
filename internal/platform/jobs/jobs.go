@@ -41,6 +41,10 @@ type Work struct {
 	Do func(ctx context.Context, who db.Actor, id int64) error
 
 	Limit time.Duration // for one try, a minute when 0
+
+	// Every adds the job by itself, this often and when the program starts, and not while an earlier one waits or runs.
+	// Do then gets no shop and the id 0. River forgets the time when the program ends, so for a week Do keeps its own.
+	Every time.Duration
 }
 
 // The waits. When the program is killed, its jobs begin again after rescue, or after their own limit if that is
@@ -151,12 +155,17 @@ func (q *Queue) end(job int64) {
 func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error) {
 	q := &Queue{here: map[int64]Kind{}}
 	workers, known := river.NewWorkers(), map[Kind]bool{}
+	var regular []*river.PeriodicJob
 	for _, one := range list {
-		if !log.IsJob(string(one.Kind)) || known[one.Kind] || one.Do == nil || one.Limit < 0 {
+		if !log.IsJob(string(one.Kind)) || known[one.Kind] || one.Do == nil || one.Limit < 0 || one.Every < 0 {
 			return nil, ErrJob
 		}
 		known[one.Kind] = true
 		river.AddWorkerArgs(workers, args{kind: one.Kind}, &worker{one: one, queue: q})
+		if one.Every > 0 {
+			regular = append(regular, river.NewPeriodicJob(river.PeriodicInterval(one.Every),
+				func() (river.JobArgs, *river.InsertOpts) { return args{kind: one.Kind}, &unfinished }, &river.PeriodicJobOpts{RunOnStart: true}))
+		}
 	}
 	if len(list) == 0 { // River does not start without work
 		none := make(chan struct{})
@@ -165,11 +174,12 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 		return q, waiting(ctx, pool)
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:  schema.Name,
-		ID:      rand.Text(), // or River takes the name of the computer, which can be that of a person
-		Logger:  slog.New(quiet{}),
-		Workers: workers,
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: atOnce}},
+		Schema:       schema.Name,
+		ID:           rand.Text(), // or River takes the name of the computer, which can be that of a person
+		Logger:       slog.New(quiet{}),
+		Workers:      workers,
+		PeriodicJobs: regular,
+		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: atOnce}},
 
 		JobTimeout:           limit,
 		RescueStuckJobsAfter: rescue,
@@ -184,6 +194,10 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 		JobStuckHandler: hangs,
 	})
 	if err != nil {
+		return nil, err
+	}
+	// River itself begins without a word when the database does not answer, and tries for ever.
+	if _, err := client.JobList(ctx, river.NewJobListParams().First(1)); err != nil {
 		return nil, err
 	}
 	if err := client.Start(ctx); err != nil {
@@ -203,6 +217,10 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 	}()
 	return q, nil
 }
+
+// unfinished keeps a second job of the same kind out while there is one that did not end.
+var unfinished = river.InsertOpts{UniqueOpts: river.UniqueOpts{ByState: []rivertype.JobState{
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled}}}
 
 // hangs is called once for each job that still runs after its limit. It keeps its place, or jobs like it would take
 // every connection from the till.

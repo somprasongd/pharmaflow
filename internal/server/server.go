@@ -3,10 +3,12 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"math"
 	"net/http"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	fiberlog "github.com/gofiber/fiber/v3/log"
@@ -96,9 +98,12 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 // Jobs is every kind of job and what does it, one line each:
 //
 //	{Kind: sale.Sold, Do: law.OnSold}
-//
-// No module has one yet.
-func Jobs(*pgxpool.Pool) []jobs.Work { return nil }
+func Jobs(pool *pgxpool.Pool, store *files.Store) []jobs.Work {
+	shelf := files.NewShelf(db.New(pool), store)
+	return []jobs.Work{
+		{Kind: "file.check", Every: time.Hour, Limit: time.Hour, Do: func(ctx context.Context, _ db.Actor, _ int64) error { return shelf.Compare(ctx) }},
+	}
+}
 
 const requestID = "X-Request-Id"
 

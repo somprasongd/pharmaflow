@@ -71,7 +71,7 @@ func (d *DB) ShopsOf(ctx context.Context, staff int64) (shops []int64, err error
 	if InTx(ctx) {
 		return nil, ErrNested
 	}
-	err = pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err = pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		q := accountdb.New(tx)
 		if err := q.SetLimit(ctx); err != nil {
 			return err
@@ -92,7 +92,7 @@ func (d *DB) Unscoped(ctx context.Context, job string, fn func(context.Context, 
 	if job == "" {
 		return ErrNoActor
 	}
-	return marked(pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	return marked(pgx.BeginTxFunc(ctx, d.pool, changing, func(tx pgx.Tx) error {
 		if err := accountdb.New(tx).SetJob(ctx, job); err != nil {
 			return err
 		}
@@ -143,6 +143,10 @@ func Violated(err error) string {
 
 const attempts = 3
 
+// changing is said and not left to the setting of the database: after waiting for a lock, a statement must see what the
+// one before saved.
+var changing = pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
+
 // Write runs fn in one transaction and saves everything or nothing. When PostgreSQL stops it because
 // of another transaction, fn runs again, so fn must set its results anew each time and do nothing
 // outside the database. fn uses the context that it gets: only that one shows that a transaction is
@@ -150,7 +154,7 @@ const attempts = 3
 // Write returns the error, and the caller sends the same request with the same key.
 func (d *DB) Write(ctx context.Context, who Actor, fn func(context.Context, *Tx) error) error {
 	for try := 1; ; try++ {
-		err := d.run(ctx, who, pgx.TxOptions{}, func(ctx context.Context, b base) error { return fn(ctx, &Tx{b}) })
+		err := d.run(ctx, who, changing, func(ctx context.Context, b base) error { return fn(ctx, &Tx{b}) })
 		var pg *pgconn.PgError
 		if try == attempts || !errors.As(err, &pg) || pg.Code != "40P01" && pg.Code != "40001" {
 			return err

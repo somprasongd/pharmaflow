@@ -7,6 +7,8 @@ package filesdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addFile = `-- name: AddFile :one
@@ -37,18 +39,72 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 	return id, err
 }
 
-const claimFile = `-- name: ClaimFile :one
-select coalesce(platform.claim_file($1::text, $2::boolean), 0)::bigint as claim
+const beginCheck = `-- name: BeginCheck :one
+with last as (
+  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, (c.written::text::numeric % 4294967296)::text <> c.xmin::text as restored from platform.file_check c for update
+), this as (
+  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
+  where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
+    and (l.finished_at is null or l.started_at not between now() - interval '7 days' and now())
+)
+update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
+  epoch = case when this.restored then gen_random_uuid() else this.epoch end,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null,
+  after_id = case when this.fresh then 0 else this.after_id end,
+  rows_checked = case when this.fresh then 0 else this.rows_checked end,
+  missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end
+from this
+returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.after_id,
+  c.rows_checked::bigint as rows_checked, c.missing::bigint as missing, c.damaged::bigint as damaged
 `
 
-type ClaimFileParams struct {
-	StorageKey string
-	Removing   bool
+type BeginCheckRow struct {
+	Turn        int64
+	StartedAt   pgtype.Timestamptz
+	Epoch       pgtype.UUID
+	AfterID     int64
+	RowsChecked int64
+	Missing     int64
+	Damaged     int64
 }
 
+// Goes on with the comparison that is not finished, or begins one when the last began a week ago. No row: nothing to do
+// now, or another program does it. A time in the future comes from a clock that was set back, and does not count. After a
+// backup was restored, everything begins again.
+func (q *Queries) BeginCheck(ctx context.Context) (BeginCheckRow, error) {
+	row := q.db.QueryRow(ctx, beginCheck)
+	var i BeginCheckRow
+	err := row.Scan(
+		&i.Turn,
+		&i.StartedAt,
+		&i.Epoch,
+		&i.AfterID,
+		&i.RowsChecked,
+		&i.Missing,
+		&i.Damaged,
+	)
+	return i, err
+}
+
+const claimFile = `-- name: ClaimFile :one
+select coalesce(platform.claim_file($1::text), 0)::bigint as claim
+`
+
 // 0: not now.
-func (q *Queries) ClaimFile(ctx context.Context, arg ClaimFileParams) (int64, error) {
-	row := q.db.QueryRow(ctx, claimFile, arg.StorageKey, arg.Removing)
+func (q *Queries) ClaimFile(ctx context.Context, storageKey string) (int64, error) {
+	row := q.db.QueryRow(ctx, claimFile, storageKey)
+	var claim int64
+	err := row.Scan(&claim)
+	return claim, err
+}
+
+const claimRemoval = `-- name: ClaimRemoval :one
+select coalesce(platform.claim_removal($1::text), 0)::bigint as claim
+`
+
+// 0: not now.
+func (q *Queries) ClaimRemoval(ctx context.Context, storageKey string) (int64, error) {
+	row := q.db.QueryRow(ctx, claimRemoval, storageKey)
 	var claim int64
 	err := row.Scan(&claim)
 	return claim, err
@@ -61,6 +117,58 @@ select platform.end_removal($1::bigint)
 func (q *Queries) EndRemoval(ctx context.Context, claim int64) error {
 	_, err := q.db.Exec(ctx, endRemoval, claim)
 	return err
+}
+
+const filesToCheck = `-- name: FilesToCheck :many
+select f.id::bigint as id, f.storage_key::text as storage_key from platform.files_to_check($1::bigint) f
+`
+
+type FilesToCheckRow struct {
+	ID         int64
+	StorageKey string
+}
+
+func (q *Queries) FilesToCheck(ctx context.Context, after int64) ([]FilesToCheckRow, error) {
+	rows, err := q.db.Query(ctx, filesToCheck, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FilesToCheckRow
+	for rows.Next() {
+		var i FilesToCheckRow
+		if err := rows.Scan(&i.ID, &i.StorageKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const noteFiles = `-- name: NoteFiles :one
+select platform.note_files($1::text[], $2::timestamptz[], $3::timestamptz, $4::uuid)::bigint as loose
+`
+
+type NoteFilesParams struct {
+	Names    []string
+	Modified []pgtype.Timestamptz
+	Seen     pgtype.Timestamptz
+	Epoch    pgtype.UUID
+}
+
+func (q *Queries) NoteFiles(ctx context.Context, arg NoteFilesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, noteFiles,
+		arg.Names,
+		arg.Modified,
+		arg.Seen,
+		arg.Epoch,
+	)
+	var loose int64
+	err := row.Scan(&loose)
+	return loose, err
 }
 
 const openFile = `-- name: OpenFile :one
@@ -85,4 +193,45 @@ func (q *Queries) OpenFile(ctx context.Context, arg OpenFileParams) (OpenFileRow
 	var i OpenFileRow
 	err := row.Scan(&i.StorageKey, &i.Mime, &i.EncryptionKey)
 	return i, err
+}
+
+const saveCheck = `-- name: SaveCheck :execrows
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
+  finished_at = case when $2::boolean then now() end, outcome = coalesce($3::text, outcome),
+  after_id = $4::bigint, files = $5::bigint, loose = $6::bigint,
+  rows_checked = $7::bigint, missing = $8::bigint, damaged = $9::bigint
+where turn = $10::bigint
+`
+
+type SaveCheckParams struct {
+	Seconds     int64
+	Finished    bool
+	Outcome     pgtype.Text
+	AfterID     int64
+	Files       pgtype.Int8
+	Loose       pgtype.Int8
+	RowsChecked int64
+	Missing     int64
+	Damaged     int64
+	Turn        int64
+}
+
+// For so many seconds nobody else may go on. Finished says that this was the last of it. No row: another program went on with it.
+func (q *Queries) SaveCheck(ctx context.Context, arg SaveCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveCheck,
+		arg.Seconds,
+		arg.Finished,
+		arg.Outcome,
+		arg.AfterID,
+		arg.Files,
+		arg.Loose,
+		arg.RowsChecked,
+		arg.Missing,
+		arg.Damaged,
+		arg.Turn,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
