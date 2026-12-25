@@ -193,6 +193,13 @@ func TestHowAFileIsSent(t *testing.T) {
 		}
 	}
 
+	at := f.as(chemist)
+	at.who.Device = 9
+	f.ask(t, at, http.MethodGet, files.Prescription, secret)
+	if n := count(t, f.db.Owner, fmt.Sprintf("select count(*) from platform.audit_log where action = 'file.opened' and entity_id = %d and shop_id = 1 and staff_id = %d and device_id = 9", secret, chemist)); n != 1 {
+		t.Errorf("files/S25 %d entries name the person and the device", n)
+	}
+
 	// What was sent, and what only the head was asked of, gives its place back.
 	for range files.MostOpen + 1 {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -246,6 +253,14 @@ func TestFileThatCannotBeSent(t *testing.T) {
 	f := withFiles(t)
 	secret := f.add(t, files.Prescription, madeUpPicture(t))
 	files.KnownToLog()
+	var name string
+	if err := f.db.Owner.QueryRow(t.Context(), "select storage_key from platform.file_object").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	damaged := t.TempDir()
+	if err := os.WriteFile(filepath.Join(damaged, name), []byte("made up"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		what, folder string
 		status       int
@@ -253,6 +268,7 @@ func TestFileThatCannotBeSent(t *testing.T) {
 	}{
 		{"there is no folder", filepath.Join(t.TempDir(), "gone"), http.StatusServiceUnavailable, "files_unavailable", "files: there is no such folder"},
 		{"the file is gone", t.TempDir(), http.StatusInternalServerError, "internal", "files: the file is not in the storage"},
+		{"the file is damaged", damaged, http.StatusInternalServerError, "internal", "files: the file is not what was stored"},
 	} {
 		f.keepIn(c.folder, sending)
 		dir := t.TempDir()

@@ -79,20 +79,37 @@ func TestAddFile(t *testing.T) {
 			t.Errorf("files/S18 %s as it is stored: %d bytes, %v", kind, len(stored), err)
 		}
 	}
+	// Three numbers that differ, so that none can stand for another.
+	third := db.Actor{Shop: 3, Staff: 7}
+	id, err := s.Add(t.Context(), third, Prescription, bytes.NewReader(pdf), refer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, owner, "select concat_ws(' ', organization_id, legal_entity_id, shop_id) from platform.file_object where id = $1", id); got != "1 2 3" {
+		t.Errorf("files/S18 the row of shop 3 is of %q", got)
+	}
+	if file, err := s.Open(t.Context(), third, Prescription, id); err != nil {
+		t.Error("files/S18 shop 3 does not open its own file:", err)
+	} else {
+		_ = file.Close()
+	}
+	if _, err := s.Open(t.Context(), who, Prescription, id); !errors.Is(err, ErrNone) {
+		t.Error("files/S18 shop 1 opens the file of shop 3:", err)
+	}
 	for _, kind := range []Kind{"", "medical_certificate", "product_picture", "other"} {
 		if id, err := s.Add(t.Context(), who, kind, bytes.NewReader(pdf), refer); !errors.Is(err, ErrKind) || id != 0 {
 			t.Errorf("files/S18 kind %q: %d, %v", kind, id, err)
 		}
 	}
-	err := s.db.Write(t.Context(), who, func(ctx context.Context, _ *db.Tx) error {
+	err = s.db.Write(t.Context(), who, func(ctx context.Context, _ *db.Tx) error {
 		_, err := s.Add(ctx, who, Logo, bytes.NewReader(pdf), refer)
 		return err
 	})
 	if !errors.Is(err, db.ErrNested) {
 		t.Error("files/S18 inside a transaction:", err)
 	}
-	if n := len(listed(t, s.store)); n != 2 || text(t, owner, rows) != "2" {
-		t.Errorf("files/S18 %d files and %s rows, want 2 of each", n, text(t, owner, rows))
+	if n := len(listed(t, s.store)); n != 3 || text(t, owner, rows) != "3" {
+		t.Errorf("files/S18 %d files and %s rows, want 3 of each", n, text(t, owner, rows))
 	}
 }
 
@@ -138,38 +155,53 @@ func TestOneOfTheTwoFails(t *testing.T) {
 
 // Two rows of the same content share one file, so one can be removed while the other is added.
 func TestFileRemovedMeanwhile(t *testing.T) {
-	s, owner := shelf(t)
-	other, err := owner.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = other.Rollback(context.Background()) }()
-	if _, err := other.Exec(t.Context(), "select pg_advisory_xact_lock(hashtextextended($1, 14))", nameOf(pdf)); err != nil {
-		t.Fatal(err)
-	}
-	added := make(chan error, 1)
-	go func() {
-		_, err := s.Add(t.Context(), who, Logo, bytes.NewReader(pdf), refer)
-		added <- err
-	}()
-	for end := time.Now().Add(time.Minute); text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0"; {
-		select {
-		case err := <-added:
-			t.Fatal("files/S28 it did not wait for the one who removes:", err)
-		case <-time.After(10 * time.Millisecond):
-			if time.Now().After(end) {
-				t.Fatal("files/S28 it neither waits nor ends")
+	for what, meanwhile := range map[string]func(s *Store) (after func()){
+		"it is removed": func(s *Store) func() {
+			if err := s.Remove(t.Context(), nameOf(pdf)); err != nil {
+				t.Fatal(err)
+			}
+			return func() {}
+		},
+		"the disk hangs": func(s *Store) func() { return hanging(t, s.place.(*folder), nameOf(pdf), nothing) },
+	} {
+		s, owner := shelf(t)
+		s.check, s.store.place.(*folder).wait = 200*time.Millisecond, time.Hour
+		other, err := owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = other.Rollback(context.Background()) }()
+		if _, err := other.Exec(t.Context(), "select pg_advisory_xact_lock(hashtextextended($1, 14))", nameOf(pdf)); err != nil {
+			t.Fatal(err)
+		}
+		added := make(chan error, 1)
+		go func() {
+			_, err := s.Add(t.Context(), who, Logo, bytes.NewReader(pdf), func(context.Context, *db.Tx, int64) error {
+				return errors.New("the row of the caller changed before the file was looked for")
+			})
+			added <- err
+		}()
+		for end := time.Now().Add(time.Minute); text(t, owner, "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())") == "0"; {
+			select {
+			case err := <-added:
+				t.Fatal("files/S28 it did not wait for the one who removes:", err)
+			case <-time.After(10 * time.Millisecond):
+				if time.Now().After(end) {
+					t.Fatal("files/S28 it neither waits nor ends")
+				}
 			}
 		}
-	}
-	if err := errors.Join(s.store.Remove(t.Context(), nameOf(pdf)), other.Commit(t.Context())); err != nil {
-		t.Fatal(err)
-	}
-	if err := soon.From(t, "the answer of Add", added); !errors.Is(err, ErrUnavailable) || text(t, owner, rows) != "0" {
-		t.Errorf("files/S28 a row without its file: %v, %s rows", err, text(t, owner, rows))
-	}
-	if add(t, s, Logo, pdf); s.store.Verify(t.Context(), nameOf(pdf)) != nil {
-		t.Error("files/S28 sent again, it is not there")
+		after := meanwhile(s.store)
+		if err := other.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := soon.From(t, "files/S28 the answer of Add when "+what, added); !errors.Is(err, ErrUnavailable) || text(t, owner, rows) != "0" {
+			t.Errorf("files/S28 a row without its file when %s: %v, %s rows", what, err, text(t, owner, rows))
+		}
+		after()
+		if add(t, s, Logo, pdf); s.store.Verify(t.Context(), nameOf(pdf)) != nil {
+			t.Error("files/S28 sent again, it is not there")
+		}
 	}
 }
 
@@ -254,6 +286,17 @@ func TestOpenFile(t *testing.T) {
 		}
 	}
 	good := s.store
+	s.store = nil
+	for range MostOpen { // or nothing opens until the server starts again
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("files/S24 this has to panic")
+				}
+			}()
+			_ = refused(who, Logo, logo)
+		}()
+	}
 	s.store = Folder(own(t))
 	if err := refused(who, Prescription, secret); !errors.Is(err, ErrMissing) {
 		t.Error("files/S25 the file is gone:", err)

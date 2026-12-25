@@ -52,10 +52,11 @@ type Shelf struct {
 	store *Store
 	open  chan struct{} // has one for each file in memory
 	wait  time.Duration // for a place there
+	check time.Duration // for the storage while a transaction is open
 }
 
 func NewShelf(d *db.DB, s *Store) *Shelf {
-	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), wait: 3 * time.Second}
+	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), wait: 3 * time.Second, check: 5 * time.Second}
 }
 
 // Add keeps a file for the shop of who. The kind decides whether it is encrypted. Refer saves the number of its row in
@@ -88,23 +89,31 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 			return err
 		}
 		id, err = filesdb.New(tx).AddFile(ctx, filesdb.AddFileParams{Kind: string(kind), StorageKey: file.Name, Mime: file.MIME, Size: file.Size, EncryptionKey: key.Bytes()})
-		if err == nil {
-			err = refer(ctx, tx, id)
+		if err == nil && !secret { // no other row has the name of an encrypted one
+			err = s.stillThere(ctx, file.Name)
 		}
-		if err != nil || secret { // no other row has the name of an encrypted one
+		if err != nil {
 			return err
 		}
-		// Another row had the same content, and its file may have been removed since Put. AddFile holds the name, so
-		// from here on nobody removes it (docs/design/08-tech-stack.md section 11).
-		if err = s.store.Verify(ctx, file.Name); errors.Is(err, ErrMissing) {
-			return ErrUnavailable // sent again, it is stored again
-		}
-		return err
+		return refer(ctx, tx, id)
 	})
 	if err != nil {
 		return 0, err
 	}
 	return id, nil
+}
+
+// stillThere looks again for a file that another row may have had too, and that may have been removed since Put. AddFile
+// holds its name, so from here on nobody removes it (docs/design/08-tech-stack.md section 11). A transaction is open, so
+// it gives up soon, and Add calls it before refer changes any row of the caller.
+func (s *Shelf) stillThere(ctx context.Context, name string) error {
+	ctx, stop := context.WithTimeout(ctx, s.check)
+	defer stop()
+	err := s.store.Verify(ctx, name)
+	if errors.Is(err, ErrMissing) {
+		return ErrUnavailable // sent again, it is stored again
+	}
+	return err
 }
 
 // Opened is a file in memory. Close gives its place to the next one, so close it when it was sent.
@@ -122,7 +131,7 @@ func (o *Opened) Close() error {
 // Open gives one file of this kind that the shop of who may see. The caller has checked that who may open this kind.
 // ErrNone does not say whether there is such a file elsewhere, and ErrBusy comes before anybody looked. Health data is
 // given only after the entry about who opened it was saved.
-func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (*Opened, error) {
+func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (file *Opened, err error) {
 	secret, known := sealed[kind]
 	if !known {
 		return nil, ErrNone
@@ -135,6 +144,11 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (*O
 		return nil, ErrBusy
 	}
 	leave := sync.OnceFunc(func() { <-s.open })
+	defer func() {
+		if file == nil { // also after a panic, which the server survives
+			leave()
+		}
+	}()
 	ctx, stop := context.WithTimeout(ctx, time.Minute) // a storage that hangs does not keep the place
 	defer stop()
 	content, mime, err := s.read(ctx, who, kind, id, secret)
@@ -144,7 +158,6 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (*O
 		})
 	}
 	if err != nil {
-		leave()
 		return nil, err
 	}
 	return &Opened{bytes.NewReader(content), mime, leave}, nil
