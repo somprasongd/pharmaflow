@@ -182,6 +182,8 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrAhead, "db: the structure is newer than this program")
 	log.Known(db.ErrOwner, "db: the account has too many rights")
 	log.Known(db.ErrNotApp, "db: the account is not pharmaflow_app")
+	log.Known(db.ErrNoRights, "db: the rights of the accounts are missing, restore the backup again")
+	log.Known(db.ErrNoRowSecurity, "db: a table has no row security, restore the backup again")
 	log.Known(db.ErrNested, "db: a transaction inside another one")
 	log.Known(db.ErrNoActor, "db: no actor")
 	log.Known(db.ErrNoShop, "db: no such shop")

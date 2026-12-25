@@ -690,9 +690,10 @@ var shown = map[string]string{
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
-// changes. A column of a document that may change (docs/design/05-data-model.md rule 5) and a column that is
-// private (rule 15) are here only with the table of the module that keeps the old value: write its name, such as
-// "the name of a buyer, old value in sale.buyer_name_change". A reviewer checks every line.
+// changes. A column that may change is here only with the table of the module that keeps the old value when it
+// belongs to a document (docs/design/05-data-model.md rule 5), is private (rule 15), or is any column at all of
+// customer, care or payroll (ADR 0018). Write the name of that table, such as "the name of a buyer, old value in
+// sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
 	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
 }
@@ -950,38 +951,50 @@ func TestStructureNamesTypesInEveryFunction(t *testing.T) {
 	}
 }
 
-// Tables with a shop_id that belong to the legal entity: wages, and what a pharmacist accepted
-// (docs/design/05-data-model.md). Returns each one with the trigger.
-const ofEntity = `select n.nspname || '.' || c.relname || '|' || pg_get_triggerdef(t.oid)
-	from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-	where t.tgfoid = 'platform.trace()'::regprocedure and not c.relispartition and (n.nspname = 'payroll' or c.relname = 'content_acceptance')
-		and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
-	order by 1`
+// The tables of payroll, which belong to the legal entity also when a row has a shop_id
+// (docs/design/05-data-model.md rule 15). Returns each one with its shop_id, if any, and its triggers.
+const ofEntity = `select c.oid::regclass || '|' || case when exists (select from pg_attribute a
+			where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped) then 'shop_id, ' else '' end
+		|| '|' || coalesce((select string_agg(pg_get_triggerdef(t.oid), ';') from pg_trigger t
+			where t.tgrelid = c.oid and t.tgfoid = 'platform.trace()'::regprocedure), '')
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and not c.relispartition and n.nspname = 'payroll' order by 1`
 
-// ofShop returns the tables that find names whose entries platform.trace gives to the shop. It asks the function
-// itself: a simple table takes the name of the real one, gets a row, and everything is undone.
+// ofShop returns the tables that find names whose entries go to the shop, and which function does it. It asks
+// the functions themselves: a simple table takes the name of the real one, gets a row that is changed and
+// removed, and is the subject of an event. Then everything is undone.
 func ofShop(t *testing.T, owner *pgxpool.Pool, find string) (wrong []string) {
 	t.Helper()
 	for _, one := range list(t, owner, find) {
-		table, trigger, _ := strings.Cut(one, "|")
+		f := strings.SplitN(one, "|", 3)
+		table, shop, triggers := f[0], f[1], f[2]
 		_, name, _ := strings.Cut(table, ".")
 		tx, err := owner.Begin(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		var shops int
+		var rows, rowsOfShop, eventsOfShop int
 		if _, err = tx.Exec(t.Context(), `with g as (insert into org.organization (name) select 'g' where not exists (select from org.organization) returning id)
 			insert into org.legal_entity (organization_id, name) select id, 'e' from g; insert into org.shop (legal_entity_id, name) select max(id), 's' from org.legal_entity;
-			alter table `+table+` rename to `+name+`_aside; create table `+table+` (id bigint, shop_id bigint, legal_entity_id bigint); `+trigger+`;
+			alter table `+table+` rename to `+name+`_aside; create table `+table+` (`+strings.Replace(shop, ",", " bigint,", 1)+`id bigint, legal_entity_id bigint, pay bigint); `+triggers+`;
 			select set_config('pf.action', 'test.scope', true), set_config('pf.staff_id', '7', true), set_config('pf.organization_id', max(id)::text, true) from org.organization;
-			insert into `+table+` select 1, max(id), max(legal_entity_id) from org.shop`); err == nil {
-			err = tx.QueryRow(t.Context(), "select count(shop_id) from platform.audit_log where action = 'test.scope' and entity = '"+table+"' having count(*) = 1").Scan(&shops)
+			select set_config('pf.legal_entity_id', max(legal_entity_id)::text, true), set_config('pf.shop_id', max(id)::text, true) from org.shop;
+			insert into `+table+` (`+shop+`id, legal_entity_id, pay) select `+strings.Replace(shop, "shop_id", "max(id)", 1)+`1, max(legal_entity_id), 1 from org.shop;
+			update `+table+` set pay = 2; delete from `+table+`; select platform.trace_event('test.scope', '', '`+table+`', 1)`); err == nil {
+			err = tx.QueryRow(t.Context(), `select count(*) filter (where change <> 'event'), count(shop_id) filter (where change <> 'event'), count(shop_id) filter (where change = 'event')
+				from platform.audit_log where action = 'test.scope' and entity = '`+table+`'`).Scan(&rows, &rowsOfShop, &eventsOfShop)
+		}
+		if err == nil && triggers != "" && rows == 0 {
+			err = errors.New("the triggers left no entry, so this proves nothing")
 		}
 		if err := errors.Join(err, tx.Rollback(t.Context())); err != nil {
-			t.Fatalf("%s: %v", table, err)
+			t.Fatalf("SYS-06/S16 %s: %v", table, err)
 		}
-		if shops > 0 {
-			wrong = append(wrong, table)
+		if rowsOfShop > 0 {
+			wrong = append(wrong, table+" by platform.trace")
+		}
+		if eventsOfShop > 0 {
+			wrong = append(wrong, table+" by platform.trace_event")
 		}
 	}
 	return wrong
@@ -990,56 +1003,100 @@ func ofShop(t *testing.T, owner *pgxpool.Pool, find string) (wrong []string) {
 func TestEntriesOfLegalEntityAreNotOfShop(t *testing.T) {
 	d := dbtest.New(t)
 	if found := ofShop(t, d.Owner, ofEntity); len(found) != 0 {
-		t.Errorf("SYS-06/S16 a new migration must make platform.trace give the entries of %v to the legal entity (docs/design/05-data-model.md rule 15)", found)
+		t.Errorf("SYS-06/S16 a new migration must give the entries to the legal entity (docs/design/05-data-model.md rule 15): %v", found)
 	}
-	made := func(columns string, tables ...string) {
-		for _, table := range tables {
-			exec(t, d.Owner, "create table "+table+" ("+columns+"); create trigger trace after insert or update or delete on "+table+" for each row execute function platform.trace()")
+	// The same tables twice. Nothing gives those of the schema made to the legal entity, so they show that the
+	// question works, also after the migration that does so for payroll.
+	exec(t, d.Owner, "create schema made")
+	for _, schema := range []string{"payroll", "made"} {
+		for table, on := range map[string]string{
+			"lost (shop_id bigint not null, id bigint, legal_entity_id bigint, amount bigint not null)": "insert or update or delete",
+			"clock (shop_id bigint, id bigint)":        "update or delete", // the insert would be in untraced
+			"gone (shop_id bigint, id bigint)":         "delete",
+			"fine (id bigint, legal_entity_id bigint)": "insert or update or delete",
+			"quiet (id bigint)":                        "", // an event may be about it
+		} {
+			name, _, _ := strings.Cut(schema+"."+table, " ")
+			exec(t, d.Owner, "create table "+schema+"."+table)
+			if on != "" {
+				exec(t, d.Owner, "create trigger trace after "+on+" on "+name+" for each row execute function platform.trace()")
+			}
 		}
 	}
-	made("id bigint, shop_id bigint not null, legal_entity_id bigint, pay bigint not null", "payroll.lost", "label.content_acceptance", "stock.lost")
-	made("id bigint, legal_entity_id bigint", "payroll.fine")
-	var found []string
-	for _, one := range list(t, d.Owner, ofEntity) {
-		table, _, _ := strings.Cut(one, "|")
-		found = append(found, table)
-	}
-	if !slices.Contains(found, "payroll.lost") || !slices.Contains(found, "label.content_acceptance") || slices.Contains(found, "payroll.fine") || slices.Contains(found, "stock.lost") {
-		t.Errorf("SYS-06/S16 belongs to the legal entity: %v", found)
-	}
-	// An entry of this table is always the shop's, so it shows that the question to platform.trace works.
-	if found := ofShop(t, d.Owner, strings.Replace(ofEntity, "n.nspname = 'payroll'", "c.oid = 'stock.lost'::regclass", 1)); !slices.Contains(found, "stock.lost") {
-		t.Errorf("SYS-06/S16 the entries of stock.lost are not of a shop: %v", found)
+	found := ofShop(t, d.Owner, strings.Replace(ofEntity, "'payroll'", "'made'", 1))
+	want := []string{"made.clock by platform.trace", "made.clock by platform.trace_event", "made.fine by platform.trace_event", "made.gone by platform.trace",
+		"made.gone by platform.trace_event", "made.lost by platform.trace", "made.lost by platform.trace_event", "made.quiet by platform.trace_event"}
+	if slices.Sort(found); !slices.Equal(found, want) {
+		t.Errorf("SYS-06/S16 got %v, want %v", found, want)
 	}
 	if left := list(t, d.Owner, "select name from org.shop union all select action from platform.audit_log"); len(left) != 0 {
 		t.Errorf("SYS-06/S16 left behind: %v", left)
 	}
 	// What such a migration may do: only the legal entity goes on.
 	exec(t, d.Owner, `do $$ begin execute replace(pg_get_functiondef('platform.trace()'::regprocedure), 'if e.shop_id is not null then',
-		'if tg_table_schema = ''payroll'' or tg_table_name = ''content_acceptance'' then e.shop_id := null; end if; if e.shop_id is not null then'); end $$`)
+		'if tg_table_schema = ''payroll'' then e.shop_id := null; end if; if e.shop_id is not null then');
+		execute replace(pg_get_functiondef('platform.trace_event(text, text, text, bigint)'::regprocedure), 'e.shop_id := org.shop();',
+		'if $3 like ''payroll.%'' then e.shop_id := null; else e.shop_id := org.shop(); end if;'); end $$`)
 	if found := ofShop(t, d.Owner, ofEntity); len(found) != 0 {
 		t.Errorf("SYS-06/S16 after the entries go to the legal entity: %v", found)
+	}
+	asked := strings.Join(list(t, d.Owner, ofEntity), "\n")
+	for _, table := range []string{"payroll.lost|shop_id, |CREATE", "payroll.clock|shop_id, |CREATE", "payroll.gone|shop_id, |CREATE", "payroll.fine||CREATE", "payroll.quiet||"} {
+		if !strings.Contains(asked, table) {
+			t.Errorf("SYS-06/S16 %s is not in %s", table, asked)
+		}
+	}
+}
+
+// The shop where a pharmacist checked is not the shop that a row belongs to (docs/design/05-data-model.md).
+func TestOtherNameForAShopIsNotItsShop(t *testing.T) {
+	d, pools := setup(t)
+	exec(t, pools.Owner, `create table drugref.content_acceptance (id bigint, legal_entity_id bigint, accepted_at_shop_id bigint, revoked_at timestamptz);
+		grant select, insert, update, delete on drugref.content_acceptance to pharmaflow_app;
+		create trigger trace after insert or update or delete on drugref.content_acceptance for each row execute function platform.trace()`)
+	if err := change(t, d, one, "content.accepted", "", "insert into drugref.content_acceptance values (5, 1, 1)",
+		"update drugref.content_acceptance set revoked_at = now()", "delete from drugref.content_acceptance"); err != nil {
+		t.Fatal(err)
+	}
+	got := list(t, pools.Owner, "select concat_ws(' ', change, legal_entity_id, coalesce(shop_id::text, 'no shop')) from platform.audit_log order by id")
+	if want := []string{"insert 1 no shop", "update 1 no shop", "delete 1 no shop"}; !slices.Equal(got, want) {
+		t.Errorf("SYS-06/S16 got %v, want %v", got, want)
 	}
 }
 
 func TestTwoAtOnce(t *testing.T) {
 	d, pools := setup(t)
 	exec(t, pools.Owner, "delete from platform.audit_log")
-	both := func(t *testing.T, work ...func(*testing.T)) {
+	// When one fails, the context of the other ends, so that it does not wait for ever.
+	both := func(t *testing.T, work ...func(context.Context) error) {
+		ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+		defer stop()
 		var all sync.WaitGroup
 		for _, one := range work {
-			all.Go(func() { one(t) })
+			all.Go(func() {
+				if err := one(ctx); err != nil {
+					t.Error(err)
+					stop()
+				}
+			})
 		}
 		all.Wait()
 	}
+	wait := func(ctx context.Context, until chan struct{}) error {
+		select {
+		case <-until:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	t.Run("SYS-06/S17", func(t *testing.T) {
-		var runs atomic.Int32
-		var hold sync.WaitGroup
-		hold.Add(2)
-		work := func(device int64, order ...int) func(*testing.T) {
+		var runs, held atomic.Int32
+		met := make(chan struct{})
+		work := func(device int64, order ...int) func(context.Context) error {
 			first := true
-			return func(t *testing.T) {
-				if err := d.Write(t.Context(), db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
+			return func(ctx context.Context) error {
+				return d.Write(ctx, db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
 					runs.Add(1)
 					if err := audit.Do(ctx, tx, "box.counted", ""); err != nil {
 						return err
@@ -1047,17 +1104,19 @@ func TestTwoAtOnce(t *testing.T) {
 					for i, id := range order {
 						if i == 1 && first { // both hold one row before they ask for the other
 							first = false
-							hold.Done()
-							hold.Wait()
+							if held.Add(1) == 2 {
+								close(met)
+							}
+							if err := wait(ctx, met); err != nil {
+								return err
+							}
 						}
 						if _, err := tx.Exec(ctx, "update stock.box set qty = qty + 1 where id = $1", id); err != nil {
 							return err
 						}
 					}
 					return nil
-				}); err != nil {
-					t.Error(err)
-				}
+				})
 			}
 		}
 		both(t, work(4, 1, 2), work(5, 2, 1))
@@ -1069,38 +1128,35 @@ func TestTwoAtOnce(t *testing.T) {
 	exec(t, pools.Owner, "delete from platform.audit_log; update stock.box set name = 'old', qty = 5 where id = 1")
 	t.Run("SYS-06/S18", func(t *testing.T) {
 		changed := make(chan struct{})
-		rename := func(device int64, name string, before, after func(context.Context)) func(*testing.T) {
-			return func(t *testing.T) {
-				if err := d.Write(t.Context(), db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
-					before(ctx)
+		rename := func(device int64, name string, before, after func(context.Context) error) func(context.Context) error {
+			return func(ctx context.Context) error {
+				return d.Write(ctx, db.Actor{Shop: 1, Staff: 7, Device: device}, func(ctx context.Context, tx *db.Tx) error {
+					if err := before(ctx); err != nil {
+						return err
+					}
 					if err := audit.Do(ctx, tx, "box.renamed", ""); err != nil {
 						return err
 					}
-					_, err := tx.Exec(ctx, "update stock.box set name = $1 where id = 1", name)
-					after(ctx)
-					return err
-				}); err != nil {
-					t.Error(err)
-				}
+					if _, err := tx.Exec(ctx, "update stock.box set name = $1 where id = 1", name); err != nil {
+						return err
+					}
+					return after(ctx)
+				})
 			}
 		}
-		none := func(context.Context) {}
+		none := func(context.Context) error { return nil }
 		both(t,
-			rename(4, "first", none, func(ctx context.Context) {
+			rename(4, "first", none, func(ctx context.Context) error {
 				close(changed)
 				for { // until the second one waits for the row
 					var waits bool
-					if err := pools.Owner.QueryRow(ctx, "select exists (select from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database())").Scan(&waits); err != nil {
-						t.Error(err)
-						return
-					}
-					if waits {
-						return
+					if err := pools.Owner.QueryRow(ctx, "select exists (select from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database())").Scan(&waits); err != nil || waits {
+						return err
 					}
 					time.Sleep(5 * time.Millisecond)
 				}
 			}),
-			rename(5, "second", func(context.Context) { <-changed }, none))
+			rename(5, "second", func(ctx context.Context) error { return wait(ctx, changed) }, none))
 		got := list(t, pools.Owner, "select concat_ws(' ', device_id, before, after) from platform.audit_log order by id")
 		if want := []string{`4 {"name": "old"} {"name": "first"}`, `5 {"name": "first"} {"name": "second"}`}; !slices.Equal(got, want) {
 			t.Errorf("got %v, want %v", got, want)

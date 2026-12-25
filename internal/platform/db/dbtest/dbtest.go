@@ -103,7 +103,9 @@ func Account(t testing.TB, name, rights string) {
 func New(t testing.TB) DB {
 	t.Helper()
 	d := Empty(t)
-	if _, err := db.Migrate(t.Context(), d.Owner); err != nil {
+	if _, err := db.Migrate(t.Context(), d.Owner); errors.Is(err, db.ErrNoRowSecurity) || errors.Is(err, db.ErrNoRights) {
+		t.Fatalf("db/S11 nothing was restored here: a migration left a table without row security, or a function that anyone may call (docs/design/12-api-design.md section 9): %v", err)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	return d

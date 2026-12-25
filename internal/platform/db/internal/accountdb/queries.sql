@@ -33,13 +33,25 @@ select session_user = sqlc.arg(name)::text;
 select exists (select from pg_catalog.pg_roles where rolname = sqlc.arg(name)::text);
 
 -- name: LostRights :one
--- True in a backup that was restored without its rights (pg_restore -x): there every account may call the functions
--- that run as the owner. No migration leaves one like that (db/S11), so a database that was only migrated is never this.
+-- True when every account may call a function of ours that runs as the owner, as in a backup that was restored without
+-- its rights (pg_restore -x). No migration leaves one like that (db/S11). Ours is what is in the schemas that belong to
+-- the owner of the schema platform: a cloud database can have others.
 select exists (
   select from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-  where n.nspname in ('platform', 'org') and p.prosecdef
+  where n.nspowner = (select o.nspowner from pg_catalog.pg_namespace o where o.nspname = 'platform')
+    and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef
     and exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)
 );
+
+-- name: WithoutRowSecurity :many
+-- The first table of ours that must have row security and has not, as in a backup that was restored with
+-- --no-policies. No migration leaves one like that (db/S11).
+select format('%I.%I', n.nspname, c.relname)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where n.nspowner = (select o.nspowner from pg_catalog.pg_namespace o where o.nspname = 'platform')
+  and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and c.relkind in ('r', 'p') and not c.relrowsecurity
+  and (n.nspname = 'org' or exists (select from pg_catalog.pg_attribute a where a.attrelid = c.oid and not a.attisdropped
+    and a.attname in ('shop_id', 'legal_entity_id', 'organization_id')))
+order by 1 limit 1;
 
 -- name: IsMigrated :one
 -- False too when the migration that lets this account look at the version did not run yet, and in a copy
@@ -56,12 +68,20 @@ select exists (
 select pg_get_userbyid(c.relowner)::text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyid(c.relowner) <> session_user;
 
--- name: MustBeClosed :many
--- The owner of the database and what that account must run, when CloseDatabase would fail for this one. Taking
--- the right away needs nothing but being the owner, and gives nothing to the account that migrates.
-select format('%s รัน: revoke temporary on database %I from public, %I', pg_get_userbyid(d.datdba), d.datname, sqlc.arg(app)::text)::text from pg_catalog.pg_database d
-where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage')
-  and has_database_privilege(sqlc.arg(app)::text, d.oid, 'temporary');
+-- name: OwnerMustRun :many
+-- The owner of the database and all that this account must run before an account that is not the owner can migrate:
+-- the rights to create, when the tables are not there yet, and the right that CloseDatabase cannot take away.
+select format('%s รัน: %s', pg_get_userbyid(d.datdba), must.run)::text from pg_catalog.pg_database d
+  cross join (select not exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = 'goose_db_version') as is_first) this
+  cross join lateral (select concat_ws('; ',
+    case when this.is_first and not has_database_privilege(session_user, d.oid, 'create')
+      then format('grant create on database %I to %I', d.datname, session_user) end,
+    case when this.is_first and not has_schema_privilege(session_user, 'public', 'create')
+      then format('grant create on schema public to %I', session_user) end,
+    case when has_database_privilege(sqlc.arg(app)::text, d.oid, 'temporary')
+      then format('revoke temporary on database %I from public, %I', d.datname, sqlc.arg(app)::text) end) as run) must
+where d.datname = current_database() and not pg_has_role(session_user, d.datdba, 'usage') and must.run <> '';
 
 -- name: CloseDatabase :exec
 select platform.close_database();

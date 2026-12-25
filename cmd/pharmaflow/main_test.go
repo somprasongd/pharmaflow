@@ -78,6 +78,8 @@ func TestServeThatCannotStart(t *testing.T) {
 		{db.ErrAhead, "db: the structure is newer than this program"},
 		{db.ErrOwner, "db: the account has too many rights"},
 		{db.ErrNotApp, "db: the account is not pharmaflow_app"},
+		{db.ErrNoRights, "db: the rights of the accounts are missing, restore the backup again"},
+		{fmt.Errorf("%w stock.box", db.ErrNoRowSecurity), "db: a table has no row security, restore the backup again"},
 		{db.ErrNested, "db: a transaction inside another one"},
 		{db.ErrNoActor, "db: no actor"},
 		{db.ErrNoShop, "db: no such shop"},

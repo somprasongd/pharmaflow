@@ -338,21 +338,39 @@ func TestOwnerOfDatabaseClosesIt(t *testing.T) {
 	dbtest.Account(t, tables, "")
 	exec(t, admin, "create database "+id(name)+" owner "+id(cloud))
 	defer exec(t, admin, "drop database "+id(name)+" with (force)")
-	exec(t, dbtest.As(t, name, cloud), "grant create on database "+id(name)+" to "+id(tables)+"; grant create on schema public to "+id(tables)) // docs/design/12-api-design.md section 9
-
-	_, err := db.Migrate(ctx, dbtest.As(t, name, tables))
-	if !errors.Is(err, db.ErrNotDatabaseOwner) || !strings.Contains(err.Error(), cloud+" รัน: ") {
-		t.Fatalf("SYS-06/S19 got %v, want ErrNotDatabaseOwner", err)
+	owner, migrates := dbtest.As(t, name, cloud), dbtest.As(t, name, tables)
+	missing := []string{
+		"grant create on database " + id(name) + " to " + id(tables), "grant create on schema public to " + id(tables),
+		"revoke temporary on database " + id(name) + " from public, pharmaflow_app",
 	}
-	_, fix, _ := strings.Cut(err.Error(), " รัน: ")
-	if _, err := dbtest.As(t, name, cloud).Exec(ctx, fix); err != nil {
-		t.Fatalf("SYS-06/S19 the owner of the database runs %s: %v", fix, err)
+	fix := func(want ...string) string {
+		t.Helper()
+		n, err := db.Migrate(ctx, migrates)
+		if !errors.Is(err, db.ErrNotDatabaseOwner) || n != 0 || !strings.HasSuffix(err.Error(), " "+cloud+" รัน: "+strings.Join(want, "; ")) {
+			t.Fatalf("SYS-06/S19 got %d applied, %v, want ErrNotDatabaseOwner with only %v", n, err, want)
+		}
+		_, commands, _ := strings.Cut(err.Error(), " รัน: ")
+		return commands
 	}
-	if n, err := db.Migrate(ctx, dbtest.As(t, name, tables)); err != nil || n == 0 {
-		t.Errorf("SYS-06/S19 after %s: %d applied, %v", fix, n, err)
+	for i, one := range missing { // what is done is not asked again
+		others := slices.Delete(slices.Clone(missing), i, i+1)
+		exec(t, owner, one)
+		fix(others...)
+		exec(t, owner, strings.NewReplacer("grant ", "revoke ", " to ", " from ", "revoke ", "grant ", " from public, pharmaflow_app", " to public").Replace(one))
+	}
+	commands := fix(missing...)
+	if _, err := owner.Exec(ctx, commands); err != nil {
+		t.Fatalf("SYS-06/S19 the owner of the database runs %s: %v", commands, err)
+	}
+	if n, err := db.Migrate(ctx, migrates); err != nil || n == 0 {
+		t.Errorf("SYS-06/S19 after %s: %d applied, %v", commands, n, err)
 	}
 	if err := db.Check(ctx, dbtest.As(t, name, "pharmaflow_app")); err != nil {
-		t.Errorf("SYS-06/S19 after %s: %v", fix, err)
+		t.Errorf("SYS-06/S19 after %s: %v", commands, err)
+	}
+	exec(t, owner, "revoke create on database "+id(name)+" from "+id(tables)+"; revoke create on schema public from "+id(tables))
+	if _, err := db.Migrate(ctx, migrates); err != nil {
+		t.Errorf("SYS-06/S19 after the first time these rights are not needed: %v", err)
 	}
 }
 
@@ -390,13 +408,77 @@ func TestRestoredWithoutRights(t *testing.T) {
 		t.Errorf("db/S19 restored with the rights: got %v, want ErrBehind", err)
 	}
 	exec(t, dbtest.As(t, name, d.App.Config().ConnConfig.User), lost)
+	refusedByBoth(t, d, "db/S19", db.ErrNoRights, "")
+}
+
+// refusedByBoth: migrate must not say that it is done with a database that the server then refuses.
+func refusedByBoth(t *testing.T, d dbtest.DB, scenario string, want error, table string) {
+	t.Helper()
 	for _, when := range []string{"before", "after"} {
-		if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrNoRights) || !strings.Contains(err.Error(), "กู้") {
-			t.Errorf("db/S19 %s migrate: got %v, want ErrNoRights", when, err)
+		if err := db.Check(t.Context(), d.App); !errors.Is(err, want) || !strings.Contains(err.Error(), "กู้") || !strings.HasSuffix(err.Error(), table) {
+			t.Errorf("%s the server %s migrate: got %v, want %v", scenario, when, err, want)
 		}
-		if _, err := db.Migrate(ctx, d.Owner); err != nil {
-			t.Errorf("db/S19 %v", err)
+		if _, err := db.Migrate(t.Context(), d.Owner); !errors.Is(err, want) || !strings.HasSuffix(err.Error(), table) {
+			t.Errorf("%s migrate: got %v, want %v", scenario, err, want)
 		}
+	}
+}
+
+func TestFunctionThatAnyoneMayCall(t *testing.T) {
+	d := dbtest.New(t)
+	for _, schema := range []string{"platform", "org", "stock", "payroll"} {
+		t.Run("db/S19 "+schema, func(t *testing.T) {
+			exec(t, d.Owner, "create function "+schema+".leak() returns int language sql security definer set search_path = '' as 'select 1'")
+			if err := db.Check(t.Context(), d.App); err != nil {
+				t.Errorf("closed: %v", err)
+			}
+			exec(t, d.Owner, "grant execute on function "+schema+".leak() to public")
+			refusedByBoth(t, d, "db/S19", db.ErrNoRights, "")
+			exec(t, d.Owner, "drop function "+schema+".leak()")
+		})
+	}
+	exec(t, d.Owner, "create function stock.open() returns int language sql as 'select 1'; grant execute on function stock.open() to public")
+	if err := db.Check(t.Context(), d.App); err != nil {
+		t.Errorf("db/S19 it runs as the one who calls it: %v", err)
+	}
+}
+
+// unguarded leaves the same as pg_restore --no-policies.
+const unguarded = `do $$ declare one record; begin
+	for one in select polname, polrelid::regclass as at from pg_policy loop execute format('drop policy %I on %s', one.polname, one.at); end loop;
+	for one in select oid::regclass as at from pg_class where relrowsecurity loop execute format('alter table %s disable row level security', one.at); end loop;
+end $$`
+
+func TestRestoredWithoutRowSecurity(t *testing.T) {
+	t.Run("db/S20 everywhere", func(t *testing.T) {
+		d := dbtest.New(t)
+		exec(t, d.Owner, unguarded)
+		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " org.legal_entity")
+	})
+	d := dbtest.New(t)
+	for _, c := range []struct{ name, sql, table string }{
+		{"the group", "alter table org.organization disable row level security", "org.organization"},
+		{"a table of org without these columns", "create table org.lost (id bigint)", "org.lost"},
+		{"a shop", "create table stock.lost (shop_id bigint)", "stock.lost"},
+		{"a legal entity", "create table payroll.lost (legal_entity_id bigint)", "payroll.lost"},
+		{"a group", "create table drugref.lost (organization_id bigint)", "drugref.lost"},
+		{"a partition", "create table stock.lost (shop_id bigint) partition by list (shop_id); alter table stock.lost enable row level security; create table stock.lost_1 partition of stock.lost default", "stock.lost_1"},
+		{"row security without a policy", "create table stock.lost (shop_id bigint); alter table stock.lost enable row level security", ""},
+		{"none of these columns", "create table stock.lost (id bigint)", ""},
+		{"a column that was removed", "create table stock.lost (id bigint, shop_id bigint); alter table stock.lost drop column shop_id", ""},
+	} {
+		t.Run("db/S20 "+c.name, func(t *testing.T) {
+			exec(t, d.Owner, c.sql)
+			if c.table != "" {
+				refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " "+c.table)
+			} else if err := db.Check(t.Context(), d.App); err != nil {
+				t.Error(err)
+			}
+			exec(t, d.Owner, "drop table if exists stock.lost, org.lost, payroll.lost, drugref.lost; alter table org.organization enable row level security")
+		})
+	}
+	if err := db.Check(t.Context(), d.App); err != nil {
+		t.Errorf("db/S20 after everything is back: %v", err)
 	}
 }
 
