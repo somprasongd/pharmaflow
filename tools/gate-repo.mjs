@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Refused, root as ours } from './run.mjs'
+import './turn.mjs' // Keeps what a test starts out of the queue of this machine.
 import { changeSince, verify } from './verify.mjs'
 import { webTests } from './web-tests.mjs'
 

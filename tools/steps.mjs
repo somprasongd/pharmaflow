@@ -70,7 +70,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|test)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|test|turn)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 // Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.
