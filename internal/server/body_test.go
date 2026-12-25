@@ -3,10 +3,10 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -295,9 +295,9 @@ func TestDatabaseDoesNotAnswer(t *testing.T) {
 	}
 	closeLog()
 	var written strings.Builder
-	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	files, _ := fs.Glob(os.DirFS(dir), "*")
 	for _, name := range files {
-		text, err := os.ReadFile(name)
+		text, err := fs.ReadFile(os.DirFS(dir), name)
 		if err != nil {
 			t.Fatal(err)
 		}
