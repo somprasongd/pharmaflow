@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -155,6 +156,11 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 	}
 	after := content(t, d.Owner)
 	for table, rows := range before {
+		// The central data has tens of thousands of rows, and nearly all stay as they are: find those without a scan.
+		same := map[string]bool{}
+		for _, now := range after[table] {
+			same[key(t, now)] = true
+		}
 		for _, row := range rows {
 			want := map[string]string{} // the values of row, by the names that the columns have now
 			for column, value := range row {
@@ -167,7 +173,7 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 					want[column] = value
 				}
 			}
-			if !slices.ContainsFunc(after[table], func(now map[string]string) bool {
+			if !same[key(t, want)] && !slices.ContainsFunc(after[table], func(now map[string]string) bool {
 				for column, value := range want {
 					if now[column] != value {
 						return false
@@ -180,6 +186,16 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 		}
 	}
 	return wrong
+}
+
+// key is the same for two rows only when every column and value is the same.
+func key(t *testing.T, row map[string]string) string {
+	t.Helper()
+	b, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // content returns the rows of every table. Each value is written as JSON, so an empty column is null.
