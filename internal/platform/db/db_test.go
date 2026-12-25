@@ -99,6 +99,7 @@ var (
 			insert into org.pin_code (organization_id, staff_id, hash, valid_until, created_by) values (1, 1, '$argon2id$made-up', now(), 1);
 			insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint) values (1, 1, 1, '$argon2id$made-up', '\x000102030405060708090a0b0c0d0e0f', 7);
 			insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by) values (1, 1, 1, 1, 'owner', 'lifted', 1);`,
+		13: `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
 	}
 )
 
@@ -324,6 +325,24 @@ func atVersion3(t *testing.T) dbtest.DB {
 	}
 	exec(t, d.Owner, data[3])
 	return d
+}
+
+// Nobody can know which entries of an earlier version one transaction wrote.
+func TestOldEntriesGetNoNumber(t *testing.T) {
+	d := dbtest.Empty(t)
+	if err := db.MigrateTo(t.Context(), d.Owner, 11); err != nil {
+		t.Fatal(err)
+	}
+	const more = `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`
+	exec(t, d.Owner, data[3]+more+more)
+	if _, err := db.Migrate(t.Context(), d.Owner); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d.Owner, more)
+	const numbers = "select concat(write_id, '/', transaction_id is not null) from platform.audit_log order by id"
+	if got := list(t, d.Owner, numbers); !slices.Equal(got, []string{"/f", "/f", "1/t"}) {
+		t.Errorf("SYS-06/S22 got %q", got)
+	}
 }
 
 func TestMigrateFindsLostData(t *testing.T) {

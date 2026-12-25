@@ -149,16 +149,18 @@ func TestServerHasNoRight(t *testing.T) {
 	const rights = `select what from unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger', 'maintain']) what
 		where case when what in ('select', 'insert', 'update', 'references') then has_any_column_privilege('pharmaflow_app', 'platform.audit_log', what)
 			else has_table_privilege('pharmaflow_app', 'platform.audit_log', what) end
-		union all select what || ' the numbers' from unnest(array['usage', 'select', 'update']) what
-		where has_sequence_privilege('pharmaflow_app', pg_get_serial_sequence('platform.audit_log', 'id'), what)`
+		union all select what || ' the numbers of ' || col from unnest(array['usage', 'select', 'update']) what, unnest(array['id', 'write_id']) col
+		where has_sequence_privilege('pharmaflow_app', pg_get_serial_sequence('platform.audit_log', col), what)`
 	if found := list(t, pools.Owner, rights); len(found) != 0 {
 		t.Errorf("SYS-06/S1 the server may %v", found)
 	}
-	for _, right := range []string{"select", "insert", "update", "delete", "maintain", "usage"} {
+	for _, right := range []string{"select", "insert", "update", "delete", "maintain", "usage", "usage on sequence platform.audit_log_write_id_seq"} {
 		t.Run("SYS-06/S1 a later migration grants "+right, func(t *testing.T) {
 			on := " on platform.audit_log "
 			if right == "usage" {
 				on = " on sequence platform.audit_log_id_seq "
+			} else if strings.Contains(right, " on ") {
+				on = " "
 			}
 			exec(t, pools.Owner, "grant "+right+on+"to pharmaflow_app")
 			if found := list(t, pools.Owner, rights); len(found) != 1 {
@@ -207,7 +209,7 @@ func TestEntry(t *testing.T) {
 				t.Fatal(err)
 			}
 			const newest = `from platform.audit_log order by id desc limit 1`
-			if got := list(t, pools.Owner, "select (to_jsonb(audit_log) - 'id' - 'created_at')::text "+newest); got[0] != c.want {
+			if got := list(t, pools.Owner, "select (to_jsonb(audit_log) - 'id' - 'created_at' - 'write_id' - 'transaction_id')::text "+newest); got[0] != c.want {
 				t.Errorf("got  %s\nwant %s", got[0], c.want)
 			}
 			if got := list(t, pools.Owner, "select (created_at between now() - interval '1 minute' and now())::text "+newest); got[0] != "true" {
@@ -1072,4 +1074,114 @@ func TestTwoAtOnce(t *testing.T) {
 			t.Errorf("got %v, want %v", got, want)
 		}
 	})
+}
+
+// writes returns the entries as "change entity_id", those of one write together, oldest first.
+func writes(t *testing.T, owner *pgxpool.Pool) []string {
+	t.Helper()
+	return list(t, owner, `select coalesce(write_id::text, 'null') || ': ' || string_agg(concat_ws(' ', change, entity_id), ', ' order by id)
+		from platform.audit_log group by write_id order by min(id)`)
+}
+
+// numbered compares writes with want, where the numbers count from the first one that this database gives.
+func numbered(t *testing.T, owner *pgxpool.Pool, scenario string, want ...string) {
+	t.Helper()
+	if got := writes(t, owner); !slices.Equal(got, want) {
+		t.Errorf("%s got %q, want %q", scenario, got, want)
+	}
+}
+
+func TestOneNumberForOneWrite(t *testing.T) {
+	d, pools := setup(t)
+	event := "select platform.trace_event('box.seen', null, null, null)"
+	many := []string{"update stock.box set name = name || '+' where id in (1, 2)", event, "delete from stock.box where id = 2"}
+	if err := change(t, d, one, "box.changed", "", many...); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, d, db.Actor{Shop: 1, Job: "expiry"}, "box.changed", "", "update stock.box set qty = 1", event); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, db.New(pools.Owner), one, "box.changed", "", "update stock.box set qty = 2 where id = 1", event); err != nil {
+		t.Fatal(err)
+	}
+	numbered(t, pools.Owner, "SYS-06/S20", "1: update 1, update 2, event, delete 2, delete 11, delete 12", "2: update 1, event", "3: update 1, event")
+
+	t.Run("SYS-06/S20 both open at once", func(t *testing.T) {
+		exec(t, pools.Owner, "delete from platform.audit_log")
+		if err := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+			if err := audit.Event(ctx, tx, "box.seen", "", audit.Row{Table: "stock.box", ID: 1}); err != nil {
+				return err
+			}
+			if err := change(t, d, one, "box.changed", "", "update stock.box set qty = 3 where id = 1", event); err != nil { // on another connection
+				return err
+			}
+			return audit.Event(ctx, tx, "box.seen", "", audit.Row{Table: "stock.box", ID: 2})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		numbered(t, pools.Owner, "SYS-06/S20", "4: event 1, event 2", "5: update 1, event")
+	})
+	// PostgreSQL gives every transaction of one message the time at which the message came.
+	t.Run("SYS-06/S20 begun at the same moment", func(t *testing.T) {
+		exec(t, pools.Owner, "delete from platform.audit_log")
+		const save = "begin; select set_config('pf.action', 'box.changed', true), set_config('pf.staff_id', '7', true); insert into stock.quiet values (1, 1), (1, 2); commit;"
+		exec(t, pools.Owner, save+save)
+		numbered(t, pools.Owner, "SYS-06/S20", "6: insert 1, insert 2", "7: insert 1, insert 2")
+		if got := list(t, pools.Owner, "select distinct created_at::text from platform.audit_log"); len(got) != 1 {
+			t.Errorf("SYS-06/S20 they began at %v, so this proves nothing", got)
+		}
+	})
+}
+
+func TestNumberAfterAPartIsUndone(t *testing.T) {
+	d, pools := setup(t)
+	add := func(id string) string { return "insert into stock.quiet values (1, " + id + ")" }
+	if err := change(t, d, one, "quiet.added", "", "savepoint a", add("1"), "rollback to a", add("2"), "savepoint b", add("3"), "rollback to b", add("4"),
+		"savepoint c", add("5"), "release c", add("6")); err != nil {
+		t.Fatal(err)
+	}
+	numbered(t, pools.Owner, "SYS-06/S21", "2: insert 2, insert 4, insert 5, insert 6") // number 1 went with the part that was undone
+	if err := change(t, d, one, "quiet.added", "", "update stock.box set name = name where id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, d, one, "quiet.added", "", add("7")); err != nil {
+		t.Fatal(err)
+	}
+	numbered(t, pools.Owner, "SYS-06/S21", "2: insert 2, insert 4, insert 5, insert 6", "3: insert 7")
+}
+
+// A database that was restored on a new server counts its transactions from the start, so an old entry may have the same
+// number of PostgreSQL as this transaction.
+func TestNumberAfterARestore(t *testing.T) {
+	d, pools := setup(t)
+	if err := change(t, d, one, "quiet.added", "", "insert into stock.quiet values (1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, db.New(pools.Owner), one, "quiet.added", "", "update platform.audit_log set transaction_id = pg_current_xact_id(), created_at = now() - interval '1 day'",
+		"insert into stock.quiet values (1, 2), (1, 3)"); err != nil {
+		t.Fatal(err)
+	}
+	numbered(t, pools.Owner, "SYS-06/S22", "1: insert 1", "2: insert 2, insert 3")
+}
+
+func TestServerCannotChooseTheNumber(t *testing.T) {
+	d, pools := setup(t)
+	add := func(id string) string { return "insert into stock.quiet values (1, " + id + ")" }
+	if err := change(t, d, one, "quiet.added", "", add("1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"select nextval('platform.audit_log_write_id_seq')", "select setval('platform.audit_log_write_id_seq', 1)", "select last_value from platform.audit_log_write_id_seq",
+		"alter sequence platform.audit_log_write_id_seq restart", "select platform.this_write()",
+	} {
+		t.Run("SYS-06/S23 "+sql, func(t *testing.T) {
+			if err := change(t, d, one, "quiet.added", "", sql); code(err) != "42501" {
+				t.Errorf("got %v, want permission denied", err)
+			}
+		})
+	}
+	if err := change(t, d, one, "quiet.added", "", "select set_config('pf.write_id', '1', false), set_config('pf.transaction_id', '1', false)", add("2")); err != nil {
+		t.Fatal(err)
+	}
+	numbered(t, pools.Owner, "SYS-06/S23", "1: insert 1", "2: insert 2")
 }
