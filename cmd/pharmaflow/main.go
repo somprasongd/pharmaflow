@@ -311,7 +311,7 @@ func listen(ctx context.Context, pool *pgxpool.Pool, store *files.Store) (err er
 	defer stop()
 	late, wait := make(chan struct{}), patience // late is when the server waited as long as it may
 	context.AfterFunc(ctx, func() { time.AfterFunc(wait, func() { close(late) }) })
-	queue, err := jobs.Start(ctx, pool, kinds(pool)...)
+	queue, err := jobs.Start(ctx, pool, kinds(pool, store)...)
 	if err != nil {
 		return err
 	}

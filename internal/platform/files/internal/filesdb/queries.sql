@@ -1,6 +1,10 @@
 -- name: ClaimFile :one
 -- 0: not now.
-select coalesce(platform.claim_file(sqlc.arg(storage_key)::text, sqlc.arg(removing)::boolean), 0)::bigint as claim;
+select coalesce(platform.claim_file(sqlc.arg(storage_key)::text), 0)::bigint as claim;
+
+-- name: ClaimRemoval :one
+-- 0: not now.
+select coalesce(platform.claim_removal(sqlc.arg(storage_key)::text), 0)::bigint as claim;
 
 -- name: EndRemoval :exec
 select platform.end_removal(sqlc.arg(claim)::bigint);
@@ -13,3 +17,42 @@ select coalesce(platform.add_file(sqlc.arg(claim)::bigint, sqlc.arg(kind)::text,
 -- No row: there is no such file for this shop.
 select f.storage_key::text as storage_key, f.mime::text as mime, f.encryption_key::bytea as encryption_key
 from platform.open_file(sqlc.arg(id)::bigint, sqlc.arg(kind)::text) f;
+
+-- name: BeginCheck :one
+-- Goes on with the comparison that is not finished, or begins one when the last began a week ago. No row: nothing to do
+-- now, or another program does it. A time in the future comes from a clock that was set back, and does not count. After a
+-- backup was restored, and the first time, everything begins anew. When many files were missing, busy_until says when.
+-- Until it ends, the outcome is not known.
+with last as (
+  select c.*, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
+), this as (
+  select l.*, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
+  where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
+    and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
+)
+update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
+  epoch = case when this.restored then gen_random_uuid() else this.epoch end,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null,
+  after_id = case when this.fresh then 0 else this.after_id end,
+  rows_checked = case when this.fresh then 0 else this.rows_checked end,
+  missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
+  unreadable = case when this.fresh then 0 else this.unreadable end
+from this
+returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.after_id,
+  c.rows_checked::bigint as rows_checked, c.missing::bigint as missing, c.damaged::bigint as damaged,
+  c.unreadable::bigint as unreadable;
+
+-- name: SaveCheck :execrows
+-- For so many seconds nobody else may go on. Finished says that this was the last of it. No row: another program went on with it.
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + sqlc.arg(seconds)::bigint * interval '1 second',
+  finished_at = case when sqlc.arg(finished)::boolean then now() end, outcome = sqlc.narg(outcome)::text,
+  after_id = sqlc.arg(after_id)::bigint, files = sqlc.narg(files)::bigint, loose = sqlc.narg(loose)::bigint,
+  rows_checked = sqlc.arg(rows_checked)::bigint, missing = sqlc.arg(missing)::bigint, damaged = sqlc.arg(damaged)::bigint,
+  unreadable = sqlc.arg(unreadable)::bigint
+where turn = sqlc.arg(turn)::bigint;
+
+-- name: NoteFiles :one
+select platform.note_files(sqlc.arg(names)::text[], sqlc.arg(modified)::timestamptz[], sqlc.arg(seen)::timestamptz, sqlc.arg(epoch)::uuid)::bigint as loose;
+
+-- name: FilesToCheck :many
+select f.id::bigint as id, f.storage_key::text as storage_key from platform.files_to_check(sqlc.arg(after)::bigint) f;

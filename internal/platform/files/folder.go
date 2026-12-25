@@ -141,8 +141,11 @@ func (f *folder) open(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
-func (f *folder) remove(ctx context.Context, name string) error {
+func (f *folder) remove(ctx context.Context, name string, start func() error) error {
 	return f.in(ctx, name, func(root *os.Root, _ func()) error {
+		if err := start(); err != nil {
+			return err
+		}
 		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

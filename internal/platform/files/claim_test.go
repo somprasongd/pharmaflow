@@ -38,11 +38,23 @@ func (o *odd) open(ctx context.Context, name string) ([]byte, error) {
 	return o.place.open(ctx, name)
 }
 
-func (o *odd) remove(ctx context.Context, name string) error {
-	if o.removing != nil {
-		return o.removing(ctx, name)
+func (o *odd) remove(ctx context.Context, name string, start func() error) error {
+	if o.removing == nil {
+		return o.place.remove(ctx, name, start)
 	}
-	return o.place.remove(ctx, name)
+	if err := start(); err != nil {
+		return err
+	}
+	return o.removing(ctx, name)
+}
+
+func now() error { return nil }
+
+// old makes a file one that has had no row for long enough.
+func old(t *testing.T, owner *pgxpool.Pool, name string) {
+	t.Helper()
+	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = gen_random_uuid(), started_at = now();
+		insert into platform.file_loose select '`+name+`', now(), now() - interval '30 days', 4, started_at, epoch from platform.file_check`)
 }
 
 func oddly(s *Shelf) *odd {
@@ -134,6 +146,7 @@ func TestRemoveOnlyWhatNobodyHas(t *testing.T) {
 	s, owner := shelf(t)
 	o := oddly(s)
 	name := nameOf(pdf)
+	old(t, owner, name)
 	remove := func(want bool, when string) {
 		t.Helper()
 		removed, err := s.remove(t.Context(), name)
@@ -175,6 +188,7 @@ func TestRemovalThatMayStillHappen(t *testing.T) {
 		s, owner := shelf(t)
 		o := oddly(s)
 		name := nameOf(pdf)
+		old(t, owner, name)
 		if err := o.put(t.Context(), name, pdf); err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +211,7 @@ func TestRemovalThatMayStillHappen(t *testing.T) {
 		if got := text(t, owner, "select until between now() + interval '50 minutes' and now() + interval '1 hour' from platform.file_claim where removing"); got != "true" {
 			t.Errorf("files/S31 %s: it does not end after an hour: %q", what, got)
 		}
-		if err := o.place.remove(t.Context(), name); err != nil { // now it happens
+		if err := o.place.remove(t.Context(), name, now); err != nil { // now it happens
 			t.Fatal(err)
 		}
 		run(t, owner, "update platform.file_claim set until = clock_timestamp()")
@@ -247,6 +261,7 @@ func waits[T any](t *testing.T, owner *pgxpool.Pool, who string, ended <-chan T)
 func TestClaimThatEndsBeforeTheRowIsSaved(t *testing.T) {
 	s, owner := shelf(t)
 	o := oddly(s)
+	old(t, owner, nameOf(pdf))
 	type end struct {
 		removed bool
 		err     error
@@ -293,12 +308,13 @@ func TestFileRemovedMeanwhile(t *testing.T) {
 		}
 	}
 	s, owner := shelf(t)
+	old(t, owner, nameOf(pdf))
 	other, err := owner.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = other.Rollback(context.Background()) }()
-	if _, err := other.Exec(t.Context(), "select platform.claim_file($1, true)", nameOf(pdf)); err != nil {
+	if _, err := other.Exec(t.Context(), "select platform.claim_removal($1)", nameOf(pdf)); err != nil {
 		t.Fatal(err)
 	}
 	type end struct {
@@ -323,7 +339,7 @@ func TestFileRemovedMeanwhile(t *testing.T) {
 	for what, spoil := range map[string]func(o *odd){
 		"it goes after it was stored": func(o *odd) {
 			o.storing = func(ctx context.Context, name string, data []byte) error {
-				return errors.Join(o.place.put(ctx, name, data), o.place.remove(ctx, name))
+				return errors.Join(o.place.put(ctx, name, data), o.place.remove(ctx, name, now))
 			}
 		},
 		"nobody says whether it is there": func(o *odd) {

@@ -562,6 +562,7 @@ func TestBadList(t *testing.T) {
 		"too long": {{Kind: jobs.Kind("sale." + strings.Repeat("a", 61)), Do: do}},
 		"twice":    {{Kind: sold, Do: do}, {Kind: sold, Do: do}},
 		"limit":    {{Kind: sold, Do: do, Limit: -time.Second}},
+		"every":    {{Kind: sold, Do: do, Every: -time.Second}},
 		"nobody":   {{Kind: sold}},
 	} {
 		t.Run("jobs/S17 "+name, func(t *testing.T) {
@@ -616,5 +617,44 @@ func TestNobodyElseKnowsRiver(t *testing.T) {
 	}
 	if seen < 2 {
 		t.Errorf("jobs/S12 found River in %d files, so this test looks in the wrong place", seen)
+	}
+}
+
+func TestRegular(t *testing.T) {
+	d := shops(t)
+	who, held := make(chan db.Actor, 100), make(chan bool)
+	work := jobs.Work{Kind: "file.check", Every: 200 * time.Millisecond, Do: func(ctx context.Context, by db.Actor, id int64) error {
+		if id != 0 {
+			t.Errorf("jobs/S18 it gets the number %d", id)
+		}
+		who <- by
+		select {
+		case <-held:
+		case <-ctx.Done():
+		}
+		return ctx.Err()
+	}}
+	stop := start(t, d.App, work)
+	if by := wait(t, who); by != (db.Actor{Job: "file.check"}) {
+		t.Errorf("jobs/S18 it runs for %+v", by)
+	}
+	time.Sleep(2 * time.Second) // several times its interval
+	if got := ask(t, d.Owner, "select count(*) from platform.river_job"); got != "1" {
+		t.Errorf("jobs/S18 %s jobs, while the first one still runs", got)
+	}
+	held <- true
+	wait(t, who) // the next one
+	close(held)
+	stop()
+	exec1(t, d.Owner, "delete from platform.river_job")
+	for len(who) > 0 {
+		<-who
+	}
+	work.Every = 24 * time.Hour
+	start(t, d.App, work)
+	select {
+	case <-who:
+	case <-time.After(30 * time.Second):
+		t.Error("jobs/S18 it does not begin at the start, but a day later")
 	}
 }
