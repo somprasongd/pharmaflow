@@ -1080,7 +1080,7 @@ func TestMigrateThatCannotClose(t *testing.T) {
 		do(`do $$ begin execute format('revoke temporary on database %I from pharmaflow_app cascade', current_database()); end $$`)
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var screen bytes.Buffer
-		if code := run(t.Context(), []string{"migrate"}, io.Discard, &screen); code != 0 { // so only the revoke is left to do
+		if code := migrates(t, io.Discard, &screen); code != 0 { // so only the revoke is left to do
 			t.Fatal(screen.String())
 		}
 		do(`do $$ begin execute format('alter database %I set default_transaction_read_only = on', current_database()); end $$`)
@@ -1097,7 +1097,7 @@ func TestMigrateThatCannotClose(t *testing.T) {
 		done := make(chan string, 1)
 		go func() {
 			var screen bytes.Buffer
-			_ = run(t.Context(), []string{"migrate"}, io.Discard, &screen)
+			_ = migrates(t, io.Discard, &screen)
 			done <- screen.String()
 		}()
 		for tries := 0; ; tries++ {
@@ -1177,7 +1177,7 @@ func send(t *testing.T, listen, text string) net.Conn {
 func TestServerThatStops(t *testing.T) {
 	address, do, _ := prepared(t)
 	t.Setenv("PF_OWNER_DATABASE_URL", address)
-	if code := run(t.Context(), []string{"migrate"}, io.Discard, io.Discard); code != 0 {
+	if code := migrates(t, io.Discard, io.Discard); code != 0 {
 		t.Fatal("migrate failed")
 	}
 	at, err := pgx.ParseConfig(address)

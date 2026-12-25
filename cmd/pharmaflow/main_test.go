@@ -35,6 +35,18 @@ func aMinute(t *testing.T) context.Context {
 	return ctx
 }
 
+// migrates runs pharmaflow migrate, which may take two minutes, and returns the exit code.
+func migrates(t *testing.T, stdout, stderr io.Writer) int {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer stop()
+	code := run(ctx, []string{"migrate"}, stdout, stderr)
+	if ctx.Err() != nil {
+		t.Error("pharmaflow migrate did not end: ", ctx.Err())
+	}
+	return code
+}
+
 // served runs the program and returns what is in its log.
 func served(t *testing.T, address string) string {
 	t.Helper()
@@ -274,7 +286,7 @@ func TestMigrateThatFails(t *testing.T) {
 		t.Helper()
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var stdout, stderr bytes.Buffer
-		if code := run(t.Context(), []string{"migrate"}, &stdout, &stderr); code != 1 || stdout.Len() > 0 {
+		if code := migrates(t, &stdout, &stderr); code != 1 || stdout.Len() > 0 {
 			t.Errorf("exit code %d, stdout %s", code, &stdout)
 		}
 		return stderr.String()
@@ -474,7 +486,7 @@ func TestMigrateThatWorks(t *testing.T) {
 	t.Run("log/S14 it says so", func(t *testing.T) {
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var stdout, stderr bytes.Buffer
-		if code := run(t.Context(), []string{"migrate"}, &stdout, &stderr); code != 0 || stderr.Len() > 0 || !strings.Contains(stdout.String(), "ฐานข้อมูลตรงกับโปรแกรมแล้ว") {
+		if code := migrates(t, &stdout, &stderr); code != 0 || stderr.Len() > 0 || !strings.Contains(stdout.String(), "ฐานข้อมูลตรงกับโปรแกรมแล้ว") {
 			t.Error(code, &stdout, &stderr)
 		}
 	})
@@ -482,7 +494,7 @@ func TestMigrateThatWorks(t *testing.T) {
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var stderr bytes.Buffer
 		full := writer(func([]byte) (int, error) { return 0, errors.New("no space left on device") })
-		if code := run(t.Context(), []string{"migrate"}, full, &stderr); code != 0 || stderr.Len() > 0 {
+		if code := migrates(t, full, &stderr); code != 0 || stderr.Len() > 0 {
 			t.Error(code, &stderr)
 		}
 	})
@@ -490,7 +502,7 @@ func TestMigrateThatWorks(t *testing.T) {
 		t.Setenv("PF_OWNER_DATABASE_URL", address)
 		var stderr bytes.Buffer
 		breaks := writer(func([]byte) (int, error) { panic(customer) })
-		if code := run(t.Context(), []string{"migrate"}, breaks, &stderr); code != 1 || strings.Contains(stderr.String(), customer) || !strings.Contains(stderr.String(), "main_test.go:") {
+		if code := migrates(t, breaks, &stderr); code != 1 || strings.Contains(stderr.String(), customer) || !strings.Contains(stderr.String(), "main_test.go:") {
 			t.Error(code, &stderr)
 		}
 	})

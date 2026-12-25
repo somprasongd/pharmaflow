@@ -34,7 +34,7 @@ func TestMigrateWithTwoConnections(t *testing.T) {
 		t.Run(fmt.Sprint("jobs/S13 with ", c.connections), func(t *testing.T) {
 			do(fmt.Sprintf("alter database %s connection limit %d", at.Database, c.connections+1)) // and the one of this test
 			var out bytes.Buffer
-			if code := run(t.Context(), []string{"migrate"}, &out, &out); code != c.code || !strings.Contains(out.String(), c.screen) {
+			if code := migrates(t, &out, &out); code != c.code || !strings.Contains(out.String(), c.screen) {
 				t.Errorf("exit code %d, screen %s", code, &out)
 			}
 		})

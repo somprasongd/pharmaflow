@@ -248,7 +248,7 @@ func TestProgram(t *testing.T) {
 func TestKilledInTheMiddle(t *testing.T) {
 	d := shops(t)
 	program := func(name string) error {
-		cmd := exec.Command("go", "test", "-count=1", "-run=^TestProgram$", ".")
+		cmd := exec.Command("go", "test", "-count=1", "-timeout=5m", "-run=^TestProgram$", ".")
 		cmd.Env = append(os.Environ(), "PF_TEST_JOBS_PROGRAM="+d.App.Config().ConnConfig.Database, "PF_TEST_JOBS_NAME="+name)
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s: %s", name, out)

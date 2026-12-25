@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 const private = "สมหญิง ข้อมูลสมมติ Madeup-Name"
@@ -319,7 +320,7 @@ func TestSameLineAgain(t *testing.T) {
 					}
 				})
 			}
-			wg.Wait()
+			soon.Ended(t, "all that write to the log", wg.Wait)
 		})
 		if count(lines, "it failed") != 5 || !slices.Equal(left(lines), []any{"it failed", 995.0, "ERROR", "00001"}) {
 			t.Error(lines)

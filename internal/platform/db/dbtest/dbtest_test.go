@@ -41,14 +41,18 @@ func TestOnlyOnThisMachine(t *testing.T) {
 // structure is all that a migration can leave: rights, owners, columns, rules, code, and the values of all rows except
 // when they were written.
 const structure = `select 'database ' || coalesce(replace(datacl::text, datname, ''), '') || datdba::regrole from pg_database where datname = current_database()
+	union all select concat_ws(' ', 'setting', setrole::regrole, setconfig) from pg_db_role_setting where setdatabase in (0, (select oid from pg_database where datname = current_database()))
 	union all select concat_ws(' ', 'schema', nspname, nspowner::regrole, nspacl) from pg_namespace where nspname !~ '^pg_(toast|temp)'
-	union all select concat_ws(' ', 'relation', oid::regclass, relkind, relowner::regrole, relrowsecurity, relforcerowsecurity, relacl, pg_get_indexdef(oid) , reloptions) from pg_class where relkind <> 'c' and relnamespace::regnamespace::text !~ '^(pg_|information)'
+	union all select concat_ws(' ', 'relation', oid::regclass, relkind, relowner::regrole, relrowsecurity, relforcerowsecurity, relacl, pg_get_indexdef(oid), case when relkind in ('v', 'm') then pg_get_viewdef(oid) end, reloptions) from pg_class where relkind <> 'c' and relnamespace::regnamespace::text !~ '^(pg_|information)'
 	union all select concat_ws(' ', 'column', attrelid::regclass, attnum, attname, format_type(atttypid, atttypmod), attnotnull, attidentity, attacl, pg_get_expr(d.adbin, d.adrelid)) from pg_attribute join pg_class c on c.oid = attrelid left join pg_attrdef d on adrelid = attrelid and adnum = attnum where attnum > 0 and relnamespace::regnamespace::text !~ '^(pg_|information)'
 	union all select concat_ws(' ', 'constraint', conrelid::regclass, conname, pg_get_constraintdef(oid), convalidated) from pg_constraint where connamespace::regnamespace::text !~ '^(pg_|information)'
 	union all select concat_ws(' ', 'policy', polrelid::regclass, polname, polcmd, polpermissive, polroles::regrole[], pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) from pg_policy
 	union all select concat_ws(' ', 'trigger', pg_get_triggerdef(oid), tgenabled) from pg_trigger where not tgisinternal
 	union all select concat_ws(' ', 'function', oid::regprocedure, proowner::regrole, proacl, md5(pg_get_functiondef(oid))) from pg_proc where prokind <> 'a' and pronamespace::regnamespace::text !~ '^(pg_|information)'
 	union all select concat_ws(' ', 'type', oid::regtype, typtype, typowner::regrole, typacl) from pg_type where typnamespace::regnamespace::text !~ '^(pg_|information)'
+	union all select concat_ws(' ', 'value of a type', enumtypid::regtype, enumsortorder, enumlabel) from pg_enum
+	union all select concat_ws(' ', 'next number', schemaname, sequencename, last_value) from pg_sequences
+	union all select concat_ws(' ', 'comment', (pg_identify_object(classoid, objoid, objsubid)).identity, description) from pg_description where objoid >= 16384
 	union all select concat_ws(' ', 'later', defaclnamespace::regnamespace, defaclrole::regrole, defaclobjtype, defaclacl) from pg_default_acl
 	union all select concat_ws(' ', 'extension', extname, extversion) from pg_extension
 	union all select concat_ws(' ', 'version', version_id, is_applied) from public.goose_db_version
@@ -97,54 +101,54 @@ func TestDatabasesAreApart(t *testing.T) {
 	}
 }
 
-// The files can change after a test was compiled. TestTemplateIsOfThisCode starts itself once more, with a migration and
-// Go code that are not those on the disk.
+// The files can change after a test was compiled. This test starts itself with other code than what is on the disk, once
+// with a migration in which a merged drug would miss its warnings, and once with other Go code.
 func TestTemplateIsOfThisCode(t *testing.T) {
-	const marks = "select coalesce(obj_description('org'::regnamespace), 'nothing') || ' from the migration, ' || coalesce(obj_description('platform'::regnamespace), 'nothing') || ' from Go'"
-	want := "nothing from the migration, nothing from Go"
-	if os.Getenv("PF_TEST_OTHER_CODE") != "" {
-		want = "a mark from the migration, a mark from Go"
-	} else {
-		repo, dir := "../../../..", t.TempDir()
-		changed, err := os.OpenRoot(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer changed.Close()
-		other := map[string]string{}
-		for file, change := range map[string][2]string{
-			"db/migrations/00009_org_staff.sql": {"-- +goose Up\n", "-- +goose Up\ncomment on schema org is 'a mark';\n"},
-			"internal/platform/jobs/schema/schema.go": {"error { return to(ctx, pool, first) }",
-				`error { if err := to(ctx, pool, first); err != nil { return err }; _, err := pool.Exec(ctx, "comment on schema platform is 'a mark'"); return err }`},
+	const marks = "select concat_ws(', ', case when pg_get_viewdef('drugref.ingredient_main'::regclass) like '%merged_into_id%' then 'the right view' else 'the wrong view' end, coalesce(obj_description('platform'::regnamespace), 'no mark'))"
+	want := os.Getenv("PF_TEST_OTHER_CODE")
+	if want == "" {
+		want = "the right view, no mark"
+		for _, c := range [][4]string{
+			{"db/migrations/00010_drugref_central_data.sql", "m.id = coalesce(i.merged_into_id, i.id)", "m.id = i.id", "the wrong view, no mark"},
+			{"internal/platform/jobs/schema/schema.go", "error { return to(ctx, pool, first) }",
+				`error { if err := to(ctx, pool, first); err != nil { return err }; _, err := pool.Exec(ctx, "comment on schema platform is 'a mark'"); return err }`, "the right view, a mark"},
 		} {
-			text, err := fs.ReadFile(os.DirFS(repo), file)
-			if err != nil || !strings.Contains(string(text), change[0]) {
-				t.Fatalf("gate/S44 this test changes nothing in %s: %v", file, err)
-			}
-			if err := changed.WriteFile(filepath.Base(file), []byte(strings.Replace(string(text), change[0], change[1], 1)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			real, err := filepath.Abs(filepath.Join(repo, file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			other[real] = filepath.Join(dir, filepath.Base(file))
-		}
-		list, err := json.Marshal(map[string]any{"Replace": other})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := changed.WriteFile("overlay.json", list, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run=^TestTemplateIsOfThisCode$", ".")
-		cmd.Env = append(os.Environ(), "PF_TEST_OTHER_CODE=1", "GOFLAGS="+os.Getenv("GOFLAGS")+" -overlay="+filepath.Join(dir, "overlay.json"))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Errorf("gate/S44 with the other code: %v\n%s", err, out)
+			t.Run(filepath.Base(c[0]), func(t *testing.T) { withOther(t, c[0], c[1], c[2], c[3]) })
 		}
 	}
 	if got := rows(t, New(t).Owner, marks); got[0] != want {
 		t.Errorf("gate/S44 the database has %s, want %s", got[0], want)
+	}
+}
+
+// withOther runs TestTemplateIsOfThisCode in a program that is compiled with a change in one file. The file stays as it is.
+func withOther(t *testing.T, file, old, changed, want string) {
+	t.Helper()
+	path, err := filepath.Abs("../../../../" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path))
+	if err != nil || !strings.Contains(string(text), old) {
+		t.Fatalf("gate/S44 this test changes nothing in %s: %v", file, err)
+	}
+	dir := t.TempDir()
+	list, err := json.Marshal(map[string]any{"Replace": map[string]string{path: filepath.Join(dir, "changed")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := errors.Join(root.WriteFile("changed", []byte(strings.Replace(string(text), old, changed, 1)), 0o600), root.WriteFile("overlay.json", list, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=5m", "-run=^TestTemplateIsOfThisCode$", ".")
+	cmd.Env = append(os.Environ(), "PF_TEST_OTHER_CODE="+want, "GOFLAGS="+os.Getenv("GOFLAGS")+" -overlay="+filepath.Join(dir, "overlay.json"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("gate/S44 with the other code: %v\n%s", err, out)
 	}
 }
 
