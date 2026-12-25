@@ -8,7 +8,7 @@ import { Gate } from './gate'
 import { Program } from './program'
 
 // Everybody here is made up.
-const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, ...rest })
+const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', ...rest })
 type Reply = { status: number; body?: unknown } | 'no answer'
 const locked: Reply = { status: 401, body: { code: 'locked', message: 'จอล็อกอยู่' } }
 const signedOut: Reply = { status: 401, body: { code: 'signed_out', message: 'ยังไม่ได้เข้าใช้' } }
@@ -19,7 +19,7 @@ let holds: Record<string, Promise<void>>
 let sent: string[]
 beforeEach(() => {
   history.replaceState(null, '', '/dashboard')
-  replies = { '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', people: [{ id: 1, name: 'สมมติ หนึ่ง' }] } } }
+  replies = { '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [{ id: 1, name: 'สมมติ หนึ่ง' }] } } }
   holds = {}
   localStorage.clear()
   sessionStorage.clear()
@@ -475,4 +475,69 @@ test.each([['the tab', () => document.dispatchEvent(new Event('visibilitychange'
   await act(async () => { wake() })
   await settle()
   expect([title(), count('/api/device/lock'), count('/api/device/active')]).toEqual(['ใครใช้เครื่องนี้', 1, 0])
+})
+
+const worn = () => { const { theme, mode } = document.documentElement.dataset; return `${theme} ${mode}` }
+
+test('SYS-09/S16 the colours are those of the server, on the locked screen and for who unlocked, and follow a change', async () => {
+  replies['/api/device'] = { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'sea', colorMode: 'dark', people: [] } }
+  await open(locked)
+  expect([title(), worn()]).toEqual(['ใครใช้เครื่องนี้', 'sea dark'])
+  replies['/api/me'] = is(me({ theme: 'pandan', colorMode: 'light' }))
+  await comesBack()
+  expect([title(), worn()]).toEqual(['งานของ สมมติ หนึ่ง', 'pandan light'])
+  // Saved here: at once.
+  for (const [path, theme] of [['/api/settings/change', 'ruby'], ['/api/device/color-mode', 'navy']] as const) {
+    replies['/api/me'] = is(me({ theme }))
+    await act(async () => { await fetch(path) })
+    await settle()
+    expect(worn()).toBe(`${theme} light`)
+  }
+  // Saved on another device: with the next question.
+  replies['/api/me'] = is(me({ theme: 'lotus' }))
+  await pass(31)
+  expect(worn()).toBe('lotus light')
+})
+
+test('SYS-09/S20 a shorter lock time counts from the last use, and what is typed stays until then', async () => {
+  await open(is(me({ idleSeconds: 600 })))
+  await choose(find<HTMLInputElement>('input'), 'พิมพ์ค้าง')
+  await pass(100)
+  replies['/api/me'] = is(me({ idleSeconds: 180 }))
+  await pass(31)
+  expect([title(), find<HTMLInputElement>('input').value]).toEqual(['งานของ สมมติ หนึ่ง', 'พิมพ์ค้าง'])
+  await pass(55)
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-09/S20 a lock time that was saved here, and is over already, locks at once', async () => {
+  await open(is(me({ idleSeconds: 600 })))
+  await pass(130)
+  replies['/api/me'] = is(me({ idleSeconds: 120 }))
+  await act(async () => { await fetch('/api/settings/change') })
+  await pass(2)
+  expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-09/S20 a page that nobody touches hears that the server has locked, and no answer changes nothing', async () => {
+  await open(is(me()))
+  replies['/api/me'] = 'no answer'
+  await pass(31)
+  expect(title()).toBe('งานของ สมมติ หนึ่ง')
+  replies['/api/me'] = locked
+  await pass(31)
+  expect([title(), count('/api/device/active')]).toEqual(['ใครใช้เครื่องนี้', 0])
+})
+
+test('SYS-09/S19 whoever may not manage the shop finds the colour mode in their menu, and nothing of the shop', async () => {
+  replies['/api/me'] = is(me())
+  replies['/api/settings'] = { status: 200, body: { theme: 'mangosteen', colorMode: { value: 'light', isSet: false, version: 0 } } }
+  await mount(<Program />)
+  await expect.poll(() => document.querySelector('[aria-label="บัญชีของ สมมติ หนึ่ง"]')).not.toBeNull()
+  await push('บัญชีของ สมมติ หนึ่ง')
+  expect(find('[role=dialog] [role=radiogroup]').textContent).toBe('สว่างมืดตามเครื่อง')
+  expect(find('[role=dialog]').textContent).not.toContain('สีของร้าน')
+  await click(find('[role=dialog] [role=radio]:nth-of-type(2)'))
+  await push('บันทึก')
+  expect(count('/api/device/color-mode')).toBe(1)
 })

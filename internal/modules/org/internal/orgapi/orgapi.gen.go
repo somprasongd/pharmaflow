@@ -166,9 +166,10 @@ type LockScreen struct {
 
 // Me defines model for Me.
 type Me struct {
-	Device     string `json:"device"`
-	DeviceCode string `json:"deviceCode"`
-	Id         int64  `json:"id"`
+	ColorMode  ColorMode `json:"colorMode"`
+	Device     string    `json:"device"`
+	DeviceCode string    `json:"deviceCode"`
+	Id         int64     `json:"id"`
 
 	// IdleSeconds The page locks itself after this long without a key or a touch
 	IdleSeconds int32  `json:"idleSeconds"`
@@ -181,6 +182,9 @@ type Me struct {
 	// Shop The name. It can change while somebody works
 	Shop   string `json:"shop"`
 	ShopId int64  `json:"shopId"`
+
+	// Theme An id in design-system/tokens.mjs
+	Theme string `json:"theme"`
 }
 
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON

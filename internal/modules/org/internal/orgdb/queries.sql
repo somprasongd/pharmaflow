@@ -236,12 +236,23 @@ insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.
 on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by;
 
 -- name: LockIdle :exec
--- Locks who was idle for too long: this person, or null for everybody in the shop. Before the time that they have
--- changes, they ended back then, as org.session_of does at the next request. After it the others end now, because until
--- now they had more time, and without the 30 seconds: org.session_of would write down a moment before the change.
-update org.staff_unlock u set locked_at = case when sqlc.arg(is_new)::boolean then now() else u.active_at + org.idle_limit(u.shop_id, u.staff_id) end, locked_why = 'idle'
+-- Before a lock time changes. Locks who was idle for too long: this person, or null for everybody in the shop. They
+-- ended back then, as org.session_of does at the next request.
+update org.staff_unlock u set locked_at = u.active_at + org.idle_limit(u.shop_id, u.staff_id), locked_why = 'idle'
 where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce(sqlc.narg(staff)::bigint, u.staff_id)
-  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - case when sqlc.arg(is_new)::boolean then interval '0' else interval '30 seconds' end;
+  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - interval '30 seconds';
+
+-- name: IdleLimits :many
+-- What the others have until it changes.
+select u.id, extract(epoch from org.idle_limit(u.shop_id, u.staff_id))::integer as seconds from org.staff_unlock u
+where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce(sqlc.narg(staff)::bigint, u.staff_id) and org.idle_limit(u.shop_id, u.staff_id) is not null;
+
+-- name: LockShortened :exec
+-- After it changed. Who has less time now and is over it ends now, because until now they had more, and without the 30
+-- seconds: org.session_of would write down a moment before the change.
+update org.staff_unlock u set locked_at = now(), locked_why = 'idle'
+where u.shop_id = org.shop() and u.locked_at is null
+  and org.idle_limit(u.shop_id, u.staff_id) < make_interval(secs => (sqlc.arg(seconds)::integer[])[array_position(sqlc.arg(ids)::bigint[], u.id)]) and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id);
 
 -- name: ReadColorMode :one
 select coalesce(d.color_mode, 'light')::text as value, (d.color_mode is not null)::boolean as is_set, d.version

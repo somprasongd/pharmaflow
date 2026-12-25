@@ -95,6 +95,14 @@ export function inWords({ options, unit = '' }: FieldInfo, text = '') {
   return options?.find(([value]) => value === text)?.[1] ?? (text ? `${text}${unit}` : UNKNOWN)
 }
 
+/** A refusal is an error here, so the forms and what was typed in them outlive an answer that went wrong. */
+export async function loaded<Answer extends { status: number; data: unknown }>(asked: Promise<Answer>): Promise<Extract<Answer, { status: 200 }>['data']> {
+  // What the browser says when nothing answers is in English.
+  const answer = await asked.catch(() => undefined)
+  if (answer?.status !== 200) throw new Error((answer?.data as Partial<Problem> | undefined)?.message || unreachable)
+  return answer.data
+}
+
 export type Failure = {
   title: string
   lines: string[]

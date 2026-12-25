@@ -38,10 +38,22 @@ func (s *Service) stayActive(ctx context.Context, at Session) error {
 	return s.db.Write(ctx, at.Actor, func(ctx context.Context, tx *db.Tx) error { return orgdb.New(tx).StayActive(ctx, at.unlock) })
 }
 
+// look is the theme of the shop and the colour mode of the device.
+type look struct{ theme, mode string }
+
+func readLook(ctx context.Context, q *orgdb.Queries, device int64) (look, error) {
+	shop, err := q.ReadSettings(ctx, []string{themeKey})
+	if err != nil {
+		return look{}, err
+	}
+	mode, err := q.ReadColorMode(ctx, device)
+	return look{shop[0].Value, mode.Value}, err
+}
+
 type lockScreen struct {
 	shop, device string
-	theme, mode  string
-	people       []orgdb.ListPeopleRow
+	look
+	people []orgdb.ListPeopleRow
 }
 
 // lockScreen is what a locked device may know: names to choose from, and nothing else about anybody, and how it should look.
@@ -57,23 +69,35 @@ func (s *Service) lockScreen(ctx context.Context, at Session) (l lockScreen, err
 		if l.shop, err = q.ShopName(ctx); err != nil {
 			return err
 		}
-		look, err := q.ReadSettings(ctx, []string{themeKey})
-		if err != nil {
+		if l.look, err = readLook(ctx, q, at.Device); err != nil {
 			return err
 		}
-		mode, err := q.ReadColorMode(ctx, at.Device)
-		if err != nil {
-			return err
-		}
-		l.theme, l.mode = look[0].Value, mode.Value
 		l.people, err = q.ListPeople(ctx)
 		return err
 	})
 	return l, err
 }
 
+// beforeNewLimits is for a change of lock times: of this person, or nil for everybody in the shop. The one that it
+// returns has to run after the change.
+func beforeNewLimits(ctx context.Context, q *orgdb.Queries, staff *int64) (after func() error, err error) {
+	if err := q.LockIdle(ctx, staff); err != nil {
+		return nil, err
+	}
+	all, err := q.IdleLimits(ctx, staff)
+	if err != nil {
+		return nil, err
+	}
+	var was orgdb.LockShortenedParams
+	for _, one := range all {
+		was.Ids, was.Seconds = append(was.Ids, one.ID), append(was.Seconds, one.Seconds)
+	}
+	return func() error { return q.LockShortened(ctx, was) }, nil
+}
+
 type myself struct {
-	name, shop  string
+	name, shop string
+	look
 	device      orgdb.ReadDeviceRow
 	idleSeconds int32
 	roles       []string
@@ -94,7 +118,10 @@ func (s *Service) me(ctx context.Context, who Caller) (m myself, err error) {
 		if m.shop, err = q.ShopName(ctx); err != nil {
 			return err
 		}
-		m.device, err = q.ReadDevice(ctx, who.Device)
+		if m.device, err = q.ReadDevice(ctx, who.Device); err != nil {
+			return err
+		}
+		m.look, err = readLook(ctx, q, who.Device)
 		return err
 	})
 	return m, err

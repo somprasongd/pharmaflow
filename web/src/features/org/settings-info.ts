@@ -1,0 +1,41 @@
+import { entityForm, shopForm } from './shop-form'
+
+/** As in design-system/tokens.mjs. A test compares them. */
+export const themes = [
+  { id: 'mangosteen', name: 'มังคุด', use: 'ค่าเริ่มต้น ร้านที่ยังไม่มีสีประจำ' },
+  { id: 'pandan', name: 'ใบเตย', use: 'ร้านป้ายเขียว ร้านสมุนไพร' },
+  { id: 'sea', name: 'น้ำทะเล', use: 'ร้านสีเขียวน้ำทะเล คลินิก' },
+  { id: 'sky', name: 'ฟ้าใส', use: 'ร้านป้ายฟ้า' },
+  { id: 'navy', name: 'กรมท่า', use: 'ร้านป้ายน้ำเงิน ร้านหลายสาขา' },
+  { id: 'butterfly', name: 'อัญชัน', use: 'ร้านสีม่วง' },
+  { id: 'lotus', name: 'กลีบบัว', use: 'ร้านสีชมพู ร้านที่ขายความงามด้วย' },
+  { id: 'ruby', name: 'ทับทิม', use: 'ร้านป้ายแดง' },
+  { id: 'cinnamon', name: 'อบเชย', use: 'ร้านป้ายส้ม ทอง เหลือง น้ำตาล' },
+  { id: 'graphite', name: 'กราไฟต์', use: 'ร้านที่โลโก้หลายสี' },
+  { id: 'contrast', name: 'คมชัดสูง', use: 'คนสายตาไม่ดี จอเก่า ร้านแสงจ้า' },
+]
+
+type Options = [value: string, text: string][]
+export const textIn = (options: Options, value: string) => options.find(([each]) => each === value)?.[1] ?? value
+
+const minutes = (most: number, usual: number): Options => Array.from({ length: most }, (_, i) => [`${i + 1}`, `${i + 1} นาที${i + 1 === usual ? ' (ค่าเริ่มต้น)' : ''}`])
+/** The limits and defaults of the server, in db/migrations/00019_org_settings.sql. */
+export const lockTimes = [
+  { key: 'pharmacist_lock_minutes', label: 'เภสัชกร และคนที่ได้สิทธิ์ของเภสัชกร', options: minutes(5, 2) },
+  { key: 'other_lock_minutes', label: 'คนอื่น', options: minutes(15, 10) },
+]
+export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
+
+export type SettingId = 'shop' | 'entity' | 'theme' | 'lock' | 'mode'
+const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
+/** What finds each of them: its name, and other words that people use. */
+const words: Record<SettingId, string> = {
+  shop: `ข้อมูลร้าน ${labels(shopForm)} โทรศัพท์ มือถือ สาขา address phone license`,
+  entity: `นิติบุคคลและภาษี ผู้เสียภาษีและ VAT ${labels(entityForm)} บริษัท บัตรประชาชน แวต ภาษีมูลค่าเพิ่ม tax`,
+  theme: `สีของร้าน ธีม theme color ${themes.map(({ name, use }) => `${name} ${use}`).join(' ')}`,
+  lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
+  mode: 'โหมดสี สว่าง มืด ตามเครื่อง กลางคืน ถนอมสายตา หน้าจอ dark light mode',
+}
+
+const plain = (text: string) => text.normalize('NFC').toLowerCase()
+export const isFound = (id: SettingId, typed: string) => plain(typed).split(/\s+/).every((word) => plain(words[id]).includes(word))

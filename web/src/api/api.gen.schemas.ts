@@ -399,6 +399,9 @@ export interface Me {
   deviceCode: string;
   /** The page locks itself after this long without a key or a touch */
   idleSeconds: number;
+  /** An id in design-system/tokens.mjs */
+  theme: string;
+  colorMode: ColorMode;
 }
 
 /**

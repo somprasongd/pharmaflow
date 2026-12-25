@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
 import { Avatar } from '@/features/org/avatar'
 import { ChangePin } from '@/features/org/new-pin'
+import { ColorModeForm } from '@/features/org/settings-page'
 import { roleNames } from '@/features/org/staff-form'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -26,6 +27,7 @@ export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
             <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>
+            <div className="border-t border-border pt-3"><ColorModeForm /></div>
           </div>
         </DialogContent>
       </Dialog>

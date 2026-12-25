@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { LegalEntityDetails, Shop, ShopDetails } from '@/api/api.gen.schemas'
 import { choose, click, described, find, mount, press, scan } from '@/ui/testing'
 import { percentOf, rateOf } from './shop-form'
-import { ShopPage } from './shop-page'
+import { ShopForms } from './shop-page'
 
 // The shop, the company and every number are made up.
 const details: ShopDetails = { name: 'ร้านสมมติ', addressShort: '1 ถนนสมมติ', taxAddress: null, province: 'จังหวัดสมมติ', phone: '000', licenseNo: 'สมมติ 1', licenseHours: null, taxBranch: null }
@@ -52,7 +52,7 @@ beforeEach(() => {
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
 async function open() {
-  await mount(<QueryClientProvider client={new QueryClient()}><ShopPage title="ร้าน เครื่อง และระบบ" /></QueryClientProvider>)
+  await mount(<QueryClientProvider client={new QueryClient()}><ShopForms /></QueryClientProvider>)
   await settle()
 }
 const text = () => document.body.textContent

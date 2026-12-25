@@ -1,6 +1,8 @@
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group'
-import type { KeyboardEvent } from 'react'
+import { Check } from 'lucide-react'
+import { useContext, type KeyboardEvent, type ReactNode } from 'react'
+import { Saving } from './saving'
 
 /** A few choices side by side, in one frame. */
 export function RadioGroup({ className = '', ...rest }: Omit<RadioGroupPrimitive.Props<string | null>, 'className'> & { className?: string }) {
@@ -20,5 +22,19 @@ export function RadioGroupItem({ className = '', ...rest }: Omit<Radio.Root.Prop
       {...rest}
       className={`relative inline-flex min-h-control-sm cursor-pointer items-center border-input px-3.5 font-display text-md font-semibold not-first-of-type:border-l first-of-type:rounded-l-md last-of-type:rounded-r-md focus-visible:z-10 not-data-checked:not-data-disabled:hover:bg-secondary not-data-checked:not-data-disabled:hover:text-secondary-foreground data-checked:bg-primary data-checked:text-primary-foreground data-disabled:cursor-not-allowed data-disabled:bg-muted data-disabled:text-muted-foreground ${className}`}
     />
+  )
+}
+
+/** Choices that need a picture or a line about each of them. */
+export function RadioCards({ value, onChange, children, ...rest }: { value: string; onChange: (value: string) => void; children: ReactNode; 'aria-label': string }) {
+  return <RadioGroupPrimitive {...rest} value={value} readOnly={useContext(Saving)} onValueChange={onChange} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{children}</RadioGroupPrimitive>
+}
+
+export function RadioCard({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <Radio.Root value={value} onKeyDown={confirmForm} className="flex min-h-control-lg cursor-pointer items-center gap-3 rounded-md border border-input p-2.5 text-left not-data-checked:hover:bg-muted data-checked:border-link data-checked:bg-accent data-checked:text-accent-foreground data-checked:inset-ring data-checked:inset-ring-link">
+      {children}
+      <Radio.Indicator><Check className="size-5" /></Radio.Indicator>
+    </Radio.Root>
   )
 }

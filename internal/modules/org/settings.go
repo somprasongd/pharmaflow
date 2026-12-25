@@ -82,15 +82,16 @@ func (s *Service) changeSetting(ctx context.Context, who db.Actor, key, value st
 		if err := audit.Do(ctx, tx, about.action, ""); err != nil {
 			return err
 		}
+		after := func() error { return nil }
 		if about.isLockTime {
-			if err := q.LockIdle(ctx, orgdb.LockIdleParams{}); err != nil {
+			if after, err = beforeNewLimits(ctx, q, nil); err != nil {
 				return err
 			}
 		}
-		if err := q.SaveSetting(ctx, orgdb.SaveSettingParams{Key: key, Value: value, By: who.Staff}); err != nil || !about.isLockTime {
+		if err := q.SaveSetting(ctx, orgdb.SaveSettingParams{Key: key, Value: value, By: who.Staff}); err != nil {
 			return err
 		}
-		return q.LockIdle(ctx, orgdb.LockIdleParams{IsNew: true})
+		return after()
 	})
 	if db.Violated(err) == "shop_setting_known" {
 		return problem.Wrong(problem.Field{Name: "value", Message: about.wrong})
