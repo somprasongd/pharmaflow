@@ -189,3 +189,28 @@ values (org.organization(), sqlc.arg(staff), sqlc.arg(hash), now() + interval '1
 -- name: AddPin :exec
 insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint)
 values (org.organization(), sqlc.arg(staff), nullif(sqlc.arg(code)::bigint, 0), sqlc.arg(hash), sqlc.arg(hint_salt), sqlc.arg(hint));
+
+-- name: ReadShop :one
+select h.name, h.address_short, h.tax_address, h.province, h.phone, h.license_no, h.license_hours, h.tax_branch, h.version from org.shop h where h.id = org.shop();
+
+-- name: ReadLegalEntity :one
+select e.kind, e.name, e.tax_id, e.vat_registered, e.vat_rate, e.version from org.legal_entity e where e.id = org.legal_entity();
+
+-- name: OtherShops :one
+select o.shops::bigint as shops, o.mine::boolean as mine from org.other_shops() o;
+
+-- name: LockShop :exec
+-- Before ReadShop, so that two people who save the same form come one after the other.
+select from org.shop h where h.id = org.shop() for no key update;
+
+-- name: LockLegalEntity :exec
+select from org.legal_entity e where e.id = org.legal_entity() for no key update;
+
+-- name: SaveShop :exec
+update org.shop set name = sqlc.arg(name), address_short = sqlc.narg(address_short), tax_address = sqlc.narg(tax_address), province = sqlc.narg(province),
+  phone = sqlc.narg(phone), license_no = sqlc.narg(license_no), license_hours = sqlc.narg(license_hours), tax_branch = sqlc.narg(tax_branch),
+  version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where id = org.shop();
+
+-- name: SaveLegalEntity :exec
+update org.legal_entity set kind = sqlc.narg(kind), name = sqlc.arg(name), tax_id = sqlc.narg(tax_id), vat_registered = sqlc.narg(vat_registered),
+  vat_rate = sqlc.narg(vat_rate), version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where id = org.legal_entity();

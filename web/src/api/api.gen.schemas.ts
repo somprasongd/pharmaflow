@@ -149,6 +149,115 @@ export interface Staff {
   left?: StaffLeft;
 }
 
+/**
+ * What receipts, tax documents and labels show. Null: not known
+ */
+export interface ShopPrinted {
+  name: string;
+  /** @nullable */
+  addressShort: string | null;
+  /** @nullable */
+  taxAddress: string | null;
+  /** @nullable */
+  phone: string | null;
+  /** @nullable */
+  licenseNo: string | null;
+  /** @nullable */
+  taxBranch: string | null;
+  legalName: string;
+  /** Only when it is known and the legal entity is registered for VAT */
+  taxId?: string;
+  /** @nullable */
+  vatRegistered: boolean | null;
+  /**
+     * In hundredths of a percent: 700 is 7%
+     * @nullable
+     */
+  vatRate: number | null;
+}
+
+/**
+ * Null: not known
+ */
+export interface ShopDetails {
+  name: string;
+  /**
+     * For receipts and labels
+     * @nullable
+     */
+  addressShort: string | null;
+  /**
+     * For tax documents
+     * @nullable
+     */
+  taxAddress: string | null;
+  /** @nullable */
+  province: string | null;
+  /** @nullable */
+  phone: string | null;
+  /** @nullable */
+  licenseNo: string | null;
+  /**
+     * As the licence of the shop says
+     * @nullable
+     */
+  licenseHours: string | null;
+  /** @nullable */
+  taxBranch: string | null;
+}
+
+export interface ShopChange {
+  /** The one that came with the form */
+  version: number;
+  details: ShopDetails;
+}
+
+/**
+ * Null: not known
+ */
+export interface LegalEntityDetails {
+  /**
+     * person or company
+     * @nullable
+     */
+  kind: string | null;
+  name: string;
+  /**
+     * 13 digits. Of a person it is the number of the ID card
+     * @nullable
+     */
+  taxId: string | null;
+  /** @nullable */
+  vatRegistered: boolean | null;
+  /**
+     * In hundredths of a percent: 700 is 7%. Only when registered for VAT
+     * @nullable
+     */
+  vatRate: number | null;
+}
+
+export interface LegalEntityChange {
+  /** The one that came with the form */
+  version: number;
+  details: LegalEntityDetails;
+}
+
+/**
+ * Only for who may manage the shop
+ */
+export interface ShopForms {
+  shop: ShopChange;
+  /** Only for who may change it, as the owner of all other shops of the legal entity */
+  legalEntity?: LegalEntityChange;
+  /** How many other shops share the details of the legal entity. A change holds for them too */
+  otherShops: number;
+}
+
+export interface Shop {
+  printed: ShopPrinted;
+  forms?: ShopForms;
+}
+
 export interface OwnerAccount {
   login: string;
   password: string;

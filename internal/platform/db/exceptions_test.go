@@ -34,8 +34,8 @@ const (
 // (ADR 0028). So does payroll.payroll_rule, which is the same for everyone (everyoneSees).
 var ownRules = map[string]ownRule{
 	"org.organization": {"it is the group itself, and nobody changes it yet", []string{"r permissive {0} (id = ( SELECT org.organization() AS organization)) -"}},
-	"org.legal_entity": {"it is the legal entity itself: one does not see the others of the group", []string{"r permissive {0} (id = ( SELECT org.legal_entity() AS legal_entity)) -"}},
-	"org.shop":         {"it is the shop itself, so its id is what a transaction may read", []string{"r permissive {0} (id = ANY (( SELECT org.shops() AS shops)::bigint[])) -"}},
+	"org.legal_entity": {"it is the legal entity itself: one does not see or change the others of the group", []string{"w permissive {0} (id = ( SELECT org.legal_entity() AS legal_entity)) -", "r permissive {0} (id = ( SELECT org.legal_entity() AS legal_entity)) -"}},
+	"org.shop":         {"it is the shop itself, so its id is what a transaction may read, and only its own shop may change", []string{"w permissive {0} ((id = org.shop()) AND (id = ANY (( SELECT org.shops() AS shops)::bigint[]))) -", "r permissive {0} (id = ANY (( SELECT org.shops() AS shops)::bigint[])) -"}},
 }
 
 // Every table that says who owns a row but not which shop, those of payroll also when a row names a shop (ADR 0030),
@@ -73,6 +73,10 @@ var doors = map[string]door{
 		"refuses a second active person with the same name in a shop where both still work, shows only that, and the server may not call it (SYS-02/S20)"},
 	"org.keep_old_name()": {"2d56a13aa25630c1600c623ec93c748de5c203f83c9fc14f26f59ef20de60fd6",
 		"keeps the old name and licence number of the row that changed, shows nothing, and the server may not call it (SYS-02/S25)"},
+	"org.keep_old_entity()": {"4e3ef19af226e16e024f33431236e525fc27832a46546ea81d241d67b9681543",
+		"keeps the old name and tax number of the row that changed, shows nothing, and the server may not call it (SYS-01/S10)"},
+	"org.other_shops()": {"5ae00c46401a2503eda583f05cad115af77432c02246dccaf00e255586d36fc6",
+		"shows how many other shops the legal entity of the transaction has, and whether the one who works owns and may manage them all. None and no without a scope (SYS-01/S7)"},
 	"org.keep_account()": {"76a5d370e8d5b600612537a6beb6fe94ba8ef7ed980f427d786f5b2ee340a609",
 		"refuses the change that takes the last owner with an account from a shop, shows nothing, and the server may not call it (SYS-03/S9)"},
 	"org.end_unlocks()": {"8a324f8468a1be3908a48a0e8951d2a503afb050e254003f8c153a03ec7f6ce9",
