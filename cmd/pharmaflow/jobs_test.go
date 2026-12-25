@@ -104,7 +104,11 @@ func TestServerStopsInTime(t *testing.T) {
 				t.Fatal(err)
 			}
 			patience = c.patience
-			kinds = func(pool *pgxpool.Pool) []jobs.Work { return []jobs.Work{{Kind: "sale.sold", Do: c.do(pool)}} }
+			var pool *pgxpool.Pool // of the server, once it answers
+			kinds = func(p *pgxpool.Pool) []jobs.Work {
+				pool = p
+				return []jobs.Work{{Kind: "sale.sold", Do: c.do(p)}}
+			}
 			dir := t.TempDir()
 			t.Setenv("PF_LOG_DIR", dir)
 			t.Setenv("PF_DATABASE_URL", asServer(t, at.Database))
@@ -156,12 +160,32 @@ func TestServerStopsInTime(t *testing.T) {
 				}
 			}
 			if c.asks {
+				// The request gets a connection that is open and never asked anything, so that its query waits for the
+				// lock. One that is still being opened is not in use: the pool gives it up at once.
+				pool.Reset()
+				var open []*pgxpool.Conn
+				for range 3 { // the queue may take some
+					conn, err := pool.Acquire(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					open = append(open, conn)
+				}
 				do("begin")
-				do("lock table pg_catalog.pg_proc in access exclusive mode") // a new connection waits for it
-				do("select pg_terminate_backend(pid) from pg_stat_activity where usename = 'pharmaflow_app' and datname = current_database()")
-				time.Sleep(1100 * time.Millisecond)
+				do("lock table pg_catalog.pg_proc in access exclusive mode")
+				for _, conn := range open {
+					conn.Release()
+				}
 				go func() { _, _ = ask() }()
-				time.Sleep(300 * time.Millisecond)
+				do(`do $$ begin
+					for i in 1..2000 loop
+						perform pg_stat_clear_snapshot();
+						if exists (select from pg_stat_activity where datname = current_database() and query like '%DatabaseVersion%'
+							and wait_event_type = 'Lock' and pid <> pg_backend_pid()) then return; end if;
+						perform pg_sleep(0.01);
+					end loop;
+					raise 'the request does not wait for the lock';
+				end $$`)
 			}
 			begin := time.Now()
 			stop()
