@@ -19,7 +19,7 @@ pharmaflow/
 ├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
-│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), disk (เตือนก่อนดิสก์เต็ม), auth, audit, files, jobs, log, money, problem (ข้อผิดพลาดที่ผู้เรียกอ่านได้), thaidate
+│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), disk (เตือนก่อนดิสก์เต็ม), auth, audit, files, jobs, log, money, problem (ข้อผิดพลาดที่ผู้เรียกอ่านได้), soon (การทดสอบรอแบบมีกำหนด), thaidate
 │  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
 │  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
 │  └─ setup/                ติดตั้ง เปลี่ยนรุ่น ถอน
