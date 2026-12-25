@@ -48,9 +48,9 @@ create function t.decide(c text, entity bigint default 1, d text default 'accept
 create function t.copy(item bigint, new_code text) returns bigint language plpgsql as $$
 declare p bigint;
 begin
-  insert into catalog.product (organization_id, code, item_id, item_revision_id, seen_release_id, kind, trade_name, name_th, generic_name, strength_text, dosage_form, size_text, content_amount, content_unit, manufacturer, importer, country,
+  insert into catalog.product (organization_id, code, item_id, item_revision_id, seen_release_id, kind, trade_name, name_th, generic_name, strength_text, dosage_form, size_text, color_text, brand, model, has_expiry, has_serial, warranty_months, content_amount, content_unit, manufacturer, importer, country,
       registration_kind, registration_no, storage, is_kit, has_ingredient, ingredients_complete, tax_type)
-    select 1, new_code, i.id, r.id, t.now(), i.kind, r.trade_name, r.name_th, r.generic_name, r.strength_text, r.dosage_form, r.size_text, r.content_amount, r.content_unit, r.manufacturer, r.importer, r.country,
+    select 1, new_code, i.id, r.id, t.now(), i.kind, r.trade_name, r.name_th, r.generic_name, r.strength_text, r.dosage_form, r.size_text, r.color_text, r.brand, r.model, r.has_expiry, r.has_serial, r.warranty_months, r.content_amount, r.content_unit, r.manufacturer, r.importer, r.country,
       r.registration_kind, r.registration_no, r.storage, r.is_kit, r.has_ingredient, r.ingredients_complete, 'vat'
     from drugref.item i join drugref.item_revision r on r.id = i.current_revision_id where i.id = item returning id into p;
   insert into catalog.product_ingredient select p, g.position, n.name_en, g.ingredient_id, g.strength, g.strength_unit, g.per_amount, g.per_unit

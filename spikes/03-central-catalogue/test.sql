@@ -51,6 +51,20 @@ insert into stock.lot (shop_id, product_id) values (1, 1);
 select t.ok('ล็อตที่ไม่รู้ทุนและวันหมดอายุเป็น null', (select num_nulls(unit_cost, exp_date, lot_no) = 3 from stock.lot));
 select t.refused('สาขา 2 อ้างล็อตของสาขา 1', $$insert into stock.stock_balance values (2, 1, 'sellable', 5)$$, 'foreign key');
 
+-- Goods that are not drugs
+insert into catalog.product_group (organization_id, name) values (1, 'ที่พยุงเข่าสมมติ');
+insert into catalog.product (organization_id, code, kind, trade_name, size_text, group_id, has_ingredient, has_expiry, tax_type) values (1, 'G1', 'medical_supply', 'ที่พยุงเข่าสมมติ', 'M', 1, false, false, 'vat'), (1, 'G2', 'medical_supply', 'ที่พยุงเข่าสมมติ', 'L', 1, false, false, 'vat');
+insert into catalog.product (organization_id, code, kind, trade_name, has_ingredient, has_expiry, has_serial, tax_type) values (1, 'G3', 'food', 'เครื่องดื่มสมมติ', false, true, false, 'vat'), (1, 'G4', 'other', 'พวงกุญแจสมมติ', false, false, false, 'vat'), (1, 'G5', 'medical_supply', 'เครื่องวัดสมมติ', false, false, true, 'vat');
+select t.ok('ของที่ไม่ใช่ยาไม่มีสูตร ไม่เชื่อมฉลากหรือคำเตือน', (select count(*) = 5 and count(formula) = 0 from catalog.product_formula f join catalog.product p on p.id = f.product_id where p.code like 'G_'));
+select t.ok('หลายไซซ์แยกสต็อกแต่รู้ว่าเป็นของกลุ่มเดียวกัน', (select count(*) = 2 from catalog.product where group_id = 1));
+insert into stock.lot (shop_id, product_id, supplier_id, consigned) select 1, id, 5, true from catalog.product where code = 'G4';
+insert into stock.lot (shop_id, product_id, supplier_id, unit_cost) select 1, id, 5, 4000 from catalog.product where code = 'G4';
+select t.ok('สินค้าเดียวกันมีทั้งของฝากขายและของร้านได้ แยกด้วยล็อต', (select count(*) filter (where consigned) = 1 and count(*) = 2 from stock.lot l join catalog.product p on p.id = l.product_id where p.code = 'G4'));
+select t.refused('ของฝากขายที่ไม่รู้ว่าของใคร', $$insert into stock.lot (shop_id, product_id, consigned) values (1, 1, true)$$, 'check constraint');
+select t.refused('ส่วนแบ่งฝากขายทั้งสองแบบพร้อมกัน', $$insert into purchase.consignment_term (shop_id, supplier_id, product_id, pay_satang, shop_share, starts_on) values (1, 5, 1, 100, 30, '2027-01-01')$$, 'check constraint');
+insert into stock.serial (shop_id, lot_id, serial_no, status) values (1, 1, 'SN-1', 'in_stock');
+select t.refused('เลขเครื่องซ้ำในล็อต', $$insert into stock.serial (shop_id, lot_id, serial_no, status) values (1, 1, 'SN-1', 'in_stock')$$, 'unique');
+
 -- ---------------------------------------------------------------- labels, warnings, interactions
 insert into drugref.language values ('en', 'อังกฤษ', 'ltr'), ('ar', 'อาหรับ', 'rtl');
 insert into drugref.phrase (revision_id, part, text_th) values (t.content('PHR-00001', 'phrase'), 'usage', 'ข้อความสมมติ {n} หน่วย วันละ {times} ครั้ง'), (t.content('PHR-00002', 'phrase'), 'warning', 'คำเตือนสมมติ ๓๐ นาที');

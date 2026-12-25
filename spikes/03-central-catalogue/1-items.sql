@@ -38,11 +38,18 @@ create table drugref.item_category (
   check (parent_id <> id)
 );
 
+-- One thing in many sizes or colours: a knee support in S, M and L. Each is an item with its own barcode and stock.
+create table drugref.item_group (
+  id   bigint generated always as identity primary key,
+  code text not null unique,
+  name text not null
+);
+
 -- What the item is. What it says is in item_revision, which never changes once written.
 create table drugref.item (
   id                  bigint generated always as identity primary key,
   code                text not null unique, -- ITM-000001
-  kind                text not null check (kind in ('drug', 'medical_supply', 'supplement', 'cosmetic', 'other')),
+  kind                text not null check (kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other')),
   status              text not null default 'active' check (status in ('active', 'discontinued')),
   replaced_by_id      bigint references drugref.item,
   current_revision_id bigint,
@@ -56,20 +63,27 @@ create table drugref.item_revision (
   release_id           bigint not null references drugref.release,
   source               text not null, -- where this comes from
   category_id          bigint references drugref.item_category,
+  group_id             bigint references drugref.item_group,
+  brand                text,
+  model                text,    -- of a device
   trade_name           text not null,
   name_th              text,
   generic_name         text,
   strength_text        text,    -- as it is written on the box
   dosage_form          text,
-  size_text            text,    -- supplies: 5 x 5 cm, size M
+  size_text            text,    -- 5 x 5 cm, size M
+  color_text           text,    -- a shade of a cosmetic
   content_amount       numeric check (content_amount > 0), -- 60 mL in one bottle. Null: a tablet, or not known
   content_unit         text,
   manufacturer         text,
   importer             text,
   country              text,
-  registration_kind    text check (registration_kind in ('drug', 'device', 'food', 'cosmetic')),
+  registration_kind    text check (registration_kind in ('drug', 'herbal', 'device', 'food', 'cosmetic', 'hazardous')),
   registration_no      text,
   storage              text check (storage in ('room', 'cool', 'refrigerated', 'frozen')), -- null: not known
+  has_expiry           boolean, -- false: a walking stick, a souvenir. Null: not known
+  has_serial           boolean not null default false, -- each piece has its own number: a blood pressure monitor
+  warranty_months      int check (warranty_months > 0),
   is_kit               boolean not null default false, -- several drugs in one pack. It gets no formula, so no label
   has_ingredient       boolean, -- false: a supply. Null: not known, so it cannot be checked
   ingredients_complete boolean not null default false, -- somebody confirmed that item_ingredient leaves none out
@@ -159,6 +173,13 @@ create table catalog.shop_category (
   check (parent_id <> id)
 );
 
+create table catalog.product_group (
+  id              bigint generated always as identity primary key,
+  organization_id bigint not null references org.organization,
+  name            text not null,
+  unique (organization_id, id)
+);
+
 -- Everything is copied, so a product reads the same whether it came from the centre or not, and new central data
 -- changes nothing in it.
 create table catalog.product (
@@ -170,21 +191,27 @@ create table catalog.product (
   item_revision_id     bigint,
   seen_release_id      bigint references drugref.release, -- the shop has looked at the changes up to this one
   -- copied, and the shop may change it
-  kind                 text not null check (kind in ('drug', 'medical_supply', 'supplement', 'cosmetic', 'other')),
+  kind                 text not null check (kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other')),
   trade_name           text not null,
   name_th              text,
   generic_name         text,
   strength_text        text,
   dosage_form          text,
   size_text            text,
+  color_text           text,
+  brand                text,
+  model                text,
   content_amount       numeric check (content_amount > 0),
   content_unit         text,
   manufacturer         text,
   importer             text,
   country              text,
-  registration_kind    text check (registration_kind in ('drug', 'device', 'food', 'cosmetic')),
+  registration_kind    text check (registration_kind in ('drug', 'herbal', 'device', 'food', 'cosmetic', 'hazardous')),
   registration_no      text,
   storage              text check (storage in ('room', 'cool', 'refrigerated', 'frozen')),
+  has_expiry           boolean, -- false: receiving does not ask for a date
+  has_serial           boolean not null default false,
+  warranty_months      int check (warranty_months > 0),
   is_kit               boolean not null default false,
   has_ingredient       boolean, -- null: not known, so "ตรวจไม่ได้"
   ingredients_complete boolean not null default false,
@@ -192,7 +219,8 @@ create table catalog.product (
   print_name           text,    -- on the receipt and the label. Null: trade_name
   aliases              text[] not null default '{}',
   shop_category_id     bigint,
-  legal_class          text,    -- null: not known, and it cannot be sold (gate 2)
+  group_id             bigint,
+  legal_class          text,    -- of a drug. Null: not known, and a drug cannot be sold (gate 2)
   legal_class_by       bigint,  -- the pharmacist who confirmed it
   legal_class_at       timestamptz,
   tramadol_type        text check (tramadol_type in ('single_tablet', 'mixture_tablet', 'other')), -- null: is not one
@@ -207,6 +235,7 @@ create table catalog.product (
   unique (organization_id, id),
   foreign key (item_id, item_revision_id) references drugref.item_revision (item_id, id),
   foreign key (organization_id, shop_category_id) references catalog.shop_category (organization_id, id),
+  foreign key (organization_id, group_id) references catalog.product_group (organization_id, id),
   check (num_nonnulls(item_id, item_revision_id, seen_release_id) in (0, 3)),
   check (num_nonnulls(content_amount, content_unit) in (0, 2)),
   check (num_nonnulls(registration_kind, registration_no) in (0, 2)),
@@ -329,8 +358,10 @@ create table stock.lot (
   exp_date    date,    -- null: not known
   unit_cost   numeric check (unit_cost >= 0), -- satang for one base unit, not rounded. Null: not known, never 0
   supplier_id bigint,
+  consigned   boolean not null default false, -- it belongs to the supplier until it is sold. Not in the value of the stock
   received_at timestamptz not null default now(),
-  primary key (shop_id, id)
+  primary key (shop_id, id),
+  check (not consigned or supplier_id is not null)
 );
 create index on stock.lot (shop_id, product_id, exp_date);
 
@@ -341,6 +372,31 @@ create table stock.stock_balance (
   qty     bigint not null check (qty >= 0), -- base units
   primary key (shop_id, lot_id, status),
   foreign key (shop_id, lot_id) references stock.lot (shop_id, id)
+);
+
+create table stock.serial ( -- one piece with its own number
+  shop_id   bigint not null,
+  id        bigint generated always as identity,
+  lot_id    bigint not null,
+  serial_no text not null,
+  status    text not null check (status in ('in_stock', 'sold', 'returned', 'destroyed')),
+  primary key (shop_id, id),
+  unique (shop_id, lot_id, serial_no),
+  foreign key (shop_id, lot_id) references stock.lot (shop_id, id)
+);
+
+-- What the shop owes for one base unit of consigned goods that is sold. A new agreement is a new row.
+create table purchase.consignment_term (
+  shop_id     bigint not null references org.shop,
+  id          bigint generated always as identity,
+  supplier_id bigint not null,
+  product_id  bigint not null references catalog.product,
+  pay_satang  bigint check (pay_satang >= 0), -- a fixed amount for one base unit
+  shop_share  numeric check (shop_share between 0 and 100), -- or: the shop keeps this many percent of the price
+  starts_on   date not null,
+  primary key (shop_id, id),
+  unique (shop_id, supplier_id, product_id, starts_on),
+  check (num_nonnulls(pay_satang, shop_share) = 1)
 );
 
 create table stock.stock_movement ( -- rows are only added

@@ -27,8 +27,9 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 
 | ตาราง | เก็บอะไร | ช่องสำคัญ |
 |---|---|---|
-| `item` | สินค้าหนึ่งรายการ | code (`ITM-…`), kind (ยา เวชภัณฑ์ อาหารเสริม เครื่องสำอาง อื่น ๆ), status, replaced_by_id, current_revision_id |
+| `item` | สินค้าหนึ่งรายการ | code (`ITM-…`), kind (ข้อ 7), status, replaced_by_id, current_revision_id |
 | `item_revision` | รายละเอียด หนึ่งแถวต่อหนึ่งฉบับ | ดูตารางถัดไป |
+| `item_group` | ของแบบเดียวกันหลายไซซ์หรือหลายสี แต่ละไซซ์เป็นรายการของตัวเอง | code, name |
 | `item_category` | หมวดกลาง ซ้อนชั้นได้ | code, name_th, parent_id |
 | `item_ingredient` | ตัวยาในฉบับนั้น | ingredient_id, strength + unit, per_amount + unit (125 mg ใน 5 mL) |
 | `item_unit` | เม็ด แผง กล่อง | name, factor (**แก้ไม่ได้** จำนวนอื่นคือหน่วยใหม่), is_base |
@@ -38,11 +39,11 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 
 | กลุ่มช่องใน `item_revision` | ช่อง |
 |---|---|
-| ชื่อ | trade_name, name_th, generic_name, category_id |
+| ชื่อ | trade_name, name_th, generic_name, brand, model, category_id, group_id |
 | ยา | strength_text, dosage_form, is_kit (ยาชุด), has_ingredient, ingredients_complete |
-| ขนาด | content_amount + unit (60 mL ต่อขวด), size_text (เวชภัณฑ์ เช่น 5 × 5 ซม.) |
-| ที่มาและทะเบียน | manufacturer, importer, country, registration_kind (ยา/เครื่องมือแพทย์/อาหาร/เครื่องสำอาง), registration_no, source |
-| การเก็บ | storage (อุณหภูมิห้อง/ที่เย็น/ตู้เย็น/แช่แข็ง) |
+| ขนาด | content_amount + unit (60 mL ต่อขวด), size_text (5 × 5 ซม., ไซซ์ M), color_text |
+| ที่มาและทะเบียน | manufacturer, importer, country, registration_kind (ยา/สมุนไพร/เครื่องมือแพทย์/อาหาร/เครื่องสำอาง/วัตถุอันตราย), registration_no, source |
+| การเก็บและติดตาม | storage (อุณหภูมิห้อง/ที่เย็น/ตู้เย็น/แช่แข็ง), has_expiry, has_serial, warranty_months |
 
 - ทุกช่องที่ไม่รู้เป็น null และแสดงว่า "ไม่ทราบ"
 - **ไม่มีตัวยา** (ผ้าก๊อซ) `has_ingredient` = ไม่ · **ไม่ทราบตัวยา** = null แสดงว่า "ตรวจไม่ได้"
@@ -56,10 +57,12 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 | `catalog.product_ingredient` | เครือ | substance_name, ingredient_id (ว่าง = ไม่มีในทะเบียน), strength + unit |
 | `catalog.product_unit` | เครือ | item_unit_id (ว่าง = ร้านเพิ่มเอง), name, factor, is_base, หน่วยซื้อและหน่วยขายเริ่มต้น, fda_package_code |
 | `catalog.product_barcode` | เครือ | product_unit_id, item_barcode_id (ว่าง = ร้านเพิ่มเอง), barcode, in_shop, confirmed_by/at |
-| `catalog.shop_category`, `product_image` | เครือ | หมวดของร้าน และรูป |
+| `catalog.shop_category`, `product_group`, `product_image` | เครือ | หมวดของร้าน กลุ่มไซซ์หรือสี และรูป |
 | `catalog.shop_product` | สาขา | reorder_point, max_qty, ที่เก็บ (ตู้ ชั้น ลำดับ), default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่ขาย |
 | `catalog.product_price` | สาขา | product_unit_id, price_type (ปลีก สมาชิก ส่ง 1–5), min_qty, price_satang, is_total (3 ชิ้น 100 บาท), starts_at |
-| `stock.lot` | สาขา | product_id, lot_no, mfg_date, exp_date, unit_cost (ว่าง = ไม่ทราบ), supplier_id |
+| `stock.lot` | สาขา | product_id, lot_no, mfg_date, exp_date, unit_cost (ว่าง = ไม่ทราบ), supplier_id, consigned (ของฝากขาย) |
+| `stock.serial` | สาขา | เลขประจำเครื่องของแต่ละชิ้น |
+| `purchase.consignment_term` | สาขา | ผู้ฝาก สินค้า จ่ายคืนต่อชิ้นหรือร้านได้กี่ % เริ่มวันใด |
 | `stock.stock_balance`, `stock_movement` | สาขา | ยอดต่อล็อตต่อสถานะ (ขายได้/กัก/รอทำลาย) และความเคลื่อนไหวที่เพิ่มอย่างเดียว |
 
 | กลุ่มช่องใน `product` | ช่อง |
@@ -67,7 +70,7 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 | มาจากไหน | item_id, item_revision_id (ฉบับที่คัดลอก), seen_release_id (ดูการเปลี่ยนถึงรุ่นใดแล้ว) · **ว่างทั้งสาม = ร้านเพิ่มเอง** |
 | คัดลอกมา แก้ได้ | ทุกช่องของ `item_revision` ยกเว้นหมวดกลางและแหล่งที่มา |
 | ชื่อของร้าน | code, print_name, aliases, shop_category_id, sale_note |
-| กฎหมายและภาษี | legal_class + เภสัชกรผู้ยืนยัน (ว่าง = ขายไม่ได้), tramadol_type, tax_type, infant_formula |
+| กฎหมายและภาษี | legal_class + เภสัชกรผู้ยืนยัน (ยาที่ว่าง = ขายไม่ได้), tramadol_type, tax_type, infant_formula |
 | การขาย | default_sale_qty, no_label, merged_into_id, version |
 
 - บาร์โค้ดที่คัดลอกมาต้อง**ยิงกล่องยืนยันหนึ่งครั้ง**ก่อนใช้ (PRD-05) บาร์โค้ดที่ยืนยันแล้วซ้ำในเครือไม่ได้
@@ -131,3 +134,25 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 - ช่องของคำเตือน ยาตีกัน และสมบัติของตัวยา ต้องให้เภสัชกรดูก่อนสร้างจริง
 - สิทธิ์รายแถว สิทธิ์ของบัญชีโปรแกรม trigger ของ `audit_log` และการห้ามแก้ฉบับเดิม ต้องใส่ใน migration จริง
 - รูปสินค้ากลางยังไม่มี เพราะต้องมีสิทธิ์แจกรูป
+
+## 7. ร้านยาขายอะไรบ้าง
+
+สำรวจ 25 ธ.ค. 2569 จาก[หมวดสินค้าของ Fascino](https://www.fascino.co.th/categories) (128 หน้าหมวด) และ[หน้าเว็บของ eXta Plus](https://www.exta.co.th/) · เป็นร้านเชนสองราย ไม่ใช่ตัวแทนของร้านทั่วประเทศ และไม่พบสัดส่วนยอดขายต่อหมวดที่เชื่อถือได้
+
+| kind | ตัวอย่างที่พบ | ต้องมีเพิ่มจากสินค้าทั่วไป |
+|---|---|---|
+| `drug` ยา | ยาสามัญประจำบ้าน ยาใช้เฉพาะที่ | ตัวยา ประเภทยา ฉลาก คำเตือน |
+| `herbal` สมุนไพร | ยาสมุนไพรกินและใช้ภายนอก | เลขทะเบียนสมุนไพร · ตัวยาถ้ารู้ |
+| `medical_supply` เวชภัณฑ์และเครื่องมือแพทย์ | ชุดปฐมพยาบาล หน้ากาก เครื่องวัดความดัน ชุดตรวจ รถเข็น เตียง ที่พยุงข้อ ผ้าอ้อมผู้ใหญ่ ถุงยาง | ไซซ์ รุ่น เลขเครื่อง ประกัน |
+| `supplement` อาหารเสริม | วิตามิน แคลเซียม น้ำมันปลา | เลขสารบบอาหาร |
+| `food` อาหารและเครื่องดื่ม | อาหารทางการแพทย์ โปรตีนชง นมเด็ก | เลขสารบบอาหาร · นมทารกห้ามจัดโปรโมชัน |
+| `cosmetic` เครื่องสำอาง | กันแดด ลดรอย ผิวแพ้ง่าย ดูแลผิวเด็ก | เฉดสี ขนาด เลขจดแจ้ง |
+| `household` ของใช้ในบ้าน | ขวดนม ที่นึ่งขวดนม อุปกรณ์ดูแลช่องปาก | – |
+| `other` อื่น ๆ | ของที่ระลึก (ผู้ใช้แจ้ง ไม่พบในสองเว็บนี้) | บาร์โค้ดที่ร้านสร้างเอง |
+
+- **ฝากขายไม่ใช่ชนิดของสินค้า** แต่บอกว่าของเป็นของใคร จึงเก็บที่ล็อต สินค้าเดียวกันมีทั้งของร้านและของฝากได้
+- ชุดของขวัญใช้ `bundle` ที่มีอยู่แล้ว ใส่ยาไม่ได้
+- ชนิดของสินค้าเปลี่ยนกฎที่ใช้ ใส่ยาเป็นชนิดอื่นจะหลบด่านประเภทยา หน้าจอต้องเตือนเมื่อชื่อหรือเลขทะเบียนเข้าข่ายยา
+- ไม่มีชนิดสำหรับยาสูบและเครื่องดื่มแอลกอฮอล์ ([04](04-legal.md))
+- **ภาษีของฝากขาย รอยืนยันกับผู้ทำบัญชี**: กรมสรรพากรเคยตอบว่าผู้ผลิตที่จด VAT ส่งของไปฝากห้างหรือร้านสะดวกซื้อถือเป็นการขายตั้งแต่ส่งมอบ เว้นแต่ทำสัญญาตั้งตัวแทนตามประกาศ ([กค 0702/7981](https://rd.go.th/54151.html)) ใบสรุปยอดและการจ่ายคืนผู้ฝากยังไม่ได้ออกแบบ
+- **ยังไม่รู้** ว่ารับฝากขาย*ยา*ได้หรือไม่ ก่อนยืนยันให้ใช้กับของที่ไม่ใช่ยาเท่านั้น
