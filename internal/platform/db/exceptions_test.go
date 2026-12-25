@@ -1,0 +1,168 @@
+package db_test
+
+// What the tests of this package let through and what they forbid, apart from the tests, so that make verify
+// shows every change here to the owner (gate/S29). Add no list like these anywhere else.
+
+// change says what one version does on purpose to what a shop already has. With neither now, filled nor scale the
+// table or column is gone or gets other values, and nothing looks at its old ones any more.
+type change struct {
+	why    string // always
+	now    string // where the old values are now: a table as "schema.table", a column by its new name
+	filled bool   // rows of a column that had no value may have one. Every other value is still compared
+	scale  bool   // a numeric column has more or fewer decimals: 5.00 may be 5.0, and not 5.1
+}
+
+// changes has a change by the name before it, "schema.table" or "schema.table.column", under the version of its
+// migration. It counts only for an upgrade over that version.
+type changes map[int64]map[string]change
+
+var changed = changes{}
+
+type ownRule struct {
+	why   string
+	rules []string // all its policies, as rules below prints them, or one of these two
+}
+
+// What a table without a policy is.
+const (
+	nobodySees   = "closed: row security is on without a policy"
+	everyoneSees = "open to all: row security is off"
+)
+
+// Tables without shop_id, and tables of payroll, that have another rule than ofLevel. A reviewer checks every line.
+// customer.customer and customer.customer_access come here: another legal entity sees a row when the customer agreed
+// (ADR 0028). So does payroll.payroll_rule, which is the same for everyone (everyoneSees).
+var ownRules = map[string]ownRule{
+	"org.organization": {"it is the group itself, and nobody changes it yet", []string{"r permissive {0} (id = ( SELECT org.organization() AS organization)) -"}},
+	"org.legal_entity": {"it is the legal entity itself: one does not see the others of the group", []string{"r permissive {0} (id = ( SELECT org.legal_entity() AS legal_entity)) -"}},
+	"org.shop":         {"it is the shop itself, so its id is what a transaction may read", []string{"r permissive {0} (id = ANY (( SELECT org.shops() AS shops)::bigint[])) -"}},
+}
+
+// Every table that says who owns a row but not which shop, those of payroll also when a row names a shop (ADR 0030),
+// and the group itself. One with none of the three columns must be in untraced of the package audit (SYS-06/S6).
+var sharedTables = `select c.oid::regclass::text as name, c.relrowsecurity as guarded, c.relispartition as part, l.level,
+		` + filled("l.level || '_id'") + ` as owned,
+		array(select concat_ws(' ', p.polcmd::text, case when p.polpermissive then 'permissive' else 'restrictive' end, p.polroles::text,
+			coalesce(pg_get_expr(p.polqual, c.oid), '-'), coalesce(pg_get_expr(p.polwithcheck, c.oid), '-')) from pg_policy p where p.polrelid = c.oid order by p.polname) as rules
+	from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		cross join lateral (select coalesce(array_agg(a.attname::text), '{}') as names from pg_attribute a where a.attrelid = c.oid and not a.attisdropped
+			and a.attname in ('shop_id', 'legal_entity_id', 'organization_id')) has
+		cross join lateral (select case when n.nspname = 'payroll' or 'legal_entity_id' = any (has.names) then 'legal_entity' else 'organization' end as level) l
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and (n.nspname = 'payroll' or c.oid = 'org.organization'::regclass or has.names <> '{}' and 'shop_id' <> all (has.names))
+	order by 1`
+
+type door struct {
+	hash string // of the whole function, so that a new version of it is read again
+	why  string // what it shows, to whom, and the scenario that proves it
+}
+
+// Every function that runs as the owner: row security does not hold in it. Also one that the server may not call itself,
+// because a trigger, an aggregate or another function may call it. A reviewer checks every line. An ordinary function
+// that such a function calls runs as the owner too and is not listed, so a change there needs the same care.
+var doors = map[string]door{
+	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
+		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
+	"org.shops_of(bigint)": {"e64203e74732ae4ffbed5d46f97a6a52bcfba5abac99febac604a6d80303987e",
+		"shows the ids of the shops that one staff member may enter today, to choose the scope (SYS-02/S10)"},
+	"org.owns_other_shops_of(bigint)": {"8f878b0863d3bf01754279a48c606c917b6c1a309dec56740adda02e37c8a409",
+		"says yes or no: whether the one who works owns and may manage every other shop of a staff member for as long as that one works there, and no without a scope (SYS-02/S16, S21)"},
+	"org.keep_owner()": {"860726525c225063f50d7de7f9817f0a35c83c07209cd881e4ad36a77dded923",
+		"refuses the change that takes the last owner of a shop, shows nothing, and the server may not call it (SYS-02/S14)"},
+	"org.keep_name()": {"5cd1a3dbf65f3806bbd600a2909f7daa412c93f742a1108e1431758964d21f7f",
+		"refuses a second active person with the same name in a shop where both still work, shows only that, and the server may not call it (SYS-02/S20)"},
+	"org.keep_old_name()": {"2d56a13aa25630c1600c623ec93c748de5c203f83c9fc14f26f59ef20de60fd6",
+		"keeps the old name and licence number of the row that changed, shows nothing, and the server may not call it (SYS-02/S25)"},
+	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
+		"adds the entry that platform.trace or platform.trace_event made, shows nothing, and the server may not call it (SYS-06/S1)"},
+	"platform.trace()": {"81014d3b6357983b88469df1c1255067ea8f51902f0abdeefabb10aa9b023c5f",
+		"adds an entry for the row that changes and shows nothing (SYS-06/S3)"},
+	"platform.trace_event(text,text,text,bigint)": {"1e2ae5a6c5c25a79cf1b09cc06d29bb97ccc7ab19df467c096200fb6d4a49121",
+		"adds an entry for the shop of the transaction and shows nothing (SYS-06/S9)"},
+}
+
+const doorsNow = `select p.oid::regprocedure::text || ' ' || encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef`
+
+// A table outside payroll where a row may have no shop, also when it is a part of another. With the two policies of
+// db/S18 the server would not see such a row and nothing would say so, and a wider policy would show it to every shop.
+// So the server has no right there.
+var reachable = `with mixed as (select c.oid, c.oid::regclass::text as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'payroll')
+			and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped) and not ` + filled("'shop_id'") + `)
+	select name || ': the server would miss the rows without a shop, and not say so. Write in the migration: alter table ' || name ||
+		' alter column shop_id set not null; or: revoke all on ' || name || ' from pharmaflow_app; and let functions of the owner read and write it (docs/design/12-api-design.md section 9)'
+	from mixed where has_table_privilege('pharmaflow_app', oid, 'select, insert, update, delete, truncate, references, trigger, maintain')
+		or has_any_column_privilege('pharmaflow_app', oid, 'select, insert, update, references') order by 1`
+
+// filled is SQL that is true when every row of table c has a value in the column. attnotnull alone is not enough: with
+// "not valid" PostgreSQL does not look at the rows that were already there.
+func filled(column string) string {
+	return `exists (select from pg_attribute a join pg_constraint o on o.conrelid = a.attrelid and o.contype = 'n' and o.conkey = array[a.attnum] and o.convalidated
+		where a.attrelid = c.oid and a.attname = ` + column + ` and a.attnotnull)`
+}
+
+// The mistakes of db/S11, each with what finds it.
+const noRowSecurity = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and not c.relrowsecurity
+	and exists (select from pg_attribute a where a.attrelid = c.oid and not a.attisdropped
+		and (a.attname in ('shop_id', 'legal_entity_id', 'organization_id') or n.nspname = 'org'))
+	order by 1`
+const openPolicy = `select schemaname || '.' || tablename from pg_policies where 'true' in (qual, with_check) order by 1`
+const readsAsOwner = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	and (c.relkind = 'm' or c.relkind = 'v' and not coalesce(c.reloptions::text ~ 'security_invoker=(true|on|1)', false))
+	order by 1`
+const emptied = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+	where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+	and has_table_privilege('pharmaflow_app', c.oid, 'truncate') order by 1` // row security does not stop it
+const homeless = `select schemaname || '.' || tablename from pg_tables
+	where schemaname = 'public' and tablename <> 'goose_db_version' order by 1`
+const callable = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef
+	and (p.proacl is null or exists (select from aclexplode(p.proacl) where grantee = 0)
+		or not coalesce(p.proconfig::text, '') like '%search_path=%')
+	order by 1`
+
+// The two policies of docs/design/12-api-design.md section 9, as PostgreSQL prints them.
+const (
+	mayRead  = "(shop_id = ANY (( SELECT org.shops() AS shops)::bigint[]))"
+	mayWrite = "((shop_id = org.shop()) AND " + mayRead + ")"
+)
+
+// mixed finds each policy of a table with shop_id that is not one of the two. Without any policy nobody sees
+// a row. The tables of payroll follow the legal entity.
+const mixed = `select c.oid::regclass || ' ' || p.polname from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
+	where n.nspname <> 'payroll' and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
+		and not (p.polpermissive and case p.polcmd
+			when 'r' then pg_get_expr(p.polqual, c.oid) = '` + mayRead + `'
+			when 'a' then pg_get_expr(p.polwithcheck, c.oid) = '` + mayWrite + `'
+			when 'w' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `' and coalesce(pg_get_expr(p.polwithcheck, c.oid), '` + mayWrite + `') = '` + mayWrite + `'
+			when 'd' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `'
+			else false end) -- one policy for everything
+	order by 1`
+
+// inexact finds the columns of db/S16. A view may use timestamp: a report needs the Thai day of a timestamptz.
+// It follows each column into arrays, domains, ranges and composite types.
+const inexact = `with recursive part (tab, kind, col, typ) as (
+		select c.oid, c.relkind, a.attname, a.atttypid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+			join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+		where c.relkind in ('r', 'p', 'v', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+			and c.oid <> 'public.goose_db_version'::regclass -- made by goose, with a timestamp
+		union
+		select p.tab, p.kind, p.col, i.typ from part p join pg_type t on t.oid = p.typ cross join lateral (
+			select t.typelem union all select t.typbasetype
+			union all select r.rngsubtype from pg_range r where t.oid in (r.rngtypid, r.rngmultitypid)
+			union all select a.atttypid from pg_attribute a where a.attrelid = t.typrelid and a.attnum > 0 and not a.attisdropped
+		) i (typ) where i.typ <> 0
+	)
+	select distinct tab::regclass || '.' || col from part
+	where typ in ('real'::regtype, 'double precision'::regtype, 'money'::regtype,
+			'path'::regtype, 'polygon'::regtype, 'circle'::regtype) -- PostgreSQL does not say what these are made of
+		or kind in ('r', 'p') and typ in ('timestamp'::regtype, 'time'::regtype, 'timetz'::regtype)
+	order by 1`
+
+// compared are the tables whose values an upgrade must keep (db/S17).
+const compared = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where c.relkind in ('r', 'p') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+		and c.oid <> 'public.goose_db_version'::regclass`

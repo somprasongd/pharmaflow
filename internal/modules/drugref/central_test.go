@@ -54,9 +54,9 @@ func TestFirstCentralData(t *testing.T) {
 	d := dbtest.New(t)
 	for table, want := range map[string]int64{
 		"release": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient": 798,
-		"content": 2574, "content_revision": 2574, "content_change": 2574, "revision_document": 1622 + 3277 + 4059,
+		"content": 2587, "content_revision": 2587, "content_change": 2587, "revision_document": 1622 + 3277 + 4399,
 		"phrase": 72, "language": 11, "phrase_translation": 72 * 11, "label": 985, "label_line": 2627, "label_target": 1646,
-		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5008, "interaction": 302, "interaction_pair": 2861,
+		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5019, "interaction": 315, "interaction_pair": 3035, "interaction_gap": 168,
 		"legal_class": 10, "legal_item": 131, "legal_rule": 864, "legal_exception": 25,
 	} {
 		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
@@ -89,10 +89,12 @@ func TestFirstCentralData(t *testing.T) {
 			where (l.audience <> 'adult' or l.min_age_months is not null) and coalesce(l.min_age_months, 0) < m[1]::int * case m[2] when 'ปี' then 12 else 1 end`},
 		// "Ask first", "no data", "only when the doctor says" and an age of some of the children only are not a limit. LBL-00820 and 00821 speak about aspirin.
 		{"OPS-06/S23 not for children, in any words, and the label does not have it", `select c.code || ' ' || s from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, regexp_split_to_table(l.warnings_th, '\n| · ') s,
-			lateral (select substring(s from '(?:ห้ามใช้|ไม่ใช้|ไม่ควรใช้|ไม่แนะนำ|ยังไม่รับรอง|เลี่ยง).*')) k (said), lateral (select substring(said from '(?:เด็ก|ทารก|อายุ)(?:อายุ)?ต่ำกว่า ([0-9]+ (?:ปี|เดือน))(?! ?ที่| ?ใช้เมื่อ| ?หลัง| ?ให้)')) a (age)
+			lateral (select substring(s from '(?:ห้ามใช้|ไม่ใช้|ไม่ควรใช้|ไม่แนะนำ|ยังไม่รับรอง|เลี่ยง).*')) k (said), lateral (select substring(said from '(?:เด็ก|ทารก|อายุ)(?:อายุ)?ต่ำกว่า ([0-9]+ (?:ปี|เดือน))(?! ?ที่| ?ใช้เมื่อ| ?หลัง| ?ให้(?!นม))')) a (age)
 			where l.audience <> 'adult' and c.code <> 'LBL-00971' /* its 50 mg only */ and split_part(said, 'ต่ำกว่า', 1) !~ 'ไม่มีข้อมูล|ปรึกษา|แพทย์|ใช้ร่วม'
 			and (age is not null and coalesce(l.min_age_months, 0) < split_part(age, ' ', 1)::int * case split_part(age, ' ', 2) when 'ปี' then 12 else 1 end
 				or l.min_age_months is null and said ~ '^[^ ]*( ?ขณะให้นมบุตร และไม่ใช้)?(ใน|.*ผู้หญิงและ|.*และไม่ใช้ใน|.*และห้ามใช้ใน|.*และไม่แนะนำใน)เด็ก($|[ ,]|และผู้สูงอายุ|และวัยรุ่น$)(?!อายุ| ?[0-9])')`},
+		{"OPS-06/S23 the age comes first, and the label does not have it", `select distinct c.code || ' ' || m[1] from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, lateral regexp_matches(l.warnings_th, 'ต่ำกว่า ([0-9]+) ปี ?(?:ห้ามใช้|ไม่ใช้|ไม่ควรใช้|ไม่แนะนำให้ใช้)', 'g') m
+			where coalesce(l.min_age_months, case l.audience when 'adult' then 216 else 0 end) < m[1]::int * 12`},
 		{"OPS-06/S23 the dose of an adult from an age that is not of an adult", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.audience = 'adult' and l.min_age_months < 144`},
 		{"OPS-06/S23 the age of another drug, or an age that was lost", `select code from (values ('LBL-00820', null), ('LBL-00821', null), ('LBL-00538', 216), ('LBL-00814', 216), ('LBL-00532', 156)) v (code, age) join drugref.content c using (code) join drugref.label l on l.revision_id = c.current_revision_id where l.min_age_months is distinct from v.age`},
 		{"OPS-06/S23 over an age that starts at that age", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id,
@@ -106,21 +108,39 @@ func TestFirstCentralData(t *testing.T) {
 			join drugref.ingredient i on i.id = x.ingredient_id join used g on g.code = i.code join drugref.dosage_form f on f.code = g.form where w.topic_kind = 'allergy' and w.topic <> 'allergy_peanut_soy' and f.area <> all (x.areas)`},
 		// (66) is about every injection and (76) about every drug for kidney stones, whatever is in them.
 		{"OPS-06/S25 general only up to a strength, and the strength is not known", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.legal_class = 'general' and l.legal_basis_th ~ 'ไม่เกิน' and coalesce(l.strength_th, '') !~ '[0-9]'`},
+		{"OPS-06/S25 general, and a part of it has no name", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.legal_class = 'general' and exists (select from drugref.label_target g, regexp_matches(g.formula, 'ING-[0-9]+', 'g') x
+			join drugref.ingredient i on i.code = x[1] where g.revision_id = l.revision_id and i.name_en ~* '\mothers?\M|combinations')`},
 		{"OPS-06/S24 a patch that is a plaster too", `select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where (select count(distinct split_part(g.formula, '|', 1)) from drugref.label_target g where g.revision_id = l.revision_id and split_part(g.formula, '|', 1) in ('patch', 'plaster')) = 2`},
 		// A drug that is in a label by its other name counts as the same drug.
-		{"OPS-06/S26 a label forbids it, and there is no warning for that form and no gap", `with f as (select distinct l.revision_id, m.main_id, d.area from drugref.label l join drugref.label_target g using (revision_id) join drugref.dosage_form d on d.code = split_part(g.formula, '|', 1), regexp_matches(g.formula, 'ING-[0-9]+', 'g') x join drugref.ingredient i on i.code = x[1] join drugref.ingredient_main m on m.id = i.id)
-			select distinct c.code || ' ' || t.topic || ' ' || f.area from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id join f using (revision_id), regexp_split_to_table(l.warnings_th, '\n| · ') s,
-				(values ('pregnancy', 'ตั้งครรภ์'), ('breastfeeding', 'ให้นมบุตร'), ('thrombosis', 'ลิ่มเลือด'), ('porphyria', 'พอร์ไฟเรีย'), ('myasthenia', 'กล้ามเนื้ออ่อนแรง'), ('glaucoma', 'ต้อหิน'), ('liver', 'โรคตับ'), ('kidney', 'โรคไต|ไตเสื่อม'), ('allergy_nsaid', 'แพ้[^\n]*แอสไพริน'), ('heart_failure', 'หัวใจล้มเหลว'), ('urinary', 'ต่อมลูกหมากโต|ปัสสาวะไม่ออก')) t (topic, words)
-			where (regexp_split_to_array(substring(s from '(?:ห้ามใช้|ไม่ใช้)(?!ร่วม|ติดต่อ).*'), 'ไม่แนะนำ|ไม่ควร|ปรึกษา|แจ้งแพทย์|เลี่ยง|ระวัง|ร่วมกับ|ใช้ร่วม|เพื่อ|ยกเว้น|ใช้ยา| ให้นมบุตรหรือเคย|ท้องช่วงอื่น'))[1] ~ t.words
-			and not exists (select from f o join drugref.ingredient_main m on m.main_id = o.main_id join drugref.warning_ingredient x on x.ingredient_id = m.id join drugref.warning w on w.revision_id = x.revision_id where o.revision_id = l.revision_id and w.topic = t.topic and f.area = any (x.areas))
-			and not exists (select from f o join drugref.ingredient_main m on m.main_id = o.main_id join drugref.warning_gap x on x.ingredient_id = m.id where o.revision_id = l.revision_id and x.topic = t.topic)`},
-		{"OPS-06/S27 a label forbids it together with a drug, and there is no such pair", `with own as materialized (select distinct l.revision_id, m.main_id from drugref.label l join drugref.label_target g using (revision_id), regexp_matches(g.formula, 'ING-[0-9]+', 'g') x join drugref.ingredient i on i.code = x[1] join drugref.ingredient_main m on m.id = i.id)
-			, pair as materialized (select a.main_id as a, b.main_id as b from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id)
-			, both_ways as materialized (select a, b from pair union select b, a from pair)
-			, said as materialized (select l.revision_id, (regexp_split_to_array(substring(replace(s, 'อะโปมอร์ฟีน', '') from '(?:ห้าม|ไม่)(?:ใช้|กิน)ร่วมกับ.*'), 'ควรเลี่ยง|ไม่ควร|แจ้งแพทย์|ระวัง|ไม่แนะนำ|กินห่าง'))[1] as words from drugref.label l, regexp_split_to_table(l.warnings_th, '\n| · ') s where s ~ 'ร่วมกับ')
-			, named as materialized (select distinct s.revision_id, m.main_id, i.name_th from said s join drugref.ingredient i on length(i.name_th) > 4 and strpos(s.words, i.name_th) > 0 join drugref.ingredient_main m on m.id = i.id)
-			, known as materialized (select o.revision_id, p.b as main_id from own o join both_ways p on p.a = o.main_id union select revision_id, main_id from own)
-			select c.code || ' ' || n.name_th from named n join drugref.content c on c.current_revision_id = n.revision_id where not exists (select from known k where (k.revision_id, k.main_id) = (n.revision_id, n.main_id))`},
+		{"OPS-06/S26 a label forbids it, and there is no warning for that form and no gap", `with f as materialized (select distinct l.revision_id, m.main_id, d.area from drugref.label l join drugref.label_target g using (revision_id) join drugref.dosage_form d on d.code = split_part(g.formula, '|', 1), regexp_matches(g.formula, 'ING-[0-9]+', 'g') x join drugref.ingredient i on i.code = x[1] join drugref.ingredient_main m on m.id = i.id)
+			, said as materialized (select l.revision_id, (regexp_split_to_array(substring(s from '(?:ห้ามใช้|ไม่ใช้)(?!ร่วม|ติดต่อ).*'), 'ไม่แนะนำ|ไม่ควร|ปรึกษา|แจ้งแพทย์|เลี่ยง|ระวัง|ร่วมกับ|ใช้ร่วม|เพื่อ|ยกเว้น|ใช้ยา| ให้นมบุตรหรือเคย|ท้องช่วงอื่น'))[1] as words from drugref.label l, regexp_split_to_table(l.warnings_th, '\n| · ') s where s ~ 'ห้ามใช้|ไม่ใช้')
+			, forbidden as materialized (select distinct said.revision_id, t.topic from said join (values ('pregnancy', 'ตั้งครรภ์'), ('breastfeeding', 'ให้นม(?!บุตร(?:ให้|หรือเคยเป็น))'), ('allergy_nsaid', 'แอสไพริน|เอ็นเสด|NSAID'), ('allergy_penicillin', 'แพ้.{0,30}เพนิซิลลิน'), ('allergy_sulfonamide', 'แพ้.{0,30}(?:ซัลฟา|ซัลโฟนาไมด์)'), ('allergy_cephalosporin', 'แพ้.{0,30}เซฟาโลสปอริน'),
+					('thrombosis', 'ลิ่มเลือด'), ('porphyria', 'พอร์ไฟเรีย'), ('myasthenia', 'กล้ามเนื้ออ่อนแรง'), ('g6pd', 'G6PD'), ('glaucoma', 'ต้อหิน'), ('kidney', '(?:โรค|หรือ)ไต|ไตเสื่อม|ไตวาย|ล้างไต|ฟอกไต|ไตทำงาน'),
+					('liver', 'โรคตับ|ตับแข็ง|ตับวาย|ตับอักเสบ'), ('asthma', '(?<!รักษา)หอบหืด'), ('ulcer', 'แผลในกระเพาะ|แผลกระเพาะ|ในทางเดินอาหาร'), ('heart_failure', 'หัวใจล้มเหลว'), ('cardiovascular', 'กล้ามเนื้อหัวใจตาย|หัวใจขาดเลือด|อัมพาต|เจ็บหน้าอก'), ('arrhythmia', 'หัวใจเต้นผิดจังหวะ|หัวใจเต้นช้า'),
+					('urinary', 'ต่อมลูกหมากโต|ปัสสาวะไม่ออก|ปัสสาวะขัด|ปัสสาวะคั่ง'), ('epilepsy', 'ลมชัก|โรคชัก'), ('bowel_obstruction', 'ลำไส้อุดตัน|ลำไส้อุดกั้น'), ('hyperkalemia', 'โพแทสเซียม(?:ในเลือด)?สูง'), ('bleeding', 'ไข้เลือดออก|เลือดออกง่าย|(?<!หรือ)มีเลือดออก|เสี่ยงเลือดออก|เลือดออกภายใน'), ('respiratory', 'หยุดหายใจ|กดการหายใจ|ปอดอุดกั้น|หายใจล้มเหลว'),
+					('gout', 'เกาต์'), ('thyroid', '(?<!พารา)ไทรอยด์'), ('depression', 'ซึมเศร้า'), ('parkinson', 'พาร์กินสัน'), ('hypertension', 'ความดัน(?:โลหิต|เลือด)?สูง'), ('diabetes', 'เบาหวาน'),
+					('elderly', 'ผู้สูงอายุ'), ('allergy_aminoglycoside', 'แพ้.{0,60}(?:อะมิโนไกลโคไซด์|นีโอมัยซิน)'), ('allergy_macrolide', 'แพ้.{0,40}แม[คก]?โครไลด์'), ('allergy_quinolone', 'แพ้.{0,40}ควิโนโลน'), ('allergy_tetracycline', 'แพ้.{0,60}เตตราไซคลี?ิ?น'), ('allergy_opioid', 'แพ้.{0,60}โอปิออยด์'),
+					('allergy_iodine', 'แพ้.{0,20}ไอโอดีน'), ('allergy_anticonvulsant', 'แพ้.{0,30}ยากันชัก'), ('allergy_peanut_soy', 'แพ้.{0,60}ถั่ว|ถั่ว.{0,40}แพ้')) t (topic, words) on said.words ~ t.words)
+			, warned as materialized (select distinct m.main_id, w.topic, unnest(x.areas) as area from drugref.warning_ingredient x join drugref.warning w using (revision_id) join drugref.ingredient_main m on m.id = x.ingredient_id)
+			, gap as materialized (select distinct m.main_id, g.topic from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id)
+			select distinct c.code || ' ' || b.topic || ' ' || f.area from forbidden b join f using (revision_id) join drugref.content c on c.current_revision_id = b.revision_id
+			where not exists (select from f o join warned w using (main_id) where o.revision_id = b.revision_id and w.topic = b.topic and w.area = f.area)
+			and not exists (select from f o join gap g using (main_id) where o.revision_id = b.revision_id and g.topic = b.topic)`},
+		// Other spellings, and the names in brackets, count as names. A label that names a group is the next case.
+		{"OPS-06/S27 a label forbids it together with a drug, and there is no such pair for that form", `with name as materialized (select m.main_id, n.name from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id, regexp_split_to_table(i.name_th, ' ?\(|\)') n (name) where length(n.name) > 4
+				union select m.main_id, v.name from (values ('ING-00633', 'ไรโอซิกัวต์'), ('ING-00633', 'ริโอซิกวต'), ('ING-00380', 'อิทราโคนาโซล'), ('ING-00690', 'สไปโรโนแลกโทน'), ('ING-00377', 'ไอโซเทรทิโนอิน'), ('ING-00377', 'ไอโซเทรติโนอิน')) v (code, name) join drugref.ingredient i using (code) join drugref.ingredient_main m on m.id = i.id)
+			, own as materialized (select distinct g.revision_id, m.main_id, d.area from drugref.label_target g join drugref.dosage_form d on d.code = split_part(g.formula, '|', 1), regexp_matches(g.formula, 'ING-[0-9]+', 'g') x join drugref.ingredient i on i.code = x[1] join drugref.ingredient_main m on m.id = i.id)
+			, pair as materialized (select a.main_id as a, b.main_id as b, unnest(p.areas_a) as area from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id
+				union select b.main_id, a.main_id, unnest(p.areas_b) from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id)
+			, said as materialized (select l.revision_id, (regexp_split_to_array(m[1], 'เลี่ยง|ไม่ควร|แจ้ง|ระวัง|ไม่แนะนำ|กินห่าง|เพราะ|ปรึกษา'))[1] as words from drugref.label l, regexp_split_to_table(l.warnings_th, '\n| · ') s,
+				regexp_matches(regexp_replace(s, 'อะโปมอร์ฟีน|แมกนีเซียมไตรซิลิเกต|แคลเซียมสูง', '', 'g'), '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:(?!แจ้ง|ควร|ปรึกษา|ติดต่อ).)*?((?:ร่วมกับ|พร้อม|(?:หรือ|กำลัง)ใช้).*)') m)
+			, named as materialized (select distinct s.revision_id, n.main_id, n.name from said s join name n on strpos(s.words, n.name) > 0)
+			select distinct c.code || ' ' || n.name || ' ' || f.area from named n join drugref.content c on c.current_revision_id = n.revision_id join own f using (revision_id)
+			where c.code <> 'LBL-00972' -- the note says that a drafter wrote that sentence without a document
+			and not exists (select from own o where (o.revision_id, o.main_id) = (n.revision_id, n.main_id)) and not exists (select from own o join pair p on p.a = o.main_id and p.area = o.area where o.revision_id = n.revision_id and o.area = f.area and p.b = n.main_id)`},
+		{"OPS-06/S27 a label forbids a group of drugs, and it is not noted that not all of them are pairs", `select distinct c.code || ' ' || s from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, regexp_split_to_table(l.warnings_th, '\n| · ') s
+			where s ~ '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:ร่วมกับ|พร้อม)ยา[^ ]*(?:เบาหวาน|คุมกำเนิด|สเตียรอยด์|เชื้อรา|เอ็นเสด|เบตาบล็อก|เอโซล|ไวรัส|อื่น|บางชนิด|ทุกชนิด)|(?:ห้าม|ไม่)ใช้(?:(?!แจ้ง|ควร|ปรึกษา).)*(?:หรือ|กำลัง)ใช้ยา(?:สเตียรอยด์|นอนหลับ)'
+			and exists (select from drugref.label_target g where g.revision_id = l.revision_id) and not exists (select from drugref.interaction_gap g where strpos(s, g.said_th) > 0)`},
 		{"OPS-06/S25 a class that no rule of its drugs gives", `with used as materialized (select distinct g.revision_id, x[1] as code from drugref.label_target g, regexp_matches(g.formula, 'ING-[0-9]+', 'g') x)
 			, given as materialized (select distinct u.revision_id, t.legal_class from used u join drugref.ingredient i on i.code = u.code join drugref.legal_rule r on r.ingredient_id = i.id join drugref.legal_item t on t.code = r.legal_item)
 			select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.legal_class not in ('unknown', 'general', 'household') and l.legal_basis_th !~ '\((66|76)\)'
@@ -150,7 +170,7 @@ func TestFirstCentralData(t *testing.T) {
 		t.Errorf("OPS-06/S20 a list of items: %v", found)
 	}
 	for _, table := range all[string](t, d.Owner, centralTables) {
-		if found := all[string](t, d.Owner, `select x::text from `+table+` x where x::text ~* '(^|[^a-z])tmt([^a-z]|$)|(^|[^0-9])885[0-9]{10}([^0-9]|$)|รายการเดิม|รายการร้าน|รายการของร้าน|ร้าน(?!ยา|ควร)|รายการขาย|per/freq|คีย์|_note' limit 1`); len(found) != 0 {
+		if found := all[string](t, d.Owner, `select x::text from `+table+` x where x::text ~* '(^|[^a-z])tmt([^a-z]|$)|(^|[^0-9])885[0-9]{10}([^0-9]|$)|รายการเดิม|รายการร้าน|รายการของร้าน|ร้าน(?!ยา|ควร)|รายการขาย|per/freq|คีย์|_note|ชีต' limit 1`); len(found) != 0 {
 			t.Errorf("OPS-06/S20 %s holds %s", table, found[0])
 		}
 	}

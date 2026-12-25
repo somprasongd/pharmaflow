@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -47,11 +48,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 //   - data, always when it adds a table or a column: SQL that gives each new table a row and each new
 //     column a value in at least one row. It runs right after that version. When two columns exclude
 //     each other, add a row for each.
-//   - changed, only when it renames or removes a column or gives it other values on purpose: the old
-//     name, and the new name when the values must still be there, or "" to stop comparing them.
-//     For example 4: {"org.shop.name": "title"}. It counts only for an upgrade over that version.
-//
-// A reviewer must check every entry in changed: "" hides lost data, and make verify does not report it.
+//   - changed in exceptions_test.go, only when it changes on purpose what a shop already has.
 var (
 	data = map[int64]string{
 		3: `insert into org.organization (name) values ('group');
@@ -90,15 +87,14 @@ var (
 			insert into drugref.warning values (3, 'warning', 'age-x', 'age', 'x', 1, 2, null, false, 'stop', 'x', 'x'), (6, 'warning', 'pregnancy-x', 'state', 'x', null, null, '{1}', true, 'stop', 'x', 'x');
 			insert into drugref.warning_ingredient values (3, 1, '{eye}', true); insert into drugref.warning_gap values (1, 'age-x');
 			insert into drugref.interaction values (4, 'interaction', 'x', 'x', 'stop', 'x', 'x');
-			insert into drugref.interaction_pair values (4, 1, 2, '{eye}', '{eye}', 'x', true, 'avoid', 'x', 'x');
+			insert into drugref.interaction_pair values (4, 1, 2, '{eye}', '{eye}', 'x', true, 'avoid', 'x', 'x'); insert into drugref.interaction_gap values (1, 'x');
 			insert into drugref.legal_item values ('x', 'x', 'x', 'x', 1); insert into drugref.legal_rule values (5, 'legal_class', 1, '{eye}', 'x', true);
 			insert into drugref.legal_exception values ('x', '{x}', 'x', 'x', 'x');`,
 	}
-	changed = map[int64]map[string]string{}
 )
 
 // upgrades tries every version from since on as the one that a shop has. It returns what went wrong.
-func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]string, since int64) (wrong []string) {
+func upgrades(t *testing.T, data map[int64]string, changed changes, since int64) (wrong []string) {
 	t.Helper()
 	versions, err := db.Versions(dbtest.Empty(t).Owner)
 	if err != nil {
@@ -107,6 +103,19 @@ func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]
 	for version := range data {
 		if !slices.Contains(versions, version) {
 			wrong = append(wrong, fmt.Sprintf("data for version %d, which does not exist", version))
+		}
+	}
+	for version, all := range changed {
+		if !slices.Contains(versions, version) {
+			wrong = append(wrong, fmt.Sprintf("changed for version %d, which does not exist", version))
+		}
+		for name, c := range all {
+			if strings.TrimSpace(c.why) == "" {
+				wrong = append(wrong, fmt.Sprintf("changed for version %d does not say why %s changes", version, name))
+			}
+			if strings.Count(name, ".") == 1 && (c.filled || c.scale) {
+				wrong = append(wrong, fmt.Sprintf("changed for version %d: filled and scale are for a column, and %s is a table", version, name))
+			}
 		}
 	}
 	for i, from := range versions {
@@ -123,7 +132,7 @@ func upgrades(t *testing.T, data map[int64]string, changed map[int64]map[string]
 // upgrade takes a new database through the versions in had, with the rows of data, and from there over
 // those in left to the newest in one go, as a shop that skips versions does. A migration may add
 // columns and rows, but every value that was there must still be there.
-func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map[int64]map[string]string) (wrong []string) {
+func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed changes) (wrong []string) {
 	t.Helper()
 	ctx, d := t.Context(), dbtest.Empty(t)
 	problem := func(format string, about ...any) { wrong = append(wrong, fmt.Sprintf(format, about...)) }
@@ -159,33 +168,30 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 		problem("after migrate: %v", err)
 	}
 	after := content(t, d.Owner)
-	for table, rows := range before {
-		// The central data has tens of thousands of rows, and nearly all stay as they are: find those without a scan.
-		same := map[string]bool{}
-		for _, now := range after[table] {
-			same[key(t, now)] = true
+	// The central data has tens of thousands of rows, and nearly all stay as they are: find those without a scan.
+	same := map[string]map[string]bool{}
+	for table, rows := range after {
+		same[table] = map[string]bool{}
+		for _, now := range rows {
+			same[table][key(t, now)] = true
 		}
+	}
+	for table, rows := range before {
 		for _, row := range rows {
-			want := map[string]string{} // the values of row, by the names that the columns have now
-			for column, value := range row {
-				for _, version := range left {
-					if name, ok := changed[version][table+"."+column]; ok {
-						column = name
-					}
-				}
-				if column != "" {
-					want[column] = value
-				}
+			name, want, twice := changed.over(left, table, row)
+			if twice != "" {
+				problem("%s: two columns have the name %s after changed, so say what happens to each", table, twice)
+				break
 			}
-			if !same[key(t, want)] && !slices.ContainsFunc(after[table], func(now map[string]string) bool {
+			if name != "" && !same[name][key(t, row)] && !slices.ContainsFunc(after[name], func(now map[string]string) bool {
 				for column, value := range want {
-					if now[column] != value {
+					if text, ok := now[column]; !ok || !value.is(text) {
 						return false
 					}
 				}
 				return true
 			}) {
-				problem("%s lost or changed %v", table, want)
+				problem("%s lost or changed %v", table, row)
 			}
 		}
 	}
@@ -202,13 +208,59 @@ func key(t *testing.T, row map[string]string) string {
 	return string(b)
 }
 
+// value is one that a shop had, as JSON, with what later versions may have done to it.
+type value struct {
+	text          string
+	filled, scale bool
+}
+
+func (v value) is(now string) bool {
+	if v.text == now || v.filled && v.text == "null" {
+		return true
+	}
+	a, isNumber := new(big.Rat).SetString(v.text)
+	b, stillNumber := new(big.Rat).SetString(now)
+	return v.scale && isNumber && stillNumber && a.Cmp(b) == 0
+}
+
+// over takes a row through the versions: the name that its table has after them, or "" when it is gone, and its
+// values by the names that the columns have then. twice is a name that two columns get.
+func (all changes) over(versions []int64, table string, row map[string]string) (now string, values map[string]value, twice string) {
+	values = map[string]value{}
+	for column, text := range row {
+		values[column] = value{text: text}
+	}
+	for _, version := range versions {
+		next := map[string]value{}
+		for column, v := range values {
+			c, ok := all[version][table+"."+column]
+			v.filled, v.scale = v.filled || c.filled, v.scale || c.scale
+			switch {
+			case c.now != "":
+				column = c.now
+			case ok && !c.filled && !c.scale:
+				continue
+			}
+			if _, ok := next[column]; ok {
+				return table, nil, column
+			}
+			next[column] = v
+		}
+		values = next
+		if c, ok := all[version][table]; ok {
+			if table = c.now; table == "" {
+				return "", nil, ""
+			}
+		}
+	}
+	return table, values, ""
+}
+
 // content returns the rows of every table. Each value is written as JSON, so an empty column is null.
 func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 	t.Helper()
 	all := map[string][]map[string]string{}
-	for _, table := range list(t, pool, `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		where c.relkind in ('r', 'p') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and c.oid <> 'public.goose_db_version'::regclass`) {
+	for _, table := range list(t, pool, compared) {
 		rows, err := pool.Query(t.Context(), "select (select jsonb_object_agg(key, value::text) from jsonb_each(to_jsonb(t))) from "+table+" t")
 		if err != nil {
 			t.Fatal(err)
@@ -232,12 +284,16 @@ func TestMigrateFindsLostData(t *testing.T) {
 	const box, code = "create table stock.box (id bigint, name text)", "alter table org.shop add column code text"
 	const rename = "alter table org.shop rename column name to title"
 	const boxRow, codeValue = "insert into stock.box values (1, 'old');", "update org.shop set code = 'x' where id = 1;"
-	type names = map[int64]map[string]string
+	const price = "alter table org.shop add column price numeric(10, 2)"
+	const priceValue = "update org.shop set price = 5.25 where id = 1;"
+	type names = map[string]change
+	renamed := func(now string) change { return change{why: "test", now: now} }
+	gone := change{why: "test"}
 	for _, c := range []struct {
 		name    string
 		up      []string // versions 4, 5 and so on
 		data    map[int64]string
-		changed names
+		changed changes
 		want    []string // the start of each problem
 	}{
 		{name: "nothing wrong", up: []string{box + ";" + code, "insert into stock.box values (2, 'new')"}, data: map[int64]string{4: boxRow + codeValue}},
@@ -264,18 +320,67 @@ func TestMigrateFindsLostData(t *testing.T) {
 		{name: "column renamed", up: []string{rename},
 			want: []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed"}},
 		{name: "column renamed twice on purpose", up: []string{rename, "alter table org.shop rename column title to label"},
-			changed: names{4: {"org.shop.name": "title"}, 5: {"org.shop.title": "label"}}},
+			changed: changes{4: names{"org.shop.name": renamed("title")}, 5: names{"org.shop.title": renamed("label")}}},
 		{name: "column renamed on purpose without its values", up: []string{"alter table org.shop add column title text not null default ''; alter table org.shop drop column name"},
-			changed: names{4: {"org.shop.name": "title"}},
+			changed: changes{4: names{"org.shop.name": renamed("title")}},
 			want:    []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed"}},
 		{name: "shop moved while its name is removed on purpose", up: []string{"alter table org.shop drop column name; update org.shop set legal_entity_id = 2 where id = 2"},
-			changed: names{4: {"org.shop.name": ""}},
+			changed: changes{4: names{"org.shop.name": gone}},
 			want:    []string{"from 3: org.shop lost or changed"}},
 		{name: "column changed on purpose and wiped later", up: []string{"update org.shop set name = upper(name)", "update org.shop set name = ''"},
-			changed: names{4: {"org.shop.name": ""}},
+			changed: changes{4: names{"org.shop.name": gone}},
 			want:    []string{"from 4: org.shop lost or changed", "from 4: org.shop lost or changed"}},
+
+		{name: "db/S26 table renamed", up: []string{box, "alter table stock.box rename to pack"}, data: map[int64]string{4: boxRow},
+			want: []string{"from 4: stock.box lost or changed"}},
+		{name: "db/S26 table renamed on purpose, with a column then and one later", data: map[int64]string{4: boxRow},
+			up:      []string{box, "alter table stock.box rename column name to title; alter table stock.box rename to pack", "alter table stock.pack rename column title to label"},
+			changed: changes{5: names{"stock.box": renamed("stock.pack"), "stock.box.name": renamed("title")}, 6: names{"stock.pack.title": renamed("label")}}},
+		{name: "db/S26 table moved on purpose", up: []string{box, "alter table stock.box set schema purchase"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": renamed("purchase.box")}}},
+		{name: "db/S26 table moved on purpose and a value lost", up: []string{box, "alter table stock.box set schema purchase; update purchase.box set name = 'new'"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": renamed("purchase.box")}},
+			want:    []string{"from 4: stock.box lost or changed"}},
+		{name: "db/S26 table dropped on purpose", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": gone}}},
+		{name: "db/S26 table wiped before the version that drops it", up: []string{box, "delete from stock.box", "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{6: names{"stock.box": gone}},
+			want:    []string{"from 5: stock.box is empty"}},
+		{name: "db/S26 column dropped and its name given to another, with only that one written down", data: map[int64]string{4: codeValue},
+			up:      []string{code, "alter table org.shop drop column name; alter table org.shop rename column code to name"},
+			changed: changes{5: names{"org.shop.code": renamed("name")}},
+			want:    []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed", "from 4: org.shop: two columns have the name name"}},
+		{name: "db/S26 column dropped and its name given to another on purpose", data: map[int64]string{4: codeValue},
+			up:      []string{code, "alter table org.shop drop column name; alter table org.shop rename column code to name"},
+			changed: changes{5: names{"org.shop.name": gone, "org.shop.code": renamed("name")}}},
+		{name: "db/S26 no reason", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
+			changed: changes{5: names{"stock.box": {why: " "}}},
+			want:    []string{"changed for version 5 does not say why stock.box changes"}},
+		{name: "db/S26 no such version", changed: changes{4: names{"org.shop": gone}},
+			want: []string{"changed for version 4, which does not exist"}},
+
+		{name: "db/S27 empty column filled", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
+			want: []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 empty column filled on purpose", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
+			changed: changes{5: names{"org.shop.code": {why: "test", filled: true}}}},
+		{name: "db/S27 empty column filled on purpose, over a value", up: []string{code, "update org.shop set code = 'new'"}, data: map[int64]string{4: codeValue},
+			changed: changes{5: names{"org.shop.code": {why: "test", filled: true}}},
+			want:    []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 a table instead of the column", up: []string{box, code}, data: map[int64]string{4: boxRow, 5: codeValue},
+			changed: changes{5: names{"stock.box": {why: "test", filled: true}, "org.shop": {why: "test", scale: true}}},
+			want:    []string{"changed for version 5: filled and scale are for a column, and org.shop is a table", "changed for version 5: filled and scale are for a column, and stock.box is a table"}},
+		{name: "db/S27 more decimals", up: []string{price, "alter table org.shop alter column price type numeric(12, 4)"}, data: map[int64]string{4: priceValue},
+			want: []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 more decimals and another name on purpose", up: []string{price, "alter table org.shop alter column price type numeric(12, 4); alter table org.shop rename column price to cost"}, data: map[int64]string{4: priceValue},
+			changed: changes{5: names{"org.shop.price": {why: "test", scale: true, now: "cost"}}}},
+		{name: "db/S27 fewer decimals than a value has", up: []string{price, "alter table org.shop alter column price type numeric(10, 1)"}, data: map[int64]string{4: priceValue},
+			changed: changes{5: names{"org.shop.price": {why: "test", scale: true}}},
+			want:    []string{"from 4: org.shop lost or changed"}},
 	} {
-		t.Run("db/S17 "+c.name, func(t *testing.T) {
+		if !strings.HasPrefix(c.name, "db/S") {
+			c.name = "db/S17 " + c.name
+		}
+		t.Run(c.name, func(t *testing.T) {
 			restore, err := db.ReplaceMigrations(c.up...)
 			if err != nil {
 				t.Fatal(err)
@@ -642,31 +747,11 @@ func TestAppCannotChangeStructure(t *testing.T) {
 // Reads the structure, so it also covers the tables and functions of later migrations.
 func TestStructureKeepsShopsApart(t *testing.T) {
 	d := dbtest.New(t)
-	const open = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and not c.relrowsecurity
-		and exists (select from pg_attribute a where a.attrelid = c.oid and not a.attisdropped
-			and (a.attname in ('shop_id', 'legal_entity_id', 'organization_id') or n.nspname = 'org'))
-		order by 1`
-	const everyone = `select schemaname || '.' || tablename from pg_policies where 'true' in (qual, with_check) order by 1`
-	const view = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and (c.relkind = 'm' or c.relkind = 'v' and not coalesce(c.reloptions::text ~ 'security_invoker=(true|on|1)', false))
-		order by 1`
-	const emptied = `select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-		and has_table_privilege('pharmaflow_app', c.oid, 'truncate') order by 1` // row security does not stop it
-	const homeless = `select schemaname || '.' || tablename from pg_tables
-		where schemaname = 'public' and tablename <> 'goose_db_version' order by 1`
-	const callable = `select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-		where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef
-		and (p.proacl is null or exists (select from aclexplode(p.proacl) where grantee = 0)
-			or not coalesce(p.proconfig::text, '') like '%search_path=%')
-		order by 1`
 	for _, c := range []struct{ name, find, mistake, want string }{
-		{"db/S11 table without row security", open, "create table stock.lost (shop_id bigint)", "stock.lost"},
-		{"db/S11 policy for everyone", everyone, "create table stock.lost (id bigint); create policy see on stock.lost using (true)", "stock.lost"},
-		{"db/S11 view that reads as the owner", view, "create view stock.seen as select * from org.shop", "stock.seen"},
-		{"db/S11 view that keeps a copy", view, "create materialized view stock.kept as select * from org.shop", "stock.kept"},
+		{"db/S11 table without row security", noRowSecurity, "create table stock.lost (shop_id bigint)", "stock.lost"},
+		{"db/S11 policy for everyone", openPolicy, "create table stock.lost (id bigint); create policy see on stock.lost using (true)", "stock.lost"},
+		{"db/S11 view that reads as the owner", readsAsOwner, "create view stock.seen as select * from org.shop", "stock.seen"},
+		{"db/S11 view that keeps a copy", readsAsOwner, "create materialized view stock.kept as select * from org.shop", "stock.kept"},
 		{"db/S11 table that the server may empty", emptied, "create table stock.lost (id bigint); grant truncate on stock.lost to pharmaflow_app", "stock.lost"},
 		{"db/S11 table without a module", homeless, "select 1 as id into shared", "public.shared"},
 		{"db/S11 function that anyone may call", callable,
@@ -685,24 +770,6 @@ func TestStructureKeepsShopsApart(t *testing.T) {
 		})
 	}
 }
-
-// The two policies of docs/design/12-api-design.md section 9, as PostgreSQL prints them.
-const (
-	mayRead  = "(shop_id = ANY (( SELECT org.shops() AS shops)::bigint[]))"
-	mayWrite = "((shop_id = org.shop()) AND " + mayRead + ")"
-)
-
-// mixed finds each policy of a table with shop_id that is not one of the two. Without any policy nobody sees
-// a row. The tables of payroll follow the legal entity.
-const mixed = `select c.oid::regclass || ' ' || p.polname from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
-	where n.nspname <> 'payroll' and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
-		and not (p.polpermissive and case p.polcmd
-			when 'r' then pg_get_expr(p.polqual, c.oid) = '` + mayRead + `'
-			when 'a' then pg_get_expr(p.polwithcheck, c.oid) = '` + mayWrite + `'
-			when 'w' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `' and coalesce(pg_get_expr(p.polwithcheck, c.oid), '` + mayWrite + `') = '` + mayWrite + `'
-			when 'd' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `'
-			else false end) -- one policy for everything
-	order by 1`
 
 // Reads the structure, so it also covers the tables of later migrations.
 func TestStructureReadsAllWritesOne(t *testing.T) {
@@ -761,31 +828,13 @@ func TestStructureReadsAllWritesOne(t *testing.T) {
 // timestamp: a report needs the Thai day of a timestamptz.
 func TestStructureKeepsExactMoneyAndTime(t *testing.T) {
 	d := dbtest.New(t)
-	// Follows each column into arrays, domains, ranges and composite types.
-	const wrong = `with recursive part (tab, kind, col, typ) as (
-			select c.oid, c.relkind, a.attname, a.atttypid from pg_class c join pg_namespace n on n.oid = c.relnamespace
-				join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-			where c.relkind in ('r', 'p', 'v', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-				and c.oid <> 'public.goose_db_version'::regclass -- made by goose, with a timestamp
-			union
-			select p.tab, p.kind, p.col, i.typ from part p join pg_type t on t.oid = p.typ cross join lateral (
-				select t.typelem union all select t.typbasetype
-				union all select r.rngsubtype from pg_range r where t.oid in (r.rngtypid, r.rngmultitypid)
-				union all select a.atttypid from pg_attribute a where a.attrelid = t.typrelid and a.attnum > 0 and not a.attisdropped
-			) i (typ) where i.typ <> 0
-		)
-		select distinct tab::regclass || '.' || col from part
-		where typ in ('real'::regtype, 'double precision'::regtype, 'money'::regtype,
-				'path'::regtype, 'polygon'::regtype, 'circle'::regtype) -- PostgreSQL does not say what these are made of
-			or kind in ('r', 'p') and typ in ('timestamp'::regtype, 'time'::regtype, 'timetz'::regtype)
-		order by 1`
 	exec(t, d.Owner, `create domain stock.unit_cost as numeric; -- a cost that does not divide evenly. A price is a bigint of satang
 		create domain stock.rate as double precision;
 		create type stock.visit as (id bigint, at timestamp);
 		create type stock.rates as range (subtype = double precision);
 		create table stock.fine (price bigint, cost stock.unit_cost, costs stock.unit_cost[], expires date, at timestamptz, lasts interval, open tstzrange, note text);
 		create view stock.report as select price, at at time zone 'Asia/Bangkok' as thai from stock.fine`)
-	if found := list(t, d.Owner, wrong); len(found) != 0 {
+	if found := list(t, d.Owner, inexact); len(found) != 0 {
 		t.Fatalf("db/S16 wrong: %v", found)
 	}
 	inTable := []string{
@@ -797,7 +846,7 @@ func TestStructureKeepsExactMoneyAndTime(t *testing.T) {
 	check := func(kind, create, drop string) {
 		t.Run("db/S16 "+kind, func(t *testing.T) {
 			exec(t, d.Owner, create)
-			if found := list(t, d.Owner, wrong); !slices.Equal(found, []string{"stock.lost.kept"}) {
+			if found := list(t, d.Owner, inexact); !slices.Equal(found, []string{"stock.lost.kept"}) {
 				t.Errorf("the mistake is not found: %v", found)
 			}
 			exec(t, d.Owner, drop)

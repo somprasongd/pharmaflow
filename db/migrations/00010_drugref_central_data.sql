@@ -317,7 +317,8 @@ create table drugref.warning_ingredient (
 create index on drugref.warning_ingredient (ingredient_id);
 
 -- The documents or a label of an ingredient speak about this topic, but no warning was written yet, or none for one of its forms. The screen says so, or
--- "nothing was found" would be read as "there is nothing".
+-- "nothing was found" would be read as "there is nothing". What the label of a combination forbids is here for every drug in it, for the label does not
+-- say which one it is about: "not all is checked" too often is better than "nothing found" once.
 create table drugref.warning_gap (
   ingredient_id bigint not null references drugref.ingredient,
   topic         text not null references drugref.warning_topic,
@@ -342,7 +343,7 @@ create table drugref.interaction_pair (
   areas_a         text[] not null check (drugref.areas_ok(areas_a)),
   areas_b         text[] not null check (drugref.areas_ok(areas_b)),
   applies_th      text, -- the same in words: "ชนิดกินหรือฉีด"
-  named_in_source boolean not null, -- false: the document names the group only
+  named_in_source boolean not null, -- false: the documents name the group only, or are about another drug of it
   severity        text check (severity in ('stop', 'avoid', 'caution', 'separate', 'inform')), -- null, here and below: as in the interaction
   effect_th       text,
   management_th   text,
@@ -351,6 +352,14 @@ create table drugref.interaction_pair (
 );
 create index on drugref.interaction_pair (ingredient_a_id, ingredient_b_id);
 create index on drugref.interaction_pair (ingredient_b_id);
+
+-- A label of the ingredient forbids it together with something that is not, or not all, in interaction_pair: a group whose drugs are not all known here, or
+-- a drug that the register does not have. The screen shows the sentence and says that not all is checked. As with warning_gap, for every drug in the label.
+create table drugref.interaction_gap (
+  ingredient_id bigint not null references drugref.ingredient,
+  said_th       text not null,
+  primary key (ingredient_id, said_th)
+);
 
 -- ---------------------------------------------------------------- drafts of the legal class
 
@@ -385,7 +394,7 @@ create table drugref.legal_exception (
 grant select on all tables in schema drugref to pharmaflow_app;
 
 -- +goose Down
-drop table drugref.legal_exception, drugref.legal_rule, drugref.legal_item, drugref.interaction_pair, drugref.interaction, drugref.warning_gap, drugref.warning_ingredient, drugref.warning,
+drop table drugref.legal_exception, drugref.legal_rule, drugref.legal_item, drugref.interaction_gap, drugref.interaction_pair, drugref.interaction, drugref.warning_gap, drugref.warning_ingredient, drugref.warning,
   drugref.warning_topic, drugref.label_line, drugref.label_target, drugref.label, drugref.legal_class, drugref.phrase_translation, drugref.language, drugref.phrase, drugref.revision_document,
   drugref.content_change, drugref.content_revision, drugref.content cascade;
 drop function drugref.main_formula(text);

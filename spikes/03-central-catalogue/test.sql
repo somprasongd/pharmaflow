@@ -152,6 +152,9 @@ select t.ok('ตัวยาที่มีข้อมูลให้ตรว�
 insert into drugref.warning_gap (ingredient_id, topic) select ingredient_id, 'driving' from catalog.product_ingredient where product_id = 5;
 select t.ok('มีหัวข้อที่ค้นแล้วไม่พบข้อมูล ห้ามบอกว่าตรวจได้ครบ', t.state(5) = 'partly');
 delete from drugref.warning_gap;
+insert into drugref.interaction_gap (ingredient_id, said_th) select ingredient_id, 'ห้ามใช้ร่วมกับยากลุ่มสมมติ' from catalog.product_ingredient where product_id = 5;
+select t.ok('ฉลากห้ามใช้ร่วมกับกลุ่มยาที่ยังไม่เป็นคู่ ห้ามบอกว่าตรวจได้ครบ', t.state(5) = 'partly');
+delete from drugref.interaction_gap;
 select t.ok('ยังไม่มีใครตรวจ พิมพ์ได้ และบอกว่ายังไม่ตรวจ', t.printable(1) and not t.checked(1));
 select t.decide('LBL-00001', 1, 'not_used');
 select t.ok('เภสัชกรเลือกไม่ใช้ จึงพิมพ์ไม่ได้ และไม่กระทบบริษัท ข', not t.printable(1) and t.printable(1, 2));
