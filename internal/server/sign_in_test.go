@@ -218,7 +218,7 @@ func TestCookieComesAndGoes(t *testing.T) {
 	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
 		t.Fatal(err)
 	}
-	b := &browser{app: New("1.2.3", d.App, fstest.MapFS{})}
+	b := &browser{app: New("1.2.3", d.App, fstest.MapFS{}, nil)}
 	b.must(t, 204, "POST", "/api/device/sign-in", signInBody(phrase, "1", "null", `"เครื่องหน้าร้าน"`, false))
 	first := b.cookie
 	account := func(password string) string { return fmt.Sprintf(`{"login":%q,"password":%q}`, login, password) }
