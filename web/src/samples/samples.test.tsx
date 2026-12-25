@@ -84,7 +84,8 @@ const looks: Look[] = [
   look(DataTable, 'empty', (props) => props.rows.length === 0),
 ]
 
-test('ui/S15 the sample page has every component, in every look', async () => {
+// It opens every dialog of the page, which takes more than the usual 5 seconds on a busy machine.
+test('ui/S15 the sample page has every component, in every look', { timeout: 30_000 }, async () => {
   const shown = await everything()
   expect(components.length).toBeGreaterThan(30)
   expect(components.filter(([, component]) => !shown.some(({ type }) => type === component)).map(([name]) => name)).toEqual([])

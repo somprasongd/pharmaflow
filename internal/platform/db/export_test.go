@@ -50,6 +50,9 @@ func ReplaceMigrations(up ...string) (func(), error) {
 	return func() { migrations = files.Migrations }, nil
 }
 
+// NeedsCreate lets a test say which of its own versions need the right.
+var NeedsCreate = &needsCreate
+
 // Versions returns every version, oldest first.
 func Versions(pool *pgxpool.Pool) ([]int64, error) {
 	p, err := provider(pool)
