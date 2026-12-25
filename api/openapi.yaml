@@ -45,7 +45,7 @@ paths:
       summary: Everyone who works or worked in this shop
       responses:
         "200":
-          description: Those who are active come first
+          description: By name. First those who are active, then those who are closed, then those who left
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Staff" } }
@@ -155,7 +155,7 @@ components:
         requestId: { type: string, description: Number of the request in the log }
         fields:
           type: array
-          description: What is wrong with which field of the request
+          description: What is wrong with which field of the request. At most 50, and message says when there are more
           items: { $ref: "#/components/schemas/FieldProblem" }
     FieldProblem:
       type: object
@@ -201,9 +201,11 @@ components:
         salesScope: { $ref: "#/components/schemas/SalesScope" }
         roles:
           type: array
+          maxItems: 10
           items: { $ref: "#/components/schemas/StaffRole" }
         changes:
           type: array
+          maxItems: 200
           description: What this person may do more or less than the roles say
           items: { $ref: "#/components/schemas/RightChange" }
     Seen:
@@ -238,7 +240,7 @@ components:
       required: [active, isElsewhere, person]
       properties:
         active: { type: boolean }
-        isElsewhere: { type: boolean, description: "Also works in a shop that the caller does not own: only roles and rights here can change" }
+        isElsewhere: { type: boolean, description: "Also works in a shop that the caller does not own, or not for as long: only roles and rights here can change" }
         person: { $ref: "#/components/schemas/StaffInput" }
     StaffLeft:
       type: object

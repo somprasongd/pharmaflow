@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -48,6 +49,17 @@ func (s *Service) listStaff(ctx context.Context, who db.Actor) (all []staffLine,
 				one.changes = append(one.changes, rightChange{Right(c.Permission), c.Allowed})
 			}
 		}
+		// By name, in three groups. It uses what the answer shows, so the place in the list does not say more.
+		group := func(l staffLine) int {
+			switch {
+			case l.left:
+				return 2
+			case !l.active:
+				return 1
+			}
+			return 0
+		}
+		slices.SortStableFunc(all, func(a, b staffLine) int { return group(a) - group(b) })
 		return nil
 	})
 	return all, err

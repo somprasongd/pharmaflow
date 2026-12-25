@@ -67,7 +67,7 @@ type Problem struct {
 	// Code Stable name for the program to act on
 	Code string `json:"code"`
 
-	// Fields What is wrong with which field of the request
+	// Fields What is wrong with which field of the request. At most 50, and message says when there are more
 	Fields *[]FieldProblem `json:"fields,omitempty"`
 
 	// Message Thai text for the user
@@ -164,7 +164,7 @@ type StaffLeft struct {
 type StaffNow struct {
 	Active bool `json:"active"`
 
-	// IsElsewhere Also works in a shop that the caller does not own: only roles and rights here can change
+	// IsElsewhere Also works in a shop that the caller does not own, or not for as long: only roles and rights here can change
 	IsElsewhere bool       `json:"isElsewhere"`
 	Person      StaffInput `json:"person"`
 }

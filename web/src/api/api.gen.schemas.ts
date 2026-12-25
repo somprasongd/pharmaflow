@@ -25,7 +25,7 @@ export interface Problem {
   message: string;
   /** Number of the request in the log */
   requestId?: string;
-  /** What is wrong with which field of the request */
+  /** What is wrong with which field of the request. At most 50, and message says when there are more */
   fields?: FieldProblem[];
 }
 
@@ -82,8 +82,12 @@ export interface StaffInput {
      */
   licenseNo: string | null;
   salesScope: SalesScope;
+  /** @maxItems 10 */
   roles: StaffRole[];
-  /** What this person may do more or less than the roles say */
+  /**
+     * What this person may do more or less than the roles say
+     * @maxItems 200
+     */
   changes: RightChange[];
 }
 
@@ -107,7 +111,7 @@ export interface StaffAdded {
  */
 export interface StaffNow {
   active: boolean;
-  /** Also works in a shop that the caller does not own: only roles and rights here can change */
+  /** Also works in a shop that the caller does not own, or not for as long: only roles and rights here can change */
   isElsewhere: boolean;
   person: StaffInput;
 }

@@ -27,12 +27,13 @@ func (s *Service) closeStaff(ctx context.Context, who db.Actor, id int64, versio
 		if id == who.Staff {
 			return errOwnRights
 		}
+		if now.left { // first: it says nothing about what this shop does not see, and closes nobody elsewhere
+			return errLeft
+		}
 		if err := may.touches(now.staffForm, true); err != nil {
 			return err
 		}
 		switch {
-		case now.left: // says nothing about other shops, and does not close somebody there
-			return errLeft
 		case !now.mine:
 			return errOtherShops
 		case now.active == active: // pressed twice

@@ -3,6 +3,8 @@
 // status of HTTP, and nobody else does.
 package problem
 
+import "fmt"
+
 type Kind int
 
 const (
@@ -29,8 +31,14 @@ func New(kind Kind, code, message string) *Problem {
 	return &Problem{Kind: kind, Code: code, Message: message}
 }
 
+// MostFields is how many fields one answer names. A small request can have very many that are wrong.
+const MostFields = 50
+
 // Wrong refuses a request because of its fields.
 func Wrong(fields ...Field) *Problem {
+	if len(fields) > MostFields {
+		return &Problem{Invalid, "invalid", fmt.Sprintf("ข้อมูลยังไม่ถูกต้อง มีช่องที่ผิดมากกว่านี้ แสดงแค่ %d ช่องแรก", MostFields), fields[:MostFields]}
+	}
 	return &Problem{Invalid, "invalid", "ข้อมูลยังไม่ถูกต้อง", fields}
 }
 

@@ -3,13 +3,14 @@
 -- what a role may do is in internal/modules/org/rights.go. Signing in and PINs come with SYS-03.
 
 -- Text as the eye reads it, to compare. Two names that look the same must be the same, whoever wrote the row. Out:
--- characters that show nothing or turn the direction, and spaces that nobody sees. One form: full width, the vowel am
--- typed as two characters or before its tone mark, and the vowel ae typed as two e. internal/modules/org/text.go
--- cleans what a person typed before it is saved, and a test compares the two for every character.
+-- characters that show nothing or turn the direction, and spaces that nobody sees. One form: full width, marks of a Thai
+-- consonant in another order (vowel before tone mark, as in the Unicode Standard 17.0, section 16.1; here also inside
+-- the vowel am), and the vowel ae typed as two e. internal/modules/org/text.go cleans what a person typed before it is
+-- saved, and a test compares the two for every character.
 create function org.plain_text(typed text) returns text language sql immutable strict parallel safe
-  return btrim(regexp_replace(replace(regexp_replace(normalize(regexp_replace(typed,
+  return btrim(regexp_replace(replace(regexp_replace(regexp_replace(normalize(regexp_replace(typed,
       '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g'), nfkc),
-    '\u0E4D([\u0E48-\u0E4B])\u0E32', E'\\1\u0E4D\u0E32', 'g'), E'\u0E40\u0E40', E'\u0E41'), '[\u0009-\u000D\u0020\u0085\u1680\u2028\u2029]+', ' ', 'g'));
+    '([\u0E48-\u0E4C]+)([\u0E31\u0E34-\u0E3A\u0E47\u0E4D]+)', '\2\1', 'g'), '\u0E4D\u0E32([\u0E48-\u0E4B]+)', E'\u0E4D\\1\u0E32', 'g'), E'\u0E40\u0E40', E'\u0E41'), '[\u0009-\u000D\u0020\u0085\u1680\u2028\u2029]+', ' ', 'g'));
 
 -- What makes a licence number that number: letters and digits, without spaces, marks, case or the form of the digits.
 -- The Pharmacy Council finds a pharmacist by the digits alone (https://pharmacycouncil.org: "กรอกเฉพาะตัวเลข"), so the
@@ -98,13 +99,14 @@ create function org.shops_of(staff bigint) returns setof bigint language sql sta
 $$;
 
 -- May the one who works in this transaction change what all shops share about a person: name, licence, active?
--- Only an owner of every other shop where that person still works. An owner who may not manage a shop is none there,
--- as in org.keep_owner. Yes or no, and no without a scope.
+-- Only an owner of every other shop where that person still works, and there for at least as long: it counts in that shop
+-- too, so nobody does from here what they may not do there. An owner who may not manage a shop is none there, as in
+-- org.keep_owner. Yes or no, and no without a scope.
 create function org.owns_other_shops_of(staff bigint) returns boolean language sql stable security definer set search_path = '' as $$
   select org.shop() is not null and not exists (
     select from org.staff_shop p where p.staff_id = $1 and p.shop_id <> org.shop() and (p.valid_until is null or p.valid_until >= org.today())
       and not exists (select from org.staff_shop o join org.staff s on s.id = o.staff_id
-        where o.shop_id = p.shop_id and o.role = 'owner' and s.active and (o.valid_until is null or o.valid_until >= org.today())
+        where o.shop_id = p.shop_id and o.role = 'owner' and s.active and (o.valid_until is null or o.valid_until >= p.valid_until)
           and s.id = nullif(current_setting('pf.staff_id', true), '')::pg_catalog.int8
           and not exists (select from org.staff_permission c where c.shop_id = o.shop_id and c.staff_id = s.id and c.permission = 'manage-shop' and not c.allowed)))
 $$;

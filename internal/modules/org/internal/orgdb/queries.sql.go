@@ -126,7 +126,7 @@ const listStaff = `-- name: ListStaff :many
 select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine,
   org.today()::text as today
 from org.staff s where exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
-order by s.active desc, s.name, s.id
+order by s.name, s.id
 `
 
 type ListStaffRow struct {

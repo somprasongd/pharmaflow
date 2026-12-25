@@ -168,7 +168,7 @@ func day(date string) *string {
 type staffNow struct {
 	staffForm
 	active bool
-	mine   bool // the caller owns every other shop where this person works
+	mine   bool // the caller owns every other shop where this person works, for as long as they do
 	left   bool // no longer works in this shop
 }
 
@@ -176,7 +176,7 @@ var (
 	errNoStaff    = problem.New(problem.NotFound, "not_found", "ไม่พบพนักงานคนนี้")
 	errChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้พนักงานคนนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
 	errLeft       = problem.New(problem.Forbidden, "has_left", "พนักงานคนนี้เลิกทำงานในสาขานี้แล้ว แก้ได้เฉพาะบทบาทและสิทธิ์ ให้เปิดบทบาทกลับมาก่อน")
-	errOtherShops = problem.New(problem.Forbidden, "works_elsewhere", "พนักงานคนนี้ทำงานในสาขาที่คุณไม่ได้เป็นเจ้าของด้วย แก้ได้เฉพาะบทบาทและสิทธิ์ของสาขานี้")
+	errOtherShops = problem.New(problem.Forbidden, "works_elsewhere", "พนักงานคนนี้ทำงานในอีกสาขาที่คุณไม่ได้เป็นเจ้าของ หรือเป็นเจ้าของได้ไม่นานเท่าที่เขาอยู่ แก้ได้เฉพาะบทบาทและสิทธิ์ของสาขานี้")
 )
 
 // readStaff reads a person of this shop after lockAuthority, and refuses when somebody changed them since version.

@@ -430,8 +430,18 @@ func TestShopKeepsAnOwner(t *testing.T) {
 		}
 	}
 	exec(t, owner, "insert into org.staff_shop (shop_id, staff_id, role) values (1, 9, 'owner')")
-	if err := s.closeStaff(t.Context(), at(1, 9), both, version(at(1, 9), both), false); said(err) != "invalid roles" {
+	if err := s.closeStaff(t.Context(), at(1, 9), both, version(at(1, 9), both), false); said(err) != "works_elsewhere" {
 		t.Errorf("SYS-02/S14 closed in shop 1, last owner of shop 2: %v", err)
+	}
+	// Without that check, from a shop that does not see shop 2.
+	if err := s.db.Write(t.Context(), at(1, 9), func(ctx context.Context, tx *db.Tx) error {
+		if err := audit.Do(ctx, tx, "staff.tried", ""); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "update org.staff set active = false where id = 5")
+		return err
+	}); db.Violated(err) != "shop_keeps_owner" {
+		t.Errorf("SYS-02/S14 the database, closed in shop 1, last owner of shop 2: %v", err)
 	}
 	for name, sql := range map[string]string{"closed": "update org.staff set active = false where id = 7", "removed": "delete from org.staff_shop where staff_id = 7", "another role": "update org.staff_shop set role = 'assistant' where staff_id = 7",
 		"last day": "update org.staff_shop set valid_until = '2099-12-31' where staff_id = 7", "right": "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (3, 7, 'manage-shop', false)"} {
@@ -691,5 +701,74 @@ func TestClosedWhileTheRequestIsChecked(t *testing.T) {
 	exec(t, owner, "update org.staff set active = false where id = 3; create or replace function org.shops_of(staff bigint) returns setof bigint language sql stable as 'select 1::bigint'") // what it said a moment ago
 	if _, err := s.Caller(t.Context(), at(1, helper)); said(err) != "signed_out" {
 		t.Errorf("SYS-02/S30 closed after the first question: %v", err)
+	}
+}
+
+func TestWhoComesBackWithTheOldNumber(t *testing.T) {
+	s, owner := setup(t)
+	// All left shop 1, with a number that shop 1 does not see: 9 and 10 as pharmacists, 11 as an assistant with one right
+	// of a pharmacist. 9 works in shop 3 too.
+	exec(t, owner, `insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ เก้า', 'MADE-UP-9'), (1, 'สมมติ สิบ', 'MADE-UP-10'), (1, 'สมมติ สิบเอ็ด', 'MADE-UP-11');
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 9, 'pharmacist', '2020-01-01'), (1, 10, 'pharmacist', '2020-01-01'), (1, 11, 'assistant', '2020-01-01'), (3, 9, 'pharmacist', null);
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 11, 'edit-drug-register', true)`)
+	for id, right := range map[int64]Right{9: "dispense-controlled", 10: "dispense-controlled", 11: "edit-drug-register"} {
+		if err := change(t, s, at(1, boss), id, until("2020-02-02")); err != nil {
+			t.Errorf("SYS-02/S24 another last day of %d: %v", id, err)
+		}
+		if l := form(t, s, at(1, boss), id); !l.left || l.licenseNo != nil || *l.roles[0].validUntil != "2020-02-02" {
+			t.Errorf("SYS-02/S24 with another last day: %+v", l)
+		}
+		if err := change(t, s, at(1, boss), id, func(f *staffForm) { f.roles[0].validUntil = nil }); err != nil {
+			t.Errorf("SYS-02/S24 %d works here again: %v", id, err)
+		}
+		if l := form(t, s, at(1, boss), id); l.left || l.licenseNo == nil || *l.licenseNo != fmt.Sprint("MADE-UP-", id) || may(t, s, at(1, id), right) != "true" {
+			t.Errorf("SYS-02/S24 the number of %d: %+v", id, l)
+		}
+	}
+	// Somebody without a number still needs one.
+	exec(t, owner, "update org.staff_shop set valid_until = '2020-01-01' where staff_id = 3")
+	if got := said(change(t, s, at(1, boss), helper, roles(Pharmacist))); got != "invalid roles.0" {
+		t.Errorf("SYS-02/S24 a pharmacist without a number: %s", got)
+	}
+}
+
+func TestNothingTellsAboutWhoHasLeft(t *testing.T) {
+	s, owner := setup(t)
+	// Four people who left shop 1. They differ only in what shop 1 may not see: closed or not, and the bills they see.
+	// helper is closed and has not left. The manager sees only their own bills.
+	exec(t, owner, `insert into org.staff (organization_id, name, active, sales_scope) values (1, 'สมมติ ซ1', false, 'all'), (1, 'สมมติ ซ2', true, 'all'), (1, 'สมมติ ซ3', false, 'own'), (1, 'สมมติ ซ4', true, 'own');
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) select 1, n, 'assistant', '2020-01-01' from generate_series(9, 12) n;
+		update org.staff set active = false where id = 3; update org.staff set sales_scope = 'own' where id = 8`)
+	all, err := s.listStaff(t.Context(), at(1, boss))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []int64{}
+	for _, l := range all {
+		ids = append(ids, l.id)
+	}
+	if n := len(ids); n < 5 || !slices.Equal(ids[n-5:], []int64{helper, 9, 10, 11, 12}) {
+		t.Errorf("SYS-02/S24 the order of the list: %v", ids)
+	}
+	for _, who := range []int64{boss, manager} {
+		for name, try := range map[string]func(int64) error{
+			"close": func(id int64) error { return s.closeStaff(t.Context(), at(1, who), id, 1, false) },
+			"open":  func(id int64) error { return s.closeStaff(t.Context(), at(1, who), id, 1, true) },
+			"name": func(id int64) error {
+				return change(t, s, at(1, who), id, func(f *staffForm) { f.name = "สมมติ x" })
+			},
+			"works here": func(id int64) error { return change(t, s, at(1, who), id, roles(Assistant)) },
+		} {
+			if name == "works here" && who == boss {
+				continue // that is allowed, and then the shop sees all of it
+			}
+			answers := map[string]bool{}
+			for id := int64(9); id <= 12; id++ {
+				answers[said(try(id))] = true
+			}
+			if len(answers) != 1 || answers["<nil>"] {
+				t.Errorf("SYS-02/S24 %s by %d: %v", name, who, answers)
+			}
+		}
 	}
 }

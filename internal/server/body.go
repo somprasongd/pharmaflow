@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -48,6 +49,7 @@ type schema struct {
 	Required   []string           `yaml:"required"`
 	Properties map[string]*schema `yaml:"properties"`
 	Items      *schema            `yaml:"items"`
+	MaxItems   int                `yaml:"maxItems"`
 
 	// Nothing here reads these, so a body with one of them would be let through unread.
 	AllOf      yaml.Node `yaml:"allOf"`
@@ -102,7 +104,10 @@ func (s *schema) link(named map[string]*schema) error {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	if s.Items != nil {
+	if slices.Contains(s.Type, "array") {
+		if s.Items == nil || s.MaxItems < 1 {
+			return errors.New("an array in a request body has items and maxItems: a module goes through all of them")
+		}
 		return s.Items.link(named)
 	}
 	return nil
@@ -129,8 +134,8 @@ func complete(c fiber.Ctx, s *schema) error {
 	if _, err := read.Token(); !errors.Is(err, io.EOF) {
 		return errMalformed
 	}
-	missing, ok := s.missing(body, "")
-	if !ok {
+	var missing []problem.Field
+	if !s.missing(body, "", &missing) {
 		return errMalformed
 	}
 	if len(missing) > 0 {
@@ -140,45 +145,59 @@ func complete(c fiber.Ctx, s *schema) error {
 	return nil
 }
 
-// missing lists every property that must be there and is not, or is null and may not be. It returns false when a value
-// has another type than the contract says.
-func (s *schema) missing(value any, at string) (all []problem.Field, ok bool) {
-	if value == nil {
-		if slices.Contains(s.Type, "null") {
-			return nil, true
-		}
-		return []problem.Field{{Name: at, Message: "ช่องนี้ว่างไม่ได้"}}, at != ""
+// deepest is how many levels of a request are read: a schema that holds itself has no end, and each name of a field
+// holds all levels above it.
+const deepest = 20
+
+// missing adds every property that must be there and is not, is null and may not be, or has too many items. It returns
+// false when a value has another type than the contract says. It stops when there is more than one answer names.
+func (s *schema) missing(value any, at string, all *[]problem.Field) bool {
+	if len(*all) > problem.MostFields {
+		return true
 	}
-	inside := func(next *schema, value any, name string) {
-		found, fits := next.missing(value, strings.TrimPrefix(at+"."+name, "."))
-		all, ok = append(all, found...), ok && fits
+	if strings.Count(at, ".") >= deepest {
+		return false
 	}
+	add := func(name, message string) { *all = append(*all, problem.Field{Name: name, Message: message}) }
+	below := func(name string) string { return strings.TrimPrefix(at+"."+name, ".") }
 	switch v := value.(type) {
+	case nil:
+		if slices.Contains(s.Type, "null") {
+			return true
+		}
+		add(at, "ช่องนี้ว่างไม่ได้")
+		return at != ""
 	case map[string]any:
-		ok = slices.Contains(s.Type, "object")
 		for _, name := range s.Required {
 			if _, there := v[name]; !there {
-				all = append(all, problem.Field{Name: strings.TrimPrefix(at+"."+name, "."), Message: "คำขอไม่มีช่องนี้"})
+				add(below(name), "คำขอไม่มีช่องนี้")
 			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(v)) {
-			if next := s.Properties[name]; next != nil {
-				inside(next, v[name], name)
+		for _, name := range slices.Sorted(maps.Keys(s.Properties)) {
+			if one, there := v[name]; there && !s.Properties[name].missing(one, below(name), all) {
+				return false
 			}
 		}
+		return slices.Contains(s.Type, "object")
 	case []any:
-		if ok = slices.Contains(s.Type, "array") && s.Items != nil; !ok {
-			return nil, false
+		if !slices.Contains(s.Type, "array") {
+			return false
+		}
+		if len(v) > s.MaxItems {
+			add(at, fmt.Sprintf("ส่งได้ไม่เกิน %d รายการ", s.MaxItems))
+			return true
 		}
 		for i, one := range v {
-			inside(s.Items, one, fmt.Sprint(i))
+			if !s.Items.missing(one, below(strconv.Itoa(i)), all) {
+				return false
+			}
 		}
+		return true
 	case string:
-		ok = slices.Contains(s.Type, "string")
+		return slices.Contains(s.Type, "string")
 	case bool:
-		ok = slices.Contains(s.Type, "boolean")
-	case json.Number:
-		ok = slices.Contains(s.Type, "integer") || slices.Contains(s.Type, "number")
+		return slices.Contains(s.Type, "boolean")
+	default: // json.Number
+		return slices.Contains(s.Type, "integer") || slices.Contains(s.Type, "number")
 	}
-	return all, ok
 }

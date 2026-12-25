@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 func count(t *testing.T, owner *pgxpool.Pool, sql string) (n int) {
@@ -187,18 +190,84 @@ func TestNothingRequiredIsMissing(t *testing.T) {
 	}
 }
 
+func TestSmallRequestGetsSmallAnswer(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	form := func(roles, changes string) string {
+		return `{"name":"สมมติ ใหม่","licenseNo":null,"salesScope":"all","roles":[` + roles + `],"changes":[` + changes + `]}`
+	}
+	many := func(one string, n int) string { return strings.TrimSuffix(strings.Repeat(one+",", n), ",") }
+	const role, right = `{"role":"assistant","validUntil":null}`, `{"right":"x","allowed":true}`
+	for name, r := range map[string]struct {
+		body           string
+		status, fields int
+		more           bool
+	}{
+		"25 without anything":     {form(role, many("{}", 25)), 422, 50, false},
+		"26 without anything":     {form(role, many("{}", 26)), 422, 50, true},
+		"200 that are not known":  {form(role, many(right, 200)), 422, 50, true},
+		"201 changes":             {form(role, many(right, 201)), 422, 1, false},
+		"200000 empty roles":      {form(many("{}", 200_000), ""), 422, 1, false},
+		"names that nobody knows": {`{"` + strings.Repeat("ก", 200_000) + `":1,` + many(`"x":{}`, 1000) + `}`, 422, 5, false},
+		"100000 levels":           {strings.Repeat("[", 100_000) + strings.Repeat("]", 100_000), 400, 0, false},
+	} {
+		status, text := c.send(t, c.as(boss), "POST", "/api/staff", r.body)
+		var a answer
+		if err := json.Unmarshal([]byte(text), &a); err != nil {
+			t.Fatalf("%v: %.200s", err, text)
+		}
+		if status != r.status || len(a.Fields) != r.fields || strings.Contains(a.Message, "มากกว่านี้") != r.more || len(text) > 10_000 {
+			t.Errorf("SYS-02/S27 %s: %d with %d fields, %q, %d bytes", name, status, len(a.Fields), a.Message, len(text))
+		}
+	}
+	// Fiber refuses more than one megabyte before the test can ask it without a network.
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = c.app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	defer func() { _ = c.app.Shutdown() }()
+	for size, want := range map[int]int{1 << 20: http.StatusCreated, 1<<20 + 1: http.StatusRequestEntityTooLarge} {
+		text := form(role, "")
+		if want == http.StatusCreated {
+			text += strings.Repeat(" ", size-len(text))
+		} else {
+			text = "" // the server answers when it knows the size, and does not wait for the rest
+		}
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintf(conn, "POST /api/staff HTTP/1.1\r\nHost: shop.test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, text); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = res.Body.Close(), conn.Close()
+		if res.StatusCode != want {
+			t.Errorf("SYS-02/S27 %d bytes: %d, want %d", size, res.StatusCode, want)
+		}
+	}
+	if n := count(t, owner, "select count(*) from org.staff"); n != 5 {
+		t.Errorf("SYS-02/S27 %d people, want 5", n)
+	}
+}
+
 func TestBodiesThatNothingCanCheck(t *testing.T) {
 	const start = "paths: { /api/x: { post: { x-permission: public, requestBody: "
 	for body, want := range map[string]string{
-		"{ content: { application/json: { schema: { type: object } } } }":                                                                               "a request body is required",
-		"{ required: true, content: { text/plain: { schema: { type: string } } } }":                                                                     "only application/json",
-		"{ required: true, content: { application/json: { schema: { type: object } }, text/plain: { schema: { type: string } } } }":                     "only application/json",
-		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Gone' } } } }":                                          "there is no such schema",
-		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }":                                            "only a name for itself",
-		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { allOf: [] } } } } } }":                             "a: a request body has a type everywhere",
-		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { minLength: 1 } } } } } }":                          "a: a request body has a type everywhere",
-		"{ required: true, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }":                       "a request body has a type everywhere",
-		"{ required: true, content: { application/json: { schema: { type: array, items: { type: object, required: [b], properties: { a: {} } } } } } }": "b is required and not described",
+		"{ content: { application/json: { schema: { type: object } } } }":                                                                                            "a request body is required",
+		"{ required: true, content: { text/plain: { schema: { type: string } } } }":                                                                                  "only application/json",
+		"{ required: true, content: { application/json: { schema: { type: object } }, text/plain: { schema: { type: string } } } }":                                  "only application/json",
+		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Gone' } } } }":                                                       "there is no such schema",
+		"{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }":                                                         "only a name for itself",
+		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { allOf: [] } } } } } }":                                          "a: a request body has a type everywhere",
+		"{ required: true, content: { application/json: { schema: { type: object, properties: { a: { minLength: 1 } } } } } }":                                       "a: a request body has a type everywhere",
+		"{ required: true, content: { application/json: { schema: { type: array, items: { type: string } } } } }":                                                    "has items and maxItems",
+		"{ required: true, content: { application/json: { schema: { type: array, maxItems: 9 } } } }":                                                                "has items and maxItems",
+		"{ required: true, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }":                                    "a request body has a type everywhere",
+		"{ required: true, content: { application/json: { schema: { type: array, maxItems: 9, items: { type: object, required: [b], properties: { a: {} } } } } } }": "b is required and not described",
 	} {
 		if _, err := operations([]byte(start + body + " } } }\ncomponents: { schemas: { Me: { $ref: '#/components/schemas/Me' } } }")); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("SYS-02/S27 %s: %v", body, err)
@@ -206,13 +275,24 @@ func TestBodiesThatNothingCanCheck(t *testing.T) {
 	}
 	// A schema that holds itself is fine, and is checked all the way down.
 	all, err := operations([]byte(start + "{ required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Tree' } } } } } } }\n" +
-		"components: { schemas: { Tree: { type: object, required: [id], properties: { id: { type: integer }, under: { type: array, items: { $ref: '#/components/schemas/Tree' } } } } } }"))
+		"components: { schemas: { Tree: { type: object, required: [id], properties: { id: { type: integer }, under: { type: array, maxItems: 9, items: { $ref: '#/components/schemas/Tree' } } } } } }"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var body any = map[string]any{"id": json.Number("1"), "under": []any{map[string]any{"id": json.Number("2"), "under": []any{map[string]any{}}}}}
-	if missing, ok := all[0].body.missing(body, ""); !ok || len(missing) != 1 || missing[0].Name != "under.0.under.0.id" {
+	var missing []problem.Field
+	if ok := all[0].body.missing(body, "", &missing); !ok || len(missing) != 1 || missing[0].Name != "under.0.under.0.id" {
 		t.Errorf("SYS-02/S27 a tree: %v %v", missing, ok)
+	}
+	nine := func(one any) any { return map[string]any{"under": []any{one, one, one, one, one, one, one, one, one}} }
+	if missing = nil; !all[0].body.missing(nine(nine(nine(map[string]any{}))), "", &missing) || len(missing) != problem.MostFields+1 {
+		t.Errorf("SYS-02/S27 a wide tree: it collects %d fields", len(missing))
+	}
+	for range 5000 { // the name of the lowest field would hold every level
+		body = map[string]any{"id": json.Number("1"), "under": []any{body}}
+	}
+	if missing = nil; all[0].body.missing(body, "", &missing) || len(missing) > 0 {
+		t.Errorf("SYS-02/S27 a tree without end: %d fields", len(missing))
 	}
 }
 

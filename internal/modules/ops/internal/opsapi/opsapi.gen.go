@@ -33,7 +33,7 @@ type Problem struct {
 	// Code Stable name for the program to act on
 	Code string `json:"code"`
 
-	// Fields What is wrong with which field of the request
+	// Fields What is wrong with which field of the request. At most 50, and message says when there are more
 	Fields *[]FieldProblem `json:"fields,omitempty"`
 
 	// Message Thai text for the user

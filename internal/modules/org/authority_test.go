@@ -1,6 +1,7 @@
 package org
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -311,4 +312,45 @@ func TestNobodyGivesForLonger(t *testing.T) {
 	try(guest, guest, "own_last_day", "the last day of a second role", func(f *staffForm) { f.roles = []staffRole{{Owner, nil}, {Accountant, ptr(after)}} })
 	try(boss, guest, "<nil>", "a right less for an owner", rights(false, "refund"))
 	try(guest, guest, "<nil>", "an owner gives it back to themselves", rights(true))
+}
+
+func TestTimeCountsInTheOtherShopToo(t *testing.T) {
+	s, owner := setup(t)
+	// both stays for ever in shop 1 and until a day in shop 2. 9, 10 and 11 work in both shops: two owners of shop 2, one
+	// who stays longer there and one who does not, and an assistant who stays longer.
+	exec(t, owner, `insert into org.staff (organization_id, name) values (1, 'สมมติ เก้า'), (1, 'สมมติ สิบ'), (1, 'สมมติ สิบเอ็ด');
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 9, 'assistant', null), (1, 10, 'assistant', null), (1, 11, 'assistant', null),
+			(2, 9, 'owner', null), (2, 10, 'owner', '2098-06-30'), (2, 11, 'assistant', '2098-07-01');
+		update org.staff_shop set valid_until = '2098-06-30' where staff_id = 5 and shop_id = 2`)
+	for id, want := range map[int64]string{9: "works_elsewhere", 10: "<nil>", 11: "works_elsewhere"} {
+		if l := form(t, s, at(1, both), id); l.mine != (want == "<nil>") {
+			t.Errorf("SYS-02/S21 the list says %v about %d", l.mine, id)
+		}
+		for name, try := range map[string]func() error{
+			"name": func() error {
+				return change(t, s, at(1, both), id, func(f *staffForm) { f.name = fmt.Sprint("สมมติ x", id) })
+			},
+			"number": func() error { return change(t, s, at(1, both), id, licence(ptr(fmt.Sprint("MADE-UP-", id)))) },
+			"bills":  func() error { return change(t, s, at(1, both), id, func(f *staffForm) { f.salesScope = ownBills }) },
+			"close": func() error {
+				return s.closeStaff(t.Context(), at(1, both), id, form(t, s, at(1, both), id).version, false)
+			},
+		} {
+			if got := said(try()); got != want {
+				t.Errorf("SYS-02/S21 %s of %d from the other shop: got %s, want %s", name, id, got, want)
+			}
+		}
+	}
+	// Opening somebody gives them the other shop back.
+	exec(t, owner, "update org.staff set active = false where id = 11")
+	if err := s.closeStaff(t.Context(), at(1, both), 11, form(t, s, at(1, both), 11).version, true); said(err) != "works_elsewhere" {
+		t.Errorf("SYS-02/S21 opens somebody who stays longer in the other shop: %v", err)
+	}
+	// Roles here are of this shop alone, and one's own name is one's own.
+	if err := change(t, s, at(1, both), 9, roles(Accountant)); err != nil {
+		t.Errorf("SYS-02/S21 a role in this shop: %v", err)
+	}
+	if err := change(t, s, at(1, both), both, func(f *staffForm) { f.name = "สมมติ ห้า" }); err != nil {
+		t.Errorf("SYS-02/S21 their own name: %v", err)
+	}
 }

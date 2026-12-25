@@ -11,7 +11,6 @@ import (
 
 // changeStaff saves the whole form. The roles and rights are those of this shop: other shops keep theirs.
 func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, version int32, f staffForm) error {
-	wrong := f.clean()
 	return refused(s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
 		may, err := lockAuthority(ctx, tx, id)
@@ -24,13 +23,17 @@ func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, versi
 		}
 		f := f
 		if now.left { // the shop does not see the number and the view of bills, so the form cannot mean to change them
+			if may.owner == "" && !may.allBills { // and the answer does not say which bills this one saw
+				return errHoldsMore
+			}
 			if f.licenseNo == nil {
 				f.licenseNo = now.licenseNo
 			}
 			f.salesScope = now.salesScope
-			if !f.works(may.today) && (f.name != now.name || !same(f.licenseNo, now.licenseNo)) {
-				return errLeft
-			}
+		}
+		wrong := f.clean() // after that: a role may need the number that the form does not know
+		if now.left && !f.works(may.today) && (f.name != now.name || !same(f.licenseNo, now.licenseNo)) {
+			return errLeft
 		}
 		allows := may.allows
 		if id == who.Staff {
@@ -42,7 +45,6 @@ func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, versi
 		if !now.mine && (f.name != now.name || !same(f.licenseNo, now.licenseNo) || f.salesScope != now.salesScope) {
 			return errOtherShops
 		}
-		wrong := wrong
 		if now.active && f.works(may.today) {
 			if taken, err := nameTaken(ctx, tx, f.name, id); err != nil {
 				return err

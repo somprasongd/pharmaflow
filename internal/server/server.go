@@ -43,6 +43,9 @@ func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 	return build(api.Spec, web, nobody, staff, staff, ops.New(version, pool))
 }
 
+// mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
+const mostBytes = 1 << 20
+
 // build puts the server together: staff says what a caller may do, and modules serve the contract. It panics
 // when the contract is wrong: that is a mistake in the program, which every test of the server finds.
 func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...module) *fiber.App {
@@ -52,7 +55,7 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	}
 	fiberlog.SetOutput(log.Library())
 	var f failures
-	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError})
+	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes})
 	app.Use(numbered, f.caught)
 
 	if err := unlisted(all, modules); err != nil {

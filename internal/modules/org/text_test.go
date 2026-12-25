@@ -2,6 +2,7 @@ package org
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"unicode"
 
@@ -20,6 +21,7 @@ var sameName = map[string]string{
 	"another direction":              "\u202Eสมมติ น้ำแดง\u202C",
 	"am in two parts":                "สมมติ น\u0E49\u0E4D\u0E32แดง",
 	"am before the tone mark":        "สมมติ น\u0E4D\u0E49\u0E32แดง",
+	"am whole before the tone mark":  "สมมติ น\u0E33\u0E49แดง",
 	"ae as two e":                    "สมมติ น้ำ\u0E40\u0E40ดง",
 }
 
@@ -55,6 +57,44 @@ func TestNamesThatLookTheSame(t *testing.T) {
 	}
 	if got := plain("สมมติ เก๋ Ünal 山田"); got != "สมมติ เก๋ Ünal 山田" || plain("U\u0308nal") != "Ünal" {
 		t.Errorf("SYS-02/S23 a name that was fine: %+q", got)
+	}
+}
+
+// Marks above and below one consonant in every order that people type.
+func TestOrderOfThaiMarks(t *testing.T) {
+	s, owner := setup(t)
+	for _, vowel := range "\u0E31\u0E34\u0E35\u0E36\u0E37\u0E38\u0E39\u0E3A\u0E47\u0E4D" {
+		for _, tone := range "\u0E48\u0E49\u0E4A\u0E4B\u0E4C" {
+			right, early := "ก"+string(vowel)+string(tone)+"น", "ก"+string(tone)+string(vowel)+"น"
+			if plain(right) != right || plain(early) != right {
+				t.Errorf("SYS-02/S23 %+q becomes %+q, and %+q %+q", right, plain(right), early, plain(early))
+			}
+		}
+	}
+	add := func(name string) error {
+		_, err := s.addStaff(t.Context(), at(1, boss), newcomer(func(f *staffForm) { f.name = name }))
+		return err
+	}
+	for right, early := range map[string]string{"สมมติ ที่หนึ่ง": "สมมติ ท\u0E48\u0E35หน\u0E48\u0E36ง", "สมมติ พันธุ์": "สมมติ พันธ\u0E4C\u0E38"} {
+		if err := add(right); err != nil {
+			t.Fatal(err)
+		}
+		if err := add(early); said(err) != "invalid name" {
+			t.Errorf("SYS-02/S23 %+q is another name: %v", early, err)
+		}
+		if _, err := owner.Exec(t.Context(), "update org.staff set name = $1 where id = 3", early); db.Violated(err) != "staff_name_once" {
+			t.Errorf("SYS-02/S23 the database, %+q: %v", early, err)
+		}
+	}
+	// As people type it already.
+	for _, name := range []string{"น้ำ", "อำนวย", "ก้ำกึ่ง", "ที่", "ผึ้ง", "เสื้อ", "ปู่", "ก็", "เก๋", "จุ๋ม", "เจี๊ยบ", "แป๋ว", "โอ๊ต", "ณัฏฐ์ชญา", "พันธุ์ทิพย์", "สิทธิ์", "ศักดิ์สิทธิ์", "เสน่ห์", "จันทร์เพ็ญ",
+		"ฤๅษี", "ใบเตย", "ไพลิน", "ม.ร.ว.", "ณ อยุธยา", "สัมพันธ์", "เบญจวรรณ", "ภัคธีมา", "วิญญู", "พุทฺธ", "สํฆ"} {
+		if err := add("สมมติ " + name); err != nil {
+			t.Errorf("SYS-02/S23 %s: %v", name, err)
+		}
+		if got := rows(t, owner, "select name from org.staff order by id desc limit 1"); got != "สมมติ "+name {
+			t.Errorf("SYS-02/S23 typed %+q, kept %+q", name, got)
+		}
 	}
 }
 
@@ -94,8 +134,8 @@ func TestLicenceNumbersThatAreTheSame(t *testing.T) {
 func TestEveryCharacterIsCleanedTheSameWay(t *testing.T) {
 	_, owner := setup(t)
 	var typed, cleaned []string
-	for r := rune(1); r <= unicode.MaxRune; r++ {
-		if r >= 0xD800 && r <= 0xDFFF { // no characters
+	for r := rune(1); r < 0xF0000; r++ { // after that everybody may choose what they are
+		if r >= 0xD800 && r <= 0xDFFF || r >= 0x40000 && r < 0xE0000 { // no characters
 			continue
 		}
 		for _, one := range []string{"ก" + string(r) + "ข", string(r) + "ก\u0E4D" + string(r) + "า"} {
@@ -103,6 +143,20 @@ func TestEveryCharacterIsCleanedTheSameWay(t *testing.T) {
 		}
 		if unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector, unicode.Bidi_Control) && plain("ก"+string(r)+"ข") != "กข" {
 			t.Errorf("SYS-02/S23 U+%04X shows nothing and stays", r)
+		}
+	}
+	// Up to three characters after a consonant, of all that the rules for Thai speak of. No consonant has two vowels
+	// above it, or two marks above those.
+	vowels, tones := "\u0E31\u0E33\u0E38\u0E3A\u0E47\u0E4D", "\u0E48\u0E49\u0E4C"
+	marks := strings.Split(vowels+tones+"\u0E32\u0E40ก", "")
+	for _, a := range marks {
+		for _, b := range marks {
+			for _, c := range marks {
+				one := a + b + c
+				if in(one, vowels) < 2 && in(one, tones) < 2 {
+					typed, cleaned = append(typed, "ก"+one+"ข"), append(cleaned, plain("ก"+one+"ข"))
+				}
+			}
 		}
 	}
 	found, err := owner.Query(t.Context(), `select t.typed, t.cleaned from unnest($1::text[], $2::text[]) t (typed, cleaned)
@@ -121,4 +175,14 @@ func TestEveryCharacterIsCleanedTheSameWay(t *testing.T) {
 	for _, w := range wrong {
 		t.Errorf("SYS-02/S23 the database tells apart %s", w)
 	}
+}
+
+// in counts the characters of text that are in set.
+func in(text, set string) (n int) {
+	for _, r := range text {
+		if strings.ContainsRune(set, r) {
+			n++
+		}
+	}
+	return n
 }
