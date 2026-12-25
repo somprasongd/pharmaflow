@@ -20,6 +20,11 @@ export function bin(pkg, name = pkg) {
 // PostgreSQL for development, as its administrator: PF_DEV_DATABASE_URL if set, else the one in compose.yaml.
 export function database() {
   if (process.env.PF_DEV_DATABASE_URL) return process.env.PF_DEV_DATABASE_URL
+  // In a make trial. The one in compose.yaml belongs to all worktrees.
+  if (process.env.PF_TRIALS) {
+    console.error('คำสั่งนี้ต้องใช้ฐานข้อมูล ให้ใส่ DB=1 ที่ทดลองใช้ฐานข้อมูลที่ทุกงานใช้ร่วมกันไม่ได้')
+    process.exit(1)
+  }
   try {
     execFileSync('docker', ['compose', 'up', '--detach', '--wait', 'db'], { cwd: root, stdio: 'inherit' })
   } catch {
