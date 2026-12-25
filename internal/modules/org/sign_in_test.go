@@ -985,7 +985,7 @@ func TestSignOut(t *testing.T) {
 	if now(t, s, second) != "locked" {
 		t.Error("SYS-03/S41 another device is signed out too")
 	}
-	if left := rows(t, owner, "select locked_why from org.staff_unlock"); left != "signed_out" {
+	if left := rows(t, owner, "select coalesce(locked_why, 'open') from org.staff_unlock"); left != "signed_out" {
 		t.Errorf("SYS-03/S41 who worked there: %q", left)
 	}
 	if by := rows(t, owner, "select string_agg(staff_id || ' ' || entity || ' ' || entity_id, ',') from platform.audit_log where action = 'device.signed_out'"); by != "5 org.device_session 1" {
