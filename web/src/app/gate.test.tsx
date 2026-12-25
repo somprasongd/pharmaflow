@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Me } from '@/api/api.gen.schemas'
@@ -57,9 +57,8 @@ const count = (path: string) => sent.filter((each) => each === path).length
 let client: QueryClient
 /** Something that loads data, and a form that somebody is filling in. */
 function Work({ who, lock }: { who: Me; lock: () => void }) {
-  client = useQueryClient()
   const [text, setText] = useState('')
-  const { data } = useQuery({ queryKey: ['secret'], queryFn: async () => (await fetch('/api/secret')).status, retry: false, staleTime: Infinity })
+  const { data } = useQuery({ queryKey: ['secret'], queryFn: async (asked) => { client = asked.client; return (await fetch('/api/secret')).status }, retry: false, staleTime: Infinity })
   return <><h1>งานของ {who.name}</h1><p>{data}</p><input value={text} onChange={(event) => setText(event.target.value)} /><button onClick={lock}>ล็อก</button></>
 }
 async function open(first: Reply) {
