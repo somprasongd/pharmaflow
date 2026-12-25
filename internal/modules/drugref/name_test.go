@@ -164,6 +164,7 @@ func TestNames(t *testing.T) {
 		{"tone before a vowel above", "สมมติก\u0E48\u0E35", "ผิดลำดับ"},
 		{"tone before a vowel below", "สมมติก\u0E48\u0E38", "ผิดลำดับ"},
 		{"tone twice", "สมมติก\u0E48\u0E48า", "ผิดลำดับ"},
+		{"tone twice after a vowel", "สมมติก\u0E34\u0E48\u0E48", "ผิดลำดับ"},
 		{"two vowels above", "สมมติก\u0E34\u0E34", "ผิดลำดับ"},
 		{"sara i with a ring", "สมมติก\u0E34\u0E4D", "ผิดลำดับ"},
 		{"sara i and sara am", "สมมติก\u0E34\u0E33", "ผิดลำดับ"},
@@ -187,10 +188,10 @@ func TestNames(t *testing.T) {
 		{"Æmade", "aemade"}, {"œmade", "OEmade"}, {"α-Made", "a-Made"}, {"Δ-Made", "δ-Made"}, {"μ-Made", "u-Made"}, {"สมมติฤๅ", "สมมติฤา"},
 	} {
 		t.Run("OPS-06/S4 one name: "+pair[0]+" and "+pair[1], func(t *testing.T) {
-			notBuilt(t, nil, source("1", ingredients+"ING-00004,"+pair[0]+",,,x\nING-00005,"+pair[1]+",,,x\n", "", ""), "ING-00004")
+			notBuilt(t, nil, source("1", ingredients+named(4, pair[0])+named(5, pair[1]), "", ""), "ING-00004")
 			for _, name := range pair { // given out the way it was written
-				p := read(t, build(t, nil, source("1", ingredients+"ING-00004,"+name+",,,x\n", "", "")))
-				if got := p.Ingredients[3].NameEN; got != name {
+				p := read(t, build(t, nil, source("1", ingredients+named(4, name), "", "")))
+				if got := p.Ingredients[3].NameEN + p.Ingredients[3].NameTH; got != name {
 					t.Errorf("wrote %+q, got %+q", name, got)
 				}
 			}
@@ -220,7 +221,7 @@ func TestNames(t *testing.T) {
 			"(+)-Made", "(-)-Made", "(±)-Made", "+Made", "-Made", "Made", "Made 1", "Made1", "7", "Made l", "Made I", "Made 0", "Made O", "Made 2'", "Made 2", "Made-2", "Made [2]", "Made (2)", "Made 2.5%", "Made 2,5", "Made/2", "Made + 2", "Made & 2", "β-Made", "γ-Made", "λ-Made",
 			"กา", "ก่า", "ก้า", "ก๊า", "ก๋า", "กำ", "ก่ำ", "ก้ำ", "เก", "แก", "โก", "ใก", "ไก", "เกา", "แก้", "เก้", "กะ", "กั", "กิ", "กึ", "กี", "กื", "กุ", "กู", "กฺ", "ก็", "กํ", "ก์", "กุ์", "กิ่", "เกี๊ยะ", "ดา", "ตา", "คา", "ฎา", "ฏา", "ซา", "ชา", "ฤทธิ์", "กๆ", "กฯ",
 		} {
-			now += fmt.Sprintf("ING-%05d,\"%s\",,,x\n", 10+i, name)
+			now += named(10+i, name)
 		}
 		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 70 {
 			t.Errorf("got %d", len(p.Ingredients))
@@ -244,10 +245,35 @@ func TestNoName(t *testing.T) {
 			notBuilt(t, nil, source("1", "", aliases+"ALI-00003,ING-00001,"+text+",x\n", ""), "ไม่ต้องใส่แถวนั้น")
 		})
 	}
+	for _, text := range []string{
+		"0", "๐", "００", ".", "?", "- -", "…", "(0)", "ๆ", "N/A", "#N/A", "n.a.", "Ｎ／Ａ", "none", "NULL", "Unknown", "not\u00a0available", "ไม่ทราบ", "(ไม่ทราบ)", "“ไม่ทราบ”", "ไม่ระบุ", "ไม่มีข้อมูล", "ไม่รู้",
+	} {
+		t.Run("OPS-06/S16 not a source or a reason: "+text, func(t *testing.T) {
+			for file, content := range map[string]string{
+				"ingredients.csv": ingredients + "ING-00004,Made-up X,,," + text + "\n",
+				"aliases.csv":     aliases + "ALI-00003,ING-00001,Made-up X," + text + "\n",
+				"changes.csv":     noChanges + "1,ING-00001,urgent," + text + "\n",
+			} {
+				from := source("1", "", "", "")
+				from[file].Data = []byte(content)
+				want := "source: ต้องบอกที่มา"
+				if file == "changes.csv" {
+					want = "reason: ต้องบอกเหตุผล"
+				}
+				notBuilt(t, nil, from, want)
+				notRead(t, repack(t, good, func(files map[string][]byte) { files[file] = []byte(content) }), want)
+			}
+		})
+	}
+	t.Run("OPS-06/S16 sources and reasons that only hold such a word", func(t *testing.T) {
+		for _, text := range []string{"ไม่ทราบผู้เขียน เอกสารสมมติ", "none 中文", "中文", "x", "7", "ไม่มีในเอกสารสมมติ"} {
+			build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,"+text+"\n", "", noChanges+"1,ING-00001,urgent,"+text+"\n"))
+		}
+	})
 	t.Run("OPS-06/S16 names that only hold such a word", func(t *testing.T) {
 		now := ingredients
 		for i, name := range []string{"Made-up 0", "0-Made", "10", "Na", "None made-up", "Unknownine made-up", "Made-up n/a", "ไม่ทราบสมมติ", "สมมติไม่มี", "สมมติฯ", "ก"} {
-			now += fmt.Sprintf("ING-%05d,%s,,,x\n", 10+i, name)
+			now += named(10+i, name)
 		}
 		if p := read(t, build(t, nil, source("1", now, "", ""))); len(p.Ingredients) != 3+11 {
 			t.Errorf("got %d", len(p.Ingredients))

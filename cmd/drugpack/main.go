@@ -17,10 +17,21 @@ import (
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(os.Stderr, "ไม่ได้สร้างแพ็กเกจ:", err)
+			fmt.Fprintln(os.Stderr, failure(err))
 		}
 		os.Exit(1)
 	}
+}
+
+// errPrint comes after both files were written: they are whole and may be given out.
+var errPrint = errors.New("ครบแล้ว แต่พิมพ์สรุปไม่ได้")
+
+// failure is what the person who runs this reads. Whether there are files or not comes first.
+func failure(err error) string {
+	if errors.Is(err, errPrint) {
+		return err.Error()
+	}
+	return "ไม่ได้สร้างแพ็กเกจ: " + err.Error()
 }
 
 func run(args []string, out io.Writer) error {
@@ -56,8 +67,10 @@ func run(args []string, out io.Writer) error {
 	if err := save(*to, output{r.File, file}, output{"latest.json", latest}); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s รุ่น %d รูปแบบ %d\nSHA-256 %s\n", r.File, r.Version, r.Format, r.SHA256)
-	return err
+	if _, err := fmt.Fprintf(out, "%s รุ่น %d รูปแบบ %d\nSHA-256 %s\n", r.File, r.Version, r.Format, r.SHA256); err != nil {
+		return fmt.Errorf("เขียน %s กับ latest.json %w: %w", r.File, errPrint, err)
+	}
+	return nil
 }
 
 func readIfGiven(path string) ([]byte, error) {

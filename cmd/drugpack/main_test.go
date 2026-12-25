@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
@@ -92,6 +93,29 @@ func TestCommand(t *testing.T) {
 		empty(t, out)
 		if err := run(append(published, "-source", source, "-out", first), io.Discard); err == nil {
 			t.Error("mixed two versions in one folder")
+		}
+	})
+	t.Run("OPS-06/S6 says that the files are there when only printing fails", func(t *testing.T) {
+		out := t.TempDir()
+		write("pack.json", `{"format": 1, "version": 1}`)
+		closed, printer := io.Pipe()
+		_ = closed.Close()
+		err := run([]string{"-source", source, "-out", out}, printer)
+		if err == nil {
+			t.Fatal("says that it printed")
+		}
+		if said := failure(err); !strings.HasPrefix(said, "เขียน drug-content-1.zip กับ latest.json ครบแล้ว") || strings.Contains(said, "ไม่ได้สร้าง") {
+			t.Errorf("says %q", said)
+		}
+		for _, name := range []string{"drug-content-1.zip", "latest.json"} {
+			if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	t.Run("OPS-06/S6 says that nothing was made otherwise", func(t *testing.T) {
+		if said := failure(run([]string{"-source", t.TempDir(), "-out", t.TempDir()}, io.Discard)); !strings.HasPrefix(said, "ไม่ได้สร้างแพ็กเกจ") {
+			t.Errorf("says %q", said)
 		}
 	})
 	t.Run("OPS-06/S6 leaves nothing behind when it cannot write", func(t *testing.T) {

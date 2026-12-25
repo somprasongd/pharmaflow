@@ -101,7 +101,7 @@ func parse(files map[string][]byte) (*Pack, error) {
 	err := errors.Join( // in this order, so that the same mistake is always reported the same way
 		rows(files, ingredientsFile, func(c []string) error {
 			p.Ingredients = append(p.Ingredients, Ingredient{c[0], c[1], c[2], c[3], c[4]})
-			err := errors.Join(isID(ingredientID, "id", c[0]), isName("name_en", c[1]), isName("name_th", c[2]), isSource(c[4]))
+			err := errors.Join(isID(ingredientID, "id", c[0]), isName("name_en", c[1]), isName("name_th", c[2]), inItsColumn(c[1], c[2]), isSource(c[4]))
 			if c[3] != "" {
 				err = errors.Join(err, isID(ingredientID, "merged_into", c[3]))
 			}
@@ -127,8 +127,8 @@ func parse(files map[string][]byte) (*Pack, error) {
 			if c[2] != Withdrawn && c[2] != Urgent {
 				return fmt.Errorf("change: ต้องเป็น %s หรือ %s", Withdrawn, Urgent)
 			}
-			if c[3] == "" {
-				return errors.New("reason: ต้องบอกเหตุผล")
+			if saysNothing(c[3]) {
+				return errors.New("reason: ต้องบอกเหตุผล คำที่แปลว่าไม่ทราบใช้ไม่ได้")
 			}
 			return errors.Join(isID(anyID, "id", c[1]), isSentence("reason", c[3]), noCode("reason", withoutReferences(c[3])))
 		}),
@@ -203,8 +203,8 @@ func isID(pattern *regexp.Regexp, column, id string) error {
 
 // A source is where the project's own reading comes from.
 func isSource(text string) error {
-	if text == "" {
-		return errors.New("source: ต้องบอกที่มา")
+	if saysNothing(text) {
+		return errors.New("source: ต้องบอกที่มา คำที่แปลว่าไม่ทราบใช้ไม่ได้")
 	}
 	// Addresses of articles hold long numbers.
 	return errors.Join(isSentence("source", text), noCode("source", withoutReferences(address.ReplaceAllString(text, " "))), notFromTMT("source", text))
@@ -240,45 +240,16 @@ func beginsWith(text, signs string) bool {
 	return text != "" && strings.ContainsRune(signs, first)
 }
 
-// isHidden finds what takes no room or looks like a space, and what ends a line.
+// isHidden finds what takes no room or looks like a space, and what ends a line. Which characters are
+// not given out yet is different for every version of Unicode, so of a program too, and those are let
+// through: a shop with an older program must take what the project built with a newer one. Names do not
+// depend on it, because they have a list of their own.
 func isHidden(r rune) bool {
-	return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) ||
+	if r >= ' ' && r <= '~' || r >= 'ก' && r <= '๛' { // almost all there is
+		return false
+	}
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs, unicode.Noncharacter_Code_Point, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) ||
 		strings.ContainsRune("\u2800\U0001D159\U00016FE4", r) // letters, notes and signs without a shape
-}
-
-var (
-	address   = regexp.MustCompile(`https?://\S+`)
-	reference = regexp.MustCompile(`(^|[^A-Za-z\p{Nd}])(?:(?:ING|ALI)-\d{5}|PMID [1-9]\d{0,7})($|[^A-Za-z\p{Nd}])`)
-	longCode  = regexp.MustCompile(`\p{Nd}{5}`) // TMT codes and barcodes are longer than a year
-	// Thai has no spaces between words, so only a Latin letter before it makes TMT part of another
-	// word. Letters after it do not: files and columns of TMT have such names.
-	tmt = regexp.MustCompile(`(?i)(^|[^a-z])(tmt|t[ .-]{0,2}m[ .-]{0,2}t($|[^a-z]))|thai\s+medicines?\s+terminology|thai\s+health\s+information\s+standards|` +
-		`ส[ .]{0,2}ม[ .]{0,2}ส[ .]{0,2}ท([^ก-๎]|$)|สมสท|รหัส(ยามาตรฐาน|มาตรฐานยา)(ของ)?ไทย|มาตรฐานระบบข้อมูลสุขภาพ`)
-)
-
-// withoutReferences takes out the long numbers that are not codes: the project's own, and the number
-// of an article in PubMed, written in one way only. Everything else that is long needs the address of the article.
-func withoutReferences(text string) string {
-	for range 2 { // one character can be the end of one number and the start of the next
-		text = reference.ReplaceAllString(text, "$1 $2")
-	}
-	return text
-}
-
-// noCode finds a code that was pasted by mistake. It does not find one that is hidden on purpose.
-func noCode(column, text string) error {
-	if longCode.MatchString(text) {
-		return fmt.Errorf("%s: มีเลขยาวที่เหมือนรหัส TMT หรือบาร์โค้ด (ADR 0019)", column)
-	}
-	return nil
-}
-
-// Names that the project knows only from TMT stay out until its owner answers (ADR 0025).
-func notFromTMT(column, text string) error {
-	if tmt.MatchString(text) {
-		return fmt.Errorf("%s: อ้าง TMT ซึ่งยังแจกไม่ได้ (ADR 0025)", column)
-	}
-	return nil
 }
 
 // check looks at the rows together: every number once, and every reference leads somewhere.

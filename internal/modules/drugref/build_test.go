@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode"
 )
 
 // Every name in these tests is made up.
@@ -23,6 +24,14 @@ const (
 	noChanges = "version,id,change,reason\n"
 	withdrawn = "2,ALI-00002,withdrawn,เหตุผลสมมติ\n"
 )
+
+// named is a row of ingredients.csv with the name in the column of its language.
+func named(number int, name string) string {
+	if strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Thai, r) }) {
+		return fmt.Sprintf("ING-%05d,,\"%s\",,x\n", number, name)
+	}
+	return fmt.Sprintf("ING-%05d,\"%s\",,,x\n", number, name)
+}
 
 // source is a drug-content folder. An empty text leaves the usual file.
 func source(version, ingredientsCSV, aliasesCSV, changesCSV string) fstest.MapFS {
@@ -265,6 +274,9 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S4 number zero", "aliases.csv", aliases + "ALI-00000,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number of another list", "aliases.csv", aliases + "ING-00004,ING-00001,Made-up X,เอกสารสมมติ\n", "id"},
 		{"OPS-06/S4 number written another way", "ingredients.csv", ingredients + "ING-4,Made-up X,,,เอกสารสมมติ\n", "id"},
+		{"OPS-06/S4 names in each other's column", "ingredients.csv", ingredients + "ING-00004,ตัวยาสมมติ ข,Made-up X,,เอกสารสมมติ\n", "name_en: มีอักษรไทย"},
+		{"OPS-06/S4 Thai letter in the English name", "ingredients.csv", ingredients + "ING-00004,Made-up ก,,,เอกสารสมมติ\n", "name_en: มีอักษรไทย"},
+		{"OPS-06/S4 Thai name without a Thai letter", "ingredients.csv", ingredients + "ING-00004,,Made-up X,,เอกสารสมมติ\n", "name_th: ไม่มีอักษรไทย"},
 		{"OPS-06/S4 no name", "ingredients.csv", ingredients + "ING-00004,,,,เอกสารสมมติ\n", "ING-00004"},
 
 		{"OPS-06/S5 code in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up " + code + ",เอกสารสมมติ\n", "name"},
@@ -279,6 +291,19 @@ func TestWrongContent(t *testing.T) {
 		{"OPS-06/S5 Thai digits stuck to a number of the project", "changes.csv", noChanges + "1,ING-00001,urgent,ALI-00002" + strings.Repeat("๑", 7) + "\n", "reason"},
 		{"OPS-06/S5 barcode as an article", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + barcode + "\n", "source"},
 		{"OPS-06/S5 number of the project in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up ING-00002,เอกสารสมมติ\n", "name"},
+		{"OPS-06/S5 code with commas in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,\"Made-up 1,111,111\",เอกสารสมมติ\n", "name: มีเลขยาว"},
+		{"OPS-06/S5 code with commas in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,\"กล่อง 1,111,111\"\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with commas in a reason", "changes.csv", noChanges + "1,ING-00001,urgent,\"ดู 11,111\"\n", "reason: มีเลขยาว"},
+		{"OPS-06/S5 code with a space in a name", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up 111 1111,เอกสารสมมติ\n", "name: มีเลขยาว"},
+		{"OPS-06/S5 code with a space in a source", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 111 1111\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code with narrow spaces", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 1\u202f111\u00a0111\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 barcode with dashes", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 999-999-999-999-9\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 barcode with other dashes", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 999\u2013999\u2013999\u20139999\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 barcode with other dashes and spaces", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง 9 9999\u20139999 9999\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code of full width with commas", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง １，１１１，１１１\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 code of Thai digits with a space", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,กล่อง ๑๑๑ ๑๑๑๑\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 article of full width", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,ＰＭＩＤ " + strings.Repeat("９", 7) + "\n", "source: มีเลขยาว"},
+		{"OPS-06/S5 article with digits of full width", "aliases.csv", aliases + "ALI-00003,ING-00001,Made-up X,PMID " + strings.Repeat("９", 7) + "\n", "source: มีเลขยาว"},
 		{"OPS-06/S5 no source", "ingredients.csv", ingredients + "ING-00004,Made-up X,,,\n", "source"},
 		{"OPS-06/S5 column nobody knows", "aliases.csv", "id,ingredient_id,name,source,barcode\nALI-00001,ING-00001,Made-up X,เอกสารสมมติ,\n", "aliases.csv"},
 		{"OPS-06/S5 other order of columns", "aliases.csv", "id,name,ingredient_id,source\n", "aliases.csv"},
@@ -329,6 +354,17 @@ func TestWrongContent(t *testing.T) {
 		})
 	}
 
+	// Which of them exist depends on how new the program is. A shop must not refuse what the project built.
+	t.Run("OPS-06/S9 letters that Unicode has not given out yet", func(t *testing.T) {
+		text := "เอกสาร\u0378\U0001fbff\U000323b0สมมติ"
+		build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,"+text+"\n", "", noChanges+"1,ING-00001,urgent,"+text+"\n"))
+	})
+	for _, r := range "\x7f\u0085\ue000\U000f0000\U0010fffd\ufdd0\uffff\u2028" {
+		t.Run(fmt.Sprintf("OPS-06/S9 not a letter U+%04X", r), func(t *testing.T) {
+			notBuilt(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,เอกสาร"+string(r)+"สมมติ\n", "", ""), "source: มีอักขระที่มองไม่เห็น")
+		})
+	}
+
 	header := "id,name_en,name_th,merged_into,source\n"
 	t.Run("OPS-06/S4 nothing in it", func(t *testing.T) {
 		noAliases := "id,ingredient_id,name,source\n"
@@ -345,6 +381,7 @@ func TestWrongContent(t *testing.T) {
 		"TMT รอบสมมติ", "จากTMT รอบสมมติ", "อ้างอิงTMT", "รายการยาTMTรอบสมมติ", "tmt2569", "TMTID สมมติ", "T.M.T.", "T M T", "สมมติ(TMT)",
 		"Thai Medicines Terminology", "สมมติThai Medicine  Terminology", "สมสท", "จากสมสท.", "ตามสมสทรอบสมมติ", "ส.ม.ส.ท.", "จาก ส.ม.ส.ท", "รหัสยามาตรฐานไทย", "ตามรหัสยามาตรฐานของไทย",
 		"TMTRF รอบสมมติ", "จากtmtrf", "TMTTPU", "TMTs", "TMTD made-up", "สมมติ/tmtgpu", "จากสำนักพัฒนามาตรฐานระบบข้อมูลสุขภาพไทย", "รหัสมาตรฐานยาไทย", "Thai Health Information Standards",
+		"ＴＭＴ รอบสมมติ", "ｔ．ｍ．ｔ．", "Ｔｈａｉ　Ｍｅｄｉｃｉｎｅｓ Terminology", "https://www.this.or.th/x", "this.or.th", "ｔｈｉｓ．ｏｒ．ｔｈ",
 	} {
 		t.Run("OPS-06/S5 from TMT: "+text, func(t *testing.T) {
 			for _, row := range []string{"ING-00004,Made-up X,,," + text, "ING-00004," + text + ",,,x", "ING-00004,," + text + ",,x"} {
@@ -365,6 +402,21 @@ func TestWrongContent(t *testing.T) {
 		build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,ดูING-00001 และ (ALI-00001) PMID "+article+"\n", aliases,
 			noChanges+"1,ING-00001,urgent,ซ้ำกับ ALI-00001/ALI-00002 ตามPMID "+article+" และ PMID 1\n"))
 	})
+	for _, text := range []string{
+		"เอกสารสมมติ 2569", "เอกสารสมมติ พ.ศ. ๒๕๖๙", "2010-2015", "สมมติ 2569;12(3):123-130", "หน้า 1234-1245", "หน้า 1234\u20131245", "สมมติ 2019 12 123-130", "สมมติ 123 2567", "สมมติ ๒๕๖๙ ๑๒๓", "2026-12-25", "24/12/2569", "24 12 2569",
+		"หน้า 123, 456", "ISSN 1234-5678", "https://doi.org/10.1000/123456789", "doi 10.1000/182", "ข้อ 1.2.3.4.5.6", "https://xthis.or.th/x", "Made-up Tm tx", "ส.ม.ส.ทบ", "PMID 1111111 2567 123-130",
+	} {
+		t.Run("OPS-06/S5 not a code: "+text, func(t *testing.T) {
+			build(t, nil, source("1", ingredients+"ING-00004,Made-up X,,,\""+text+"\"\n", "", noChanges+"1,ING-00001,urgent,\""+strings.ReplaceAll(text, "https://doi.org/10.1000/123456789", "x")+"\"\n"))
+		})
+	}
+	t.Run("OPS-06/S5 not a code in a name", func(t *testing.T) {
+		now := ingredients
+		for i, name := range []string{"1,2,3,4,5,6,7,8,9-Made", "1,2-3,4-5,6-Made", "Made 100 2000", "Made 2,500", "Made 1-2-3-4", "2,10,12-Made"} {
+			now += named(10+i, name)
+		}
+		build(t, nil, source("1", now, "", ""))
+	})
 	for _, text := range []string{"PMID: ", "PMID:", "PMID", "PMID  ", "PMID-", "pmid ", "PMID 0", "XPMID ", "PMCID "} {
 		t.Run("OPS-06/S5 article written as "+text, func(t *testing.T) {
 			article := text + strings.Repeat("9", 7)
@@ -375,7 +427,7 @@ func TestWrongContent(t *testing.T) {
 	t.Run("OPS-06/S9 the longest row there may be", func(t *testing.T) {
 		// Quotes are written twice, and the letters of the source take four bytes.
 		name, text := strings.Repeat("ก", 300), strings.Repeat("𐌱", 1900)+strings.Repeat(`""`, 100)
-		build(t, nil, source("1", ingredients+"ING-00004,"+name+","+name+",,\""+text+"\"\n", "", ""))
+		build(t, nil, source("1", ingredients+"ING-00004,"+strings.Repeat("é", 300)+","+name+",,\""+text+"\"\n", "", ""))
 	})
 
 	t.Run("OPS-06/S5 file nobody knows", func(t *testing.T) {

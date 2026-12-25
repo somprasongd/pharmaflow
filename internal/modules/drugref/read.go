@@ -108,6 +108,9 @@ func readPack(file []byte, installed *Pack, announced *Release) (*Pack, error) {
 	case m.Version == had && sum != installed.SHA256:
 		return nil, fmt.Errorf("%w: รุ่น %d เหมือนกันแต่เป็นคนละไฟล์", ErrDoesNotFollow, m.Version)
 	}
+	if err := hasItsFiles(z); err != nil {
+		return nil, err
+	}
 	files, err := unpack(z)
 	if err != nil {
 		return nil, err
@@ -129,15 +132,37 @@ func readPack(file []byte, installed *Pack, announced *Release) (*Pack, error) {
 	return p, nil
 }
 
-// unpack opens the files in memory. Nothing is written to a disk, and no more than maxExpanded
+// hasItsFiles looks at the directory of the zip only: the files of the format, each once, and no
+// others. It comes before anything but the manifest is opened, because every entry takes time to open,
+// also one that holds nothing, and a small zip has room for tens of thousands that share their data.
+func hasItsFiles(z *zip.Reader) error {
+	if known := len(columns) + 1; len(z.File) > known {
+		return fmt.Errorf("ในแพ็กเกจมี %d ไฟล์ แต่รูปแบบนี้มีแค่ %d มีชื่อซ้ำหรือไฟล์ที่ไม่รู้จัก", len(z.File), known)
+	}
+	seen := map[string]bool{}
+	for _, f := range z.File { // also refuses every path that leads somewhere else
+		if columns[f.Name] == nil && f.Name != manifestFile {
+			return fmt.Errorf("ไม่รู้จักไฟล์ %.40q ในแพ็กเกจ", f.Name)
+		}
+		if seen[f.Name] {
+			return fmt.Errorf("ไฟล์ %.40q ในแพ็กเกจซ้ำ", f.Name)
+		}
+		seen[f.Name] = true
+	}
+	for name := range columns {
+		if !seen[name] {
+			return fmt.Errorf("ไม่มีไฟล์ %s", name)
+		}
+	}
+	return nil
+}
+
+// unpack opens the files in memory, once hasItsFiles has passed. Nothing is written to a disk, and no more than maxExpanded
 // comes out of it whatever the zip says about itself.
 func unpack(z *zip.Reader) (map[string][]byte, error) {
 	left := int64(maxExpanded)
 	files := map[string][]byte{}
 	for _, f := range z.File {
-		if _, twice := files[f.Name]; twice {
-			return nil, fmt.Errorf("ไฟล์ %.40q ในแพ็กเกจซ้ำ", f.Name)
-		}
 		data, err := readFile(f, left)
 		if err != nil {
 			return nil, fmt.Errorf("ไฟล์ %.40q ในแพ็กเกจ: %w", f.Name, err)
@@ -194,19 +219,10 @@ func readManifest(z *zip.Reader) (manifest, error) {
 	return m, nil
 }
 
-// lists checks that the pack holds the files of the format, whole, and no others.
+// lists checks that the manifest speaks of the files of the format and no others, and that they are whole.
 func (m manifest) lists(files map[string][]byte) error {
-	for name := range files { // also refuses every path that leads somewhere else
-		if columns[name] == nil && name != manifestFile {
-			return fmt.Errorf("ไม่รู้จักไฟล์ %.40q ในแพ็กเกจ", name)
-		}
-	}
 	for name := range columns {
-		data, ok := files[name]
-		if !ok {
-			return fmt.Errorf("ไม่มีไฟล์ %s", name)
-		}
-		if m.Files[name] != checksum(data) {
+		if m.Files[name] != checksum(files[name]) {
 			return fmt.Errorf("SHA-256 ของ %s ไม่ตรงกับ %s", name, manifestFile)
 		}
 	}

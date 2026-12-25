@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The characters a name may hold. A list of what is allowed, and not of what is forbidden: Unicode has
@@ -75,14 +76,54 @@ func canonical(name string) string {
 	return out.String()
 }
 
-var (
-	// One syllable at a time: a consonant, maybe after a vowel that is written before it, and then
-	// sara am, a ring, or one vowel and one sign above or below. In any other order it looks the
-	// same, or almost, and is another text for a computer.
-	syllable = regexp.MustCompile(`[เ-ไ]?[ก-ฮ]([\x{0E48}-\x{0E4B}]?ำ|\x{0E4D}|[\x{0E31}\x{0E34}-\x{0E3A}\x{0E47}]?[\x{0E48}-\x{0E4C}]?)`)
-	leftOver = regexp.MustCompile(`[เ-ไำ` + thaiMarks + `]`)
-	amApart  = regexp.MustCompile(`\x{0E4D}[\x{0E48}-\x{0E4B}]*[าๅ]`)
-)
+var amApart = regexp.MustCompile(`\x{0E4D}[\x{0E48}-\x{0E4B}]*[าๅ]`)
+
+// inOrder reads one Thai syllable at a time: a consonant, maybe after a vowel that is written before
+// it, and then sara am, a ring, or one vowel and one sign above or below. In any other order it looks
+// the same, or almost, and is another text for a computer.
+func inOrder(text string) bool {
+	between := func(r, from, to rune) bool { return r >= from && r <= to }
+	var now rune
+	next := func() { // 0 at the end
+		_, size := utf8.DecodeRuneInString(text)
+		text = text[size:]
+		now, _ = utf8.DecodeRuneInString(text)
+		if text == "" {
+			now = 0
+		}
+	}
+	now, _ = utf8.DecodeRuneInString(text)
+	for text != "" {
+		before := between(now, 'เ', 'ไ')
+		if before {
+			next()
+		}
+		if !between(now, 'ก', 'ฮ') {
+			if before || now == 'ำ' || strings.ContainsRune(thaiMarks, now) {
+				return false
+			}
+			next()
+			continue
+		}
+		next()
+		switch vowel := now == '\u0E31' || between(now, '\u0E34', '\u0E3A') || now == '\u0E47'; {
+		case now == '\u0E4D', now == 'ำ':
+			next()
+		case vowel:
+			next()
+			if between(now, '\u0E48', '\u0E4C') {
+				next()
+			}
+		case between(now, '\u0E48', '\u0E4C'):
+			tone := now != '\u0E4C'
+			next()
+			if tone && now == 'ำ' {
+				next()
+			}
+		}
+	}
+	return true
+}
 
 func isName(column, text string) error {
 	err := isWritten(column, text) // first, because it says which character it is
@@ -100,15 +141,15 @@ func isWritten(column, text string) error {
 		}
 	}
 	switch {
-	case text != "" && !strings.ContainsFunc(text, namesSomething):
+	case text != "" && !strings.ContainsFunc(text, saysSomething):
 		return fmt.Errorf("%s: ต้องมีพยัญชนะไทย อักษรละตินหรือกรีก หรือเลขที่ไม่ใช่ 0 อย่างน้อยหนึ่งตัว · %s", column, leaveEmpty)
 	case isPlaceholder(text):
 		return fmt.Errorf("%s: เป็นคำที่แปลว่าไม่ทราบหรือไม่มีข้อมูล ไม่ใช่ชื่อ · %s", column, leaveEmpty)
 	case strings.Contains(text, "เเ"):
 		return fmt.Errorf("%s: มีสระเอติดกันสองตัว ให้พิมพ์สระแอ (แ) เป็นตัวเดียว", column)
-	case amApart.MatchString(text):
+	case strings.Contains(text, "\u0E4D") && amApart.MatchString(text):
 		return fmt.Errorf("%s: มีนิคหิตกับสระอาแยกกัน ให้พิมพ์สระอำ (ำ) เป็นตัวเดียว หลังวรรณยุกต์", column)
-	case leftOver.MatchString(syllable.ReplaceAllString(text, " ")):
+	case !inOrder(text):
 		return fmt.Errorf("%s: สระหรือวรรณยุกต์ไทยผิดลำดับหรือซ้ำ ให้พิมพ์พยัญชนะ สระบนหรือล่างหนึ่งตัว แล้วจึงวรรณยุกต์หนึ่งตัว หรือวรรณยุกต์แล้วสระอำ", column)
 	}
 	return nil
@@ -116,24 +157,42 @@ func isWritten(column, text string) error {
 
 const leaveEmpty = "ถ้าไม่ทราบชื่อให้เว้นว่าง ถ้าเป็นชื่อเรียกอื่นไม่ต้องใส่แถวนั้น"
 
-// namesSomething is false for what cannot be a name without anything else: signs, zero, and Thai
-// vowels and marks.
-func namesSomething(r rune) bool {
-	return r >= '1' && r <= '9' || unicode.In(r, unicode.Latin, unicode.Greek) || strings.ContainsRune(thaiConsonants, r)
+// inItsColumn finds names in each other's column, which cannot be put right once they were given out.
+func inItsColumn(en, th string) error {
+	thai := func(r rune) bool { return unicode.Is(unicode.Thai, r) }
+	switch {
+	case strings.ContainsFunc(en, thai):
+		return errors.New("name_en: มีอักษรไทย ชื่อไทยให้ใส่ใน name_th")
+	case th != "" && !strings.ContainsFunc(th, thai):
+		return errors.New("name_th: ไม่มีอักษรไทย ชื่ออังกฤษให้ใส่ใน name_en ถ้าไม่ทราบชื่อไทยให้เว้นว่าง")
+	}
+	return nil
 }
 
-// placeholders are words for an unknown name, without spaces. Only those that cannot be a name: NA is
+// saysSomething is false for what says nothing without anything else: signs, zero, and Thai vowels
+// and marks.
+func saysSomething(r rune) bool {
+	return unicode.IsLetter(r) && !strings.ContainsRune(thaiVowels, r) || unicode.IsDigit(r) && !strings.ContainsRune("0๐０", r)
+}
+
+// saysNothing is for a source or a reason, which must be there.
+func saysNothing(text string) bool {
+	return !strings.ContainsFunc(text, saysSomething) || isPlaceholder(text)
+}
+
+// placeholders are words for something unknown, without spaces. Only those that cannot be a name: NA is
 // not here, because it compares the same as Na. A person who reviews still has to look.
 var placeholders = map[string]bool{
 	"n/a": true, "n.a": true, "none": true, "null": true, "unknown": true, "notknown": true, "notavailable": true,
 	"ไม่ทราบ": true, "ไม่ทราบชื่อ": true, "ไม่รู้": true, "ไม่รู้ชื่อ": true, "ไม่มี": true, "ไม่มีชื่อ": true, "ไม่มีข้อมูล": true, "ไม่ระบุ": true, "ไม่ระบุชื่อ": true,
 }
 
-func isPlaceholder(name string) bool {
-	if len(name) > 100 { // longer than any of them, also with spaces and signs: saves memory on large files
+func isPlaceholder(text string) bool {
+	if len(text) > 100 { // longer than any of them, also with spaces and signs: saves memory on large files
 		return false
 	}
-	return placeholders[strings.Trim(strings.ReplaceAll(canonical(name), " ", ""), punctuation)]
+	word := strings.TrimFunc(fold(text), func(r rune) bool { return !unicode.In(r, unicode.L, unicode.M, unicode.N) })
+	return placeholders[strings.ReplaceAll(word, " ", "")]
 }
 
 // Said when a sign can mean more than one thing, or cannot be written. The program does not know

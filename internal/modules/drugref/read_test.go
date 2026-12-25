@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // notRead expects a refusal that says want, and no content at all.
@@ -297,13 +299,40 @@ func TestHostile(t *testing.T) {
 	t.Run("OPS-06/S9 same name twice", func(t *testing.T) {
 		notRead(t, zipped(t, append(entries(files), entry{"aliases.csv", files["aliases.csv"]})...), "ซ้ำ")
 	})
+	// As many entries as there should be: no limit on their number helps here.
+	t.Run("OPS-06/S9 one name twice and one missing", func(t *testing.T) {
+		notRead(t, zipped(t, append(entries(without(files, "changes.csv")), entry{"aliases.csv", files["aliases.csv"]})...), "\"aliases.csv\" ในแพ็กเกจซ้ำ")
+	})
+	t.Run("OPS-06/S9 another name instead of one", func(t *testing.T) {
+		notRead(t, zipped(t, append(entries(without(files, "changes.csv")), entry{"extra.csv", files["changes.csv"]})...), "ไม่รู้จักไฟล์ \"extra.csv\"")
+	})
 	t.Run("OPS-06/S9 many files", func(t *testing.T) {
 		list := entries(files)
-		for i := range 5000 {
-			list = append(list, entry{"f" + strings.Repeat("x", i%50) + ".csv", nil})
+		for range 5000 {
+			list = append(list, entry{"aliases.csv", files["aliases.csv"]})
 		}
-		notRead(t, zipped(t, list...), "ไฟล์")
+		notRead(t, zipped(t, list...), "มี 5004 ไฟล์")
 	})
+	t.Run("OPS-06/S9 many files that take long to open and hold nothing", func(t *testing.T) {
+		file := repeated(t, files, 2000)
+		if len(file) > MaxPackSize {
+			t.Fatal("too large to be opened at all")
+		}
+		quick(t, 5*time.Second, func() { _, _, _ = ReadPack(file, nil, nil) })
+		notRead(t, file, "มี 2004 ไฟล์")
+	})
+	// Nothing but the list of files is wrong with these: the content would be refused for another reason.
+	for name, change := range map[string]func(map[string][]byte){
+		"missing": func(files map[string][]byte) { delete(files, "changes.csv") },
+		"unknown": func(files map[string][]byte) { delete(files, "changes.csv"); files["extra.csv"] = nil },
+	} {
+		t.Run("OPS-06/S9 refused before anything is opened: "+name, func(t *testing.T) {
+			bad := without(files, "")
+			change(bad)
+			bad["aliases.csv"] = make([]byte, maxExpanded+1)
+			notRead(t, zipped(t, entries(bad)...), map[string]string{"missing": "ไม่มีไฟล์ changes.csv", "unknown": "ไม่รู้จักไฟล์"}[name])
+		})
+	}
 	t.Run("OPS-06/S9 manifest that says it twice", func(t *testing.T) {
 		notRead(t, zipped(t, append(entries(without(files, "manifest.json")),
 			entry{"manifest.json", bytes.Replace(files["manifest.json"], []byte(`{`), []byte(`{"version":7,`), 1)})...), "manifest.json")
@@ -319,9 +348,10 @@ func TestHostile(t *testing.T) {
 		sparing(t, 6, func() { notRead(t, bomb, "ใหญ่") })
 	})
 	t.Run("OPS-06/S9 grows a little in every file", func(t *testing.T) {
-		list := entries(files)
-		for i := range 30 {
-			list = append(list, entry{fmt.Sprintf("f%d.csv", i), zeros[:maxExpanded/2]})
+		// Every one of them would be allowed alone.
+		list := []entry{{"manifest.json", files["manifest.json"]}}
+		for name := range columns {
+			list = append(list, entry{name, zeros[:maxExpanded/2]})
 		}
 		bomb := zipped(t, list...)
 		sparing(t, 6, func() { notRead(t, bomb, "ใหญ่") })
@@ -411,6 +441,22 @@ func TestHostile(t *testing.T) {
 		})
 	}
 
+	// A few hundred kilobytes that become as much text as there may be, of the kinds that take longest to look through.
+	for name, unit := range map[string]string{"digits": "1, ", "words": "thai medicine ", "single letters": "t ", "numbers of the project": "ING-0000 "} {
+		t.Run("OPS-06/S9 as long as it may take: "+name, func(t *testing.T) {
+			var rows strings.Builder
+			rows.WriteString("id,name_en,name_th,merged_into,source\n")
+			text := strings.Repeat(unit, 1990/len(unit)) + "x"
+			for i := 1; rows.Len() < maxExpanded-100_000; i++ {
+				fmt.Fprintf(&rows, "ING-%05d,Made %s,,,\"%s\"\n", i, strings.Map(func(r rune) rune { return 'a' + r - '0' }, fmt.Sprintf("%05d", i)), text)
+			}
+			file := repack(t, good, func(files map[string][]byte) {
+				files["ingredients.csv"], files["aliases.csv"] = []byte(rows.String()), []byte("id,ingredient_id,name,source\n")
+			})
+			quick(t, 5*time.Second, func() { read(t, file) })
+		})
+	}
+
 	t.Run("OPS-06/S9 long text in a message", func(t *testing.T) {
 		long := strings.Repeat("x", 1<<20)
 		for name, change := range map[string]func(files map[string][]byte){
@@ -460,6 +506,59 @@ func without(files map[string][]byte, name string) map[string][]byte {
 		}
 	}
 	return rest
+}
+
+// quick fails when f takes longer than a busy computer needs for it.
+func quick(t *testing.T, limit time.Duration, f func()) {
+	t.Helper()
+	start := time.Now()
+	f()
+	if took := time.Since(start); took > limit {
+		t.Errorf("took %v", took)
+	}
+}
+
+// repeated is a pack with more entries in its directory. All of them lead to the same four megabytes
+// of blocks without content, so each takes time to open and none counts as large.
+func repeated(t *testing.T, files map[string][]byte, times uint16) []byte {
+	t.Helper()
+	blocks := append(bytes.Repeat([]byte{0, 0, 0, 0xff, 0xff}, 4<<20/5), 1, 0, 0, 0xff, 0xff)
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for _, e := range entries(files) {
+		f, err := w.Create(e.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(e.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := w.CreateRaw(&zip.FileHeader{Name: "f00000.csv", Method: zip.Deflate, CompressedSize64: uint64(len(blocks))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(blocks); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file := out.Bytes()
+	end := bytes.Clone(file[len(file)-22:]) // the last record of a zip without a comment
+	last := bytes.LastIndex(file, []byte("PK\x01\x02"))
+	row := file[last : len(file)-22] // of the directory
+	made := bytes.Clone(file[:last])
+	for i := range times {
+		made = append(made, bytes.Replace(row, []byte("f00000"), fmt.Appendf(nil, "f%05d", i), 1)...)
+	}
+	// How many there are, twice, and how long the directory is. One row was there already.
+	count := binary.LittleEndian.Uint16(end[8:]) + times - 1
+	binary.LittleEndian.PutUint16(end[8:], count)
+	binary.LittleEndian.PutUint16(end[10:], count)
+	long := 46 + uint32(binary.LittleEndian.Uint16(row[28:])) + uint32(binary.LittleEndian.Uint16(row[30:]))
+	binary.LittleEndian.PutUint32(end[12:], binary.LittleEndian.Uint32(end[12:])+long*uint32(times-1))
+	return append(made, end...)
 }
 
 // sparing fails when f takes more memory than so many times the largest pack that is allowed. What is
