@@ -49,7 +49,9 @@ func (s *Service) lockScreen(ctx context.Context, at Session) (l lockScreen, err
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := orgdb.New(r)
 		d, err := q.ReadDevice(ctx, at.Device)
-		if err != nil {
+		if db.NoRow(err) { // revoked after the guard let it in
+			return errSignedOut
+		} else if err != nil {
 			return err
 		}
 		l.device = d.Name
@@ -84,7 +86,9 @@ func (s *Service) me(ctx context.Context, who Caller) (m myself, err error) {
 		if m.shop, err = q.ShopName(ctx); err != nil {
 			return err
 		}
-		m.device, err = q.ReadDevice(ctx, who.Device)
+		if m.device, err = q.ReadDevice(ctx, who.Device); db.NoRow(err) {
+			return errSignedOut
+		}
 		return err
 	})
 	return m, err

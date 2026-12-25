@@ -300,9 +300,56 @@ export interface ShopToSignIn {
   devices: DeviceToSignIn[];
 }
 
+export interface DeviceRevoked {
+  at: string;
+  /**
+     * The name of the owner
+     * @nullable
+     */
+  by: string | null;
+  /** @nullable */
+  reason: string | null;
+}
+
+export interface Device {
+  id: number;
+  /** It is in the numbers of bills */
+  code: string;
+  name: string;
+  version: number;
+  /** The device that asks */
+  isThis: boolean;
+  /** A browser is signed in as this device, and its session still works */
+  signedIn: boolean;
+  /**
+     * When it was last signed in or somebody last worked on it. A locked screen does not count
+     * @nullable
+     */
+  lastSeenAt: string | null;
+  revoked: DeviceRevoked | null;
+}
+
+export interface DeviceName {
+  /** The version that the user saw. An older one is refused with 409 */
+  version: number;
+  name: string;
+}
+
+export interface DeviceRevoke {
+  /** At most 200 characters. It stays in the audit log for ever, so nothing about a customer */
+  reason: string;
+  login: string;
+  password: string;
+}
+
 export interface PersonToUnlock {
   id: number;
   name: string;
+}
+
+export interface AfterRevoke {
+  /** Whoever typed their PIN on this device has to change it */
+  changePin: PersonToUnlock[];
 }
 
 export interface LockScreen {

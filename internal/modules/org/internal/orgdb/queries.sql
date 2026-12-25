@@ -109,6 +109,36 @@ select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d
 -- name: AddDevice :one
 insert into org.device (shop_id, code, name, created_by) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by)) returning id;
 
+-- name: DevicesOfDay :one
+-- Those that this owner added, in every shop. After LockPeople. Hours: until the first is a day old. Others: in this shop,
+-- that are not revoked.
+select a.made::bigint as made, coalesce(ceil(extract(epoch from a.first_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
+  exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> sqlc.arg(but)::bigint)::boolean as others
+from org.devices_added(sqlc.arg(owner)::bigint) a;
+
+-- name: ReadRegister :many
+-- Every device of the shop, or one, also the revoked ones. Seen: when it was last signed in, or somebody last worked on it.
+select d.id, d.code, d.name, d.version, d.revoked_at, r.name as revoked_by, d.revoked_reason,
+  exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and org.session_lives(s.shop_id, s.id))::boolean as signed_in,
+  greatest((select max(s.created_at) from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id),
+    (select max(u.active_at) from org.staff_unlock u where u.shop_id = d.shop_id and u.device_id = d.id))::timestamptz as seen_at
+from org.device d left join org.staff r on r.id = d.revoked_by
+where d.shop_id = org.shop() and (sqlc.arg(device)::bigint = 0 or d.id = sqlc.arg(device)::bigint) order by char_length(d.code), d.code;
+
+-- name: RenameDevice :exec
+update org.device set name = sqlc.arg(name), version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and id = sqlc.arg(device);
+
+-- name: RevokeDevice :exec
+update org.device set revoked_at = now(), revoked_by = sqlc.arg(by)::bigint, revoked_reason = sqlc.arg(reason)::text,
+  version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and id = sqlc.arg(device);
+
+-- name: WhoUsedDevice :many
+-- Whose right PIN was typed there. Also who left the shop: the PIN is the same in every shop.
+select s.id, s.name from org.staff s where s.active and exists (select from org.pin_attempt a
+  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right') order by s.name, s.id;
+
 -- name: AddSession :exec
 insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), sqlc.arg(device), sqlc.arg(staff), sqlc.arg(token_hash));
 

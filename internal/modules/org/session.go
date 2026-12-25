@@ -170,6 +170,9 @@ func endSession(ctx context.Context, tx *db.Tx, by, device, session int64) error
 // chooseDevice finds or adds the device of the form, after LockDevices. Mine is the session of the browser that asks.
 func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner, mine int64) (int64, error) {
 	if f.device == nil {
+		if err := mayAdd(ctx, q, owner); err != nil {
+			return 0, err
+		}
 		n, err := q.CountDevices(ctx)
 		if err != nil {
 			return 0, err

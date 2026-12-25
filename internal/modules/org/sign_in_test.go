@@ -166,6 +166,7 @@ func TestDevices(t *testing.T) {
 			t.Errorf("SYS-03/S4 %s: %v", name, err)
 		}
 	}
+	exec(t, owner, "update org.device set created_at = now() - interval '2 days'") // no more than five a day (SYS-05/S12)
 	// Two owners: one of them alone waits for their own row, which would hide a missing lock.
 	s.outside = make(slots, 4)
 	owners := func(i int) string { return []string{"owner-1", "owner-5"}[i%2] }
@@ -1507,7 +1508,7 @@ func TestServerReadsNoSecret(t *testing.T) {
 		"select token_hash from org.device_session", "select login_hash from org.password_attempt",
 		"update org.staff_pin set hash = 'x'", "delete from org.staff_pin", "delete from org.pin_attempt", "update org.pin_attempt set result = 'right'",
 		"update org.device_session set staff_id = 5", "delete from org.device_session", "update org.staff_unlock set staff_id = 1", "delete from org.staff_unlock",
-		"update org.account set password_hash = 'x'", "insert into org.account (organization_id, staff_id, login, password_hash) values (1, 3, 'x-x', '$argon2id$x')", "update org.device set revoked_at = null",
+		"update org.account set password_hash = 'x'", "insert into org.account (organization_id, staff_id, login, password_hash) values (1, 3, 'x-x', '$argon2id$x')", "update org.device set code = 'Z'",
 	} {
 		if err := run(sql); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("SYS-03/S26 %s: %v", sql, err)
@@ -1661,6 +1662,12 @@ func TestFirstShop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.signOut(t.Context(), at, token, "made-up", phrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.renameDevice(t.Context(), db.Actor{Shop: 1, Staff: 1}, 1, 1, "ชื่อใหม่"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.revokeDevice(t.Context(), at, token, 1, why, "made-up", phrase); err != nil {
 		t.Fatal(err)
 	}
 	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")
