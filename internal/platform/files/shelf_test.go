@@ -83,7 +83,7 @@ func TestAddFile(t *testing.T) {
 	third := db.Actor{Shop: 3, Staff: 7}
 	id, err := s.Add(t.Context(), third, Prescription, bytes.NewReader(pdf), refer)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("files/S18 shop 3 cannot add a file:", err)
 	}
 	if got := text(t, owner, "select concat_ws(' ', organization_id, legal_entity_id, shop_id) from platform.file_object where id = $1", id); got != "1 2 3" {
 		t.Errorf("files/S18 the row of shop 3 is of %q", got)
@@ -287,11 +287,11 @@ func TestOpenFile(t *testing.T) {
 	}
 	good := s.store
 	s.store = nil
-	for range MostOpen { // or nothing opens until the server starts again
+	for range MostOpen + 1 { // or nothing opens until the server starts again
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Error("files/S24 this has to panic")
+					t.Error("files/S24 a panic kept its place")
 				}
 			}()
 			_ = refused(who, Logo, logo)
