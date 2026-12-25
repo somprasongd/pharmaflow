@@ -111,6 +111,7 @@ var (
 		20: `insert into platform.file_claim (storage_key, removing, until, shop_id) values (repeat('b', 64), false, now(), 1);
 			insert into platform.file_loose values (repeat('c', 64), now(), now(), 1, now(), gen_random_uuid());
 			update platform.file_check set epoch = gen_random_uuid(), written = '7', busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;`,
+		21: `update platform.file_check set written = pg_current_xact_id(), removed = 0, removal_ended_at = now(), missing = 1;`,
 	}
 )
 

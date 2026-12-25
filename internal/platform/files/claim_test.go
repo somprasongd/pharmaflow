@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ type odd struct {
 	storing  func(ctx context.Context, name string, data []byte) error
 	reading  func(ctx context.Context, name string) ([]byte, error)
 	removing func(ctx context.Context, name string) error
+	listing  func()
 }
 
 func (o *odd) put(ctx context.Context, name string, data []byte) error {
@@ -48,13 +50,22 @@ func (o *odd) remove(ctx context.Context, name string, start func() error) error
 	return o.removing(ctx, name)
 }
 
+func (o *odd) list(ctx context.Context) iter.Seq2[Kept, error] {
+	if o.listing != nil {
+		o.listing()
+	}
+	return o.place.list(ctx)
+}
+
 func now() error { return nil }
 
-// old makes a file one that has had no row for long enough.
+// old makes a file one that has had no row for long enough, after a comparison that allows to remove it.
 func old(t *testing.T, owner *pgxpool.Pool, name string) {
 	t.Helper()
-	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = gen_random_uuid(), started_at = now();
-		insert into platform.file_loose select '`+name+`', now(), now() - interval '30 days', 4, started_at, epoch from platform.file_check`)
+	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = gen_random_uuid(), started_at = now(), busy_until = null,
+			finished_at = now(), removal_ended_at = null, outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;
+		insert into platform.file_loose select '`+name+`', now(), now() - interval '30 days', 4, started_at, epoch from platform.file_check
+			on conflict (storage_key) do update set first_seen = excluded.first_seen, times = 4, seen = excluded.seen, epoch = excluded.epoch`)
 }
 
 func oddly(s *Shelf) *odd {
@@ -156,6 +167,7 @@ func TestRemoveOnlyWhatNobodyHas(t *testing.T) {
 	}
 	o.storing = func(ctx context.Context, name string, data []byte) error {
 		err := o.place.put(ctx, name, data)
+		old(t, owner, name) // a comparison saw it meanwhile
 		remove(false, "it is stored and has no row yet")
 		return err
 	}
@@ -163,6 +175,7 @@ func TestRemoveOnlyWhatNobodyHas(t *testing.T) {
 		t.Fatal("files/S30", err)
 	}
 	o.storing = nil
+	old(t, owner, name)
 	remove(false, "a shop has it")
 	run(t, owner, `drop index org.organization_only_one; insert into org.organization (name) values ('another'); insert into org.legal_entity (organization_id, name) values (2, 'c')`)
 	for _, whose := range []string{"organization_id = 1, legal_entity_id = 2, shop_id = 3", "organization_id = 1, legal_entity_id = 1, shop_id = null", "organization_id = 2, legal_entity_id = 3, shop_id = null"} {

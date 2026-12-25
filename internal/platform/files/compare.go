@@ -23,11 +23,19 @@ const (
 // errOvertaken is a comparison that another program went on with, because this one did not say anything for an hour.
 var errOvertaken = errors.New("files: another program goes on with this comparison")
 
-// Compare looks once a week whether every row has its file, and which files have no row. It changes neither. Call it
-// every hour: the database knows whether it is time, so a restart of the program neither skips nor repeats a week, and
-// what was looked at is not read again. It stops after s.pause, so that it does not hold the place of other jobs, and
-// goes on the next time.
+// Compare looks once a week whether every row has its file, and which files have no row. It changes no row, and then
+// removes files that had none for long enough. Call it every hour: the database knows whether it is time, so a restart
+// of the program neither skips nor repeats a week, and what was looked at is not read again. It stops after s.pause, so
+// that it does not hold the place of other jobs, and goes on the next time.
 func (s *Shelf) Compare(ctx context.Context) error {
+	began := time.Now()
+	if err := s.compare(ctx, began); err != nil {
+		return err
+	}
+	return s.clear(ctx, began)
+}
+
+func (s *Shelf) compare(ctx context.Context, began time.Time) error {
 	var c filesdb.BeginCheckRow
 	err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) { c, err = q.BeginCheck(ctx); return err })
 	if db.NoRow(err) {
@@ -36,7 +44,7 @@ func (s *Shelf) Compare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	began := time.Now()
+	badInARow := 0
 	now := filesdb.SaveCheckParams{Turn: c.Turn, AfterID: c.AfterID, RowsChecked: c.RowsChecked, Missing: c.Missing, Damaged: c.Damaged, Unreadable: c.Unreadable}
 	err = s.list(ctx, c, &now)
 	for err == nil {
@@ -50,7 +58,7 @@ func (s *Shelf) Compare(ctx context.Context) error {
 		if len(page) == 0 {
 			return s.finish(ctx, now)
 		}
-		if err = s.look(ctx, page, &now); err != nil {
+		if err = s.look(ctx, page, &now, &badInARow); err != nil {
 			break
 		}
 		now.AfterID, now.RowsChecked = page[len(page)-1].ID, now.RowsChecked+int64(len(page))
@@ -64,16 +72,22 @@ func (s *Shelf) Compare(ctx context.Context) error {
 	if ctx.Err() != nil || !errors.Is(err, ErrUnavailable) {
 		return err // the program stops, or the database has a problem
 	}
-	log.Error(ctx, "the files could not be compared with their rows, because the storage cannot be used. The next try is in a day", log.Err(err))
+	log.Error(ctx, "the files could not be compared with their rows, because the storage cannot be used. The next try is in a day, and no file is removed until then", log.Err(err))
 	now.Seconds, now.Outcome = 24*3600, pgtype.Text{String: unreachable, Valid: true}
 	return s.save(ctx, now)
 }
 
-// list tells the database which files there are, and counts them only when it got to the end.
+// list tells the database which files there are. Only when it got to the end, it counts them and has the files forgotten
+// that are gone.
 func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.SaveCheckParams) error {
-	if err := s.works(ctx); err != nil {
+	if err := works(s.store.Check(ctx)); err != nil {
 		return err
 	}
+	leave, err := s.store.alone(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	var files, loose int64
 	page := filesdb.NoteFilesParams{Seen: c.StartedAt, Epoch: c.Epoch}
 	note := func() error {
@@ -100,13 +114,16 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 	if err := note(); err != nil {
 		return err
 	}
+	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) error { return q.ForgetFiles(ctx, c.StartedAt) }); err != nil {
+		return err
+	}
 	now.Files, now.Loose = pgtype.Int8{Int64: files, Valid: true}, pgtype.Int8{Int64: loose, Valid: true}
 	return nil
 }
 
-// works is nil when the storage can be used, and ErrUnavailable when not, also when it does not give back what it got.
-func (s *Shelf) works(ctx context.Context) error {
-	err := s.store.Check(ctx)
+// works takes what a try of the storage said. It is nil when the storage can be used, and ErrUnavailable when not, also
+// when it does not give back what it got.
+func works(err error) error {
 	switch {
 	case errors.Is(err, ErrUnchecked):
 		return nil
@@ -116,50 +133,51 @@ func (s *Shelf) works(ctx context.Context) error {
 	return err
 }
 
+// hopeless is after how many bad files in a row one answer is enough. When a disk is not there, three answers for every
+// row, with a wait between them, would take weeks.
+const hopeless = 10
+
 // look counts which of these files are missing, damaged or cannot be read. It asks three times before it says so. When
 // the storage itself does not work, it counts nothing: a single bad file must not keep the others from being looked at.
-func (s *Shelf) look(ctx context.Context, page []filesdb.FilesToCheckRow, now *filesdb.SaveCheckParams) error {
-	var missing, damaged, unreadable int64
-	for try := range 3 {
-		if try > 0 {
+func (s *Shelf) look(ctx context.Context, page []filesdb.FilesToCheckRow, now *filesdb.SaveCheckParams, badInARow *int) error {
+	sum := *now
+	for _, one := range page {
+		err := s.store.Verify(ctx, one.StorageKey)
+		for try := 1; err != nil && try < 3 && *badInARow < hopeless; try++ {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-time.After(s.again):
 			}
+			err = s.store.Verify(ctx, one.StorageKey)
 		}
-		var bad []filesdb.FilesToCheckRow
-		missing, damaged, unreadable = 0, 0, 0
-		for _, one := range page {
-			switch err := s.store.Verify(ctx, one.StorageKey); {
-			case err == nil:
-				continue
-			case errors.Is(err, ErrMissing):
-				missing++
-			case errors.Is(err, ErrDamaged):
-				damaged++
-			case errors.Is(err, ErrUnavailable):
-				if err := s.works(ctx); err != nil {
-					return err
-				}
-				unreadable++
-			default:
+		*badInARow++
+		switch {
+		case err == nil:
+			*badInARow = 0
+		case errors.Is(err, ErrMissing):
+			sum.Missing++
+		case errors.Is(err, ErrDamaged):
+			sum.Damaged++
+		case errors.Is(err, ErrUnavailable):
+			if err := works(s.store.try(ctx, nothingMore)); err != nil {
 				return err
 			}
-			bad = append(bad, one)
-		}
-		if page = bad; len(page) == 0 {
-			break
+			sum.Unreadable++
+		default:
+			return err
 		}
 	}
-	now.Missing, now.Damaged, now.Unreadable = now.Missing+missing, now.Damaged+damaged, now.Unreadable+unreadable
+	*now = sum
 	return ctx.Err()
 }
+
+func nothingMore(string) error { return nil }
 
 func (s *Shelf) finish(ctx context.Context, now filesdb.SaveCheckParams) error {
 	counts := []log.Attr{log.Count("rows", now.RowsChecked), log.Count("missing", now.Missing), log.Count("damaged", now.Damaged), log.Count("unreadable", now.Unreadable),
 		log.Count("files", now.Files.Int64), log.Count("withoutRow", now.Loose.Int64)}
-	now.Finished, now.Outcome = true, pgtype.Text{String: good, Valid: true}
+	now.Seconds, now.Finished, now.Outcome = 0, true, pgtype.Text{String: good, Valid: true}
 	switch {
 	case now.Missing > 10 && now.Missing > now.RowsChecked/10:
 		now.Seconds, now.Outcome.String = 24*3600, manyMissing
@@ -171,9 +189,9 @@ func (s *Shelf) finish(ctx context.Context, now filesdb.SaveCheckParams) error {
 	}
 	switch now.Outcome.String {
 	case manyMissing:
-		log.Error(ctx, "so many files are missing that the storage is probably not the right one: look whether the disk is there and the setting is right. No row was changed, and the next comparison is in a day", counts...)
+		log.Error(ctx, "so many files are missing that the storage is probably not the right one: look whether the disk is there, the setting is right, and the account of the server has the right to read the files. No row was changed and no file removed, and the next comparison is in a day", counts...)
 	case problems:
-		log.Error(ctx, "some files are missing from the storage, damaged or cannot be read. No row was changed: take these files from a backup", counts...)
+		log.Error(ctx, "some files are missing from the storage, damaged or cannot be read. No row was changed: take these files from a backup, and look whether the account of the server has the right to read those that cannot be read", counts...)
 	default:
 		log.Info(ctx, "every row has its file", counts...)
 	}
@@ -188,6 +206,67 @@ func (s *Shelf) save(ctx context.Context, now filesdb.SaveCheckParams) error {
 		}
 		return err
 	})
+}
+
+// clear removes files that had no row for long enough, no more than 100 after one comparison. The database says which, and
+// why none may go (kept_because). Each one is counted there when it is gone, so whoever is stopped here only goes on.
+func (s *Shelf) clear(ctx context.Context, began time.Time) error {
+	var last filesdb.BeginRemovalRow
+	var names []string
+	err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) {
+		if last, err = q.BeginRemoval(ctx); err == nil {
+			names, err = q.FilesToRemove(ctx)
+		}
+		return err
+	})
+	if db.NoRow(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if last.Loose > 0 { // finish and Compare told the other reasons
+		loose := log.Count("withoutRow", last.Loose)
+		switch last.KeptBecause {
+		case "no_rows":
+			log.Warn(ctx, "no file without a row is removed, because there is no row at all: this may not be the right database", loose)
+		case "problems":
+			log.Warn(ctx, "no file without a row is removed, because more than 5 rows, or more than a tenth, have no good file: this may not be the right storage", loose)
+		case "too_many":
+			log.Warn(ctx, "no file without a row is removed, because there are more than 5 and more than a tenth of all files: this may not be the right database or storage", loose)
+		}
+	}
+	end := filesdb.SaveRemovalParams{StartedAt: last.StartedAt, Ended: true}
+	for i, name := range names {
+		if i > 0 && time.Since(began) > s.pause {
+			end.Ended = false
+			break
+		}
+		_, err := s.remove(ctx, name)
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil || !errors.Is(err, ErrUnavailable) {
+			return err // the program stops, or the database has a problem
+		}
+		end.Ended, end.Seconds = false, 24*3600
+		log.Error(ctx, "a file without a row could not be removed. The next try is in a day", log.Err(err))
+		if works(s.store.try(ctx, nothingMore)) != nil {
+			break
+		}
+	}
+	var removed int64
+	err = s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) {
+		removed, err = q.SaveRemoval(ctx, end)
+		return err
+	})
+	if db.NoRow(err) {
+		return errOvertaken
+	}
+	if err == nil && len(names) > 0 {
+		log.Info(ctx, "files that had no row for 30 days were removed from the storage. So many since the last comparison", log.Count("removed", removed))
+	}
+	return err
 }
 
 // unscoped runs one step of the weekly job, which has no shop: it looks at the files of all of them.

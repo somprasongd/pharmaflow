@@ -41,15 +41,15 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 
 const beginCheck = `-- name: BeginCheck :one
 with last as (
-  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
+  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.removed, c.removal_ended_at, c.kept_because, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
 ), this as (
-  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
+  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.removed, l.removal_ended_at, l.kept_because, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
   where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
     and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
   epoch = case when this.restored then gen_random_uuid() else this.epoch end,
-  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
   after_id = case when this.fresh then 0 else this.after_id end,
   rows_checked = case when this.fresh then 0 else this.rows_checked end,
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
@@ -91,6 +91,28 @@ func (q *Queries) BeginCheck(ctx context.Context) (BeginCheckRow, error) {
 	return i, err
 }
 
+const beginRemoval = `-- name: BeginRemoval :one
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
+where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
+  and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
+returning started_at::timestamptz as started_at, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose
+`
+
+type BeginRemovalRow struct {
+	StartedAt   pgtype.Timestamptz
+	KeptBecause string
+	Loose       int64
+}
+
+// No row: the last comparison is not finished, its files were removed, or another program does it. Two hours are more
+// than one part takes and the claims it leaves when the program is killed. After them the next one can go on.
+func (q *Queries) BeginRemoval(ctx context.Context) (BeginRemovalRow, error) {
+	row := q.db.QueryRow(ctx, beginRemoval)
+	var i BeginRemovalRow
+	err := row.Scan(&i.StartedAt, &i.KeptBecause, &i.Loose)
+	return i, err
+}
+
 const claimFile = `-- name: ClaimFile :one
 select coalesce(platform.claim_file($1::text), 0)::bigint as claim
 `
@@ -124,6 +146,15 @@ func (q *Queries) EndRemoval(ctx context.Context, claim int64) error {
 	return err
 }
 
+const fileRemoved = `-- name: FileRemoved :exec
+select platform.file_removed($1::bigint)
+`
+
+func (q *Queries) FileRemoved(ctx context.Context, claim int64) error {
+	_, err := q.db.Exec(ctx, fileRemoved, claim)
+	return err
+}
+
 const filesToCheck = `-- name: FilesToCheck :many
 select f.id::bigint as id, f.storage_key::text as storage_key from platform.files_to_check($1::bigint) f
 `
@@ -151,6 +182,39 @@ func (q *Queries) FilesToCheck(ctx context.Context, after int64) ([]FilesToCheck
 		return nil, err
 	}
 	return items, nil
+}
+
+const filesToRemove = `-- name: FilesToRemove :many
+select f.storage_key::text as storage_key from platform.files_to_remove() f
+`
+
+func (q *Queries) FilesToRemove(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, filesToRemove)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forgetFiles = `-- name: ForgetFiles :exec
+select platform.forget_files($1::timestamptz)
+`
+
+func (q *Queries) ForgetFiles(ctx context.Context, seen pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, forgetFiles, seen)
+	return err
 }
 
 const noteFiles = `-- name: NoteFiles :one
@@ -242,4 +306,25 @@ func (q *Queries) SaveCheck(ctx context.Context, arg SaveCheckParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveRemoval = `-- name: SaveRemoval :one
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
+  removal_ended_at = case when $2::boolean then now() end
+where started_at = $3::timestamptz
+returning removed::bigint as removed
+`
+
+type SaveRemovalParams struct {
+	Seconds   int64
+	Ended     bool
+	StartedAt pgtype.Timestamptz
+}
+
+// For so many seconds nobody goes on with it. No row: the next comparison began meanwhile.
+func (q *Queries) SaveRemoval(ctx context.Context, arg SaveRemovalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, saveRemoval, arg.Seconds, arg.Ended, arg.StartedAt)
+	var removed int64
+	err := row.Scan(&removed)
+	return removed, err
 }

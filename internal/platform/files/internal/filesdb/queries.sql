@@ -32,7 +32,7 @@ with last as (
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
   epoch = case when this.restored then gen_random_uuid() else this.epoch end,
-  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
   after_id = case when this.fresh then 0 else this.after_id end,
   rows_checked = case when this.fresh then 0 else this.rows_checked end,
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
@@ -56,3 +56,27 @@ select platform.note_files(sqlc.arg(names)::text[], sqlc.arg(modified)::timestam
 
 -- name: FilesToCheck :many
 select f.id::bigint as id, f.storage_key::text as storage_key from platform.files_to_check(sqlc.arg(after)::bigint) f;
+
+-- name: ForgetFiles :exec
+select platform.forget_files(sqlc.arg(seen)::timestamptz);
+
+-- name: BeginRemoval :one
+-- No row: the last comparison is not finished, its files were removed, or another program does it. Two hours are more
+-- than one part takes and the claims it leaves when the program is killed. After them the next one can go on.
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
+where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
+  and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
+returning started_at::timestamptz as started_at, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose;
+
+-- name: FilesToRemove :many
+select f.storage_key::text as storage_key from platform.files_to_remove() f;
+
+-- name: FileRemoved :exec
+select platform.file_removed(sqlc.arg(claim)::bigint);
+
+-- name: SaveRemoval :one
+-- For so many seconds nobody goes on with it. No row: the next comparison began meanwhile.
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + sqlc.arg(seconds)::bigint * interval '1 second',
+  removal_ended_at = case when sqlc.arg(ended)::boolean then now() end
+where started_at = sqlc.arg(started_at)::timestamptz
+returning removed::bigint as removed;

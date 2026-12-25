@@ -87,7 +87,7 @@ func S3(address, region, account, secret string) (*Store, error) {
 			},
 		},
 	}
-	return &Store{s}, nil
+	return &Store{place: s, whole: make(chan struct{}, 1)}, nil
 }
 
 // near is an address that no other network lies between: this machine or a private one.

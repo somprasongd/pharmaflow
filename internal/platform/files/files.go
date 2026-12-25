@@ -130,7 +130,10 @@ type place interface {
 }
 
 // Store is where files are kept. Many may use it at the same time.
-type Store struct{ place place }
+type Store struct {
+	place place
+	whole chan struct{} // is full while somebody goes through all files
+}
 
 // File is what the row of a file needs to know. The name is the SHA-256 of what is stored.
 type File struct {
@@ -270,9 +273,38 @@ func (s *Store) List(ctx context.Context) iter.Seq2[Kept, error] { return s.plac
 // file that it removes again. Call it at the start, and before comparing rows with files: with ErrUnchecked the files
 // are there.
 func (s *Store) Check(ctx context.Context) error {
+	leave, err := s.alone(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	if err := s.place.tidy(ctx); err != nil { // first: it can be what fills the disk
 		return err
 	}
+	return s.try(ctx, func(name string) error {
+		for _, err := range s.List(ctx) {
+			if err != nil {
+				return err
+			}
+			break
+		}
+		return s.place.look(ctx, name)
+	})
+}
+
+// alone waits for whoever goes through the whole storage now. In a large folder that takes longer than the place itself
+// waits for a turn, and the storage works all the same.
+func (s *Store) alone(ctx context.Context) (leave func(), err error) {
+	select {
+	case s.whole <- struct{}{}:
+		return func() { <-s.whole }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// try stores a file, reads it, does more with it and removes it.
+func (s *Store) try(ctx context.Context, more func(name string) error) error {
 	probe := make([]byte, 32)
 	_, _ = rand.Read(probe) // never fails
 	name := nameOf(probe)
@@ -281,12 +313,7 @@ func (s *Store) Check(ctx context.Context) error {
 		err = s.Verify(ctx, name)
 	}
 	if err == nil {
-		for _, err = range s.List(ctx) {
-			break
-		}
-	}
-	if err == nil {
-		err = s.place.look(ctx, name)
+		err = more(name)
 	}
 	// Also when the server stops meanwhile, or when put failed and may have stored it all the same.
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
