@@ -100,7 +100,7 @@ func drop(t testing.TB, url, name string) {
 		done()
 		t.Fatal(err)
 	}
-	result := send(ctx, conn, "drop database "+name+" with (force)")
+	result := send(ctx, conn, "drop database if exists "+name+" with (force)")
 	go func() {
 		defer done()
 		if err := errors.Join(result.Close(), conn.Close(ctx)); err != nil {

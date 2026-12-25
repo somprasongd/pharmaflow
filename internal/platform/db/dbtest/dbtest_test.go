@@ -3,15 +3,15 @@ package dbtest
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
-	"fmt"
-	"maps"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -38,7 +38,8 @@ func TestOnlyOnThisMachine(t *testing.T) {
 	}
 }
 
-// structure is all that a migration can leave: rights, owners, columns, rules, code, and rows.
+// structure is all that a migration can leave: rights, owners, columns, rules, code, and the values of all rows except
+// when they were written.
 const structure = `select 'database ' || coalesce(replace(datacl::text, datname, ''), '') || datdba::regrole from pg_database where datname = current_database()
 	union all select concat_ws(' ', 'schema', nspname, nspowner::regrole, nspacl) from pg_namespace where nspname !~ '^pg_(toast|temp)'
 	union all select concat_ws(' ', 'relation', oid::regclass, relkind, relowner::regrole, relrowsecurity, relforcerowsecurity, relacl, pg_get_indexdef(oid) , reloptions) from pg_class where relkind <> 'c' and relnamespace::regnamespace::text !~ '^(pg_|information)'
@@ -52,7 +53,7 @@ const structure = `select 'database ' || coalesce(replace(datacl::text, datname,
 	union all select concat_ws(' ', 'extension', extname, extversion) from pg_extension
 	union all select concat_ws(' ', 'version', version_id, is_applied) from public.goose_db_version
 	union all select concat_ws(' ', 'version of River', to_jsonb(r) - 'created_at') from platform.river_migration r
-	union all select concat_ws(' ', 'rows', c.oid::regclass, (xpath('/row/n/text()', query_to_xml('select count(*) as n from ' || c.oid::regclass, false, true, '')))[1]) from pg_class c where relkind in ('r', 'p') and relnamespace::regnamespace::text !~ '^(pg_|information)'`
+	union all select concat_ws(' ', 'rows', c.oid::regclass, (xpath('/row/n/text()', query_to_xml('select count(*) || '' '' || md5(string_agg(line, '','' order by line)) as n from (select regexp_replace(r::text, ''\d{4}-\d\d-\d\d \d\d:\d\d:[^",]+'', ''a time'', ''g'') from ' || c.oid::regclass || ' r) as r(line)', false, true, '')))[1]) from pg_class c where relkind in ('r', 'p') and relnamespace::regnamespace::text !~ '^(pg_|information)'`
 
 func rows(t *testing.T, pool *pgxpool.Pool, sql string) (all []string) {
 	t.Helper()
@@ -96,174 +97,147 @@ func TestDatabasesAreApart(t *testing.T) {
 	}
 }
 
-func TestOtherCodeOtherTemplate(t *testing.T) {
-	code := fstest.MapFS{"go.mod": {Data: []byte("a")}, "go.sum": {Data: []byte("b")}, "db/migrations/00001_a.sql": {Data: []byte("c")},
-		"internal/platform/db/db.go": {Data: []byte("d")}, "internal/platform/jobs/schema/schema.go": {Data: []byte("e")}}
-	sum := func(change func(fstest.MapFS)) string {
-		t.Helper()
-		other := maps.Clone(code)
-		change(other)
-		got, err := source(other)
-		if err != nil || len(got) != 32 {
-			t.Fatal(got, err)
-		}
-		return got
-	}
-	same := sum(func(fstest.MapFS) {})
-	if got := sum(func(f fstest.MapFS) { f["internal/platform/db/db_test.go"] = &fstest.MapFile{Data: []byte("x")} }); got != same {
-		t.Error("gate/S44 a test does not decide what is in the template")
-	}
-	seen := map[string]string{same: "nothing"}
-	different := func(what string, change func(fstest.MapFS)) {
-		got := sum(change)
-		if seen[got] != "" {
-			t.Errorf("gate/S44 %s gives the same name as %s", what, seen[got])
-		}
-		seen[got] = what
-	}
-	for name := range code {
-		different("changed "+name, func(f fstest.MapFS) { f[name] = &fstest.MapFile{Data: []byte("x")} })
-	}
-	different("a new migration", func(f fstest.MapFS) { f["db/migrations/00002_b.sql"] = &fstest.MapFile{} })
-	different("a migration with another number", func(f fstest.MapFS) {
-		f["db/migrations/00002_a.sql"] = f["db/migrations/00001_a.sql"]
-		delete(f, "db/migrations/00001_a.sql")
-	})
-
-	// Everything of ours that runs when a database is migrated is in the sum.
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := 0
-	for _, name := range strings.Fields(string(out)) {
-		if name, ours := strings.CutPrefix(name, "github.com/somprasongd/pharmaflow/"); ours && name != "internal/platform/soon" { // only waits
-			found++
-			if !slices.ContainsFunc(made, func(one string) bool { return name == one || strings.HasPrefix(name, one+"/") }) {
-				t.Errorf("gate/S44 %s decides what is in the template, and its name does not change with it: add it to made", name)
-			}
-		}
-	}
-	if found < 4 {
-		t.Errorf("gate/S44 found only %d packages", found)
-	}
-}
-
-// names returns names for templates that only this run of this test uses. They are dropped after it.
-func names(t *testing.T, n int) (all []string) {
-	t.Helper()
-	prefix := "pf_test_" + strings.ToLower(rand.Text())[:10] + "_"
-	for i := range n {
-		name := prefix + fmt.Sprintf("%032x", i)
-		t.Cleanup(func() { admin(t, address(t), "drop database if exists "+name+" with (force)") })
-		all = append(all, name)
-	}
-	return all
-}
-
-func TestTwoWantTheTemplate(t *testing.T) {
-	name := names(t, 1)[0]
-	if err := Create(t.Context(), address(t), name+"_new"); err != nil { // of a program that was killed halfway
-		t.Fatal(err)
-	}
-	var all sync.WaitGroup
-	for range 3 {
-		all.Go(func() {
-			conn, err := hold(t, name)
-			if err != nil {
-				t.Errorf("gate/S45 %v", err)
-				return
-			}
-			defer conn.Close(context.WithoutCancel(t.Context()))
-		})
-	}
-	soon.Ended(t, "three programs that want the same template", all.Wait)
-	d := create(t, name)
-	if got := rows(t, d.Owner, "select datname::text from pg_database where datname like '"+name+"%'"); !slices.Equal(got, []string{name}) {
-		t.Errorf("gate/S45 left: %v", got)
-	}
-	if whole := rows(t, d.Owner, "select (to_regclass('org.staff') is not null)::text"); whole[0] != "true" {
-		t.Error("gate/S45 it is the one that was not complete")
-	}
-}
-
-func TestOldTemplatesGo(t *testing.T) {
-	all := names(t, kept+3)
-	for _, name := range all {
-		if err := Create(t.Context(), address(t), name); err != nil {
+// The files can change after a test was compiled. TestTemplateIsOfThisCode starts itself once more, with a migration and
+// Go code that are not those on the disk.
+func TestTemplateIsOfThisCode(t *testing.T) {
+	const marks = "select coalesce(obj_description('org'::regnamespace), 'nothing') || ' from the migration, ' || coalesce(obj_description('platform'::regnamespace), 'nothing') || ' from Go'"
+	want := "nothing from the migration, nothing from Go"
+	if os.Getenv("PF_TEST_OTHER_CODE") != "" {
+		want = "a mark from the migration, a mark from Go"
+	} else {
+		repo, dir := "../../../..", t.TempDir()
+		changed, err := os.OpenRoot(dir)
+		if err != nil {
 			t.Fatal(err)
 		}
+		defer changed.Close()
+		other := map[string]string{}
+		for file, change := range map[string][2]string{
+			"db/migrations/00009_org_staff.sql": {"-- +goose Up\n", "-- +goose Up\ncomment on schema org is 'a mark';\n"},
+			"internal/platform/jobs/schema/schema.go": {"error { return to(ctx, pool, first) }",
+				`error { if err := to(ctx, pool, first); err != nil { return err }; _, err := pool.Exec(ctx, "comment on schema platform is 'a mark'"); return err }`},
+		} {
+			text, err := fs.ReadFile(os.DirFS(repo), file)
+			if err != nil || !strings.Contains(string(text), change[0]) {
+				t.Fatalf("gate/S44 this test changes nothing in %s: %v", file, err)
+			}
+			if err := changed.WriteFile(filepath.Base(file), []byte(strings.Replace(string(text), change[0], change[1], 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			real, err := filepath.Abs(filepath.Join(repo, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			other[real] = filepath.Join(dir, filepath.Base(file))
+		}
+		list, err := json.Marshal(map[string]any{"Replace": other})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := changed.WriteFile("overlay.json", list, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run=^TestTemplateIsOfThisCode$", ".")
+		cmd.Env = append(os.Environ(), "PF_TEST_OTHER_CODE=1", "GOFLAGS="+os.Getenv("GOFLAGS")+" -overlay="+filepath.Join(dir, "overlay.json"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("gate/S44 with the other code: %v\n%s", err, out)
+		}
 	}
-	other := all[0] + "x" // not the form of our names
-	if err := Create(t.Context(), address(t), other); err != nil {
+	if got := rows(t, New(t).Owner, marks); got[0] != want {
+		t.Errorf("gate/S44 the database has %s, want %s", got[0], want)
+	}
+}
+
+// empty makes an empty database with a name that begins with prefix. It is dropped after the test.
+func empty(t *testing.T, prefix string) string {
+	t.Helper()
+	name := prefix + strings.ToLower(rand.Text())
+	t.Cleanup(func() { admin(t, address(t), "drop database if exists "+name+" with (force)") })
+	if err := Create(t.Context(), address(t), name); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin(t, address(t), "drop database if exists "+other+" with (force)") })
-	d := Empty(t)
-	// The oldest one is in use by a test that still runs.
-	user, err := hold(t, all[0])
+	return name
+}
+
+// gone waits for the end of a drop.
+func gone(t *testing.T, conn *pgx.Conn, name string) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		if left, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil {
+			t.Fatal(err)
+		} else if len(left) == 0 {
+			return
+		} else if time.Now().After(end) {
+			t.Fatalf("%s is still there after a minute", name)
+		}
+	}
+}
+
+func TestLeftTemplatesGo(t *testing.T) {
+	New(t)                                                             // so that this program has a template
+	left, other := empty(t, "pf_template_"), empty(t, "xpf_template_") // the second is not a name of ours
+	used := "pf_template_" + strings.ToLower(rand.Text())
+	user, err := hold(t, used) // before it is there, or another program that starts now drops it
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer user.Close(context.WithoutCancel(t.Context()))
+	defer admin(t, address(t), "drop database if exists "+used)
+	if err := Create(t.Context(), address(t), used); err != nil {
+		t.Fatal(err)
+	}
 	conn, err := pgx.Connect(t.Context(), address(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(context.WithoutCancel(t.Context()))
-	if err := removeOld(t.Context(), conn, all[len(all)-1]); err != nil {
-		t.Fatal(err)
+	removeLeft(t, conn)
+	gone(t, conn, left)
+	for range cap(drops) { // the other drops, if there are any, have ended too
+		drops <- struct{}{}
 	}
-	want := slices.Sorted(slices.Values(append(slices.Delete(slices.Clone(all), 1, 2), other)))
-	if got := rows(t, d.Owner, "select datname::text from pg_database where datname like '"+other[:len(other)-33]+"%'"); !slices.Equal(got, want) {
-		t.Errorf("gate/S46 left %v, want %v", got, want)
+	for range cap(drops) {
+		<-drops
+	}
+	for _, name := range []string{ready, used, other} {
+		if there, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil || len(there) != 1 {
+			t.Errorf("gate/S45 %s was dropped although it is in use or not ours: %v", name, err)
+		}
 	}
 }
 
 func TestNobodyWaitsForADrop(t *testing.T) {
-	all := names(t, 2)
+	waits, ends, stays := empty(t, "pf_test_"), empty(t, "pf_test_"), empty(t, "pf_test_")
 	conn, err := pgx.Connect(t.Context(), address(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(context.WithoutCancel(t.Context()))
-	do := func(sql string) (got []string) {
+	do := func(sql string) {
 		t.Helper()
-		if got, err = ask(t.Context(), conn, sql); err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	gone := func(name string) {
-		t.Helper()
-		for end := time.Now().Add(time.Minute); len(do("select datname::text from pg_database where datname = '"+name+"'")) > 0; time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("gate/S49 %s is still there after a minute", name)
-			}
-		}
-	}
-	for _, name := range all {
-		if err := Create(t.Context(), address(t), name); err != nil {
+		if err := run(t.Context(), conn, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
 	do("begin")
-	do("alter database " + all[0] + " connection limit 5") // the drop waits for the end of this
-	soon.Ended(t, "a test whose database cannot be dropped yet", func() { drop(t, address(t), all[0]) })
+	do("alter database " + waits + " connection limit 5") // the drop waits for the end of this
+	soon.Ended(t, "a test whose database cannot be dropped yet", func() { drop(t, address(t), waits) })
 	do("commit")
-	gone(all[0])
+	gone(t, conn, waits)
 
 	// The program ends at once.
 	other, err := pgx.Connect(t.Context(), address(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	send(t.Context(), other, "drop database "+all[1])
+	send(t.Context(), other, "drop database "+ends)
 	_ = other.PgConn().Conn().Close()
-	gone(all[1])
+	gone(t, conn, ends)
 
-	drop(t, address(t), all[1])
-	if err := soon.From(t, "why the database is not dropped", notGone); !strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("gate/S49 %v", err)
+	do("alter database " + stays + " is_template true")
+	defer do("alter database " + stays + " is_template false")
+	drop(t, address(t), stays)
+	if err := soon.From(t, "why the database is not dropped", notGone); !strings.Contains(err.Error(), "cannot drop a template database") {
+		t.Errorf("gate/S46 %v", err)
 	}
 }
