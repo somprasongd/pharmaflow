@@ -12,6 +12,7 @@ const (
 	Conflict                    // 409: somebody else was first
 	Invalid                     // 422: breaks a rule of the shop, with the fields
 	Unavailable                 // 503
+	NotJSON                     // 415
 )
 
 // Field says what is wrong with one field of the request, in Thai.

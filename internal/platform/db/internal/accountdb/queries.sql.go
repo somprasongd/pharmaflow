@@ -192,6 +192,16 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 	return items, nil
 }
 
+const setLimit = `-- name: SetLimit :exec
+select set_config('statement_timeout', '30s', true)
+`
+
+// How long one statement may take, for a transaction without a scope.
+func (q *Queries) SetLimit(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setLimit)
+	return err
+}
+
 const setScope = `-- name: SetScope :execrows
 select set_config('pf.organization_id', s.organization_id::text, true),
   set_config('pf.legal_entity_id', s.legal_entity_id::text, true),

@@ -7,6 +7,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
+// staffLine of somebody who left has no licence number, view of bills, active or mine.
 type staffLine struct {
 	staffNow
 	id      int64
@@ -23,7 +24,7 @@ func (s *Service) listStaff(ctx context.Context, who db.Actor) (all []staffLine,
 		at := map[int64]*staffLine{}
 		all = make([]staffLine, len(people))
 		for i, p := range people {
-			all[i] = staffLine{staffNow{staffForm{name: p.Name, licenseNo: p.LicenseNo, salesScope: p.SalesScope}, p.Active, p.Mine}, p.ID, p.Version}
+			all[i] = staffLine{staffNow{staffForm: staffForm{name: p.Name, licenseNo: p.LicenseNo, salesScope: p.SalesScope}, active: p.Active, mine: p.Mine}, p.ID, p.Version}
 			at[p.ID] = &all[i]
 		}
 		roles, err := q.ListRoles(ctx)
@@ -32,6 +33,11 @@ func (s *Service) listStaff(ctx context.Context, who db.Actor) (all []staffLine,
 		}
 		for _, r := range roles {
 			at[r.StaffID].roles = append(at[r.StaffID].roles, staffRole{Role(r.Role), day(r.ValidUntil)})
+		}
+		for i, one := range all { // what is new about somebody who left is not for this shop
+			if !one.works(people[i].Today) {
+				all[i].left, all[i].licenseNo, all[i].salesScope, all[i].active, all[i].mine = true, nil, "", false, false
+			}
 		}
 		changes, err := q.ListPermissions(ctx)
 		if err != nil {

@@ -1,9 +1,6 @@
 package org
 
-import (
-	"maps"
-	"slices"
-)
+import "slices"
 
 // Right is one thing that a person may do in a shop. Its text is in the database and in openapi.yaml, so it
 // never changes.
@@ -134,29 +131,63 @@ var known = func() map[Right]right {
 // Known reports whether there is such a right, for the names in openapi.yaml.
 func Known(r Right) bool { _, ok := known[r]; return ok }
 
+// lastDay is until when somebody has a role or a right: 2026-12-31, forever, or "" for not at all. A later one is
+// the greater text.
+type lastDay string
+
+const forever lastDay = "~"
+
+func lastDayOf(validUntil *string) lastDay {
+	if validUntil == nil {
+		return forever
+	}
+	return lastDay(*validUntil)
+}
+
 // person is what decides the rights of somebody in one shop.
 type person struct {
 	licensed bool
-	roles    []Role // that hold today
+	roles    []staffRole
 	given    []Right
 	taken    []Right
 }
 
-func (p person) has(r Role) bool { return slices.Contains(p.roles, r) }
-
-// rights that this person really has: those of every role, and then what is changed for this one person.
-func (p person) rights() map[Right]bool {
-	held := map[Right]bool{}
-	if len(p.roles) == 0 {
-		return held
-	}
-	for id, r := range known {
-		held[id] = slices.Contains(p.given, id) ||
-			!slices.Contains(p.taken, id) && slices.ContainsFunc(p.roles, func(role Role) bool { return slices.Contains(r.roles, role) })
-		if r.limits&Licensed != 0 && !p.licensed {
-			held[id] = false
+// until is the last day in a role, "" for somebody who does not have it.
+func (p person) until(role Role) lastDay {
+	for _, r := range p.roles {
+		if r.role == role {
+			return lastDayOf(r.validUntil)
 		}
 	}
-	maps.DeleteFunc(held, func(_ Right, has bool) bool { return !has })
+	return ""
+}
+
+// stays is the last day in this shop.
+func (p person) stays() (last lastDay) {
+	for _, r := range p.roles {
+		last = max(last, lastDayOf(r.validUntil))
+	}
+	return last
+}
+
+// rights that this person really has: those of every role, and then what is changed for this one person. Each lasts as
+// long as the longest role that gives it. One that is given alone lasts as long as the person stays.
+func (p person) rights() map[Right]lastDay {
+	held := map[Right]lastDay{}
+	for id, r := range known {
+		var last lastDay
+		switch {
+		case r.limits&Licensed != 0 && !p.licensed, slices.Contains(p.taken, id):
+		case slices.Contains(p.given, id):
+			last = p.stays()
+		default:
+			for _, role := range r.roles {
+				last = max(last, p.until(role))
+			}
+		}
+		if last != "" {
+			held[id] = last
+		}
+	}
 	return held
 }

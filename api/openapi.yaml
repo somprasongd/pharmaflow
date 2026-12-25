@@ -2,6 +2,8 @@
 # The tag of an operation is the module that serves it (internal/modules/<tag>).
 # x-permission is the right that the caller needs, from internal/modules/org/rights.go, or public. The server checks it
 # before the module is reached, and does not start when an operation has none.
+# The server takes only application/json, and refuses a request without a required property, or with null where the
+# schema has no null, before the module is reached. Mark a property as required unless leaving it out means something.
 openapi: 3.1.0
 info:
   title: PharmaFlow
@@ -73,6 +75,9 @@ paths:
       operationId: changeStaff
       x-permission: manage-shop
       summary: Save a person as the form shows them. Roles and rights are those of this shop
+      description: >-
+        Of somebody who left this shop, licenseNo null means that the number stays as it is, and salesScope changes
+        nothing. Their name and number can change when the same request opens a role.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -156,7 +161,7 @@ components:
       type: object
       required: [field, message]
       properties:
-        field: { type: string }
+        field: { type: string, description: "Where it is in the request, such as roles.0 or person.licenseNo" }
         message: { type: string, description: Thai text for the user }
     Role:
       type: string
@@ -219,11 +224,33 @@ components:
         id: { type: integer, format: int64 }
     Staff:
       type: object
-      required: [id, version, active, isYou, isElsewhere, person]
+      required: [id, version, isYou]
+      description: Has either now, or left
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
-        active: { type: boolean }
         isYou: { type: boolean, description: The person who asks. Nobody takes away their own rights }
+        now: { $ref: "#/components/schemas/StaffNow" }
+        left: { $ref: "#/components/schemas/StaffLeft" }
+    StaffNow:
+      type: object
+      description: Somebody who works in this shop
+      required: [active, isElsewhere, person]
+      properties:
+        active: { type: boolean }
         isElsewhere: { type: boolean, description: "Also works in a shop that the caller does not own: only roles and rights here can change" }
         person: { $ref: "#/components/schemas/StaffInput" }
+    StaffLeft:
+      type: object
+      description: Somebody whose work in this shop has ended. What is new about them since is not for this shop
+      required: [name, roles, changes]
+      properties:
+        name: { type: string }
+        roles:
+          type: array
+          description: What they were, and until when
+          items: { $ref: "#/components/schemas/StaffRole" }
+        changes:
+          type: array
+          description: What holds again when a role is opened
+          items: { $ref: "#/components/schemas/RightChange" }

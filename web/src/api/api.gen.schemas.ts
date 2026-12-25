@@ -12,6 +12,7 @@ export interface Health {
 }
 
 export interface FieldProblem {
+  /** Where it is in the request, such as roles.0 or person.licenseNo */
   field: string;
   /** Thai text for the user */
   message: string;
@@ -101,15 +102,37 @@ export interface StaffAdded {
   id: number;
 }
 
-export interface Staff {
-  id: number;
-  version: number;
+/**
+ * Somebody who works in this shop
+ */
+export interface StaffNow {
   active: boolean;
-  /** The person who asks. Nobody takes away their own rights */
-  isYou: boolean;
   /** Also works in a shop that the caller does not own: only roles and rights here can change */
   isElsewhere: boolean;
   person: StaffInput;
+}
+
+/**
+ * Somebody whose work in this shop has ended. What is new about them since is not for this shop
+ */
+export interface StaffLeft {
+  name: string;
+  /** What they were, and until when */
+  roles: StaffRole[];
+  /** What holds again when a role is opened */
+  changes: RightChange[];
+}
+
+/**
+ * Has either now, or left
+ */
+export interface Staff {
+  id: number;
+  version: number;
+  /** The person who asks. Nobody takes away their own rights */
+  isYou: boolean;
+  now?: StaffNow;
+  left?: StaffLeft;
 }
 
 /**

@@ -12,6 +12,7 @@ import (
 
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
+	// Field Where it is in the request, such as roles.0 or person.licenseNo
 	Field string `json:"field"`
 
 	// Message Thai text for the user

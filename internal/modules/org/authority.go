@@ -12,17 +12,24 @@ var (
 	// ErrForbidden is for somebody who is signed in and lacks the right.
 	ErrForbidden = problem.New(problem.Forbidden, "forbidden", "คุณไม่มีสิทธิ์ทำรายการนี้ ให้เจ้าของร้านเปิดสิทธิ์หรือทำให้")
 
-	errOwnerOnly = problem.New(problem.Forbidden, "owner_only", "เฉพาะเจ้าของที่จัดการพนักงานที่เป็นเจ้าของได้")
-	errHoldsMore = problem.New(problem.Forbidden, "holds_more", "พนักงานคนนี้มีสิทธิ์มากกว่าคุณในสาขานี้ ให้เจ้าของจัดการ")
-	errGivesMore = problem.New(problem.Forbidden, "gives_more", "คุณให้หรือเปลี่ยนได้เฉพาะสิทธิ์ที่คุณมีในสาขานี้ ให้เจ้าของทำ")
+	errOwnerOnly   = problem.New(problem.Forbidden, "owner_only", "เฉพาะเจ้าของที่จัดการพนักงานที่เป็นเจ้าของได้")
+	errHoldsMore   = problem.New(problem.Forbidden, "holds_more", "พนักงานคนนี้มีสิทธิ์มากกว่าคุณในสาขานี้ ให้เจ้าของจัดการ")
+	errStaysLonger = problem.New(problem.Forbidden, "stays_longer", "พนักงานคนนี้อยู่ในสาขานี้นานกว่าวันสุดท้ายของคุณ ให้เจ้าของที่อยู่นานกว่าจัดการ")
+	errGivesMore   = problem.New(problem.Forbidden, "gives_more", "คุณให้หรือเปลี่ยนได้เฉพาะสิทธิ์ที่คุณมีในสาขานี้ ให้เจ้าของทำ")
+	errGivesLonger = problem.New(problem.Forbidden, "gives_longer", "ให้บทบาทหรือสิทธิ์นานกว่าวันสุดท้ายของคุณในสาขานี้ไม่ได้ ให้เจ้าของที่อยู่นานกว่าทำ")
+	errOwnRights   = problem.New(problem.Forbidden, "own_rights", "ลดบทบาทหรือสิทธิ์ของตัวเอง หรือปิดการใช้งานตัวเองไม่ได้ ให้เจ้าของอีกคนทำ")
+	errOwnMore     = problem.New(problem.Forbidden, "own_rights", "เพิ่มหรือเปลี่ยนบทบาทและสิทธิ์ของตัวเองไม่ได้ ให้เจ้าของทำ")
+	errOwnLastDay  = problem.New(problem.Forbidden, "own_last_day", "ยืดวันสุดท้ายของตัวเอง หรือให้บทบาทตัวเองนานกว่านั้นไม่ได้ ให้เจ้าของอีกคนทำ")
 )
 
 // authority is what the caller may do to others in this shop, read in the transaction that writes: what the
 // request was let in with may be gone by now.
 type authority struct {
-	owner    bool
+	owner    lastDay // as an owner, "" for somebody who is none
+	stays    lastDay // in this shop
 	allBills bool
-	held     map[Right]bool
+	held     map[Right]lastDay
+	today    string
 }
 
 // lockAuthority locks the caller and the person to change, and then reads what the caller may do. Whoever takes a
@@ -40,43 +47,115 @@ func lockAuthority(ctx context.Context, tx *db.Tx, staff ...int64) (a authority,
 		return a, err
 	}
 	p := personOf(now)
-	a = authority{p.has(Owner), now.SalesScope != ownBills, p.rights()}
-	if !a.held[ManageShop] {
+	a = authority{p.until(Owner), p.stays(), now.SalesScope != ownBills, p.rights(), now.Today}
+	if a.held[ManageShop] == "" {
 		return a, ErrForbidden
 	}
 	return a, nil
 }
 
-// allows refuses what the caller may not do to somebody else. Nobody gives what they do not have, or a manager
-// would make a second person with every right, and work as that one. An owner may do everything.
+// allows refuses what the caller may not do to somebody else.
 func (a authority) allows(from, to staffForm) error {
-	switch {
-	case a.owner:
-		return nil
-	case from.has(Owner) || to.has(Owner):
-		return errOwnerOnly
-	case !a.covers(from):
-		return errHoldsMore
-	case !a.covers(to):
-		return errGivesMore
+	if err := a.touches(from, !sameWork(from, to)); err != nil {
+		return err
+	}
+	if err := a.gives(from, to); err != nil {
+		return err
 	}
 	// Also what makes no difference today: it would, when a role changes later.
 	for _, r := range changedRights(from, to) {
-		if !a.held[r] {
+		if a.owner == "" && a.held[r] == "" {
 			return errGivesMore
 		}
 	}
 	return nil
 }
 
-// covers reports whether the caller has every right of f. It counts a role that has ended: it can be opened again.
-func (a authority) covers(f staffForm) bool {
-	for r := range f.rights() {
-		if !a.held[r] {
-			return false
+// touches refuses to change somebody who has more than the caller. Time counts: one who stays longer has more. It also
+// counts a role that has ended, because it can be opened again. An owner may change everybody, but not the work of an
+// owner who stays longer: the shop would be left to somebody who goes.
+func (a authority) touches(who staffForm, work bool) error {
+	them := who.person()
+	switch {
+	case a.owner != "" && work && them.until(Owner) > a.owner:
+		return errStaysLonger
+	case a.owner != "":
+		return nil
+	case who.has(Owner):
+		return errOwnerOnly
+	case !a.allBills && who.salesScope != ownBills:
+		return errHoldsMore
+	}
+	longer := them.stays() > a.stays
+	for r, last := range them.rights() {
+		if a.held[r] == "" {
+			return errHoldsMore
+		}
+		longer = longer || last > a.held[r]
+	}
+	if longer {
+		return errStaysLonger
+	}
+	return nil
+}
+
+// gives refuses more, or for longer, than the caller has. Otherwise a manager would make a second person with every
+// right and work as that one, or somebody with a last day would stay through a second person. An owner may give every
+// right, as long as they are the owner. What was there before is not given.
+func (a authority) gives(from, to staffForm) error {
+	before, after := from.person(), to.person()
+	switch {
+	case a.owner != "":
+	case to.has(Owner):
+		return errOwnerOnly
+	case !a.allBills && to.salesScope != ownBills && from.salesScope == ownBills:
+		return errGivesMore
+	}
+	longer := false
+	for _, r := range to.roles {
+		most := a.stays
+		if r.role == Owner {
+			most = a.owner
+		}
+		last := after.until(r.role)
+		longer = longer || last > before.until(r.role) && last > most
+	}
+	had := before.rights()
+	for r, last := range after.rights() {
+		if last <= had[r] {
+			continue
+		}
+		most := max(a.owner, a.held[r])
+		if most == "" {
+			return errGivesMore
+		}
+		longer = longer || last > most
+	}
+	if longer {
+		return errGivesLonger
+	}
+	return nil
+}
+
+// changesOwn refuses what nobody may do to themselves. Somebody who takes away their own rights cannot give them back,
+// and nobody stays longer than somebody else decided. An owner may add to their own rights, because a shop with one
+// owner has nobody else to make them the pharmacist. Others may not: they would raise themselves.
+func (a authority) changesOwn(from, to staffForm) error {
+	before, after := from.person(), to.person()
+	for _, r := range from.roles {
+		if after.until(r.role) > before.until(r.role) {
+			return errOwnLastDay
 		}
 	}
-	return a.allBills || f.salesScope == ownBills
+	switch {
+	case takesAway(from, to):
+		return errOwnRights
+	case a.owner == "" && !sameWork(from, to):
+		return errOwnMore
+	case a.gives(from, to) != nil: // an owner with a last day
+		return errOwnLastDay
+	}
+	return nil
 }
 
 // changedRights are the rights that are not changed for one person in the same way in both.

@@ -364,3 +364,48 @@ func TestLostAnswerIsNotRunAgain(t *testing.T) {
 	}
 	t.Error("db/S8: the commit did not arrive, so this test proves nothing")
 }
+
+func TestDatabaseIsBusy(t *testing.T) {
+	d, pools := setup(t)
+	for sql, want := range map[string]bool{
+		"set local statement_timeout = '20ms'; select pg_sleep(5)":    true,
+		"do $$ begin raise exception using errcode = '40001'; end $$": true,
+		"do $$ begin raise exception using errcode = '53200'; end $$": true,
+		"do $$ begin raise exception using errcode = '08006'; end $$": true,
+		"do $$ begin raise exception using errcode = '23505'; end $$": false,
+		"select 1/0": false,
+	} {
+		err := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		})
+		if _, busy := errors.AsType[*db.Unavailable](err); err == nil || busy != want {
+			t.Errorf("SYS-02/S30 %s: %v", sql, err)
+		}
+	}
+	cut := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, "set local idle_in_transaction_session_timeout = '20ms'"); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(200 * time.Millisecond) // then PostgreSQL closes it
+		_, err := tx.Exec(ctx, "select 1")
+		return err
+	})
+	if _, busy := errors.AsType[*db.Unavailable](cut); !busy {
+		t.Errorf("SYS-02/S30 the database closes the connection: %v", cut)
+	}
+	for _, err := range []error{errors.New("ours"), db.ErrNoShop} {
+		got := d.Read(t.Context(), one, func(context.Context, db.Reader) error { return err })
+		if _, busy := errors.AsType[*db.Unavailable](got); busy || !errors.Is(got, err) {
+			t.Errorf("SYS-02/S30 an error of a module: %v", got)
+		}
+	}
+	// The first question of every request has the same limits as the others.
+	if err := d.Read(t.Context(), one, func(ctx context.Context, _ db.Reader) error { _, err := d.ShopsOf(ctx, 1); return err }); !errors.Is(err, db.ErrNested) {
+		t.Errorf("SYS-02/S30 the shops of a person inside a transaction: %v", err)
+	}
+	exec(t, pools.Owner, "create or replace function org.shops_of(staff bigint) returns setof bigint language sql stable as $$ select extract(epoch from current_setting('statement_timeout')::interval)::bigint $$")
+	if got, err := d.ShopsOf(t.Context(), 1); err != nil || len(got) != 1 || got[0] != 30 {
+		t.Errorf("SYS-02/S30 seconds for one statement: %v %v", got, err)
+	}
+}

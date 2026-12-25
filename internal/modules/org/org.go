@@ -36,12 +36,12 @@ type Caller struct {
 	db.Actor
 	// OwnBillsOnly: this person sees only the bills that they sold.
 	OwnBillsOnly bool
-	rights       map[Right]bool
+	rights       map[Right]lastDay
 }
 
 // May reports whether the caller has a right. Leave out of an answer what a caller may not see: hiding it on
 // the screen is not enough. A right with a Limit needs more than this.
-func (c Caller) May(r Right) bool { return c.rights[r] }
+func (c Caller) May(r Right) bool { return c.rights[r] != "" }
 
 var (
 	errSignedOut = problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")
@@ -64,7 +64,9 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 	c := Caller{Actor: who}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		now, err := orgdb.New(r).Working(ctx, who.Staff)
-		if err != nil {
+		if db.NoRow(err) { // closed after the line above
+			return errSignedOut
+		} else if err != nil {
 			return err
 		}
 		c.OwnBillsOnly = now.SalesScope == ownBills
@@ -75,7 +77,11 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 }
 
 func personOf(now orgdb.WorkingRow) person {
-	return person{now.Licensed, texts[Role](now.Roles), texts[Right](now.Given), texts[Right](now.Taken)}
+	p := person{licensed: now.Licensed, given: texts[Right](now.Given), taken: texts[Right](now.Taken)}
+	for i, role := range now.Roles {
+		p.roles = append(p.roles, staffRole{Role(role), day(now.LastDays[i])})
+	}
+	return p
 }
 
 func texts[T ~string](all []string) []T {

@@ -55,6 +55,7 @@ func (e SalesScope) Valid() bool {
 
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
+	// Field Where it is in the request, such as roles.0 or person.licenseNo
 	Field string `json:"field"`
 
 	// Message Thai text for the user
@@ -107,18 +108,19 @@ type Seen struct {
 	Version int32 `json:"version"`
 }
 
-// Staff defines model for Staff.
+// Staff Has either now, or left
 type Staff struct {
-	Active bool  `json:"active"`
-	Id     int64 `json:"id"`
-
-	// IsElsewhere Also works in a shop that the caller does not own: only roles and rights here can change
-	IsElsewhere bool `json:"isElsewhere"`
+	Id int64 `json:"id"`
 
 	// IsYou The person who asks. Nobody takes away their own rights
-	IsYou   bool       `json:"isYou"`
-	Person  StaffInput `json:"person"`
-	Version int32      `json:"version"`
+	IsYou bool `json:"isYou"`
+
+	// Left Somebody whose work in this shop has ended. What is new about them since is not for this shop
+	Left *StaffLeft `json:"left,omitempty"`
+
+	// Now Somebody who works in this shop
+	Now     *StaffNow `json:"now,omitempty"`
+	Version int32     `json:"version"`
 }
 
 // StaffAdded defines model for StaffAdded.
@@ -146,6 +148,25 @@ type StaffInput struct {
 
 	// SalesScope own: sees only their own bills
 	SalesScope SalesScope `json:"salesScope"`
+}
+
+// StaffLeft Somebody whose work in this shop has ended. What is new about them since is not for this shop
+type StaffLeft struct {
+	// Changes What holds again when a role is opened
+	Changes []RightChange `json:"changes"`
+	Name    string        `json:"name"`
+
+	// Roles What they were, and until when
+	Roles []StaffRole `json:"roles"`
+}
+
+// StaffNow Somebody who works in this shop
+type StaffNow struct {
+	Active bool `json:"active"`
+
+	// IsElsewhere Also works in a shop that the caller does not own: only roles and rights here can change
+	IsElsewhere bool       `json:"isElsewhere"`
+	Person      StaffInput `json:"person"`
 }
 
 // StaffRole defines model for StaffRole.

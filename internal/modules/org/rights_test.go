@@ -72,6 +72,9 @@ func section(doc string) (rows []row, found map[string]string) {
 	return rows, found
 }
 
+// lines are the same on Windows, as in rights.test.ts.
+func lines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
+
 // differences between the document and the code.
 func differences(doc string) (wrong []string) {
 	rows, found := section(doc)
@@ -151,7 +154,10 @@ func TestTableIsTheDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(text)
+	doc := lines(string(text))
+	if lines(strings.ReplaceAll(doc, "\n", "\r\n")) != doc {
+		t.Error("SYS-02/S1 a copy of the document on Windows is another document")
+	}
 	seen := strings.Join(slices.DeleteFunc(strings.Split(part(doc), "\n"), func(l string) bool { return !strings.HasPrefix(l, "|") && notes[strings.SplitN(l, " ", 2)[0]] == "" }), "\n")
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(seen))); hash != compared {
 		t.Errorf("SYS-02/S1 the document changed. When nothing else fails here, write compared = %q", hash)
@@ -160,8 +166,8 @@ func TestTableIsTheDocument(t *testing.T) {
 		t.Error("SYS-02/S1", w)
 	}
 	// The comparison itself: any other text in any cell must be found.
-	lines, cells := strings.Split(doc, "\n"), 0
-	for n, l := range lines {
+	all, cells := strings.Split(doc, "\n"), 0
+	for n, l := range all {
 		if !strings.HasPrefix(l, "| ") || !slices.ContainsFunc(table, func(want line) bool {
 			got, _ := section("\n## 3. x\n" + l)
 			return got[0].text == want.text
@@ -176,9 +182,9 @@ func TestTableIsTheDocument(t *testing.T) {
 				}
 				changed := slices.Clone(parts)
 				changed[i] = " " + other + " "
-				all := slices.Clone(lines)
-				all[n] = strings.Join(changed, "|")
-				if len(differences(strings.Join(all, "\n"))) == 0 {
+				copied := slices.Clone(all)
+				copied[n] = strings.Join(changed, "|")
+				if len(differences(strings.Join(copied, "\n"))) == 0 {
 					t.Errorf("SYS-02/S1 nobody notices %q instead of %q in: %s", other, parts[i], l)
 				}
 			}
@@ -209,32 +215,38 @@ func TestRightsOfRoles(t *testing.T) {
 		slices.Sort(all)
 		return all
 	}
+	work := func(roles ...Role) (all []staffRole) {
+		for _, r := range roles {
+			all = append(all, staffRole{role: r})
+		}
+		return all
+	}
 	for _, c := range []struct {
 		name string
 		p    person
 		want []Right
 	}{
-		{"owner", person{roles: of(Owner)}, ids(Owner)},
-		{"pharmacist", person{roles: of(Pharmacist), licensed: true}, ids(Pharmacist)},
-		{"assistant", person{roles: of(Assistant)}, ids(Assistant)},
-		{"accountant", person{roles: of(Accountant)}, ids(Accountant)},
-		{"owner who is a pharmacist", person{roles: of(Owner, Pharmacist), licensed: true}, ids(Owner, Pharmacist)},
+		{"owner", person{roles: work(Owner)}, ids(Owner)},
+		{"pharmacist", person{roles: work(Pharmacist), licensed: true}, ids(Pharmacist)},
+		{"assistant", person{roles: work(Assistant)}, ids(Assistant)},
+		{"accountant", person{roles: work(Accountant)}, ids(Accountant)},
+		{"owner who is a pharmacist", person{roles: work(Owner, Pharmacist), licensed: true}, ids(Owner, Pharmacist)},
 		{"no role left, whatever was given", person{given: []Right{"sell"}, licensed: true}, nil},
-		{"a right that is gone from the program", person{roles: of(Accountant), given: []Right{"old-right"}}, ids(Accountant)},
+		{"a right that is gone from the program", person{roles: work(Accountant), given: []Right{"old-right"}}, ids(Accountant)},
 	} {
 		if got := slices.Sorted(maps.Keys(c.p.rights())); !slices.Equal(got, c.want) {
 			t.Errorf("SYS-02/S2 %s: got %v\nwant %v", c.name, got, c.want)
 		}
 	}
 	for id, r := range known {
-		given := person{roles: of(Accountant), given: []Right{id}}
-		if got := given.rights()[id]; got != (r.limits&Licensed == 0) {
+		given := person{roles: work(Accountant), given: []Right{id}}
+		if got := given.rights()[id] != ""; got != (r.limits&Licensed == 0) {
 			t.Errorf("SYS-02/S5 %s for somebody without a licence number: %v", id, got)
 		}
-		if given.licensed = true; !given.rights()[id] {
+		if given.licensed = true; given.rights()[id] == "" {
 			t.Errorf("SYS-02/S3 %s was given and is not there", id)
 		}
-		if taken := (person{roles: Roles, licensed: true, taken: []Right{id}}).rights(); taken[id] || len(taken) != len(known)-1 {
+		if taken := (person{roles: work(Roles...), licensed: true, taken: []Right{id}}).rights(); taken[id] != "" || len(taken) != len(known)-1 {
 			t.Errorf("SYS-02/S3 %s was taken: %v", id, taken)
 		}
 	}

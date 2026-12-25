@@ -459,6 +459,7 @@ export const getChangeStaffUrl = (id: number,) => {
 }
 
 /**
+ * Of somebody who left this shop, licenseNo null means that the number stays as it is, and salesScope changes nothing. Their name and number can change when the same request opens a role.
  * @summary Save a person as the form shows them. Roles and rights are those of this shop
  */
 export const changeStaff = async (id: number,
@@ -518,7 +519,10 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChangeStaffMutationError = ProblemResponse
     export type ChangeStaffMutationVariables = {id: number;data: StaffChange}
 
-    /** @summary Save a person as the form shows them. Roles and rights are those of this shop */
+    /**
+ * Of somebody who left this shop, licenseNo null means that the number stays as it is, and salesScope changes nothing. Their name and number can change when the same request opens a role.
+ * @summary Save a person as the form shows them. Roles and rights are those of this shop
+ */
 export const useChangeStaff = <TError = ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeStaff>>, TError,ChangeStaffMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<

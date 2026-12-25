@@ -2,10 +2,12 @@ package org
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 type handlers struct{ s *Service }
@@ -37,15 +39,21 @@ func (h handlers) ListStaff(ctx context.Context, _ orgapi.ListStaffRequestObject
 	}
 	out := orgapi.ListStaff200JSONResponse{}
 	for _, one := range all {
-		person := orgapi.StaffInput{Name: one.name, LicenseNo: one.licenseNo, SalesScope: orgapi.SalesScope(one.salesScope),
-			Roles: []orgapi.StaffRole{}, Changes: []orgapi.RightChange{}}
+		roles, changes := []orgapi.StaffRole{}, []orgapi.RightChange{}
 		for _, r := range one.roles {
-			person.Roles = append(person.Roles, orgapi.StaffRole{Role: orgapi.Role(r.role), ValidUntil: r.validUntil})
+			roles = append(roles, orgapi.StaffRole{Role: orgapi.Role(r.role), ValidUntil: r.validUntil})
 		}
 		for _, c := range one.changes {
-			person.Changes = append(person.Changes, orgapi.RightChange{Right: string(c.right), Allowed: c.allowed})
+			changes = append(changes, orgapi.RightChange{Right: string(c.right), Allowed: c.allowed})
 		}
-		out = append(out, orgapi.Staff{Id: one.id, Version: one.version, Active: one.active, IsYou: one.id == who.Staff, IsElsewhere: !one.mine, Person: person})
+		staff := orgapi.Staff{Id: one.id, Version: one.version, IsYou: one.id == who.Staff}
+		if one.left {
+			staff.Left = &orgapi.StaffLeft{Name: one.name, Roles: roles, Changes: changes}
+		} else {
+			staff.Now = &orgapi.StaffNow{Active: one.active, IsElsewhere: !one.mine, Person: orgapi.StaffInput{Name: one.name,
+				LicenseNo: one.licenseNo, SalesScope: orgapi.SalesScope(one.salesScope), Roles: roles, Changes: changes}}
+		}
+		out = append(out, staff)
 	}
 	return out, nil
 }
@@ -70,7 +78,16 @@ func (h handlers) AddStaff(ctx context.Context, r orgapi.AddStaffRequestObject) 
 }
 
 func (h handlers) ChangeStaff(ctx context.Context, r orgapi.ChangeStaffRequestObject) (orgapi.ChangeStaffResponseObject, error) {
-	return orgapi.ChangeStaff204Response{}, h.s.changeStaff(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, formOf(r.Body.Person))
+	err := h.s.changeStaff(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, formOf(r.Body.Person))
+	if p, ok := errors.AsType[*problem.Problem](err); ok && len(p.Fields) > 0 {
+		inside := *p
+		inside.Fields = nil
+		for _, f := range p.Fields { // the form is one part of this request
+			inside.Fields = append(inside.Fields, problem.Field{Name: "person." + f.Name, Message: f.Message})
+		}
+		err = &inside
+	}
+	return orgapi.ChangeStaff204Response{}, err
 }
 
 func (h handlers) DeactivateStaff(ctx context.Context, r orgapi.DeactivateStaffRequestObject) (orgapi.DeactivateStaffResponseObject, error) {

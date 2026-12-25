@@ -55,12 +55,12 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError})
 	app.Use(numbered, f.caught)
 
+	if err := unlisted(all, modules); err != nil {
+		panic(err)
+	}
 	guard(app, all, who, staff)
 	for _, m := range modules {
 		m.Register(app)
-	}
-	if err := unlisted(app, all); err != nil {
-		panic(err)
 	}
 	// In the contract, but no module serves it.
 	app.All("/api/*", func(fiber.Ctx) error { return errNotFound })
@@ -126,6 +126,7 @@ var statuses = map[problem.Kind]int{
 	problem.Conflict:    http.StatusConflict,
 	problem.Invalid:     http.StatusUnprocessableEntity,
 	problem.Unavailable: http.StatusServiceUnavailable,
+	problem.NotJSON:     http.StatusUnsupportedMediaType,
 }
 
 func say(c fiber.Ctx, status int, a answer) error {
@@ -142,6 +143,10 @@ func (f *failures) onError(c fiber.Ctx, err error) error {
 		}
 		return say(c, statuses[p.Kind], a)
 	}
+	if find[*db.Unavailable](err) != nil {
+		f.log(c, log.Err(err))
+		return say(c, http.StatusServiceUnavailable, answer{Code: "database_unavailable", Message: "ฐานข้อมูลไม่ตอบหรือไม่ว่าง ลองใหม่อีกครั้ง"})
+	}
 	switch code := statusOf(err); {
 	case code == 0:
 		return f.failed(c, log.Err(err))
@@ -152,9 +157,13 @@ func (f *failures) onError(c fiber.Ctx, err error) error {
 	}
 }
 
-func (f *failures) failed(c fiber.Ctx, values ...log.Attr) error {
+func (f *failures) log(c fiber.Ctx, values ...log.Attr) {
 	values = append([]log.Attr{f.routes.Route(c.Method(), c.Route().Path)}, values...)
 	log.Error(c.Context(), "request failed", values...)
+}
+
+func (f *failures) failed(c fiber.Ctx, values ...log.Attr) error {
+	f.log(c, values...)
 	return say(c, http.StatusInternalServerError, answer{Code: "internal", Message: "ระบบขัดข้อง ลองใหม่อีกครั้ง"})
 }
 

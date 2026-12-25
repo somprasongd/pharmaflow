@@ -553,7 +553,7 @@ delete stock.item 12 {"box_id": 2}>- 1/1/1`},
 //   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete": "it is the log",
-	"org.staff_name_change: insert":            "the row itself says who and when, and the entry of org.staff that changed the name is written with it",
+	"org.staff_name_change: insert":            "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
 
 	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
 	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
@@ -718,8 +718,8 @@ var hidden = map[string]string{
 
 	"org.staff.name":                     "the name of a person, old value in org.staff_name_change",
 	"org.staff.license_no":               "the number of a person, old value in org.staff_name_change",
-	"org.staff_name_change.name":         "the name of a person. The server may only add rows",
-	"org.staff_name_change.license_no":   "the number of a person. The server may only add rows",
+	"org.staff_name_change.name":         "the name of a person. Only org.keep_old_name writes it",
+	"org.staff_name_change.license_no":   "the number of a person. Only org.keep_old_name writes it",
 	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
 	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
 }

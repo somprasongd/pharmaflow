@@ -81,12 +81,19 @@ func (c *client) as(staff int64) *client { return &client{c.app, db.Actor{Shop: 
 
 func (c *client) send(t *testing.T, target *client, method, path, body string) (int, string) {
 	t.Helper()
+	return c.sendAs(t, target, method, path, "application/json", body)
+}
+
+func (c *client) sendAs(t *testing.T, target *client, method, path, kind, body string) (int, string) {
+	t.Helper()
 	c.who = target.who
 	req, err := http.NewRequestWithContext(t.Context(), method, "http://shop.test"+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
+	}
 	res, err := c.app.Test(req, fiber.TestConfig{Timeout: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +260,7 @@ func TestStaffThroughHTTP(t *testing.T) {
 		{"SYS-02/S12", "POST", "/api/staff", person, 422, `"fields":[{"field":"name","message":"`},
 		{"SYS-02/S12", "POST", "/api/staff", `{"name":`, 400, `"code":"bad_request"`},
 		{"SYS-02/S12", "POST", "/api/staff", ``, 400, `"code":"bad_request"`},
-		{"SYS-02/S12", "POST", "/api/staff/x/change", `{}`, 400, `"code":"bad_request"`},
+		{"SYS-02/S12", "POST", "/api/staff/x/change", `{"version":1,"person":` + person + `}`, 400, `"code":"bad_request"`},
 		{"SYS-02/S13", "POST", "/api/staff/5/change", `{"version":1,"person":` + strings.Replace(person, "ใหม่", "แก้แล้ว", 1) + `}`, 204, ""},
 		{"SYS-02/S13", "POST", "/api/staff/5/change", `{"version":1,"person":` + person + `}`, 409, `"code":"changed"`},
 		{"SYS-02/S14", "POST", "/api/staff/1/deactivate", `{"version":1}`, 403, `"code":"own_rights"`},
@@ -269,7 +276,7 @@ func TestStaffThroughHTTP(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &list); err != nil || len(list) != 4 {
 		t.Fatalf("SYS-02/S12 %v %s", err, body)
 	}
-	if !strings.Contains(body, `{"active":true,"id":5,"isElsewhere":false,"isYou":false,"person":`+strings.Replace(`{"changes":[],"licenseNo":null,"name":"สมมติ ใหม่","roles":[{"role":"assistant","validUntil":null}],"salesScope":"all"}`, "ใหม่", "แก้แล้ว", 1)+`,"version":4}`) {
+	if !strings.Contains(body, `{"id":5,"isYou":false,"now":{"active":true,"isElsewhere":false,"person":`+strings.Replace(`{"changes":[],"licenseNo":null,"name":"สมมติ ใหม่","roles":[{"role":"assistant","validUntil":null}],"salesScope":"all"}`, "ใหม่", "แก้แล้ว", 1)+`},"version":4}`) {
 		t.Errorf("SYS-02/S12 an unknown number is null: %s", body)
 	}
 	if _, body := c.send(t, c.as(boss), "GET", "/api/rights", ""); !strings.Contains(body, `{"id":"dispense-controlled","licensed":true,"name":"ส่งมอบยาอันตราย/ควบคุมพิเศษ","roles":["pharmacist"]}`) {

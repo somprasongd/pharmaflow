@@ -18,26 +18,32 @@ func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, versi
 		if err != nil {
 			return err
 		}
-		now, err := readStaff(ctx, tx, id, version)
+		now, err := readStaff(ctx, tx, id, version, may.today)
 		if err != nil {
 			return err
 		}
-		newName := f.name != now.name || !same(f.licenseNo, now.licenseNo)
-		if id != who.Staff {
-			if err := may.allows(now.staffForm, f); err != nil {
-				return err
+		f := f
+		if now.left { // the shop does not see the number and the view of bills, so the form cannot mean to change them
+			if f.licenseNo == nil {
+				f.licenseNo = now.licenseNo
+			}
+			f.salesScope = now.salesScope
+			if !f.works(may.today) && (f.name != now.name || !same(f.licenseNo, now.licenseNo)) {
+				return errLeft
 			}
 		}
-		switch {
-		// Somebody who takes away their own rights cannot give them back. An owner may add to their own, because a
-		// shop with one owner has nobody else to make them the pharmacist. Others may not: they would raise themselves.
-		case id == who.Staff && (takesAway(now.staffForm, f) || !may.owner && (!sameWork(now.staffForm, f) || len(changedRights(now.staffForm, f)) > 0)):
-			return errOwnRights
-		case !now.mine && (newName || f.salesScope != now.salesScope):
+		allows := may.allows
+		if id == who.Staff {
+			allows = may.changesOwn
+		}
+		if err := allows(now.staffForm, f); err != nil {
+			return err
+		}
+		if !now.mine && (f.name != now.name || !same(f.licenseNo, now.licenseNo) || f.salesScope != now.salesScope) {
 			return errOtherShops
 		}
 		wrong := wrong
-		if now.active && f.name != now.name {
+		if now.active && f.works(may.today) {
 			if taken, err := nameTaken(ctx, tx, f.name, id); err != nil {
 				return err
 			} else if taken {
@@ -50,18 +56,13 @@ func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, versi
 		if err := audit.Do(ctx, tx, staffChanged, ""); err != nil {
 			return err
 		}
-		if newName {
-			if err := q.KeepName(ctx, orgdb.KeepNameParams{Staff: id, By: who.Staff}); err != nil {
-				return err
-			}
-		}
 		save := func() error {
 			return q.SaveStaff(ctx, orgdb.SaveStaffParams{Staff: id, Name: f.name, LicenseNo: f.licenseNo, SalesScope: f.salesScope, Active: now.active, By: who.Staff})
 		}
 		work := func() error { return saveWork(ctx, tx, id, f) }
-		// The database wants the licence number before the role, and the role gone before the number.
+		// org.keep_name looks at once: a new name is there before a role that opens, and after one that ends.
 		steps := []func() error{save, work}
-		if f.licenseNo == nil {
+		if !f.works(may.today) {
 			steps = []func() error{work, save}
 		}
 		for _, step := range steps {

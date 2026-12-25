@@ -21,10 +21,12 @@ func (s *Service) addStaff(ctx context.Context, who db.Actor, f staffForm) (id i
 			return err
 		}
 		wrong := wrong
-		if taken, err := nameTaken(ctx, tx, f.name, 0); err != nil {
-			return err
-		} else if taken {
-			wrong = append(wrong, errName)
+		if f.works(may.today) {
+			if taken, err := nameTaken(ctx, tx, f.name, 0); err != nil {
+				return err
+			} else if taken {
+				wrong = append(wrong, errName)
+			}
 		}
 		if len(wrong) > 0 {
 			return problem.Wrong(wrong...)

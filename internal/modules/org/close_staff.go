@@ -20,23 +20,28 @@ func (s *Service) closeStaff(ctx context.Context, who db.Actor, id int64, versio
 		if err != nil {
 			return err
 		}
-		now, err := readStaff(ctx, tx, id, version)
+		now, err := readStaff(ctx, tx, id, version, may.today)
 		if err != nil {
 			return err
 		}
 		if id == who.Staff {
 			return errOwnRights
 		}
-		if err := may.allows(now.staffForm, now.staffForm); err != nil { // also to open them again: it gives everything back
+		if err := may.touches(now.staffForm, true); err != nil {
 			return err
 		}
 		switch {
+		case now.left: // says nothing about other shops, and does not close somebody there
+			return errLeft
 		case !now.mine:
 			return errOtherShops
 		case now.active == active: // pressed twice
 			return nil
 		}
-		if active {
+		if active { // it gives everything back
+			if err := may.gives(staffForm{salesScope: ownBills}, now.staffForm); err != nil {
+				return err
+			}
 			if taken, err := nameTaken(ctx, tx, now.name, id); err != nil {
 				return err
 			} else if taken {

@@ -221,3 +221,86 @@ func TestSameNameInAnotherShop(t *testing.T) {
 		t.Errorf("SYS-02/S20 works there again: %v", err)
 	}
 }
+
+func TestNobodyGivesForLonger(t *testing.T) {
+	s, owner := setup(t)
+	const last, before, after = "2098-06-30", "2098-06-29", "2098-07-01"
+	const guest int64 = 9
+	// The manager and the guest, who is an owner, go on the same day.
+	exec(t, owner, `update org.staff_shop set valid_until = '2098-06-30' where staff_id = 8;
+		insert into org.staff (organization_id, name) values (1, 'สมมติ เจ้าของชั่วคราว');
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 9, 'owner', '2098-06-30')`)
+	ends := func(role Role, day *string) func(*staffForm) {
+		return func(f *staffForm) { f.roles = []staffRole{{role, day}} }
+	}
+	names := ""
+	add := func(who int64, want, name string, how func(*staffForm)) int64 {
+		t.Helper()
+		names += "ก"
+		f := newcomer(how)
+		f.name += names
+		id, err := s.addStaff(t.Context(), at(1, who), f)
+		if said(err) != want {
+			t.Errorf("SYS-02/S21 a new person, %s: got %v, want %s", name, err, want)
+		}
+		return id
+	}
+	try := func(who, id int64, want, name string, how func(*staffForm)) {
+		t.Helper()
+		if got := said(change(t, s, at(1, who), id, how)); got != want {
+			t.Errorf("SYS-02/S21 %s: got %s, want %s", name, got, want)
+		}
+	}
+	for who, second := range map[int64]string{manager: "gives_longer", guest: "owner_only"} {
+		add(who, "gives_longer", "no last day", ends(Assistant, nil))
+		add(who, "gives_longer", "a day later", ends(Assistant, ptr(after)))
+		add(who, "<nil>", "the same day", ends(Assistant, ptr(last)))
+		sub := add(who, "<nil>", "a day before, who may manage", func(f *staffForm) { ends(Assistant, ptr(before))(f); rights(true, ManageShop)(f) })
+		try(who, sub, "gives_longer", "longer for somebody who is there", ends(Assistant, nil))
+		try(who, sub, "<nil>", "until the same day", until(last))
+		try(sub, who, second, "through a second person", func(f *staffForm) { f.roles[0].validUntil = nil })
+		try(who, who, "own_last_day", "their own, without a last day", func(f *staffForm) { f.roles[0].validUntil = nil })
+		try(who, who, "own_last_day", "their own, one day", until(after))
+	}
+	// A manager does not touch somebody who stays longer.
+	version := func(id int64) int32 { return form(t, s, at(1, boss), id).version }
+	try(manager, helper, "stays_longer", "a name of somebody who stays", func(f *staffForm) { f.name = "สมมติ x" })
+	try(manager, helper, "stays_longer", "less for somebody who stays", rights(false, "sell"))
+	if err := s.closeStaff(t.Context(), at(1, manager), helper, version(helper), false); said(err) != "stays_longer" {
+		t.Errorf("SYS-02/S21 a manager closes somebody who stays: %v", err)
+	}
+
+	// An owner with a last day looks after everyone, but for the work of an owner who stays longer.
+	add(guest, "gives_longer", "an owner without a last day", ends(Owner, nil))
+	add(guest, "<nil>", "an owner until the same day", ends(Owner, ptr(last)))
+	try(guest, helper, "gives_longer", "makes somebody who stays an owner", roles(Assistant, Owner))
+	try(guest, helper, "gives_longer", "one more right for somebody who stays", rights(true, ViewCost))
+	try(guest, helper, "<nil>", "a new name and one right less", func(f *staffForm) { f.name = "สมมติ x"; rights(false, "sell")(f) })
+	try(guest, helper, "gives_longer", "gives it back", rights(true))
+	try(guest, both, "works_elsewhere", "the name of an owner of another shop too", func(f *staffForm) { f.name = "สมมติ y" })
+	try(guest, boss, "<nil>", "the name of an owner who stays", func(f *staffForm) { f.name = "สมมติ เจ้าของหนึ่ง" })
+	for name, how := range map[string]func(*staffForm){"role": roles(Assistant), "last day": until(last), "right": rights(false, "sell"), "bills": func(f *staffForm) { f.salesScope = ownBills }} {
+		try(guest, boss, "stays_longer", "less for an owner who stays, "+name, how)
+	}
+	if err := s.closeStaff(t.Context(), at(1, guest), boss, version(boss), false); said(err) != "stays_longer" {
+		t.Errorf("SYS-02/S21 closes an owner who stays: %v", err)
+	}
+	if err := s.closeStaff(t.Context(), at(1, guest), books, version(books), false); err != nil {
+		t.Errorf("SYS-02/S21 closes somebody else: %v", err)
+	}
+	if err := s.closeStaff(t.Context(), at(1, guest), books, version(books), true); said(err) != "gives_longer" {
+		t.Errorf("SYS-02/S21 opens somebody who stays longer: %v", err)
+	}
+	// One more role for themselves, not for longer than they are the owner.
+	more := func(day *string) func(*staffForm) {
+		return func(f *staffForm) { f.roles = append(f.roles, staffRole{Accountant, day}) }
+	}
+	try(guest, guest, "own_last_day", "another role without a last day", more(nil))
+	try(guest, guest, "<nil>", "another role until the same day", more(ptr(last)))
+
+	// Whoever stays may do all of it, but for a last day of their own.
+	try(boss, guest, "<nil>", "an owner who stays", func(f *staffForm) { f.roles = []staffRole{{Owner, nil}, {Accountant, ptr(last)}} })
+	try(guest, guest, "own_last_day", "the last day of a second role", func(f *staffForm) { f.roles = []staffRole{{Owner, nil}, {Accountant, ptr(after)}} })
+	try(boss, guest, "<nil>", "a right less for an owner", rights(false, "refund"))
+	try(guest, guest, "<nil>", "an owner gives it back to themselves", rights(true))
+}

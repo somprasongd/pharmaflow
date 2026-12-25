@@ -61,21 +61,6 @@ func (q *Queries) DropRoles(ctx context.Context, arg DropRolesParams) error {
 	return err
 }
 
-const keepName = `-- name: KeepName :exec
-insert into org.staff_name_change (organization_id, staff_id, name, license_no, created_by)
-select s.organization_id, s.id, s.name, s.license_no, $1::bigint from org.staff s where s.id = $2
-`
-
-type KeepNameParams struct {
-	By    int64
-	Staff int64
-}
-
-func (q *Queries) KeepName(ctx context.Context, arg KeepNameParams) error {
-	_, err := q.db.Exec(ctx, keepName, arg.By, arg.Staff)
-	return err
-}
-
 const listPermissions = `-- name: ListPermissions :many
 select c.staff_id, c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() order by c.staff_id, c.permission
 `
@@ -138,7 +123,8 @@ func (q *Queries) ListRoles(ctx context.Context) ([]ListRolesRow, error) {
 }
 
 const listStaff = `-- name: ListStaff :many
-select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine
+select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine,
+  org.today()::text as today
 from org.staff s where exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
 order by s.active desc, s.name, s.id
 `
@@ -151,6 +137,7 @@ type ListStaffRow struct {
 	SalesScope string
 	Version    int32
 	Mine       bool
+	Today      string
 }
 
 // Everyone who works or worked in this shop. Somebody of another shop only is not here.
@@ -171,6 +158,7 @@ func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
 			&i.SalesScope,
 			&i.Version,
 			&i.Mine,
+			&i.Today,
 		); err != nil {
 			return nil, err
 		}
@@ -194,7 +182,8 @@ func (q *Queries) LockPeople(ctx context.Context, people []int64) error {
 
 const nameIsTaken = `-- name: NameIsTaken :one
 select exists (select from org.staff s join org.staff_shop p on p.staff_id = s.id
-  where p.shop_id = org.shop() and s.active and s.name = $1 and s.id <> $2)
+  where p.shop_id = org.shop() and (p.valid_until is null or p.valid_until >= org.today()) and s.active
+    and org.plain_text(s.name) = org.plain_text($1) and s.id <> $2)
 `
 
 type NameIsTakenParams struct {
@@ -374,9 +363,11 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 }
 
 const working = `-- name: Working :one
-select s.licensed, s.sales_scope,
+select s.licensed, s.sales_scope, org.today()::text as today,
   array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
-    and (p.valid_until is null or p.valid_until >= org.today()))::text[] as roles,
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles,
+  array(select coalesce(p.valid_until::text, '') from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as last_days,
   array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and c.allowed)::text[] as given,
   array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
 from org.staff s where s.id = $1 and s.active
@@ -385,19 +376,24 @@ from org.staff s where s.id = $1 and s.active
 type WorkingRow struct {
 	Licensed   bool
 	SalesScope string
+	Today      string
 	Roles      []string
+	LastDays   []string
 	Given      []string
 	Taken      []string
 }
 
-// What decides the rights of one person in the shop of this transaction today. No row: closed, or not there.
+// What decides the rights of one person in the shop of this transaction today. No row: closed, or not there. Each
+// role has its last day in last_days, "" for none.
 func (q *Queries) Working(ctx context.Context, staff int64) (WorkingRow, error) {
 	row := q.db.QueryRow(ctx, working, staff)
 	var i WorkingRow
 	err := row.Scan(
 		&i.Licensed,
 		&i.SalesScope,
+		&i.Today,
 		&i.Roles,
+		&i.LastDays,
 		&i.Given,
 		&i.Taken,
 	)

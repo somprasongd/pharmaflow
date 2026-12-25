@@ -3,6 +3,9 @@ package db
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,7 +53,8 @@ func (b base) Actor() Actor { return b.who }
 // Tx is an open read-write transaction. A command takes a *Tx, and only Write gives one.
 type Tx struct{ base }
 
-// DB is the only way for a module to reach the database: no SQL runs outside Write and Read.
+// DB is the only way for a module to reach the database. Every statement runs in a transaction and may take 30
+// seconds: in Write and Read with the scope of a shop, and in ShopsOf before there is one.
 type DB struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *DB { return &DB{pool} }
@@ -63,8 +67,48 @@ func InTx(ctx context.Context) bool { return ctx.Value(inTx{}) != nil }
 
 // ShopsOf gives the shops that a staff member may enter today: none for one who is closed or does not exist. It
 // needs no Actor, because it is asked before there is one: whoever signs in has no shop yet.
-func (d *DB) ShopsOf(ctx context.Context, staff int64) ([]int64, error) {
-	return accountdb.New(d.pool).ShopsOf(ctx, staff)
+func (d *DB) ShopsOf(ctx context.Context, staff int64) (shops []int64, err error) {
+	if InTx(ctx) {
+		return nil, ErrNested
+	}
+	err = pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		q := accountdb.New(tx)
+		if err := q.SetLimit(ctx); err != nil {
+			return err
+		}
+		shops, err = q.ShopsOf(ctx, staff)
+		return err
+	})
+	return shops, marked(err)
+}
+
+// Unavailable is an error because the database does not answer, is busy, or took too long. The caller may send the same
+// request again with the same key.
+type Unavailable struct{ cause error }
+
+func (u *Unavailable) Error() string { return "db: not available: " + u.cause.Error() }
+func (u *Unavailable) Unwrap() error { return u.cause }
+
+// marked finds the errors that say nothing about the request itself.
+func marked(err error) error {
+	if err == nil {
+		return nil
+	}
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
+		switch {
+		case strings.HasPrefix(pg.Code, "08"), strings.HasPrefix(pg.Code, "53"), strings.HasPrefix(pg.Code, "57"), // connection, resources, stopped
+			pg.Code == "40001", pg.Code == "40P01", pg.Code == "55P03", // another transaction was in the way
+			pg.Code == "25P03", pg.Code == "25P04": // PostgreSQL closed a transaction that took too long
+			return &Unavailable{err}
+		}
+		return err
+	}
+	_, refused := errors.AsType[*pgconn.ConnectError](err)
+	_, broken := errors.AsType[net.Error](err)
+	if refused || broken || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.SafeToRetry(err) {
+		return &Unavailable{err}
+	}
+	return err
 }
 
 // NoRow reports whether a query for one row found none.
@@ -114,12 +158,12 @@ func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(contex
 	if !who.valid() {
 		return ErrNoActor
 	}
-	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
+	return marked(pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
 		if found, err := accountdb.New(tx).SetScope(ctx, accountdb.SetScopeParams{Shop: who.Shop, Staff: who.Staff, Device: who.Device, Job: who.Job}); err != nil {
 			return err
 		} else if found != 1 {
 			return ErrNoShop
 		}
 		return fn(context.WithValue(ctx, inTx{}, true), base{queries: tx, who: who})
-	})
+	}))
 }
