@@ -12,6 +12,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/files/internal/filesdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 // Kind is what a file shows, as platform.file_object has it.
@@ -55,11 +56,15 @@ type Shelf struct {
 	wait   time.Duration // for a place in either
 	limit  time.Duration // for storing one file: 10 MB at the slowest line that section 11 allows, twice
 	check  time.Duration // for looking whether it is still there
+	going  time.Duration // for removing one, far below the hour of its claim
+	again  time.Duration // before the comparison asks again for a file that is missing or damaged
+	pause  time.Duration // for one part of the comparison
 }
 
 func NewShelf(d *db.DB, s *Store) *Shelf {
 	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), adding: make(chan struct{}, MostStored),
-		wait: 3 * time.Second, limit: 5 * time.Minute, check: 5 * time.Second}
+		wait: 3 * time.Second, limit: 5 * time.Minute, check: 5 * time.Second,
+		going: 10 * time.Minute, again: 10 * time.Second, pause: 45 * time.Minute}
 }
 
 // Add keeps a file for the shop of who. The kind decides whether it is encrypted. Refer saves the number of its row in
@@ -71,8 +76,8 @@ func NewShelf(d *db.DB, s *Store) *Shelf {
 // The name is claimed first, then the file is stored, then the row takes the place of the claim. Nobody removes a file
 // with a claim or a row (docs/design/08-tech-stack.md section 11). When something fails, the file stays without a row,
 // and that does no harm: nobody can open it, because Open begins with the row, and nothing can read a prescription,
-// because its key was only here. After any error the caller sends the file again. What stays is removed by the weekly
-// check, which is not built yet.
+// because its key was only here. After any error the caller sends the file again. Compare notes what stays, and nothing
+// removes it yet.
 func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, action, reason string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	secret, known := sealed[kind]
 	if !known {
@@ -95,7 +100,7 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	}
 	var claim int64
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		claim, err = filesdb.New(tx).ClaimFile(ctx, filesdb.ClaimFileParams{StorageKey: file.Name})
+		claim, err = filesdb.New(tx).ClaimFile(ctx, file.Name)
 		return err
 	})
 	if err == nil && claim == 0 {
@@ -143,25 +148,32 @@ func (s *Shelf) keep(ctx context.Context, file ready, secret bool) error {
 	return err
 }
 
-// remove takes a file away that no row of any shop or group has and that nobody is adding, and says whether it did. After
-// an error the file may still go later. Until that is over, for an hour, nobody can add the same content. The weekly
-// check will call it for files that are old enough.
+// remove takes a file away that no row of any shop or group has, that nobody is adding, and that was without a row long
+// enough (platform.claim_removal), and says whether it did. After an error the file may still go later. Until that is
+// over, for an hour, nobody can add the same content. Nothing calls it yet.
 func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err error) {
+	until := time.Now().Add(s.going) // from before the claim
+	ctx, stop := context.WithDeadline(ctx, until)
+	defer stop()
 	var claim int64
-	err = s.db.Unscoped(ctx, cleaning, func(ctx context.Context, tx *db.Tx) error {
-		claim, err = filesdb.New(tx).ClaimFile(ctx, filesdb.ClaimFileParams{StorageKey: name, Removing: true})
+	err = s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) {
+		claim, err = q.ClaimRemoval(ctx, name)
 		return err
 	})
 	if err != nil || claim == 0 {
 		return false, err
 	}
-	if err := s.store.Remove(ctx, name); err != nil {
+	open, err := s.store.removeBefore(ctx, name, until)
+	if open {
 		return false, err
 	}
-	return true, s.db.Unscoped(ctx, cleaning, func(ctx context.Context, tx *db.Tx) error { return filesdb.New(tx).EndRemoval(ctx, claim) })
+	ending, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // also when the caller is gone
+	defer stop()
+	if failed := s.unscoped(ending, func(ctx context.Context, q *filesdb.Queries) error { return q.EndRemoval(ctx, claim) }); failed != nil {
+		log.Warn(ctx, "the claim of a removal that is over could not be given up, so this content cannot be stored for an hour", log.Err(failed))
+	}
+	return err == nil, err
 }
-
-const cleaning = "file.clean"
 
 // enter waits a moment for one of the places. Leave gives it back, and more than once does no harm.
 func (s *Shelf) enter(ctx context.Context, places chan struct{}) (leave func(), err error) {

@@ -136,8 +136,11 @@ func (s *s3) open(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
-func (s *s3) remove(ctx context.Context, name string) error {
+func (s *s3) remove(ctx context.Context, name string, start func() error) error {
 	return s.turns.in(ctx, name, func(func()) error {
+		if err := start(); err != nil {
+			return err
+		}
 		// Also when the caller is gone: only an answer tells that S3 will not remove it later.
 		_, err := s.call(context.WithoutCancel(ctx), http.MethodDelete, name, nil, nil)
 		if errors.Is(err, ErrMissing) {

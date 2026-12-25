@@ -410,3 +410,36 @@ func TestDatabaseIsBusy(t *testing.T) {
 		t.Errorf("SYS-02/S30 seconds for one statement: %v %v", got, err)
 	}
 }
+
+// The setting of the database does not decide what a transaction sees after it waited for a lock.
+func TestIsolationIsSaid(t *testing.T) {
+	_, pools := setup(t)
+	config := pools.App.Config()
+	config.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal("db/S28", err)
+	}
+	defer pool.Close()
+	level := func(on interface {
+		QueryRow(context.Context, string, ...any) pgx.Row
+	}) (got string) {
+		if err := on.QueryRow(t.Context(), "select current_setting('transaction_isolation')").Scan(&got); err != nil {
+			t.Error("db/S28", err)
+		}
+		return got
+	}
+	if got := level(pool); got != "repeatable read" {
+		t.Fatal("db/S28 the default is", got)
+	}
+	d := db.New(pool)
+	see := func(_ context.Context, tx *db.Tx) error {
+		if got := level(tx); got != "read committed" {
+			t.Error("db/S28 a transaction that writes has", got)
+		}
+		return nil
+	}
+	if err := errors.Join(d.Write(t.Context(), one, see), d.Unscoped(t.Context(), "expiry", see)); err != nil {
+		t.Error("db/S28", err)
+	}
+}

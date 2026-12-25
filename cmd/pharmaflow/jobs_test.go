@@ -16,6 +16,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
@@ -106,7 +107,7 @@ func TestServerStopsInTime(t *testing.T) {
 			}
 			patience = c.patience
 			var pool *pgxpool.Pool // of the server, once it answers
-			kinds = func(p *pgxpool.Pool) []jobs.Work {
+			kinds = func(p *pgxpool.Pool, _ *files.Store) []jobs.Work {
 				pool = p
 				return []jobs.Work{{Kind: "sale.sold", Do: c.do(p)}}
 			}
