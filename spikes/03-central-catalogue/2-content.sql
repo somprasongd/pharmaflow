@@ -278,11 +278,18 @@ create view drugref.content_decision as
   select a.* from drugref.content_acceptance a
   where not exists (select from drugref.content_acceptance b where b.legal_entity_id = a.legal_entity_id and b.content_id = a.content_id and b.id > a.id);
 
--- The only door to content for printing and warning.
+-- The only door to content for printing and warning. What nobody has checked is in use too, in its newest
+-- revision (ADR 0037): the program says "not checked yet" and warns, and never stops a sale because of it.
+-- What the pharmacist accepted stays at that revision. What they chose not to use is not here.
 create view drugref.content_in_use as
-  select legal_entity_id, content_id, revision_id from drugref.content_decision where decision = 'accepted';
+  select legal_entity_id, content_id, revision_id, true as checked from drugref.content_decision where decision = 'accepted'
+  union all
+  select e.id, c.id, c.current_revision_id, false from drugref.content c join org.legal_entity e on c.legal_entity_id is null or c.legal_entity_id = e.id
+    where c.withdrawn_at is null and c.current_revision_id is not null
+      and not exists (select from drugref.content_decision d where d.legal_entity_id = e.id and d.content_id = c.id and d.decision in ('accepted', 'not_used'));
+create index on drugref.content (current_revision_id);
 
--- Content in use that the project withdrew. The shop may go on using it, and is told why (02 section 7).
+-- Content that the shop accepted and the project withdrew. The shop may go on using it, and is told why (02 section 7).
 create view drugref.content_withdrawn as
   select u.legal_entity_id, u.content_id, c.code, c.withdrawn_at, c.withdrawn_reason from drugref.content_in_use u join drugref.content c on c.id = u.content_id where c.withdrawn_at is not null;
 
@@ -321,7 +328,7 @@ create function drugref.fits_route(revision bigint, product_route text) returns 
   return product_route is null or product_route = 'other' or (not exists (select from drugref.warning where revision_id = revision and route not in (product_route, 'other'))
     and not exists (select from drugref.interaction where revision_id = revision and route not in (product_route, 'other')));
 
-create view drugref.item_content as -- what the centre has about a central item. Drafts, until a pharmacist accepts them
+create view drugref.item_content as -- what the centre has about a central item. Nobody has checked it yet
   select f.item_id, c.id as content_id, x.kind, x.revision_id from drugref.item i join drugref.item_formula f on f.item_revision_id = i.current_revision_id
     join drugref.revision_formula x on x.formula = f.formula join drugref.content c on c.current_revision_id = x.revision_id and c.withdrawn_at is null and c.origin = 'project'
   union
@@ -378,7 +385,7 @@ create unique index one_default on label.product_label (legal_entity_id, product
 
 -- The labels that can be printed for a product now: those of its formula, or for a drug without one, those chosen.
 create view label.label_for_product as
-  select u.legal_entity_id, x.product_id, u.content_id as label_id, u.revision_id, x.audience, x.is_default from (
+  select u.legal_entity_id, x.product_id, u.content_id as label_id, u.revision_id, x.audience, x.is_default, u.checked from (
     select e.id as legal_entity_id, f.product_id, l.revision_id, l.audience, exists (select from label.product_label c join drugref.content_revision r on r.content_id = c.label_id
       where c.legal_entity_id = e.id and c.product_id = f.product_id and c.drug_key = f.drug_key and c.audience = l.audience and c.is_default and r.id = l.revision_id) as is_default
     from catalog.product_formula f join org.legal_entity e on e.organization_id = f.organization_id join drugref.revision_formula v on v.formula = f.formula join drugref.label l on l.revision_id = v.revision_id
@@ -398,6 +405,7 @@ create table label.label_print (
   label_revision_id bigint references drugref.label, -- null: written by hand
   lang              text not null,
   printed_text      text not null,
+  unchecked_label       boolean not null, -- no pharmacist of the shop had checked it, and the screen said so
   unchecked_translation boolean not null,
   printed_at        timestamptz not null default now(),
   printed_by        bigint not null,

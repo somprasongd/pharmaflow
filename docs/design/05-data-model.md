@@ -27,7 +27,7 @@
 - **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย
 - **product_unit**: name, factor_to_base, is_default_purchase, fda_package_code (ใช้ใน Track and Trace) · **product_price** (ต่อสาขา): shop_id, product_unit_id, price_type (ปลีก สมาชิก ส่ง 1–5), min_qty, price_satang, is_total, starts_at
 - **product_barcode**: product_id, product_unit_id, barcode (ไม่ซ้ำในเครือ), confirmed_by/at · **product_image**
-- **ingredient_property** (เนื้อหายา ใช้ได้เมื่อร้านยอมรับ): ingredient_id, narrow_therapeutic, renally_excreted, nephrotoxic, is_doac (null = ไม่ทราบ), source
+- **ingredient_property** (เนื้อหายา): ingredient_id, narrow_therapeutic, renally_excreted, nephrotoxic, is_doac (null = ไม่ทราบ), source
 - **ingredient**: code (ถาวร ไม่ใช้ซ้ำ `ING-…` ของโครงการ ของร้านขึ้นต้น `SHOP-`), name_en, name_th, merged_into_id · **ingredient_alias**: ingredient_id, name, source · **product_ingredient**: product_id, ingredient_id, strength, strength_unit (ว่าง ingredient_id = ไม่มีในทะเบียน) · ผู้ยืนยันว่าครบอยู่ที่สินค้า
 - **commission_rate** (ต่อสาขา แทนช่องค่าหยิบในสินค้า): shop_id, product_id, staff_id? (ว่าง = ทุกคน), kind (บาทต่อหน่วยฐาน/ร้อยละ), value, effective_from, effective_to · เจ้าของตั้งเท่านั้น เริ่มใช้ย้อนหลังไม่ได้ ช่วงวันไม่ทับกันต่อสินค้าต่อคน · สินค้าที่เป็นยาหรือยังไม่ระบุประเภทสร้างไม่ได้
 - **bundle**: code, barcode, name, price_mode, fixed_price · **bundle_item**: product, unit, qty
@@ -78,7 +78,7 @@
 - **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, payload_hash, created_at, received_at, status (รวม "กักไว้" ของเครื่องที่ถูกเพิกถอน), conflict_note · PIN ที่เข้ารหัสถูกลบออกจาก payload เมื่อตรวจแล้ว ค่าแฮชคิดจากเนื้อหาเดิมจึงยังจับบิลที่ส่งซ้ำได้
 
 ## ฉลาก กฎหมาย การเงิน
-- ข้อความฉลาก วลี และคำแปลอยู่ที่ฐานกลาง ([13](13-central-catalogue.md) ข้อ 4) สินค้าเชื่อมไปหา ไม่เก็บซ้ำ · **product_label**: legal_entity_id, product_id, label_id, audience, is_default, drug_key, chosen_by/at (ฉลากที่เภสัชกรเลือกเอง) · **label_profile** · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
+- ข้อความฉลาก วลี และคำแปลอยู่ที่ฐานกลาง ([13](13-central-catalogue.md) ข้อ 4) สินค้าเชื่อมไปหา ไม่เก็บซ้ำ · **product_label**: legal_entity_id, product_id, label_id, audience, is_default, drug_key, chosen_by/at (ฉลากที่เภสัชกรเลือกเอง) · **label_profile** · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, unchecked_label (ตอนพิมพ์ยังไม่มีเภสัชกรตรวจ), printed_by/at
 - **receipt_template**: channel, layout_json
 - **legal_rule** (มีวันเริ่ม/สิ้นสุด): substance_id, dosage_forms, single_ingredient_only, legal_class, ky_forms, limit_group, max_units, max_bottles, max_ml (เพดานต่อครั้งของด่าน 26), max_buy_month, effective_from, effective_to, source_url · ใช้กติกา ณ วันที่ขาย
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
@@ -151,6 +151,6 @@
 - **legacy_sale**: ประวัติขายจากโปรแกรมเดิม อ่านอย่างเดียว · มีแค่สินค้า จำนวน ราคา และวันที่ ไม่มีช่องที่บอกตัวลูกค้า ([04](04-legal.md) ข้อ 5) · ไม่นำ PIN หรือรหัสผ่านเดิมเข้า
 - **content_acceptance** (เพิ่มอย่างเดียว แถวล่าสุดมีผล): legal_entity_id, content_id, revision_id (ฉบับที่ใช้ อาจเป็นฉบับที่ร้านแก้เอง), seen_release_id (ดูการเปลี่ยนถึงรุ่นใด), decision (ยอมรับ/ไม่ใช้/ถอน), reason, pharmacist_id, license_no, accepted_at_shop_id (สาขาที่ตรวจ ไม่ใช้ชื่อ `shop_id` เพราะชื่อนั้นแปลว่าแถวเป็นของสาขา แต่การยอมรับใช้ได้ทุกสาขาของนิติบุคคล), decided_at · ฉบับไม่เคยถูกแก้ จึงไม่ต้องคัดลอกเนื้อหามาเก็บ
 - ฐานกลางอยู่ใน schema `drugref` ส่วนอื่นอ่านผ่านส่วน `drugref` เท่านั้น ตารางเนื้อหาแยกจากตารางการยอมรับของร้าน · ทั้งรายการสินค้ากลางและเนื้อหายามากับ migration ([ADR 0036](../adr/0036-products-come-from-central-catalogue.md)) เนื้อหายาอ้างด้วยเลขตัวยา ([ADR 0025](../adr/0025-ingredient-is-the-link.md)) · การอัปเดตไม่ทับราคา หมวด บาร์โค้ด หรือฉลากของร้าน · **ตารางที่เสนอ**อยู่ใน [13](13-central-catalogue.md)
-- หนึ่งข้อที่ยอมรับ = ข้อความฉลากหนึ่งชุด หรือกติกาหนึ่งข้อพร้อมคู่ยาและตัวยาในนั้น · การเตือนใช้เนื้อหาใน `content_acceptance` ไม่ใช่ฉบับล่าสุดในฐานยา
+- หนึ่งข้อที่ยอมรับ = ข้อความฉลากหนึ่งชุด หรือกติกาหนึ่งข้อพร้อมคู่ยาและตัวยาในนั้น · ข้อที่ตรวจแล้วใช้ฉบับใน `content_acceptance` ข้อที่ยังไม่ตรวจใช้ฉบับล่าสุดและขึ้นป้าย ([ADR 0037](../adr/0037-unchecked-drug-content-is-usable.md))
 - ตารางเนื้อหาเก็บทุกฉบับ ฉบับเดิมไม่ถูกแก้ การเทียบกับที่ร้านตัดสินไว้ใช้ตัวเทียบใน `internal/modules/drugref` ซึ่งต้องรู้ฉบับที่เภสัชกรเห็น ฉบับที่ร้านใช้ ฉบับล่าสุด และทุกครั้งที่ถอนหรือติดป้ายเร่งด่วนพร้อมเหตุผล · **ยังไม่ได้สร้าง**
 - ค่าที่ร้านยืนยัน (ประเภทยา บาร์โค้ด ฉลาก) ชนะค่าจากฐานยา · ยาที่เลิกใช้ไม่ถูกลบ แต่ขึ้นรายการให้ตรวจพร้อมรายการแทน

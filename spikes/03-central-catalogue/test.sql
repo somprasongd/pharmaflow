@@ -143,16 +143,21 @@ insert into drugref.phrase_translation (revision_id, lang, text, legal_entity_id
 select t.ok('ใช้คำแปลของบริษัทตัวเองก่อน และไม่เห็นของบริษัทอื่น', (select txt = 'Shop {n} {times}' from drugref.translation(1, t.rev('PHR-00001'), 'en')) and (select txt = 'Sample {times} times, {n} units' and not checked from drugref.translation(2, t.rev('PHR-00001'), 'en')));
 
 create function t.printable(p bigint, entity bigint default 1) returns boolean language sql return exists (select from label.label_for_product where product_id = p and legal_entity_id = entity);
-select t.ok('ยังไม่มีใครยอมรับ พิมพ์ไม่ได้', not t.printable(1));
+create function t.checked(p bigint, entity bigint default 1) returns boolean language sql return (select bool_and(checked) from label.label_for_product where product_id = p and legal_entity_id = entity);
+select t.ok('ยังไม่มีใครตรวจ พิมพ์ได้ และบอกว่ายังไม่ตรวจ', t.printable(1) and not t.checked(1));
+select t.decide('LBL-00001', 1, 'not_used');
+select t.ok('เภสัชกรเลือกไม่ใช้ จึงพิมพ์ไม่ได้ และไม่กระทบบริษัท ข', not t.printable(1) and t.printable(1, 2));
+select t.decide('LBL-00001', 1, 'taken_back');
+select t.ok('ถอนการตัดสินแล้ว กลับเป็นยังไม่ตรวจ', t.printable(1) and not t.checked(1));
 select t.decide('LBL-00001');
-select t.ok('ยอมรับฉลากทั้งดวงแล้วพิมพ์ได้ ทั้งของที่คัดลอกและที่ร้านเพิ่มเองสูตรเดียวกัน', t.printable(1) and t.printable(5));
+select t.ok('ยอมรับฉลากทั้งดวงแล้ว ขึ้นว่าตรวจแล้ว ทั้งของที่คัดลอกและที่ร้านเพิ่มเองสูตรเดียวกัน', t.checked(1) and t.checked(5));
 update catalog.product set route = 'vaginal' where id = 5;
 select t.ok('ฉลากยากินไม่ขึ้นกับยาสอด แม้รูปแบบ ตัวยา และความแรงเท่ากัน', not t.printable(5));
 update catalog.product set route = 'oral' where id = 5;
 delete from catalog.product_ingredient where product_id = 2 and ingredient_id = 2;
 select t.ok('ลบตัวยาออกจากยาสูตรผสม ต้องยืนยันใหม่ก่อน ไม่ได้ฉลากของยาเดี่ยว', not t.printable(2) and t.state(2) = 'partly ingredients_not_confirmed');
 insert into catalog.product_ingredient (product_id, position, substance_name, ingredient_id, strength, strength_unit) values (2, 1, 'Mitraquo', 2, 5, 'mg');
-select t.ok('บริษัท ข ยังไม่ยอมรับ จึงพิมพ์ไม่ได้', not t.printable(1, 2));
+select t.ok('บริษัท ก ตรวจแล้ว บริษัท ข ยังขึ้นว่ายังไม่ตรวจ', t.printable(1, 2) and not t.checked(1, 2));
 select t.ok('ยาสูตรผสม และยาที่มีตัวยานอกทะเบียน ไม่ได้ฉลากนี้', not t.printable(2) and not t.printable(4));
 insert into label.product_label (legal_entity_id, product_id, label_id, drug_key, audience, is_default, chosen_by) select 1, 4, t.cid('LBL-00001'), drug_key, 'adult', true, 7 from catalog.product_formula where product_id = 4;
 select t.ok('ยาที่ไม่มีสูตร เภสัชกรเลือกฉลากเองได้ และรู้ว่าเป็นของผู้ใหญ่', t.printable(4) and (select audience = 'adult' and is_default from label.label_for_product where product_id = 4 and legal_entity_id = 1));
@@ -164,9 +169,10 @@ update catalog.product_ingredient set strength = 10 where product_id in (4, 5) a
 create function t.hits(entity bigint, a bigint, b bigint) returns bigint language sql return (
   select count(distinct p.revision_id) from catalog.product_ingredient x join catalog.product_ingredient y on x.product_id in (a, b) and y.product_id in (a, b) and x.product_id <> y.product_id
     join drugref.interaction_pair p on (p.ingredient_a_id, p.ingredient_b_id) = (x.ingredient_id, y.ingredient_id) join drugref.content_in_use u on u.revision_id = p.revision_id and u.legal_entity_id = entity);
-select t.ok('ยาตีกันที่ยังไม่ยอมรับ ไม่ใช้', t.hits(1, 1, 3) = 0);
+create function t.unchecked(entity bigint, c text) returns boolean language sql return (select not checked from drugref.content_in_use where legal_entity_id = entity and content_id = t.cid(c));
+select t.ok('ยาตีกันที่ยังไม่ตรวจ เตือน และบอกว่ายังไม่ตรวจ', t.hits(1, 1, 3) = 1 and t.unchecked(1, 'INT-00001'));
 select t.decide('INT-00001'), t.decide('WRN-00001');
-select t.ok('ยอมรับแล้วใช้ แม้สินค้ารู้ตัวยาไม่ครบ', t.hits(1, 1, 3) = 1 and t.hits(1, 4, 3) = 1);
+select t.ok('ตรวจแล้วขึ้นว่าตรวจแล้ว และเตือนแม้สินค้ารู้ตัวยาไม่ครบ', not t.unchecked(1, 'INT-00001') and t.hits(1, 1, 3) = 1 and t.hits(1, 4, 3) = 1);
 select t.refused('ตัดสินโดยไม่บอกว่าดูถึงรุ่นใด', $$insert into drugref.content_acceptance (legal_entity_id, content_id, revision_id, decision, pharmacist_id, license_no, accepted_at_shop_id) values (1, 1, 1, 'accepted', 7, 'ภ.0', 1)$$, 'null value');
 
 -- ---------------------------------------------------------------- the centre changes
@@ -200,12 +206,13 @@ select t.ok('หน่วยกลางที่ตัวคูณผิดถ�
 select t.ok('ข้ามรุ่นแล้วเหตุผลเร่งด่วนของวลีไม่หาย ขึ้นที่ฉลากที่ใช้วลีนั้น', t.waits('LBL-00001') @> '{ขนาดผิด (สมมติ),แปลผิด (สมมติ)}');
 select t.ok('ถอนแบบเร่งด่วน ขึ้นงานค้าง', t.waits('INT-00001') = '{อันตราย (สมมติ)}');
 select t.ok('เปลี่ยนแค่แหล่งอ้างอิง ไม่ถาม', t.waits('WRN-00001') is null);
-select t.ok('ถอนแล้วร้านใช้ต่อได้และเห็นเหตุผล', t.hits(1, 1, 3) = 1 and (select withdrawn_reason = 'ข้อมูลผิด (สมมติ)' from drugref.content_withdrawn where legal_entity_id = 1));
+select t.ok('โครงการถอนแล้ว ร้านที่ยังไม่ตรวจเลิกใช้ทันที', t.hits(2, 1, 3) = 0);
+select t.ok('ถอนแล้วร้านที่ตรวจไว้ใช้ต่อได้และเห็นเหตุผล', t.hits(1, 1, 3) = 1 and (select withdrawn_reason = 'ข้อมูลผิด (สมมติ)' from drugref.content_withdrawn where legal_entity_id = 1));
 create function t.words(p bigint, entity bigint default 1) returns text language sql return (select string_agg(h.text_th, ' / ' order by n.position) from label.label_for_product l join drugref.label_line n on n.revision_id = l.revision_id join drugref.phrase h on h.revision_id = n.phrase_revision_id where l.product_id = p and l.legal_entity_id = entity);
 select t.ok('วลีเปลี่ยนแล้ว ฉลากที่ยอมรับไว้ยังพิมพ์คำเดิม', t.words(5) = 'ข้อความสมมติ {n} หน่วย วันละ {times} ครั้ง / คำเตือนสมมติ ๓๐ นาที');
 insert into drugref.label (revision_id, formula, audience, purpose_th) values (t.content('LBL-00001', 'label', 'text'), 'tablet|oral|ING-00001:10mg', 'adult', 'สมมติ');
 insert into drugref.label_line (revision_id, position, phrase_revision_id, numbers) values (t.rev('LBL-00001'), 1, t.rev('PHR-00001'), '{"n": "1"}');
-select t.ok('ฉลากฉบับใหม่ออกแล้ว ยังพิมพ์ฉบับที่ยอมรับ', t.words(5) like 'ข้อความสมมติ%');
+select t.ok('ฉลากฉบับใหม่ออกแล้ว ร้านที่ตรวจไว้พิมพ์ฉบับเดิม ร้านที่ยังไม่ตรวจได้ฉบับใหม่', t.words(5) like 'ข้อความสมมติ%' and t.words(5, 2) = 'ข้อความใหม่กว่า {n} หน่วย');
 select t.decide('LBL-00001', 1, 'accepted', (select min(id) from drugref.content_revision where content_id = t.cid('LBL-00001')));
 select t.ok('ดูฉบับใหม่แล้วใช้ฉบับเดิมต่อ งานค้างหายไปและยังพิมพ์ได้', t.waits('LBL-00001') is null and t.words(5) like 'ข้อความสมมติ%');
 select t.decide('LBL-00001');
@@ -218,6 +225,7 @@ insert into drugref.phrase (revision_id, part, text_th) select phrase, 'usage', 
 insert into drugref.label (revision_id, formula, audience, purpose_th) select label, 'tablet|oral|ING-00001:10mg', 'adult', 'สมมติ' from t.mine;
 insert into drugref.label_line (revision_id, position, phrase_revision_id, numbers) select label, 1, phrase, '{"n": "1", "times": "2"}' from t.mine;
 select t.refused('ฉลากของโครงการใช้วลีของร้าน', format('insert into drugref.label_line values (%s, 9, %s, ''{"n": "1", "times": "2"}'')', t.rev('LBL-00001'), phrase), 'another legal entity') from t.mine;
+select t.ok('ฉบับที่บริษัท ก เขียน ไม่ไปถึงบริษัท ข', t.words(5, 2) = 'ข้อความใหม่กว่า {n} หน่วย');
 select t.refused('บริษัท ข ใช้ฉบับที่บริษัท ก เขียน', $$select t.decide('LBL-00001', 2, 'accepted', (select label from t.mine))$$, 'another legal entity');
 select t.decide('LBL-00001', 1, 'accepted', (select label from t.mine));
 select t.ok('ร้านแก้เองแล้วยอมรับ พิมพ์คำของร้านและไม่ถามซ้ำ', t.words(5) like 'คำของร้าน%' and t.waits('LBL-00001') is null);
