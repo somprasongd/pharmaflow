@@ -38,6 +38,11 @@ var Sentences = map[string]string{
 	licenceChanged:   "แก้เลขใบอนุญาตหรือเวลาทำการตามใบอนุญาตของร้าน",
 	entityChanged:    "แก้ข้อมูลนิติบุคคล ซึ่งใช้ร่วมกันทุกสาขา",
 	vatChanged:       "เปลี่ยนการจด VAT หรืออัตรา VAT ของนิติบุคคล",
+
+	themeChanged:          "เปลี่ยนธีมสีของร้าน",
+	pharmacistLockChanged: "เปลี่ยนเวลาล็อกจอของเภสัชกร",
+	otherLockChanged:      "เปลี่ยนเวลาล็อกจอของคนที่ไม่ใช่เภสัชกร",
+	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
 }
 
 const (
@@ -57,6 +62,11 @@ const (
 	licenceChanged   = "details.licence_changed"
 	entityChanged    = "details.entity_changed"
 	vatChanged       = "details.vat_changed"
+
+	themeChanged          = "settings.theme_changed"
+	pharmacistLockChanged = "settings.pharmacist_lock_changed"
+	otherLockChanged      = "settings.other_lock_changed"
+	colorModeChanged      = "settings.color_mode_changed"
 )
 
 // Caller is who sent a request, in which shop, and what they may do there.

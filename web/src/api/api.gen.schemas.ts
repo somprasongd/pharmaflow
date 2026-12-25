@@ -352,9 +352,58 @@ export interface AfterRevoke {
   changePin: PersonToUnlock[];
 }
 
+export type ColorMode = typeof ColorMode[keyof typeof ColorMode];
+
+
+export const ColorMode = {
+  light: 'light',
+  dark: 'dark',
+  auto: 'auto',
+} as const;
+
+export interface ColorModeSetting {
+  value: ColorMode;
+  /** False: nobody chose, and this is the default */
+  isSet: boolean;
+  version: number;
+}
+
+export interface ShopSetting {
+  /** theme, pharmacist_lock_minutes or other_lock_minutes. A newer server may have more */
+  key: string;
+  value: string;
+  /** False: nobody chose, and this is the default */
+  isSet: boolean;
+  version: number;
+}
+
+export interface Settings {
+  /** An id in design-system/tokens.mjs */
+  theme: string;
+  colorMode: ColorModeSetting;
+  /** Only for who may manage the shop */
+  shop?: ShopSetting[];
+}
+
+export interface ColorModeChange {
+  /** The one that came with the settings */
+  version: number;
+  value: ColorMode;
+}
+
+export interface SettingChange {
+  key: string;
+  /** The one that came with the settings */
+  version: number;
+  value: string;
+}
+
 export interface LockScreen {
   shop: string;
   device: string;
+  /** An id in design-system/tokens.mjs */
+  theme: string;
+  colorMode: ColorMode;
   people: PersonToUnlock[];
 }
 

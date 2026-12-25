@@ -508,6 +508,16 @@ func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
 	return items, nil
 }
 
+const lockDevice = `-- name: LockDevice :exec
+select from org.device d where d.shop_id = org.shop() and d.id = $1 for no key update
+`
+
+// Before ReadColorMode, so that two people who save it come one after the other.
+func (q *Queries) LockDevice(ctx context.Context, device int64) error {
+	_, err := q.db.Exec(ctx, lockDevice, device)
+	return err
+}
+
 const lockDevices = `-- name: LockDevices :exec
 select pg_advisory_xact_lock(hashtextextended('org.device', org.shop()))
 `
@@ -515,6 +525,25 @@ select pg_advisory_xact_lock(hashtextextended('org.device', org.shop()))
 // One browser signs in to a shop at a time: which code is free, and who uses a device, hold until the end.
 func (q *Queries) LockDevices(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockDevices)
+	return err
+}
+
+const lockIdle = `-- name: LockIdle :exec
+update org.staff_unlock u set locked_at = case when $1::boolean then now() else u.active_at + org.idle_limit(u.shop_id, u.staff_id) end, locked_why = 'idle'
+where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce($2::bigint, u.staff_id)
+  and u.active_at < now() - org.idle_limit(u.shop_id, u.staff_id) - case when $1::boolean then interval '0' else interval '30 seconds' end
+`
+
+type LockIdleParams struct {
+	IsNew bool
+	Staff *int64
+}
+
+// Locks who was idle for too long: this person, or null for everybody in the shop. Before the time that they have
+// changes, they ended back then, as org.session_of does at the next request. After it the others end now, because until
+// now they had more time, and without the 30 seconds: org.session_of would write down a moment before the change.
+func (q *Queries) LockIdle(ctx context.Context, arg LockIdleParams) error {
+	_, err := q.db.Exec(ctx, lockIdle, arg.IsNew, arg.Staff)
 	return err
 }
 
@@ -769,6 +798,24 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 	return items, nil
 }
 
+const readColorMode = `-- name: ReadColorMode :one
+select coalesce(d.color_mode, 'light')::text as value, (d.color_mode is not null)::boolean as is_set, d.version
+from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
+`
+
+type ReadColorModeRow struct {
+	Value   string
+	IsSet   bool
+	Version int32
+}
+
+func (q *Queries) ReadColorMode(ctx context.Context, device int64) (ReadColorModeRow, error) {
+	row := q.db.QueryRow(ctx, readColorMode, device)
+	var i ReadColorModeRow
+	err := row.Scan(&i.Value, &i.IsSet, &i.Version)
+	return i, err
+}
+
 const readDevice = `-- name: ReadDevice :one
 select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
 `
@@ -854,6 +901,44 @@ func (q *Queries) ReadRegister(ctx context.Context, device int64) ([]ReadRegiste
 			&i.RevokedReason,
 			&i.SignedIn,
 			&i.SeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readSettings = `-- name: ReadSettings :many
+select k.key::text as key, org.setting(org.shop(), k.key)::text as value, (s.key is not null)::boolean as is_set, coalesce(s.version, 0)::integer as version
+from unnest($1::text[]) with ordinality k (key, nr) left join org.shop_setting s on s.shop_id = org.shop() and s.key = k.key order by k.nr
+`
+
+type ReadSettingsRow struct {
+	Key     string
+	Value   string
+	IsSet   bool
+	Version int32
+}
+
+// Of this shop, also those that nobody set: version 0, with the default of org.setting.
+func (q *Queries) ReadSettings(ctx context.Context, keys []string) ([]ReadSettingsRow, error) {
+	rows, err := q.db.Query(ctx, readSettings, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadSettingsRow
+	for rows.Next() {
+		var i ReadSettingsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Value,
+			&i.IsSet,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -991,6 +1076,22 @@ func (q *Queries) RolesOf(ctx context.Context, staff int64) ([]RolesOfRow, error
 	return items, nil
 }
 
+const saveColorMode = `-- name: SaveColorMode :exec
+update org.device set color_mode = $1::text, version = version + 1, updated_at = now(), updated_by = $2::bigint
+where shop_id = org.shop() and id = $3
+`
+
+type SaveColorModeParams struct {
+	Value  string
+	By     int64
+	Device int64
+}
+
+func (q *Queries) SaveColorMode(ctx context.Context, arg SaveColorModeParams) error {
+	_, err := q.db.Exec(ctx, saveColorMode, arg.Value, arg.By, arg.Device)
+	return err
+}
+
 const saveLegalEntity = `-- name: SaveLegalEntity :exec
 update org.legal_entity set kind = $1, name = $2, tax_id = $3, vat_registered = $4,
   vat_rate = $5, version = version + 1, updated_at = now(), updated_by = $6::bigint where id = org.legal_entity()
@@ -1062,6 +1163,22 @@ func (q *Queries) SaveRole(ctx context.Context, arg SaveRoleParams) error {
 		arg.ValidUntil,
 		arg.By,
 	)
+	return err
+}
+
+const saveSetting = `-- name: SaveSetting :exec
+insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.shop(), $1, $2, $3::bigint)
+on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by
+`
+
+type SaveSettingParams struct {
+	Key   string
+	Value string
+	By    int64
+}
+
+func (q *Queries) SaveSetting(ctx context.Context, arg SaveSettingParams) error {
+	_, err := q.db.Exec(ctx, saveSetting, arg.Key, arg.Value, arg.By)
 	return err
 }
 

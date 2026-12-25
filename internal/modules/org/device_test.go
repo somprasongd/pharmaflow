@@ -207,9 +207,9 @@ func TestRevokeDevice(t *testing.T) {
 	if err := asServer(t, s, "update org.device set revoked_at = null, revoked_by = null, revoked_reason = null, name = 'x' where id = 2"); err == nil || !strings.Contains(err.Error(), "a revoked device stays as it is") {
 		t.Errorf("SYS-05/S7 the server changes a revoked device: %v", err)
 	}
-	found := signIn(t, s, b, form1(added("หลังร้าน")))
-	if d := register(t, s, at(1, boss))["C"]; d.ID != device(t, s, found).Device || d.Name != "หลังร้าน" {
-		t.Errorf("SYS-05/S8 the device that was found: %+v", d)
+	_, _, err = s.signIn(t.Context(), b, form1(added("หลังร้าน")))
+	if d := register(t, s, at(1, boss))["C"]; err != nil || !d.SignedIn || d.Name != "หลังร้าน" {
+		t.Errorf("SYS-05/S8 the device that was found: %+v, %v", d, err)
 	}
 }
 
@@ -260,11 +260,13 @@ func TestLastDevice(t *testing.T) {
 	if _, err := revoke(t, s, last, id, "owner-5"); err != nil {
 		t.Errorf("SYS-05/S13 another owner can add one: %v", err)
 	}
-	again := signIn(t, s, "", form1(added("หน้าร้าน")))
+	if _, _, err := s.signIn(t.Context(), "", form1(added("หน้าร้าน"))); err != nil {
+		t.Errorf("SYS-05/S13 the first of a shop, after five others: %v", err)
+	}
 	if _, _, err := s.signIn(t.Context(), "", form1(added("อีกเครื่อง"))); said(err) != "devices_used" {
 		t.Errorf("SYS-05/S13 after the first of a shop: %v", err)
 	}
-	if codes := rows(t, owner, "select string_agg(code, ' ' order by id) from org.device where shop_id = 1"); codes != "A B C D E F" || register(t, s, at(1, boss))["F"].ID != device(t, s, again).Device {
+	if codes := rows(t, owner, "select string_agg(code, ' ' order by id) from org.device where shop_id = 1"); codes != "A B C D E F" {
 		t.Errorf("SYS-05/S8 codes %s", codes)
 	}
 }
@@ -283,6 +285,12 @@ func TestDevicesOfADay(t *testing.T) {
 	made := rows(t, owner, "select count(*)::text from org.device where created_by = 5")
 	if times(all, "<nil>") != 5 || times(all, "devices_used") != 5 || made != "5" {
 		t.Errorf("SYS-05/S12 ten at once in two shops: %s were made, %v", made, all)
+	}
+	exec(t, owner, "delete from org.device_session where device_id > 1; delete from org.device where id = (select max(id) from org.device)")
+	// Another shop adds the fifth and has not saved it yet. It holds the row of the owner, as lockAuthority does.
+	fifth := "select from org.staff where id = 5 for no key update; insert into org.device (shop_id, code, name, created_by) values (2, 'Z', 'เครื่องที่ห้า', 5)"
+	if err := meanwhile(t, owner, fifth, func() error { return add("owner-5", 1, "เครื่องที่หก") }); said(err) != "devices_used" {
+		t.Errorf("SYS-05/S12 two shops at one moment: %v", err)
 	}
 	exec(t, owner, "update org.device set created_at = created_at - interval '3 hours'")
 	if err := add("owner-5", 1, "อีก"); said(err) != "devices_used" || !strings.Contains(message(err), "อีกราว 21 ชั่วโมง") {

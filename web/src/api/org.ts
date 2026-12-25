@@ -25,6 +25,7 @@ import type {
 
 import type {
   AfterRevoke,
+  ColorModeChange,
   Device,
   DeviceName,
   DeviceRevoke,
@@ -40,6 +41,8 @@ import type {
   ProblemResponse,
   RightInfo,
   Seen,
+  SettingChange,
+  Settings,
   Shop,
   ShopChange,
   ShopToSignIn,
@@ -1070,6 +1073,327 @@ export const useChangeLegalEntity = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeLegalEntityMutationOptions(options), queryClient);
+    }
+    export type getSettingsResponse200 = {
+  data: Settings
+  status: 200
+}
+
+export type getSettingsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSettingsResponseSuccess = (getSettingsResponse200) & {
+  headers: Headers;
+};
+export type getSettingsResponseError = (getSettingsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSettingsResponse = (getSettingsResponseSuccess | getSettingsResponseError)
+
+export const getGetSettingsUrl = () => {
+
+
+
+
+  return `/api/settings`
+}
+
+/**
+ * @summary The settings of this shop and of this device
+ */
+export const getSettings = async ( options?: RequestInit): Promise<getSettingsResponse> => {
+
+  const res = await fetch(getGetSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSettingsResponse
+}
+
+
+
+
+
+export const getGetSettingsQueryKey = () => {
+    const queryKey = [
+    `/api/settings`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSettings>>, ProblemResponse>;
+    }
+
+
+export const getGetSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getSettings>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSettings>>> = ({ signal }) => getSettings({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> }
+}
+
+export type GetSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getSettings>>>
+export type GetSettingsQueryError = ProblemResponse
+
+
+/** @summary The settings of this shop and of this device */
+export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getSettings>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> }
+/** @summary The settings of this shop and of this device */
+export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getSettings>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> }
+/** @summary The settings of this shop and of this device */
+export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> }
+/** @summary The settings of this shop and of this device */
+export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> } {
+
+  const queryOptions = getGetSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettings>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type changeSettingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeSettingResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeSettingResponseSuccess = (changeSettingResponse204) & {
+  headers: Headers;
+};
+export type changeSettingResponseError = (changeSettingResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeSettingResponse = (changeSettingResponseSuccess | changeSettingResponseError)
+
+export const getChangeSettingUrl = () => {
+
+
+
+
+  return `/api/settings/change`
+}
+
+/**
+ * @summary Save one setting of this shop
+ */
+export const changeSetting = async (settingChange: SettingChange, options?: RequestInit): Promise<changeSettingResponse> => {
+
+  const res = await fetch(getChangeSettingUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(settingChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeSettingResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeSettingResponse
+}
+
+
+
+
+
+export const getChangeSettingMutationKey = () => ['changeSetting'] as const;
+
+export const getChangeSettingMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeSetting>>, TError,ChangeSettingMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeSetting>>, TError,ChangeSettingMutationVariables, TContext> => {
+
+const mutationKey = getChangeSettingMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeSetting>>, ChangeSettingMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeSetting(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeSettingMutationResult = NonNullable<Awaited<ReturnType<typeof changeSetting>>>
+    export type ChangeSettingMutationBody = SettingChange
+    export type ChangeSettingMutationError = ProblemResponse
+    export type ChangeSettingMutationVariables = {data: SettingChange}
+
+    /** @summary Save one setting of this shop */
+export const useChangeSetting = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeSetting>>, TError,ChangeSettingMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeSetting>>,
+        TError,
+        ChangeSettingMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeSettingMutationOptions(options), queryClient);
+    }
+    export type changeColorModeResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeColorModeResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeColorModeResponseSuccess = (changeColorModeResponse204) & {
+  headers: Headers;
+};
+export type changeColorModeResponseError = (changeColorModeResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeColorModeResponse = (changeColorModeResponseSuccess | changeColorModeResponseError)
+
+export const getChangeColorModeUrl = () => {
+
+
+
+
+  return `/api/device/color-mode`
+}
+
+/**
+ * @summary Save the colour mode of the device that asks
+ */
+export const changeColorMode = async (colorModeChange: ColorModeChange, options?: RequestInit): Promise<changeColorModeResponse> => {
+
+  const res = await fetch(getChangeColorModeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(colorModeChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeColorModeResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeColorModeResponse
+}
+
+
+
+
+
+export const getChangeColorModeMutationKey = () => ['changeColorMode'] as const;
+
+export const getChangeColorModeMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeColorMode>>, TError,ChangeColorModeMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeColorMode>>, TError,ChangeColorModeMutationVariables, TContext> => {
+
+const mutationKey = getChangeColorModeMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeColorMode>>, ChangeColorModeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeColorMode(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeColorModeMutationResult = NonNullable<Awaited<ReturnType<typeof changeColorMode>>>
+    export type ChangeColorModeMutationBody = ColorModeChange
+    export type ChangeColorModeMutationError = ProblemResponse
+    export type ChangeColorModeMutationVariables = {data: ColorModeChange}
+
+    /** @summary Save the colour mode of the device that asks */
+export const useChangeColorMode = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeColorMode>>, TError,ChangeColorModeMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeColorMode>>,
+        TError,
+        ChangeColorModeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeColorModeMutationOptions(options), queryClient);
     }
     export type signInDeviceResponse200 = {
   data: ShopToSignIn[]

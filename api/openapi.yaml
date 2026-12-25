@@ -175,6 +175,52 @@ paths:
           description: Saved. 409 changed when somebody saved after the form was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/settings:
+    get:
+      tags: [org]
+      operationId: getSettings
+      x-permission: person
+      summary: The settings of this shop and of this device
+      responses:
+        "200":
+          description: How the page looks, and the settings of the shop for who may manage it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/settings/change:
+    post:
+      tags: [org]
+      operationId: changeSetting
+      x-permission: manage-shop
+      summary: Save one setting of this shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingChange" }
+      responses:
+        "204":
+          description: Saved, or nothing to save. A new lock time already counts for who is unlocked now
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device/color-mode:
+    post:
+      tags: [org]
+      operationId: changeColorMode
+      x-permission: person
+      summary: Save the colour mode of the device that asks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ColorModeChange" }
+      responses:
+        "204":
+          description: Saved, or nothing to save
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device/sign-in:
     post:
       tags: [org]
@@ -729,12 +775,55 @@ components:
           type: array
           description: Whoever typed their PIN on this device has to change it
           items: { $ref: "#/components/schemas/PersonToUnlock" }
+    ColorMode:
+      type: string
+      enum: [light, dark, auto]
+    Settings:
+      type: object
+      required: [theme, colorMode]
+      properties:
+        theme: { type: string, description: An id in design-system/tokens.mjs }
+        colorMode: { $ref: "#/components/schemas/ColorModeSetting" }
+        shop:
+          type: array
+          description: Only for who may manage the shop
+          items: { $ref: "#/components/schemas/ShopSetting" }
+    ColorModeSetting:
+      type: object
+      required: [value, isSet, version]
+      properties:
+        value: { $ref: "#/components/schemas/ColorMode" }
+        isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
+        version: { type: integer, format: int32 }
+    ColorModeChange:
+      type: object
+      required: [version, value]
+      properties:
+        version: { type: integer, format: int32, description: The one that came with the settings }
+        value: { $ref: "#/components/schemas/ColorMode" }
+    ShopSetting:
+      type: object
+      required: [key, value, isSet, version]
+      properties:
+        key: { type: string, description: "theme, pharmacist_lock_minutes or other_lock_minutes. A newer server may have more" }
+        value: { type: string }
+        isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
+        version: { type: integer, format: int32 }
+    SettingChange:
+      type: object
+      required: [key, version, value]
+      properties:
+        key: { type: string }
+        version: { type: integer, format: int32, description: The one that came with the settings }
+        value: { type: string }
     LockScreen:
       type: object
-      required: [shop, device, people]
+      required: [shop, device, theme, colorMode, people]
       properties:
         shop: { type: string }
         device: { type: string }
+        theme: { type: string, description: An id in design-system/tokens.mjs }
+        colorMode: { $ref: "#/components/schemas/ColorMode" }
         people:
           type: array
           items: { $ref: "#/components/schemas/PersonToUnlock" }
