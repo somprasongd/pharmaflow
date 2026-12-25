@@ -311,11 +311,20 @@ create policy add on finance.expense for insert with check (shop_id = org.shop()
 
 ```sql
 alter table drugref.content_acceptance alter column legal_entity_id set not null;
-create policy entity on drugref.content_acceptance using (legal_entity_id = (select org.legal_entity()));  -- pf.legal_entity_id
+create policy share on drugref.content_acceptance using (legal_entity_id = (select org.legal_entity()));  -- pf.legal_entity_id
+```
+
+**ตารางของเครือ** คือตารางที่มี `organization_id` แต่ไม่มีอีกสองช่อง เช่น สินค้า ผู้ขาย และบัญชีพนักงาน ใช้แบบเดียวกัน ทุกสาขาของทุกนิติบุคคลในเครือจึงใช้แถวร่วมกัน **[ลองแล้ว]**
+
+```sql
+alter table catalog.product alter column organization_id set not null;
+create policy share on catalog.product using (organization_id = (select org.organization()));  -- pf.organization_id
 ```
 
 - เพิ่ม แก้ หรือลบได้แค่ไหนบอกด้วย `grant` ไม่ใช่ด้วยกติกาหลายข้อ
+- **ฐานข้อมูลไม่กันระหว่างคนในขอบเขตเดียวกัน** หนึ่งฐานมีเครือเดียว กติกาของตารางเครือจึงกันได้แค่คำสั่งที่ไม่ได้เปิดผ่าน `platform/db` ใครอ่านหรือแก้แถวใดได้ เช่น คนของสาขาหนึ่งดูหรือแก้บัญชีพนักงานของอีกสาขา เป็นงานของสิทธิ์ที่ API และของส่วนที่เป็นเจ้าของตาราง
 - ตารางที่ใช้กติกาอื่น เช่น `customer` และ `customer_access` ต้องอยู่ในรายการ `ownRules` ของการทดสอบ พร้อมกติกาที่ถูกและเหตุผล
+- ตารางที่ไม่มีทั้งสามช่อง เช่น ของ River ต้องอยู่ในรายการ `untraced` ของการทดสอบร่องรอย พร้อมเหตุผล ([SYS-06/S6](../../test/scenarios/SYS-06.md))
 
 ### แถวที่ไม่มีสาขา
 
@@ -394,7 +403,7 @@ $$;
 | ทุกตารางและทุกส่วนของตารางที่แบ่งไว้มีตัวเขียนร่องรอยหรืออยู่ในรายการยกเว้นพร้อมเหตุผล ทุกช่องอยู่ในรายชื่อที่ลงค่าได้หรือตั้งใจไม่ลงค่า ช่อง `updated_at` `updated_by` `version` เป็นชนิดที่กำหนด ร่องรอยของ `payroll` ไม่เป็นของสาขา และโปรแกรมไม่มีสิทธิ์ใดกับ `audit_log` | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
 | ส่วนงานตั้งขอบเขตร้าน (`pf.…`) เองไม่ได้ ทั้งใน `queries.sql` และ migration | `tools/boundaries` ใช้แล้ว |
 | ตารางที่มี `shop_id` นอก schema `payroll` แยกกติกาอ่านกับเขียนตามข้อ 9 | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
-| ตารางของนิติบุคคลและทุกตารางของ `payroll` ใช้กติกาข้อเดียวตามข้อ 9 หรืออยู่ในรายการพร้อมเหตุผล เช่น `payroll_rule` | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
+| ตารางของนิติบุคคล ตารางของเครือ และทุกตารางของ `payroll` ใช้กติกาข้อเดียวตามข้อ 9 หรืออยู่ในรายการพร้อมเหตุผล เช่น `payroll_rule` | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
 | บัญชีโปรแกรมไม่มีสิทธิ์กับตารางนอก `payroll` ที่ `shop_id` ว่างได้ และฟังก์ชันของเจ้าของที่เอ่ยถึงตารางนั้นอยู่ในรายการพร้อมเหตุผล | การทดสอบที่อ่านโครงจากฐาน ใช้แล้ว |
 | `db.WriteEntity` เรียกได้จาก `payroll` เท่านั้น และคำสั่งที่มี `for update` หรือ `for share` บนตารางของสาขาเรียกจาก method ที่รับ `*db.Tx` เท่านั้น | เพิ่มใน `tools/boundaries` |
 
