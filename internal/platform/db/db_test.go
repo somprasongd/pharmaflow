@@ -100,6 +100,8 @@ var (
 			insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint) values (1, 1, 1, '$argon2id$made-up', '\x000102030405060708090a0b0c0d0e0f', 7);
 			insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by) values (1, 1, 1, 1, 'owner', 'lifted', 1);`,
 		13: `insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
+		15: `insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size, encryption_key, deleted_at)
+			values (1, 1, 1, 'prescription', repeat('a', 64), 'image/jpeg', 1, decode(repeat('01', 32), 'hex'), now());`,
 	}
 )
 

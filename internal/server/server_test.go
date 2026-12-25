@@ -23,7 +23,7 @@ var built = fstest.MapFS{
 func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string, string) {
 	t.Helper()
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
-	res, err := server.New("1.2.3", pool, web).Test(req)
+	res, err := server.New("1.2.3", pool, web, nil).Test(req)
 	if err != nil {
 		t.Fatal(err)
 	}

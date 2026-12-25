@@ -45,6 +45,7 @@ func KnownToLog() {
 	log.KnownRaise("platform.trace", "% is closed, not removed: its entries stay for ever")
 	log.KnownRaise("platform.trace", "a row of % keeps its id and its shop")
 	log.KnownRaise("platform.trace_event", "an event is about a table with its schema, written as it is, or about no row")
+	log.KnownRaise("platform.add_file", "a file breaks a rule of its table")
 }
 
 // Reopened reports whether the account of pool may create temporary things in a database that was migrated.

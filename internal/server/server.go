@@ -17,6 +17,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -39,10 +40,12 @@ type wrongField struct {
 // module is the API of one module.
 type module interface{ Register(fiber.Router) }
 
-// New builds the HTTP server. web holds the built web app; without index.html only the API works.
-func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
-	staff := org.New(db.New(pool))
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool))
+// New builds the HTTP server. web holds the built web app; without index.html only the API works. Pictures and PDFs are in
+// store.
+func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fiber.App {
+	at := db.New(pool)
+	staff := org.New(at)
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), fileAPI{files.NewShelf(at, store), sending})
 }
 
 // mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
