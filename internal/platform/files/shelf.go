@@ -30,43 +30,50 @@ var sealed = map[Kind]bool{Logo: false, Prescription: true}
 var (
 	ErrKind = errors.New("files: no rule says yet how this kind of file is kept")
 	ErrNone = errors.New("files: there is no such file for this shop")
-	ErrBusy = errors.New("files: too many files are open")
+	ErrBusy = errors.New("files: too many files are open or being stored")
 )
 
-const (
-	fileAdded  = "file.added"
-	fileOpened = "file.opened"
-)
+const fileOpened = "file.opened"
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{fileAdded: "เก็บไฟล์", fileOpened: "เปิดดูไฟล์"}
+var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์"}
 
 // MostOpen is how many files are in memory at once, from before one is read until it was sent. Reading and decrypting
 // one of 10 MB takes up to some 35 MB for a moment, so all of them stay below about 140 MB.
 const MostOpen = 4
 
+// MostStored is how many files are being added at once, for the same reason. Each may wait minutes for a slow storage.
+const MostStored = 2
+
 // Shelf keeps each file together with its row. It is the only way for the program to keep or open one: nothing else
-// calls Put, PutSecret, Open or OpenSecret of a Store.
+// calls Open or OpenSecret of a Store, and only tests call Put and PutSecret, because Add needs the name before it stores.
 type Shelf struct {
-	db    *db.DB
-	store *Store
-	open  chan struct{} // has one for each file in memory
-	wait  time.Duration // for a place there
-	check time.Duration // for the storage while a transaction is open
+	db     *db.DB
+	store  *Store
+	open   chan struct{} // has one for each file in memory
+	adding chan struct{} // and one for each that is being added
+	wait   time.Duration // for a place in either
+	limit  time.Duration // for storing one file: 10 MB at the slowest line that section 11 allows, twice
+	check  time.Duration // for looking whether it is still there
 }
 
 func NewShelf(d *db.DB, s *Store) *Shelf {
-	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), wait: 3 * time.Second, check: 5 * time.Second}
+	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), adding: make(chan struct{}, MostStored),
+		wait: 3 * time.Second, limit: 5 * time.Minute, check: 5 * time.Second}
 }
 
 // Add keeps a file for the shop of who. The kind decides whether it is encrypted. Refer saves the number of its row in
-// what the file belongs to, in the same transaction, so that there is no row that nothing refers to. The caller has
-// checked that who may add one, and has no transaction open: the storage can be slow.
+// what the file belongs to, in the same transaction, so that there is no row that nothing refers to. Action and reason
+// are for audit.Do, and the module that refers to the file has the sentence of the action. The caller has checked that
+// who may add one, and has no transaction open: the storage can be slow, and Add holds no connection to the database
+// while it works.
 //
-// The file is stored first. When the rest fails, it stays without a row, and that does no harm: nobody can open it,
-// because Open begins with the row, and nothing can read a prescription, because its key was only here. After any error
-// the caller sends the file again. What stays is removed by the weekly check, which is not built yet.
-func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
+// The name is claimed first, then the file is stored, then the row takes the place of the claim. Nobody removes a file
+// with a claim or a row (docs/design/08-tech-stack.md section 11). When something fails, the file stays without a row,
+// and that does no harm: nobody can open it, because Open begins with the row, and nothing can read a prescription,
+// because its key was only here. After any error the caller sends the file again. What stays is removed by the weekly
+// check, which is not built yet.
+func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, action, reason string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	secret, known := sealed[kind]
 	if !known {
 		return 0, ErrKind
@@ -74,23 +81,39 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	if db.InTx(ctx) {
 		return 0, db.ErrNested
 	}
-	var file File
-	var key Key // without one it gives nil, which is null in the row
-	if secret {
-		file, key, err = s.store.PutSecret(ctx, from)
-	} else {
-		file, err = s.store.Put(ctx, from)
+	if err := audit.Check(action, reason); err != nil { // audit.Do would say it only after the file is stored
+		return 0, err
+	}
+	leave, err := s.enter(ctx, s.adding)
+	if err != nil {
+		return 0, err
+	}
+	defer leave()
+	file, err := prepare(from, secret)
+	if err != nil {
+		return 0, err
+	}
+	var claim int64
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		claim, err = filesdb.New(tx).ClaimFile(ctx, filesdb.ClaimFileParams{StorageKey: file.Name})
+		return err
+	})
+	if err == nil && claim == 0 {
+		err = &trouble{why: errRemoving}
+	}
+	if err == nil {
+		err = s.keep(ctx, file, secret)
 	}
 	if err != nil {
 		return 0, err
 	}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		if err := audit.Do(ctx, tx, fileAdded, ""); err != nil {
+		if err := audit.Do(ctx, tx, action, reason); err != nil {
 			return err
 		}
-		id, err = filesdb.New(tx).AddFile(ctx, filesdb.AddFileParams{Kind: string(kind), StorageKey: file.Name, Mime: file.MIME, Size: file.Size, EncryptionKey: key.Bytes()})
-		if err == nil && !secret { // no other row has the name of an encrypted one
-			err = s.stillThere(ctx, file.Name)
+		id, err = filesdb.New(tx).AddFile(ctx, filesdb.AddFileParams{Claim: claim, Kind: string(kind), StorageKey: file.Name, Mime: file.MIME, Size: file.Size, EncryptionKey: file.key.Bytes()})
+		if err == nil && id == 0 {
+			err = &trouble{why: errLate}
 		}
 		if err != nil {
 			return err
@@ -103,17 +126,53 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	return id, nil
 }
 
-// stillThere looks again for a file that another row may have had too, and that may have been removed since Put. AddFile
-// holds its name, so from here on nobody removes it (docs/design/08-tech-stack.md section 11). A transaction is open, so
-// it gives up soon, and Add calls it before refer changes any row of the caller.
-func (s *Shelf) stillThere(ctx context.Context, name string) error {
-	ctx, stop := context.WithTimeout(ctx, s.check)
+// keep stores a file under its claim. One that is not secret can be the file of another row too, so keep looks for it
+// again: a storage that got the order to remove it long ago may have done so only now.
+func (s *Shelf) keep(ctx context.Context, file ready, secret bool) error {
+	storing, stop := context.WithTimeout(ctx, s.limit)
 	defer stop()
-	err := s.store.Verify(ctx, name)
+	if err := s.store.place.put(storing, file.Name, file.data); err != nil || secret {
+		return err
+	}
+	looking, stop := context.WithTimeout(ctx, s.check)
+	defer stop()
+	err := s.store.Verify(looking, file.Name)
 	if errors.Is(err, ErrMissing) {
-		return ErrUnavailable // sent again, it is stored again
+		return &trouble{why: errGone} // sent again, it is stored again
 	}
 	return err
+}
+
+// remove takes a file away that no row of any shop or group has and that nobody is adding, and says whether it did. After
+// an error the file may still go later. Until that is over, for an hour, nobody can add the same content. The weekly
+// check will call it for files that are old enough.
+func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err error) {
+	var claim int64
+	err = s.db.Unscoped(ctx, cleaning, func(ctx context.Context, tx *db.Tx) error {
+		claim, err = filesdb.New(tx).ClaimFile(ctx, filesdb.ClaimFileParams{StorageKey: name, Removing: true})
+		return err
+	})
+	if err != nil || claim == 0 {
+		return false, err
+	}
+	if err := s.store.Remove(ctx, name); err != nil {
+		return false, err
+	}
+	return true, s.db.Unscoped(ctx, cleaning, func(ctx context.Context, tx *db.Tx) error { return filesdb.New(tx).EndRemoval(ctx, claim) })
+}
+
+const cleaning = "file.clean"
+
+// enter waits a moment for one of the places. Leave gives it back, and more than once does no harm.
+func (s *Shelf) enter(ctx context.Context, places chan struct{}) (leave func(), err error) {
+	select {
+	case places <- struct{}{}:
+		return sync.OnceFunc(func() { <-places }), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(s.wait):
+		return nil, ErrBusy
+	}
 }
 
 // Opened is a file in memory. Close gives its place to the next one, so close it when it was sent.
@@ -136,14 +195,10 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (fi
 	if !known {
 		return nil, ErrNone
 	}
-	select {
-	case s.open <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(s.wait):
-		return nil, ErrBusy
+	leave, err := s.enter(ctx, s.open)
+	if err != nil {
+		return nil, err
 	}
-	leave := sync.OnceFunc(func() { <-s.open })
 	defer func() {
 		if file == nil { // also after a panic, which the server survives
 			leave()
