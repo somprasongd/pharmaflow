@@ -111,6 +111,7 @@ func TestServerStopsInTime(t *testing.T) {
 			}
 			dir := t.TempDir()
 			t.Setenv("PF_LOG_DIR", dir)
+			t.Setenv("PF_FILES_DIR", t.TempDir())
 			t.Setenv("PF_DATABASE_URL", asServer(t, at.Database))
 			l, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
