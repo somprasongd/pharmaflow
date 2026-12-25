@@ -73,7 +73,7 @@ pharmaflow/
 
 ¹ ตาม [ADR 0029](../adr/0029-small-shop-payroll.md) ยังไม่มีโค้ด
 
-`platform` เป็นเจ้าของ audit_log, file_object, idempotency_key และตารางของ River
+`platform` เป็นเจ้าของ audit_log, file_object, file_claim, idempotency_key และตารางของ River
 
 **รายงาน แดชบอร์ด งานค้าง และค้นหารวม** ต้องอ่านข้ามทุกส่วน จึงอยู่ใน `internal/modules/report` ชั้นบนสุด อ่านผ่าน view ที่แต่ละส่วนเปิดให้เท่านั้น เขียนตารางของใครไม่ได้ และไม่มีส่วนใดเรียก `report`
 

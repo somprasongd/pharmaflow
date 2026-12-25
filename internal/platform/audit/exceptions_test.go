@@ -15,6 +15,8 @@ var untraced = map[string]string{
 	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
+	"platform.file_claim: insert update delete": "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",
+
 	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
 	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
 	"platform.river_migration: insert update delete":    "machinery: the version of these tables",
