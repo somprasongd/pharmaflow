@@ -245,6 +245,7 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 		opened = append(opened, conn)
+		_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second)) // a server that reads nothing
 		if _, err := fmt.Fprintf(conn, "POST /api/staff HTTP/1.1\r\nHost: shop.test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, text); err != nil {
 			t.Fatal(err)
 		}

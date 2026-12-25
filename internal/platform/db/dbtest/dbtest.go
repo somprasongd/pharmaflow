@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // The owner of the tables and the account of the server. One that exists stays as it is. The password
@@ -35,7 +35,8 @@ func here(host string) bool {
 	return host == "localhost" || strings.HasPrefix(host, "/") || ip != nil && ip.IsLoopback()
 }
 
-// Create makes the two accounts if they are missing, and an empty database. For development only.
+// Create makes the two accounts if they are missing, and an empty database, or a copy of one when the name ends in
+// " template " and that one. For development only.
 func Create(ctx context.Context, url, name string) error {
 	conf, err := pgx.ParseConfig(url)
 	if err != nil {
@@ -66,12 +67,49 @@ func Empty(t testing.TB) DB {
 
 func create(t testing.TB, from string) DB {
 	t.Helper()
-	name := "pf_test_" + strings.ToLower(rand.Text())
-	if err := Create(context.Background(), address(t), name+" template "+from); err != nil {
+	url, name := address(t), "pf_test_"+strings.ToLower(rand.Text())
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	if err := Create(ctx, url, name+" template "+from); err != nil {
+		t.Fatalf("no database for this test: %v", err)
+	}
+	t.Cleanup(func() { drop(t, url, name) })
+	return DB{App: As(t, name, "pharmaflow_app"), Owner: As(t, name, "pharmaflow_owner")}
+}
+
+// For each drop PostgreSQL writes everything to the disk, which took more time than the tests. Those that wait at the
+// same moment share that, so a test goes on while it happens. PostgreSQL also ends what it began when this program is
+// gone. The number is small because each has a connection, and up to 9 packages share the 100 of the server.
+var (
+	drops   = make(chan struct{}, 4)
+	notGone = make(chan error, 1) // the next test tells it
+)
+
+func drop(t testing.TB, url, name string) {
+	t.Helper()
+	select {
+	case err := <-notGone:
+		t.Errorf("the database of an earlier test is not dropped: %v", err)
+	default:
+	}
+	drops <- struct{}{}                                                // has an end, as each drop has
+	ctx, cancel := context.WithTimeout(context.Background(), patience) // cleanup runs after the test's own context has ended
+	done := func() { cancel(); <-drops }
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		done()
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin(t, address(t), "drop database "+name+" with (force)") })
-	return DB{App: As(t, name, "pharmaflow_app"), Owner: As(t, name, "pharmaflow_owner")}
+	result := send(ctx, conn, "drop database if exists "+name+" with (force)")
+	go func() {
+		defer done()
+		if err := errors.Join(result.Close(), conn.Close(ctx)); err != nil {
+			select {
+			case notGone <- err:
+			default:
+			}
+		}
+	}()
 }
 
 func address(t testing.TB) string {
@@ -83,6 +121,15 @@ func address(t testing.TB) string {
 	return url
 }
 
+// Copy returns a new database with everything that is in d, whose connections it closes. Only what belongs to the
+// database itself is not copied, such as who may create temporary things in it.
+func Copy(t testing.TB, d DB) DB {
+	t.Helper()
+	d.App.Reset() // PostgreSQL waits 5 seconds until nobody is connected to it
+	d.Owner.Reset()
+	return create(t, d.Owner.Config().ConnConfig.Database)
+}
+
 // As connects to a database of this package as the given account. It needs no password.
 func As(t testing.TB, name, account string) *pgxpool.Pool {
 	t.Helper()
@@ -91,6 +138,7 @@ func As(t testing.TB, name, account string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	conf.ConnConfig.Database = name
+	conf.ConnConfig.RuntimeParams["lock_timeout"] = "60000" // two connections of a test that wait for each other
 	conf.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		return run(ctx, conn, "set session authorization "+pgx.Identifier{account}.Sanitize())
 	}
@@ -98,7 +146,7 @@ func As(t testing.TB, name, account string) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	t.Cleanup(func() { soon.Ended(t, "all use of the database by "+account, pool.Close) })
 	return pool
 }
 
@@ -110,22 +158,11 @@ func Account(t testing.TB, name, rights string) {
 	t.Cleanup(func() { admin(t, url, "drop role "+account) })
 }
 
-// The migrations hold all the central data, so a package runs them once, and New copies the result.
-var (
-	once     sync.Once
-	template string
-	holder   *pgx.Conn // stays open: its lock says that this package still copies the template
-)
-
 // New returns a new database with the current structure.
 func New(t testing.TB) DB {
 	t.Helper()
-	once.Do(func() { template = migrated(t) })
-	if holder == nil {
-		t.Fatal("the migrations failed in the first test of this package")
-	}
-	d := create(t, template)
-	migrate(t, d.Owner) // nothing is left to apply, but who may connect is not copied with a database
+	d := create(t, migrated(t))
+	migrate(t, d.Owner) // nothing is missing, but who may create temporary things in the database is not copied
 	return d
 }
 
@@ -138,41 +175,10 @@ func migrate(t testing.TB, owner *pgxpool.Pool) {
 	}
 }
 
-// migrated makes the database that New copies. No test runs after the last one, so it stays, and the next run drops it.
-func migrated(t testing.TB) string {
-	t.Helper()
-	ctx, name := context.Background(), "pf_template_"+strings.ToLower(rand.Text())
-	conn, err := pgx.Connect(ctx, address(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := run(ctx, conn, "do $$ begin perform pg_advisory_lock(hashtext('"+name+"')); end $$"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Create(ctx, address(t), name); err != nil { // after the lock, so another package never sees it without one
-		t.Fatal(err)
-	}
-	owner := As(t, name, "pharmaflow_owner")
-	migrate(t, owner)
-	// A database that somebody is connected to cannot be copied.
-	owner.Close()
-	// Databases of earlier test runs, which nobody holds any more.
-	left, err := query(ctx, conn, "select datname::text from pg_database where datname like 'pf\\_template\\_%' and datname <> '"+name+"' and pg_try_advisory_lock(hashtext(datname))")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, old := range left {
-		if err := run(ctx, conn, "drop database if exists "+old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	holder = conn
-	return name
-}
-
 func admin(t testing.TB, url, sql string) {
 	t.Helper()
-	ctx := context.Background() // cleanup runs after the test's own context has ended
+	ctx, cancel := context.WithTimeout(context.Background(), patience) // cleanup runs after the test's own context has ended
+	defer cancel()
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -184,14 +190,21 @@ func admin(t testing.TB, url, sql string) {
 }
 
 func run(ctx context.Context, conn *pgx.Conn, sql string) error {
-	_, err := query(ctx, conn, sql)
+	_, err := ask(ctx, conn, sql)
 	return err
 }
 
-func query(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
-	rows, err := conn.Query(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
-	if err != nil {
-		return nil, err
+func ask(ctx context.Context, conn *pgx.Conn, sql string) (first []string, err error) {
+	results, err := send(ctx, conn, sql).ReadAll()
+	for _, result := range results {
+		for _, row := range result.Rows {
+			first = append(first, string(row[0]))
+		}
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	return first, err
+}
+
+// send returns when PostgreSQL has the statement, and does not wait for the end of it, as Query of pgx does.
+func send(ctx context.Context, conn *pgx.Conn, sql string) *pgconn.MultiResultReader {
+	return conn.PgConn().Exec(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
 }

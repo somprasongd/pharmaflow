@@ -3,6 +3,7 @@
 // ends, however it ends, so nothing can be left behind. Those who wait stay connected and notice at once.
 // What must hold is in test/scenarios/gate.md.
 // This file imports nothing of ours: the gate can change during the wait, and is loaded after it.
+import { existsSync, realpathSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -114,7 +115,8 @@ async function queue(settings) {
 }
 
 // node tools/turn.mjs tools/verify.mjs: waits, and then runs that file as if it had been started now.
-if (isMainThread && import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// Node names this file by where it really is, and the command may have come through a link.
+if (isMainThread && existsSync(process.argv[1] ?? '') && realpathSync(process.argv[1]) === import.meta.filename) {
   const file = join(root, process.argv[2])
   await takeTurn(`make ${basename(file, '.mjs')}`)
   process.argv.splice(1, 2, file)
