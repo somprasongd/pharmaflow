@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,12 +19,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
-	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/server"
 	"github.com/somprasongd/pharmaflow/web"
@@ -209,21 +206,6 @@ func behind(err error, reopened, older func() (bool, error)) error {
 	return errReopened
 }
 
-// older reports whether a migration of this program is missing. db.Check does not look at that when the
-// account may create temporary things.
-func older(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
-	dir, err := fs.Sub(files.Migrations, "migrations")
-	if err != nil {
-		return false, err
-	}
-	p, err := goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir, goose.WithTableName("public.goose_db_version"))
-	if err != nil {
-		return false, err
-	}
-	defer p.Close()
-	return p.HasPending(ctx)
-}
-
 // serve runs work, which is the server, with the log open until the last line.
 func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrBehind, "db: the structure is older than this program, run migrate")
@@ -235,6 +217,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(db.ErrNested, "db: a transaction inside another one")
 	log.Known(db.ErrNoActor, "db: no actor")
 	log.Known(db.ErrNoShop, "db: no such shop")
+	log.Known(jobs.ErrJob, "jobs: a job needs a kind such as sale.sold, listed once with who does it and no limit below 0, and the id of a row")
 	log.Known(errReopened, "db: the account may create temporary things, as after a restore, run migrate")
 	log.Known(errReopenedOlder, "db: the structure is older than this program and the account may create temporary things, run migrate")
 	knownAddress()
@@ -249,7 +232,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	return err
 }
 
-// patience is how long the server waits for its last requests. Fiber closes a connection that did not
+// patience is how long the server waits for its last requests and jobs. Fiber closes a connection that did not
 // send the whole header of its first request after 5 seconds, so it is longer than that. Docker kills the program
 // after 10, and the last lines of the log must be written before.
 var patience = 7 * time.Second
@@ -272,10 +255,25 @@ func stopped(ctx context.Context, err error) {
 	}
 }
 
+// kinds is the list of jobs. A test has its own.
+var kinds = server.Jobs
+
+// shut closes the pool. That waits for every connection that is in use, and by now only what did not listen has one:
+// PostgreSQL undoes its transaction when the program ends.
+func shut(ctx context.Context, pool *pgxpool.Pool) {
+	closed := make(chan struct{})
+	go func() { pool.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(500 * time.Millisecond):
+		log.Error(ctx, "a connection to the database was still in use when the server stopped")
+	}
+}
+
 func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := db.Check(ctx, pool); err != nil {
 		if errors.Is(err, db.ErrBehind) {
-			return behind(err, func() (bool, error) { return audit.Reopened(ctx, pool) }, func() (bool, error) { return older(ctx, pool) })
+			return behind(err, func() (bool, error) { return audit.Reopened(ctx, pool) }, func() (bool, error) { return db.Older(ctx, pool) })
 		}
 		return err
 	}
@@ -284,6 +282,24 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 		listen = "127.0.0.1:8080"
 	}
 	log.Info(ctx, "server starting", log.Version(version), log.Listen(listen))
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	late, wait := make(chan struct{}), patience // late is when the server waited as long as it may
+	context.AfterFunc(ctx, func() { time.AfterFunc(wait, func() { close(late) }) })
+	queue, err := jobs.Start(ctx, pool, kinds(pool)...)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		stop() // also when the port is in use
+		select {
+		case <-queue.Stopped():
+		case <-late: // also when only the requests took all the time, or PostgreSQL does not answer
+		}
+		for _, kind := range queue.Running() {
+			log.Error(ctx, "a job was not finished when the server stopped, and begins again after the next start", log.Job(string(kind)))
+		}
+	}()
 	app := server.New(version, pool, web.Files())
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)
@@ -292,6 +308,6 @@ func listen(ctx context.Context, pool *pgxpool.Pool) error {
 	return app.Listen(listen, fiber.ListenConfig{
 		DisableStartupMessage: true,
 		GracefulContext:       ctx,
-		ShutdownTimeout:       patience,
+		ShutdownTimeout:       wait,
 	})
 }

@@ -144,7 +144,8 @@ func TestServerHasNoRight(t *testing.T) {
 	if after := list(t, pools.Owner, everything); !slices.Equal(before, after) {
 		t.Errorf("SYS-06/S1 before %v, after %v", before, after)
 	}
-	// The first screen that reads entries changes this, together with a policy that says who may.
+	// The first screen that reads entries does not change this: it uses functions of the owner, because an entry may have
+	// no shop (docs/design/12-api-design.md section 9, db/S23).
 	const rights = `select what from unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger', 'maintain']) what
 		where case when what in ('select', 'insert', 'update', 'references') then has_any_column_privilege('pharmaflow_app', 'platform.audit_log', what)
 			else has_table_privilege('pharmaflow_app', 'platform.audit_log', what) end
@@ -552,6 +553,12 @@ delete stock.item 12 {"box_id": 2}>- 1/1/1`},
 //   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete": "it is the log",
+
+	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
+	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
+	"platform.river_migration: insert update delete":    "machinery: the version of these tables",
+	"platform.river_notification: insert update delete": "machinery: not used with PostgreSQL",
+	"platform.river_queue: insert update delete":        "machinery: when the queue last worked",
 }
 
 // unwatched reads the structure, so it also covers later migrations. It does not ask what the server may

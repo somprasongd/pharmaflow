@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 
 	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/internal/accountdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs/schema"
 )
 
 var (
@@ -34,6 +36,12 @@ const restore = "ให้กู้จากไฟล์สำรองลงฐ
 
 var app = "pharmaflow_app" // the account of the server. The migrations have the same name.
 
+// needsCreate names the versions after the first migrate that need the right to create in the database: those that add
+// a schema or an extension. The owner of the tables may have had it only that once. A version that only adds extensions
+// names them, because it needs no right for those that the owner of the database already added. PostgreSQL itself
+// tells the test of db/S24 what belongs here.
+var needsCreate = map[int64][]string{}
+
 var migrations fs.FS = files.Migrations // a test adds its own
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
@@ -48,7 +56,8 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies every migration that is missing and returns how many it applied. The account of
+// Migrate applies every migration that is missing and returns how many it applied, or 0 when one of them
+// fails: those before it stay applied, and the next run goes on from there. The account of
 // pool becomes the owner of the tables, so the server must use another one: pharmaflow_app. It returns
 // ErrNoRights or ErrNoRowSecurity, as Check does, for a database that the server would refuse for that.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
@@ -75,7 +84,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 			return 0, errors.Join(fmt.Errorf("%w %s", ErrNotOwner, other[0]), err)
 		}
 	}
-	if fix, err := account.OwnerMustRun(ctx, app); err != nil {
+	creates, err := mustCreate(ctx, account, p)
+	if err != nil {
+		return 0, err
+	}
+	if fix, err := account.OwnerMustRun(ctx, accountdb.OwnerMustRunParams{App: app, Creates: creates}); err != nil {
 		return 0, err
 	} else if len(fix) > 0 {
 		return 0, fmt.Errorf("%w %s", ErrNotDatabaseOwner, fix[0])
@@ -91,6 +104,27 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		return len(done), err
 	}
 	return len(done), whole(ctx, account) // or this says that all is well and the server does not start
+}
+
+// mustCreate reports whether a missing migration needs the right to create in the database.
+func mustCreate(ctx context.Context, account *accountdb.Queries, p *goose.Provider) (bool, error) {
+	if old, err := account.HasVersions(ctx); err != nil || !old {
+		return true, err
+	}
+	all, err := p.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, one := range all {
+		extensions, listed := needsCreate[one.Source.Version]
+		if !listed || one.State != goose.StatePending {
+			continue
+		}
+		if there, err := account.HasExtensions(ctx, extensions); err != nil || !there {
+			return true, err
+		}
+	}
+	return false, nil
 }
 
 // whole asks for what a backup can lose when it is restored, and what migrate does not bring back.
@@ -152,6 +186,17 @@ func Check(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
+// Older reports whether a migration of this program is missing. Check does not look at that when the account may
+// create temporary things.
+func Older(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	p, err := provider(pool)
+	if err != nil {
+		return false, err
+	}
+	defer p.Close()
+	return p.HasPending(ctx)
+}
+
 func notAhead(ctx context.Context, p *goose.Provider) error {
 	current, newest, err := p.GetVersions(ctx)
 	if err != nil {
@@ -168,6 +213,12 @@ func provider(pool *pgxpool.Pool) (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir,
-		goose.WithTableName("public.goose_db_version")) // or an account named stock would get its own in that schema
+	options := []goose.ProviderOption{goose.WithTableName("public.goose_db_version")} // or an account named stock would get its own in that schema
+	if migrations == fs.FS(files.Migrations) {                                        // the files of a test have a version 7 of their own
+		// River uses its own connection. The transaction is for goose, which writes the version down: without one it
+		// waits for a second connection, and the pool may have only one.
+		queue := func(ctx context.Context, _ *sql.Tx) error { return schema.First(ctx, pool) }
+		options = append(options, goose.WithGoMigrations(goose.NewGoMigration(7, &goose.GoFunc{RunTx: queue}, nil)))
+	}
+	return goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), dir, options...)
 }
