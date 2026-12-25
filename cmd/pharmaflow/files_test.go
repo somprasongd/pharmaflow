@@ -20,6 +20,23 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
+// Every test here keeps files in a folder of its own run, whatever the settings of this machine or .env say.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "pharmaflow-files-") // for this account only
+	if err != nil {
+		panic(err)
+	}
+	for _, setting := range os.Environ() {
+		if name, _, _ := strings.Cut(setting, "="); strings.HasPrefix(name, "PF_FILES_") {
+			_ = os.Unsetenv(name)
+		}
+	}
+	_ = os.Setenv("PF_FILES_DIR", dir)
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func TestSettingsOfTheStorage(t *testing.T) {
 	const address, account, code, region = "PF_FILES_S3_URL", "PF_FILES_S3_KEY_ID", "PF_FILES_S3_SECRET", "PF_FILES_S3_REGION"
 	who := strings.Join([]string{"made-up-account", "made-up-secret"}, ":")
@@ -29,13 +46,14 @@ func TestSettingsOfTheStorage(t *testing.T) {
 		log    string
 	}{
 		"both": {map[string]string{"PF_FILES_DIR": "/somewhere", address: "https://files.example/shop", account: "made-up-account", code: "made-up-secret"},
-			[]string{"PF_FILES_DIR", address}, "files: both a folder and S3 are set, choose one"},
-		"no account":            {map[string]string{address: "https://files.example/shop", code: "made-up-secret"}, []string{"ยังไม่ได้ตั้ง " + account}, "main.missing"},
-		"no secret":             {map[string]string{address: "https://files.example/shop", account: "made-up-account"}, []string{"ยังไม่ได้ตั้ง " + code}, "main.missing"},
-		"an account alone":      {map[string]string{account: "made-up-account", code: "made-up-secret"}, []string{"ยังไม่ได้ตั้ง " + address}, "main.missing"},
-		"no bucket":             {map[string]string{address: "https://" + who + "@files.example", account: "x", code: "x"}, []string{address, "https://เครื่อง:พอร์ต/ชื่อ-bucket"}, "files: the address of the S3 storage is wrong"},
-		"http over the network": {map[string]string{address: "http://files.example/shop", account: "made-up-account", code: "made-up-secret"}, []string{address, "https"}, "files: http is only for this machine and a private network"},
-		"a secret of two lines": {map[string]string{address: "https://files.example/shop", account: "made-up-account", code: "made-up-secret\nx"}, []string{code, account, region}, "files: the account, the secret or the region of S3 is wrong"},
+			[]string{"PF_FILES_DIR", "PF_FILES_S3_"}, "files: both a folder and S3 are set, choose one"},
+		"both, with a region alone": {map[string]string{"PF_FILES_DIR": "/somewhere", region: "x"}, []string{"PF_FILES_DIR", "PF_FILES_S3_"}, "files: both a folder and S3 are set, choose one"},
+		"no account":                {map[string]string{address: "https://files.example/shop", code: "made-up-secret"}, []string{"ยังไม่ได้ตั้ง " + account}, "main.missing"},
+		"no secret":                 {map[string]string{address: "https://files.example/shop", account: "made-up-account"}, []string{"ยังไม่ได้ตั้ง " + code}, "main.missing"},
+		"an account alone":          {map[string]string{account: "made-up-account", code: "made-up-secret"}, []string{"ยังไม่ได้ตั้ง " + address}, "main.missing"},
+		"no bucket":                 {map[string]string{address: "https://" + who + "@files.example", account: "x", code: "x"}, []string{address, "https://เครื่อง:พอร์ต/ชื่อ-bucket"}, "files: the address of the S3 storage is wrong"},
+		"http over the network":     {map[string]string{address: "http://files.example/shop", account: "made-up-account", code: "made-up-secret"}, []string{address, "https"}, "files: http is only for this machine and a private network"},
+		"a secret of two lines":     {map[string]string{address: "https://files.example/shop", account: "made-up-account", code: "made-up-secret\nx"}, []string{code, account, region}, "files: the account, the secret or the region of S3 is wrong"},
 	} {
 		t.Run("files/S13 "+name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -80,7 +98,11 @@ func TestSettingsOfTheStorage(t *testing.T) {
 }
 
 func TestServeWithoutTheStorage(t *testing.T) {
-	const good, bad = `"pictures and files can be kept and opened"`, `"pictures and files cannot be kept or opened now. The shop can sell without them"`
+	const bad = `"the storage of pictures and files is not in order. The shop can sell without it"`
+	good := `"pictures and files can be kept and opened, and others cannot get at them"`
+	if runtime.GOOS == "windows" {
+		good = `"it is not known whether others can get at the pictures and files"`
+	}
 	address, _, _ := prepared(t)
 	at, err := pgx.ParseConfig(address)
 	if err != nil {
@@ -94,7 +116,10 @@ func TestServeWithoutTheStorage(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer silent.Close()
-	folder := t.TempDir()
+	folder := filepath.Join(t.TempDir(), "files")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name string
 		set  map[string]string
@@ -148,8 +173,8 @@ func TestServeWithoutTheStorage(t *testing.T) {
 			}
 		})
 	}
-	if left, _ := os.ReadDir(folder); len(left) != 0 {
-		t.Error("files/S12 the check left a file")
+	if left, err := os.ReadDir(folder); err != nil || len(left) != 0 {
+		t.Error("files/S12 the check left a file:", err)
 	}
 }
 

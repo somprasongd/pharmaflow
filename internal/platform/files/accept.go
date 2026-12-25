@@ -13,14 +13,15 @@ const (
 	// MaxSize is enough for a few scanned pages, and a picture that the sending device made smaller is far below it.
 	// A whole file is held in memory while it is stored or opened.
 	MaxSize = 10 << 20
-	// maxPixels lets the camera of a phone through. A small file can claim to be a picture that no phone can open.
-	maxPixels = 50_000_000
+	// maxPixels lets the largest pictures of phones through that fit in MaxSize: 8192 x 6144 of a camera of 50 million
+	// pixels and 9248 x 6944 of one of 64. A small file can claim to be a picture that no phone can open.
+	maxPixels = 65_000_000
 )
 
 // Why a file is not accepted.
 var (
 	ErrSize   = errors.New("ไฟล์ใหญ่เกิน 10 MB")
-	ErrPixels = errors.New("รูปใหญ่เกิน 50 ล้านจุด")
+	ErrPixels = errors.New("รูปใหญ่เกิน 65 ล้านจุด")
 	ErrType   = errors.New("รับเฉพาะรูป JPEG, PNG, WebP และไฟล์ PDF")
 	ErrBroken = errors.New("ไฟล์ไม่ครบหรือเสีย")
 	ErrMoving = errors.New("รับเฉพาะภาพนิ่ง")
@@ -45,7 +46,7 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 		mime, clean = "image/png", cleanPNG
 	case len(content) >= 12 && string(content[:4]) == "RIFF" && string(content[8:12]) == "WEBP":
 		mime, clean = "image/webp", cleanWebP
-	case bytes.HasPrefix(content, []byte("%PDF-")):
+	case bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-")):
 		mime, clean = "application/pdf", wholePDF
 	default:
 		return nil, "", ErrType
@@ -54,11 +55,18 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if len(content) > MaxSize { // a direction can be written longer than it was
+		return nil, "", ErrSize
+	}
 	return content, mime, nil
 }
 
+// blank is what some programs leave before and after a PDF.
+const blank = "\x00\t\n\f\r "
+
 func wholePDF(in []byte) ([]byte, error) {
-	if !bytes.Contains(in[max(0, len(in)-1024):], []byte("%%EOF")) {
+	written := bytes.TrimRight(in, blank)
+	if !bytes.Contains(written[max(0, len(written)-1024):], []byte("%%EOF")) {
 		return nil, ErrBroken
 	}
 	return in, nil
@@ -80,6 +88,9 @@ func cleanJPEG(in []byte) ([]byte, error) {
 	out := append(make([]byte, 0, len(in)), in[:2]...)
 	var turned, sizeKnown, drawn bool
 	for at := 2; ; {
+		for at < len(in) && in[at] == 0 { // some cameras leave these between segments
+			at++
+		}
 		if at >= len(in) || in[at] != 0xff {
 			return nil, ErrBroken
 		}
@@ -153,7 +164,7 @@ var pngChunks = []string{"IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM",
 
 func cleanPNG(in []byte) ([]byte, error) {
 	out := append(make([]byte, 0, len(in)), pngStart...)
-	first, drawn := true, false
+	first, drawn, turned := true, false, false
 	for rest := in[len(pngStart):]; ; {
 		if len(rest) < 12 {
 			return nil, ErrBroken
@@ -176,10 +187,13 @@ func cleanPNG(in []byte) ([]byte, error) {
 				return nil, err
 			}
 			first = false
+		case "acTL":
+			return nil, ErrMoving
 		case "IDAT":
 			drawn = true
 		case "eXIf":
-			if direction := onlyDirection(body); direction != nil {
+			if direction := onlyDirection(body); direction != nil && !turned {
+				turned = true
 				own := append([]byte(kind), direction...)
 				out = append(append(out, 0, 0, 0, directionSize), own...)
 				out = binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(own))
@@ -255,7 +269,7 @@ func cleanWebP(in []byte) ([]byte, error) {
 			chunk(header, body)
 			continue
 		case "EXIF":
-			if direction := onlyDirection(bytes.TrimPrefix(body, []byte("Exif\x00\x00"))); direction != nil && flags > 0 {
+			if direction := onlyDirection(bytes.TrimPrefix(body, []byte("Exif\x00\x00"))); direction != nil && flags > 0 && out[flags]&webpExif == 0 {
 				chunk([]byte{'E', 'X', 'I', 'F', directionSize, 0, 0, 0}, direction)
 				out[flags] |= webpExif
 			}

@@ -9,13 +9,32 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
+
+const windows = runtime.GOOS == "windows"
+
+// own is a folder that only this account can change. The one of a test can be open to a group.
+func own(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "files")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// inOrder is the answer of Check to a good folder. Windows does not tell the rights.
+func inOrder(err error) bool {
+	return err == nil && !windows || windows && errors.Is(err, ErrUnchecked)
+}
 
 func put(t *testing.T, s *Store, content []byte) File {
 	t.Helper()
@@ -328,20 +347,25 @@ func TestFolder(t *testing.T) {
 			steps = append(steps, "rename")
 			return rename(root, from, to)
 		}
-		put(t, s, pdf)
-		if got, want := strings.Join(steps, ", "), fmt.Sprintf("sync %d, rename, sync folder", len(pdf)); got != want {
+		file := put(t, s, pdf)
+		if err := s.Remove(t.Context(), file.Name); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Join(steps, ", "), "rename, sync folder, sync folder"; !windows && got != fmt.Sprintf("sync %d, %s", len(pdf), want) {
+			t.Errorf("the steps are %s, want to %s", got, want)
+		} else if want := fmt.Sprintf("sync %d, rename, sync %[1]d", len(pdf)); windows && got != want { // it cannot do that for a folder
 			t.Errorf("the steps are %s, want %s", got, want)
 		}
 		f.sync = func(*os.File) error { return errors.New("the disk is gone") }
 		if _, err := s.Put(t.Context(), bytes.NewReader(pngOf(t))); !errors.Is(err, ErrUnavailable) {
 			t.Error("it says that it is done:", err)
 		}
-		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 			t.Error("something is left:", entries)
 		}
 	})
 	t.Run("files/S7 what an interrupted write leaves behind", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := own(t)
 		const old, busy, foreign = "incoming-ABCDEFGHIJKLMNOPQRSTUVWXYZ", "incoming-ZYXWVUTSRQPONMLKJIHGFEDCBA", "incoming-notes.txt"
 		for _, name := range []string{old, busy, foreign} {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte("half"), 0o600); err != nil {
@@ -357,7 +381,16 @@ func TestFolder(t *testing.T) {
 		if all := listed(t, s); len(all) != 0 {
 			t.Error("half files are in the list:", all)
 		}
-		if err := s.Check(t.Context()); err != nil {
+		// The disk is full until something is removed.
+		f := s.place.(*folder)
+		sync := f.sync
+		f.sync = func(file *os.File) error {
+			if _, err := os.Stat(filepath.Join(dir, old)); err == nil {
+				return syscall.ENOSPC
+			}
+			return sync(file)
+		}
+		if err := s.Check(t.Context()); !inOrder(err) {
 			t.Fatal(err)
 		}
 		var left []string
@@ -388,7 +421,9 @@ func TestFolder(t *testing.T) {
 				}
 			}
 		}
-		if err := os.Symlink(outside, filepath.Join(inside, nameOf(pdf))); err != nil {
+		if err := os.Symlink(outside, filepath.Join(inside, nameOf(pdf))); windows && err != nil {
+			return // not every account may make a link there
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		if data, err := s.Open(t.Context(), nameOf(pdf)); err == nil {
@@ -409,7 +444,7 @@ func TestFolder(t *testing.T) {
 		s := Folder(dir)
 		for _, file := range []File{put(t, s, pdf), put(t, s, pngOf(t))} {
 			info, err := os.Stat(filepath.Join(dir, file.Name))
-			if err != nil || info.Mode().Perm() != 0o600 {
+			if err != nil || info.Mode().Perm() != 0o600 && !windows {
 				t.Error(info.Mode(), err)
 			}
 		}
@@ -440,9 +475,31 @@ func TestCheckOfAFolder(t *testing.T) {
 	if err := os.Mkdir(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	full := Folder(t.TempDir())
+	notWritable := errRight
+	if at, err := os.CreateTemp(locked, "x"); err == nil { // root and Windows can write there all the same
+		notWritable = nil
+		if err := errors.Join(at.Close(), os.Remove(at.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changing, restored := own(t), own(t)
+	rights := func(path string, mode fs.FileMode) {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rights(changing, 0o777)
+	if err := os.WriteFile(filepath.Join(restored, nameOf(pdf)), pdf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rights(filepath.Join(restored, nameOf(pdf)), 0o644)
+	others := errOpen
+	if windows {
+		others = nil // it does not tell
+	}
+	full := Folder(own(t))
 	full.place.(*folder).sync = func(*os.File) error { return &fs.PathError{Op: "sync", Path: "x", Err: syscall.ENOSPC} }
-	shared := Folder(t.TempDir())
+	shared := Folder(own(t))
 	shared.place.(*folder).rename = func(root *os.Root, from, to string) error { // as on a disk that gives all files the same rights
 		return errors.Join(root.Rename(from, to), root.Chmod(to, 0o644))
 	}
@@ -453,18 +510,24 @@ func TestCheckOfAFolder(t *testing.T) {
 	}{
 		{"no folder", Folder(missing), errNoFolder},
 		{"a file", Folder(file), errNoFolder},
-		{"not writable", Folder(locked), errRight},
+		{"not writable", Folder(locked), notWritable},
 		{"full", full, errFull},
-		{"others can read it", shared, errOpen},
-		{"good", Folder(t.TempDir()), nil},
+		{"others can read it", shared, others},
+		{"others can change the folder", Folder(changing), others},
+		{"others can read a file from a backup", Folder(restored), others},
+		{"good", Folder(own(t)), nil},
 	} {
 		t.Run("files/S12 "+c.name, func(t *testing.T) {
 			err := c.s.Check(t.Context())
-			if !errors.Is(err, c.want) || errors.Is(err, ErrUnavailable) != (c.want != nil) {
+			if c.want == nil && !inOrder(err) || c.want != nil && (!errors.Is(err, c.want) || !errors.Is(err, ErrUnavailable)) {
 				t.Fatal(err)
 			}
-			if c.want == nil && len(listed(t, c.s)) != 0 {
-				t.Error("the file of the check is left")
+			if c.want == nil {
+				all := listed(t, c.s)
+				delete(all, nameOf(pdf)) // the one from the backup
+				if len(all) != 0 {
+					t.Error("the file of the check is left")
+				}
 			}
 			if c.want != nil {
 				if text := logged(t, err); !strings.Contains(text, `"files: the storage cannot be used now"`) || strings.Count(text, `"files: `) != 2 {
@@ -485,7 +548,71 @@ func TestStoppedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Open(ctx, nameOf(pdf)); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrUnavailable) {
+	for _, s := range []*Store{s, Folder(t.TempDir())} {
+		if _, err := s.Open(ctx, nameOf(pdf)); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrUnavailable) {
+			t.Error("files/S11", err)
+		}
+	}
+}
+
+func TestDiskThatDoesNotAnswer(t *testing.T) {
+	s := Folder(t.TempDir())
+	f := s.place.(*folder)
+	file := put(t, s, pdf)
+	f.wait = 50 * time.Millisecond
+	answer, ended := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	f.sync = func(*os.File) error {
+		switch calls.Add(1) {
+		case 1: // of the file
+			<-answer
+		case 2: // of its name
+			close(ended)
+		}
+		return nil
+	}
+	if _, err := s.Put(t.Context(), bytes.NewReader(pdf)); !errors.Is(err, errDisk) || !errors.Is(err, ErrUnavailable) {
 		t.Error("files/S11", err)
+	}
+	f.wait = time.Minute
+	if err := s.Verify(t.Context(), file.Name); err != nil {
+		t.Error("files/S11 it does not work again:", err)
+	}
+	close(answer)
+	<-ended
+	// Something slow is not stuck.
+	f.wait = 200 * time.Millisecond
+	if err := f.in(t.Context(), func(_ *os.Root, going func()) error {
+		for range 20 {
+			time.Sleep(20 * time.Millisecond)
+			going()
+		}
+		return nil
+	}); err != nil {
+		t.Error("files/S11 it is given up while it goes on:", err)
+	}
+}
+
+func TestSameFileAtTheSameTime(t *testing.T) {
+	dir := t.TempDir()
+	content := jpegOf(t, 9)
+	name := put(t, Folder(dir), content).Name
+	failed := make(chan error, 100)
+	for range 4 { // each as a machine of its own
+		s := Folder(dir)
+		go func() {
+			for range 25 {
+				_, put := s.Put(t.Context(), bytes.NewReader(content))
+				failed <- errors.Join(put, s.Verify(t.Context(), name))
+			}
+		}()
+	}
+	for range 100 {
+		if err := <-failed; err != nil {
+			t.Error("files/S14", err)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Error("files/S14 files:", len(entries), err)
 	}
 }

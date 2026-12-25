@@ -27,6 +27,7 @@ var (
 	ErrDamaged     = errors.New("ไฟล์ในที่เก็บไม่ตรงกับตอนที่เก็บ")
 	ErrKey         = errors.New("กุญแจไม่ตรงกับไฟล์นี้")
 	ErrName        = errors.New("ชื่อนี้ไม่ใช่ชื่อไฟล์ในที่เก็บ")
+	ErrUnchecked   = errors.New("ไม่ทราบว่าคนอื่นเข้าถึงไฟล์ในที่เก็บนี้ได้หรือไม่") // of Check only: the storage works
 )
 
 // Why a storage cannot be used.
@@ -34,8 +35,8 @@ var (
 	errNoFolder  = errors.New("ไม่มีโฟลเดอร์นี้ ให้ดูว่าดิสก์ต่ออยู่ หรือสร้างโฟลเดอร์ก่อน")
 	errRight     = errors.New("บัญชีของโปรแกรมไม่มีสิทธิ์อ่าน เขียน หรือดูรายการในที่เก็บนี้")
 	errFull      = errors.New("ที่เก็บเต็ม")
-	errDisk      = errors.New("อ่านหรือเขียนโฟลเดอร์นี้ไม่ได้")
-	errOpen      = errors.New("คนอื่นเปิดไฟล์ในที่เก็บนี้ได้ ให้ปิดสิทธิ์อ่านของบัญชีอื่น หรือของคนที่ไม่ได้เข้าใช้")
+	errDisk      = errors.New("อ่านหรือเขียนโฟลเดอร์นี้ไม่ได้ หรือดิสก์ไม่ตอบ")
+	errOpen      = errors.New("คนอื่นเปิด แก้ ลบ หรือดูรายการไฟล์ในที่เก็บนี้ได้ ให้ปิดสิทธิ์ของบัญชีอื่น หรือของคนที่ไม่ได้เข้าใช้")
 	errNoAnswer  = errors.New("ติดต่อ S3 ไม่ได้ หรือไม่มีคำตอบในเวลาที่กำหนด ดูว่าเปิดอยู่ และเครื่องกับพอร์ตถูก")
 	errCertified = errors.New("ใบรับรอง HTTPS ของ S3 ใช้ไม่ได้")
 	errLogin     = errors.New("S3 ไม่รับบัญชีหรือรหัสนี้")
@@ -53,8 +54,9 @@ func KnownToLog() {
 	log.Known(ErrDamaged, "files: the file is not what was stored")
 	log.Known(ErrKey, "files: the key does not open this file")
 	log.Known(ErrName, "files: not a name of a stored file")
+	log.Known(ErrUnchecked, "files: not known whether others can get at the files there")
 	log.Known(ErrSize, "files: larger than 10 MB")
-	log.Known(ErrPixels, "files: a picture of more than 50 million pixels")
+	log.Known(ErrPixels, "files: a picture of more than 65 million pixels")
 	log.Known(ErrType, "files: not a JPEG, PNG, WebP or PDF")
 	log.Known(ErrBroken, "files: the end is missing or it cannot be read")
 	log.Known(ErrMoving, "files: a moving picture")
@@ -64,8 +66,8 @@ func KnownToLog() {
 	log.Known(errNoFolder, "files: there is no such folder, look whether the disk is there or create it")
 	log.Known(errRight, "files: the account of the program may not read, write or list there")
 	log.Known(errFull, "files: the storage is full")
-	log.Known(errDisk, "files: the folder cannot be read or written")
-	log.Known(errOpen, "files: others can read the files there, take that right away")
+	log.Known(errDisk, "files: the folder cannot be read or written, or the disk does not answer")
+	log.Known(errOpen, "files: others can read, change, delete or list the files there, take that right away")
 	log.Known(errNoAnswer, "files: S3 does not answer")
 	log.Known(errCertified, "files: the certificate of S3 is not valid")
 	log.Known(errLogin, "files: S3 refuses the account or its secret")
@@ -99,7 +101,10 @@ type place interface {
 	open(ctx context.Context, name string) ([]byte, error)
 	remove(ctx context.Context, name string) error
 	list(ctx context.Context) iter.Seq2[Kept, error]
-	// look is for what only this kind of place has to look after. A file with this name was just put there.
+	// tidy removes what interrupted writes left behind.
+	tidy(ctx context.Context) error
+	// look says errOpen when others can get at the files, and ErrUnchecked when that is not clear. A file with this
+	// name was just put there, and may be gone after.
 	look(ctx context.Context, name string) error
 }
 
@@ -205,26 +210,33 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 // comes in a moment: look at Modified.
 func (s *Store) List(ctx context.Context) iter.Seq2[Kept, error] { return s.place.list(ctx) }
 
-// Check tries everything that the program does with the storage, with a file that it removes again, and cleans up after
-// writes that were interrupted. Call it at the start, and before comparing rows with files.
+// Check cleans up after writes that were interrupted, and tries everything that the program does with the storage, with a
+// file that it removes again. Call it at the start, and before comparing rows with files: with ErrUnchecked the files
+// are there.
 func (s *Store) Check(ctx context.Context) error {
+	if err := s.place.tidy(ctx); err != nil { // first: it can be what fills the disk
+		return err
+	}
 	probe := make([]byte, 32)
 	_, _ = rand.Read(probe) // never fails
 	name := nameOf(probe)
-	if err := s.place.put(ctx, name, probe); err != nil {
-		return err
-	}
-	err := s.Verify(ctx, name)
+	err := s.place.put(ctx, name, probe)
 	if err == nil {
-		err = s.place.look(ctx, name)
+		err = s.Verify(ctx, name)
 	}
 	if err == nil {
 		for _, err = range s.List(ctx) {
 			break
 		}
 	}
-	if left := s.place.remove(ctx, name); err == nil {
-		err = left
+	if err == nil {
+		err = s.place.look(ctx, name)
+	}
+	// Also when the server stops meanwhile, or when put failed and may have stored it all the same.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer stop()
+	if left := s.place.remove(ctx, name); left != nil && (err == nil || errors.Is(err, ErrUnchecked)) {
+		return left
 	}
 	return err
 }

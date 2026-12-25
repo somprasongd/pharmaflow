@@ -13,7 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
-var errTwoStorages = errors.New("ตั้งทั้ง PF_FILES_DIR และ PF_FILES_S3_URL ให้เลือกอย่างเดียว เพราะไฟล์อยู่ได้ที่เดียว")
+var errTwoStorages = errors.New("ตั้ง PF_FILES_DIR พร้อมกับค่าที่ขึ้นต้นด้วย PF_FILES_S3_ ให้เหลืออย่างเดียว เพราะไฟล์อยู่ได้ที่เดียว")
 
 func knownFiles() {
 	files.KnownToLog()
@@ -57,9 +57,12 @@ func filesFolder() string {
 func tryStorage(ctx context.Context, store *files.Store) {
 	err := guarded(func() error { return store.Check(ctx) })
 	switch {
+	case ctx.Err() != nil: // the server is stopping
 	case err == nil:
-		log.Info(ctx, "pictures and files can be kept and opened")
-	case ctx.Err() == nil: // the server is not stopping
-		log.Error(ctx, "pictures and files cannot be kept or opened now. The shop can sell without them", log.Err(err))
+		log.Info(ctx, "pictures and files can be kept and opened, and others cannot get at them")
+	case errors.Is(err, files.ErrUnchecked):
+		log.Warn(ctx, "it is not known whether others can get at the pictures and files", log.Err(err))
+	default:
+		log.Error(ctx, "the storage of pictures and files is not in order. The shop can sell without it", log.Err(err))
 	}
 }

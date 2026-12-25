@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -31,6 +32,7 @@ var (
 var (
 	bucketName = regexp.MustCompile(`^/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/?$`)
 	hostName   = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`)
+	plainName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`) // a number would be an address
 	regionName = regexp.MustCompile(`^[A-Za-z0-9-]{1,40}$`)
 	accountID  = regexp.MustCompile(`^[!-+\--.0-~]{1,128}$`) // no comma and no slash: they have a meaning in the signature
 	secretText = regexp.MustCompile(`^[!-~]{1,128}$`)
@@ -41,7 +43,7 @@ var (
 type s3 struct {
 	bucket string // its address, without a slash at the end
 	client *http.Client
-	wait   time.Duration // for a whole call. A file can be on its way for a while
+	wait   time.Duration // without a byte in either direction. A slow line takes the time that it needs
 	sign   signer        // a function, so that printing an s3 does not show the account
 }
 
@@ -55,7 +57,7 @@ func S3(address, region, account, secret string) (*Store, error) {
 		at.Hostname() == "" || !hostName.MatchString(at.Host) || !bucketName.MatchString(at.Path) {
 		return nil, ErrAddress // the cause can hold the address, and somebody may have put a secret in it
 	}
-	if at.Scheme == "http" && !near(at.Hostname()) {
+	if ip, err := netip.ParseAddr(at.Hostname()); at.Scheme == "http" && (err == nil && !near(ip) || err != nil && !plainName.MatchString(at.Hostname())) {
 		return nil, ErrPlain
 	}
 	if !regionName.MatchString(region) || !accountID.MatchString(account) || !secretText.MatchString(secret) {
@@ -64,25 +66,53 @@ func S3(address, region, account, secret string) (*Store, error) {
 	if at.Port() == map[string]string{"https": "443", "http": "80"}[at.Scheme] { // it would not be in the signature of the server
 		at.Host = strings.TrimSuffix(at.Host, ":"+at.Port())
 	}
-	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableCompression: true, IdleConnTimeout: 90 * time.Second,
-		DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 15 * time.Second,
+	s := &s3{bucket: at.Scheme + "://" + at.Host + strings.TrimSuffix(at.Path, "/"), wait: time.Minute, sign: signature(region, account, secret)}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	if at.Scheme == "http" {
+		dialer.Control = onlyNear
 	}
-	return &Store{&s3{
-		bucket: at.Scheme + "://" + at.Host + strings.TrimSuffix(at.Path, "/"), wait: time.Minute, sign: signature(region, account, secret),
-		// It never goes where the answer says: that may be another machine.
-		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-	}}, nil
+	s.client = &http.Client{
+		// It never goes where the answer says, nor through the proxy of the machine: that would read what is sent with http.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			DisableCompression: true, TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second, // less than wait
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				conn, err := dialer.DialContext(ctx, network, address)
+				if err != nil {
+					return nil, err
+				}
+				return patient{conn, s.wait}, nil
+			},
+		},
+	}
+	return &Store{s}, nil
 }
 
-// near is a host that no other network lies between: this machine, a private address, or a name without a dot, as
-// the services of Docker Compose have.
-func near(host string) bool {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		return ip.IsLoopback() || ip.IsPrivate()
+// near is an address that no other network lies between: this machine or a private one.
+func near(ip netip.Addr) bool { return ip.Unmap().IsLoopback() || ip.Unmap().IsPrivate() }
+
+// onlyNear looks at the address that a name turned out to have, before anything is sent there.
+func onlyNear(_, address string, _ syscall.RawConn) error {
+	if at, err := netip.ParseAddrPort(address); err != nil || !near(at.Addr()) {
+		return ErrPlain
 	}
-	return !strings.Contains(host, ".")
+	return nil
+}
+
+// patient is a connection that ends when nothing moves for so long, in either direction.
+type patient struct {
+	net.Conn
+	wait time.Duration
+}
+
+func (p patient) Read(b []byte) (int, error) {
+	_ = p.SetDeadline(time.Now().Add(p.wait)) // when this fails, so does Read
+	return p.Conn.Read(b)
+}
+
+func (p patient) Write(b []byte) (int, error) {
+	_ = p.SetDeadline(time.Now().Add(p.wait))
+	return p.Conn.Write(b)
 }
 
 func (s *s3) put(ctx context.Context, name string, data []byte) error {
@@ -145,28 +175,33 @@ func (s *s3) list(ctx context.Context) iter.Seq2[Kept, error] {
 	}
 }
 
-// look asks for the file as somebody without an account.
+// tidy has nothing to do: S3 shows no file that is not whole.
+func (s *s3) tidy(context.Context) error { return nil }
+
+// look tries, as somebody without an account, what only this program may do. Only a clear no is one.
 func (s *s3) look(ctx context.Context, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, s.wait)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.bucket+"/"+name, nil)
-	if err != nil {
-		return &trouble{errStrange, err}
+	var unclear error
+	for _, ask := range [][2]string{{http.MethodGet, "/" + name}, {http.MethodGet, "?list-type=2"}, {http.MethodPut, "/" + name}, {http.MethodDelete, "/" + name}} {
+		request, err := http.NewRequestWithContext(ctx, ask[0], s.bucket+ask[1], nil)
+		if err != nil {
+			return &trouble{errStrange, err}
+		}
+		status := 0
+		if answer, err := s.client.Do(request); err == nil {
+			status = answer.StatusCode
+			_ = answer.Body.Close()
+		}
+		switch {
+		case status >= 200 && status < 300:
+			return &trouble{errOpen, nil}
+		case status != http.StatusUnauthorized && status != http.StatusForbidden:
+			unclear = ErrUnchecked
+		}
 	}
-	answer, err := s.client.Do(request)
-	if err != nil {
-		return &trouble{whyNoAnswer(err), err}
-	}
-	defer answer.Body.Close()
-	if answer.StatusCode < 300 {
-		return &trouble{errOpen, nil}
-	}
-	return nil
+	return unclear
 }
 
 func (s *s3) call(ctx context.Context, method, name string, query url.Values, data []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.wait)
-	defer cancel()
 	address := s.bucket
 	if name != "" {
 		address += "/" + name
@@ -187,12 +222,18 @@ func (s *s3) call(ctx context.Context, method, name string, query url.Values, da
 		return nil, &trouble{errNoAnswer, err}
 	}
 	if answer.StatusCode >= 200 && answer.StatusCode < 300 {
+		if answer.ContentLength < 0 && answer.TransferEncoding == nil { // it may have been cut, and nobody can tell
+			return nil, &trouble{errStrange, nil}
+		}
 		return body, nil
 	}
 	return nil, refusal(answer.StatusCode, body)
 }
 
 func whyNoAnswer(err error) error {
+	if errors.Is(err, ErrPlain) {
+		return ErrPlain
+	}
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return errCertified
 	}

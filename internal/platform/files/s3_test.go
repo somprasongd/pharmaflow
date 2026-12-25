@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -9,12 +10,15 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,6 +30,7 @@ func TestSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Not a secret of anybody: AWS made it up for that page. In one piece it would stop the search for real ones.
 	account, secret := "AKIAIOSFODNN7"+"EXAMPLE", "wJalrXUtnFEMI/K7MDENG/"+"bPxRfiCYEXAMPLEKEY"
 	signature("us-east-1", account, secret)(r, nameOf(nil), time.Date(2013, 5, 24, 0, 0, 0, 0, time.UTC))
 	if got := r.Header.Get("Authorization"); !strings.HasSuffix(got, "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7") {
@@ -121,8 +126,56 @@ func TestS3ThatDoesNotWork(t *testing.T) {
 		})
 	}
 	t.Run("files/S11 the real times", func(t *testing.T) {
-		if wait := of(t, "http://127.0.0.1:1").place.(*s3).wait; wait <= 0 || wait > time.Minute {
-			t.Error("a call may take", wait)
+		if s, f := of(t, "http://127.0.0.1:1").place.(*s3).wait, Folder("x").place.(*folder).wait; s <= 0 || s > time.Minute || f <= 0 || f > time.Minute {
+			t.Error("it waits for nothing", s, f)
+		}
+	})
+	t.Run("files/S11 cut without a word", func(t *testing.T) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = http.ReadRequest(bufio.NewReader(conn))
+			_, _ = conn.Write(append([]byte("HTTP/1.0 200 OK\r\n\r\n"), pdf[:20]...))
+		}()
+		if _, err := of(t, "http://"+l.Addr().String()).Open(t.Context(), nameOf(pdf)); !errors.Is(err, errStrange) || errors.Is(err, ErrDamaged) {
+			t.Error(err)
+		}
+	})
+	t.Run("files/S11 a slow line", func(t *testing.T) {
+		const wait, pause, times = 500 * time.Millisecond, 50 * time.Millisecond, 20
+		near, far := net.Pipe()
+		defer far.Close()
+		p := patient{near, wait}
+		answer := make(chan error, 1)
+		go func() { // waits for the answer from the beginning, as the client does
+			_, err := p.Read(make([]byte, 1))
+			answer <- err
+		}()
+		go func() {
+			for range times {
+				time.Sleep(pause)
+				_, _ = far.Read(make([]byte, 1))
+			}
+			_, _ = far.Write([]byte{1})
+		}()
+		for range times {
+			if _, err := p.Write([]byte{1}); err != nil {
+				t.Fatal("it is given up while it goes on:", err)
+			}
+		}
+		if err := <-answer; err != nil {
+			t.Error("the answer is given up while the question goes on:", err)
+		}
+		if _, err := p.Write([]byte{1}); !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Error("nobody reads, and it waits:", err)
 		}
 	})
 	t.Run("files/S11 a certificate that nobody knows", func(t *testing.T) {
@@ -172,17 +225,83 @@ func TestS3ThatDoesNotWork(t *testing.T) {
 			t.Error("a list without an end:", last)
 		}
 	})
-	t.Run("files/S12 everybody may read the bucket", func(t *testing.T) {
-		var stored []byte
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPut {
-				stored, _ = io.ReadAll(r.Body)
+	for _, c := range []struct {
+		stranger int
+		want     error
+	}{{403, nil}, {401, nil}, {200, errOpen}, {204, errOpen}, {500, ErrUnchecked}, {503, ErrUnchecked}, {429, ErrUnchecked}, {404, ErrUnchecked}, {307, ErrUnchecked}} {
+		t.Run(fmt.Sprint("files/S12 S3 says ", c.stranger, " to a stranger"), func(t *testing.T) {
+			s := of(t, pretend(t, func(*http.Request) int { return c.stranger }))
+			err := s.Check(t.Context())
+			if !errors.Is(err, c.want) || errors.Is(err, ErrUnavailable) != errors.Is(c.want, errOpen) {
+				t.Error(err)
 			}
-			_, _ = w.Write(stored)
-		}))
-		defer server.Close()
-		if err := of(t, server.URL).Check(t.Context()); !errors.Is(err, errOpen) {
+			if all := listed(t, s); len(all) != 0 {
+				t.Error("the file of the check is left")
+			}
+		})
+	}
+	t.Run("files/S12 the server stops during the check", func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		s := of(t, pretend(t, func(*http.Request) int { stop(); return 403 }))
+		if err := s.Check(ctx); err == nil {
+			t.Error("it did not stop")
+		}
+		if all := listed(t, s); len(all) != 0 {
+			t.Error("the file of the check is left")
+		}
+	})
+}
+
+// pretend is an S3 that keeps files for whoever has an account, and answers others with a status.
+func pretend(t *testing.T, stranger func(*http.Request) int) string {
+	t.Helper()
+	var one sync.Mutex
+	kept := map[string][]byte{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(stranger(r))
+			return
+		}
+		one.Lock()
+		defer one.Unlock()
+		name := strings.TrimPrefix(r.URL.Path, "/shop/")
+		switch {
+		case r.Method == http.MethodPut:
+			kept[name], _ = io.ReadAll(r.Body)
+		case r.Method == http.MethodDelete:
+			delete(kept, name)
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.RawQuery != "":
+			_, _ = io.WriteString(w, "<ListBucketResult>")
+			for name := range kept {
+				_, _ = io.WriteString(w, "<Contents><Key>"+name+"</Key></Contents>")
+			}
+			_, _ = io.WriteString(w, "</ListBucketResult>")
+		default:
+			_, _ = w.Write(kept[name])
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func TestWhereFilesGo(t *testing.T) {
+	t.Run("files/S11 not through the proxy of the machine", func(t *testing.T) {
+		if s := of(t, "http://rustfs:9000").place.(*s3); s.client.Transport.(*http.Transport).Proxy != nil {
+			t.Error("it asks for a proxy")
+		}
+	})
+	t.Run("files/S13 http to a name that is far away", func(t *testing.T) {
+		s := of(t, "http://rustfs:9000")
+		s.place.(*s3).bucket = "http://203.0.113.5:9/shop" // as if the name had led there
+		if _, err := s.Open(t.Context(), nameOf(pdf)); !errors.Is(err, ErrPlain) || !errors.Is(err, ErrUnavailable) {
 			t.Error(err)
+		}
+		for address, want := range map[string]error{"127.0.0.1:1": nil, "10.1.2.3:1": nil, "[::1]:1": nil, "[fd00::1]:1": nil, "[::ffff:192.168.1.5]:1": nil,
+			"203.0.113.5:1": ErrPlain, "[::ffff:203.0.113.5]:1": ErrPlain, "[2001:db8::1]:1": ErrPlain, "?": ErrPlain} {
+			if err := onlyNear("tcp", address, nil); !errors.Is(err, want) {
+				t.Error(address, err)
+			}
 		}
 	})
 }
@@ -215,6 +334,10 @@ func TestSettingsOfS3(t *testing.T) {
 		"http://files.example/shop":                   ErrPlain,
 		"http://203.0.113.5:9000/shop":                ErrPlain,
 		"http://s3.ap-southeast-1.amazonaws.com/shop": ErrPlain,
+		"http://3405803781:9000/shop":                 ErrPlain, // 203.0.113.5 written as one number
+		"http://0xcb007105:9000/shop":                 ErrPlain,
+		"http://0313.0.0161.05/shop":                  ErrPlain,
+		"http://[::ffff:203.0.113.5]:9000/shop":       ErrPlain,
 	} {
 		if _, err := S3(address, "us-east-1", "a", "b"); !errors.Is(err, want) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("files/S13 %s: %v, want %v", address, err, want)
@@ -227,17 +350,15 @@ func TestSettingsOfS3(t *testing.T) {
 	}
 }
 
-// rustFS is the server of the tests. The version is the one that docs/design/08-tech-stack.md names as tried.
-const rustFS = "rustfs/rustfs:1.0.1"
+// rustFS is the server of the tests, for amd64 and arm64: always this one, also when the name gets another. The version
+// is the one that docs/design/08-tech-stack.md names as tried.
+const rustFS = "rustfs/rustfs:1.0.1@sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c"
 
 // server returns the address and the account of an empty S3 server: the one that the settings name, or one in a
 // container of our own that is gone after the test.
 func server(t *testing.T) (address, account, secret string) {
 	t.Helper()
 	address = os.Getenv("PF_TEST_S3_URL")
-	if address == "none" {
-		t.Skip("PF_TEST_S3_URL is none: nothing here was tried with a real S3 server")
-	}
 	if address != "" {
 		return address, os.Getenv("PF_TEST_S3_KEY_ID"), os.Getenv("PF_TEST_S3_SECRET")
 	}
@@ -250,10 +371,10 @@ func server(t *testing.T) (address, account, secret string) {
 	}
 	// It ends by itself when the test is killed, and --rm also removes its data.
 	out, err := docker("run", "--detach", "--rm", "--publish", "127.0.0.1::9000", "--env", "RUSTFS_ACCESS_KEY", "--env", "RUSTFS_SECRET_KEY",
-		"--label", "pharmaflow.test=files", "--entrypoint", "timeout", rustFS, "300", "/entrypoint.sh", "rustfs")
+		"--label", "pharmaflow.test=files", "--entrypoint", "timeout", rustFS, "600", "/entrypoint.sh", "rustfs")
 	id := regexp.MustCompile(`(?m)^[0-9a-f]{64}$`).FindString(out)
 	if err != nil || id == "" {
-		t.Fatalf("the tests with a real S3 server did not run: start Docker, or set PF_TEST_S3_URL (see .env.example): %v\n%s", err, out)
+		t.Fatalf("the tests with a real S3 server did not run: start Docker, or set PF_TEST_S3_URL to an empty test server (see .env.example): %v\n%s", err, out)
 	}
 	t.Cleanup(func() {
 		if out, err := docker("rm", "--force", "--volumes", id); err != nil {
@@ -286,6 +407,9 @@ func TestRealS3(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if os.Getenv("PF_TEST_S3_URL") == "" {
+			return // the server goes, and the bucket with it
+		}
 		ctx := context.Background() // that of the test has ended
 		for file, err := range s.List(ctx) {
 			if err == nil {
@@ -338,6 +462,28 @@ func TestRealS3(t *testing.T) {
 		}
 		if after := len(listed(t, s)); after != before {
 			t.Error(before, "files became", after)
+		}
+	})
+	t.Run("files/S12 a stranger may do one thing", func(t *testing.T) {
+		policy := func(method, action, on string) {
+			t.Helper()
+			var text []byte
+			if action != "" {
+				text = fmt.Appendf(nil, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:%s"],"Resource":["arn:aws:s3:::%s%s"]}]}`, action, bucket, on)
+			}
+			if _, err := real.call(t.Context(), method, "", url.Values{"policy": {""}}, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for action, on := range map[string]string{"GetObject": "/*", "PutObject": "/*", "DeleteObject": "/*", "ListBucket": ""} {
+			policy(http.MethodPut, action, on)
+			if err := s.Check(t.Context()); !errors.Is(err, errOpen) {
+				t.Errorf("%s: %v", action, err)
+			}
+		}
+		policy(http.MethodDelete, "", "")
+		if err := s.Check(t.Context()); err != nil {
+			t.Error("after that:", err)
 		}
 	})
 	t.Run("files/S10 more files than one page of the server", func(t *testing.T) {

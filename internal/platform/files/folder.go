@@ -19,6 +19,7 @@ import (
 // folder in its place would take files that nobody finds again.
 type folder struct {
 	path string
+	wait time.Duration // for a step on the disk: one that is on a network may never answer
 	// A test looks at these two and makes them fail.
 	sync   func(*os.File) error
 	rename func(root *os.Root, from, to string) error
@@ -29,7 +30,7 @@ func Folder(path string) *Store {
 	if full, err := filepath.Abs(path); err == nil {
 		path = full
 	}
-	return &Store{&folder{path: path, sync: (*os.File).Sync, rename: (*os.Root).Rename}}
+	return &Store{&folder{path: path, wait: time.Minute, sync: (*os.File).Sync, rename: (*os.Root).Rename}}
 }
 
 // A file has such a name until all of it is on the disk.
@@ -38,8 +39,35 @@ var unfinished = regexp.MustCompile(`^incoming-[A-Z2-7]{26}$`)
 // abandoned is much longer than writing a file takes. Another server may be writing one while an upgrade overlaps.
 const abandoned = time.Hour
 
-// in opens the folder for work. Nothing outside of it can be reached through root, also not through a link.
-func (f *folder) in(work func(root *os.Root) error) error {
+// in does work in the folder, and waits for it no longer than f.wait after it began or last called going. Work that is
+// given up may still end later, so nobody may look at what it leaves in variables.
+func (f *folder) in(ctx context.Context, work func(root *os.Root, going func()) error) error {
+	if err := ctx.Err(); err != nil {
+		return &trouble{errDisk, err}
+	}
+	step, done := make(chan struct{}, 1), make(chan error, 1)
+	going := func() {
+		select {
+		case step <- struct{}{}:
+		default:
+		}
+	}
+	go func() { done <- f.inside(func(root *os.Root) error { return work(root, going) }) }()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-step:
+		case <-ctx.Done():
+			return &trouble{errDisk, ctx.Err()}
+		case <-time.After(f.wait):
+			return &trouble{errDisk, context.DeadlineExceeded}
+		}
+	}
+}
+
+// inside opens the folder. Nothing outside of it can be reached through root, also not through a link.
+func (f *folder) inside(work func(root *os.Root) error) error {
 	root, err := os.OpenRoot(f.path)
 	if err != nil {
 		if at, failed := os.Stat(f.path); errors.Is(failed, fs.ErrNotExist) || failed == nil && !at.IsDir() {
@@ -65,10 +93,10 @@ func whyDisk(err error) error {
 	return errDisk
 }
 
-func (f *folder) put(_ context.Context, name string, data []byte) error {
-	return f.in(func(root *os.Root) error {
-		temporary := "incoming-" + rand.Text()
-		file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+func (f *folder) put(ctx context.Context, name string, data []byte) error {
+	return f.in(ctx, func(root *os.Root, _ func()) error {
+		temporary := "incoming-" + rand.Text() // nobody can guess it, so it is not there yet
+		file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE, 0o600)
 		if err != nil {
 			return err
 		}
@@ -116,19 +144,22 @@ func read(root *os.Root, name string) ([]byte, error) {
 	return readAll(file)
 }
 
-func (f *folder) open(_ context.Context, name string) (data []byte, err error) {
-	err = f.in(func(root *os.Root) error {
+func (f *folder) open(ctx context.Context, name string) ([]byte, error) {
+	var data []byte
+	if err := f.in(ctx, func(root *os.Root, _ func()) (err error) {
 		data, err = read(root, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return ErrMissing
 		}
 		return err
-	})
-	return data, err
+	}); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
-func (f *folder) remove(_ context.Context, name string) error {
-	return f.in(func(root *os.Root) error {
+func (f *folder) remove(ctx context.Context, name string) error {
+	return f.in(ctx, func(root *os.Root, _ func()) error {
 		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -141,24 +172,32 @@ func (f *folder) remove(_ context.Context, name string) error {
 
 func (f *folder) list(ctx context.Context) iter.Seq2[Kept, error] {
 	return func(yield func(Kept, error) bool) {
-		if err := f.each(ctx, names, func(_ *os.Root, info fs.FileInfo) (bool, error) {
-			return yield(Kept{info.Name(), info.ModTime()}, nil), nil
+		var all []Kept
+		if err := f.each(ctx, names, func(_ *os.Root, info fs.FileInfo) error {
+			all = append(all, Kept{info.Name(), info.ModTime()})
+			return nil
 		}); err != nil {
 			yield(Kept{}, err)
+			return
+		}
+		for _, file := range all {
+			if !yield(file, nil) {
+				return
+			}
 		}
 	}
 }
 
-// each calls use for every file with such a name, until it returns false. Anything else in the folder is not ours.
-func (f *folder) each(ctx context.Context, named *regexp.Regexp, use func(*os.Root, fs.FileInfo) (bool, error)) error {
-	return f.in(func(root *os.Root) error {
+// each calls use for every file with such a name. Anything else in the folder is not ours.
+func (f *folder) each(ctx context.Context, named *regexp.Regexp, use func(*os.Root, fs.FileInfo) error) error {
+	return f.in(ctx, func(root *os.Root, going func()) error {
 		at, err := root.Open(".")
 		if err != nil {
 			return err
 		}
 		defer at.Close()
 		for {
-			entries, end := at.ReadDir(1000)
+			entries, end := at.ReadDir(100)
 			for _, e := range entries {
 				if !named.MatchString(e.Name()) {
 					continue
@@ -167,10 +206,10 @@ func (f *folder) each(ctx context.Context, named *regexp.Regexp, use func(*os.Ro
 				if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 					continue
 				}
-				if err != nil {
-					return err
+				if err == nil {
+					err = use(root, info)
 				}
-				if more, err := use(root, info); err != nil || !more {
+				if err != nil {
 					return err
 				}
 			}
@@ -180,31 +219,43 @@ func (f *folder) each(ctx context.Context, named *regexp.Regexp, use func(*os.Ro
 			if err := errors.Join(end, ctx.Err()); err != nil {
 				return err
 			}
+			going()
 		}
 	})
 }
 
-// look removes what interrupted writes left behind, and looks whether other accounts can read a file: some disks and
-// shares give all files the same rights. Windows does not say it this way: docs/design/08-tech-stack.md section 11.
-func (f *folder) look(ctx context.Context, name string) error {
-	err := f.each(ctx, unfinished, func(root *os.Root, info fs.FileInfo) (bool, error) {
+func (f *folder) tidy(ctx context.Context) error {
+	return f.each(ctx, unfinished, func(root *os.Root, info fs.FileInfo) error {
 		if time.Since(info.ModTime()) < abandoned {
-			return true, nil
+			return nil
 		}
-		err := root.Remove(info.Name())
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+		if err := root.Remove(info.Name()); !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
-		return true, err
+		return nil
 	})
-	if err != nil || runtime.GOOS == "windows" {
-		return err
+}
+
+// look goes through the rights of the folder and of every file: some disks and shares give all files the same rights,
+// and files that come out of a backup may have others. Windows does not say it this way.
+func (f *folder) look(ctx context.Context, _ string) error {
+	if runtime.GOOS == "windows" {
+		return ErrUnchecked
 	}
-	return f.in(func(root *os.Root) error {
-		info, err := root.Lstat(name)
-		if err == nil && info.Mode().Perm()&0o077 != 0 {
+	open := func(info fs.FileInfo, rights fs.FileMode) error {
+		if info.Mode().Perm()&rights != 0 {
 			return &trouble{errOpen, nil}
 		}
+		return nil
+	}
+	if err := f.in(ctx, func(root *os.Root, _ func()) error {
+		info, err := root.Stat(".")
+		if err != nil {
+			return err
+		}
+		return open(info, 0o022)
+	}); err != nil {
 		return err
-	})
+	}
+	return f.each(ctx, names, func(_ *os.Root, info fs.FileInfo) error { return open(info, 0o077) })
 }

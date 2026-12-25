@@ -133,7 +133,7 @@ func TestWhereAPictureWasTaken(t *testing.T) {
 		mime  string
 		dirty []byte
 	}{
-		"JPEG": {"image/jpeg", slices.Concat(plainJPEG[:2], segment(0xe0, "JFXX\x00"+taken), segment(0xe1, "Exif\x00\x00"+string(exif(binary.LittleEndian, 6))),
+		"JPEG": {"image/jpeg", slices.Concat(plainJPEG[:2], segment(0xe0, "JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x01\x01"+taken), segment(0xe0, "JFXX\x00"+taken), segment(0xe1, "Exif\x00\x00"+string(exif(binary.LittleEndian, 6))),
 			segment(0xe1, "http://ns.adobe.com/xap/1.0/\x00"+taken), segment(0xe2, "MPF\x00"+taken), segment(0xed, taken), segment(0xfe, taken), plainJPEG[2:], []byte(taken), plainJPEG)},
 		"JPEG of a camera that writes the other way": {"image/jpeg", slices.Concat(plainJPEG[:2], segment(0xe1, "Exif\x00\x00"+string(exif(binary.BigEndian, 6))), plainJPEG[2:])},
 		"PNG": {"image/png", slices.Concat(plainPNG[:header], chunkPNG("eXIf", string(exif(binary.BigEndian, 6))), chunkPNG("tEXt", "Comment\x00"+taken),
@@ -217,6 +217,7 @@ func TestWhatIsAccepted(t *testing.T) {
 		"a WebP without its picture":      {riff(large("\x00")), ErrBroken},
 		"a moving WebP":                   {riff(large("\x02"), chunkWebP("ANIM", "123456")), ErrMoving},
 		"a moving WebP that hides it":     {riff(large("\x00"), chunkWebP("ANMF", "123456")), ErrMoving},
+		"a moving PNG":                    {slices.Concat(pic[:33], chunkPNG("acTL", "\x00\x00\x00\x02\x00\x00\x00\x00"), pic[33:]), ErrMoving},
 		"a JPEG with too many dots":       {hugeJPEG, ErrPixels},
 		"a PNG with too many dots":        {hugePNG, ErrPixels},
 		"a WebP with too many dots":       {riff(chunkWebP("VP8X", "\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff"), webp[12:]), ErrPixels},
@@ -248,6 +249,56 @@ func TestWhatIsAccepted(t *testing.T) {
 		in := slices.Concat([]byte("%PDF-"), bytes.Repeat([]byte(" "), MaxSize-10), []byte("%%EOF"))
 		if out, mime, err := accept(bytes.NewReader(in)); err != nil || mime != "application/pdf" || len(out) != MaxSize {
 			t.Error(mime, err)
+		}
+	})
+	t.Run("files/S5 blanks that other programs leave", func(t *testing.T) {
+		blanks := bytes.Repeat([]byte("\x00\r\n"), 1000)
+		around := slices.Concat([]byte("\r\n"), pdf, blanks)
+		if out, mime, err := accept(bytes.NewReader(around)); err != nil || mime != "application/pdf" || !bytes.Equal(out, around) {
+			t.Error("a PDF:", mime, err)
+		}
+		first := 4 + int(binary.BigEndian.Uint16(jpg[4:])) // where the first segment ends
+		between := slices.Concat(jpg[:first], make([]byte, 5), jpg[first:])
+		if out, _, err := accept(bytes.NewReader(between)); err != nil || !bytes.Equal(out, jpg) {
+			t.Error("a JPEG:", err)
+		}
+	})
+	t.Run("files/S5 the largest pictures of phones", func(t *testing.T) {
+		for size, want := range map[[2]int]error{{8064, 6048}: nil, {8192, 6144}: nil, {9248, 6944}: nil, {12000, 9000}: ErrPixels, {16320, 12240}: ErrPixels} {
+			if err := sized(size[0], size[1]); !errors.Is(err, want) {
+				t.Error(size, err)
+			}
+		}
+	})
+	t.Run("files/S5 a picture that says its direction many times", func(t *testing.T) {
+		// The shortest way to say it is shorter than ours.
+		short := "II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"
+		many := func(one []byte, room int) []byte { return bytes.Repeat(one, (MaxSize-room)/len(one)) }
+		more := chunkWebP("EXIF", short)
+		one, two := chunkPNG("eXIf", short), chunkPNG("IDAT", strings.Repeat("x", 1000))
+		full := slices.Concat(pic[:33], one, chunkPNG("IDAT", strings.Repeat("x", MaxSize-33-len(one)-12-12)), chunkPNG("IEND", ""))
+		if len(full) != MaxSize {
+			t.Fatal(len(full))
+		}
+		for name, c := range map[string]struct {
+			in   []byte
+			want error
+		}{
+			"PNG":             {slices.Concat(pic[:33], many(one, 2000), two, chunkPNG("IEND", "")), nil},
+			"WebP":            {riff(large("\x08"), webp[12:], many(more, 2000)), nil},
+			"PNG up to 10 MB": {full, ErrSize},
+		} {
+			s := Folder(t.TempDir())
+			file, err := s.Put(t.Context(), bytes.NewReader(c.in))
+			if !errors.Is(err, c.want) {
+				t.Errorf("%s: %v", name, err)
+			}
+			if err != nil {
+				continue
+			}
+			if got, err := s.Open(t.Context(), file.Name); err != nil || bytes.Count(got, []byte("MM\x00\x2a")) != 1 {
+				t.Errorf("%s: it is stored and does not open, or says it more than once: %v", name, err)
+			}
 		}
 	})
 	t.Run("files/S5 the sending side stops halfway", func(t *testing.T) {
