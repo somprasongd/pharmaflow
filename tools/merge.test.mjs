@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { openIn, questions } from './merge.mjs'
+import { questions } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { reportOf, review } from './review.mjs'
+import { openIn, reportOf, review } from './review.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
   const w = work(t)
