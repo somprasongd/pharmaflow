@@ -335,7 +335,9 @@ func TestCompareWithoutTheStorage(t *testing.T) {
 	for what, broken := range map[string]place{"it gives back something else": garbled, "there is no folder": Folder(t.TempDir() + "/gone").place, "the list breaks off": &partly{works}} {
 		s.store.place = broken
 		run(t, owner, goOn)
-		compare(t, s)
+		if err := s.Compare(t.Context()); err != nil {
+			t.Errorf("files/S39 %s: %v", what, err)
+		}
 		if got := text(t, owner, outcome); got != "unreachable f 0 0 0 0" {
 			t.Errorf("files/S39 %s: %s", what, got)
 		}
