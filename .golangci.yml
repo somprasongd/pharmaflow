@@ -22,6 +22,10 @@ linters:
         - pattern: \.(Exec|ExecParams|ExecPrepared|ExecStatement|Query|QueryRow|SendBatch|CopyFrom|CopyTo|SendQuery\w+|SendPrepare|(Exec|Query|QueryRow|Prepare)Context)$ # an interface of ours around a connection
           pkg: ^github\.com/somprasongd/pharmaflow(/|$)
           msg: write the SQL in queries.sql and call what sqlc generates
+        # The one place that needs it is excepted in internal/platform/jobs/jobs.go, with the reason.
+        - pattern: \.(Where|Exec|QueryRow)$ # River puts this text into its own SQL as it is
+          pkg: ^github\.com/riverqueue/river(/|$)
+          msg: River runs this text as SQL, so use its other conditions or write the SQL in queries.sql
     nolintlint:
       require-explanation: true
       require-specific: true
