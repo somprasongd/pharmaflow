@@ -279,7 +279,10 @@ test('SYS-03/S57 the shop account is left only with the login of an owner', asyn
   expect(sent).toEqual([{ path: '/api/device/sign-out', body: account }])
   expect([find('[role=dialog] [role=alert]').textContent?.includes('ไม่ถูกต้อง'), done]).toEqual([true, 0])
   replies['/api/device/sign-out'] = refuse(429, 'password_paused', 'ใส่ผิดหลายครั้งจึงพักไว้ก่อน', { retryAfterSeconds: 60 })
+  // Here the sum of the clock and 60 seconds, less the clock, is a little more than 60 seconds.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(8000.1)
   await push('ออกจากบัญชี')
+  clock.mockRestore()
   expect(find('[role=dialog] [role=timer]').textContent).toContain('1:00')
   await push('ออกจากบัญชี')
   expect([sent.length, done]).toEqual([2, 0])
