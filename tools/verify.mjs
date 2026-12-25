@@ -223,10 +223,11 @@ export function gatesFor(root, change, needs, remember, does = real) {
     [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
     needs.generate && [{ ...step('โค้ดที่สร้างอัตโนมัติ', reads.generated, () => upToDate(root, () => does.generate(root))), writes: (f) => isGenerated(f) || /^go\.(mod|sum)$/.test(f) }],
     does.checks(root).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
-    !needs.docsOnly && [
-      step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
-      needs.web !== 'none' && { name: 'การทดสอบเว็บ', run: (parts) => does.webTests(root, remember, needs.web === 'changed' ? change.base : undefined, parts) },
-      step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
+    [
+      !needs.docsOnly && step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
+      // Also after a change in documents alone, and again after a change in any file: a web test may read it.
+      step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
+      !needs.docsOnly && step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
     ].filter(Boolean),
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
   ].filter(Boolean)

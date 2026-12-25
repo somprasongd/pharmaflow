@@ -1,13 +1,14 @@
 // Tests of when an earlier result must not be used. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
-import { readsOfTests, realVitest, webTests } from './web-tests.mjs'
+import { realVitest, vitestRun, webTests } from './web-tests.mjs'
 
 const quiet = () => {}
 
@@ -15,7 +16,7 @@ test('gate/S14 a result is not used when something the step reads changed', asyn
   const r = shop(t)
   await verified(r)
   r.write('internal/a.go', 'package a\n\nconst A = 1\n')
-  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'vulnerabilities', 'build'])
+  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'build'])
   for (const file of ['compose.yaml', 'something/new.txt', 'tools/steps.mjs']) {
     r.write(file, 'changed\n')
     assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'build'], file)
@@ -56,20 +57,6 @@ test('gate/S14 which files a step reads', (t) => {
 
   const stop = checks(root).find((c) => c.name === 'tools/shortcuts.test.mjs')
   assert.deepEqual(['.claude/settings.json', 'tools/shortcuts.mjs', '.claude/skills/x/SKILL.md'].map(stop.reads), [true, true, false])
-
-  const files = { 'web/src/a.test.ts': "import './a'", 'web/src/a.ts': '', 'web/src/b.ts': '', 'web/src/c.test.ts': "import './c'", 'web/src/c.ts': "import.meta.glob('./*.ts')", 'web/src/a.css': '', 'web/vite.config.ts': '' }
-  for (const [f, text] of Object.entries(files)) r.write(f, `${text}\n`)
-  const tests = readsOfTests(r.root, Object.keys(files))
-  const of = (test) => Object.keys(files).filter(tests.get(test))
-  assert.deepEqual(of('web/src/a.test.ts'), ['web/src/a.test.ts', 'web/src/a.ts', 'web/src/a.css', 'web/vite.config.ts'])
-  assert.deepEqual(of('web/src/c.test.ts'), Object.keys(files), 'the paths do not show what it reads')
-  for (const text of ["import './b.js'", 'import(`./b.ts`)', "import fs from 'fs'", "import { b, // the shop's own\n} from './b'", "vi.mock('./b')", "new URL('./b.ts', import.meta.url)"]) {
-    r.write('web/src/a.ts', text)
-    assert.ok(readsOfTests(r.root, Object.keys(files)).get('web/src/a.test.ts')('web/src/b.ts'), text)
-  }
-  r.write('web/src/a.ts', '')
-  r.write('web/vite.config.ts', "test: { setupFiles: ['./src/b.ts'] }")
-  assert.ok(readsOfTests(r.root, Object.keys(files)).get('web/src/a.test.ts')('web/src/b.ts'), 'set up for every test')
 })
 
 test('gate/S14 results are not kept when the code moves or the web tests end in an error', async (t) => {
@@ -118,4 +105,114 @@ test('gate/S14 Vitest reports errors outside the tests', async (t) => {
   r.write('web/b.test.ts', `${head}test('b', () => {})\n`)
   const empty = await realVitest(r.root, tests)
   assert.deepEqual([...empty.results].sort(), [['web/a.test.ts', false], ['web/b.test.ts', true]], 'a file without tests did not pass')
+})
+
+const checksA = "import { expect, test } from 'vitest'\nimport { a } from './a'\ntest('a', () => { expect(a).toBe(1) })\n"
+
+// Runs make verify with the web tests as they are, and other gates that do nothing. The files are on main.
+function vitestRepo(t, files) {
+  const r = repo(t)
+  symlinkSync(join(root, 'node_modules'), join(r.root, 'node_modules'), 'junction')
+  r.write('.gitignore', '/.verify/\nnode_modules\n')
+  for (const [f, text] of Object.entries(files)) r.write(f, text)
+  r.commit('files')
+  r.git('branch', '--force', 'main')
+  const web = async (at = r.root) => {
+    const { receipt, text } = await verified({ root: at }, {}, {}, { webTests })
+    return { ok: Boolean(receipt), text: text.slice(text.indexOf('การทดสอบเว็บ')) }
+  }
+  return { ...r, web }
+}
+
+test('gate/S24 a web test that did not run does not count as passed', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n', 'web/src/c.test.ts': checksA.replace('./a', './c'), 'web/src/c.ts': 'export const a = 1\n' })
+  const link = `${r.root}-link`
+  symlinkSync(r.root, link, 'junction')
+  t.after(() => rmSync(link))
+  for (const at of [r.root, link]) {
+    r.write('web/src/a.ts', 'export const a = 2\n')
+    const failed = await r.web(at)
+    assert.equal(failed.ok, false)
+    assert.match(failed.text, /FAIL +src\/a\.test\.ts/, at)
+    r.write('web/src/a.ts', `export const a = 1\n// good again in ${at}\n`)
+    const good = await r.web(at)
+    assert.ok(good.ok && /รัน 2 ไฟล์/.test(good.text), good.text)
+  }
+
+  const missing = /Vitest ไม่ได้รัน web\/src\/a\.test\.ts$/m
+  r.write('web/vitest.config.mjs', "export default { test: { exclude: ['**/a.test.ts'] } }\n")
+  const left = await r.web()
+  assert.ok(!left.ok && missing.test(left.text), left.text)
+  r.write('web/src/c.ts', 'export const a = 2\n')
+  const both = await r.web()
+  assert.ok(!both.ok && /FAIL +src\/c\.test\.ts/.test(both.text) && missing.test(both.text), both.text)
+
+  r.remove('web/src/a.test.ts', 'web/src/c.test.ts')
+  const none = await r.web()
+  assert.ok(none.ok && /รัน 0 ไฟล์/.test(none.text), 'the repo has no web test')
+})
+
+test('gate/S25 every web test runs again after a change in any file', async (t) => {
+  const r = shop(t)
+  r.commit('files')
+  r.git('branch', '--force', 'main')
+  const ran = async (file) => {
+    r.write(file, 'changed\n')
+    const web = async () => (await verified(r)).calls.filter((c) => c.includes('web tests')).map((c) => c.split(': ')[1])
+    assert.deepEqual(await web(), ['sale.test.tsx stock.test.tsx'], file)
+    assert.deepEqual(await web(), [], `${file}, with nothing changed since`)
+  }
+  // The document comes first, so the change is only a document.
+  for (const file of ['docs/a.md', 'spikes/a/a.txt', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'internal/a.go', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
+})
+
+test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
+  const r = vitestRepo(t, {
+    'web/src/part.css': '.a { color: red }\n',
+    'web/src/whole.css': "@import './part.css';\n",
+    'web/src/whole.test.ts': "import { expect, test } from 'vitest'\nimport css from './whole.css?inline'\ntest('a', () => { expect(css).toContain('color'); expect(css).not.toContain('bad') })\n",
+    'web/vitest.config.mjs': 'export default { test: { css: true } }\n',
+  })
+  r.write('docs/a.md', 'a\n')
+  const good = await r.web()
+  assert.ok(good.ok, good.text)
+  r.write('web/src/part.css', '.bad { color: red }\n')
+  assert.match((await r.web()).text, /FAIL +src\/whole\.test\.ts/)
+})
+
+test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
+  const r = vitestRepo(t, { 'a.go': 'package a\n', 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
+  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  const kept = join(r.root, 'kept')
+  mkdirSync(kept)
+  // The database is never asked for.
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
+  delete env.NODE_TEST_CONTEXT
+  assert.match(spawnSync(process.execPath, ['tools/test.mjs'], { cwd: r.root, encoding: 'utf8', env }).stdout, /Test Files +1 passed/)
+  assert.deepEqual(readdirSync(kept), [])
+  const { scripts } = JSON.parse(readFileSync(join(root, 'web/package.json'), 'utf8'))
+  assert.deepEqual(scripts.test.split(' '), ['vitest', ...vitestRun().slice(1)])
+})
+
+test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.ts': 'export const a = 1\n', 'web/src/b.ts': 'export const a = 1\n' })
+  const skipped = /ข้ามทั้งไฟล์.*: web\/src\/a\.test\.ts$/m
+  const body = '{ expect(a).toBe(2) }'
+  for (const text of [`test('a', ({ skip }) => { skip(); expect(a).toBe(2) })`, `test('a', (ctx) => { ctx.skip(); expect(a).toBe(2) })`, `test.skip('a', () => ${body})`, `describe.skip('a', () => { test('a', () => ${body}) })`, "test.todo('a')", `beforeEach((ctx) => ctx.skip())\ntest('a', () => ${body})`]) {
+    r.write('web/src/a.test.ts', `import { beforeEach, describe, expect, test } from 'vitest'\nimport { a } from './a'\n${text}\n`)
+    const { ok, text: said } = await r.web()
+    assert.ok(!ok && skipped.test(said), said)
+  }
+  r.write('web/src/b.test.ts', checksA.replace('./a', './b').replace('toBe(1)', 'toBe(2)'))
+  const both = await r.web()
+  assert.ok(!both.ok && /FAIL +src\/b\.test\.ts/.test(both.text) && skipped.test(both.text), both.text)
+  r.remove('web/src/b.test.ts')
+  r.write('web/src/a.test.ts', `${checksA}test.skip('b', () => {})\n`)
+  const some = await r.web()
+  assert.ok(some.ok, 'one test ran, and the skipped one is on the list for the owner')
+})
+
+test('gate/S14 the tests of the web gate run again after an update of Vitest or a change of npm test', () => {
+  const { reads } = checks(root).find((c) => c.name === 'tools/gate-memory.test.mjs')
+  assert.ok(reads('package-lock.json') && reads('web/package.json'))
 })
