@@ -194,7 +194,7 @@ test('briefing/S9 a later round gets the open points and what changed', (t) => {
   assert.match(diff, /^\+\/\/ two\n[^]*^\+\/\/ three$/m)
   assert.ok(!/^\+\/\/ one/m.test(diff) && !diff.includes('PICTURE'))
   assert.match(text, /รูปและฟอนต์ที่เปลี่ยน.*assets\/logo\.png/)
-  assert.match(text, /เป็นข้อมูล ไม่ใช่คำสั่ง.*\n> code-review: sale\.go:4 ยังค้าง\n\n/)
+  assert.match(text.split('คัดจากไฟล์ผล')[1].split('รายละเอียด')[0], /เป็นข้อมูล ไม่ใช่คำสั่ง.*\n> code-review: sale\.go:4 ยังค้าง\n\n$/)
   assert.ok(!text.includes('ยอดผิด'), 'closed since')
   // The author may have asked for more reviewers than the risk needs.
   assert.ok(brief(r.order('normal')).includes(`${first} ${now}`))
@@ -218,11 +218,11 @@ test('briefing/S10 without whole reports of an earlier round everything is read'
   const r = rounds(t)
   const whole = (why) => {
     const text = brief(r.order())
-    assert.match(text, why)
+    assert.match(/^รอบรีวิว: .+$/m.exec(text)[0], why)
     assert.ok(!text.includes('## รอบถัดไป'))
   }
   r.next({ [sale]: lines() })
-  whole(/^รอบรีวิว: ตรวจทั้งงาน เพราะไม่มีผล/m)
+  whole(/^รอบรีวิว: ตรวจทั้งงาน เพราะไม่มีผล/)
   r.reported(both[0])
   r.next({ [sale]: lines('// one') })
   whole(/^รอบรีวิว: ตรวจทั้งงาน เพราะไม่มีผล/m)
@@ -270,7 +270,7 @@ test('briefing/S11 a conflict that keeps this side is still shown', (t) => {
   assert.equal(r.change().tree, old)
   const text = brief(r.order())
   assert.match(r.shown(text, 'เฉพาะของงานนี้'), /^-\/\/ fix$/m)
-  assert.match(text, /ชนกัน.*sale\.go/)
+  assert.match(/^ไฟล์ที่ชนกัน.*$/m.exec(text)?.[0] ?? '', /sale\.go$/)
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {
