@@ -20,7 +20,7 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 
 1. **ฐานกลางมีไว้ให้คัดลอก** ร้านแก้ไม่ได้ และของที่ร้านเพิ่มเองไม่เข้าฐานกลาง
 2. **สินค้าเป็นสำเนาครบทุกช่อง** ฐานกลางเปลี่ยนแล้วสินค้าไม่เปลี่ยน ร้านเห็นเป็นงานค้างแล้วเลือกเอง
-3. **ยาเชื่อมกับฉลากและคำเตือนผ่านตัวยา** ไม่ต้องผูกทีละยี่ห้อ สินค้าที่ร้านเพิ่มเองจึงเชื่อมได้ถ้าระบุตัวยา
+3. **ยาเชื่อมกับฉลากและคำเตือนผ่านตัวยา** ไม่คัดลอกข้อความมาเก็บที่สินค้า (เจ้าของตัดสิน 25 ธ.ค. 2569) และไม่ต้องผูกทีละยี่ห้อ สินค้าที่ร้านเพิ่มเองจึงเชื่อมได้ถ้าระบุตัวยา
 4. **ข้อมูลกลางเก็บเป็นฉบับ** แก้แล้วได้ฉบับใหม่ ฉบับเดิมไม่เปลี่ยน
 
 ## 2. สินค้ากลาง (`drugref`)
@@ -128,7 +128,6 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 - **แหล่งอื่นที่น่าจะแทน TMT ได้: ทะเบียนยาของ อย.** ลองเปิดดู 25 ธ.ค. 2569
   - [บริการค้นข้อมูลผลิตภัณฑ์ยา](https://data.go.th/dataset/web-service-drug-reg) ตอบจริง ให้ชื่อ เลขทะเบียน ประเภทยา สถานะทะเบียน ผู้รับอนุญาต และผู้ผลิต · หน้ารายละเอียดของแต่ละทะเบียนมีช่องรูปแบบยา ตัวยา และปริมาณต่อหน่วย · ไม่พบบาร์โค้ด
   - ค้นได้ทีละเลขทะเบียน ไม่พบไฟล์ทั้งชุด และชุดข้อมูลเขียนว่า "License not specified" แม้[เงื่อนไขของ data.go.th](https://data.go.th/pages/dga-open-government-license) อนุญาตให้คัดลอก แจกจ่าย และรวมกับข้อมูลอื่นได้เมื่ออ้างที่มา · **รอยืนยัน** ให้ขอไฟล์ทั้งชุดและคำยืนยันจาก อย. ก่อนใช้ ไม่ไล่ดึงจากหน้าเว็บ
-- **ต่างจากที่เคยตัดสินไว้ รอเจ้าของเคาะ**: [ADR 0025](../adr/0025-ingredient-is-the-link.md) และ [02](02-flows-rules.md) ข้อ 7 ให้คัดลอกข้อความฉลากมาเก็บที่สินค้า แบบนี้เชื่อมไปที่ฉลากฉบับที่ร้านยอมรับแทน ฉลากไม่เปลี่ยนเองเหมือนกัน แต่ไม่ต้องเก็บซ้ำทุกสินค้า
 - คำแปลของฉบับที่ร้านยอมรับไว้ แก้แล้วใช้ได้ทันทีตาม [ADR 0020](../adr/0020-unreviewed-label-translations.md) แต่ 02 ข้อ 7 ให้แสดงให้เทียบ ต้องเลือกหนึ่งทาง
 - บาร์โค้ดไทยขึ้นต้น 885 ยังผ่านด่านตรวจของ repo ไม่ได้ ต้องตัดสินก่อนออกข้อมูลจริง
 - **ทางแจ้งเรื่องด่วน** ให้ร้านที่ยังไม่อัปเดตโปรแกรม และการกั้นพิมพ์เมื่อมีเรื่องเร่งด่วน ยังไม่ได้ทำ
@@ -186,3 +185,68 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 - ไม่มีชนิดสำหรับยาสูบและเครื่องดื่มแอลกอฮอล์ ([04](04-legal.md))
 - **ภาษีของฝากขาย รอยืนยันกับผู้ทำบัญชี**: กรมสรรพากรเคยตอบว่าผู้ผลิตที่จด VAT ส่งของไปฝากห้างหรือร้านสะดวกซื้อถือเป็นการขายตั้งแต่ส่งมอบ เว้นแต่ทำสัญญาตั้งตัวแทนตามประกาศ ([กค 0702/7981](https://rd.go.th/54151.html)) ใบสรุปยอดและการจ่ายคืนผู้ฝากยังไม่ได้ออกแบบ
 - **ยังไม่รู้** ว่ารับฝากขาย*ยา*ได้หรือไม่ ก่อนยืนยันให้ใช้กับของที่ไม่ใช่ยาเท่านั้น
+
+## 8. ER diagram
+
+ตัดตารางย่อยออกเพื่อให้อ่านได้ ชื่อช่องครบอยู่ใน [spike 03](../../spikes/03-central-catalogue/README.md) · เส้นประคือเชื่อมด้วยค่าที่คิดจากตัวยา ไม่ใช่ foreign key
+
+### สินค้ากลาง → สินค้าของร้าน
+
+```mermaid
+erDiagram
+  item_category ||--o{ item_revision : ""
+  item ||--|{ item_revision : ""
+  item_revision ||--o{ item_ingredient : ""
+  ingredient ||--o{ item_ingredient : ""
+  item ||--|{ item_unit : ""
+  item_unit ||--o{ item_barcode : ""
+  item_revision |o--o{ product : "copy"
+  item_unit |o--o{ product_unit : "copy"
+  item_barcode |o--o{ product_barcode : "copy"
+  product ||--o{ product_ingredient : ""
+  ingredient |o--o{ product_ingredient : ""
+  product ||--|{ product_unit : ""
+  product_unit ||--o{ product_barcode : ""
+```
+
+### ราคาและสต็อกของแต่ละสาขา
+
+```mermaid
+erDiagram
+  shop ||--o{ shop_product : ""
+  product ||--o{ shop_product : ""
+  product ||--|{ product_unit : ""
+  product_unit ||--o{ product_price : ""
+  shop ||--o{ product_price : ""
+  product ||--o{ lot : ""
+  shop ||--o{ lot : ""
+  lot ||--o{ stock_balance : ""
+  lot ||--o{ stock_movement : ""
+  lot ||--o{ serial : ""
+  product ||--o{ consignment_term : ""
+```
+
+### ฉลาก คำเตือน และยาตีกัน
+
+```mermaid
+erDiagram
+  content ||--|{ content_revision : ""
+  content_revision ||--o| label : ""
+  content_revision ||--o| phrase : ""
+  content_revision ||--o| warning : ""
+  content_revision ||--o| interaction : ""
+  label ||--|{ label_line : ""
+  content ||--o{ label_line : "phrase"
+  phrase ||--o{ phrase_translation : ""
+  warning ||--|{ warning_ingredient : ""
+  interaction ||--|{ interaction_pair : ""
+  ingredient ||--o{ warning_ingredient : ""
+  ingredient ||--o{ interaction_pair : ""
+  content_revision ||--o{ content_acceptance : ""
+  legal_entity ||--o{ content_acceptance : ""
+  ingredient ||--o{ product_ingredient : ""
+  product ||--o{ product_ingredient : ""
+  product }o..o{ label : "formula"
+  product ||--o{ product_label : ""
+  content ||--o{ product_label : "label"
+```

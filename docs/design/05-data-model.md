@@ -79,7 +79,7 @@
 - **sync_event**: event_id (สร้างที่เครื่อง, unique), device_id, device_seq, type, payload, payload_hash, created_at, received_at, status (รวม "กักไว้" ของเครื่องที่ถูกเพิกถอน), conflict_note · PIN ที่เข้ารหัสถูกลบออกจาก payload เมื่อตรวจแล้ว ค่าแฮชคิดจากเนื้อหาเดิมจึงยังจับบิลที่ส่งซ้ำได้
 
 ## ฉลาก กฎหมาย การเงิน
-- **label_template**: legal_entity_id, product_id, audience (adult/child), indication, route, dose, …, source_content_id?, source_version?, reviewed_by · **label_profile** · **label_phrase** + **label_phrase_translation**: lang, text, reviewed_by/at (ว่าง = ยังไม่มีคนตรวจ) · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
+- ข้อความฉลาก วลี และคำแปลอยู่ที่ฐานกลาง ([13](13-central-catalogue.md) ข้อ 4) สินค้าเชื่อมไปหา ไม่เก็บซ้ำ · **product_label**: legal_entity_id, product_id, label_id, is_default, drug_key, chosen_by/at (ฉลากที่เภสัชกรเลือกเอง) · **label_profile** · **label_print**: sale_line_id, เนื้อหาที่พิมพ์จริง รวมข้อความว่าคำแปลยังไม่ตรวจ, printed_by/at
 - **receipt_template**: channel, layout_json
 - **legal_rule** (มีวันเริ่ม/สิ้นสุด): substance_id, dosage_forms, single_ingredient_only, legal_class, ky_forms, limit_group, max_units, max_bottles, max_ml (เพดานต่อครั้งของด่าน 26), max_buy_month, effective_from, effective_to, source_url · ใช้กติกา ณ วันที่ขาย
 - **ky_view** สร้างจากธุรกรรม ไม่พิมพ์ซ้ำ รวมรายการคืนเป็นบรรทัดหักพร้อมหมายเหตุ · **buyer_name_change**: old, new, reason
