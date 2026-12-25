@@ -181,7 +181,7 @@ export interface DeviceToSignIn {
   /** It is in the numbers of bills */
   code: string;
   name: string;
-  /** Another browser is signed in as this device */
+  /** Another browser is signed in as this device, and its session still works */
   inUse: boolean;
 }
 
