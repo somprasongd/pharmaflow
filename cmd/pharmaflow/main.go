@@ -23,6 +23,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/disk"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/server"
@@ -43,6 +44,12 @@ const usage = `วิธีใช้: pharmaflow <คำสั่ง>
   PF_LISTEN               ที่อยู่ที่เปิดรับ ค่าเริ่มต้น 127.0.0.1:8080
   PF_LOG_DIR              โฟลเดอร์ของ log รวมไม่เกิน 50 MB ค่าเริ่มต้น /var/log/pharmaflow
                           หรือ %ProgramData%\PharmaFlow\logs บน Windows
+  PF_FILES_DIR            โฟลเดอร์ของรูปและไฟล์แนบ ต้องมีอยู่แล้ว ค่าเริ่มต้น /var/lib/pharmaflow/files
+                          หรือ %ProgramData%\PharmaFlow\files บน Windows
+  PF_FILES_S3_URL         ใช้ที่เก็บแบบ S3 แทนโฟลเดอร์ เขียน https://เครื่อง:พอร์ต/ชื่อ-bucket
+  PF_FILES_S3_KEY_ID      บัญชีของ S3 (access key ID)
+  PF_FILES_S3_SECRET      รหัสของบัญชีนั้น (secret access key)
+  PF_FILES_S3_REGION      region ของ S3 ค่าเริ่มต้น us-east-1
 `
 
 func main() {
@@ -223,6 +230,7 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 	log.Known(errReopenedOlder, "db: the structure is older than this program and the account may create temporary things, run migrate")
 	knownAddress()
 	audit.KnownToLog()
+	knownFiles()
 	defer log.Open(logFolder())()
 	err := guarded(func() error { return work(ctx) })
 	if err != nil {
@@ -240,7 +248,11 @@ var patience = 7 * time.Second
 
 func start(ctx context.Context) error {
 	disk.Start(ctx, logFolder()) // first, because a full disk can be why the database does not answer
-	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool) })
+	store, err := storage()
+	if err != nil {
+		return err
+	}
+	return within(ctx, "PF_DATABASE_URL", func(pool *pgxpool.Pool) error { return listen(ctx, pool, store) })
 }
 
 // stopped says whether a request was still running. Fiber gives another error than that the time was over
@@ -272,7 +284,7 @@ func shut(ctx context.Context, pool *pgxpool.Pool) {
 	}
 }
 
-func listen(ctx context.Context, pool *pgxpool.Pool) (err error) {
+func listen(ctx context.Context, pool *pgxpool.Pool, store *files.Store) (err error) {
 	ctx, giveUp := context.WithCancelCause(ctx)
 	defer giveUp(nil)
 	answers := time.AfterFunc(starting, func() { giveUp(errLate) })
@@ -313,6 +325,7 @@ func listen(ctx context.Context, pool *pgxpool.Pool) (err error) {
 	if !answers.Stop() {
 		return errLate
 	}
+	go tryStorage(ctx, store) // nobody waits for it: the shop sells without pictures
 	app := server.New(version, pool, web.Files())
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)
