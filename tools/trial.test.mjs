@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { repo } from './gate-repo.mjs'
 import { root } from './run.mjs'
-import { clean, left, recordsOf, trial } from './trial.mjs'
+import { clean, left, recordsOf, tellLeft, trial } from './trial.mjs'
 
 // These tests may run in a trial themselves.
 delete process.env.PF_TRIALS
@@ -17,6 +17,8 @@ const node = (code) => `"${process.execPath}" -e "${code}"`
 const dead = () => spawnSync(process.execPath, ['-e', '']).pid
 const records = (r) => (existsSync(recordsOf(r.root)) ? readdirSync(recordsOf(r.root)) : [])
 const record = (r, file) => JSON.parse(readFileSync(join(recordsOf(r.root), file), 'utf8'))
+// When the tool does not do its work, its programs would go on after the test. A number below 0 is a whole group.
+const stopLater = (t, pid) => t.after(() => { try { process.kill(pid, 'SIGKILL') } catch { /* ended already */ } })
 const change = (r, file, more) => writeFileSync(join(recordsOf(r.root), file), JSON.stringify({ ...record(r, file), ...more }))
 
 /** A repository with the tools in it, to run them as a command. */
@@ -28,6 +30,7 @@ function withTools(t) {
   return r
 }
 const command = (r, more, args = []) => [process.execPath, ['tools/trial.mjs', ...args], { cwd: r.root, encoding: 'utf8', env: { ...process.env, ...more } }]
+const start = (r, more) => { const [file, args, options] = command(r, more); return spawn(file, args, { ...options, stdio: 'ignore' }) }
 
 /** Docker as far as a trial uses it. */
 function docker() {
@@ -91,14 +94,16 @@ test('chores/S1 another version, the libraries, and Git settings of the caller',
   mkdirSync(join(r.root, 'web/node_modules'))
   r.write('web/node_modules/y.js', 'y\n')
   r.commit('two')
+  const refs = r.git('for-each-ref')
   process.env.GIT_DIR = join(r.root, '.git')
   t.after(() => { delete process.env.GIT_DIR })
   await trial(r.root, { ...quiet, tree: 'HEAD~1' }, async ({ code, run }) => {
     assert.equal(existsSync(join(code, 'web')), false)
     assert.equal(readFileSync(join(code, 'node_modules/x/index.js'), 'utf8'), 'as installed\n')
     writeFileSync(join(code, 'node_modules/x/index.js'), 'broken\n')
-    assert.equal((await run('git', ['rev-parse', '--show-toplevel'])).stdout.trim(), code.replaceAll('\\', '/'))
+    assert.equal((await run('git', ['rev-parse', '--absolute-git-dir'])).stdout.trim(), `${code.replaceAll('\\', '/')}/.git`)
   })
+  assert.equal(r.git('for-each-ref'), refs)
   assert.equal(readFileSync(join(r.root, 'node_modules/x/index.js'), 'utf8'), 'as installed\n')
   await trial(r.root, quiet, ({ code }) => assert.equal(readFileSync(join(code, 'web/node_modules/y.js'), 'utf8'), 'y\n'))
   await assert.rejects(trial(r.root, { ...quiet, tree: '--all' }, () => assert.fail('ran')), /--all/)
@@ -120,11 +125,12 @@ test('chores/S2 nothing stays when the command fails or is stopped', async (t) =
   const waits = "require('fs').writeFileSync('up', String(process.pid)); setInterval(() => {}, 1000)"
   for (const [how, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
     // The first program ends at once and leaves the second one behind it.
-    const child = spawn(...command(r, { CMD: `${node(waits)} & ${node('setInterval(() => {}, 1000)')}` }))
+    const child = start(r, { CMD: `${node(waits)} & ${node('setInterval(() => {}, 1000)')}` })
     const ended = new Promise((done) => child.on('exit', done))
     const [file] = await until(() => records(r).length && records(r))
     const { folder } = record(r, file)
     const pid = Number(await until(() => existsSync(join(folder, 'code/up')) && readFileSync(join(folder, 'code/up'), 'utf8')))
+    stopLater(t, -record(r, file).child)
     child.kill(how)
     assert.equal(await ended, code, how)
     assert.equal(existsSync(folder), false)
@@ -137,11 +143,18 @@ test('chores/S2 nothing stays when the command fails or is stopped', async (t) =
   assert.deepEqual(records(r), [])
 })
 
-test('chores/S2 what the command left in the background stops when it ends', async (t) => {
+test('chores/S2 what the command left in the background or among the temporary files goes when it ends', async (t) => {
   const r = repo(t)
+  let left
+  await trial(r.root, quiet, async ({ run }) => {
+    left = (await run(process.execPath, ['-p', "fs.mkdtempSync(path.join(os.tmpdir(), 'left-'))"])).stdout.trim()
+    assert.ok(existsSync(left))
+  })
+  assert.equal(existsSync(left), false)
   await trial(r.root, quiet, async ({ code, run }) => {
-    await run(`${node("require('fs').writeFileSync('up', String(process.pid)); setInterval(() => {}, 1000)")} & ${node("while (!require('fs').existsSync('up'));")}`, [], { shell: true })
+    await run(`${node("require('fs').writeFileSync('up', String(process.pid)); setInterval(() => {}, 1000)")} & ${node("while (!require('fs').existsSync('up'));")}`, [], { shell: true, stdio: 'ignore' })
     const pid = Number(readFileSync(join(code, 'up'), 'utf8'))
+    stopLater(t, pid)
     await until(() => !alive(pid))
   })
 })
@@ -184,7 +197,7 @@ test('chores/S3 a database of its own, that only this machine reaches and only i
 
 test('chores/S4 what a killed trial leaves is found through its record', async (t) => {
   const r = withTools(t)
-  const child = spawn(...command(r, { CMD: node("require('fs').writeFileSync('up', ''); setTimeout(() => {}, 1500)") }))
+  const child = start(r, { CMD: node("require('fs').writeFileSync('up', ''); setTimeout(() => {}, 1500)") })
   const [file] = await until(() => records(r).length && records(r))
   const { folder } = record(r, file)
   await until(() => existsSync(join(folder, 'code/up')))
@@ -267,6 +280,10 @@ test('chores/S5 only what still carries the written id is removed', async (t) =>
   change(r, one.file, { folder: r.root })
   assert.equal(await clean(r.root, { ...quiet, docker: d }), false)
   assert.ok(existsSync(join(r.root, 'a.txt')))
+  mkdirSync(join(r.root, 'empty'))
+  change(r, one.file, { folder: join(r.root, 'empty') })
+  assert.equal(await clean(r.root, { ...quiet, docker: d }), false)
+  assert.ok(existsSync(join(r.root, 'empty')))
   change(r, one.file, { folder: one.folder })
   assert.equal(await clean(r.root, { ...quiet, docker: d }), true)
 
@@ -290,13 +307,18 @@ test('chores/S5 a trial that still runs is left alone', async (t) => {
     assert.match(said.join('\n'), /ยังทำงานอยู่/)
     assert.ok(existsSync(code))
     // The tool was killed, and its command goes on.
+    const told = []
+    tellLeft(r.root, (l) => told.push(l))
+    assert.deepEqual(told, [])
     await run(process.execPath, ['-e', 'setTimeout(() => {}, 300)'], { started: () => {
       const [file] = records(r)
       const { pid } = record(r, file)
       change(r, file, { pid: dead() })
       assert.equal(left(r.root)[0].busy, true)
+      tellLeft(r.root, (l) => told.push(l))
       change(r, file, { pid })
     } })
+    assert.match(told.join(), /make trial-clean/)
   })
 })
 

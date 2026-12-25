@@ -74,12 +74,15 @@ export async function trial(root, { tree, db, signal, docker = realDocker, log =
   const records = recordsOf(root)
   const record = { id, folder: join(realpathSync(tmpdir()), `pf-trial-${id}`), pid: process.pid, containers: [] }
   const note = (more) => save(records, Object.assign(record, more))
-  let env = { ...process.env, ...forget, PF_TRIALS: records }
+  // What the command leaves among the temporary files goes with the trial.
+  const temporary = join(record.folder, 'tmp')
+  let env = { ...process.env, ...forget, PF_TRIALS: records, TMPDIR: temporary, TMP: temporary, TEMP: temporary }
   let failed
   let result
   try {
     note()
     const code = await copy(root, record, tree, log)
+    mkdirSync(temporary)
     const database = async () => {
       const left = await removeContainers(record, docker, note)
       if (left.length) refuse(left.join('\n'))
@@ -245,7 +248,8 @@ export async function stoppable(work) {
 }
 
 export function tellLeft(root, log = console.error) {
-  const old = left(root).filter((r) => !r.busy)
+  // Its command may still run after the tool itself was killed.
+  const old = left(root).filter((r) => r.pid !== r.record.pid || !r.busy)
   if (old.length) log(`มีที่ทดลองค้างอยู่ ${old.length} ชุด ให้รัน make trial-clean`)
 }
 

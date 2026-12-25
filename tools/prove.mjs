@@ -16,7 +16,7 @@ const kindOf = (target) => (isWeb(target) ? 'web' : isNode(target) ? 'node' : 'g
 const names = (id) => new RegExp(`(?<![\\w-])${id}(?!\\d)`)
 const lines = (text) => [text].flat().join('\n')
 const short = (text, size) => (text.length > size ? `${text.slice(0, size - 1)}…` : text)
-const limit = 10 * 60_000
+const limit = 6 * 60_000
 
 function places(text, old) {
   const found = []
@@ -77,7 +77,7 @@ const runners = {
     }
   },
   async node(t, files) {
-    const ran = await t.run(process.execPath, ['--test', `--test-reporter=${pathToFileURL(join(here, 'tools/prove-reporter.mjs')).href}`, ...files], { limit })
+    const ran = await t.run(process.execPath, ['--test', '--test-force-exit', `--test-reporter=${pathToFileURL(join(here, 'tools/prove-reporter.mjs')).href}`, ...files], { limit })
     const all = ran.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l))
     // A file that could not be read or that stopped halfway is reported as a test with the name of the file.
     const isFile = (r) => resolve(t.code, r.name) === r.file
