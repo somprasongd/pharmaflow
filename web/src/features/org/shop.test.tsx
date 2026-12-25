@@ -39,10 +39,10 @@ beforeEach(() => {
   replies = {}
   sent = []
   hold = undefined
-  vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
+  vi.stubGlobal('fetch', async (path: string, { method, body, signal }: RequestInit) => {
     if (method === 'POST') {
       sent.push({ path, body: JSON.parse(String(body)) })
-      await hold
+      await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener('abort', () => stop(signal.reason)))])
     }
     const reply = replies[path] ?? (method === 'GET' ? { status: 200, body: stored() } : { status: 204 })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
@@ -78,7 +78,7 @@ async function pick(name: string, at = 0) {
   await settle()
 }
 const values = () => [...document.querySelectorAll('dd')].map((each) => each.textContent)
-const [saveShop, saveEntity] = ['บันทึกข้อมูลร้าน', 'บันทึกข้อมูลนิติบุคคล']
+const [saveShop, saveEntity] = ['บันทึกข้อมูลร้าน', 'บันทึกข้อมูลผู้เสียภาษี']
 
 test('SYS-01/S13 every value that is stored, and in words what nobody knows', async () => {
   await open()
@@ -203,6 +203,7 @@ test('SYS-01/S17 a refusal stands beside what is wrong, and nothing that was typ
   expect(['ชื่อผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษี'].map((each) => field(each).value)).toEqual(['', '12'])
 })
 
+const rows = () => [...find('[role=alert]').querySelectorAll('li')].map((each) => each.textContent)
 /** Both changed the phone, the other one the province too, and this person the name. */
 async function twoPeople() {
   await open()
@@ -215,9 +216,8 @@ async function twoPeople() {
 test('SYS-01/S18 somebody else was first: both values are there, and this person decides', async () => {
   await twoPeople()
   await push(saveShop)
-  const notice = find('[role=alert]')
-  expect(notice.textContent).toContain('มีคนแก้ข้อมูลนี้ไปก่อน')
-  expect([...notice.querySelectorAll('li')].map((each) => each.textContent)).toEqual(['เบอร์โทร ตอนนี้: 222 · ที่คุณพิมพ์: 111', 'จังหวัด ตอนนี้: ไม่ทราบ'])
+  expect(find('[role=alert]').textContent).toContain('มีคนแก้ข้อมูลนี้ไปก่อน')
+  expect(rows()).toEqual(['ชื่อร้าน ตอนนี้: ร้านสมมติ · ที่คุณพิมพ์: ร้านสมมติ ใหม่', 'เบอร์โทร ตอนนี้: 222 · ที่คุณพิมพ์: 111', 'จังหวัด ตอนนี้: ไม่ทราบ'])
   expect(['เบอร์โทร', 'ชื่อร้าน'].map(seen)).toEqual(['111', 'ร้านสมมติ ใหม่'])
   field('เบอร์โทร').focus()
   await press('Enter')
@@ -229,6 +229,51 @@ test('SYS-01/S18 somebody else was first: both values are there, and this person
   expect(['เบอร์โทร', 'ชื่อร้าน', 'จังหวัด'].map(seen)).toEqual(['111', 'ร้านสมมติ ใหม่', 'ไม่ทราบ'])
   await push(saveShop)
   expect(sent[1]?.body).toEqual({ version: 6, details: { ...details, name: 'ร้านสมมติ ใหม่', phone: '111', province: null } })
+})
+
+test('SYS-01/S18 what was typed is kept also when it is the old value again', async () => {
+  await open()
+  await choose(field('เบอร์โทร'), '111')
+  replies[toShop] = 'no answer'
+  await push(saveShop)
+  // That was saved, and only the answer was lost.
+  shop = { version: 6, details: { ...details, phone: '111' } }
+  replies[toShop] = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
+  await choose(field('เบอร์โทร'), '000')
+  await push(saveShop)
+  expect(rows()).toEqual(['เบอร์โทร ตอนนี้: 111 · ที่คุณพิมพ์: 000'])
+  await push('เก็บที่พิมพ์ไว้')
+  expect(seen('เบอร์โทร')).toBe('000')
+  // Somebody else is first once more.
+  shop = { version: 7, details: { ...details, phone: '333' } }
+  await push(saveShop)
+  await push('เก็บที่พิมพ์ไว้')
+  replies = {}
+  await push(saveShop)
+  expect(sent.at(-1)?.body).toEqual({ version: 7, details })
+})
+
+test('SYS-01/S18 a rate that was typed is dropped, and said so, when somebody else turned VAT off', async () => {
+  await open()
+  await choose(field('อัตรา VAT (%)'), '10')
+  legal = { version: 9, details: { ...entity, vatRegistered: false, vatRate: null } }
+  replies[toEntity] = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
+  await push(saveEntity)
+  expect(rows()).toEqual(['VAT ตอนนี้: ไม่จด VAT', 'อัตรา VAT (%) ตอนนี้: ไม่มี · ที่คุณพิมพ์: 10% จะไม่ถูกใช้ เพราะไม่ได้ตั้งว่าจด VAT'])
+  replies = {}
+  await push('เก็บที่พิมพ์ไว้')
+  await push(saveEntity)
+  expect(sent.at(-1)?.body).toEqual(legal)
+})
+
+test('SYS-01/S18 newer values that load while somebody types do not become the version that they saw', async () => {
+  await open()
+  await choose(field('เบอร์โทร'), '111')
+  shop = { version: 6, details: { ...details, phone: '222' } }
+  await push(saveEntity) // loads again
+  await choose(field('เบอร์โทร'), '1112')
+  await push(saveShop)
+  expect(sent.at(-1)?.body).toEqual({ version: 5, details: { ...details, phone: '1112' } })
 })
 
 test('SYS-01/S18 the present values can be taken, also when they load only later', async () => {
@@ -264,6 +309,35 @@ test('SYS-01/S19 without an answer nobody says that it was not saved, and the sa
   expect(document.querySelector('[role=alert]')).toBeNull()
 })
 
+test('SYS-01/S19 a server that never answers is given up on, and the form can be used again', async () => {
+  await open()
+  const limit = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+  hold = new Promise(nothing)
+  await choose(field('เบอร์โทร'), '111')
+  await push(saveShop)
+  expect(text()).toContain('กำลังบันทึก…')
+  await act(async () => limit.abort())
+  await settle()
+  timeout.mockRestore()
+  expect(find('[role=alert]').textContent).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  hold = undefined
+  await push(saveShop)
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toEqual(sent[0])
+})
+
+test('SYS-01/S19 an answer that nobody thought of does not lock the form', async () => {
+  await open()
+  replies[toShop] = { status: 422, body: { code: 'invalid', message: 'ผิด', fields: 5 } }
+  await push(saveShop)
+  expect(find('[role=alert]').textContent).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  replies = {}
+  await push(saveShop)
+  expect(sent).toHaveLength(2)
+  expect(text()).toContain('บันทึกแล้ว')
+})
+
 test('SYS-01/S19 saved, but the new values do not load: both are said', async () => {
   await open()
   await choose(field('เบอร์โทร'), '111')
@@ -280,14 +354,33 @@ test('SYS-01/S19 saved, but the new values do not load: both are said', async ()
   expect(sent.at(-1)?.body.version).toBe(6)
 })
 
-test('SYS-01/S20 the right is taken away while the page is open: no forms, and the reason', async () => {
+test.each([['shop', saveShop], ['taxpayer', saveEntity]])('SYS-01/S20 the right is taken away while the page is open, and the %s is saved: no forms, and the reason', async (_, button) => {
   await open()
-  replies[toShop] = refused(403, 'forbidden', 'ไม่มีสิทธิ์')
-  await push(saveShop)
-  expect(find('[role=alert]').textContent).toContain('ไม่มีสิทธิ์')
   has = 'no form'
-  replies = {}
-  await push(saveShop) // loads again
+  replies[toShop] = replies[toEntity] = refused(403, 'forbidden', 'ไม่มีสิทธิ์')
+  await push(button)
   expect(document.querySelector('form')).toBeNull()
   expect(find('[role=alert]').textContent).toContain('ไม่มีสิทธิ์จัดการร้านแล้ว')
+  expect(sent).toHaveLength(1)
+})
+
+test('SYS-01/S20 a new shop of somebody else: the legal entity can only be read', async () => {
+  await open()
+  otherShops = 1
+  has = 'the form of the shop'
+  replies[toEntity] = refused(403, 'other_shops', 'แก้ได้เฉพาะคนที่เป็นเจ้าของทุกสาขา')
+  await push(saveEntity)
+  expect(buttons()).toEqual([saveShop])
+  expect(text()).toContain('ใช้ร่วมกับอีก 1 สาขา แก้ได้เฉพาะคนที่เป็นเจ้าของทุกสาขา')
+})
+
+const titles = () => [...document.querySelectorAll('h2')].map((each) => each.textContent)
+test('SYS-01/S22 a single shop does not hear of the legal entity, except as a kind of taxpayer', async () => {
+  await open()
+  expect(titles()).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT'])
+  expect(buttons()).toEqual([saveShop, saveEntity])
+  expect(text()?.match(/นิติบุคคล/g)).toHaveLength(1)
+  otherShops = 1
+  await push(saveShop) // loads again
+  expect(titles()).toEqual(['ข้อมูลร้าน', 'นิติบุคคลและภาษี'])
 })

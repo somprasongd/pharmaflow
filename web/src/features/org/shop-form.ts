@@ -17,6 +17,8 @@ export type FieldInfo = {
   /** Stands after the value. */
   unit?: string
   isShown?: (texts: Texts) => boolean
+  /** Why it is not used when it is not shown. */
+  whyNot?: string
 }
 
 /** One form of the page: its fields, and the way from the server and back. */
@@ -63,7 +65,7 @@ export const entityForm: FormInfo<LegalEntityDetails> = {
     { name: 'name', label: 'ชื่อผู้เสียภาษี' },
     { name: 'taxId', label: 'เลขประจำตัวผู้เสียภาษี', hint: '13 หลัก ของบุคคลธรรมดาคือเลขบัตรประชาชน', inputMode: 'numeric' },
     { name: 'vatRegistered', label: 'VAT', options: [['yes', 'จด VAT'], ['no', 'ไม่จด VAT'], ['', UNKNOWN]] },
-    { name: 'vatRate', label: 'อัตรา VAT (%)', unit: '%', inputMode: 'decimal', isShown: hasVat },
+    { name: 'vatRate', label: 'อัตรา VAT (%)', unit: '%', inputMode: 'decimal', isShown: hasVat, whyNot: 'ไม่ได้ตั้งว่าจด VAT' },
   ],
   textsOf: ({ kind, name, taxId, vatRegistered, vatRate }) =>
     ({ kind: kind ?? '', name, taxId: taxId ?? '', vatRegistered: vatRegistered === null ? '' : vatRegistered ? 'yes' : 'no', vatRate: vatRate === null ? '' : percentOf(vatRate) }),

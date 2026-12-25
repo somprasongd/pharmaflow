@@ -154,7 +154,7 @@ func TestWrongShopDetails(t *testing.T) {
 		t.Errorf("SYS-01/S3 got %+v", got)
 	}
 	err := editEntity(t, s, at(3, other), func(f *entityForm) { f.TaxID = ptr(madeUpTaxID) })
-	if p, ok := errors.AsType[*problem.Problem](err); !ok || !slices.Equal(p.Fields, []problem.Field{{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้กับนิติบุคคลนี้ไม่ได้"}}) {
+	if p, ok := errors.AsType[*problem.Problem](err); !ok || !slices.Equal(p.Fields, []problem.Field{{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้ซ้ำไม่ได้"}}) {
 		t.Errorf("SYS-01/S6 the number of another legal entity: %+v", err)
 	}
 	if err := s.db.Write(t.Context(), at(1, both), func(ctx context.Context, tx *db.Tx) error {

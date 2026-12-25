@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
-import { getGetMeUrl, getMe, lockDevice } from '@/api/org'
+import { getChangeShopUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
@@ -15,7 +15,7 @@ type At = { at: 'asking' | 'no-answer' | 'sign-in' | 'who' | 'locking' | 'lock-f
 /** With another round everything under the gate starts anew: loaded data, dialogs and forms. */
 type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean }
 
-const isSame = (a: Me, b: Me) => a.id === b.id && a.shop === b.shop && a.deviceCode === b.deviceCode
+const isSame = (a: Me, b: Me) => a.id === b.id && a.shopId === b.shopId && a.deviceCode === b.deviceCode
 const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' && to.at !== 'open' && to.at !== 'sign-in'): State => {
   if (now.at === 'open' && to.at === 'open' && isSame(now.me, to.me)) return { ...to, round: now.round, isPinLost: isPinLost || now.isPinLost }
   return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost }
@@ -144,6 +144,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     const watched: typeof fetch = async (...request) => {
       const answer = await send(...request)
       if (answer.status === 401 && request[0] !== getGetMeUrl()) void ask(false)
+      // The shop may have another name now.
+      if (answer.ok && request[0] === getChangeShopUrl()) void ask(false)
       return answer
     }
     globalThis.fetch = watched

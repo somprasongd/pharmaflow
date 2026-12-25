@@ -343,6 +343,8 @@ export interface Me {
   roles: Role[];
   /** Names from GET /api/rights */
   rights: string[];
+  shopId: number;
+  /** The name. It can change while somebody works */
   shop: string;
   device: string;
   deviceCode: string;
