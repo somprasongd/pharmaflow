@@ -101,6 +101,64 @@ func TestDatabasesAreApart(t *testing.T) {
 	}
 }
 
+// empty makes an empty database with a name that begins with prefix. It is dropped after the test.
+func empty(t *testing.T, prefix string) string {
+	t.Helper()
+	name := prefix + strings.ToLower(rand.Text())
+	t.Cleanup(func() { admin(t, address(t), "drop database if exists "+name+" with (force)") })
+	if err := Create(t.Context(), address(t), name); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// gone waits for the end of a drop.
+func gone(t *testing.T, scenario string, conn *pgx.Conn, name string) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		if left, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil {
+			t.Fatal(err)
+		} else if len(left) == 0 {
+			return
+		} else if time.Now().After(end) {
+			t.Fatalf("%s %s is still there after a minute", scenario, name)
+		}
+	}
+}
+
+func TestLeftTemplatesGo(t *testing.T) {
+	New(t)                                                             // so that this program has a template
+	left, other := empty(t, "pf_template_"), empty(t, "xpf_template_") // the second is not a name of ours
+	used := "pf_template_" + strings.ToLower(rand.Text())
+	user, err := hold(t, used) // before it is there, or another program that starts now drops it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer user.Close(context.WithoutCancel(t.Context()))
+	defer admin(t, address(t), "drop database if exists "+used)
+	if err := Create(t.Context(), address(t), used); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(t.Context(), address(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.WithoutCancel(t.Context()))
+	removeLeft(t, conn)
+	gone(t, "gate/S45", conn, left)
+	for range cap(drops) { // the other drops, if there are any, have ended too
+		drops <- struct{}{}
+	}
+	for range cap(drops) {
+		<-drops
+	}
+	for _, name := range []string{ready, used, other} {
+		if there, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil || len(there) != 1 {
+			t.Errorf("gate/S45 %s was dropped although it is in use or not ours: %v", name, err)
+		}
+	}
+}
+
 // The files can change after a test was compiled. This test starts itself with other code than what is on the disk, once
 // with a migration in which a merged drug would miss its warnings, and once with other Go code.
 func TestTemplateIsOfThisCode(t *testing.T) {
@@ -152,64 +210,6 @@ func withOther(t *testing.T, file, old, changed, want string) {
 	}
 }
 
-// empty makes an empty database with a name that begins with prefix. It is dropped after the test.
-func empty(t *testing.T, prefix string) string {
-	t.Helper()
-	name := prefix + strings.ToLower(rand.Text())
-	t.Cleanup(func() { admin(t, address(t), "drop database if exists "+name+" with (force)") })
-	if err := Create(t.Context(), address(t), name); err != nil {
-		t.Fatal(err)
-	}
-	return name
-}
-
-// gone waits for the end of a drop.
-func gone(t *testing.T, conn *pgx.Conn, name string) {
-	t.Helper()
-	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
-		if left, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil {
-			t.Fatal(err)
-		} else if len(left) == 0 {
-			return
-		} else if time.Now().After(end) {
-			t.Fatalf("%s is still there after a minute", name)
-		}
-	}
-}
-
-func TestLeftTemplatesGo(t *testing.T) {
-	New(t)                                                             // so that this program has a template
-	left, other := empty(t, "pf_template_"), empty(t, "xpf_template_") // the second is not a name of ours
-	used := "pf_template_" + strings.ToLower(rand.Text())
-	user, err := hold(t, used) // before it is there, or another program that starts now drops it
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer user.Close(context.WithoutCancel(t.Context()))
-	defer admin(t, address(t), "drop database if exists "+used)
-	if err := Create(t.Context(), address(t), used); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(t.Context(), address(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(context.WithoutCancel(t.Context()))
-	removeLeft(t, conn)
-	gone(t, conn, left)
-	for range cap(drops) { // the other drops, if there are any, have ended too
-		drops <- struct{}{}
-	}
-	for range cap(drops) {
-		<-drops
-	}
-	for _, name := range []string{ready, used, other} {
-		if there, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil || len(there) != 1 {
-			t.Errorf("gate/S45 %s was dropped although it is in use or not ours: %v", name, err)
-		}
-	}
-}
-
 func TestNobodyWaitsForADrop(t *testing.T) {
 	waits, ends, stays := empty(t, "pf_test_"), empty(t, "pf_test_"), empty(t, "pf_test_")
 	conn, err := pgx.Connect(t.Context(), address(t))
@@ -225,9 +225,9 @@ func TestNobodyWaitsForADrop(t *testing.T) {
 	}
 	do("begin")
 	do("alter database " + waits + " connection limit 5") // the drop waits for the end of this
-	soon.Ended(t, "a test whose database cannot be dropped yet", func() { drop(t, address(t), waits) })
+	soon.Ended(t, "gate/S46 a test whose database cannot be dropped yet", func() { drop(t, address(t), waits) })
 	do("commit")
-	gone(t, conn, waits)
+	gone(t, "gate/S46", conn, waits)
 
 	// The program ends at once.
 	other, err := pgx.Connect(t.Context(), address(t))
@@ -236,12 +236,12 @@ func TestNobodyWaitsForADrop(t *testing.T) {
 	}
 	send(t.Context(), other, "drop database "+ends)
 	_ = other.PgConn().Conn().Close()
-	gone(t, conn, ends)
+	gone(t, "gate/S46", conn, ends)
 
 	do("alter database " + stays + " is_template true")
 	defer do("alter database " + stays + " is_template false")
 	drop(t, address(t), stays)
-	if err := soon.From(t, "why the database is not dropped", notGone); !strings.Contains(err.Error(), "cannot drop a template database") {
+	if err := soon.From(t, "gate/S46 why the database is not dropped", notGone); !strings.Contains(err.Error(), "cannot drop a template database") {
 		t.Errorf("gate/S46 %v", err)
 	}
 }
