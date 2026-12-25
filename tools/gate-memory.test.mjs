@@ -1,15 +1,14 @@
 // Tests of when an earlier result must not be used. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
-import { anything, readsOfTests, realVitest, webTests } from './web-tests.mjs'
+import { anything, readsOfTests, realVitest, vitestRun, webTests } from './web-tests.mjs'
 
 const quiet = () => {}
 
@@ -306,14 +305,18 @@ test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
   assert.match((await r.web()).text, /FAIL +src\/whole\.test\.ts/)
 })
 
-test('gate/S25 make test keeps no web code on disk either', (t) => {
-  const kept = mkdtempSync(join(tmpdir(), 'pf-cache-'))
-  t.after(() => rmSync(kept, { recursive: true, force: true }))
-  // No Go test has this name, and the database is never asked for.
-  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', GOFLAGS: '-run=^$', VITEST_FS_MODULE_CACHE_PATH: kept }
+test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
+  const r = vitestRepo(t, { 'a.go': 'package a\n', 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
+  cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
+  const kept = join(r.root, 'kept')
+  mkdirSync(kept)
+  // The database is never asked for.
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
   delete env.NODE_TEST_CONTEXT
-  assert.match(spawnSync(process.execPath, ['tools/test.mjs'], { cwd: root, encoding: 'utf8', env }).stdout, /Test Files/)
+  assert.match(spawnSync(process.execPath, ['tools/test.mjs'], { cwd: r.root, encoding: 'utf8', env }).stdout, /Test Files +1 passed/)
   assert.deepEqual(readdirSync(kept), [])
+  const { scripts } = JSON.parse(readFileSync(join(root, 'web/package.json'), 'utf8'))
+  assert.deepEqual(scripts.test.split(' '), ['vitest', ...vitestRun().slice(1)])
 })
 
 test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {
@@ -334,6 +337,7 @@ test('gate/S26 a web test file in which every test was skipped did not pass', as
   assert.ok(some.ok, 'one test ran, and the skipped one is on the list for the owner')
 })
 
-test('gate/S25 the tests of the web gate run again after an update of Vitest', () => {
-  assert.ok(checks(root).find((c) => c.name === 'tools/gate-memory.test.mjs').reads('package-lock.json'))
+test('gate/S14 the tests of the web gate run again after an update of Vitest or a change of npm test', () => {
+  const { reads } = checks(root).find((c) => c.name === 'tools/gate-memory.test.mjs')
+  assert.ok(reads('package-lock.json') && reads('web/package.json'))
 })

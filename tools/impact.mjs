@@ -72,8 +72,8 @@ export function impact(changed, { goImports, webImports }) {
     full,
     generate: full || changed.some((f) => isSource(f) || isGenerated(f)),
     build: full || code.some(isWeb),
-    // Only these reach the web tests. Go code has its own.
-    web: full ? 'all' : code.some((f) => /^(design-system|packages|test\/cases)\//.test(f)) ? 'all' : code.some(isWeb) || code.some(isSource) ? 'changed' : 'none',
+    // 'all': run every web test. With 'none', web-tests.mjs still picks those that the change can reach.
+    web: full || code.some((f) => /^(design-system|packages|test\/cases)\//.test(f)) ? 'all' : 'none',
     screens: { all: [...all].sort(), smoke: [...smoke].sort() },
     risk: unknown.length || changed.some(isHighRisk) ? 'high' : code.length ? 'normal' : 'low',
   }
