@@ -8,9 +8,12 @@ import { always, isGo, repo, shop, verified } from './gate-repo.mjs'
 import { root } from './run.mjs'
 import { checks, everyStepReads, memory, reads } from './steps.mjs'
 import { pass } from './verify.mjs'
-import { realVitest, vitestRun, webTests } from './web-tests.mjs'
+import { plain, realVitest, vitestRun, webTests } from './web-tests.mjs'
 
 const quiet = () => {}
+
+// Vitest writes in colour on GitHub and for a person, but not when an AI runs it. See gate/S28.
+process.env.FORCE_COLOR = '1'
 
 test('gate/S14 a result is not used when something the step reads changed', async (t) => {
   const r = shop(t)
@@ -180,13 +183,22 @@ test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
   assert.match((await r.web()).text, /FAIL +src\/whole\.test\.ts/)
 })
 
+test('gate/S28 the text of the web tests has no colour, whoever runs them', async (t) => {
+  const r = vitestRepo(t, { 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
+  r.write('web/src/a.ts', 'export const a = 2\n')
+  const { ok, text } = await r.web()
+  assert.equal(ok, false)
+  assert.match(text, /FAIL +src\/a\.test\.ts/)
+  assert.ok(!text.includes('\x1b'), JSON.stringify(text))
+})
+
 test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
   const r = vitestRepo(t, { 'a.go': 'package a\n', 'web/src/a.test.ts': checksA, 'web/src/a.ts': 'export const a = 1\n' })
   cpSync(join(root, 'tools'), join(r.root, 'tools'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith('.mjs') })
   const kept = join(r.root, 'kept')
   mkdirSync(kept)
   // The database is never asked for.
-  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
+  const env = { ...process.env, ...plain, PF_DEV_DATABASE_URL: 'postgres://nowhere', VITEST_FS_MODULE_CACHE_PATH: kept }
   delete env.NODE_TEST_CONTEXT
   assert.match(spawnSync(process.execPath, ['tools/test.mjs'], { cwd: r.root, encoding: 'utf8', env }).stdout, /Test Files +1 passed/)
   assert.deepEqual(readdirSync(kept), [])
