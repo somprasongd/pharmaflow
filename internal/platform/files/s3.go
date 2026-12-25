@@ -45,6 +45,7 @@ type s3 struct {
 	client *http.Client
 	wait   time.Duration // without a byte in either direction. A slow line takes the time that it needs
 	sign   signer        // a function, so that printing an s3 does not show the account
+	turns  turns
 }
 
 type signer func(r *http.Request, hash string, now time.Time)
@@ -66,7 +67,8 @@ func S3(address, region, account, secret string) (*Store, error) {
 	if at.Port() == map[string]string{"https": "443", "http": "80"}[at.Scheme] { // it would not be in the signature of the server
 		at.Host = strings.TrimSuffix(at.Host, ":"+at.Port())
 	}
-	s := &s3{bucket: at.Scheme + "://" + at.Host + strings.TrimSuffix(at.Path, "/"), wait: time.Minute, sign: signature(region, account, secret)}
+	s := &s3{bucket: at.Scheme + "://" + at.Host + strings.TrimSuffix(at.Path, "/"), wait: time.Minute, sign: signature(region, account, secret),
+		turns: turns{why: errNoAnswer, wait: time.Hour}} // a call ends by itself when nothing moves
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	if at.Scheme == "http" {
 		dialer.Control = onlyNear
@@ -116,21 +118,33 @@ func (p patient) Write(b []byte) (int, error) {
 }
 
 func (s *s3) put(ctx context.Context, name string, data []byte) error {
-	// S3 compares what it got with the hash in the signature, and shows an object only when it is whole.
-	_, err := s.call(ctx, http.MethodPut, name, nil, data)
-	return err
+	return s.turns.in(ctx, name, func(func()) error {
+		// S3 compares what it got with the hash in the signature, and shows an object only when it is whole.
+		_, err := s.call(ctx, http.MethodPut, name, nil, data)
+		return err
+	})
 }
 
 func (s *s3) open(ctx context.Context, name string) ([]byte, error) {
-	return s.call(ctx, http.MethodGet, name, nil, nil)
+	var data []byte
+	if err := s.turns.in(ctx, name, func(func()) (err error) {
+		data, err = s.call(ctx, http.MethodGet, name, nil, nil)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func (s *s3) remove(ctx context.Context, name string) error {
-	_, err := s.call(ctx, http.MethodDelete, name, nil, nil)
-	if errors.Is(err, ErrMissing) {
-		return nil
-	}
-	return err
+	return s.turns.in(ctx, name, func(func()) error {
+		// Also when the caller is gone: only an answer tells that S3 will not remove it later.
+		_, err := s.call(context.WithoutCancel(ctx), http.MethodDelete, name, nil, nil)
+		if errors.Is(err, ErrMissing) {
+			return nil
+		}
+		return err
+	})
 }
 
 func (s *s3) list(ctx context.Context) iter.Seq2[Kept, error] {

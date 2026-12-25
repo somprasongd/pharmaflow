@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -128,6 +129,46 @@ func TestS3ThatDoesNotWork(t *testing.T) {
 	t.Run("files/S11 the real times", func(t *testing.T) {
 		if s, f := of(t, "http://127.0.0.1:1").place.(*s3).wait, Folder("x").place.(*folder).wait; s <= 0 || s > time.Minute || f <= 0 || f > time.Minute {
 			t.Error("it waits for nothing", s, f)
+		}
+	})
+	t.Run("files/S15 a removal that was given up", func(t *testing.T) {
+		begun, answer := make(chan struct{}), make(chan struct{})
+		var there atomic.Bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if r.Method == http.MethodDelete {
+				close(begun)
+				select {
+				case <-answer:
+				case <-r.Context().Done():
+				}
+			}
+			there.Store(r.Method == http.MethodPut)
+			w.Header().Set("Content-Length", "0")
+		}))
+		defer server.Close()
+		s := of(t, server.URL)
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			<-begun
+			stop()
+		}()
+		if err := s.Remove(ctx, nameOf(pdf)); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrUnavailable) {
+			t.Error(err)
+		}
+		stored := make(chan error, 1)
+		go func() {
+			_, err := s.Put(t.Context(), bytes.NewReader(pdf))
+			stored <- err
+		}()
+		select {
+		case err := <-stored:
+			t.Error("it did not wait for the answer to the removal:", err)
+		case <-time.After(200 * time.Millisecond):
+			close(answer)
+			if err := <-stored; err != nil || !there.Load() {
+				t.Error("the old removal took the new file:", err)
+			}
 		}
 	})
 	t.Run("files/S11 cut without a word", func(t *testing.T) {

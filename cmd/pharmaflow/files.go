@@ -59,7 +59,7 @@ func tryStorage(ctx context.Context, store *files.Store) {
 	switch {
 	case ctx.Err() != nil: // the server is stopping
 	case err == nil:
-		log.Info(ctx, "pictures and files can be kept and opened, and others cannot get at them")
+		log.Info(ctx, "pictures and files can be kept and opened. Of what others may do, only this was tried and is refused: in a folder, that another account changes it or opens a file; in S3, that somebody without an account opens, lists, writes or removes one")
 	case errors.Is(err, files.ErrUnchecked):
 		log.Warn(ctx, "it is not known whether others can get at the pictures and files", log.Err(err))
 	default:

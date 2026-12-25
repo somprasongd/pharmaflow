@@ -18,8 +18,8 @@ import (
 // folder keeps every file in one folder, under its own name. The folder has to be there: when a disk is missing, a new
 // folder in its place would take files that nobody finds again.
 type folder struct {
-	path string
-	wait time.Duration // for a step on the disk: one that is on a network may never answer
+	path  string
+	turns // a disk that is on a network may never answer
 	// A test looks at these two and makes them fail.
 	sync   func(*os.File) error
 	rename func(root *os.Root, from, to string) error
@@ -30,7 +30,7 @@ func Folder(path string) *Store {
 	if full, err := filepath.Abs(path); err == nil {
 		path = full
 	}
-	return &Store{&folder{path: path, wait: time.Minute, sync: (*os.File).Sync, rename: (*os.Root).Rename}}
+	return &Store{&folder{path: path, turns: turns{why: errDisk, wait: time.Minute}, sync: (*os.File).Sync, rename: (*os.Root).Rename}}
 }
 
 // A file has such a name until all of it is on the disk.
@@ -39,31 +39,14 @@ var unfinished = regexp.MustCompile(`^incoming-[A-Z2-7]{26}$`)
 // abandoned is much longer than writing a file takes. Another server may be writing one while an upgrade overlaps.
 const abandoned = time.Hour
 
-// in does work in the folder, and waits for it no longer than f.wait after it began or last called going. Work that is
-// given up may still end later, so nobody may look at what it leaves in variables.
-func (f *folder) in(ctx context.Context, work func(root *os.Root, going func()) error) error {
-	if err := ctx.Err(); err != nil {
-		return &trouble{errDisk, err}
-	}
-	step, done := make(chan struct{}, 1), make(chan error, 1)
-	going := func() {
-		select {
-		case step <- struct{}{}:
-		default:
-		}
-	}
-	go func() { done <- f.inside(func(root *os.Root) error { return work(root, going) }) }()
-	for {
-		select {
-		case err := <-done:
-			return err
-		case <-step:
-		case <-ctx.Done():
-			return &trouble{errDisk, ctx.Err()}
-		case <-time.After(f.wait):
-			return &trouble{errDisk, context.DeadlineExceeded}
-		}
-	}
+// all is the turn of work that is not on one file.
+const all = "."
+
+// in does work in the folder, when it is the turn of this name.
+func (f *folder) in(ctx context.Context, name string, work func(root *os.Root, going func()) error) error {
+	return f.turns.in(ctx, name, func(going func()) error {
+		return f.inside(func(root *os.Root) error { return work(root, going) })
+	})
 }
 
 // inside opens the folder. Nothing outside of it can be reached through root, also not through a link.
@@ -94,7 +77,7 @@ func whyDisk(err error) error {
 }
 
 func (f *folder) put(ctx context.Context, name string, data []byte) error {
-	return f.in(ctx, func(root *os.Root, _ func()) error {
+	return f.in(ctx, name, func(root *os.Root, _ func()) error {
 		temporary := "incoming-" + rand.Text() // nobody can guess it, so it is not there yet
 		file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE, 0o600)
 		if err != nil {
@@ -146,7 +129,7 @@ func read(root *os.Root, name string) ([]byte, error) {
 
 func (f *folder) open(ctx context.Context, name string) ([]byte, error) {
 	var data []byte
-	if err := f.in(ctx, func(root *os.Root, _ func()) (err error) {
+	if err := f.in(ctx, name, func(root *os.Root, _ func()) (err error) {
 		data, err = read(root, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return ErrMissing
@@ -159,7 +142,7 @@ func (f *folder) open(ctx context.Context, name string) ([]byte, error) {
 }
 
 func (f *folder) remove(ctx context.Context, name string) error {
-	return f.in(ctx, func(root *os.Root, _ func()) error {
+	return f.in(ctx, name, func(root *os.Root, _ func()) error {
 		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -172,15 +155,15 @@ func (f *folder) remove(ctx context.Context, name string) error {
 
 func (f *folder) list(ctx context.Context) iter.Seq2[Kept, error] {
 	return func(yield func(Kept, error) bool) {
-		var all []Kept
+		var found []Kept
 		if err := f.each(ctx, names, func(_ *os.Root, info fs.FileInfo) error {
-			all = append(all, Kept{info.Name(), info.ModTime()})
+			found = append(found, Kept{info.Name(), info.ModTime()})
 			return nil
 		}); err != nil {
 			yield(Kept{}, err)
 			return
 		}
-		for _, file := range all {
+		for _, file := range found {
 			if !yield(file, nil) {
 				return
 			}
@@ -190,7 +173,7 @@ func (f *folder) list(ctx context.Context) iter.Seq2[Kept, error] {
 
 // each calls use for every file with such a name. Anything else in the folder is not ours.
 func (f *folder) each(ctx context.Context, named *regexp.Regexp, use func(*os.Root, fs.FileInfo) error) error {
-	return f.in(ctx, func(root *os.Root, going func()) error {
+	return f.in(ctx, all, func(root *os.Root, going func()) error {
 		at, err := root.Open(".")
 		if err != nil {
 			return err
@@ -248,7 +231,7 @@ func (f *folder) look(ctx context.Context, _ string) error {
 		}
 		return nil
 	}
-	if err := f.in(ctx, func(root *os.Root, _ func()) error {
+	if err := f.in(ctx, all, func(root *os.Root, _ func()) error {
 		info, err := root.Stat(".")
 		if err != nil {
 			return err

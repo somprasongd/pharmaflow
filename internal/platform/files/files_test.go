@@ -555,34 +555,49 @@ func TestStoppedRequest(t *testing.T) {
 	}
 }
 
+// hanging begins work on a name that stops until goOn is called, and leaves before that, as a caller who gives up.
+func hanging(t *testing.T, f *folder, name string, then func(*os.Root) error) (goOn func()) {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	answer, ended := make(chan struct{}), make(chan struct{})
+	if err := f.in(ctx, name, func(root *os.Root, _ func()) error {
+		defer close(ended)
+		stop()
+		<-answer
+		return then(root)
+	}); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrUnavailable) {
+		t.Fatal("files/S11 the caller stops while the disk does not answer:", err)
+	}
+	return func() { close(answer); <-ended }
+}
+
+func nothing(*os.Root) error { return nil }
+
 func TestDiskThatDoesNotAnswer(t *testing.T) {
 	s := Folder(t.TempDir())
 	f := s.place.(*folder)
 	file := put(t, s, pdf)
 	f.wait = 50 * time.Millisecond
-	answer, ended := make(chan struct{}), make(chan struct{})
+	answer := make(chan struct{})
 	var calls atomic.Int32
 	f.sync = func(*os.File) error {
-		switch calls.Add(1) {
-		case 1: // of the file
+		if calls.Add(1) == 1 {
 			<-answer
-		case 2: // of its name
-			close(ended)
 		}
 		return nil
 	}
 	if _, err := s.Put(t.Context(), bytes.NewReader(pdf)); !errors.Is(err, errDisk) || !errors.Is(err, ErrUnavailable) {
 		t.Error("files/S11", err)
 	}
+	close(answer)
 	f.wait = time.Minute
 	if err := s.Verify(t.Context(), file.Name); err != nil {
 		t.Error("files/S11 it does not work again:", err)
 	}
-	close(answer)
-	<-ended
 	// Something slow is not stuck.
 	f.wait = 200 * time.Millisecond
-	if err := f.in(t.Context(), func(_ *os.Root, going func()) error {
+	if err := f.in(t.Context(), all, func(_ *os.Root, going func()) error {
 		for range 20 {
 			time.Sleep(20 * time.Millisecond)
 			going()
@@ -590,6 +605,80 @@ func TestDiskThatDoesNotAnswer(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Error("files/S11 it is given up while it goes on:", err)
+	}
+}
+
+func TestWorkThatWasGivenUp(t *testing.T) {
+	s := Folder(own(t))
+	f := s.place.(*folder)
+	file := put(t, s, pdf)
+
+	goOn := hanging(t, f, file.Name, func(root *os.Root) error { return root.Remove(file.Name) })
+	f.wait = 50 * time.Millisecond
+	_, again := s.Put(t.Context(), bytes.NewReader(pdf))
+	_, open := s.Open(t.Context(), file.Name)
+	for call, err := range map[string]error{"put": again, "open": open, "verify": s.Verify(t.Context(), file.Name), "remove": s.Remove(t.Context(), file.Name)} {
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrUnavailable) {
+			t.Errorf("files/S15 %s before the removal has ended: %v", call, err)
+		}
+	}
+	f.wait = time.Minute
+	if err := s.Check(t.Context()); !inOrder(err) {
+		t.Error("files/S15 the other files have to wait too:", err)
+	}
+	stored := make(chan error, 1)
+	go func() {
+		_, err := s.Put(t.Context(), bytes.NewReader(pdf))
+		stored <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	goOn()
+	if err := errors.Join(<-stored, s.Verify(t.Context(), file.Name)); err != nil {
+		t.Error("files/S15 the old removal took the new file:", err)
+	}
+}
+
+func TestTooMuchWorkThatHangs(t *testing.T) {
+	s := Folder(own(t))
+	f := s.place.(*folder)
+	var goOn []func()
+	for i := range most {
+		goOn = append(goOn, hanging(t, f, fmt.Sprint(i), nothing))
+	}
+	begin := time.Now()
+	_, err := s.Put(t.Context(), bytes.NewReader(pdf))
+	if !errors.Is(err, errCrowded) || !errors.Is(err, ErrUnavailable) || time.Since(begin) > 5*time.Second {
+		t.Error("files/S16", err)
+	}
+	if text := logged(t, err); !strings.Contains(text, "too much earlier work") {
+		t.Error("files/S16", text)
+	}
+	for _, end := range goOn {
+		end()
+	}
+	for end := time.Now().Add(10 * time.Second); errors.Is(err, errCrowded) && time.Now().Before(end); {
+		_, err = s.Put(t.Context(), bytes.NewReader(pdf))
+	}
+	if err != nil {
+		t.Error("files/S16 it does not work again:", err)
+	}
+}
+
+func TestPanicInTheStorage(t *testing.T) {
+	s := Folder(own(t))
+	f := s.place.(*folder)
+	real := f.sync
+	f.sync = func(*os.File) error { panic("made up") }
+	_, err := s.Put(t.Context(), bytes.NewReader(pdf))
+	if !errors.Is(err, ErrUnavailable) {
+		t.Error("files/S17", err)
+	}
+	if text := logged(t, err); !strings.Contains(text, "TestPanicInTheStorage") || strings.Contains(text, "made up") {
+		t.Error("files/S17 the log does not say where, or says too much:", text)
+	}
+	f.sync = real
+	if _, err := s.Put(t.Context(), bytes.NewReader(pdf)); err != nil {
+		t.Error("files/S17 it does not work again:", err)
 	}
 }
 

@@ -99,7 +99,7 @@ func TestSettingsOfTheStorage(t *testing.T) {
 
 func TestServeWithoutTheStorage(t *testing.T) {
 	const bad = `"the storage of pictures and files is not in order. The shop can sell without it"`
-	good := `"pictures and files can be kept and opened, and others cannot get at them"`
+	good := `"pictures and files can be kept and opened. Of what others may do, only this was tried and is refused: in a folder, that another account changes it or opens a file; in S3, that somebody without an account opens, lists, writes or removes one"`
 	if runtime.GOOS == "windows" {
 		good = `"it is not known whether others can get at the pictures and files"`
 	}

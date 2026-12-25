@@ -36,6 +36,7 @@ var (
 	errRight     = errors.New("บัญชีของโปรแกรมไม่มีสิทธิ์อ่าน เขียน หรือดูรายการในที่เก็บนี้")
 	errFull      = errors.New("ที่เก็บเต็ม")
 	errDisk      = errors.New("อ่านหรือเขียนโฟลเดอร์นี้ไม่ได้ หรือดิสก์ไม่ตอบ")
+	errCrowded   = errors.New("งานก่อนหน้าในที่เก็บนี้ยังค้างอยู่เต็มจำนวน ดูว่าดิสก์หรือ S3 ยังตอบอยู่")
 	errOpen      = errors.New("คนอื่นเปิด แก้ ลบ หรือดูรายการไฟล์ในที่เก็บนี้ได้ ให้ปิดสิทธิ์ของบัญชีอื่น หรือของคนที่ไม่ได้เข้าใช้")
 	errNoAnswer  = errors.New("ติดต่อ S3 ไม่ได้ หรือไม่มีคำตอบในเวลาที่กำหนด ดูว่าเปิดอยู่ และเครื่องกับพอร์ตถูก")
 	errCertified = errors.New("ใบรับรอง HTTPS ของ S3 ใช้ไม่ได้")
@@ -67,6 +68,7 @@ func KnownToLog() {
 	log.Known(errRight, "files: the account of the program may not read, write or list there")
 	log.Known(errFull, "files: the storage is full")
 	log.Known(errDisk, "files: the folder cannot be read or written, or the disk does not answer")
+	log.Known(errCrowded, "files: too much earlier work there has not ended, look whether the disk or S3 still answers")
 	log.Known(errOpen, "files: others can read, change, delete or list the files there, take that right away")
 	log.Known(errNoAnswer, "files: S3 does not answer")
 	log.Known(errCertified, "files: the certificate of S3 is not valid")
@@ -198,7 +200,8 @@ func (s *Store) stored(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
-// Remove takes a file away. One that is not there is no error.
+// Remove takes a file away. One that is not there is no error. After ErrUnavailable it may still be removed: until that
+// is over, this Store lets nobody put or verify the name.
 func (s *Store) Remove(ctx context.Context, name string) error {
 	if !names.MatchString(name) {
 		return ErrName
