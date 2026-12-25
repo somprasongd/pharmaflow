@@ -15,7 +15,7 @@ import (
 func TestCreateShop(t *testing.T) {
 	const secret = "ประโยคสมมติสำหรับทดสอบ"
 	d := dbtest.New(t)
-	t.Setenv("PF_DATABASE_URL", d.App.Config().ConnString())
+	t.Setenv("PF_DATABASE_URL", asServer(t, d.Owner.Config().ConnConfig.Database))
 	defer func() { stdin = os.Stdin }()
 	shops := func() (n int) {
 		if err := d.Owner.QueryRow(t.Context(), "select count(*) from org.shop").Scan(&n); err != nil {

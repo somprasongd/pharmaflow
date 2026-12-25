@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,7 +39,7 @@ func (b *browser) send(t *testing.T, method, path, body string, headers ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body != "" {
+	if method != http.MethodGet { // also without a body (SYS-02/S26)
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if b.cookie != nil {
@@ -172,27 +173,29 @@ func TestFromFirstShopToWork(t *testing.T) {
 		t.Errorf("SYS-03/S27 the log says nothing about the failure: %s", written)
 	}
 	// Every table, but for the names of people where they belong.
-	rows, err := d.Owner.Query(t.Context(), `select c.oid::regclass::text, xpath('//text()', query_to_xml('select * from ' || c.oid::regclass, true, true, ''))::text
-		from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'`)
-	if err != nil {
+	var tables []string
+	if err := d.Owner.QueryRow(t.Context(), `select array_agg(c.oid::regclass::text) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where c.relkind = 'r' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	tables := 0
-	for rows.Next() {
-		var name, text string
-		if err := rows.Scan(&name, &text); err != nil {
+	filled := 0
+	for _, name := range tables {
+		var text string
+		if err := d.Owner.QueryRow(t.Context(), "select coalesce(string_agg(r::text, ' '), '') from "+name+" r").Scan(&text); err != nil {
 			t.Fatal(err)
+		}
+		if text != "" {
+			filled++
 		}
 		known := map[string][]string{"org.staff": {"สมมติ เจ้าของ"}, "org.account": {login}}[name]
 		for i, secret := range secrets {
-			if strings.Contains(text, secret) && !slices.Contains(known, secret) {
+			if (strings.Contains(text, secret) || strings.Contains(text, hex.EncodeToString([]byte(secret)))) && !slices.Contains(known, secret) {
 				t.Errorf("SYS-03/S27 secret %d is in %s", i, name)
 			}
 		}
-		tables++
 	}
-	if rows.Err() != nil || tables < 15 {
-		t.Errorf("SYS-03/S27 looked in %d tables: %v", tables, rows.Err())
+	if filled < 10 {
+		t.Errorf("SYS-03/S27 looked in only %d tables with rows", filled)
 	}
 	for i, secret := range secrets {
 		if strings.Contains(written, secret) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -917,6 +919,21 @@ func TestSlots(t *testing.T) {
 		if _, err := s.outside.take(gone); !errors.Is(err, context.Canceled) {
 			t.Errorf("SYS-03/S28 whoever asked is gone: %v", err)
 		}
+		// Which requests wait for which. There is no database here, so one that got a slot would panic.
+		if _, _, err := s.signIn(t.Context(), "", form1(nil)); said(err) != "busy" {
+			t.Errorf("SYS-03/S28 somebody signs in while all places of outsiders are taken: %v", err)
+		}
+		for range cap(s.inside) {
+			if _, err := s.inside.take(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.unlock(t.Context(), Session{}, helper, goodPIN); said(err) != "busy" {
+			t.Errorf("SYS-03/S28 a PIN while all places are taken: %v", err)
+		}
+		if _, err := s.issueCode(t.Context(), Session{}, "", helper, "owner-1", password); said(err) != "busy" {
+			t.Errorf("SYS-03/S28 a password on a device that is signed in: %v", err)
+		}
 		if n := cap(s.inside) + cap(s.outside); n*hashMemory > 60*1024 {
 			t.Errorf("SYS-03/S28 %d hashes at once take %d MiB", n, n*hashMemory/1024)
 		}
@@ -959,5 +976,27 @@ func TestFirstShop(t *testing.T) {
 	}
 	if got := rows(t, d.Owner, "select distinct concat_ws(' ', staff_id, job, action) from platform.audit_log"); got != "first-shop shop.created" {
 		t.Errorf("SYS-03/S31 the trace: %s", got)
+	}
+
+	// The rest of the way leaves a trace too, and each kind has a sentence for the page.
+	token := signIn(t, s, "", deviceForm{login: "made-up", password: password, name: ptr("หน้าร้าน")})
+	at := device(t, s, token)
+	code, err := s.issueCode(t.Context(), at, token, 1, "made-up", password)
+	if err == nil {
+		err = s.setPINWithCode(t.Context(), at, 1, code, goodPIN)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		_ = s.unlock(t.Context(), at, 1, wrongPIN)
+	}
+	if err := s.liftPause(t.Context(), at, token, 1, "made-up", password); err != nil {
+		t.Fatal(err)
+	}
+	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")
+	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return strings.HasPrefix(action, "staff.") })
+	if !slices.Equal(done, known) {
+		t.Errorf("SYS-03/S31 actions %v, sentences for %v", done, known)
 	}
 }

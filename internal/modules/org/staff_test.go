@@ -576,7 +576,7 @@ func TestTraceOfStaff(t *testing.T) {
 		t.Errorf("SYS-02/S25 the old values: %s", old)
 	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log order by 1"), "\n")
-	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "staff.") }) // the others: TestSignInLeavesTraces
+	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "staff.") }) // the others: TestFirstShop
 	if !slices.Equal(done, known) || slices.Contains(slices.Collect(maps.Values(Sentences)), "") {
 		t.Errorf("SYS-02/S17 actions %v, sentences %v", done, Sentences)
 	}
