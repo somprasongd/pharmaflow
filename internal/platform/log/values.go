@@ -97,6 +97,9 @@ func Free(bytes uint64) Attr { return Attr{slog.Uint64("freeMB", bytes>>20)} }
 
 var jobKind = regexp.MustCompile(`^[a-z]{1,30}\.[a-z_]{1,60}$`)
 
+// Count is how many of something there are, for numbers that say nothing about sales or customers.
+func Count(what message, n int64) Attr { return Attr{slog.Int64(string(what), n)} }
+
 // IsJob reports whether Job writes the kind as it is.
 func IsJob(kind string) bool { return jobKind.MatchString(kind) }
 

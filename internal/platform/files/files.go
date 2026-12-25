@@ -16,6 +16,7 @@ import (
 	"io"
 	"iter"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
@@ -53,6 +54,7 @@ var (
 var (
 	errRemoving = errors.New("ไฟล์เนื้อเดียวกันกำลังถูกลบ")
 	errLate     = errors.New("เก็บนานจนไฟล์อาจถูกลบไปแล้ว")
+	errTooLate  = errors.New("ถึงคิวลบไฟล์ช้าเกินไป จึงไม่ลบ")
 	errGone     = errors.New("ไฟล์ถูกลบไประหว่างที่เก็บ")
 )
 
@@ -68,6 +70,8 @@ func KnownToLog() {
 	log.Known(ErrBusy, "files: too many files are open or being stored")
 	log.Known(errRemoving, "files: the same content is being removed, or was and the result is not known")
 	log.Known(errLate, "files: storing took so long that the file may have been removed")
+	log.Known(errTooLate, "files: the turn to remove the file came too late, so it was left alone")
+	log.Known(errOvertaken, "files: another program goes on with this comparison")
 	log.Known(errGone, "files: the file was removed while it was being added")
 	log.Known(ErrUnchecked, "files: not known whether others can get at the files there")
 	log.Known(ErrSize, "files: larger than 10 MB")
@@ -115,7 +119,8 @@ type place interface {
 	put(ctx context.Context, name string, data []byte) error
 	// open may return anything: the caller compares it with the name.
 	open(ctx context.Context, name string) ([]byte, error)
-	remove(ctx context.Context, name string) error
+	// remove calls start right before it asks for the removal, and leaves the file alone when start gives an error.
+	remove(ctx context.Context, name string, start func() error) error
 	list(ctx context.Context) iter.Seq2[Kept, error]
 	// tidy removes what interrupted writes left behind.
 	tidy(ctx context.Context) error
@@ -232,7 +237,29 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	if !names.MatchString(name) {
 		return ErrName
 	}
-	return s.place.remove(ctx, name)
+	_, err := s.removeBefore(ctx, name, time.Now().Add(time.Hour))
+	return err
+}
+
+// removeBefore is Remove that begins no later than until, by the clock on the wall: time in which the machine slept
+// counts. Open says after an error that the file may still go. When not, nothing was done and nothing will be.
+func (s *Store) removeBefore(ctx context.Context, name string, until time.Time) (open bool, err error) {
+	var decided atomic.Bool // either the removal has begun, or the caller is gone and it never will
+	err = s.place.remove(ctx, name, func() error {
+		if time.Now().Round(0).After(until.Round(0)) || !decided.CompareAndSwap(false, true) {
+			return &trouble{why: errTooLate}
+		}
+		return nil
+	})
+	if err == nil || decided.CompareAndSwap(false, true) {
+		return false, err
+	}
+	for _, refused := range []error{errRight, errLogin, errNoBucket, errClock, errRegion} {
+		if errors.Is(err, refused) {
+			return false, err // that is an answer
+		}
+	}
+	return true, err
 }
 
 // List goes through all files, in no order, and ends with the first error. A file without a row may be one whose row
@@ -264,7 +291,7 @@ func (s *Store) Check(ctx context.Context) error {
 	// Also when the server stops meanwhile, or when put failed and may have stored it all the same.
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if left := s.place.remove(ctx, name); left != nil && (err == nil || errors.Is(err, ErrUnchecked)) {
+	if left := s.Remove(ctx, name); left != nil && (err == nil || errors.Is(err, ErrUnchecked)) {
 		return left
 	}
 	return err
