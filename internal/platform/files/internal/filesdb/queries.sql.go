@@ -41,7 +41,7 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 
 const beginCheck = `-- name: BeginCheck :one
 with last as (
-  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, (c.written::text::numeric % 4294967296)::text <> c.xmin::text as restored from platform.file_check c for update
+  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
 ), this as (
   select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
   where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
@@ -70,7 +70,7 @@ type BeginCheckRow struct {
 
 // Goes on with the comparison that is not finished, or begins one when the last began a week ago. No row: nothing to do
 // now, or another program does it. A time in the future comes from a clock that was set back, and does not count. After a
-// backup was restored, everything begins again.
+// backup was restored, and the first time, everything begins anew.
 func (q *Queries) BeginCheck(ctx context.Context) (BeginCheckRow, error) {
 	row := q.db.QueryRow(ctx, beginCheck)
 	var i BeginCheckRow

@@ -108,7 +108,7 @@ var (
 		17: `insert into platform.file_claim (storage_key, removing, until) values (repeat('a', 64), true, now());`,
 		19: `insert into platform.file_claim (storage_key, removing, until, shop_id) values (repeat('b', 64), false, now(), 1);
 			insert into platform.file_loose values (repeat('c', 64), now(), now(), 1, now(), gen_random_uuid());
-			update platform.file_check set busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0;`,
+			update platform.file_check set epoch = gen_random_uuid(), written = '7', busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0;`,
 	}
 )
 

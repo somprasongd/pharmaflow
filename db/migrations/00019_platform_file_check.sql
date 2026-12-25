@@ -17,8 +17,8 @@ grant select on platform.file_loose to pharmaflow_app;
 -- The last comparison, for the page with the health of the system (OPS-04): one row. Null: not known.
 create table platform.file_check (
   only_one     boolean primary key default true check (only_one),
-  epoch        uuid not null default gen_random_uuid(),    -- another one after a backup was restored
-  written      xid8 not null default pg_current_xact_id(), -- who wrote the row. Differs from xmin when pg_restore did
+  epoch        uuid,                      -- another one after a backup was restored
+  written      xid8,                      -- who wrote the row. Differs from xmin when pg_restore did
   turn         bigint not null default 0, -- goes up when a program begins or goes on, so that one that was overtaken saves nothing
   busy_until   timestamptz,               -- nobody else goes on before this
   started_at   timestamptz,

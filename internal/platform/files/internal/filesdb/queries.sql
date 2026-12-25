@@ -21,9 +21,9 @@ from platform.open_file(sqlc.arg(id)::bigint, sqlc.arg(kind)::text) f;
 -- name: BeginCheck :one
 -- Goes on with the comparison that is not finished, or begins one when the last began a week ago. No row: nothing to do
 -- now, or another program does it. A time in the future comes from a clock that was set back, and does not count. After a
--- backup was restored, everything begins again.
+-- backup was restored, and the first time, everything begins anew.
 with last as (
-  select c.*, (c.written::text::numeric % 4294967296)::text <> c.xmin::text as restored from platform.file_check c for update
+  select c.*, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
 ), this as (
   select l.*, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
   where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
