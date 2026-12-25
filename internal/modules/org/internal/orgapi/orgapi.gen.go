@@ -53,6 +53,34 @@ func (e SalesScope) Valid() bool {
 	}
 }
 
+// DeviceSignIn defines model for DeviceSignIn.
+type DeviceSignIn struct {
+	// DeviceId Sign in as this device
+	DeviceId *int64 `json:"deviceId"`
+	Login    string `json:"login"`
+
+	// NewDevice Or the name of a new one. Both null: not chosen yet
+	NewDevice *string `json:"newDevice"`
+	Password  string  `json:"password"`
+
+	// ShopId Null: not chosen yet, or the only one
+	ShopId *int64 `json:"shopId"`
+
+	// TakeOver The user knows that the browser that is this device now stops working. Without it: 409 device_in_use
+	TakeOver bool `json:"takeOver"`
+}
+
+// DeviceToSignIn defines model for DeviceToSignIn.
+type DeviceToSignIn struct {
+	// Code It is in the numbers of bills
+	Code string `json:"code"`
+	Id   int64  `json:"id"`
+
+	// InUse A browser is signed in as this device
+	InUse bool   `json:"inUse"`
+	Name  string `json:"name"`
+}
+
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
 	// Field Where it is in the request, such as roles.0 or person.licenseNo
@@ -60,6 +88,70 @@ type FieldProblem struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// LockScreen defines model for LockScreen.
+type LockScreen struct {
+	Device string           `json:"device"`
+	People []PersonToUnlock `json:"people"`
+	Shop   string           `json:"shop"`
+}
+
+// Me defines model for Me.
+type Me struct {
+	Device     string `json:"device"`
+	DeviceCode string `json:"deviceCode"`
+	Id         int64  `json:"id"`
+
+	// IdleSeconds The page locks itself after this long without a key or a touch
+	IdleSeconds int32  `json:"idleSeconds"`
+	Name        string `json:"name"`
+
+	// Rights Names from GET /api/rights
+	Rights []string `json:"rights"`
+	Roles  []Role   `json:"roles"`
+	Shop   string   `json:"shop"`
+}
+
+// Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
+type Nothing = map[string]any
+
+// OwnerAccount defines model for OwnerAccount.
+type OwnerAccount struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+}
+
+// PersonToUnlock defines model for PersonToUnlock.
+type PersonToUnlock struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// PinChange defines model for PinChange.
+type PinChange struct {
+	// NewPin 6 digits
+	NewPin string `json:"newPin"`
+
+	// Pin The one from before
+	Pin string `json:"pin"`
+}
+
+// PinCode defines model for PinCode.
+type PinCode struct {
+	Code string `json:"code"`
+
+	// Minutes How long it can be used
+	Minutes int32 `json:"minutes"`
+}
+
+// PinWithCode defines model for PinWithCode.
+type PinWithCode struct {
+	// Code 8 digits
+	Code string `json:"code"`
+
+	// NewPin 6 digits
+	NewPin string `json:"newPin"`
 }
 
 // Problem defines model for Problem.
@@ -75,6 +167,9 @@ type Problem struct {
 
 	// RequestId Number of the request in the log
 	RequestId *string `json:"requestId,omitempty"`
+
+	// RetryAfterSeconds Only of a pause (429): how long until it can be tried again
+	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
 // RightChange defines model for RightChange.
@@ -106,6 +201,13 @@ type SalesScope string
 type Seen struct {
 	// Version The version that the user saw. An older one is refused with 409
 	Version int32 `json:"version"`
+}
+
+// ShopToSignIn defines model for ShopToSignIn.
+type ShopToSignIn struct {
+	Devices []DeviceToSignIn `json:"devices"`
+	Id      int64            `json:"id"`
+	Name    string           `json:"name"`
 }
 
 // Staff Has either now, or left
@@ -177,8 +279,30 @@ type StaffRole struct {
 	ValidUntil *string `json:"validUntil"`
 }
 
+// Unlock defines model for Unlock.
+type Unlock struct {
+	// Pin 6 digits
+	Pin     string `json:"pin"`
+	StaffId int64  `json:"staffId"`
+}
+
 // Id defines model for Id.
 type Id = int64
+
+// StayActiveJSONRequestBody defines body for StayActive for application/json ContentType.
+type StayActiveJSONRequestBody = Nothing
+
+// LockDeviceJSONRequestBody defines body for LockDevice for application/json ContentType.
+type LockDeviceJSONRequestBody = Nothing
+
+// SignInDeviceJSONRequestBody defines body for SignInDevice for application/json ContentType.
+type SignInDeviceJSONRequestBody = DeviceSignIn
+
+// UnlockDeviceJSONRequestBody defines body for UnlockDevice for application/json ContentType.
+type UnlockDeviceJSONRequestBody = Unlock
+
+// ChangeMyPinJSONRequestBody defines body for ChangeMyPin for application/json ContentType.
+type ChangeMyPinJSONRequestBody = PinChange
 
 // AddStaffJSONRequestBody defines body for AddStaff for application/json ContentType.
 type AddStaffJSONRequestBody = StaffInput
@@ -189,11 +313,41 @@ type ChangeStaffJSONRequestBody = StaffChange
 // DeactivateStaffJSONRequestBody defines body for DeactivateStaff for application/json ContentType.
 type DeactivateStaffJSONRequestBody = Seen
 
+// LiftPinPauseJSONRequestBody defines body for LiftPinPause for application/json ContentType.
+type LiftPinPauseJSONRequestBody = OwnerAccount
+
+// SetPinJSONRequestBody defines body for SetPin for application/json ContentType.
+type SetPinJSONRequestBody = PinWithCode
+
+// IssuePinCodeJSONRequestBody defines body for IssuePinCode for application/json ContentType.
+type IssuePinCodeJSONRequestBody = OwnerAccount
+
 // ReactivateStaffJSONRequestBody defines body for ReactivateStaff for application/json ContentType.
 type ReactivateStaffJSONRequestBody = Seen
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetLockScreen What a locked screen shows
+	// (GET /api/device)
+	GetLockScreen(c fiber.Ctx) error
+	// StayActive Say that somebody is using this device
+	// (POST /api/device/active)
+	StayActive(c fiber.Ctx) error
+	// LockDevice Lock this device
+	// (POST /api/device/lock)
+	LockDevice(c fiber.Ctx) error
+	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
+	// (POST /api/device/sign-in)
+	SignInDevice(c fiber.Ctx) error
+	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
+	// (POST /api/device/unlock)
+	UnlockDevice(c fiber.Ctx) error
+	// GetMe Who unlocked this device, and what they may do in this shop
+	// (GET /api/me)
+	GetMe(c fiber.Ctx) error
+	// ChangeMyPin Change your own PIN
+	// (POST /api/me/pin)
+	ChangeMyPin(c fiber.Ctx) error
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
@@ -209,6 +363,15 @@ type ServerInterface interface {
 	// DeactivateStaff Close a person, in every shop. Nobody is removed
 	// (POST /api/staff/{id}/deactivate)
 	DeactivateStaff(c fiber.Ctx, id Id) error
+	// LiftPinPause End the pause after wrong PINs. The count stays
+	// (POST /api/staff/{id}/lift-pause)
+	LiftPinPause(c fiber.Ctx, id Id) error
+	// SetPin Set a PIN with a code from an owner
+	// (POST /api/staff/{id}/pin)
+	SetPin(c fiber.Ctx, id Id) error
+	// IssuePinCode Make a code that lets one person set a PIN once. It also ends their pause
+	// (POST /api/staff/{id}/pin-code)
+	IssuePinCode(c fiber.Ctx, id Id) error
 	// ReactivateStaff Open a closed person again, with the roles and rights from before
 	// (POST /api/staff/{id}/reactivate)
 	ReactivateStaff(c fiber.Ctx, id Id) error
@@ -222,6 +385,132 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// GetLockScreen operation middleware
+func (siw *ServerInterfaceWrapper) GetLockScreen(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetLockScreen(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// StayActive operation middleware
+func (siw *ServerInterfaceWrapper) StayActive(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.StayActive(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// LockDevice operation middleware
+func (siw *ServerInterfaceWrapper) LockDevice(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.LockDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SignInDevice operation middleware
+func (siw *ServerInterfaceWrapper) SignInDevice(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SignInDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// UnlockDevice operation middleware
+func (siw *ServerInterfaceWrapper) UnlockDevice(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.UnlockDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetMe operation middleware
+func (siw *ServerInterfaceWrapper) GetMe(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetMe(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeMyPin operation middleware
+func (siw *ServerInterfaceWrapper) ChangeMyPin(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeMyPin(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListRights operation middleware
 func (siw *ServerInterfaceWrapper) ListRights(c fiber.Ctx) error {
@@ -335,6 +624,93 @@ func (siw *ServerInterfaceWrapper) DeactivateStaff(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// LiftPinPause operation middleware
+func (siw *ServerInterfaceWrapper) LiftPinPause(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.LiftPinPause(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SetPin operation middleware
+func (siw *ServerInterfaceWrapper) SetPin(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SetPin(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// IssuePinCode operation middleware
+func (siw *ServerInterfaceWrapper) IssuePinCode(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.IssuePinCode(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ReactivateStaff operation middleware
 func (siw *ServerInterfaceWrapper) ReactivateStaff(c fiber.Ctx) error {
 
@@ -399,9 +775,234 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/staff/:id/reactivate", wrapper.ReactivateStaff)
 
+	router.Post(options.BaseURL+"/api/device/sign-in", wrapper.SignInDevice)
+
+	router.Get(options.BaseURL+"/api/device", wrapper.GetLockScreen)
+
+	router.Post(options.BaseURL+"/api/device/unlock", wrapper.UnlockDevice)
+
+	router.Post(options.BaseURL+"/api/device/lock", wrapper.LockDevice)
+
+	router.Post(options.BaseURL+"/api/device/active", wrapper.StayActive)
+
+	router.Get(options.BaseURL+"/api/me", wrapper.GetMe)
+
+	router.Post(options.BaseURL+"/api/me/pin", wrapper.ChangeMyPin)
+
+	router.Post(options.BaseURL+"/api/staff/:id/pin", wrapper.SetPin)
+
+	router.Post(options.BaseURL+"/api/staff/:id/pin-code", wrapper.IssuePinCode)
+
+	router.Post(options.BaseURL+"/api/staff/:id/lift-pause", wrapper.LiftPinPause)
+
 }
 
 type ProblemJSONResponse Problem
+
+type GetLockScreenRequestObject struct {
+}
+
+type GetLockScreenResponseObject interface {
+	VisitGetLockScreenResponse(ctx fiber.Ctx) error
+}
+
+type GetLockScreen200JSONResponse LockScreen
+
+func (response GetLockScreen200JSONResponse) VisitGetLockScreenResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetLockScreendefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetLockScreendefaultJSONResponse) VisitGetLockScreenResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type StayActiveRequestObject struct {
+	Body *StayActiveJSONRequestBody
+}
+
+type StayActiveResponseObject interface {
+	VisitStayActiveResponse(ctx fiber.Ctx) error
+}
+
+type StayActive204Response struct {
+}
+
+func (response StayActive204Response) VisitStayActiveResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type StayActivedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StayActivedefaultJSONResponse) VisitStayActiveResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type LockDeviceRequestObject struct {
+	Body *LockDeviceJSONRequestBody
+}
+
+type LockDeviceResponseObject interface {
+	VisitLockDeviceResponse(ctx fiber.Ctx) error
+}
+
+type LockDevice204Response struct {
+}
+
+func (response LockDevice204Response) VisitLockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type LockDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response LockDevicedefaultJSONResponse) VisitLockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SignInDeviceRequestObject struct {
+	Body *SignInDeviceJSONRequestBody
+}
+
+type SignInDeviceResponseObject interface {
+	VisitSignInDeviceResponse(ctx fiber.Ctx) error
+}
+
+type SignInDevice200JSONResponse []ShopToSignIn
+
+func (response SignInDevice200JSONResponse) VisitSignInDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type SignInDevice204Response struct {
+}
+
+func (response SignInDevice204Response) VisitSignInDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SignInDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignInDevicedefaultJSONResponse) VisitSignInDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type UnlockDeviceRequestObject struct {
+	Body *UnlockDeviceJSONRequestBody
+}
+
+type UnlockDeviceResponseObject interface {
+	VisitUnlockDeviceResponse(ctx fiber.Ctx) error
+}
+
+type UnlockDevice204Response struct {
+}
+
+func (response UnlockDevice204Response) VisitUnlockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type UnlockDevicedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UnlockDevicedefaultJSONResponse) VisitUnlockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetMeRequestObject struct {
+}
+
+type GetMeResponseObject interface {
+	VisitGetMeResponse(ctx fiber.Ctx) error
+}
+
+type GetMe200JSONResponse Me
+
+func (response GetMe200JSONResponse) VisitGetMeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetMedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetMedefaultJSONResponse) VisitGetMeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeMyPinRequestObject struct {
+	Body *ChangeMyPinJSONRequestBody
+}
+
+type ChangeMyPinResponseObject interface {
+	VisitChangeMyPinResponse(ctx fiber.Ctx) error
+}
+
+type ChangeMyPin204Response struct {
+}
+
+func (response ChangeMyPin204Response) VisitChangeMyPinResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeMyPindefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeMyPindefaultJSONResponse) VisitChangeMyPinResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListRightsRequestObject struct {
 }
@@ -546,6 +1147,94 @@ func (response DeactivateStaffdefaultJSONResponse) VisitDeactivateStaffResponse(
 	return ctx.JSON(&response.Body)
 }
 
+type LiftPinPauseRequestObject struct {
+	Id   Id `json:"id"`
+	Body *LiftPinPauseJSONRequestBody
+}
+
+type LiftPinPauseResponseObject interface {
+	VisitLiftPinPauseResponse(ctx fiber.Ctx) error
+}
+
+type LiftPinPause204Response struct {
+}
+
+func (response LiftPinPause204Response) VisitLiftPinPauseResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type LiftPinPausedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response LiftPinPausedefaultJSONResponse) VisitLiftPinPauseResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SetPinRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SetPinJSONRequestBody
+}
+
+type SetPinResponseObject interface {
+	VisitSetPinResponse(ctx fiber.Ctx) error
+}
+
+type SetPin204Response struct {
+}
+
+func (response SetPin204Response) VisitSetPinResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SetPindefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetPindefaultJSONResponse) VisitSetPinResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type IssuePinCodeRequestObject struct {
+	Id   Id `json:"id"`
+	Body *IssuePinCodeJSONRequestBody
+}
+
+type IssuePinCodeResponseObject interface {
+	VisitIssuePinCodeResponse(ctx fiber.Ctx) error
+}
+
+type IssuePinCode200JSONResponse PinCode
+
+func (response IssuePinCode200JSONResponse) VisitIssuePinCodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type IssuePinCodedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response IssuePinCodedefaultJSONResponse) VisitIssuePinCodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ReactivateStaffRequestObject struct {
 	Id   Id `json:"id"`
 	Body *ReactivateStaffJSONRequestBody
@@ -577,6 +1266,27 @@ func (response ReactivateStaffdefaultJSONResponse) VisitReactivateStaffResponse(
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetLockScreen What a locked screen shows
+	// (GET /api/device)
+	GetLockScreen(ctx context.Context, request GetLockScreenRequestObject) (GetLockScreenResponseObject, error)
+	// StayActive Say that somebody is using this device
+	// (POST /api/device/active)
+	StayActive(ctx context.Context, request StayActiveRequestObject) (StayActiveResponseObject, error)
+	// LockDevice Lock this device
+	// (POST /api/device/lock)
+	LockDevice(ctx context.Context, request LockDeviceRequestObject) (LockDeviceResponseObject, error)
+	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
+	// (POST /api/device/sign-in)
+	SignInDevice(ctx context.Context, request SignInDeviceRequestObject) (SignInDeviceResponseObject, error)
+	// UnlockDevice Unlock this device with a PIN. Whoever used it before is done
+	// (POST /api/device/unlock)
+	UnlockDevice(ctx context.Context, request UnlockDeviceRequestObject) (UnlockDeviceResponseObject, error)
+	// GetMe Who unlocked this device, and what they may do in this shop
+	// (GET /api/me)
+	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ChangeMyPin Change your own PIN
+	// (POST /api/me/pin)
+	ChangeMyPin(ctx context.Context, request ChangeMyPinRequestObject) (ChangeMyPinResponseObject, error)
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
@@ -592,6 +1302,15 @@ type StrictServerInterface interface {
 	// DeactivateStaff Close a person, in every shop. Nobody is removed
 	// (POST /api/staff/{id}/deactivate)
 	DeactivateStaff(ctx context.Context, request DeactivateStaffRequestObject) (DeactivateStaffResponseObject, error)
+	// LiftPinPause End the pause after wrong PINs. The count stays
+	// (POST /api/staff/{id}/lift-pause)
+	LiftPinPause(ctx context.Context, request LiftPinPauseRequestObject) (LiftPinPauseResponseObject, error)
+	// SetPin Set a PIN with a code from an owner
+	// (POST /api/staff/{id}/pin)
+	SetPin(ctx context.Context, request SetPinRequestObject) (SetPinResponseObject, error)
+	// IssuePinCode Make a code that lets one person set a PIN once. It also ends their pause
+	// (POST /api/staff/{id}/pin-code)
+	IssuePinCode(ctx context.Context, request IssuePinCodeRequestObject) (IssuePinCodeResponseObject, error)
 	// ReactivateStaff Open a closed person again, with the roles and rights from before
 	// (POST /api/staff/{id}/reactivate)
 	ReactivateStaff(ctx context.Context, request ReactivateStaffRequestObject) (ReactivateStaffResponseObject, error)
@@ -617,6 +1336,251 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// GetLockScreen operation middleware
+func (sh *strictHandler) GetLockScreen(ctx fiber.Ctx) error {
+	var request GetLockScreenRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetLockScreen(ctx.Context(), request.(GetLockScreenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLockScreen")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetLockScreenResponseObject); ok {
+		if err := validResponse.VisitGetLockScreenResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// StayActive operation middleware
+func (sh *strictHandler) StayActive(ctx fiber.Ctx) error {
+	var request StayActiveRequestObject
+
+	var body StayActiveJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.StayActive(ctx.Context(), request.(StayActiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StayActive")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(StayActiveResponseObject); ok {
+		if err := validResponse.VisitStayActiveResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// LockDevice operation middleware
+func (sh *strictHandler) LockDevice(ctx fiber.Ctx) error {
+	var request LockDeviceRequestObject
+
+	var body LockDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.LockDevice(ctx.Context(), request.(LockDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LockDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(LockDeviceResponseObject); ok {
+		if err := validResponse.VisitLockDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SignInDevice operation middleware
+func (sh *strictHandler) SignInDevice(ctx fiber.Ctx) error {
+	var request SignInDeviceRequestObject
+
+	var body SignInDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SignInDevice(ctx.Context(), request.(SignInDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignInDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SignInDeviceResponseObject); ok {
+		if err := validResponse.VisitSignInDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UnlockDevice operation middleware
+func (sh *strictHandler) UnlockDevice(ctx fiber.Ctx) error {
+	var request UnlockDeviceRequestObject
+
+	var body UnlockDeviceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.UnlockDevice(ctx.Context(), request.(UnlockDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlockDevice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UnlockDeviceResponseObject); ok {
+		if err := validResponse.VisitUnlockDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetMe operation middleware
+func (sh *strictHandler) GetMe(ctx fiber.Ctx) error {
+	var request GetMeRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetMe(ctx.Context(), request.(GetMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMe")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetMeResponseObject); ok {
+		if err := validResponse.VisitGetMeResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeMyPin operation middleware
+func (sh *strictHandler) ChangeMyPin(ctx fiber.Ctx) error {
+	var request ChangeMyPinRequestObject
+
+	var body ChangeMyPinJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeMyPin(ctx.Context(), request.(ChangeMyPinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeMyPin")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeMyPinResponseObject); ok {
+		if err := validResponse.VisitChangeMyPinResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListRights operation middleware
 func (sh *strictHandler) ListRights(ctx fiber.Ctx) error {
@@ -781,6 +1745,129 @@ func (sh *strictHandler) DeactivateStaff(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(DeactivateStaffResponseObject); ok {
 		if err := validResponse.VisitDeactivateStaffResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// LiftPinPause operation middleware
+func (sh *strictHandler) LiftPinPause(ctx fiber.Ctx, id Id) error {
+	var request LiftPinPauseRequestObject
+
+	request.Id = id
+
+	var body LiftPinPauseJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.LiftPinPause(ctx.Context(), request.(LiftPinPauseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LiftPinPause")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(LiftPinPauseResponseObject); ok {
+		if err := validResponse.VisitLiftPinPauseResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SetPin operation middleware
+func (sh *strictHandler) SetPin(ctx fiber.Ctx, id Id) error {
+	var request SetPinRequestObject
+
+	request.Id = id
+
+	var body SetPinJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SetPin(ctx.Context(), request.(SetPinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPin")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SetPinResponseObject); ok {
+		if err := validResponse.VisitSetPinResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// IssuePinCode operation middleware
+func (sh *strictHandler) IssuePinCode(ctx fiber.Ctx, id Id) error {
+	var request IssuePinCodeRequestObject
+
+	request.Id = id
+
+	var body IssuePinCodeJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.IssuePinCode(ctx.Context(), request.(IssuePinCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IssuePinCode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(IssuePinCodeResponseObject); ok {
+		if err := validResponse.VisitIssuePinCodeResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

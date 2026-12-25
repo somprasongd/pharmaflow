@@ -1,0 +1,4 @@
+[
+  { "method": "POST", "url": "/api/device/active", "headers": { "Content-Type": "application/json" }, "body": "{}" },
+  { "method": "POST", "url": "/api/device/lock", "headers": { "Content-Type": "application/json" }, "body": "{}" }
+]

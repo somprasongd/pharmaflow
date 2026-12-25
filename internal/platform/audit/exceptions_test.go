@@ -8,8 +8,11 @@ package audit_test
 //   - when another table keeps each change, as stock_movement does for stock_balance;
 //   - when it is machinery and not about the shop, such as the tables of River and idempotency_key.
 var untraced = map[string]string{
-	"platform.audit_log: insert update delete": "it is the log",
-	"org.staff_name_change: insert":            "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
+	"platform.audit_log: insert update delete":   "it is the log",
+	"org.staff_name_change: insert":              "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
+	"org.password_attempt: insert update delete": "the row itself says when, whose account and from which device. Rows of names that nobody has go after a day (SYS-03/S6)",
+	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
+	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
 	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
 	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
@@ -69,6 +72,17 @@ var shown = map[string]string{
 	"org.staff_permission.permission": "the text of a right in internal/modules/org/rights.go",
 	"org.staff_permission.allowed":    "yes or no",
 	"org.staff_name_change.staff_id":  "a number, and who it is stays in org.staff",
+
+	"org.account.staff_id":         "a number, and who it is stays in org.staff",
+	"org.device.code":              "a letter, which is on every bill",
+	"org.device.name":              "the name of a till",
+	"org.device.revoked_at":        "since when the device may not be used",
+	"org.device_session.device_id": "a number",
+	"org.device_session.staff_id":  "a number: the owner whose account signed the device in",
+	"org.pin_code.staff_id":        "a number: whose PIN may be set",
+	"org.pin_code.valid_until":     "a time",
+	"org.staff_pin.staff_id":       "a number: whose PIN it is",
+	"org.staff_pin.pin_code_id":    "a number: the code that was used, not what it was",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -85,6 +99,17 @@ var hidden = map[string]string{
 	"org.staff_name_change.license_no":   "the number of a person. Only org.keep_old_name writes it",
 	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
 	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
+
+	"org.account.login":             "lets someone in, together with the password. The server may not change it yet",
+	"org.account.password_hash":     "lets someone in. The server may not change it yet",
+	"org.device_session.token_hash": "lets someone in. The server may not change it",
+	"org.device_session.ended_at":   "the row keeps it, and an entry says when as well. It changes once",
+	"org.device_session.ended_by":   "the row keeps it, and an entry says who as well. It changes once",
+	"org.pin_code.hash":             "lets someone in. The server may not change it",
+	"org.staff_pin.hash":            "lets someone in. A new PIN is a new row, and the server may not change one",
+	"org.staff_pin.hint_salt":       "helps to guess a PIN. The server may not change it",
+	"org.staff_pin.hint":            "helps to guess a PIN. The server may not change it",
+	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with

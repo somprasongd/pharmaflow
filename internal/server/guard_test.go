@@ -60,7 +60,7 @@ func (g *goods) Register(r fiber.Router) {
 
 type client struct {
 	app *fiber.App
-	who db.Actor // signed in as; nobody when Staff is 0
+	who org.Session // a device that is signed in; none when Shop is 0
 }
 
 func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool) {
@@ -74,11 +74,18 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 		modules = []module{staff, ops.New("1.2.3", d.App)}
 	}
 	c := &client{}
-	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (db.Actor, bool, error) { return c.who, c.who.Staff > 0, nil }, staff, modules...)
+	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)
 	return c, d.Owner
 }
 
-func (c *client) as(staff int64) *client { return &client{c.app, db.Actor{Shop: 1, Staff: staff}} }
+// as is a request from shop 1. Nobody has unlocked the device when staff is 0.
+func (c *client) as(staff int64) *client { return in(1, staff) }
+
+func in(shop, staff int64) *client {
+	return &client{who: org.Session{Actor: db.Actor{Shop: shop, Staff: staff}}}
+}
+
+func nobody(fiber.Ctx) (org.Session, bool, error) { return org.Session{}, false, nil }
 
 func (c *client) send(t *testing.T, target *client, method, path, body string) (int, string) {
 	t.Helper()
@@ -127,8 +134,18 @@ func TestNobodyIsSignedIn(t *testing.T) {
 		if status != http.StatusUnauthorized || !strings.Contains(body, `"code":"signed_out"`) || !strings.Contains(body, `"requestId":"`) {
 			t.Errorf("SYS-02/S8 %s %s: %d %s", o.method, path, status, body)
 		}
+		status, body = closed.send(t, closed.as(0), o.method, path, "{}")
+		if locked := strings.Contains(body, `"code":"locked"`); locked == (o.permission == device) || locked && status != http.StatusUnauthorized {
+			t.Errorf("SYS-03/S10 %s %s on a locked device: %d %s", o.method, path, status, body)
+		}
+		if o.permission == device {
+			continue
+		}
 		if status, _ := closed.send(t, closed.as(gone), o.method, path, "{}"); status != http.StatusUnauthorized {
 			t.Errorf("SYS-02/S8 %s %s for somebody who is closed: %d", o.method, path, status)
+		}
+		if o.permission == person {
+			continue
 		}
 		if status, _ := closed.send(t, closed.as(helper), o.method, path, "{}"); status != http.StatusForbidden {
 			t.Errorf("SYS-02/S9 %s %s for an assistant: %d", o.method, path, status)
@@ -143,7 +160,7 @@ func TestKnownButNotSignedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	staff := org.New(db.New(d.App))
-	locked := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (db.Actor, bool, error) { return db.Actor{Shop: 1, Staff: boss}, false, nil }, staff, staff)}
+	locked := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return in(1, boss).who, false, nil }, staff, staff)}
 	if status, body := locked.send(t, locked, "GET", "/api/staff", ""); status != http.StatusUnauthorized {
 		t.Errorf("SYS-02/S8 known, and not signed in: %d %s", status, body)
 	}
@@ -173,7 +190,7 @@ func TestOtherShopIsNotFound(t *testing.T) {
 	c, _ := start(t, api.Spec)
 	number := regexp.MustCompile(`"requestId":"[^"]*"`)
 	answer := func(shop int64, method, path string) string {
-		status, body := c.send(t, &client{who: db.Actor{Shop: shop, Staff: boss}}, method, path, `{"version":1}`)
+		status, body := c.send(t, in(shop, boss), method, path, `{"version":1}`)
 		return http.StatusText(status) + number.ReplaceAllString(body, "")
 	}
 	if there, not := answer(2, "GET", "/api/staff"), answer(9, "GET", "/api/staff"); there != not || !strings.HasPrefix(there, "Not Found") {
@@ -188,18 +205,19 @@ func TestEveryOperationIsChecked(t *testing.T) {
 	for spec, want := range map[string]string{
 		"paths: { /api/x: { get: { } } }":                                   `GET /api/x: x-permission is ""`,
 		"paths: { /api/x: { post: { x-permission: veiw-cost } } }":          `POST /api/x: x-permission is "veiw-cost"`,
+		"paths: { /api/x: { get: { x-permission: Device } } }":              `GET /api/x: x-permission is "Device"`,
 		"paths: { /api/x: { query: { summary: x } } }":                      `QUERY /api/x`,
 		"paths: { /other: { get: { x-permission: public } } }":              "/other: a path starts with /api",
 		"paths: { /api/x: { get: { x-permission: [public, view-cost] } } }": "cannot unmarshal",
 		"paths: [": "openapi.yaml",
 	} {
 		if _, err := operations([]byte(spec)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("SYS-02/S11 %s: %v", spec, err)
+			t.Errorf("SYS-02/S11 SYS-03/S30 %s: %v", spec, err)
 		}
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("SYS-02/S11 the server starts with %s", spec)
+					t.Errorf("SYS-02/S11 SYS-03/S30 the server starts with %s", spec)
 				}
 			}()
 			build([]byte(spec), fstest.MapFS{}, nobody, nil)

@@ -91,6 +91,14 @@ var (
 			insert into drugref.interaction_pair values (4, 1, 2, '{eye}', '{eye}', 'x', true, 'avoid', 'x', 'x'); insert into drugref.interaction_gap values (1, 'x');
 			insert into drugref.legal_item values ('x', 'x', 'x', 'x', 1); insert into drugref.legal_rule values (5, 'legal_class', 1, '{eye}', 'x', true);
 			insert into drugref.legal_exception values ('x', '{x}', 'x', 'x', 'x');`,
+		12: `insert into org.device (shop_id, code, name, revoked_at, created_by) values (1, 'A', 'made up', now(), 1);
+			insert into org.account (organization_id, staff_id, login, password_hash, created_by) values (1, 1, 'made-up', '$argon2id$made-up', 1);
+			insert into org.password_attempt (organization_id, login_hash, device_id, staff_id, was_right) values (1, sha256('x'), 1, 1, true);
+			insert into org.device_session (shop_id, device_id, staff_id, token_hash, ended_at, ended_by) values (1, 1, 1, sha256('x'), now(), 1);
+			insert into org.staff_unlock (shop_id, device_id, session_id, staff_id, locked_at, locked_why) values (1, 1, 1, 1, now(), 'locked');
+			insert into org.pin_code (organization_id, staff_id, hash, valid_until, created_by) values (1, 1, '$argon2id$made-up', now(), 1);
+			insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint) values (1, 1, 1, '$argon2id$made-up', '\x000102030405060708090a0b0c0d0e0f', 7);
+			insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by) values (1, 1, 1, 1, 'owner', 'lifted', 1);`,
 	}
 )
 
@@ -646,7 +654,7 @@ func TestRestoredWithoutRowSecurity(t *testing.T) {
 	t.Run("db/S20 everywhere", func(t *testing.T) {
 		d := dbtest.New(t)
 		exec(t, d.Owner, unguarded)
-		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " org.legal_entity")
+		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " org.account")
 	})
 	d := dbtest.New(t)
 	for _, c := range []struct{ name, sql, table string }{

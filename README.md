@@ -51,10 +51,13 @@ On Windows, install Make with `winget install ezwinports.make`.
 git clone https://github.com/somprasongd/pharmaflow.git
 cd pharmaflow
 make setup
+make dev-shop
 make dev
 ```
 
-Open http://127.0.0.1:5173. The page shows whether the server and the database are ready. There are no pharmacy features yet.
+Open http://127.0.0.1:5173. The page shows whether the server and the database are ready. There are no pharmacy features yet, and no screen to sign in with: only the API has it.
+
+`make dev-shop` makes a made-up shop with its first owner, once for each database. It asks for the names, a login name and a password of at least 15 characters. Do not use a password that you use elsewhere.
 
 Run `make` to see the other commands. To use your own PostgreSQL 19 instead of Docker, see [.env.example](.env.example).
 
