@@ -92,6 +92,9 @@ func Status(code int) Attr {
 	return Attr{slog.Int("status", code)}
 }
 
+// Free is how much space a disk has left, in MB.
+func Free(bytes uint64) Attr { return Attr{slog.Uint64("freeMB", bytes>>20)} }
+
 var jobKind = regexp.MustCompile(`^[a-z]{1,30}\.[a-z_]{1,60}$`)
 
 // IsJob reports whether Job writes the kind as it is.
