@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -770,7 +771,11 @@ func leadsTo(at *pgx.ConnConfig) func(net.Conn) {
 // The database of the tests is behind a real socket here, whatever make test was given.
 func TestDatabaseBehindASocket(t *testing.T) {
 	conf := dbtest.Empty(t).Owner.Config().ConnConfig
-	dir, err := os.MkdirTemp("", "pf") // that of the test has a name too long for a socket
+	short := "/tmp" // the name of a socket may have about 100 characters, and the temporary folder of this machine can use them up
+	if runtime.GOOS == "windows" {
+		short = ""
+	}
+	dir, err := os.MkdirTemp(short, "pf")
 	if err != nil {
 		t.Fatal(err)
 	}
