@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { saysGenerated } from './claimed.mjs'
 import { parseDiff, weakened } from './guard.mjs'
@@ -38,6 +38,7 @@ export function changeSince(root, main = 'origin/main') {
   const tree = treeOf(root)
   const who = { GIT_AUTHOR_NAME: 'gate', GIT_AUTHOR_EMAIL: 'gate@localhost', GIT_COMMITTER_NAME: 'gate', GIT_COMMITTER_EMAIL: 'gate@localhost' }
   return {
+    main,
     base,
     tree,
     // A commit that no branch points to, so Git can compare files that are not committed yet.
@@ -154,6 +155,21 @@ export function sameAsRepo(root) {
   if (wrong.length) refuse(`ไลบรารีที่ลงไว้ไม่ตรงกับ package-lock.json ให้รัน make setup: ${wrong.slice(0, 5).join(', ')}`)
 }
 
+// One migration is Go code, and its number is here.
+const goMigrations = 'internal/platform/db/db.go'
+const isMigration = (f) => /^db\/migrations\/.*\.sql$/.test(f) || f === goMigrations
+
+/** A database that already has the newest migration of main never gets one with a lower number, and the server does not start. */
+export function migrationNumbers(root, { tree, main }) {
+  const numbers = (rev) => new Map(git(root, ['ls-tree', '-r', '--name-only', rev, 'db/migrations/', goMigrations]).split('\n').filter(isMigration).flatMap((f) => (f === goMigrations
+    ? [...git(root, ['show', `${rev}:${f}`]).matchAll(/NewGoMigration\((\d+)/g)].map(([call, n]) => [`${f} ${call}`, Number(n)])
+    : [[f, parseInt(basename(f), 10)]])))
+  const released = numbers(main)
+  const newest = Math.max(0, ...released.values())
+  const late = [...numbers(tree)].filter(([f, n]) => !released.has(f) && !(n > newest)).map(([f]) => f)
+  if (late.length) refuse(`เลข migration ใหม่ต้องสูงกว่า ${newest} ซึ่งเป็นเลขสูงสุดบน main ไม่อย่างนั้นฐานที่อัปเดตไปแล้วจะอัปเดตต่อไม่ได้และเซิร์ฟเวอร์ไม่เปิด:\n${late.join('\n')}\nให้รวม main แล้วเปลี่ยนเป็นเลข ${newest + 1} ขึ้นไป ทั้งชื่อไฟล์และทุกที่ที่อ้างเลขเดิม แล้วรัน make gen`)
+}
+
 /** now, before: Map of id → text. before() is only asked when there is something to compare. */
 export async function newProblems(now, before) {
   if (!now.size) return ''
@@ -221,6 +237,7 @@ export function gatesFor(root, change, needs, remember, does = real) {
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
     [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
+    change.changed.some(isMigration) && [{ name: 'เลข migration', run: () => migrationNumbers(root, change) }],
     needs.generate && [{ ...step('โค้ดที่สร้างอัตโนมัติ', reads.generated, () => upToDate(root, () => does.generate(root))), writes: (f) => isGenerated(f) || /^go\.(mod|sum)$/.test(f) }],
     does.checks(root).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
     [

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // The owner of the tables and the account of the server. One that exists stays as it is. The password
@@ -34,7 +35,8 @@ func here(host string) bool {
 	return host == "localhost" || strings.HasPrefix(host, "/") || ip != nil && ip.IsLoopback()
 }
 
-// Create makes the two accounts if they are missing, and an empty database. For development only.
+// Create makes the two accounts if they are missing, and an empty database, or a copy of one when the name ends in
+// " template " and that one. For development only.
 func Create(ctx context.Context, url, name string) error {
 	conf, err := pgx.ParseConfig(url)
 	if err != nil {
@@ -60,16 +62,37 @@ type DB struct{ App, Owner *pgxpool.Pool }
 // Empty returns a new database without any structure. It is dropped after the test.
 func Empty(t testing.TB) DB {
 	t.Helper()
+	return create(t, "template1")
+}
+
+func create(t testing.TB, from string) DB {
+	t.Helper()
+	url, name := address(t), "pf_test_"+strings.ToLower(rand.Text())
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	if err := Create(ctx, url, name+" template "+from); err != nil {
+		t.Fatalf("no database for this test: %v", err)
+	}
+	t.Cleanup(func() { admin(t, url, "drop database "+name+" with (force)") })
+	return DB{App: As(t, name, "pharmaflow_app"), Owner: As(t, name, "pharmaflow_owner")}
+}
+
+func address(t testing.TB) string {
+	t.Helper()
 	url := os.Getenv("PF_TEST_DATABASE_URL")
 	if url == "" {
 		t.Fatal("PF_TEST_DATABASE_URL is not set: run make test")
 	}
-	name := "pf_test_" + strings.ToLower(rand.Text())
-	if err := Create(context.Background(), url, name); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { admin(t, url, "drop database "+name+" with (force)") })
-	return DB{App: As(t, name, "pharmaflow_app"), Owner: As(t, name, "pharmaflow_owner")}
+	return url
+}
+
+// Copy returns a new database with everything that is in d, whose connections it closes. Only what belongs to the
+// database itself is not copied, such as who may create temporary things in it.
+func Copy(t testing.TB, d DB) DB {
+	t.Helper()
+	d.App.Reset() // PostgreSQL waits 5 seconds until nobody is connected to it
+	d.Owner.Reset()
+	return create(t, d.Owner.Config().ConnConfig.Database)
 }
 
 // As connects to a database of this package as the given account. It needs no password.
@@ -80,6 +103,7 @@ func As(t testing.TB, name, account string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	conf.ConnConfig.Database = name
+	conf.ConnConfig.RuntimeParams["lock_timeout"] = "60000" // two connections of a test that wait for each other
 	conf.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		return run(ctx, conn, "set session authorization "+pgx.Identifier{account}.Sanitize())
 	}
@@ -87,7 +111,7 @@ func As(t testing.TB, name, account string) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	t.Cleanup(func() { soon.Ended(t, "all use of the database by "+account, pool.Close) })
 	return pool
 }
 
@@ -102,18 +126,24 @@ func Account(t testing.TB, name, rights string) {
 // New returns a new database with the current structure.
 func New(t testing.TB) DB {
 	t.Helper()
-	d := Empty(t)
-	if _, err := db.Migrate(t.Context(), d.Owner); errors.Is(err, db.ErrNoRowSecurity) || errors.Is(err, db.ErrNoRights) {
+	d := create(t, migrated(t))
+	migrate(t, d.Owner) // nothing is missing, but who may create temporary things in the database is not copied
+	return d
+}
+
+func migrate(t testing.TB, owner *pgxpool.Pool) {
+	t.Helper()
+	if _, err := db.Migrate(t.Context(), owner); errors.Is(err, db.ErrNoRowSecurity) || errors.Is(err, db.ErrNoRights) {
 		t.Fatalf("db/S11 nothing was restored here: a migration left a table without row security, or a function that anyone may call (docs/design/12-api-design.md section 9): %v", err)
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	return d
 }
 
 func admin(t testing.TB, url, sql string) {
 	t.Helper()
-	ctx := context.Background() // cleanup runs after the test's own context has ended
+	ctx, cancel := context.WithTimeout(context.Background(), patience) // cleanup runs after the test's own context has ended
+	defer cancel()
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +155,14 @@ func admin(t testing.TB, url, sql string) {
 }
 
 func run(ctx context.Context, conn *pgx.Conn, sql string) error {
-	_, err := conn.Exec(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
+	_, err := ask(ctx, conn, sql)
 	return err
+}
+
+func ask(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
+	rows, err := conn.Query(ctx, sql) //nolint:forbidigo // creates accounts and databases for tests and make dev, which sqlc cannot do
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

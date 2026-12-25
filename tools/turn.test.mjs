@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -306,4 +306,14 @@ test('gate/S36 a busy gate still says who it is, but only to a command in the qu
   await gate(t, port, { work: 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)' }).until(/started/)
   assert.equal(await ask(port, 'GET / HTTP/1.1\r\nHost: x\r\n\r\n'), undefined)
   assert.equal((await ask(port)).gate.folder, root)
+})
+
+test('gate/S48 through a link to its folder it does the same', async (t) => {
+  const dir = worktree(t)
+  writeFileSync(join(dir, 'tools/verify.mjs'), "console.log('the gate itself')\nprocess.exit(7)\n")
+  const link = join(folder(t), 'link')
+  symlinkSync(dir, link, 'junction') // on Windows no right is needed for this kind
+  const c = start(t, await free(), [join(link, 'tools/turn.mjs'), 'tools/verify.mjs'], dir)
+  assert.equal(await c.ended, 7, c.text())
+  assert.equal(c.text(), 'the gate itself\n')
 })

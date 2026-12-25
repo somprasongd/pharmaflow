@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -94,7 +95,7 @@ func (c *client) sendAs(t *testing.T, target *client, method, path, kind, body s
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}
-	res, err := c.app.Test(req, fiber.TestConfig{Timeout: 0})
+	res, err := c.app.Test(req, fiber.TestConfig{Timeout: time.Minute, FailOnTimeout: true})
 	if err != nil {
 		t.Fatal(err)
 	}

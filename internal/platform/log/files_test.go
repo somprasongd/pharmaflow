@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 const lineSize = 100
@@ -163,7 +165,7 @@ func TestManyWriters(t *testing.T) {
 				}
 			})
 		}
-		wg.Wait()
+		soon.Ended(t, "every writer", wg.Wait)
 		lines, _ := kept(t, logs[0].folder)
 		slices.Sort(lines)
 		var want []string

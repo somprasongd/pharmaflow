@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 const windows = runtime.GOOS == "windows"
@@ -569,7 +570,7 @@ func hanging(t *testing.T, f *folder, name string, then func(*os.Root) error) (g
 	}); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrUnavailable) {
 		t.Fatal("files/S11 the caller stops while the disk does not answer:", err)
 	}
-	return func() { close(answer); <-ended }
+	return func() { close(answer); soon.From(t, "the end of the work that was given up", ended) }
 }
 
 func nothing(*os.Root) error { return nil }
@@ -633,7 +634,7 @@ func TestWorkThatWasGivenUp(t *testing.T) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 	goOn()
-	if err := errors.Join(<-stored, s.Verify(t.Context(), file.Name)); err != nil {
+	if err := errors.Join(soon.From(t, "the new file", stored), s.Verify(t.Context(), file.Name)); err != nil {
 		t.Error("files/S15 the old removal took the new file:", err)
 	}
 }
@@ -697,7 +698,7 @@ func TestSameFileAtTheSameTime(t *testing.T) {
 		}()
 	}
 	for range 100 {
-		if err := <-failed; err != nil {
+		if err := soon.From(t, "one of the files", failed); err != nil {
 			t.Error("files/S14", err)
 		}
 	}

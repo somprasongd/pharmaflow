@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // The example of AWS for a request with a query, with the account and the signature as they are published:
@@ -166,7 +168,7 @@ func TestS3ThatDoesNotWork(t *testing.T) {
 			t.Error("it did not wait for the answer to the removal:", err)
 		case <-time.After(200 * time.Millisecond):
 			close(answer)
-			if err := <-stored; err != nil || !there.Load() {
+			if err := soon.From(t, "the new file", stored); err != nil || !there.Load() {
 				t.Error("the old removal took the new file:", err)
 			}
 		}
@@ -212,7 +214,7 @@ func TestS3ThatDoesNotWork(t *testing.T) {
 				t.Fatal("it is given up while it goes on:", err)
 			}
 		}
-		if err := <-answer; err != nil {
+		if err := soon.From(t, "the answer", answer); err != nil {
 			t.Error("the answer is given up while the question goes on:", err)
 		}
 		if _, err := p.Write([]byte{1}); !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -407,8 +409,14 @@ func server(t *testing.T) (address, account, secret string) {
 	docker := func(args ...string) (string, error) {
 		command := exec.Command("docker", args...) //nolint:gosec // a test starts and removes its own server: the arguments are constants and the id that Docker gave
 		command.Env = append(os.Environ(), "RUSTFS_ACCESS_KEY="+account, "RUSTFS_SECRET_KEY="+secret)
-		out, err := command.CombinedOutput()
-		return strings.TrimSpace(string(out)), err
+		var out bytes.Buffer
+		command.Stdout, command.Stderr = &out, &out
+		if err := command.Start(); err != nil {
+			return "", err
+		}
+		defer time.AfterFunc(5*time.Minute, func() { _ = command.Process.Kill() }).Stop() // it may have to fetch the server first
+		err := command.Wait()
+		return strings.TrimSpace(out.String()), err
 	}
 	// It ends by itself when the test is killed, and --rm also removes its data.
 	out, err := docker("run", "--detach", "--rm", "--publish", "127.0.0.1::9000", "--env", "RUSTFS_ACCESS_KEY", "--env", "RUSTFS_SECRET_KEY",
@@ -548,7 +556,7 @@ func TestRealS3(t *testing.T) {
 		}()
 		var first error
 		for range many {
-			first = cmp.Or(first, <-failed)
+			first = cmp.Or(first, soon.From(t, "one of the files", failed))
 		}
 		if first != nil {
 			t.Fatal(first)

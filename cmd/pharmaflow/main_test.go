@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,13 +23,25 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
+// aMinute stops a server that has to fail and starts instead. It would run for ever.
+func aMinute(t *testing.T) context.Context {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+	t.Cleanup(func() {
+		if stop(); errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Error("the program has to end by itself, and it still ran after a minute")
+		}
+	})
+	return ctx
+}
+
 // served runs the program and returns what is in its log.
 func served(t *testing.T, address string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "logs")
 	t.Setenv("PF_LOG_DIR", dir)
 	t.Setenv("PF_DATABASE_URL", address)
-	if code := run(t.Context(), []string{"serve"}, io.Discard, io.Discard); code != 1 {
+	if code := run(aMinute(t), []string{"serve"}, io.Discard, io.Discard); code != 1 {
 		t.Fatal("exit code", code)
 	}
 	return read(t, dir)
