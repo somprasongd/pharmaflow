@@ -15,7 +15,7 @@ func (s *Service) unlock(ctx context.Context, at Session, staff int64, pin strin
 		return badPIN("pin", msgPINForm)
 	}
 	who := db.Actor{Shop: at.Shop, Staff: staff, Device: at.Device}
-	return s.try(ctx, who, byUnlock, pin, func(ctx context.Context, tx *db.Tx, _ int64) error {
+	return s.try(ctx, who, byUnlock, pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
 		q := orgdb.New(tx)
 		if _, err := q.LockSession(ctx, at.id); db.NoRow(err) { // another browser became this device meanwhile
 			return errSignedOut
