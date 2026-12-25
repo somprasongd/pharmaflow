@@ -31,12 +31,12 @@ var (
 	errBlank  = errors.New("มีช่องว่าง การขึ้นบรรทัดใหม่ หรืออักขระที่มองไม่เห็น")
 	errForm   = errors.New("อ่านที่อยู่นี้ไม่ได้")
 	errAt     = errors.New("มี @ หรือ ? ในที่ที่ไม่ควรมี บัญชีหรือรหัสอาจมีอักขระที่ต้องเขียนแทน")
-	errTwice  = errors.New("บอกค่าเดียวกันไว้สองที่ เช่น เครื่องหรือรหัสอยู่ทั้งก่อนและหลัง ? หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน")
-	errLast   = errors.New("รหัสที่อยู่หลัง ? ต้องเป็นค่าสุดท้าย ถ้ารหัสมี & ให้เขียนเป็น %26 หรือย้ายรหัสไปไว้หน้า @")
+	errPlace  = errors.New("บัญชี รหัส เครื่อง พอร์ต และชื่อฐาน ต้องเขียนไว้หน้า ? ไม่รับเป็นตัวเลือก รวมถึง service, servicefile, passfile และ sslpassword")
+	errTwice  = errors.New("มีตัวเลือกเดียวกันสองครั้ง")
 	errEmpty  = errors.New("มีตัวเลือกที่ไม่ได้ใส่ค่า")
 	errPort   = errors.New("พอร์ตไม่ใช่เลข 1-65535" + machine)
 	errCount  = errors.New("จำนวนพอร์ตไม่เท่าจำนวนเครื่อง" + machine)
-	errName   = errors.New("มีชื่อตัวเลือกที่โปรแกรมไม่รู้จัก ชื่อเป็นตัวพิมพ์เล็กทั้งหมด เช่น password หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน" + machine)
+	errName   = errors.New("มีชื่อตัวเลือกที่โปรแกรมไม่รู้จัก ชื่อเป็นตัวพิมพ์เล็กทั้งหมด เช่น sslmode หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน" + machine)
 	errOption = errors.New("ตัวเลือก เช่น sslmode หรือไฟล์ที่ตัวเลือกชี้ไป ใช้ไม่ได้" + machine)
 
 	errNoHost     = errors.New("หาเครื่องชื่อนี้ไม่พบ")
@@ -57,8 +57,8 @@ func knownAddress() {
 	log.Known(errBlank, "database address: a space or a character that nobody sees")
 	log.Known(errForm, "database address: it cannot be read")
 	log.Known(errAt, "database address: an @ or ? too many")
-	log.Known(errTwice, "database address: something is there twice")
-	log.Known(errLast, "database address: something follows the password")
+	log.Known(errPlace, "database address: the account, the host or the database is an option")
+	log.Known(errTwice, "database address: an option is there twice")
 	log.Known(errEmpty, "database address: an option has no value")
 	log.Known(errPort, "database address: the port is wrong")
 	log.Known(errCount, "database address: the ports do not match the hosts")
@@ -207,13 +207,13 @@ var sent = []string{
 	"timezone",         // PGTZ of the machine sets it
 }
 
-// alias are the two options with another name.
-var alias = map[string]string{"dbname": "database", "ssl": "sslmode"}
+// inFront are the options that name an account, a password, a host or a database, or a file with them. An
+// address says these before the ?, and only there: so nothing of a password can become one of them.
+var inFront = []string{"user", "password", "host", "port", "dbname", "database", "passfile", "service", "servicefile", "sslpassword"}
 
 var (
 	plainHost     = regexp.MustCompile(`^(/[A-Za-z0-9_./-]*|[A-Za-z0-9_.:-]+)$`)
 	plainDatabase = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	inBrackets    = regexp.MustCompile(`\[[^\]]*\]`) // a host with its number of IPv6
 )
 
 // inspect finds what is wrong with an address before anything is sent. The driver reads some addresses in
@@ -235,27 +235,27 @@ func inspect(address string) (at place, why, cause error) {
 	if strings.Contains(account, "?") || strings.Contains(tail, "@") {
 		return at, errAt, nil
 	}
-	tail, options, _ := strings.Cut(tail, "?")
-	given := inFront(account, tail)
-	secret := false // the option before was a password. What looks like the next option can be the rest of it, after an &
+	_, options, _ := strings.Cut(tail, "?")
+	given := map[string]bool{}
 	for option := range strings.SplitSeq(options, "&") {
-		if secret {
-			return at, errLast, nil
-		}
 		name, value, whole := strings.Cut(option, "=")
 		name, err := url.PathUnescape(name)
 		if !whole || err != nil {
 			continue // the driver refuses it
 		}
-		name = cmp.Or(alias[name], name)
+		if slices.Contains(inFront, name) {
+			return at, errPlace, nil
+		}
 		if value == "" {
 			return at, errEmpty, nil
+		}
+		if name == "ssl" { // the driver has two names for this one
+			name = "sslmode"
 		}
 		if given[name] {
 			return at, errTwice, nil
 		}
 		given[name] = true
-		secret = name == "password" || name == "sslpassword"
 	}
 	conf, err := pgxpool.ParseConfig(address)
 	if err != nil {
@@ -274,7 +274,7 @@ func inspect(address string) (at place, why, cause error) {
 			return at, errName, nil
 		}
 	}
-	if account == "" && !given["user"] { // without an account, what looks like the host can be it
+	if account == "" { // without an account, what looks like the host can be it
 		return at, nil, nil
 	}
 	at.hosts = list(conf)
@@ -282,19 +282,6 @@ func inspect(address string) (at place, why, cause error) {
 		at.database = conf.ConnConfig.Database
 	}
 	return at, nil, nil
-}
-
-// inFront is what an address says before the ?, by the names that the options have.
-func inFront(account, tail string) map[string]bool {
-	user, password, _ := strings.Cut(account, ":")
-	servers, database, _ := strings.Cut(tail, "/")
-	given := map[string]bool{"user": user != "", "password": password != "", "database": database != ""}
-	for server := range strings.SplitSeq(inBrackets.ReplaceAllString(servers, "x"), ",") {
-		host, port, _ := strings.Cut(server, ":")
-		given["host"] = given["host"] || host != ""
-		given["port"] = given["port"] || port != ""
-	}
-	return given
 }
 
 // list is every host with its port, or "" when one of them does not look like a host.
