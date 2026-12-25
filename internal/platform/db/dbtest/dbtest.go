@@ -79,9 +79,9 @@ func create(t testing.TB, from string) DB {
 
 // For each drop PostgreSQL writes everything to the disk, which took more time than the tests. Those that wait at the
 // same moment share that, so a test goes on while it happens. PostgreSQL also ends what it began when this program is
-// gone. The number is small because each has a connection.
+// gone. The number is small because each has a connection, and up to 9 packages share the 100 of the server.
 var (
-	drops   = make(chan struct{}, 6)
+	drops   = make(chan struct{}, 4)
 	notGone = make(chan error, 1) // the next test tells it
 )
 
