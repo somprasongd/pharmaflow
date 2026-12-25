@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { isGenerated } from './impact.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { treeOf } from './verify.mjs'
@@ -37,6 +38,17 @@ function takeMain(root) {
     refuse(`รวมแล้วชนกัน ปล่อยไว้ให้แก้:\n${files}\nแก้แล้ว git add และ git commit แล้วรัน make ready อีกครั้ง หรือยกเลิกด้วย git merge --abort`)
   }
   return 'รวม main แล้ว'
+}
+
+// Lines that nobody wrote. The folder of generated Go code also holds the query and the settings it is made from.
+const isMade = (f) => (isGenerated(f) && !/\/(queries\.sql|oapi-codegen\.yaml)$/.test(f)) || /(^|\/)(go\.sum|package-lock\.json)$/.test(f)
+
+/** How many lines the job adds. Only said, so that the next job is cut smaller: it never stops anything. */
+function size(root) {
+  const files = quietly(() => git(root, ['diff', '--numstat', '--no-renames', '-z', main, 'HEAD']))?.split('\0').filter(Boolean).map((l) => l.split('\t'))
+  if (!files) return 'นับไม่ได้'
+  const added = files.filter(([, , f]) => !isMade(f)).reduce((sum, [n]) => sum + (Number(n) || 0), 0)
+  return `เพิ่ม ${added.toLocaleString('en')} บรรทัด ไม่นับไฟล์ที่สร้างอัตโนมัติ${added > 1000 ? ' · เตือน: เกิน 1,000 บรรทัด งานหนึ่งควรเล็กกว่านี้ (เอกสาร 11 ข้อ 2)' : ''}`
 }
 
 // Each line of what others wrote, so that none of it looks like a heading or a line of this file.
@@ -79,6 +91,7 @@ export async function ready(root, { issue, comments = [], gh, tool, turn = () =>
     ['ตรวจ branch', async () => { readyToMerge(root); if (await turn()) readyToMerge(root) }],
     ['อ่าน main จาก GitHub', () => { git(root, ['fetch', '--quiet', 'origin', 'main']) }],
     ['รวม main', () => takeMain(root)],
+    ['ขนาดงาน', () => size(root)],
     ['ไฟล์โจทย์', () => (issue ? task(root, gh, issue, comments) : oldTask(root))],
     ['make verify', () => { if (tool('verify')) refuse('ด่านไม่ผ่าน') }],
     ['make review', () => { if (tool('review')) refuse('ออกใบสั่งไม่ได้') }],
