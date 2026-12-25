@@ -9,6 +9,7 @@ import { FieldError } from '@/ui/field'
 import { CheckboxField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { GiveCode, LiftPause } from './owner-dialog'
 import { failureOf, formOf, hasEnded, holds, inputOf, isChanged, ofOnePerson, roleNames, seen, withRight, type Failure, type Form } from './staff-form'
 
 type StaffDialogProps = {
@@ -28,6 +29,7 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
   const [form, setForm] = useState(() => formOf(staff))
   const [failure, setFailure] = useState<Failure>()
   const [asking, setAsking] = useState(false)
+  const [pin, setPin] = useState<'code' | 'lift' | 'lifted'>()
   const body = useRef<HTMLDivElement>(null)
   const lastDays = useRef<LastDays>({})
   useEffect(() => {
@@ -72,6 +74,9 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
     )
   }
 
+  if (staff && pin === 'code') return <GiveCode person={{ id: staff.id, name }} onClose={() => setPin(undefined)} />
+  if (staff && pin === 'lift') return <LiftPause person={{ id: staff.id, name }} onDone={() => setPin('lifted')} onCancel={() => setPin(undefined)} />
+
   function save() {
     const input = inputOf(form, staff)
     return staff
@@ -79,16 +84,24 @@ export function StaffDialog({ staff, rights, onSaved, onCancel, onReload }: Staf
       : send(() => addStaff(input), `เพิ่มแล้ว: ${input.name}`, input)
   }
   const about = [
+    pin === 'lifted' && 'ตอนนี้ PIN ไม่ถูกพัก ถ้ายังไม่เคยตั้ง PIN หรือลืม ให้ออกรหัสตั้ง PIN',
     staff?.isYou && 'นี่คือคุณ ลดสิทธิ์หรือปิดการใช้งานของตัวเองไม่ได้',
     now?.isElsewhere && 'ทำงานในอีกสาขาที่คุณไม่ได้เป็นเจ้าของ หรือเป็นได้ไม่นานเท่าเขา จึงแก้ได้เฉพาะบทบาทและสิทธิ์ของสาขานี้',
     left && 'เลิกทำสาขานี้แล้ว ให้กลับมาทำโดยเปลี่ยนหรือลบวันสุดท้าย หรือเลือกบทบาทใหม่',
-    'พนักงานตั้ง PIN เองตอนเข้าใช้ครั้งแรก',
+    'พนักงานตั้ง PIN เองที่จอล็อก ด้วยรหัสที่เจ้าของออกให้',
   ].filter(Boolean).join(' · ')
   return (
     <ConfirmDialog key="form" title={staff ? name : 'เพิ่มพนักงาน'} description={about} confirm={staff ? 'บันทึกพนักงาน' : 'เพิ่มพนักงาน'} cancel="ไม่บันทึก" onConfirm={save} onCancel={onCancel}>
       <div ref={body} className="flex flex-col gap-5">
         {notice}
         <Fields form={form} stored={staff ? seen(staff).changes : []} lastDays={lastDays} onChange={(part) => setForm((old) => ({ ...old, ...part }))} errors={failure?.fields ?? {}} rights={rights} hasLeft={!!left} isElsewhere={!!now?.isElsewhere} />
+        {now?.active && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <WhenIdle onClick={() => setPin('code')}>ออกรหัสตั้ง PIN</WhenIdle>
+            <WhenIdle onClick={() => setPin('lift')}>ปลดพัก PIN</WhenIdle>
+            <p className="w-full text-sm text-muted-foreground">ต้องใช้บัญชีของเจ้าของ · ออกรหัสได้เฉพาะเจ้าของทุกสาขาที่เขาทำงาน</p>
+          </div>
+        )}
         {now && !staff?.isYou && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <WhenIdle disabledReason={now.isElsewhere ? 'ให้คนที่เป็นเจ้าของทุกสาขาที่เขาทำงานเป็นคนปิด' : isDirty ? 'บันทึกที่แก้ไว้ก่อน' : undefined} onClick={() => { setFailure(undefined); setAsking(true) }}>
