@@ -54,9 +54,9 @@ func TestFirstCentralData(t *testing.T) {
 	d := dbtest.New(t)
 	for table, want := range map[string]int64{
 		"release": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient": 798,
-		"content": 2587, "content_revision": 2587, "content_change": 2587, "revision_document": 1622 + 3277 + 4399,
+		"content": 2588, "content_revision": 2588, "content_change": 2588, "revision_document": 1622 + 3277 + 4445,
 		"phrase": 72, "language": 11, "phrase_translation": 72 * 11, "label": 985, "label_line": 2627, "label_target": 1646,
-		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5019, "interaction": 315, "interaction_pair": 3035, "interaction_gap": 168,
+		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5019, "interaction": 316, "interaction_pair": 3063, "interaction_gap": 919,
 		"legal_class": 10, "legal_item": 131, "legal_rule": 864, "legal_exception": 25,
 	} {
 		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
@@ -133,14 +133,37 @@ func TestFirstCentralData(t *testing.T) {
 			, pair as materialized (select a.main_id as a, b.main_id as b, unnest(p.areas_a) as area from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id
 				union select b.main_id, a.main_id, unnest(p.areas_b) from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id)
 			, said as materialized (select l.revision_id, (regexp_split_to_array(m[1], 'เลี่ยง|ไม่ควร|แจ้ง|ระวัง|ไม่แนะนำ|กินห่าง|เพราะ|ปรึกษา'))[1] as words from drugref.label l, regexp_split_to_table(l.warnings_th, '\n| · ') s,
-				regexp_matches(regexp_replace(s, 'อะโปมอร์ฟีน|แมกนีเซียมไตรซิลิเกต|แคลเซียมสูง', '', 'g'), '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:(?!แจ้ง|ควร|ปรึกษา|ติดต่อ).)*?((?:ร่วมกับ|พร้อม|(?:หรือ|กำลัง)ใช้).*)') m)
+				regexp_matches(regexp_replace(s, 'อะโปมอร์ฟีน|แมกนีเซียมไตรซิลิเกต|แคลเซียมสูง', '', 'g'), '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:(?!แจ้ง|ควร|ปรึกษา|ติดต่อ).)*?((?:ร่วมกับ|พร้อม|ใช้กับซิซาไพรด์|(?:หรือ|และ|กำลัง)ใช้).*)') m)
 			, named as materialized (select distinct s.revision_id, n.main_id, n.name from said s join name n on strpos(s.words, n.name) > 0)
 			select distinct c.code || ' ' || n.name || ' ' || f.area from named n join drugref.content c on c.current_revision_id = n.revision_id join own f using (revision_id)
 			where c.code <> 'LBL-00972' -- the note says that a drafter wrote that sentence without a document
 			and not exists (select from own o where (o.revision_id, o.main_id) = (n.revision_id, n.main_id)) and not exists (select from own o join pair p on p.a = o.main_id and p.area = o.area where o.revision_id = n.revision_id and o.area = f.area and p.b = n.main_id)`},
 		{"OPS-06/S27 a label forbids a group of drugs, and it is not noted that not all of them are pairs", `select distinct c.code || ' ' || s from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, regexp_split_to_table(l.warnings_th, '\n| · ') s
-			where s ~ '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:ร่วมกับ|พร้อม)ยา[^ ]*(?:เบาหวาน|คุมกำเนิด|สเตียรอยด์|เชื้อรา|เอ็นเสด|เบตาบล็อก|เอโซล|ไวรัส|อื่น|บางชนิด|ทุกชนิด)|(?:ห้าม|ไม่)ใช้(?:(?!แจ้ง|ควร|ปรึกษา).)*(?:หรือ|กำลัง)ใช้ยา(?:สเตียรอยด์|นอนหลับ)'
+			where s ~ '(?:ห้าม|ไม่)(?:ใช้|กิน|ทา)(?:ร่วมกับ|พร้อม)ยา[^ ]*(?:เบาหวาน|คุมกำเนิด|สเตียรอยด์|เชื้อรา|เอ็นเสด|เบตาบล็อก|เอโซล|ไวรัส|อื่น|บางชนิด|ทุกชนิด)|(?:ห้าม|ไม่)ใช้(?:(?!แจ้ง|ควร|ปรึกษา).)*(?:(?:หรือ|กำลัง)ใช้ยา(?:สเตียรอยด์|นอนหลับ)|หรือใช้ อีเพลอรีโนน|และใช้ยาต้านไวรัสบางชนิด|ใช้กับซิซาไพรด์)'
+			and c.code <> 'LBL-00972'
 			and exists (select from drugref.label_target g where g.revision_id = l.revision_id) and not exists (select from drugref.interaction_gap g where strpos(s, g.said_th) > 0)`},
+		{"OPS-06/S27 a label forbids the MAO inhibitors, and one of them is no pair and not noted", `select distinct c.code || ' ' || m.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id, regexp_split_to_table(l.warnings_th, '\n| · ') s
+			, (values ('Linezolid'), ('Moclobemide'), ('Phenelzine'), ('Selegiline')) v (name) join drugref.ingredient m on m.name_en = v.name
+			where s ~ '(?:ห้าม|ไม่)ใช้(?:(?!แจ้ง|ควร|ปรึกษา).)*(?:ร่วมกับ|(?:หรือ|กำลัง)ใช้)(?:(?!แจ้ง|ควร|ปรึกษา).)*MAOI' and not exists (select from drugref.interaction_gap g where strpos(s, g.said_th) > 0)
+			and exists (select from drugref.label_target g where g.revision_id = l.revision_id) and not exists (select from drugref.label_target g, regexp_matches(g.formula, 'ING-[0-9]+', 'g') x join drugref.ingredient i on i.code = x[1]
+				where g.revision_id = l.revision_id and (i.id = m.id or exists (select from drugref.interaction_pair p where (p.ingredient_a_id, p.ingredient_b_id) in ((i.id, m.id), (m.id, i.id)))))`},
+		{"OPS-06/S28 an interaction names two drugs, or a group they are of, and they are no pair and not noted", `with grp as materialized (select v.name, m.main_id from (values
+				('ยาแก้ปวดกลุ่มเอ็นเสด', 'Diclofenac,Etodolac,Ibuprofen,Ketorolac,Lornoxicam,Nabumetone,Naproxen,Parecoxib,Tiaprofenic acid'),
+				('ยาแก้ปวดกลุ่มโอปิออยด์', 'Buprenorphine,Codeine,Fentanyl,Methadone,Morphine,Oxycodone,Pentazocine,Pethidine,Tramadol'),
+				('ยาคลายกังวลกลุ่มเบนโซไดอะซีพีน', 'Alprazolam,Chlordiazepoxide,Clonazepam,Clorazepate,Diazepam,Lorazepam,Midazolam'),
+				('ยาต้านการแข็งตัวของเลือดกลุ่ม DOAC', 'Apixaban,Dabigatran,Edoxaban,Rivaroxaban'), ('ยาต้านเกล็ดเลือด', 'Aspirin,Cilostazol,Clopidogrel,Prasugrel,Ticagrelor'),
+				('ยาความดันกลุ่ม ACE inhibitor', 'Captopril,Enalapril,Lisinopril,Perindopril,Quinapril,Ramipril'), ('ยาความดันกลุ่ม ARB', 'Candesartan,Eprosartan,Losartan,Valsartan'),
+				('ยาต้านเศร้ากลุ่ม SSRI', 'Escitalopram,Fluoxetine,Fluvoxamine,Paroxetine,Sertraline'), ('ยาต้านเศร้ากลุ่ม TCA', 'Amitriptyline,Clomipramine,Doxepin,Imipramine,Nortriptyline'),
+				('ยากลุ่ม MAOI', 'Linezolid,Moclobemide,Phenelzine,Selegiline'), ('ยาเบาหวานกลุ่มซัลโฟนิลยูเรีย', 'Chlorpropamide,Glibenclamide,Gliclazide,Glimepiride,Glipizide'),
+				('ยาฆ่าเชื้อกลุ่มควิโนโลน', 'Ciprofloxacin,Levofloxacin,Moxifloxacin,Norfloxacin,Ofloxacin,Prulifloxacin'), ('ยาฆ่าเชื้อกลุ่มเตตราไซคลีน', 'Doxycycline,Lymecycline,Minocycline,Tetracycline'),
+				('ยาลดกรดและแร่ธาตุ (แคลเซียม แมกนีเซียม อะลูมิเนียม เหล็ก สังกะสี)', 'Aluminium hydroxide,Calcium,Calcium carbonate,Iron (ferrous),Magnesium,Magnesium hydroxide,Zinc')
+				) v (name, drugs), regexp_split_to_table(v.drugs, ',') d join drugref.ingredient i on i.name_en = d join drugref.ingredient_main m on m.id = i.id
+				union select n, m.main_id from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id, regexp_split_to_table(i.name_th, ' ?\(|\)') n where n <> '')
+			, side as materialized (select t.revision_id, t.drugs_a_th || ' กับ ' || t.drugs_b_th || ': ' as said, w.side, g.main_id from drugref.interaction t, lateral (values ('a', t.drugs_a_th), ('b', t.drugs_b_th)) w (side, words), regexp_split_to_table(w.words, ', ') x join grp g on g.name = x)
+			, pair as materialized (select a.main_id as a, b.main_id as b from drugref.interaction_pair p join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id)
+			select distinct c.code || ' ' || a.main_id || ' ' || b.main_id from side a join side b on b.revision_id = a.revision_id and a.side = 'a' and b.side = 'b' and a.main_id <> b.main_id join drugref.content c on c.current_revision_id = a.revision_id
+			where not exists (select from pair p where (p.a, p.b) = (a.main_id, b.main_id)) and not exists (select from pair p where (p.a, p.b) = (b.main_id, a.main_id))
+			and not exists (select from drugref.interaction_gap g join drugref.ingredient_main m on m.id = g.ingredient_id where m.main_id in (a.main_id, b.main_id) and starts_with(g.said_th, a.said))`},
 		{"OPS-06/S25 a class that no rule of its drugs gives", `with used as materialized (select distinct g.revision_id, x[1] as code from drugref.label_target g, regexp_matches(g.formula, 'ING-[0-9]+', 'g') x)
 			, given as materialized (select distinct u.revision_id, t.legal_class from used u join drugref.ingredient i on i.code = u.code join drugref.legal_rule r on r.ingredient_id = i.id join drugref.legal_item t on t.code = r.legal_item)
 			select c.code from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id where l.legal_class not in ('unknown', 'general', 'household') and l.legal_basis_th !~ '\((66|76)\)'

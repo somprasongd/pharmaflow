@@ -353,8 +353,10 @@ create table drugref.interaction_pair (
 create index on drugref.interaction_pair (ingredient_a_id, ingredient_b_id);
 create index on drugref.interaction_pair (ingredient_b_id);
 
--- A label of the ingredient forbids it together with something that is not, or not all, in interaction_pair: a group whose drugs are not all known here, or
--- a drug that the register does not have. The screen shows the sentence and says that not all is checked. As with warning_gap, for every drug in the label.
+-- What is said of the ingredient together with something, and is not, or not all, in interaction_pair. The screen shows the sentence and says that not all
+-- is checked. It is one of two: a label forbids it with a group whose drugs are not all known here, or with a drug that the register does not have, and
+-- then it is for every drug in the label, as with warning_gap. Or an interaction names a group or a drug, and no document gives that pair: then the
+-- sentence is "drugs_a กับ drugs_b: effect" of that interaction. "Should not" and "with care" on a label are not here.
 create table drugref.interaction_gap (
   ingredient_id bigint not null references drugref.ingredient,
   said_th       text not null,

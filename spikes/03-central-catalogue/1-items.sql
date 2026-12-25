@@ -327,7 +327,7 @@ create index on catalog.product_ingredient (ingredient_id);
 --   ingredients_key  the list as it is. The one that was confirmed is in product
 --   drug_key         everything that makes it this drug. A label that a pharmacist picked by hand counts only while this is the same
 -- What the centre can check an ingredient with: documents that were read for warnings, and at least one interaction.
--- gaps: a topic without a warning yet, or something that a label forbids together and is not all in pairs, so the check is never complete.
+-- gaps: a topic without a warning yet, or something that a label or an interaction says of two drugs together and is not all in pairs, so the check is never complete.
 create view drugref.ingredient_checked_by as
   select m.main_id as ingredient_id, coalesce(bool_or(i.warning_sources > 0), false) as warnings,
     bool_or(exists (select from drugref.warning_gap g where g.ingredient_id = i.id) or exists (select from drugref.interaction_gap g where g.ingredient_id = i.id)) as gaps,
