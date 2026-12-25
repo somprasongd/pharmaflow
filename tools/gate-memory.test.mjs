@@ -296,6 +296,10 @@ test('gate/S25 settings that may lead outside the web make every web test run ev
   assert.equal(open(settings.replaceAll('\n', '\r\n')), false)
   const line = "resolve: { alias: { '@': `${import.meta.dirname}/src` } },"
   for (const other of ["resolve: { alias: { '@': dirname(import.meta.dirname) } },", "resolve: { alias: { '@': '\\x2e\\x2e/api' } },", "resolve: { alias: { '@': '/api' } },", 'resolve: { tsconfigPaths: true },', `${line} define: { a: read('a') },`, `// why\u2028${line}`]) assert.ok(open(settings.replace(line, () => other)), other)
+  r.write(files[0], settings)
+  const type = (file, text) => { r.write(file, text); return readsOfTests(r.root, [...files, file]).get(files[1]) === anything }
+  assert.equal(type('web/tsconfig.json', '{ "include": ["src"] }'), false)
+  for (const [file, text] of [['web/tsconfig.json', '{ "references": [{ "path": "./other" }] }'], ['web/tsconfig.json', '{ "compilerOptions": { "jsxImport\\u0053ource": "@/jsx" } }'], ['tsconfig.json', '{ "extends": "./api/a.json" }'], ['web/src/deep/tsconfig.app.json', '{}'], ['web/src/package.json', '{}']]) assert.ok(type(file, text), `${file} ${text}`)
 })
 
 // Each case: what the test holds, the files that decide what it reads, and the one that then changes.
