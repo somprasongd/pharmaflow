@@ -1,6 +1,7 @@
 // make test: Go tests against a real PostgreSQL, and web tests. Each Go test makes its own database.
 import { join } from 'node:path'
-import { bin, database, root, together } from './run.mjs'
+import { database, root, together } from './run.mjs'
+import { vitestRun } from './web-tests.mjs'
 
 const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
 // make verify gives a name, and runs only the Go tests. Go keeps results apart for each -skip, so a
@@ -8,5 +9,5 @@ const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
 const [name] = process.argv.slice(2)
 await together([
   ['go', ['test', ...(name ? [`-skip=^${name}$`] : []), './...'], { env }],
-  ...(name ? [] : [[process.execPath, [bin('vitest'), 'run'], { cwd: join(root, 'web') }]]),
+  ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web') }]]),
 ])
