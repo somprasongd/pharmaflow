@@ -1,5 +1,5 @@
 // What a change touches, and so what has to be tested (docs/design/11-ai-sdlc.md section 5).
-// Go picks its own tests through its cache and Vitest through its import graph. This file
+// Go picks its own tests through its cache, and the web tests all run every time. This file
 // decides the rest: which gates run, which screens, and how risky the change is.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
@@ -72,8 +72,8 @@ export function impact(changed, { goImports, webImports }) {
     full,
     generate: full || changed.some((f) => isSource(f) || isGenerated(f)),
     build: full || code.some(isWeb),
-    // Only these reach the web tests. Go code has its own.
-    web: full ? 'all' : code.some((f) => /^(design-system|packages|test\/cases)\//.test(f)) ? 'all' : code.some(isWeb) || code.some(isSource) ? 'changed' : 'none',
+    // Every web test runs either way.
+    web: full ? 'all' : 'none',
     screens: { all: [...all].sort(), smoke: [...smoke].sort() },
     risk: unknown.length || changed.some(isHighRisk) ? 'high' : code.length ? 'normal' : 'low',
   }

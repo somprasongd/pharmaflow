@@ -153,7 +153,8 @@ packages/rules/src/
 | เครื่องพิมพ์รุ่นใหม่ | repo ของ POS agent | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
 | รายงานใหม่ | `report` และหน้าใน `features/report` | ส่วนที่บันทึกข้อมูล |
 | สีหรือธีม | `design-system` | หน้าจอแต่ละหน้า |
-| เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ | ส่วนอื่น |
+| เพิ่มช่องข้อมูล | migration ใหม่ + `queries.sql` + `openapi.yaml` ของส่วนนั้น + หน้าจอ + ตัดสินว่าร่องรอยเก็บค่าของช่องนั้นหรือไม่ แล้วลงใน `shown` หรือ `hidden` ของ `internal/platform/audit/audit_test.go` ([05](05-data-model.md) กติกา 15) ถ้าเก็บค่า migration ต้องสร้าง trigger `platform.trace` ใหม่ที่ระบุช่องครบทั้งช่องเดิมและช่องใหม่ · ถ้าเป็นช่องที่แก้ได้และเป็นข้อมูลส่วนตัว หรือเป็นช่องใดก็ตามของ `customer`, `care` และ `payroll` ([ADR 0018](../adr/0018-append-only-records.md)) migration เดียวกันต้องสร้างตารางเก็บค่าเดิมในส่วนนั้น เหมือน `buyer_name_change` และเขียนชื่อตารางนั้นใน `hidden` + ค่าตัวอย่างของช่องใน `data` ของ `internal/platform/db/db_test.go` | ส่วนอื่น |
+| เพิ่มตาราง | migration ใหม่ที่มี `grant`, สิทธิ์รายแถว และ trigger `platform.trace` ([05](05-data-model.md) กติกา 15) + ทุกช่องใน `shown` หรือ `hidden` และตารางเก็บค่าเดิมของช่องที่แก้ได้ซึ่งเป็นข้อมูลส่วนตัวหรือเป็นของสามส่วนนั้น เหมือนแถวบน + แถวตัวอย่างใน `data` ของ `internal/platform/db/db_test.go` | ส่วนอื่น |
 | งานเรื่องใหม่ทั้งเรื่อง | โฟลเดอร์ใหม่ใน `modules` และ `features` + ลงทะเบียนใน `server` และ `tools/boundaries/modules.txt` + migration `<เลข>_platform_<เรื่อง>.sql` ที่สร้าง schema ชื่อเดียวกัน | ส่วนเดิม เว้นแต่ต้องเรียกใช้ |
 
 - ด่าน ตัวรับซิงก์ งานเบื้องหลัง และแหล่งงานค้าง ต่อเพิ่มด้วย**รายการที่เขียนไว้ชัดในไฟล์เดียว** ไม่ลงทะเบียนตัวเองแบบซ่อน จึงไล่อ่านได้ว่าอะไรทำงานบ้าง
@@ -201,7 +202,7 @@ packages/rules/src/
 | ของภายนอก | เรียกได้จาก | ถ้าต้องเปลี่ยน |
 |---|---|---|
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
-| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` | แก้ทีละส่วนได้ |
+| pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · ทั้งสองไม่สั่ง SQL | แก้ทีละส่วนได้ |
 | River | `platform/jobs` | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |

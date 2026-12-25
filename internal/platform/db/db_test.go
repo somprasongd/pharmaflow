@@ -56,6 +56,9 @@ var (
 		3: `insert into org.organization (name) values ('group');
 			insert into org.legal_entity (organization_id, name) values (1, 'a'), (1, 'b');
 			insert into org.shop (legal_entity_id, name) values (1, 'one'), (1, 'two');`,
+		5: `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, device_id, action, change, entity, entity_id, before, after, other_columns, reason)
+				values (1, 1, 1, 7, 4, 'shop.renamed', 'update', 'org.shop', 1, '{"name": "old"}', '{"name": "one"}', '{phone}', 'moved');
+			insert into platform.audit_log (organization_id, job, action, change) values (1, 'expiry', 'shop.checked', 'event');`,
 	}
 	changed = map[int64]map[string]string{}
 )
@@ -97,6 +100,8 @@ func upgrade(t *testing.T, had, left []int64, data map[int64]string, changed map
 		}
 		exec(t, d.Owner, data[version])
 	}
+	// Without this the open right alone would make it ErrBehind, whatever the version is.
+	exec(t, d.Owner, "revoke temporary on database "+d.App.Config().ConnConfig.Database+" from public")
 	if err := db.Check(ctx, d.App); len(left) > 0 && !errors.Is(err, db.ErrBehind) {
 		problem("got %v, want ErrBehind", err)
 	}
@@ -166,8 +171,8 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
 	return all
 }
 
-// Version 3 is the first with tables. While it is also the newest, no real migration runs over rows:
-// only TestMigrateFindsLostData shows that this would find a mistake.
+// Version 3 is the first with tables, so version 4 is the first that runs over rows. TestMigrateFindsLostData
+// shows that a mistake is found.
 func TestMigrateFromEarlierVersion(t *testing.T) {
 	for _, wrong := range upgrades(t, data, changed, 0) {
 		t.Errorf("db/S17 %s", wrong)
@@ -270,6 +275,229 @@ func TestOwnerNamedLikeAModule(t *testing.T) {
 	exec(t, d.Owner, "create schema "+account)
 	if n, err := db.Migrate(t.Context(), dbtest.As(t, name, account)); err != nil || n != 0 {
 		t.Errorf("%d applied, %v", n, err)
+	}
+}
+
+// The right to create temporary things belongs to the database and not to what is in it, so pg_dump leaves
+// out that it was taken away.
+func TestCopyIsClosedAgain(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	exec(t, d.Owner, "grant temporary on database "+name+" to public")
+	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
+		t.Errorf("SYS-06/S12 before migrate: got %v, want ErrBehind", err)
+	}
+	if n, err := db.Migrate(ctx, d.Owner); err != nil || n != 0 {
+		t.Errorf("SYS-06/S12 %d applied, %v", n, err)
+	}
+	if err := db.Check(ctx, d.App); err != nil {
+		t.Errorf("SYS-06/S12 after migrate: %v", err)
+	}
+	exec(t, d.Owner, "grant temporary on database "+name+" to pharmaflow_app") // not through public
+	if _, err := db.Migrate(ctx, d.Owner); err != nil {
+		t.Errorf("SYS-06/S12 %v", err)
+	}
+	if err := db.Check(ctx, d.App); err != nil {
+		t.Errorf("SYS-06/S12 after the right of the account itself: %v", err)
+	}
+
+	admin := d.App.Config().ConnConfig.User
+	exec(t, d.Owner, "grant temporary on database "+name+" to public")
+	exec(t, dbtest.As(t, name, admin), "alter database "+name+" owner to "+pgx.Identifier{admin}.Sanitize())
+	if _, err := d.Owner.Exec(ctx, "select platform.close_database()"); err == nil || !strings.Contains(err.Error(), "own the database") {
+		t.Errorf("SYS-06/S12 closed by an account that does not own the database: %v", err)
+	}
+	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)") // so that something is missing, which must stay so
+	before := list(t, d.Owner, applied)
+	fix := "revoke temporary on database " + name + " from public, pharmaflow_app"
+	if n, err := db.Migrate(ctx, d.Owner); !errors.Is(err, db.ErrNotDatabaseOwner) || n != 0 || !strings.Contains(err.Error(), admin+" ") || !strings.HasSuffix(err.Error(), fix) {
+		t.Errorf("SYS-06/S12 by an account that does not own the database: %d applied, %v", n, err)
+	}
+	if after := list(t, d.Owner, applied); !slices.Equal(before, after) {
+		t.Errorf("SYS-06/S12 before %v, after %v", before, after)
+	}
+	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version")
+	exec(t, dbtest.As(t, name, admin), fix)
+	if _, err := db.Migrate(ctx, d.Owner); err != nil {
+		t.Errorf("SYS-06/S12 after the command in the message: %v", err)
+	}
+	if owner := list(t, d.Owner, "select pg_get_userbyid(datdba)::text from pg_database where datname = current_database()"); owner[0] != admin {
+		t.Errorf("SYS-06/S19 the database now belongs to %s", owner[0])
+	}
+}
+
+// On a cloud database nobody who works with it is a superuser. The names need quotes.
+func TestOwnerOfDatabaseClosesIt(t *testing.T) {
+	ctx, d := t.Context(), dbtest.Empty(t)
+	base, super := d.App.Config().ConnConfig.Database, d.App.Config().ConnConfig.User
+	tail := base[len(base)-8:]
+	name, cloud, tables := `pf_test_the "shop" `+tail, `pf_test_cloud "admin" `+tail, `pf_test_the "tables" `+tail
+	id := func(name string) string { return pgx.Identifier{name}.Sanitize() }
+	admin := dbtest.As(t, base, super)
+	dbtest.Account(t, cloud, "")
+	dbtest.Account(t, tables, "")
+	exec(t, admin, "create database "+id(name)+" owner "+id(cloud))
+	defer exec(t, admin, "drop database "+id(name)+" with (force)")
+	owner, migrates := dbtest.As(t, name, cloud), dbtest.As(t, name, tables)
+	missing := []string{
+		"grant create on database " + id(name) + " to " + id(tables), "grant create on schema public to " + id(tables),
+		"revoke temporary on database " + id(name) + " from public, pharmaflow_app",
+	}
+	fix := func(want ...string) string {
+		t.Helper()
+		n, err := db.Migrate(ctx, migrates)
+		if !errors.Is(err, db.ErrNotDatabaseOwner) || n != 0 || !strings.HasSuffix(err.Error(), " "+cloud+" รัน: "+strings.Join(want, "; ")) {
+			t.Fatalf("SYS-06/S19 got %d applied, %v, want ErrNotDatabaseOwner with only %v", n, err, want)
+		}
+		_, commands, _ := strings.Cut(err.Error(), " รัน: ")
+		return commands
+	}
+	for i, one := range missing { // what is done is not asked again
+		others := slices.Delete(slices.Clone(missing), i, i+1)
+		exec(t, owner, one)
+		fix(others...)
+		exec(t, owner, strings.NewReplacer("grant ", "revoke ", " to ", " from ", "revoke ", "grant ", " from public, pharmaflow_app", " to public").Replace(one))
+	}
+	commands := fix(missing...)
+	if _, err := owner.Exec(ctx, commands); err != nil {
+		t.Fatalf("SYS-06/S19 the owner of the database runs %s: %v", commands, err)
+	}
+	if n, err := db.Migrate(ctx, migrates); err != nil || n == 0 {
+		t.Errorf("SYS-06/S19 after %s: %d applied, %v", commands, n, err)
+	}
+	if err := db.Check(ctx, dbtest.As(t, name, "pharmaflow_app")); err != nil {
+		t.Errorf("SYS-06/S19 after %s: %v", commands, err)
+	}
+	exec(t, owner, "revoke create on database "+id(name)+" from "+id(tables)+"; revoke create on schema public from "+id(tables))
+	if _, err := db.Migrate(ctx, migrates); err != nil {
+		t.Errorf("SYS-06/S19 after the first time these rights are not needed: %v", err)
+	}
+}
+
+func TestAccountsThatCloseTheDatabaseThemselves(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	group, member := "pf_test_group_"+name[len(name)-8:], "pf_test_member_"+name[len(name)-8:]
+	dbtest.Account(t, group, "")
+	dbtest.Account(t, member, "in role "+group+", pharmaflow_owner") // reads the version, but does not own the tables
+	admin := dbtest.As(t, name, d.App.Config().ConnConfig.User)
+	exec(t, admin, "alter database "+name+" owner to "+group)
+	defer exec(t, admin, "alter database "+name+" owner to pharmaflow_owner") // or the group cannot be dropped
+	for _, account := range []string{member, d.App.Config().ConnConfig.User} {
+		exec(t, admin, "grant temporary on database "+name+" to public")
+		if _, err := db.Migrate(ctx, dbtest.As(t, name, account)); err != nil {
+			t.Errorf("SYS-06/S19 %s: %v", account, err)
+		}
+		if err := db.Check(ctx, d.App); err != nil {
+			t.Errorf("SYS-06/S19 after %s: %v", account, err)
+		}
+	}
+}
+
+// lost leaves the same as pg_restore -x: PostgreSQL has nothing written about any right, so its defaults hold.
+const lost = `set local allow_system_table_mods = on; delete from pg_default_acl;
+	update pg_proc set proacl = null where pronamespace in (select oid from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema');
+	update pg_class set relacl = null where relnamespace in (select oid from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema');
+	update pg_namespace set nspacl = null where nspname !~ '^pg_' and nspname not in ('information_schema', 'public')`
+
+func TestRestoredWithoutRights(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	exec(t, d.Owner, "grant temporary on database "+name+" to public")
+	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
+		t.Errorf("db/S19 restored with the rights: got %v, want ErrBehind", err)
+	}
+	exec(t, dbtest.As(t, name, d.App.Config().ConnConfig.User), lost)
+	refusedByBoth(t, d, "db/S19", db.ErrNoRights, "")
+}
+
+// refusedByBoth: migrate must not say that it is done with a database that the server then refuses.
+func refusedByBoth(t *testing.T, d dbtest.DB, scenario string, want error, table string) {
+	t.Helper()
+	for _, when := range []string{"before", "after"} {
+		if err := db.Check(t.Context(), d.App); !errors.Is(err, want) || !strings.Contains(err.Error(), "กู้") || !strings.HasSuffix(err.Error(), table) {
+			t.Errorf("%s the server %s migrate: got %v, want %v", scenario, when, err, want)
+		}
+		if _, err := db.Migrate(t.Context(), d.Owner); !errors.Is(err, want) || !strings.HasSuffix(err.Error(), table) {
+			t.Errorf("%s migrate: got %v, want %v", scenario, err, want)
+		}
+	}
+}
+
+func TestFunctionThatAnyoneMayCall(t *testing.T) {
+	d := dbtest.New(t)
+	for _, schema := range []string{"platform", "org", "stock", "payroll"} {
+		t.Run("db/S19 "+schema, func(t *testing.T) {
+			exec(t, d.Owner, "create function "+schema+".leak() returns int language sql security definer set search_path = '' as 'select 1'")
+			if err := db.Check(t.Context(), d.App); err != nil {
+				t.Errorf("closed: %v", err)
+			}
+			exec(t, d.Owner, "grant execute on function "+schema+".leak() to public")
+			refusedByBoth(t, d, "db/S19", db.ErrNoRights, "")
+			exec(t, d.Owner, "drop function "+schema+".leak()")
+		})
+	}
+	exec(t, d.Owner, "create function stock.open() returns int language sql as 'select 1'; grant execute on function stock.open() to public")
+	if err := db.Check(t.Context(), d.App); err != nil {
+		t.Errorf("db/S19 it runs as the one who calls it: %v", err)
+	}
+}
+
+// unguarded leaves the same as pg_restore --no-policies.
+const unguarded = `do $$ declare one record; begin
+	for one in select polname, polrelid::regclass as at from pg_policy loop execute format('drop policy %I on %s', one.polname, one.at); end loop;
+	for one in select oid::regclass as at from pg_class where relrowsecurity loop execute format('alter table %s disable row level security', one.at); end loop;
+end $$`
+
+func TestRestoredWithoutRowSecurity(t *testing.T) {
+	t.Run("db/S20 everywhere", func(t *testing.T) {
+		d := dbtest.New(t)
+		exec(t, d.Owner, unguarded)
+		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " org.legal_entity")
+	})
+	d := dbtest.New(t)
+	for _, c := range []struct{ name, sql, table string }{
+		{"the group", "alter table org.organization disable row level security", "org.organization"},
+		{"a table of org without these columns", "create table org.lost (id bigint)", "org.lost"},
+		{"a shop", "create table stock.lost (shop_id bigint)", "stock.lost"},
+		{"a legal entity", "create table payroll.lost (legal_entity_id bigint)", "payroll.lost"},
+		{"a group", "create table drugref.lost (organization_id bigint)", "drugref.lost"},
+		{"a partition", "create table stock.lost (shop_id bigint) partition by list (shop_id); alter table stock.lost enable row level security; create table stock.lost_1 partition of stock.lost default", "stock.lost_1"},
+		{"row security without a policy", "create table stock.lost (shop_id bigint); alter table stock.lost enable row level security", ""},
+		{"none of these columns", "create table stock.lost (id bigint)", ""},
+		{"a column that was removed", "create table stock.lost (id bigint, shop_id bigint); alter table stock.lost drop column shop_id", ""},
+	} {
+		t.Run("db/S20 "+c.name, func(t *testing.T) {
+			exec(t, d.Owner, c.sql)
+			if c.table != "" {
+				refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " "+c.table)
+			} else if err := db.Check(t.Context(), d.App); err != nil {
+				t.Error(err)
+			}
+			exec(t, d.Owner, "drop table if exists stock.lost, org.lost, payroll.lost, drugref.lost; alter table org.organization enable row level security")
+		})
+	}
+	if err := db.Check(t.Context(), d.App); err != nil {
+		t.Errorf("db/S20 after everything is back: %v", err)
+	}
+}
+
+const applied = "select version_id::text from goose_db_version order by 1"
+
+func TestOnlyTheOwnerMigrates(t *testing.T) {
+	ctx, d := t.Context(), dbtest.New(t)
+	name := d.App.Config().ConnConfig.Database
+	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)")
+	before := list(t, d.Owner, applied)
+	ordinary := "pf_test_ordinary_" + name[len(name)-8:]
+	dbtest.Account(t, ordinary, "")
+	for _, account := range []string{ordinary, d.App.Config().ConnConfig.User} {
+		if n, err := db.Migrate(ctx, dbtest.As(t, name, account)); !errors.Is(err, db.ErrNotOwner) || n != 0 || !strings.Contains(err.Error(), "ให้ใช้บัญชี pharmaflow_owner") {
+			t.Errorf("SYS-06/S12 %s: %d applied, %v, want ErrNotOwner", account, n, err)
+		}
+	}
+	if after := list(t, d.Owner, applied); !slices.Equal(before, after) {
+		t.Errorf("SYS-06/S12 before %v, after %v", before, after)
 	}
 }
 
@@ -405,6 +633,77 @@ func TestStructureKeepsShopsApart(t *testing.T) {
 				t.Errorf("the mistake %s is not found: %v", c.want, found)
 			}
 			exec(t, d.Owner, "drop view if exists stock.seen; drop materialized view if exists stock.kept; drop table if exists stock.lost, shared; drop function if exists stock.leak(), stock.loose()")
+		})
+	}
+}
+
+// The two policies of docs/design/12-api-design.md section 9, as PostgreSQL prints them.
+const (
+	mayRead  = "(shop_id = ANY (( SELECT org.shops() AS shops)::bigint[]))"
+	mayWrite = "((shop_id = org.shop()) AND " + mayRead + ")"
+)
+
+// mixed finds each policy of a table with shop_id that is not one of the two. Without any policy nobody sees
+// a row. The tables of payroll follow the legal entity.
+const mixed = `select c.oid::regclass || ' ' || p.polname from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
+	where n.nspname <> 'payroll' and exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'shop_id' and not a.attisdropped)
+		and not (p.polpermissive and case p.polcmd
+			when 'r' then pg_get_expr(p.polqual, c.oid) = '` + mayRead + `'
+			when 'a' then pg_get_expr(p.polwithcheck, c.oid) = '` + mayWrite + `'
+			when 'w' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `' and coalesce(pg_get_expr(p.polwithcheck, c.oid), '` + mayWrite + `') = '` + mayWrite + `'
+			when 'd' then pg_get_expr(p.polqual, c.oid) = '` + mayWrite + `'
+			else false end) -- one policy for everything
+	order by 1`
+
+// Reads the structure, so it also covers the tables of later migrations.
+func TestStructureReadsAllWritesOne(t *testing.T) {
+	d := dbtest.New(t)
+	if found := list(t, d.Owner, mixed); len(found) != 0 {
+		t.Errorf("db/S18 wrong: %v", found)
+	}
+	const read, write = "shop_id = any ((select org.shops())::bigint[])", "shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[])"
+	const right = `create policy see on stock.lost for select using (` + read + `); create policy add on stock.lost for insert with check (` + write + `);
+		create policy change on stock.lost for update using (` + write + `); create policy remove on stock.lost for delete using (` + write + `);`
+	for _, c := range []struct {
+		name, sql string
+		wrong     bool
+	}{
+		{"read and write apart", right, false},
+		{"the new row is checked too", "create policy odd on stock.lost for update using (" + write + ") with check (" + write + ")", false},
+		{"no policy", "", false},
+		{"one policy, shops that may be read", "create policy odd on stock.lost using (" + read + ")", true},
+		{"one policy, shop that may be written", "create policy odd on stock.lost using (" + write + ")", true},
+		{"one policy that checks only the new row", "create policy odd on stock.lost using (" + read + ") with check (" + write + ")", true},
+		{"right, and one policy more", right + "create policy odd on stock.lost using (" + read + ")", true},
+		{"reads one shop", "create policy odd on stock.lost for select using (" + write + ")", true},
+		{"adds to every shop", "create policy odd on stock.lost for insert with check (" + read + ")", true},
+		{"changes every shop", "create policy odd on stock.lost for update using (" + read + ") with check (" + write + ")", true},
+		{"moves to every shop", "create policy odd on stock.lost for update using (" + write + ") with check (" + read + ")", true},
+		{"removes from every shop", "create policy odd on stock.lost for delete using (" + read + ")", true},
+		{"forgets which shops are allowed", "create policy odd on stock.lost for delete using (shop_id = org.shop())", true},
+		{"reads more", "create policy odd on stock.lost for select using (" + read + " or shop_id is null)", true},
+		{"narrows for all", right + "create policy odd on stock.lost as restrictive for select using (" + read + ")", true},
+	} {
+		t.Run("db/S18 "+c.name, func(t *testing.T) {
+			exec(t, d.Owner, "create table stock.lost (shop_id bigint, id bigint);"+c.sql)
+			var want []string
+			if c.wrong {
+				want = []string{"stock.lost odd"}
+			}
+			if found := list(t, d.Owner, mixed); !slices.Equal(found, want) {
+				t.Errorf("got %v, want %v", found, want)
+			}
+			exec(t, d.Owner, "drop table stock.lost")
+		})
+	}
+	for table, want := range map[string]int{"payroll.lost (shop_id bigint, legal_entity_id bigint)": 0, "stock.lost (legal_entity_id bigint)": 0, "stock.lost (legal_entity_id bigint, shop_id bigint)": 1} {
+		t.Run("db/S18 policy of the legal entity on "+table, func(t *testing.T) {
+			name, _, _ := strings.Cut(table, " ")
+			exec(t, d.Owner, "create table "+table+"; create policy odd on "+name+" using (legal_entity_id = (select org.legal_entity()))")
+			if found := list(t, d.Owner, mixed); len(found) != want {
+				t.Errorf("got %v", found)
+			}
+			exec(t, d.Owner, "drop table "+name)
 		})
 	}
 }

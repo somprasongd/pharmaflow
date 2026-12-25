@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"strings"
 	"testing/fstest"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +23,12 @@ func SetApp(name string) func() {
 // is called. The real versions from 4 on are left out, so a new one does not change these tests.
 func ReplaceMigrations(up ...string) (func(), error) {
 	all := fstest.MapFS{}
+	// Migrate and Check need what the real version 4 creates, so version 2 creates it here.
+	four, err := files.Migrations.ReadFile("migrations/00004_platform_close_database.sql")
+	if err != nil {
+		return nil, err
+	}
+	closing, _, _ := strings.Cut(string(four), "-- +goose Down")
 	names, err := fs.Glob(files.Migrations, "migrations/0000[123]_*.sql")
 	if err != nil {
 		return nil, err
@@ -30,6 +37,9 @@ func ReplaceMigrations(up ...string) (func(), error) {
 		text, err := files.Migrations.ReadFile(name)
 		if err != nil {
 			return nil, err
+		}
+		if strings.Contains(name, "00002") {
+			text = []byte(strings.Replace(string(text), "-- +goose Up\n", closing, 1))
 		}
 		all[name] = &fstest.MapFile{Data: text}
 	}
