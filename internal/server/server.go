@@ -5,15 +5,15 @@ package server
 import (
 	"errors"
 	"io/fs"
-	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/recover"
+	fiberlog "github.com/gofiber/fiber/v3/log"
 	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 type problem struct {
@@ -23,8 +23,10 @@ type problem struct {
 
 // New builds the HTTP server. web holds the built web app; without index.html only the API works.
 func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
-	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: onError})
-	app.Use(recover.New())
+	fiberlog.SetOutput(log.Library())
+	var f failures
+	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError})
+	app.Use(numbered, f.caught)
 
 	ops.New(version, pool).Register(app)
 
@@ -43,14 +45,67 @@ func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 		c.Set(fiber.HeaderCacheControl, "no-cache")
 		return c.Type("html", "utf-8").Send(page)
 	})
+	var patterns []string
+	for _, r := range app.GetRoutes() {
+		patterns = append(patterns, r.Path)
+	}
+	f.routes = log.NewRoutes(patterns...)
 	return app
 }
 
-// onError logs the cause and tells the caller only what they can act on.
-func onError(c fiber.Ctx, err error) error {
-	if e, ok := errors.AsType[*fiber.Error](err); ok && e.Code < http.StatusInternalServerError {
-		return c.Status(e.Code).JSON(problem{"bad_request", "คำขอไม่ถูกต้อง"})
+const requestID = "X-Request-Id"
+
+// numbered gives every request the number that its lines in the log carry. A number that the caller
+// sends is ignored: it could hold anything.
+func numbered(c fiber.Ctx) error {
+	c.SetContext(log.WithRequest(c.Context()))
+	c.Set(requestID, log.RequestID(c.Context()))
+	return c.Next()
+}
+
+// failures answers what went wrong and logs the cause.
+type failures struct{ routes log.Routes }
+
+// caught answers a panic. It is always our mistake, whatever the value is. The recover package of Fiber
+// would lose where it happened, and with its stack trace on it prints the value, which can hold a
+// customer.
+func (f *failures) caught(c fiber.Ctx) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = f.failed(c, log.Err(log.Caught(r)))
+		}
+	}()
+	return c.Next()
+}
+
+// onError tells the caller only what they can act on.
+func (f *failures) onError(c fiber.Ctx, err error) error {
+	switch code := statusOf(err); {
+	case code == 0:
+		return f.failed(c, log.Err(err))
+	case code < http.StatusInternalServerError:
+		return c.Status(code).JSON(problem{"bad_request", "คำขอไม่ถูกต้อง"})
+	default:
+		return f.failed(c, log.Status(code), log.Err(err))
 	}
-	slog.ErrorContext(c, "request failed", "method", c.Method(), "route", c.Route().Path, "error", err)
+}
+
+func (f *failures) failed(c fiber.Ctx, values ...log.Attr) error {
+	values = append([]log.Attr{f.routes.Route(c.Method(), c.Route().Path)}, values...)
+	log.Error(c.Context(), "request failed", values...)
 	return c.Status(http.StatusInternalServerError).JSON(problem{"internal", "ระบบขัดข้อง ลองใหม่อีกครั้ง"})
+}
+
+// statusOf is the status that Fiber gave an error, or 0. Nothing catches a panic here, and an error with
+// a bug of its own must not stop the server.
+func statusOf(err error) (code int) {
+	defer func() {
+		if recover() != nil {
+			code = 0
+		}
+	}()
+	if e, ok := errors.AsType[*fiber.Error](err); ok {
+		code = e.Code
+	}
+	return code
 }
