@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -57,12 +58,43 @@ func parse(address string) (*url.URL, error) {
 	return at, nil
 }
 
-// addressOf is the same server with another account and the database of make dev.
+// addressOf is the same server with another account and the database of make dev. The program takes all of these
+// only before the ?, so host and port go there too.
 func addressOf(at *url.URL, account string) string {
-	u, more := *at, at.Query()
-	for _, key := range []string{"user", "password", "dbname", "database"} { // these win over the rest of the address
+	more := at.Query()
+	servers := inFront(at.Host, more)
+	for _, key := range []string{"user", "password", "passfile", "dbname", "database", "host", "port"} { // these win over the rest of the address
 		more.Del(key)
 	}
-	u.User, u.Path, u.RawQuery = url.UserPassword(account, "dev"), "/"+name, more.Encode()
-	return u.String()
+	return "postgres://" + account + ":dev@" + servers + "/" + name + "?" + more.Encode()
+}
+
+// inFront is every host with its port. As options they win over the servers that stand before the ?. A socket is
+// a folder, whose / would end the host. The package url cannot write that.
+func inFront(servers string, more url.Values) string {
+	var hosts, ports []string
+	for server := range strings.SplitSeq(servers, ",") {
+		end := strings.LastIndex(server, ":")
+		if end < strings.LastIndex(server, "]") || end < 0 { // the last : is of a number of IPv6, or there is none
+			end = len(server)
+		}
+		hosts, ports = append(hosts, strings.Trim(server[:end], "[]")), append(ports, strings.TrimPrefix(server[end:], ":"))
+	}
+	if all := more["host"]; len(all) > 0 { // the last one counts
+		hosts = strings.Split(all[len(all)-1], ",")
+	}
+	if all := more["port"]; len(all) > 0 {
+		ports = strings.Split(all[len(all)-1], ",")
+	}
+	for i, host := range hosts {
+		hosts[i] = url.PathEscape(host)
+		if strings.Contains(host, ":") {
+			hosts[i] = "[" + hosts[i] + "]"
+		}
+		port := ports[min(i, len(ports)-1)] // one port is for every host. Any other number of them did not get here
+		if port != "" {
+			hosts[i] += ":" + port
+		}
+	}
+	return strings.Join(hosts, ",")
 }

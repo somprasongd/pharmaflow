@@ -497,6 +497,26 @@ func TestPlace(t *testing.T) {
 	}
 }
 
+// make dev writes these. TestAddressForTheProgram of tools/devdb has the same addresses: change both.
+func TestAddressOfMakeDev(t *testing.T) {
+	t.Setenv("PGPORT", "5432")
+	for _, c := range []struct{ name, address, hosts string }{
+		{"a host", "postgres://pharmaflow_app:dev@127.0.0.1:55432/pharmaflow_dev?sslmode=disable", "127.0.0.1:55432"},
+		{"a socket", "postgres://pharmaflow_app:dev@%2Frun%2Fpostgresql/pharmaflow_dev?", "/run/postgresql:5432"},
+		{"a socket with a port", "postgres://pharmaflow_app:dev@%2Frun%2Fpostgresql:5433/pharmaflow_dev?", "/run/postgresql:5433"},
+		{"a port as an option", "postgres://pharmaflow_app:dev@localhost:5433/pharmaflow_dev?sslmode=disable", "localhost:5433"},
+		{"IPv6", "postgres://pharmaflow_app:dev@[::1]:5433/pharmaflow_dev?", "[::1]:5433"},
+		{"two hosts", "postgres://pharmaflow_app:dev@localhost,127.0.0.1:5433/pharmaflow_dev?", "localhost:5432, 127.0.0.1:5433"},
+		{"two sockets", "postgres://pharmaflow_app:dev@%2Frun%2Fa:5433,%2Frun%2Fb:5434/pharmaflow_dev?", "/run/a:5433, /run/b:5434"},
+	} {
+		t.Run("log/S23 "+c.name, func(t *testing.T) {
+			if at, why, _ := inspect(c.address); why != nil || at.hosts != c.hosts || at.database != "pharmaflow_dev" {
+				t.Errorf("%q, %q, %v", at.hosts, at.database, why)
+			}
+		})
+	}
+}
+
 func TestConnectionThatIsLost(t *testing.T) {
 	address, _, _ := prepared(t)
 	t.Run("log/S16 it cannot be opened again", func(t *testing.T) {
