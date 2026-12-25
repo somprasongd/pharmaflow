@@ -55,7 +55,7 @@ pharmaflow/
 
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
-| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_code, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
+| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, legal_entity_change, shop, shop_option, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_code, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
 | 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |

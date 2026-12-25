@@ -460,6 +460,15 @@ func (q *Queries) LockDevices(ctx context.Context) error {
 	return err
 }
 
+const lockLegalEntity = `-- name: LockLegalEntity :exec
+select from org.legal_entity e where e.id = org.legal_entity() for no key update
+`
+
+func (q *Queries) LockLegalEntity(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockLegalEntity)
+	return err
+}
+
 const lockPeople = `-- name: LockPeople :exec
 select s.id from org.staff s where s.id = any ($1::bigint[]) order by s.id for no key update
 `
@@ -508,6 +517,16 @@ func (q *Queries) LockSession(ctx context.Context, session int64) (int64, error)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockShop = `-- name: LockShop :exec
+select from org.shop h where h.id = org.shop() for no key update
+`
+
+// Before ReadShop, so that two people who save the same form come one after the other.
+func (q *Queries) LockShop(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockShop)
+	return err
 }
 
 const me = `-- name: Me :one
@@ -565,6 +584,22 @@ type NoteClockParams struct {
 func (q *Queries) NoteClock(ctx context.Context, arg NoteClockParams) error {
 	_, err := q.db.Exec(ctx, noteClock, arg.Staff, arg.Device)
 	return err
+}
+
+const otherShops = `-- name: OtherShops :one
+select o.shops::bigint as shops, o.mine::boolean as mine from org.other_shops() o
+`
+
+type OtherShopsRow struct {
+	Shops int64
+	Mine  bool
+}
+
+func (q *Queries) OtherShops(ctx context.Context) (OtherShopsRow, error) {
+	row := q.db.QueryRow(ctx, otherShops)
+	var i OtherShopsRow
+	err := row.Scan(&i.Shops, &i.Mine)
+	return i, err
 }
 
 const permissionsOf = `-- name: PermissionsOf :many
@@ -693,6 +728,66 @@ func (q *Queries) ReadDevice(ctx context.Context, device int64) (ReadDeviceRow, 
 	return i, err
 }
 
+const readLegalEntity = `-- name: ReadLegalEntity :one
+select e.kind, e.name, e.tax_id, e.vat_registered, e.vat_rate, e.version from org.legal_entity e where e.id = org.legal_entity()
+`
+
+type ReadLegalEntityRow struct {
+	Kind          *string
+	Name          string
+	TaxID         *string
+	VatRegistered *bool
+	VatRate       *int32
+	Version       int32
+}
+
+func (q *Queries) ReadLegalEntity(ctx context.Context) (ReadLegalEntityRow, error) {
+	row := q.db.QueryRow(ctx, readLegalEntity)
+	var i ReadLegalEntityRow
+	err := row.Scan(
+		&i.Kind,
+		&i.Name,
+		&i.TaxID,
+		&i.VatRegistered,
+		&i.VatRate,
+		&i.Version,
+	)
+	return i, err
+}
+
+const readShop = `-- name: ReadShop :one
+select h.name, h.address_short, h.tax_address, h.province, h.phone, h.license_no, h.license_hours, h.tax_branch, h.version from org.shop h where h.id = org.shop()
+`
+
+type ReadShopRow struct {
+	Name         string
+	AddressShort *string
+	TaxAddress   *string
+	Province     *string
+	Phone        *string
+	LicenseNo    *string
+	LicenseHours *string
+	TaxBranch    *string
+	Version      int32
+}
+
+func (q *Queries) ReadShop(ctx context.Context) (ReadShopRow, error) {
+	row := q.db.QueryRow(ctx, readShop)
+	var i ReadShopRow
+	err := row.Scan(
+		&i.Name,
+		&i.AddressShort,
+		&i.TaxAddress,
+		&i.Province,
+		&i.Phone,
+		&i.LicenseNo,
+		&i.LicenseHours,
+		&i.TaxBranch,
+		&i.Version,
+	)
+	return i, err
+}
+
 const readStaff = `-- name: ReadStaff :one
 select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine
 from org.staff s where s.id = $1 and exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
@@ -753,6 +848,32 @@ func (q *Queries) RolesOf(ctx context.Context, staff int64) ([]RolesOfRow, error
 	return items, nil
 }
 
+const saveLegalEntity = `-- name: SaveLegalEntity :exec
+update org.legal_entity set kind = $1, name = $2, tax_id = $3, vat_registered = $4,
+  vat_rate = $5, version = version + 1, updated_at = now(), updated_by = $6::bigint where id = org.legal_entity()
+`
+
+type SaveLegalEntityParams struct {
+	Kind          *string
+	Name          string
+	TaxID         *string
+	VatRegistered *bool
+	VatRate       *int32
+	By            int64
+}
+
+func (q *Queries) SaveLegalEntity(ctx context.Context, arg SaveLegalEntityParams) error {
+	_, err := q.db.Exec(ctx, saveLegalEntity,
+		arg.Kind,
+		arg.Name,
+		arg.TaxID,
+		arg.VatRegistered,
+		arg.VatRate,
+		arg.By,
+	)
+	return err
+}
+
 const savePermission = `-- name: SavePermission :exec
 insert into org.staff_permission (shop_id, staff_id, permission, allowed, created_by, updated_by)
 values (org.shop(), $1, $2, $3, $4::bigint, $4::bigint)
@@ -796,6 +917,39 @@ func (q *Queries) SaveRole(ctx context.Context, arg SaveRoleParams) error {
 		arg.Staff,
 		arg.Role,
 		arg.ValidUntil,
+		arg.By,
+	)
+	return err
+}
+
+const saveShop = `-- name: SaveShop :exec
+update org.shop set name = $1, address_short = $2, tax_address = $3, province = $4,
+  phone = $5, license_no = $6, license_hours = $7, tax_branch = $8,
+  version = version + 1, updated_at = now(), updated_by = $9::bigint where id = org.shop()
+`
+
+type SaveShopParams struct {
+	Name         string
+	AddressShort *string
+	TaxAddress   *string
+	Province     *string
+	Phone        *string
+	LicenseNo    *string
+	LicenseHours *string
+	TaxBranch    *string
+	By           int64
+}
+
+func (q *Queries) SaveShop(ctx context.Context, arg SaveShopParams) error {
+	_, err := q.db.Exec(ctx, saveShop,
+		arg.Name,
+		arg.AddressShort,
+		arg.TaxAddress,
+		arg.Province,
+		arg.Phone,
+		arg.LicenseNo,
+		arg.LicenseHours,
+		arg.TaxBranch,
 		arg.By,
 	)
 	return err

@@ -10,6 +10,7 @@ package audit_test
 var untraced = map[string]string{
 	"platform.audit_log: insert update delete":   "it is the log",
 	"org.staff_name_change: insert":              "the row itself says who and when. Only org.keep_old_name writes it, with every change of a name or number (SYS-02/S25)",
+	"org.legal_entity_change: insert":            "the row itself says who and when. Only org.keep_old_entity writes it, with every change of a name or tax number (SYS-01/S10)",
 	"org.password_attempt: insert update delete": "the row itself says when, whose account and from which device. Rows of names that nobody has go after a day (SYS-03/S6)",
 	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
@@ -64,6 +65,17 @@ var shown = map[string]string{
 	"org.organization.name": "the name of the group",
 	"org.shop.name":         "the name on the sign",
 
+	"org.shop.address_short":          "where the shop is, on every receipt and label",
+	"org.shop.tax_address":            "where the shop is, on every tax document",
+	"org.shop.province":               "where the shop is",
+	"org.shop.phone":                  "the phone of the shop, on every label",
+	"org.shop.license_no":             "the licence of the shop, which hangs in it. Not the number of a pharmacist",
+	"org.shop.license_hours":          "the hours on that licence",
+	"org.shop.tax_branch":             "which branch it is for the tax office, on every tax document",
+	"org.legal_entity.kind":           "person or company",
+	"org.legal_entity.vat_registered": "yes or no",
+	"org.legal_entity.vat_rate":       "a rate",
+
 	"org.staff.licensed":              "whether there is a licence number, not the number",
 	"org.staff.active":                "whether the person may sign in",
 	"org.staff.sales_scope":           "all or own",
@@ -93,7 +105,10 @@ var shown = map[string]string{
 // customer, care or payroll (ADR 0018). Write the name of that table, such as "the name of a buyer, old value in
 // sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
-	"org.legal_entity.name": "may be the name of a person. The server may not change it yet: the migration that allows it also adds the table for the old value",
+	"org.legal_entity.name":          "may be the name of a person, old value in org.legal_entity_change",
+	"org.legal_entity.tax_id":        "may be the number of an ID card, old value in org.legal_entity_change",
+	"org.legal_entity_change.name":   "may be the name of a person. Only org.keep_old_entity writes it",
+	"org.legal_entity_change.tax_id": "may be the number of an ID card. Only org.keep_old_entity writes it",
 
 	"org.staff.name":                     "the name of a person, old value in org.staff_name_change",
 	"org.staff.license_no":               "the number of a person, old value in org.staff_name_change",
