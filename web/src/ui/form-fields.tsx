@@ -87,14 +87,14 @@ export function SelectField({ label, hint, error, options, value, onChange, ...r
   )
 }
 
-type CheckboxFieldProps = Texts & { name?: string; checked: boolean | null; onChange: (checked: boolean) => void }
+type CheckboxFieldProps = Texts & { name?: string; checked: boolean | null; onChange: (checked: boolean) => void; /** Say why in hint, or near it. */ disabled?: boolean }
 
-export function CheckboxField({ label, hint, error, name, checked, onChange }: CheckboxFieldProps) {
+export function CheckboxField({ label, hint, error, name, checked, onChange, disabled }: CheckboxFieldProps) {
   const { own, notes } = useOwn({ label, hint, error })
   return (
     <Field>
       <label className="flex min-h-control-sm cursor-pointer items-center gap-2.5 self-start">
-        <Checkbox {...own} name={name} readOnly={useContext(Saving)} checked={checked === true} indeterminate={checked === null} onCheckedChange={onChange} />
+        <Checkbox {...own} name={name} disabled={disabled} readOnly={useContext(Saving)} checked={checked === true} indeterminate={checked === null} onCheckedChange={onChange} />
         <span>{label}{checked === null && <span className="text-muted-foreground"> · {UNKNOWN}</span>}</span>
       </label>
       {notes}
