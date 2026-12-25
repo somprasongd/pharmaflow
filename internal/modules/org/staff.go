@@ -137,7 +137,8 @@ func sameWork(a, b staffForm) bool { return !takesAway(a, b) && !takesAway(b, a)
 
 func same(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// nameTaken reports whether somebody active in this shop, other than staff, has this name.
+// nameTaken reports whether somebody active in this shop, other than staff, has this name. It is here to say so
+// together with what else is wrong. What holds the rule, also at the same moment, is org.keep_name.
 func nameTaken(ctx context.Context, tx *db.Tx, name string, staff int64) (bool, error) {
 	if !plainText(name, 100) { // wrong already, and PostgreSQL takes no NUL
 		return false, nil
@@ -145,7 +146,7 @@ func nameTaken(ctx context.Context, tx *db.Tx, name string, staff int64) (bool, 
 	return orgdb.New(tx).NameIsTaken(ctx, orgdb.NameIsTakenParams{Name: name, Staff: staff})
 }
 
-var errName = problem.Field{Name: "name", Message: "มีพนักงานชื่อนี้ที่ใช้งานอยู่ในสาขาแล้ว เติมชื่อเล่นหรือนามสกุลให้ต่างกัน"}
+var errName = problem.Field{Name: "name", Message: "มีพนักงานชื่อนี้ที่ใช้งานอยู่ในสาขาเดียวกันแล้ว เติมชื่อเล่นหรือนามสกุลให้ต่างกัน"}
 
 // day is a date from a query, which gives "" for none.
 func day(date string) *string {
@@ -166,14 +167,13 @@ var (
 	errNoStaff    = problem.New(problem.NotFound, "not_found", "ไม่พบพนักงานคนนี้")
 	errChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้พนักงานคนนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
 	errOwnRights  = problem.New(problem.Forbidden, "own_rights", "ลดบทบาทหรือสิทธิ์ของตัวเอง หรือปิดการใช้งานตัวเองไม่ได้ ให้เจ้าของอีกคนทำ")
-	errOwnerOnly  = problem.New(problem.Forbidden, "owner_only", "เฉพาะเจ้าของที่จัดการพนักงานที่เป็นเจ้าของได้")
 	errOtherShops = problem.New(problem.Forbidden, "works_elsewhere", "พนักงานคนนี้ทำงานในสาขาที่คุณไม่ได้เป็นเจ้าของด้วย แก้ได้เฉพาะบทบาทและสิทธิ์ของสาขานี้")
 )
 
-// lockStaff reads a person of this shop after the lock, and refuses when somebody changed them since version.
-func lockStaff(ctx context.Context, tx *db.Tx, id int64, version int32) (now staffNow, err error) {
+// readStaff reads a person of this shop after lockAuthority, and refuses when somebody changed them since version.
+func readStaff(ctx context.Context, tx *db.Tx, id int64, version int32) (now staffNow, err error) {
 	q := orgdb.New(tx)
-	s, err := q.LockStaff(ctx, id)
+	s, err := q.ReadStaff(ctx, id)
 	if db.NoRow(err) {
 		return now, errNoStaff
 	} else if err != nil {
@@ -194,15 +194,6 @@ func lockStaff(ctx context.Context, tx *db.Tx, id int64, version int32) (now sta
 		now.changes = append(now.changes, rightChange{Right(c.Permission), c.Allowed})
 	}
 	return now, err
-}
-
-// isOwner reads it in the transaction: what the request was allowed with may have changed.
-func isOwner(ctx context.Context, tx *db.Tx) (bool, error) {
-	me, err := orgdb.New(tx).Working(ctx, tx.Actor().Staff)
-	if db.NoRow(err) {
-		return false, errSignedOut
-	}
-	return slices.Contains(me.Roles, string(Owner)), err
 }
 
 // saveWork makes the roles and rights in this shop what the form says. A row that stays the same is not touched,
@@ -241,6 +232,8 @@ func refused(err error) error {
 	switch db.Violated(err) {
 	case "staff_license_no_once":
 		return problem.Wrong(problem.Field{Name: "licenseNo", Message: msgLicenceOne})
+	case "staff_name_once":
+		return problem.Wrong(errName)
 	case "staff_shop_needs_licence", "staff_permission_needs_licence":
 		return problem.Wrong(problem.Field{Name: "licenseNo", Message: msgStillNeeds})
 	case "shop_keeps_owner":

@@ -68,10 +68,14 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 			return err
 		}
 		c.OwnBillsOnly = now.SalesScope == ownBills
-		c.rights = person{now.Licensed, texts[Role](now.Roles), texts[Right](now.Given), texts[Right](now.Taken)}.rights()
+		c.rights = personOf(now).rights()
 		return nil
 	})
 	return c, err
+}
+
+func personOf(now orgdb.WorkingRow) person {
+	return person{now.Licensed, texts[Role](now.Roles), texts[Right](now.Given), texts[Right](now.Taken)}
 }
 
 func texts[T ~string](all []string) []T {

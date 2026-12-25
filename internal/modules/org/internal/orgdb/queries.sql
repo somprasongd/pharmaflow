@@ -20,11 +20,14 @@ order by p.staff_id, array_position(array['owner', 'pharmacist', 'assistant', 'a
 -- name: ListPermissions :many
 select c.staff_id, c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() order by c.staff_id, c.permission;
 
--- name: LockStaff :one
--- Read after the lock, so that two people who save the same person come one after the other.
+-- name: LockPeople :exec
+-- In one order, whoever asks.
+select s.id from org.staff s where s.id = any (sqlc.arg(people)::bigint[]) order by s.id for no key update;
+
+-- name: ReadStaff :one
+-- After LockPeople, so that two people who save the same person come one after the other.
 select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine
-from org.staff s where s.id = sqlc.arg(staff) and exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
-for no key update of s;
+from org.staff s where s.id = sqlc.arg(staff) and exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id);
 
 -- name: RolesOf :many
 select p.role, coalesce(p.valid_until::text, '')::text as valid_until from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = sqlc.arg(staff) order by p.role;
@@ -33,7 +36,7 @@ select p.role, coalesce(p.valid_until::text, '')::text as valid_until from org.s
 select c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = sqlc.arg(staff) order by c.permission;
 
 -- name: NameIsTaken :one
--- Two people with one name in a shop cannot be told apart on a bill, and a request that is sent twice stops here.
+-- Two people with one name in a shop cannot be told apart on a bill. org.keep_name holds it at the same moment too.
 select exists (select from org.staff s join org.staff_shop p on p.staff_id = s.id
   where p.shop_id = org.shop() and s.active and s.name = sqlc.arg(name) and s.id <> sqlc.arg(staff));
 

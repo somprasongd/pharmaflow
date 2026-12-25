@@ -16,19 +16,21 @@ func (s *Service) closeStaff(ctx context.Context, who db.Actor, id int64, versio
 		action = staffReactivated
 	}
 	return refused(s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		now, err := lockStaff(ctx, tx, id, version)
+		may, err := lockAuthority(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		owner, err := isOwner(ctx, tx)
+		now, err := readStaff(ctx, tx, id, version)
 		if err != nil {
+			return err
+		}
+		if id == who.Staff {
+			return errOwnRights
+		}
+		if err := may.allows(now.staffForm, now.staffForm); err != nil { // also to open them again: it gives everything back
 			return err
 		}
 		switch {
-		case id == who.Staff:
-			return errOwnRights
-		case !owner && now.has(Owner):
-			return errOwnerOnly
 		case !now.mine:
 			return errOtherShops
 		case now.active == active: // pressed twice

@@ -13,10 +13,12 @@ func (s *Service) addStaff(ctx context.Context, who db.Actor, f staffForm) (id i
 	wrong := f.clean()
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
-		if owner, err := isOwner(ctx, tx); err != nil {
+		may, err := lockAuthority(ctx, tx)
+		if err != nil {
 			return err
-		} else if f.has(Owner) && !owner {
-			return errOwnerOnly
+		}
+		if err := may.allows(staffForm{salesScope: ownBills}, f); err != nil { // nobody holds nothing
+			return err
 		}
 		wrong := wrong
 		if taken, err := nameTaken(ctx, tx, f.name, 0); err != nil {

@@ -142,6 +142,8 @@ type person struct {
 	taken    []Right
 }
 
+func (p person) has(r Role) bool { return slices.Contains(p.roles, r) }
+
 // rights that this person really has: those of every role, and then what is changed for this one person.
 func (p person) rights() map[Right]bool {
 	held := map[Right]bool{}

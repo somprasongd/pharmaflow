@@ -333,6 +333,8 @@ var doors = map[string]door{
 		"says yes or no: whether the one who works owns every other shop of a staff member, and no without a scope (SYS-02/S16)"},
 	"org.keep_owner()": {"860726525c225063f50d7de7f9817f0a35c83c07209cd881e4ad36a77dded923",
 		"refuses the change that takes the last owner of a shop, shows nothing, and the server may not call it (SYS-02/S14)"},
+	"org.keep_name()": {"3271308d9ab3da3d386f00221def663ef77151ad77263c0daa63212684ebd46a",
+		"refuses a second active person with the same name in a shop of this transaction or where the person still works, shows only that, and the server may not call it (SYS-02/S20)"},
 	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
 		"adds the entry that platform.trace or platform.trace_event made, shows nothing, and the server may not call it (SYS-06/S1)"},
 	"platform.trace()": {"81014d3b6357983b88469df1c1255067ea8f51902f0abdeefabb10aa9b023c5f",

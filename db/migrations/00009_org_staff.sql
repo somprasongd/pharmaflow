@@ -116,6 +116,32 @@ create trigger keep_owner after update or delete on org.staff_shop for each row 
 create trigger keep_owner after insert or update on org.staff_permission for each row
   when (new.permission = 'manage-shop' and not new.allowed) execute function org.keep_owner();
 
+-- Two active people of one shop never have the same name: nobody could tell them apart on a bill, and it stops a
+-- request that is sent twice. A unique index cannot hold it, because the name is in org.staff and the shop in
+-- org.staff_shop. So this looks after the same lock as above: two at the same moment come one after the other. It
+-- looks in this shop, and in the others where the person still works: whoever changes the name owns those too
+-- (org.owns_other_shops_of). Of a shop where the work has ended it says nothing, because its owner may be somebody else.
+-- +goose StatementBegin
+create function org.keep_name() returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  person pg_catalog.int8 := to_jsonb(new) ->> case when tg_table_name = 'staff' then 'id' else 'staff_id' end;
+begin
+  perform from org.organization for no key update;
+  if exists (
+    select from org.staff s join org.staff_shop p on p.staff_id = s.id
+      join org.staff_shop q on q.shop_id = p.shop_id and q.staff_id <> s.id join org.staff o on o.id = q.staff_id
+    where s.id = person and s.active and o.active and o.name = s.name
+      and (p.shop_id = org.shop() or (p.valid_until is null or p.valid_until >= org.today()) and (q.valid_until is null or q.valid_until >= org.today()))
+  ) then
+    raise exception 'two people of a shop are called the same' using errcode = 'unique_violation', constraint = 'staff_name_once';
+  end if;
+  return null;
+end $$;
+-- +goose StatementEnd
+create trigger keep_name after update on org.staff for each row
+  when (new.active and (not old.active or old.name is distinct from new.name)) execute function org.keep_name();
+create trigger keep_name after insert or update on org.staff_shop for each row execute function org.keep_name();
+
 create trigger trace after insert or update or delete on org.staff for each row execute function platform.trace('licensed', 'active', 'sales_scope');
 create trigger trace after insert or update or delete on org.staff_shop for each row execute function platform.trace('staff_id', 'role', 'valid_until');
 create trigger trace after insert or update or delete on org.staff_permission for each row execute function platform.trace('staff_id', 'permission', 'allowed');
@@ -143,4 +169,4 @@ grant execute on function org.today(), org.shops_of(bigint), org.owns_other_shop
 
 -- +goose Down
 drop table org.staff_name_change, org.staff_permission, org.staff_shop, org.staff;
-drop function org.keep_owner(), org.owns_other_shops_of(bigint), org.shops_of(bigint), org.today();
+drop function org.keep_name(), org.keep_owner(), org.owns_other_shops_of(bigint), org.shops_of(bigint), org.today();

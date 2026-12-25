@@ -409,6 +409,14 @@ func TestShopKeepsAnOwner(t *testing.T) {
 			t.Fatalf("SYS-02/S14 %s owners left: %v", n, answers)
 		}
 	}
+	// The database holds it alone too: each of these sees the other owner still there, unless one waits.
+	exec(t, owner, "update org.staff set active = true where id in (1, 10)")
+	if err := meanwhile(t, owner, "update org.staff set active = false where id = 10", func() error {
+		_, err := owner.Exec(t.Context(), "update org.staff set active = false where id = 1")
+		return err
+	}); db.Violated(err) != "shop_keeps_owner" {
+		t.Errorf("SYS-02/S14 the database, at the same moment: %v", err)
+	}
 }
 
 func TestOwnRights(t *testing.T) {
@@ -433,10 +441,11 @@ func TestOwnRights(t *testing.T) {
 	}
 	try(manager, manager, "own_rights", "a manager raises themselves", rights(true, ManageShop, ViewCost))
 	try(manager, manager, "own_rights", "a manager becomes owner", roles(Assistant, Owner))
+	try(manager, manager, "own_rights", "a manager keeps a right for when the role is gone", rights(true, ManageShop, "sell"))
 	try(manager, manager, "<nil>", "a manager changes their own name", func(f *staffForm) { f.name = "สมมติ ชื่อใหม่" })
 	try(manager, helper, "owner_only", "a manager makes an owner", roles(Owner))
 	try(manager, boss, "owner_only", "a manager changes an owner", func(f *staffForm) { f.name = "x" })
-	try(manager, helper, "<nil>", "a manager changes somebody else", rights(true, "refund"))
+	try(manager, helper, "<nil>", "a manager changes somebody else", rights(true, "sell"))
 	if err := s.closeStaff(t.Context(), at(1, manager), boss, form(t, s, at(1, boss), boss).version, false); said(err) != "owner_only" {
 		t.Errorf("SYS-02/S15 a manager closes an owner: %v", err)
 	}

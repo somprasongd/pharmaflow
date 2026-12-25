@@ -120,7 +120,7 @@ func allow(c fiber.Ctx, needs org.Right, who signIn, staff *org.Service) error {
 		return err
 	}
 	if !caller.May(needs) {
-		return problem.New(problem.Forbidden, "forbidden", "คุณไม่มีสิทธิ์ทำรายการนี้ ให้เจ้าของร้านเปิดสิทธิ์หรือทำให้")
+		return org.ErrForbidden
 	}
 	c.SetContext(org.WithCaller(c.Context(), caller))
 	return nil

@@ -1,0 +1,223 @@
+package org
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func newcomer(how func(*staffForm)) staffForm {
+	f := staffForm{name: "สมมติ คนใหม่", salesScope: allBills, roles: []staffRole{{role: Assistant}}}
+	how(&f)
+	return f
+}
+
+func TestNobodyGivesWhatTheyDoNotHave(t *testing.T) {
+	s, owner := setup(t)
+	exec(t, owner, "update org.staff set license_no = 'MADE-UP-3' where id = 3") // so that the licence is no reason to refuse
+	c, err := s.Caller(t.Context(), at(1, manager))
+	if err != nil {
+		t.Fatal(err)
+	}
+	try := func(who, id int64, want, name string, how func(*staffForm)) {
+		t.Helper()
+		if got := said(change(t, s, at(1, who), id, how)); got != want {
+			t.Errorf("SYS-02/S19 %s: got %s, want %s", name, got, want)
+		}
+	}
+	for id := range known {
+		want := "gives_more"
+		if c.May(id) {
+			want = "<nil>"
+		}
+		try(manager, helper, want, "gives "+string(id), rights(true, id))
+		try(boss, helper, "<nil>", "back as it was", rights(true))
+		try(manager, helper, want, "keeps "+string(id)+" away before there is a role with it", rights(false, id))
+		try(boss, helper, "<nil>", "back as it was", rights(true))
+	}
+	for role, want := range map[Role]string{Assistant: "<nil>", Accountant: "gives_more", Pharmacist: "gives_more", Owner: "owner_only"} {
+		try(manager, helper, want, "role "+string(role), roles(role))
+		f := newcomer(roles(role))
+		f.name, f.licenseNo = "สมมติ "+string(role), ptr("MADE-UP-"+string(role))
+		if _, err := s.addStaff(t.Context(), at(1, manager), f); said(err) != want {
+			t.Errorf("SYS-02/S19 a new %s: got %v, want %s", role, err, want)
+		}
+	}
+	if _, err := s.addStaff(t.Context(), at(1, manager), newcomer(rights(true, ViewCost))); said(err) != "gives_more" {
+		t.Errorf("SYS-02/S19 a new person with one more right: %v", err)
+	}
+	// The role without what the manager lacks leaves those rights waiting for whoever clears the list.
+	var lacks []Right
+	for id, r := range known {
+		if slices.Contains(r.roles, Accountant) && !c.May(id) {
+			lacks = append(lacks, id)
+		}
+	}
+	try(manager, helper, "gives_more", "a role with less", func(f *staffForm) { roles(Accountant)(f); rights(false, lacks...)(f) })
+
+	// Somebody who holds more: not one change, nor less, nor closed, nor open again.
+	for name, how := range map[string]func(*staffForm){"name": func(f *staffForm) { f.name = "x" }, "less": roles(Assistant), "one right less": rights(false, ViewCost)} {
+		try(manager, books, "holds_more", "somebody who holds more, "+name, how)
+	}
+	for _, active := range []bool{false, true} {
+		if err := s.closeStaff(t.Context(), at(1, manager), books, form(t, s, at(1, boss), books).version, active); said(err) != "holds_more" {
+			t.Errorf("SYS-02/S19 active %v of somebody who holds more: %v", active, err)
+		}
+		if err := s.closeStaff(t.Context(), at(1, boss), books, form(t, s, at(1, boss), books).version, active); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.closeStaff(t.Context(), at(1, manager), helper, form(t, s, at(1, boss), helper).version, active); err != nil {
+			t.Errorf("SYS-02/S19 active %v of somebody with the same rights: %v", active, err)
+		}
+	}
+	exec(t, owner, "update org.staff_shop set valid_until = '2020-01-01' where staff_id = 4") // the role can be given a new last day
+	try(manager, books, "holds_more", "a role that ended", until("2099-12-31"))
+	try(manager, helper, "<nil>", "takes away", rights(false, "sell"))
+	try(manager, helper, "<nil>", "gives it back", rights(true))
+
+	// Through a second person.
+	try(manager, helper, "<nil>", "makes a second manager", rights(true, ManageShop))
+	try(helper, manager, "gives_more", "the second gives it to the first", rights(true, ManageShop, ViewCost))
+	if _, err := s.addStaff(t.Context(), at(1, helper), newcomer(rights(true, ViewCost))); said(err) != "gives_more" {
+		t.Errorf("SYS-02/S19 the second adds a third: %v", err)
+	}
+
+	// What is given to the manager can be given on, and what is only seen of their own bills cannot.
+	try(boss, manager, "<nil>", "more for the manager", rights(true, ManageShop, ViewCost))
+	try(manager, helper, "<nil>", "gives on", rights(true, ManageShop, ViewCost))
+	try(boss, manager, "<nil>", "less for the manager", rights(true, ManageShop))
+	try(manager, helper, "holds_more", "the second holds more now", rights(true))
+	try(boss, helper, "<nil>", "back as it was", rights(true))
+	try(boss, manager, "<nil>", "only their own bills", func(f *staffForm) { f.salesScope = ownBills })
+	try(manager, helper, "holds_more", "sees the bills of all", func(f *staffForm) { f.salesScope = ownBills })
+	if _, err := s.addStaff(t.Context(), at(1, manager), newcomer(func(*staffForm) {})); said(err) != "gives_more" {
+		t.Errorf("SYS-02/S19 the bills of all: %v", err)
+	}
+
+	// The licence rule stands for everyone.
+	exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'manage-shop', true);")
+	unlicensed, err := s.addStaff(t.Context(), at(1, boss), staffForm{name: "สมมติ ไม่มีเลข", salesScope: allBills, roles: []staffRole{{role: Assistant}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	try(pharm, helper, "<nil>", "a pharmacist to somebody with a number", rights(true, Dispense))
+	try(pharm, unlicensed, "invalid changes.0", "a pharmacist to somebody without", rights(true, Dispense))
+	try(boss, unlicensed, "invalid changes.0", "an owner to somebody without", rights(true, Dispense))
+}
+
+// meanwhile runs do while another connection holds sql open, waits until PostgreSQL makes it wait, and then saves sql.
+func meanwhile(t *testing.T, owner *pgxpool.Pool, sql string, do func() error) error {
+	t.Helper()
+	tx, err := owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if _, err := tx.Exec(t.Context(), sql); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- do() }()
+	for end := time.Now().Add(20 * time.Second); rows(t, owner, "select count(*)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()") == "0"; time.Sleep(10 * time.Millisecond) {
+		if len(ended) > 0 || time.Now().After(end) {
+			break // it did not wait, and what it answers says whether that is wrong
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return <-ended
+}
+
+func TestRightsTakenAMomentAgo(t *testing.T) {
+	for name, c := range map[string]struct{ sql, want string }{
+		"the right":        {"delete from org.staff_permission where staff_id = 8 and permission = 'view-cost'", "gives_more"},
+		"managing at all":  {"delete from org.staff_permission where staff_id = 8 and permission = 'manage-shop'", "forbidden"},
+		"the whole person": {"update org.staff set active = false where id = 8", "signed_out"},
+	} {
+		s, owner := setup(t)
+		exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 8, 'view-cost', true)")
+		// changeStaff locks and changes the row in org.staff each time, also when only a right changes.
+		sql := "update org.staff set version = version + 1 where id = 8; " + c.sql
+		l := form(t, s, at(1, boss), helper)
+		rights(true, ViewCost)(&l.staffForm)
+		if err := meanwhile(t, owner, sql, func() error { return s.changeStaff(t.Context(), at(1, manager), helper, l.version, l.staffForm) }); said(err) != c.want {
+			t.Errorf("SYS-02/S19 %s was taken: got %v, want %s", name, err, c.want)
+		}
+		if got := may(t, s, at(1, helper), ViewCost); got != "false" {
+			t.Errorf("SYS-02/S19 %s was taken, and the helper has it: %s", name, got)
+		}
+		s, owner = setup(t)
+		exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 8, 'view-cost', true)")
+		if err := meanwhile(t, owner, sql, func() error {
+			_, err := s.addStaff(t.Context(), at(1, manager), newcomer(rights(true, ViewCost)))
+			return err
+		}); said(err) != c.want {
+			t.Errorf("SYS-02/S19 %s was taken, a new person: got %v, want %s", name, err, c.want)
+		}
+	}
+}
+
+func TestSameNameAtTheSameMoment(t *testing.T) {
+	const add = "with s as (insert into org.staff (organization_id, name) values (1, 'สมมติ คนใหม่') returning id) insert into org.staff_shop (shop_id, staff_id, role) select 1, id, 'assistant' from s"
+	named := func(owner *pgxpool.Pool) string {
+		return rows(t, owner, "select count(*)::text from org.staff where name = 'สมมติ คนใหม่' and active")
+	}
+	for name, do := range map[string]func(*Service) error{
+		"add": func(s *Service) error {
+			_, err := s.addStaff(t.Context(), at(1, boss), newcomer(func(*staffForm) {}))
+			return err
+		},
+		"rename": func(s *Service) error {
+			f := newcomer(func(*staffForm) {})
+			return s.changeStaff(t.Context(), at(1, boss), helper, 1, f)
+		},
+		"open again": func(s *Service) error { return s.closeStaff(t.Context(), at(1, boss), 9, 1, true) },
+	} {
+		s, owner := setup(t)
+		exec(t, owner, "insert into org.staff (organization_id, name, active) values (1, 'สมมติ คนใหม่', false); insert into org.staff_shop (shop_id, staff_id, role) values (1, 9, 'assistant')")
+		if err := meanwhile(t, owner, add, func() error { return do(s) }); said(err) != "invalid name" || named(owner) != "1" {
+			t.Errorf("SYS-02/S20 %s: %v, %s people", name, err, named(owner))
+		}
+	}
+	// Two callers through the server, and another shop where the name is free.
+	s, owner := setup(t)
+	for range 10 {
+		answers := make(chan string, 2)
+		for _, who := range []int64{boss, both} {
+			go func() {
+				_, err := s.addStaff(t.Context(), at(1, who), newcomer(func(*staffForm) {}))
+				answers <- said(err)
+			}()
+		}
+		if got := []string{<-answers, <-answers}; !slices.Contains(got, "<nil>") || !slices.Contains(got, "invalid name") || named(owner) != "1" {
+			t.Fatalf("SYS-02/S20 two callers: %v, %s people", got, named(owner))
+		}
+		exec(t, owner, "update org.staff set active = false where name = 'สมมติ คนใหม่'")
+	}
+	if _, err := s.addStaff(t.Context(), at(1, boss), newcomer(func(*staffForm) {})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.addStaff(t.Context(), at(2, both), newcomer(func(*staffForm) {})); err != nil {
+		t.Errorf("SYS-02/S20 the same name in another shop: %v", err)
+	}
+}
+
+func TestSameNameInAnotherShop(t *testing.T) {
+	s, owner := setup(t)
+	exec(t, owner, `insert into org.staff (organization_id, name) values (1, 'สมมติ สาขาสอง'), (1, 'สมมติ สาขาสาม');
+		insert into org.staff_shop (shop_id, staff_id, role) values (2, 9, 'assistant'), (3, 10, 'assistant');
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (3, 6, 'assistant', '2020-01-01')`)
+	named := func(name string) func(*staffForm) { return func(f *staffForm) { f.name = name } }
+	if err := change(t, s, at(1, both), floats, named("สมมติ สาขาสอง")); said(err) != "invalid name" {
+		t.Errorf("SYS-02/S20 a name in the other shop of this person: %v", err)
+	}
+	if err := change(t, s, at(1, both), floats, named("สมมติ สาขาสาม")); err != nil {
+		t.Errorf("SYS-02/S20 says what is in a shop where the work has ended: %v", err)
+	}
+	if err := change(t, s, at(3, other), floats, func(f *staffForm) { f.roles[0].validUntil = nil }); said(err) != "invalid name" {
+		t.Errorf("SYS-02/S20 works there again: %v", err)
+	}
+}

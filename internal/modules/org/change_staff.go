@@ -14,22 +14,25 @@ func (s *Service) changeStaff(ctx context.Context, who db.Actor, id int64, versi
 	wrong := f.clean()
 	return refused(s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
-		now, err := lockStaff(ctx, tx, id, version)
+		may, err := lockAuthority(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		owner, err := isOwner(ctx, tx)
+		now, err := readStaff(ctx, tx, id, version)
 		if err != nil {
 			return err
 		}
 		newName := f.name != now.name || !same(f.licenseNo, now.licenseNo)
+		if id != who.Staff {
+			if err := may.allows(now.staffForm, f); err != nil {
+				return err
+			}
+		}
 		switch {
 		// Somebody who takes away their own rights cannot give them back. An owner may add to their own, because a
 		// shop with one owner has nobody else to make them the pharmacist. Others may not: they would raise themselves.
-		case id == who.Staff && (takesAway(now.staffForm, f) || !owner && !sameWork(now.staffForm, f)):
+		case id == who.Staff && (takesAway(now.staffForm, f) || !may.owner && (!sameWork(now.staffForm, f) || len(changedRights(now.staffForm, f)) > 0)):
 			return errOwnRights
-		case !owner && (now.has(Owner) || f.has(Owner)):
-			return errOwnerOnly
 		case !now.mine && (newName || f.salesScope != now.salesScope):
 			return errOtherShops
 		}

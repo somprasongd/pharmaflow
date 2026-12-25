@@ -182,36 +182,14 @@ func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
 	return items, nil
 }
 
-const lockStaff = `-- name: LockStaff :one
-select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine
-from org.staff s where s.id = $1 and exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
-for no key update of s
+const lockPeople = `-- name: LockPeople :exec
+select s.id from org.staff s where s.id = any ($1::bigint[]) order by s.id for no key update
 `
 
-type LockStaffRow struct {
-	ID         int64
-	Name       string
-	LicenseNo  *string
-	Active     bool
-	SalesScope string
-	Version    int32
-	Mine       bool
-}
-
-// Read after the lock, so that two people who save the same person come one after the other.
-func (q *Queries) LockStaff(ctx context.Context, staff int64) (LockStaffRow, error) {
-	row := q.db.QueryRow(ctx, lockStaff, staff)
-	var i LockStaffRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.LicenseNo,
-		&i.Active,
-		&i.SalesScope,
-		&i.Version,
-		&i.Mine,
-	)
-	return i, err
+// In one order, whoever asks.
+func (q *Queries) LockPeople(ctx context.Context, people []int64) error {
+	_, err := q.db.Exec(ctx, lockPeople, people)
+	return err
 }
 
 const nameIsTaken = `-- name: NameIsTaken :one
@@ -224,7 +202,7 @@ type NameIsTakenParams struct {
 	Staff int64
 }
 
-// Two people with one name in a shop cannot be told apart on a bill, and a request that is sent twice stops here.
+// Two people with one name in a shop cannot be told apart on a bill. org.keep_name holds it at the same moment too.
 func (q *Queries) NameIsTaken(ctx context.Context, arg NameIsTakenParams) (bool, error) {
 	row := q.db.QueryRow(ctx, nameIsTaken, arg.Name, arg.Staff)
 	var exists bool
@@ -259,6 +237,37 @@ func (q *Queries) PermissionsOf(ctx context.Context, staff int64) ([]Permissions
 		return nil, err
 	}
 	return items, nil
+}
+
+const readStaff = `-- name: ReadStaff :one
+select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine
+from org.staff s where s.id = $1 and exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id)
+`
+
+type ReadStaffRow struct {
+	ID         int64
+	Name       string
+	LicenseNo  *string
+	Active     bool
+	SalesScope string
+	Version    int32
+	Mine       bool
+}
+
+// After LockPeople, so that two people who save the same person come one after the other.
+func (q *Queries) ReadStaff(ctx context.Context, staff int64) (ReadStaffRow, error) {
+	row := q.db.QueryRow(ctx, readStaff, staff)
+	var i ReadStaffRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.LicenseNo,
+		&i.Active,
+		&i.SalesScope,
+		&i.Version,
+		&i.Mine,
+	)
+	return i, err
 }
 
 const rolesOf = `-- name: RolesOf :many
