@@ -54,7 +54,7 @@ func (b base) Actor() Actor { return b.who }
 type Tx struct{ base }
 
 // DB is the only way for a module to reach the database. Every statement runs in a transaction and may take 30
-// seconds: in Write and Read with the scope of a shop, and in ShopsOf before there is one.
+// seconds: in Write and Read with the scope of a shop, and in ShopsOf and Unscoped before there is one.
 type DB struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *DB { return &DB{pool} }
@@ -80,6 +80,24 @@ func (d *DB) ShopsOf(ctx context.Context, staff int64) (shops []int64, err error
 		return err
 	})
 	return shops, marked(err)
+}
+
+// Unscoped runs fn in one transaction before there is a shop or a person: to sign in, and to make the first shop. Row
+// security shows nothing in it, so fn reaches only the functions of the owner that the test of db/S23 lists. Job is
+// the name of the work, for the audit log. fn follows the rules of Write.
+func (d *DB) Unscoped(ctx context.Context, job string, fn func(context.Context, *Tx) error) error {
+	if InTx(ctx) {
+		return ErrNested
+	}
+	if job == "" {
+		return ErrNoActor
+	}
+	return marked(pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := accountdb.New(tx).SetJob(ctx, job); err != nil {
+			return err
+		}
+		return fn(context.WithValue(ctx, inTx{}, true), &Tx{base{queries: tx, who: Actor{Job: job}}})
+	}))
 }
 
 // Unavailable is an error because the database does not answer, is busy, or took too long. The caller may send the same

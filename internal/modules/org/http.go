@@ -14,7 +14,121 @@ type handlers struct{ s *Service }
 
 // Register adds this module's API to the server.
 func (s *Service) Register(r fiber.Router) {
-	orgapi.RegisterHandlers(r, orgapi.NewStrictHandler(handlers{s}, nil))
+	orgapi.RegisterHandlers(r, orgapi.NewStrictHandler(handlers{s}, []orgapi.StrictMiddlewareFunc{withToken}))
+}
+
+// The cookie of a device. With this name a browser takes it only over HTTPS, or from its own machine, and keeps it to
+// this one address: no other site can set or read it. Chromium takes it at http://127.0.0.1 too (tried 25 Dec 2026), so
+// development has the same one.
+const cookie = "__Host-pharmaflow"
+
+type tokenKey struct{}
+
+// withToken gives the cookie to the operations that need more of it than who is signed in.
+func withToken(next orgapi.StrictHandlerFunc, _ string) orgapi.StrictHandlerFunc {
+	return func(c fiber.Ctx, request any) (any, error) {
+		c.SetContext(context.WithValue(c.Context(), tokenKey{}, c.Cookies(cookie)))
+		return next(c, request)
+	}
+}
+
+func tokenOf(ctx context.Context) string {
+	token, _ := ctx.Value(tokenKey{}).(string)
+	return token
+}
+
+// SignedIn reads which device sent a request, and who unlocked it. False: the device has to sign in.
+func (s *Service) SignedIn(c fiber.Ctx) (Session, bool, error) {
+	return s.find(c.Context(), c.Cookies(cookie))
+}
+
+type signedIn struct{ token string }
+
+// VisitSignInDeviceResponse sets the cookie. It stays longer than the session can: the browser is known by it when it
+// signs in again (proveOwner). 400 days is the most that browsers allow.
+func (s signedIn) VisitSignInDeviceResponse(c fiber.Ctx) error {
+	c.Cookie(&fiber.Cookie{Name: cookie, Value: s.token, Path: "/", Secure: true, HTTPOnly: true, SameSite: fiber.CookieSameSiteStrictMode, MaxAge: 400 * 24 * 60 * 60})
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h handlers) SignInDevice(ctx context.Context, r orgapi.SignInDeviceRequestObject) (orgapi.SignInDeviceResponseObject, error) {
+	b := r.Body
+	token, choices, err := h.s.signIn(ctx, tokenOf(ctx), deviceForm{b.Login, b.Password, b.ShopId, b.DeviceId, b.NewDevice, b.TakeOver})
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		return signedIn{token}, nil
+	}
+	out := orgapi.SignInDevice200JSONResponse{}
+	for _, one := range choices {
+		shop := orgapi.ShopToSignIn{Id: one.id, Name: one.name, Devices: []orgapi.DeviceToSignIn{}}
+		for _, d := range one.devices {
+			shop.Devices = append(shop.Devices, orgapi.DeviceToSignIn{Id: d.ID, Code: d.Code, Name: d.Name, InUse: d.InUse})
+		}
+		out = append(out, shop)
+	}
+	return out, nil
+}
+
+func (h handlers) GetLockScreen(ctx context.Context, _ orgapi.GetLockScreenRequestObject) (orgapi.GetLockScreenResponseObject, error) {
+	l, err := h.s.lockScreen(ctx, CallerOf(ctx).Session)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.GetLockScreen200JSONResponse{Shop: l.shop, Device: l.device, People: []orgapi.PersonToUnlock{}}
+	for _, p := range l.people {
+		out.People = append(out.People, orgapi.PersonToUnlock{Id: p.ID, Name: p.Name})
+	}
+	return out, nil
+}
+
+func (h handlers) UnlockDevice(ctx context.Context, r orgapi.UnlockDeviceRequestObject) (orgapi.UnlockDeviceResponseObject, error) {
+	return orgapi.UnlockDevice204Response{}, h.s.unlock(ctx, CallerOf(ctx).Session, r.Body.StaffId, r.Body.Pin)
+}
+
+func (h handlers) LockDevice(ctx context.Context, _ orgapi.LockDeviceRequestObject) (orgapi.LockDeviceResponseObject, error) {
+	return orgapi.LockDevice204Response{}, h.s.lock(ctx, CallerOf(ctx).Session)
+}
+
+func (h handlers) StayActive(ctx context.Context, _ orgapi.StayActiveRequestObject) (orgapi.StayActiveResponseObject, error) {
+	return orgapi.StayActive204Response{}, h.s.stayActive(ctx, CallerOf(ctx).Session)
+}
+
+func (h handlers) GetMe(ctx context.Context, _ orgapi.GetMeRequestObject) (orgapi.GetMeResponseObject, error) {
+	who := CallerOf(ctx)
+	m, err := h.s.me(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.GetMe200JSONResponse{Id: who.Staff, Name: m.name, Roles: []orgapi.Role{}, Rights: []string{}, Shop: m.shop, Device: m.device.Name, DeviceCode: m.device.Code, IdleSeconds: m.idleSeconds}
+	for _, r := range m.roles {
+		out.Roles = append(out.Roles, orgapi.Role(r))
+	}
+	for _, r := range m.rights {
+		out.Rights = append(out.Rights, string(r))
+	}
+	return out, nil
+}
+
+func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestObject) (orgapi.ChangeMyPinResponseObject, error) {
+	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Actor, r.Body.Pin, r.Body.NewPin)
+}
+
+func (h handlers) SetPin(ctx context.Context, r orgapi.SetPinRequestObject) (orgapi.SetPinResponseObject, error) {
+	return orgapi.SetPin204Response{}, h.s.setPINWithCode(ctx, CallerOf(ctx).Session, r.Id, r.Body.Code, r.Body.NewPin)
+}
+
+func (h handlers) IssuePinCode(ctx context.Context, r orgapi.IssuePinCodeRequestObject) (orgapi.IssuePinCodeResponseObject, error) {
+	code, err := h.s.issueCode(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Id, r.Body.Login, r.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	return orgapi.IssuePinCode200JSONResponse{Code: code, Minutes: codeMinutes}, nil
+}
+
+func (h handlers) LiftPinPause(ctx context.Context, r orgapi.LiftPinPauseRequestObject) (orgapi.LiftPinPauseResponseObject, error) {
+	return orgapi.LiftPinPause204Response{}, h.s.liftPause(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Id, r.Body.Login, r.Body.Password)
 }
 
 func (h handlers) ListRights(context.Context, orgapi.ListRightsRequestObject) (orgapi.ListRightsResponseObject, error) {

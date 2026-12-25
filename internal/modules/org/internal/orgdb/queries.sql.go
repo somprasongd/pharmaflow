@@ -7,7 +7,105 @@ package orgdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const addDevice = `-- name: AddDevice :one
+insert into org.device (shop_id, code, name, created_by) values (org.shop(), $1, $2, $3) returning id
+`
+
+type AddDeviceParams struct {
+	Code string
+	Name string
+	By   int64
+}
+
+func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addDevice, arg.Code, arg.Name, arg.By)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addPin = `-- name: AddPin :exec
+insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint)
+values (org.organization(), $1, nullif($2::bigint, 0), $3, $4, $5)
+`
+
+type AddPinParams struct {
+	Staff    int64
+	Code     int64
+	Hash     string
+	HintSalt []byte
+	Hint     int16
+}
+
+func (q *Queries) AddPin(ctx context.Context, arg AddPinParams) error {
+	_, err := q.db.Exec(ctx, addPin,
+		arg.Staff,
+		arg.Code,
+		arg.Hash,
+		arg.HintSalt,
+		arg.Hint,
+	)
+	return err
+}
+
+const addPinCode = `-- name: AddPinCode :exec
+insert into org.pin_code (organization_id, staff_id, hash, valid_until, created_by)
+values (org.organization(), $1, $2, now() + interval '15 minutes', $3)
+`
+
+type AddPinCodeParams struct {
+	Staff int64
+	Hash  string
+	By    int64
+}
+
+func (q *Queries) AddPinCode(ctx context.Context, arg AddPinCodeParams) error {
+	_, err := q.db.Exec(ctx, addPinCode, arg.Staff, arg.Hash, arg.By)
+	return err
+}
+
+const addPinTry = `-- name: AddPinTry :exec
+insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by)
+values (org.organization(), $1, org.shop(), $2, $3, $4, nullif($5::bigint, 0))
+`
+
+type AddPinTryParams struct {
+	Staff  int64
+	Device int64
+	Source string
+	Result string
+	By     int64
+}
+
+func (q *Queries) AddPinTry(ctx context.Context, arg AddPinTryParams) error {
+	_, err := q.db.Exec(ctx, addPinTry,
+		arg.Staff,
+		arg.Device,
+		arg.Source,
+		arg.Result,
+		arg.By,
+	)
+	return err
+}
+
+const addSession = `-- name: AddSession :exec
+insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), $1, $2, $3)
+`
+
+type AddSessionParams struct {
+	Device    int64
+	Staff     int64
+	TokenHash []byte
+}
+
+func (q *Queries) AddSession(ctx context.Context, arg AddSessionParams) error {
+	_, err := q.db.Exec(ctx, addSession, arg.Device, arg.Staff, arg.TokenHash)
+	return err
+}
 
 const addStaff = `-- name: AddStaff :one
 insert into org.staff (organization_id, name, license_no, sales_scope, created_by, updated_by)
@@ -31,6 +129,80 @@ func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (int64, erro
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const beginPassword = `-- name: BeginPassword :one
+select coalesce(b.staff_id, 0)::bigint as staff_id, coalesce(b.password_hash, '')::text as password_hash, coalesce(b.device_id, 0)::bigint as device_id,
+  b.wrong::bigint as wrong, coalesce(b.last_wrong, 'epoch')::timestamptz as last_wrong, b.at::timestamptz as at
+from org.begin_password($1::text, $2::bytea, $3::bytea) b
+`
+
+type BeginPasswordParams struct {
+	Login     string
+	LoginHash []byte
+	TokenHash []byte
+}
+
+type BeginPasswordRow struct {
+	StaffID      int64
+	PasswordHash string
+	DeviceID     int64
+	Wrong        int64
+	LastWrong    pgtype.Timestamptz
+	At           pgtype.Timestamptz
+}
+
+func (q *Queries) BeginPassword(ctx context.Context, arg BeginPasswordParams) (BeginPasswordRow, error) {
+	row := q.db.QueryRow(ctx, beginPassword, arg.Login, arg.LoginHash, arg.TokenHash)
+	var i BeginPasswordRow
+	err := row.Scan(
+		&i.StaffID,
+		&i.PasswordHash,
+		&i.DeviceID,
+		&i.Wrong,
+		&i.LastWrong,
+		&i.At,
+	)
+	return i, err
+}
+
+const countDevices = `-- name: CountDevices :one
+select count(*) from org.device d where d.shop_id = org.shop()
+`
+
+// Also the revoked ones: a code is never used again.
+func (q *Queries) CountDevices(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countDevices)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createFirstShop = `-- name: CreateFirstShop :one
+select org.create_first_shop($1::text, $2::text, $3::text, $4::text, $5::text, $6::text)::bigint
+`
+
+type CreateFirstShopParams struct {
+	Organization string
+	LegalEntity  string
+	Shop         string
+	Owner        string
+	Login        string
+	PasswordHash string
+}
+
+func (q *Queries) CreateFirstShop(ctx context.Context, arg CreateFirstShopParams) (int64, error) {
+	row := q.db.QueryRow(ctx, createFirstShop,
+		arg.Organization,
+		arg.LegalEntity,
+		arg.Shop,
+		arg.Owner,
+		arg.Login,
+		arg.PasswordHash,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const dropPermissions = `-- name: DropPermissions :exec
@@ -59,6 +231,112 @@ type DropRolesParams struct {
 func (q *Queries) DropRoles(ctx context.Context, arg DropRolesParams) error {
 	_, err := q.db.Exec(ctx, dropRoles, arg.Staff, arg.Keep)
 	return err
+}
+
+const endPassword = `-- name: EndPassword :exec
+select org.end_password($1::bytea, nullif($2::bigint, 0), nullif($3::bigint, 0), $4::boolean)
+`
+
+type EndPasswordParams struct {
+	LoginHash []byte
+	Device    int64
+	Staff     int64
+	WasRight  bool
+}
+
+func (q *Queries) EndPassword(ctx context.Context, arg EndPasswordParams) error {
+	_, err := q.db.Exec(ctx, endPassword,
+		arg.LoginHash,
+		arg.Device,
+		arg.Staff,
+		arg.WasRight,
+	)
+	return err
+}
+
+const endSession = `-- name: EndSession :exec
+update org.device_session set ended_at = now(), ended_by = $1::bigint
+where shop_id = org.shop() and ended_at is null and (device_id = $2 or id = $3)
+`
+
+type EndSessionParams struct {
+	By      int64
+	Device  int64
+	Session int64
+}
+
+// Of a device, or the one with this id.
+func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
+	_, err := q.db.Exec(ctx, endSession, arg.By, arg.Device, arg.Session)
+	return err
+}
+
+const listDevices = `-- name: ListDevices :many
+select d.id, d.code, d.name, exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and s.ended_at is null) as in_use
+from org.device d where d.shop_id = org.shop() and d.revoked_at is null order by char_length(d.code), d.code
+`
+
+type ListDevicesRow struct {
+	ID    int64
+	Code  string
+	Name  string
+	InUse bool
+}
+
+func (q *Queries) ListDevices(ctx context.Context) ([]ListDevicesRow, error) {
+	rows, err := q.db.Query(ctx, listDevices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDevicesRow
+	for rows.Next() {
+		var i ListDevicesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.InUse,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPeople = `-- name: ListPeople :many
+select s.id, s.name from org.staff s where s.active and exists (select from org.staff_shop p
+  where p.shop_id = org.shop() and p.staff_id = s.id and (p.valid_until is null or p.valid_until >= org.today())) order by s.name, s.id
+`
+
+type ListPeopleRow struct {
+	ID   int64
+	Name string
+}
+
+// Who may be chosen on a locked screen. Nothing else about them: nobody has said who they are yet.
+func (q *Queries) ListPeople(ctx context.Context) ([]ListPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listPeople)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPeopleRow
+	for rows.Next() {
+		var i ListPeopleRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPermissions = `-- name: ListPermissions :many
@@ -170,6 +448,16 @@ func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
 	return items, nil
 }
 
+const lockDevices = `-- name: LockDevices :exec
+select pg_advisory_xact_lock(hashtextextended('org.device', org.shop()))
+`
+
+// One browser signs in to a shop at a time: which code is free, and who uses a device, hold until the end.
+func (q *Queries) LockDevices(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockDevices)
+	return err
+}
+
 const lockPeople = `-- name: LockPeople :exec
 select s.id from org.staff s where s.id = any ($1::bigint[]) order by s.id for no key update
 `
@@ -178,6 +466,66 @@ select s.id from org.staff s where s.id = any ($1::bigint[]) order by s.id for n
 func (q *Queries) LockPeople(ctx context.Context, people []int64) error {
 	_, err := q.db.Exec(ctx, lockPeople, people)
 	return err
+}
+
+const lockScreen = `-- name: LockScreen :exec
+update org.staff_unlock set locked_at = now(), locked_why = 'locked' where shop_id = org.shop() and id = $1 and locked_at is null
+`
+
+func (q *Queries) LockScreen(ctx context.Context, unlock int64) error {
+	_, err := q.db.Exec(ctx, lockScreen, unlock)
+	return err
+}
+
+const lockScreens = `-- name: LockScreens :exec
+update org.staff_unlock u set
+  locked_at = case when u.active_at + org.idle_limit(u.shop_id, u.staff_id) < now() then u.active_at + org.idle_limit(u.shop_id, u.staff_id) else now() end,
+  locked_why = case when u.active_at + org.idle_limit(u.shop_id, u.staff_id) < now() then 'idle' else $1::text end
+where u.shop_id = org.shop() and u.locked_at is null and (u.device_id = $2
+  or exists (select from org.device_session s where s.shop_id = u.shop_id and s.id = u.session_id and s.ended_at is not null))
+`
+
+type LockScreensParams struct {
+	Why    string
+	Device int64
+}
+
+// Ends every unlock of sessions that have ended, and of this device. One that was idle for too long ended back then.
+func (q *Queries) LockScreens(ctx context.Context, arg LockScreensParams) error {
+	_, err := q.db.Exec(ctx, lockScreens, arg.Why, arg.Device)
+	return err
+}
+
+const lockSession = `-- name: LockSession :one
+select s.id from org.device_session s where s.shop_id = org.shop() and s.id = $1 and s.ended_at is null for no key update
+`
+
+// One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
+func (q *Queries) LockSession(ctx context.Context, session int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockSession, session)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const me = `-- name: Me :one
+select s.name, extract(epoch from org.idle_limit(org.shop(), s.id))::int as idle_seconds,
+  array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles
+from org.staff s where s.id = $1 and org.idle_limit(org.shop(), s.id) is not null
+`
+
+type MeRow struct {
+	Name        string
+	IdleSeconds int32
+	Roles       []string
+}
+
+func (q *Queries) Me(ctx context.Context, staff int64) (MeRow, error) {
+	row := q.db.QueryRow(ctx, me, staff)
+	var i MeRow
+	err := row.Scan(&i.Name, &i.IdleSeconds, &i.Roles)
+	return i, err
 }
 
 const nameIsTaken = `-- name: NameIsTaken :one
@@ -226,6 +574,98 @@ func (q *Queries) PermissionsOf(ctx context.Context, staff int64) ([]Permissions
 		return nil, err
 	}
 	return items, nil
+}
+
+const pinCodeOf = `-- name: PinCodeOf :one
+select c.id::bigint as id, c.hash::text as hash from org.pin_code_of($1::bigint) c
+`
+
+type PinCodeOfRow struct {
+	ID   int64
+	Hash string
+}
+
+func (q *Queries) PinCodeOf(ctx context.Context, staff int64) (PinCodeOfRow, error) {
+	row := q.db.QueryRow(ctx, pinCodeOf, staff)
+	var i PinCodeOfRow
+	err := row.Scan(&i.ID, &i.Hash)
+	return i, err
+}
+
+const pinTries = `-- name: PinTries :one
+with last as (select max(a.at) as wrong from org.pin_attempt a where a.staff_id = $1 and a.result = 'wrong')
+select coalesce(last.wrong, 'epoch')::timestamptz as last_wrong, clock_timestamp()::timestamptz as at,
+  (select count(*) from org.pin_attempt a where a.staff_id = $1 and a.result = 'wrong' and a.at > last.wrong - interval '24 hours') as wrong,
+  exists (select from org.pin_attempt a where a.staff_id = $1 and a.result = 'lifted' and a.at > last.wrong) as lifted
+from last
+`
+
+type PinTriesRow struct {
+	LastWrong pgtype.Timestamptz
+	At        pgtype.Timestamptz
+	Wrong     int64
+	Lifted    bool
+}
+
+// The wrong ones in the 24 hours before the last wrong one, and whether an owner ended the pause after it. After
+// LockPeople, so that nobody else is in between.
+func (q *Queries) PinTries(ctx context.Context, staff int64) (PinTriesRow, error) {
+	row := q.db.QueryRow(ctx, pinTries, staff)
+	var i PinTriesRow
+	err := row.Scan(
+		&i.LastWrong,
+		&i.At,
+		&i.Wrong,
+		&i.Lifted,
+	)
+	return i, err
+}
+
+const pinsOf = `-- name: PinsOf :many
+select p.hash::text as hash, p.hint_salt::bytea as hint_salt, p.hint::smallint as hint from org.pins_of($1::bigint) p
+`
+
+type PinsOfRow struct {
+	Hash     string
+	HintSalt []byte
+	Hint     int16
+}
+
+func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) {
+	rows, err := q.db.Query(ctx, pinsOf, staff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PinsOfRow
+	for rows.Next() {
+		var i PinsOfRow
+		if err := rows.Scan(&i.Hash, &i.HintSalt, &i.Hint); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readDevice = `-- name: ReadDevice :one
+select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
+`
+
+type ReadDeviceRow struct {
+	ID   int64
+	Code string
+	Name string
+}
+
+func (q *Queries) ReadDevice(ctx context.Context, device int64) (ReadDeviceRow, error) {
+	row := q.db.QueryRow(ctx, readDevice, device)
+	var i ReadDeviceRow
+	err := row.Scan(&i.ID, &i.Code, &i.Name)
+	return i, err
 }
 
 const readStaff = `-- name: ReadStaff :one
@@ -359,6 +799,69 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 		arg.By,
 		arg.Staff,
 	)
+	return err
+}
+
+const sessionOf = `-- name: SessionOf :one
+select s.shop_id::bigint as shop_id, s.device_id::bigint as device_id, s.session_id::bigint as session_id,
+  coalesce(s.unlock_id, 0)::bigint as unlock_id, coalesce(s.staff_id, 0)::bigint as staff_id from org.session_of($1::bytea) s
+`
+
+type SessionOfRow struct {
+	ShopID    int64
+	DeviceID  int64
+	SessionID int64
+	UnlockID  int64
+	StaffID   int64
+}
+
+func (q *Queries) SessionOf(ctx context.Context, tokenHash []byte) (SessionOfRow, error) {
+	row := q.db.QueryRow(ctx, sessionOf, tokenHash)
+	var i SessionOfRow
+	err := row.Scan(
+		&i.ShopID,
+		&i.DeviceID,
+		&i.SessionID,
+		&i.UnlockID,
+		&i.StaffID,
+	)
+	return i, err
+}
+
+const shopName = `-- name: ShopName :one
+select h.name from org.shop h where h.id = org.shop()
+`
+
+func (q *Queries) ShopName(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, shopName)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const stayActive = `-- name: StayActive :exec
+update org.staff_unlock set active_at = now() where shop_id = org.shop() and id = $1 and locked_at is null
+  and active_at > now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds'
+`
+
+// Not when it is too late already: the same limit as in org.session_of.
+func (q *Queries) StayActive(ctx context.Context, unlock int64) error {
+	_, err := q.db.Exec(ctx, stayActive, unlock)
+	return err
+}
+
+const unlock = `-- name: Unlock :exec
+insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (org.shop(), $1, $2, $3)
+`
+
+type UnlockParams struct {
+	Device  int64
+	Session int64
+	Staff   int64
+}
+
+func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
+	_, err := q.db.Exec(ctx, unlock, arg.Device, arg.Session, arg.Staff)
 	return err
 }
 

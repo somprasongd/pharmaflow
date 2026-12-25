@@ -70,3 +70,108 @@ on conflict (shop_id, staff_id, permission) do update set allowed = excluded.all
 
 -- name: DropPermissions :exec
 delete from org.staff_permission where shop_id = org.shop() and staff_id = sqlc.arg(staff) and permission <> all (sqlc.arg(keep)::text[]);
+
+-- name: SessionOf :one
+select s.shop_id::bigint as shop_id, s.device_id::bigint as device_id, s.session_id::bigint as session_id,
+  coalesce(s.unlock_id, 0)::bigint as unlock_id, coalesce(s.staff_id, 0)::bigint as staff_id from org.session_of(sqlc.arg(token_hash)::bytea) s;
+
+-- name: BeginPassword :one
+select coalesce(b.staff_id, 0)::bigint as staff_id, coalesce(b.password_hash, '')::text as password_hash, coalesce(b.device_id, 0)::bigint as device_id,
+  b.wrong::bigint as wrong, coalesce(b.last_wrong, 'epoch')::timestamptz as last_wrong, b.at::timestamptz as at
+from org.begin_password(sqlc.arg(login)::text, sqlc.arg(login_hash)::bytea, sqlc.arg(token_hash)::bytea) b;
+
+-- name: EndPassword :exec
+select org.end_password(sqlc.arg(login_hash)::bytea, nullif(sqlc.arg(device)::bigint, 0), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(was_right)::boolean);
+
+-- name: CreateFirstShop :one
+select org.create_first_shop(sqlc.arg(organization)::text, sqlc.arg(legal_entity)::text, sqlc.arg(shop)::text, sqlc.arg(owner)::text, sqlc.arg(login)::text, sqlc.arg(password_hash)::text)::bigint;
+
+-- name: ShopName :one
+select h.name from org.shop h where h.id = org.shop();
+
+-- name: LockDevices :exec
+-- One browser signs in to a shop at a time: which code is free, and who uses a device, hold until the end.
+select pg_advisory_xact_lock(hashtextextended('org.device', org.shop()));
+
+-- name: ListDevices :many
+select d.id, d.code, d.name, exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and s.ended_at is null) as in_use
+from org.device d where d.shop_id = org.shop() and d.revoked_at is null order by char_length(d.code), d.code;
+
+-- name: CountDevices :one
+-- Also the revoked ones: a code is never used again.
+select count(*) from org.device d where d.shop_id = org.shop();
+
+-- name: ReadDevice :one
+select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) and d.revoked_at is null;
+
+-- name: AddDevice :one
+insert into org.device (shop_id, code, name, created_by) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by)) returning id;
+
+-- name: AddSession :exec
+insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), sqlc.arg(device), sqlc.arg(staff), sqlc.arg(token_hash));
+
+-- name: EndSession :exec
+-- Of a device, or the one with this id.
+update org.device_session set ended_at = now(), ended_by = sqlc.arg(by)::bigint
+where shop_id = org.shop() and ended_at is null and (device_id = sqlc.arg(device) or id = sqlc.arg(session));
+
+-- name: LockSession :one
+-- One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
+select s.id from org.device_session s where s.shop_id = org.shop() and s.id = sqlc.arg(session) and s.ended_at is null for no key update;
+
+-- name: LockScreens :exec
+-- Ends every unlock of sessions that have ended, and of this device. One that was idle for too long ended back then.
+update org.staff_unlock u set
+  locked_at = case when u.active_at + org.idle_limit(u.shop_id, u.staff_id) < now() then u.active_at + org.idle_limit(u.shop_id, u.staff_id) else now() end,
+  locked_why = case when u.active_at + org.idle_limit(u.shop_id, u.staff_id) < now() then 'idle' else sqlc.arg(why)::text end
+where u.shop_id = org.shop() and u.locked_at is null and (u.device_id = sqlc.arg(device)
+  or exists (select from org.device_session s where s.shop_id = u.shop_id and s.id = u.session_id and s.ended_at is not null));
+
+-- name: Unlock :exec
+insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (org.shop(), sqlc.arg(device), sqlc.arg(session), sqlc.arg(staff));
+
+-- name: LockScreen :exec
+update org.staff_unlock set locked_at = now(), locked_why = 'locked' where shop_id = org.shop() and id = sqlc.arg(unlock) and locked_at is null;
+
+-- name: StayActive :exec
+-- Not when it is too late already: the same limit as in org.session_of.
+update org.staff_unlock set active_at = now() where shop_id = org.shop() and id = sqlc.arg(unlock) and locked_at is null
+  and active_at > now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds';
+
+-- name: ListPeople :many
+-- Who may be chosen on a locked screen. Nothing else about them: nobody has said who they are yet.
+select s.id, s.name from org.staff s where s.active and exists (select from org.staff_shop p
+  where p.shop_id = org.shop() and p.staff_id = s.id and (p.valid_until is null or p.valid_until >= org.today())) order by s.name, s.id;
+
+-- name: Me :one
+select s.name, extract(epoch from org.idle_limit(org.shop(), s.id))::int as idle_seconds,
+  array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles
+from org.staff s where s.id = sqlc.arg(staff) and org.idle_limit(org.shop(), s.id) is not null;
+
+-- name: PinTries :one
+-- The wrong ones in the 24 hours before the last wrong one, and whether an owner ended the pause after it. After
+-- LockPeople, so that nobody else is in between.
+with last as (select max(a.at) as wrong from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'wrong')
+select coalesce(last.wrong, 'epoch')::timestamptz as last_wrong, clock_timestamp()::timestamptz as at,
+  (select count(*) from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'wrong' and a.at > last.wrong - interval '24 hours') as wrong,
+  exists (select from org.pin_attempt a where a.staff_id = sqlc.arg(staff) and a.result = 'lifted' and a.at > last.wrong) as lifted
+from last;
+
+-- name: AddPinTry :exec
+insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result, created_by)
+values (org.organization(), sqlc.arg(staff), org.shop(), sqlc.arg(device), sqlc.arg(source), sqlc.arg(result), nullif(sqlc.arg(by)::bigint, 0));
+
+-- name: PinsOf :many
+select p.hash::text as hash, p.hint_salt::bytea as hint_salt, p.hint::smallint as hint from org.pins_of(sqlc.arg(staff)::bigint) p;
+
+-- name: PinCodeOf :one
+select c.id::bigint as id, c.hash::text as hash from org.pin_code_of(sqlc.arg(staff)::bigint) c;
+
+-- name: AddPinCode :exec
+insert into org.pin_code (organization_id, staff_id, hash, valid_until, created_by)
+values (org.organization(), sqlc.arg(staff), sqlc.arg(hash), now() + interval '15 minutes', sqlc.arg(by));
+
+-- name: AddPin :exec
+insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint)
+values (org.organization(), sqlc.arg(staff), nullif(sqlc.arg(code)::bigint, 0), sqlc.arg(hash), sqlc.arg(hint_salt), sqlc.arg(hint));

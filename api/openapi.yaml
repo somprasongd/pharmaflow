@@ -1,7 +1,8 @@
 # Contract between the web app and the server. Run `make gen` after every change.
 # The tag of an operation is the module that serves it (internal/modules/<tag>).
-# x-permission is the right that the caller needs, from internal/modules/org/rights.go, or public. The server checks it
-# before the module is reached, and does not start when an operation has none.
+# x-permission is the right that the caller needs, from internal/modules/org/rights.go, or one of these. The server checks
+# it before the module is reached, and does not start when an operation has none.
+#   public: anybody · device: a device that is signed in, also when it is locked · person: anybody who unlocked it
 # The server takes only application/json, and refuses a request without a required property, or with null where the
 # schema has no null, before the module is reached. Mark a property as required unless leaving it out means something.
 openapi: 3.1.0
@@ -124,6 +125,174 @@ paths:
       responses:
         "204":
           description: Open again
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device/sign-in:
+    post:
+      tags: [org]
+      operationId: signInDevice
+      x-permission: public
+      summary: Sign in this browser as a device of a shop, with the account of an owner
+      description: >-
+        Without a device, or without a shop when the owner has several, it answers what there is to choose. Send the same again with the choice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignIn" }
+      responses:
+        "200":
+          description: The password is right and nothing is signed in yet. Choose a shop and a device
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ShopToSignIn" } }
+        "204":
+          description: Signed in. The cookie holds the session, and no script can read it
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device:
+    get:
+      tags: [org]
+      operationId: getLockScreen
+      x-permission: device
+      summary: What a locked screen shows
+      responses:
+        "200":
+          description: Who may be chosen, by name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LockScreen" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device/unlock:
+    post:
+      tags: [org]
+      operationId: unlockDevice
+      x-permission: device
+      summary: Unlock this device with a PIN. Whoever used it before is done
+      description: >-
+        403 wrong_pin, 429 pin_paused with the time when it can be tried again, or 409 no_pin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Unlock" }
+      responses:
+        "204":
+          description: Unlocked
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device/lock:
+    post:
+      tags: [org]
+      operationId: lockDevice
+      x-permission: person
+      summary: Lock this device
+      responses:
+        "204":
+          description: Locked
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/device/active:
+    post:
+      tags: [org]
+      operationId: stayActive
+      x-permission: person
+      summary: Say that somebody is using this device
+      description: >-
+        The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
+      responses:
+        "204":
+          description: Noted
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/me:
+    get:
+      tags: [org]
+      operationId: getMe
+      x-permission: person
+      summary: Who unlocked this device, and what they may do in this shop
+      responses:
+        "200":
+          description: The person, the shop and the device
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/me/pin:
+    post:
+      tags: [org]
+      operationId: changeMyPin
+      x-permission: person
+      summary: Change your own PIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PinChange" }
+      responses:
+        "204":
+          description: Changed
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/pin:
+    post:
+      tags: [org]
+      operationId: setPin
+      x-permission: device
+      summary: Set a PIN with a code from an owner
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PinWithCode" }
+      responses:
+        "204":
+          description: Set. Unlock with it now
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/pin-code:
+    post:
+      tags: [org]
+      operationId: issuePinCode
+      x-permission: device
+      summary: Make a code that lets one person set a PIN once. It also ends their pause
+      description: >-
+        An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnerAccount" }
+      responses:
+        "200":
+          description: The code, which is shown only now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PinCode" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/staff/{id}/lift-pause:
+    post:
+      tags: [org]
+      operationId: liftPinPause
+      x-permission: device
+      summary: End the pause after wrong PINs. The count stays
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnerAccount" }
+      responses:
+        "204":
+          description: No pause
         default:
           $ref: "#/components/responses/Problem"
 components:
@@ -256,3 +425,92 @@ components:
           type: array
           description: What holds again when a role is opened
           items: { $ref: "#/components/schemas/RightChange" }
+    OwnerAccount:
+      type: object
+      required: [login, password]
+      properties:
+        login: { type: string }
+        password: { type: string }
+    DeviceSignIn:
+      type: object
+      required: [login, password, shopId, deviceId, newDevice, takeOver]
+      properties:
+        login: { type: string }
+        password: { type: string }
+        shopId: { type: [integer, "null"], format: int64, description: "Null: not chosen yet, or the only one" }
+        deviceId: { type: [integer, "null"], format: int64, description: Sign in as this device }
+        newDevice: { type: [string, "null"], description: "Or the name of a new one. Both null: not chosen yet" }
+        takeOver: { type: boolean, description: "The user knows that the browser that is this device now stops working. Without it: 409 device_in_use" }
+    ShopToSignIn:
+      type: object
+      required: [id, name, devices]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        devices:
+          type: array
+          items: { $ref: "#/components/schemas/DeviceToSignIn" }
+    DeviceToSignIn:
+      type: object
+      required: [id, code, name, inUse]
+      properties:
+        id: { type: integer, format: int64 }
+        code: { type: string, description: It is in the numbers of bills }
+        name: { type: string }
+        inUse: { type: boolean, description: A browser is signed in as this device }
+    LockScreen:
+      type: object
+      required: [shop, device, people]
+      properties:
+        shop: { type: string }
+        device: { type: string }
+        people:
+          type: array
+          items: { $ref: "#/components/schemas/PersonToUnlock" }
+    PersonToUnlock:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    Unlock:
+      type: object
+      required: [staffId, pin]
+      properties:
+        staffId: { type: integer, format: int64 }
+        pin: { type: string, description: 6 digits }
+    PinChange:
+      type: object
+      required: [pin, newPin]
+      properties:
+        pin: { type: string, description: The one from before }
+        newPin: { type: string, description: 6 digits }
+    PinWithCode:
+      type: object
+      required: [code, newPin]
+      properties:
+        code: { type: string, description: 8 digits }
+        newPin: { type: string, description: 6 digits }
+    PinCode:
+      type: object
+      required: [code, minutes]
+      properties:
+        code: { type: string }
+        minutes: { type: integer, format: int32, description: How long it can be used }
+    Me:
+      type: object
+      required: [id, name, roles, rights, shop, device, deviceCode, idleSeconds]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+        rights:
+          type: array
+          description: Names from GET /api/rights
+          items: { type: string }
+        shop: { type: string }
+        device: { type: string }
+        deviceCode: { type: string }
+        idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }

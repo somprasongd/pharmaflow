@@ -192,6 +192,16 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 	return items, nil
 }
 
+const setJob = `-- name: SetJob :exec
+select set_config('pf.job', $1::text, true), set_config('statement_timeout', '30s', true)
+`
+
+// Who works and how long one statement may take, for a transaction without a shop.
+func (q *Queries) SetJob(ctx context.Context, job string) error {
+	_, err := q.db.Exec(ctx, setJob, job)
+	return err
+}
+
 const setLimit = `-- name: SetLimit :exec
 select set_config('statement_timeout', '30s', true)
 `

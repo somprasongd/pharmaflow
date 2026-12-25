@@ -15,6 +15,7 @@ const (
 	Invalid                     // 422: breaks a rule of the shop, with the fields
 	Unavailable                 // 503
 	NotJSON                     // 415
+	TooMany                     // 429: wait first, as after too many wrong PINs
 )
 
 // Field says what is wrong with one field of the request, in Thai.

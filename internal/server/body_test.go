@@ -307,7 +307,8 @@ func TestBodiesThatNothingCanCheck(t *testing.T) {
 
 // Each of these answers anybody on the network. A reviewer reads why before one is added.
 var open = map[string]string{
-	"GET /api/health": "says that the program and the database work, and their versions",
+	"GET /api/health":          "says that the program and the database work, and their versions",
+	"POST /api/device/sign-in": "there is no other way in. It takes a name and a password, says the same for every wrong one, and is slowed down (SYS-03/S5, S6)",
 }
 
 func TestWhatIsOpen(t *testing.T) {
@@ -378,7 +379,7 @@ func TestDatabaseDoesNotAnswer(t *testing.T) {
 	}
 	defer pool.Close()
 	staff := org.New(db.New(pool))
-	c := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (db.Actor, bool, error) { return db.Actor{Shop: 1, Staff: boss}, true, nil }, staff, staff)}
+	c := &client{app: build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return in(1, boss).who, true, nil }, staff, staff)}
 	if status, body := c.send(t, c, "GET", "/api/staff", ""); status != http.StatusServiceUnavailable || !strings.Contains(body, `"code":"database_unavailable"`) || !strings.Contains(body, `"requestId":"`) {
 		t.Errorf("SYS-02/S30 %d %s", status, body)
 	}

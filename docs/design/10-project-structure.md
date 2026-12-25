@@ -56,7 +56,7 @@ pharmaflow/
 
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
-| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, staff, staff_pin, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
+| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_code, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
 | 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | ตารางเนื้อหายาและ TMT, active_ingredient, ingredient_property, ingredient_alias, tmt_substance_match, content_acceptance | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
@@ -206,6 +206,8 @@ packages/rules/src/
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
 | pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `platform/dbaddress` ใช้แค่ตัวอ่านที่อยู่ ไม่เชื่อมต่อ · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · `platform/jobs` ส่งธุรกรรมกับ pool ให้ River · ทั้งสี่ไม่สั่ง SQL เอง ยกเว้นเงื่อนไขเดียวใน `platform/jobs` ที่เป็นข้อความตายตัวส่งให้ River หางานที่จบโดยไม่สำเร็จ (`forbidigo` กันไม่ให้เพิ่มที่อื่น) | แก้ทีละส่วนได้ |
 | River | `platform/jobs` (การทดสอบตรวจ) · migration 7 สร้างตารางด้วยโค้ดใน `platform/jobs/schema` จึงไม่มีไฟล์ใน `db/migrations` | แก้ที่เดียว |
+| golang.org/x/crypto | `org/secret.go` ค่าแฮช argon2id ของ PIN และรหัสผ่าน · ไลบรารีของทีม Go มีอยู่แล้วเพราะไลบรารีอื่นใช้ | แก้ที่เดียว ค่าแฮชบอกวิธีและต้นทุนของตัวเอง |
+| golang.org/x/term | `cmd/pharmaflow/shop.go` ซ่อนรหัสผ่านที่พิมพ์ตอนสร้างร้าน · ไลบรารีของทีม Go | แก้ที่เดียว |
 | golang.org/x/sys | `platform/disk` เฉพาะบน Windows เพราะ Go เองถามที่ว่างของดิสก์ไม่ได้ · มีอยู่แล้วเพราะไลบรารีอื่นใช้ | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |

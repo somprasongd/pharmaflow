@@ -18,11 +18,12 @@ override DB := $(value DB)
 override WORKERS := $(value WORKERS)
 export CMD TREE FILE ISSUE COMMENT DIR DB WORKERS
 
-.PHONY: help setup dev gen check test build verify review merge trial trial-clean prove ready finish
+.PHONY: help setup dev dev-shop gen check test build verify review merge trial trial-clean prove ready finish
 
 help:
 	$(info make setup   Install dependencies (needs Go and Node.js))
 	$(info make dev     Run the database, server and web app at http://127.0.0.1:5173)
+	$(info make dev-shop  Make the first shop in the database of make dev. It asks for names and a password)
 	$(info make gen     Regenerate code after changing api/, db/migrations/ or queries.sql)
 	$(info make check   Check format, types, module boundaries and the design system)
 	$(info make test    Run all tests with a real PostgreSQL)
@@ -43,6 +44,9 @@ setup:
 
 dev:
 	node tools/dev.mjs
+
+dev-shop:
+	node tools/dev.mjs create-shop
 
 gen:
 	node tools/gen.mjs

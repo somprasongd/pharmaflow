@@ -181,19 +181,26 @@ var (
 
 // readStaff reads a person of this shop after lockAuthority, and refuses when somebody changed them since version.
 func readStaff(ctx context.Context, tx *db.Tx, id int64, version int32, today string) (now staffNow, err error) {
+	now, is, err := readPerson(ctx, tx, id, today)
+	if err == nil && is != version {
+		err = errChanged
+	}
+	return now, err
+}
+
+// readPerson is readStaff for what does not change what the form shows. It also gives the version.
+func readPerson(ctx context.Context, tx *db.Tx, id int64, today string) (now staffNow, version int32, err error) {
 	q := orgdb.New(tx)
 	s, err := q.ReadStaff(ctx, id)
 	if db.NoRow(err) {
-		return now, errNoStaff
+		return now, 0, errNoStaff
 	} else if err != nil {
-		return now, err
-	} else if s.Version != version {
-		return now, errChanged
+		return now, 0, err
 	}
 	now = staffNow{staffForm: staffForm{name: s.Name, licenseNo: s.LicenseNo, salesScope: s.SalesScope}, active: s.Active, mine: s.Mine}
 	roles, err := q.RolesOf(ctx, id)
 	if err != nil {
-		return now, err
+		return now, s.Version, err
 	}
 	for _, r := range roles {
 		now.roles = append(now.roles, staffRole{Role(r.Role), day(r.ValidUntil)})
@@ -203,7 +210,7 @@ func readStaff(ctx context.Context, tx *db.Tx, id int64, version int32, today st
 	for _, c := range changes {
 		now.changes = append(now.changes, rightChange{Right(c.Permission), c.Allowed})
 	}
-	return now, err
+	return now, s.Version, err
 }
 
 // saveWork makes the roles and rights in this shop what the form says. A row that stays the same is not touched,
@@ -252,6 +259,8 @@ func refused(err error) error {
 		return problem.Wrong(problem.Field{Name: "licenseNo", Message: msgStillNeeds})
 	case "shop_keeps_owner":
 		return problem.Wrong(problem.Field{Name: "roles", Message: msgLastOwner})
+	case "shop_keeps_account":
+		return problem.Wrong(problem.Field{Name: "roles", Message: "คนนี้เป็นเจ้าของคนเดียวของสาขาที่มีบัญชีเข้าใช้ ถ้าปิดหรือลดบทบาท ทุกเครื่องของสาขาจะเข้าใช้ไม่ได้"})
 	}
 	return err
 }

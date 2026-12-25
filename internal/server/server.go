@@ -40,7 +40,7 @@ type module interface{ Register(fiber.Router) }
 // New builds the HTTP server. web holds the built web app; without index.html only the API works.
 func New(version string, pool *pgxpool.Pool, web fs.FS) *fiber.App {
 	staff := org.New(db.New(pool))
-	return build(api.Spec, web, nobody, staff, staff, ops.New(version, pool))
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool))
 }
 
 // mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
@@ -130,6 +130,7 @@ var statuses = map[problem.Kind]int{
 	problem.Invalid:     http.StatusUnprocessableEntity,
 	problem.Unavailable: http.StatusServiceUnavailable,
 	problem.NotJSON:     http.StatusUnsupportedMediaType,
+	problem.TooMany:     http.StatusTooManyRequests,
 }
 
 func say(c fiber.Ctx, status int, a answer) error {

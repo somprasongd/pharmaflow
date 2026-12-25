@@ -576,7 +576,8 @@ func TestTraceOfStaff(t *testing.T) {
 		t.Errorf("SYS-02/S25 the old values: %s", old)
 	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log order by 1"), "\n")
-	if !slices.Equal(done, slices.Sorted(maps.Keys(Sentences))) || slices.Contains(slices.Collect(maps.Values(Sentences)), "") {
+	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "staff.") }) // the others: TestSignInLeavesTraces
+	if !slices.Equal(done, known) || slices.Contains(slices.Collect(maps.Values(Sentences)), "") {
 		t.Errorf("SYS-02/S17 actions %v, sentences %v", done, Sentences)
 	}
 	for scenario, sql := range map[string]string{"SYS-02/S17 update": "update org.staff_name_change set name = 'x'", "SYS-02/S17 delete": "delete from org.staff_name_change", "SYS-02/S17 read": "select from org.staff_name_change", "SYS-02/S25 an old name that nobody had": "insert into org.staff_name_change (organization_id, staff_id, name) values (1, 3, 'x')", "SYS-02/S18": "delete from org.staff where id = 3"} {
