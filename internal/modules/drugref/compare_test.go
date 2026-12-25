@@ -15,10 +15,6 @@ func content(level, text, source string, pairs ...string) *Content {
 
 const id = "XXX-00001"
 
-func packAt(version int, changes ...Change) *Pack {
-	return &Pack{Release: Release{Version: version, Format: Format}, Changes: changes}
-}
-
 func TestCompare(t *testing.T) {
 	gone := Change{2, id, Withdrawn, "เหตุผลสมมติ"}
 	for _, c := range []struct {
@@ -74,7 +70,7 @@ func TestCompare(t *testing.T) {
 			if c.inUse != nil {
 				before = content(c.inUse.Fields["level"], c.inUse.Fields["text"], c.inUse.Source, slices.Clone(c.inUse.Pairs)...)
 			}
-			got, err := Compare(d, c.newest, packAt(3, c.changes...))
+			got, err := Compare(d, c.newest, 3, c.changes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +85,7 @@ func TestCompare(t *testing.T) {
 	}
 	t.Run("OPS-06/S11 the proposal is a copy", func(t *testing.T) {
 		shop := content("1", "shop", "s", "p")
-		got, err := Compare(Decision{ID: id, Version: 1, Base: *content("1", "a", "s", "p"), InUse: shop}, content("2", "a", "s", "p"), packAt(2))
+		got, err := Compare(Decision{ID: id, Version: 1, Base: *content("1", "a", "s", "p"), InUse: shop}, content("2", "a", "s", "p"), 2, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,39 +97,22 @@ func TestCompare(t *testing.T) {
 }
 
 func TestSkipVersions(t *testing.T) {
-	// The list of changes comes from real packs. The content is made up next to it: no table for it exists yet.
-	first := build(t, nil, source("1", "", "", ""))
-	lines := strings.SplitAfter(aliases, "\n")
-	urgent := noChanges + "2,ALI-00001,urgent,ด่วนสมมติ\n2,ALI-00002,urgent,ด่วนสมมติ 2\n"
-	second := build(t, first, source("2", "", "", urgent))
-	third := build(t, second, source("3", "", lines[0]+lines[1], urgent+"3,ALI-00002,withdrawn,เหตุผลสมมติ\n"))
-	last := build(t, third, source("4", "", lines[0]+lines[1], urgent+"3,ALI-00002,withdrawn,เหตุผลสมมติ\n"))
-
-	t.Run("OPS-06/S12 same pack from any version", func(t *testing.T) {
-		for _, installed := range [][]byte{first, second, third, last} {
-			p, _, err := ReadPack(last, read(t, installed), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(p, read(t, last)) {
-				t.Errorf("got %+v", p)
-			}
-		}
-	})
-
+	changes := []Change{
+		{2, "XXX-00001", Urgent, "ด่วนสมมติ"}, {2, "XXX-00002", Urgent, "ด่วนสมมติ 2"}, {3, "XXX-00002", Withdrawn, "เหตุผลสมมติ"},
+	}
 	before, now := content("1", "a", "s", "p"), content("2", "b", "t", "p", "q")
 	for _, c := range []struct {
 		name, item    string
 		inUse, newest *Content
 		want          Review
 	}{
-		{"accepted", "ALI-00001", before, now, Review{Ask: AskOldAndNew, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
-		{"edited", "ALI-00001", content("1", "shop", "s", "p"), now, Review{Ask: AskThreeVersions, Urgent: true, Conflicts: []string{"text"}, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
-		{"not used", "ALI-00001", nil, now, Review{Ask: AskAgain, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
-		{"urgent, then withdrawn", "ALI-00002", before, nil, Review{Ask: TellWithdrawn, Urgent: true, Reasons: []string{"ด่วนสมมติ 2", "เหตุผลสมมติ"}}},
+		{"accepted", "XXX-00001", before, now, Review{Ask: AskOldAndNew, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"edited", "XXX-00001", content("1", "shop", "s", "p"), now, Review{Ask: AskThreeVersions, Urgent: true, Conflicts: []string{"text"}, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"not used", "XXX-00001", nil, now, Review{Ask: AskAgain, Urgent: true, NewPairs: []string{"q"}, Reasons: []string{"ด่วนสมมติ"}}},
+		{"urgent, then withdrawn", "XXX-00002", before, nil, Review{Ask: TellWithdrawn, Urgent: true, Reasons: []string{"ด่วนสมมติ 2", "เหตุผลสมมติ"}}},
 	} {
 		t.Run("OPS-06/S12 three at once: "+c.name, func(t *testing.T) {
-			got, err := Compare(Decision{ID: c.item, Version: 1, Base: *before, InUse: c.inUse}, c.newest, read(t, last))
+			got, err := Compare(Decision{ID: c.item, Version: 1, Base: *before, InUse: c.inUse}, c.newest, 4, changes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +178,7 @@ func TestSkipVersions(t *testing.T) {
 func accept(t *testing.T, d Decision, at func(int) *Content, versions ...int) (*Content, bool) {
 	t.Helper()
 	for _, v := range versions {
-		r, err := Compare(d, at(v), packAt(v))
+		r, err := Compare(d, at(v), v, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,16 +202,17 @@ func accept(t *testing.T, d Decision, at func(int) *Content, versions ...int) (*
 func TestCompareRefuses(t *testing.T) {
 	d := Decision{ID: id, Version: 2, Base: *content("1", "a", "s"), InUse: content("1", "a", "s")}
 	for name, c := range map[string]struct {
-		newest *Content
-		pack   *Pack
-		want   string
+		newest  *Content
+		version int
+		changes []Change
+		want    string
 	}{
-		"gone without a word":       {nil, packAt(3), id},
-		"decided on a later one":    {content("1", "a", "s"), packAt(1), "1"},
-		"withdrawn and still there": {content("1", "a", "s"), packAt(3, Change{3, id, Withdrawn, "เหตุผลสมมติ"}), id},
+		"gone without a word":       {nil, 3, nil, id},
+		"decided on a later one":    {content("1", "a", "s"), 1, nil, "1"},
+		"withdrawn and still there": {content("1", "a", "s"), 3, []Change{{3, id, Withdrawn, "เหตุผลสมมติ"}}, id},
 	} {
 		t.Run("OPS-06/S13 "+name, func(t *testing.T) {
-			r, err := Compare(d, c.newest, c.pack)
+			r, err := Compare(d, c.newest, c.version, c.changes)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %+v and %v", r, err)
 			}

@@ -29,7 +29,7 @@ const normalModules = ['report']
 const normalScreens = ['report', 'ops']
 const isHighRisk = (f) =>
   isTooling(f) ||
-  /^(db|drug-content|deploy|packages\/rules|api\/sync|test\/cases|web\/src\/(local|device))\//.test(f) ||
+  /^(db|deploy|packages\/rules|api\/sync|test\/cases|web\/src\/(local|device))\//.test(f) ||
   (featureOf(f) !== undefined && !normalScreens.includes(featureOf(f))) ||
   (/^(cmd|internal)\//.test(f) && !normalModules.includes(moduleOf(f)))
 
@@ -42,7 +42,7 @@ const moduleOf = (f) => /^internal\/modules\/([^/]+)/.exec(f)?.[1] ?? /^db\/migr
 export function impact(changed, { goImports, webImports }) {
   const code = changed.filter((f) => !isDoc(f))
   const tooling = changed.filter((f) => isTooling(f) && !(isOrders(f) && isDoc(f)))
-  const unknown = code.filter((f) => !isTooling(f) && !isWeb(f) && !isSource(f) && !isGo(f) && !/^(test|drug-content|deploy)\//.test(f))
+  const unknown = code.filter((f) => !isTooling(f) && !isWeb(f) && !isSource(f) && !isGo(f) && !/^(test|deploy)\//.test(f))
   const full = tooling.length > 0 || unknown.length > 0
 
   const packages = code.filter(isGo).map((f) => packageOf(f, goImports)).filter(Boolean)

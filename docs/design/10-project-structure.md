@@ -16,7 +16,7 @@
 ```
 pharmaflow/
 ├─ api/                     สัญญา: openapi.yaml (เว็บ ↔ เซิร์ฟเวอร์), sync/ (บิลจากเครื่องขาย), helper.yaml (สำเนาสัญญาของ POS agent)
-├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง), drugpack/ (สร้างแพ็กเกจเนื้อหายา ใช้เฉพาะโครงการ) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
+├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
 │  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), disk (เตือนก่อนดิสก์เต็ม), auth, audit, files, jobs, log, money, problem (ข้อผิดพลาดที่ผู้เรียกอ่านได้), thaidate
@@ -27,7 +27,6 @@ pharmaflow/
 ├─ web/                     หน้าเว็บ PWA (ข้อ 5)
 ├─ packages/rules/          กติกาขาย TypeScript ล้วน (ข้อ 5)
 ├─ design-system/           สี ตัวอักษร ธีม (มีแล้ว)
-├─ drug-content/            ต้นฉบับเนื้อหายาของโครงการเป็น CSV ออกรุ่นแยกจากโปรแกรม ไม่มี TMT
 ├─ test/
 │  ├─ cases/                กรณีทดสอบกลาง Go และ TypeScript ใช้ไฟล์เดียวกัน
 │  ├─ scenarios/            เกิดอะไร ต้องได้ผลอะไร หนึ่งไฟล์ต่อรหัสฟีเจอร์
@@ -37,7 +36,7 @@ pharmaflow/
 ├─ deploy/                  windows/, docker/ (Compose, Caddy ใช้ทั้งในร้านและ VPS)
 ├─ tools/                   รวมไฟล์ตัวติดตั้ง และ boundaries/ ตรวจขอบเขต
 ├─ docs/ assets/ spikes/    มีแล้ว · spikes เป็นหลักฐาน ห้าม import
-├─ .github/workflows/       ci.yml, release.yml, drug-content.yml · ไม่มี deploy อัตโนมัติ
+├─ .github/workflows/       ci.yml, release.yml · ไม่มี deploy อัตโนมัติ
 ├─ compose.yaml             PostgreSQL สำหรับคนพัฒนาเท่านั้น ไม่ใช้พอร์ต 5432
 ├─ .env.example
 ├─ Makefile                 รวมคำสั่งทั้งหมด (ข้อ 9)
@@ -57,17 +56,17 @@ pharmaflow/
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
 | 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, shop, shop_option, shop_setting, device, staff, staff_pin, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
-| 2 | `drugref` | ฐานยา นำเข้า TMT การยอมรับของเภสัชกร | ตารางเนื้อหายาและ TMT, active_ingredient, ingredient_property, ingredient_alias, tmt_substance_match, content_acceptance | org |
+| 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
-| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, shop_product, product_unit, shop_unit_price, product_price_tier, product_qty_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
+| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
-| 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
+| 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, serial, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
 | 4 | `care` | คัดกรอง ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, pharmacist_post, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
-| 4 | `label` | แม่แบบฉลากและใบเสร็จ คำแปล ประวัติพิมพ์ | label_template, label_profile, label_phrase, label_phrase_translation, label_print, receipt_template | org, drugref, catalog |
+| 4 | `label` | แม่แบบฉลากและใบเสร็จ ฉลากที่เลือกให้สินค้า ประวัติพิมพ์ | label_profile, product_label, label_print, receipt_template | org, drugref, catalog |
 | 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
-| 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, purchase_request, purchase_order, goods_receipt, goods_receipt_line, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
+| 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, purchase_request, purchase_order, goods_receipt, goods_receipt_line, consignment_term, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
 | 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, commission_entry, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
 | 6 | `law` | ขย. Track and Trace อุณหภูมิ เภสัชกรแทน เรียกคืนยา | ky_view, tt_event, tt_batch, tt_round, temp_point, temp_reading, substitute_pharmacist_form, recall_case | org, catalog, customer, stock, purchase, sale, care |
 | 6 | `payroll` ¹ | การจ้าง วันลา ยืนยันเวลา คิดค่าแรง สลิป ปิดงวดค่าแรง | payroll_setting, employment, pay_rate, holiday, leave_entry, work_day, pay_item_type, pay_item, payroll_rule, minimum_wage, payroll_run, payslip, payslip_line, payslip_shop_cost, payroll_settlement, payroll_exception, payroll_payment | org, sale, finance |
@@ -149,7 +148,7 @@ packages/rules/src/
 | อัตราประกันสังคมหรือภาษีเปลี่ยน | เพิ่มแถว `payroll_rule` พร้อมวันเริ่มใช้ แล้วออกรุ่นใหม่ · ค่าจ้างขั้นต่ำ ร้านใส่เองใน `minimum_wage` | โค้ดคิดค่าแรง · สลิปที่ปิดแล้วไม่เปลี่ยน |
 | แบบ ขย. หรือไฟล์ Track and Trace เปลี่ยน | เพิ่มแบบใหม่ใน `law` คู่กับแบบเดิม เลือกตามวันที่ | การขาย · เอกสารเก่าพิมพ์ซ้ำได้ตามแบบเดิม |
 | เรื่องที่หน่วยงานตอบแล้ว | คำตอบใน `shop_option` ([ADR 0022](../adr/0022-strict-defaults-for-unconfirmed-topics.md)) | กติกาอื่น |
-| ข้อความยา คำเตือน ยาตีกัน | `drug-content` แล้วออกแพ็กเกจรุ่นใหม่ | โปรแกรม · ร้านใช้ฉบับที่ยอมรับไว้ต่อจนกว่าเภสัชกรยอมรับฉบับใหม่ |
+| รายการกลาง บาร์โค้ด ข้อความยา คำเตือน ยาตีกัน | repo private `pharmaflow-tmt` แล้วสร้าง migration ใหม่ | โค้ด · ข้อที่ร้านตรวจแล้วใช้ฉบับเดิมต่อจนกว่าเภสัชกรเลือกฉบับใหม่ |
 | วิธีรับเงินใหม่ | `rules` ถ้ามีผลต่อยอด, `sale`, หน้ารับเงิน | สต็อก ฉลาก ขย. |
 | เครื่องพิมพ์รุ่นใหม่ | repo ของ POS agent | เว็บและเซิร์ฟเวอร์ เพราะส่งเป็นภาพเหมือนเดิม |
 | รายงานใหม่ | `report` และหน้าใน `features/report` | ส่วนที่บันทึกข้อมูล |
@@ -173,7 +172,7 @@ packages/rules/src/
 | บิลจากเครื่องขาย (`api/sync/`) | มีเลขรุ่นทุกชนิด เซิร์ฟเวอร์รับ**ทุกรุ่นที่เคยแจก** โดยแปลงขึ้นทีละรุ่น | เครื่องที่ปิดไว้นานอาจมีบิลค้าง บิลห้ามหาย |
 | API อื่น | หน้าเว็บรุ่นก่อนหน้าหนึ่งรุ่นยังใช้ได้ | หน้าเว็บเปลี่ยนตามเซิร์ฟเวอร์เอง ([07](07-self-hosting.md) ข้อ 4) |
 | ข้อมูลในเครื่องขาย | เปลี่ยนโครงแล้วบิลค้างต้องอยู่ครบ | เหมือนบิลจากเครื่องขาย |
-| แพ็กเกจเนื้อหายา | มีเลขรูปแบบ โปรแกรมใหม่อ่านรูปแบบเก่าได้ โปรแกรมเก่าไม่รับรูปแบบที่ใหม่กว่า · ไม่ใส่เนื้อหาใน migration ([ADR 0024](../adr/0024-drug-content-packs.md)) | ร้านอัปเดตโปรแกรมกับเนื้อหาไม่พร้อมกัน |
+| ข้อมูลกลาง | มากับ migration ของโปรแกรมรุ่นนั้น จึงตรงกับตารางเสมอ · migration ที่ออกแล้วไม่แก้ ข้อมูลผิดให้ออกรุ่นใหม่ ([ADR 0036](../adr/0036-products-come-from-central-catalogue.md)) | ร้านข้ามรุ่นได้โดยไม่ต้องนำเข้าไฟล์ |
 | เลขของตัวยาและเนื้อหา | ไม่เปลี่ยน ไม่ใช้ซ้ำ ถอนได้แต่ต้องประกาศ | การยอมรับของร้านอ้างเลขเหล่านี้ |
 | ไฟล์สำรอง | รุ่นใหม่กู้ไฟล์ของรุ่นเก่าได้ | ใช้ตอนเครื่องเสีย |
 
@@ -254,7 +253,6 @@ packages/rules/src/
 - โค้ดที่สร้างแล้ว commit ลง repo คนที่ clone จึง build ได้เลย · `web/dist` ไม่ commit มีแค่ไฟล์ว่าง `.keep` ให้ `go build` ผ่านตั้งแต่ครั้งแรก (ทดลองแล้ว)
 - `ci.yml` รันพร้อมกัน: โค้ดที่สร้างและขอบเขต · กติกาและเว็บ · Go กับ PostgreSQL 19 · build Windows และ Linux · เบราว์เซอร์ · `compat` · ชุด Compose: เปิด ขาย ฆ่า สำรอง และกู้ (ยังไม่ได้สร้าง)
 - `release.yml` สร้างตัวติดตั้งและ image จาก tag เท่านั้น ร้านกดอัปเดตเอง
-- `drug-content.yml` สร้างแพ็กเกจเนื้อหายาจาก tag ของเนื้อหา แล้วลง GitHub Pages ร้านกดโหลดเอง ([ADR 0024](../adr/0024-drug-content-packs.md)) · ยังไม่ได้สร้าง
 
 **วิธีแก้งานหนึ่งเรื่อง** ([11](11-ai-sdlc.md)): แก้เอกสารแบบ → เขียน scenario → เขียนการทดสอบ → แก้ในส่วนเดียว → `make verify` → รีวิว → PR เล็กหนึ่งเรื่อง · เปลี่ยนขอบเขต เจ้าของตาราง หรือเทคโนโลยี ต้องมี ADR
 
@@ -263,7 +261,7 @@ packages/rules/src/
 | ช่วงใน [แผน](https://github.com/somprasongd/pharmaflow/milestones) | เริ่มมี |
 |---|---|
 | P1.1 ฐานระบบ | `api` `cmd` `platform` `server` `host` `setup` `org` `ops` (ตรวจสุขภาพระบบ) `db` `deploy` `tools` `.github` `web` (app, ui) `test` (scenarios, e2e) |
-| P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` `drug-content` และ `report` (งานค้าง) |
+| P1.2 สินค้า รับเข้า ล็อต | `drugref` `catalog` `stock` `purchase` และ `report` (งานค้าง) |
 | P1.3 ขาย รับเงิน บิล คืน | `packages/rules` `test` `sync` `cash` `sale` `web/src/local` `web/src/device` และ POS agent รุ่นแรกใน repo แยก ซึ่งต้องตั้งด่านและการรีวิวให้เสร็จก่อนเริ่มเขียน |
 | P1.4 เภสัชกร ความปลอดภัย ฉลาก | `customer` `care` `label` |
 | P1.5 ขย. อุณหภูมิ รายงาน | `law` และหน้ายอดขายใน `report` |
