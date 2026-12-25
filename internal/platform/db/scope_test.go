@@ -321,18 +321,22 @@ type door struct {
 	why  string // what it shows, to whom, and the scenario that proves it
 }
 
-// Every function that runs as the owner and that the server may call, or a trigger runs for it: row security does not
-// hold in it. A reviewer checks every line. What such a function calls runs as the owner too, and the hash does not
-// cover that, so a change there needs the same care.
+// Every function that runs as the owner: row security does not hold in it. Also one that the server may not call itself,
+// because a trigger, an aggregate or another function may call it. A reviewer checks every line. An ordinary function
+// that such a function calls runs as the owner too and is not listed, so a change there needs the same care.
 var doors = map[string]door{
-	"org.scope_of(bigint)":                        {"dadee0cd", "shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
-	"platform.trace()":                            {"86c19cf4", "adds an entry for the row that changes and shows nothing (SYS-06/S3)"},
-	"platform.trace_event(text,text,text,bigint)": {"3d09cd68", "adds an entry for the shop of the transaction and shows nothing (SYS-06/S9)"},
+	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
+		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
+	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
+		"adds the entry that platform.trace or platform.trace_event made, shows nothing, and the server may not call it (SYS-06/S1)"},
+	"platform.trace()": {"81014d3b6357983b88469df1c1255067ea8f51902f0abdeefabb10aa9b023c5f",
+		"adds an entry for the row that changes and shows nothing (SYS-06/S3)"},
+	"platform.trace_event(text,text,text,bigint)": {"1e2ae5a6c5c25a79cf1b09cc06d29bb97ccc7ab19df467c096200fb6d4a49121",
+		"adds an entry for the shop of the transaction and shows nothing (SYS-06/S9)"},
 }
 
-const doorsNow = `select p.oid::regprocedure::text || ' ' || left(md5(pg_get_functiondef(p.oid)), 8) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef
-		and (has_function_privilege('pharmaflow_app', p.oid, 'execute') or exists (select from pg_trigger g where g.tgfoid = p.oid))`
+const doorsNow = `select p.oid::regprocedure::text || ' ' || encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+	where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and p.prosecdef`
 
 // unread says which functions a reviewer did not read as they are now.
 func unread(t *testing.T, pool *pgxpool.Pool, known map[string]door) (wrong []string) {
@@ -347,7 +351,7 @@ func unread(t *testing.T, pool *pgxpool.Pool, known map[string]door) (wrong []st
 		delete(missing, name)
 	}
 	for name := range missing {
-		wrong = append(wrong, name+": is in doors, but the server reaches no such function")
+		wrong = append(wrong, name+": is in doors, but there is no such function")
 	}
 	slices.Sort(wrong)
 	return wrong
@@ -407,8 +411,7 @@ func TestStructureListsWhatRunsAsTheOwner(t *testing.T) {
 	}
 	exec(t, d.Owner, `create table stock.lost (shop_id bigint, id bigint) partition by list (shop_id); create table stock.part partition of stock.lost default;
 		create table drugref.lost (legal_entity_id bigint); create table payroll.lost (legal_entity_id bigint);
-		create view stock.seen with (security_invoker) as select * from stock.lost;
-		create function stock.inside() returns bigint language sql security definer set search_path = '' as 'select max(id) from stock.lost'`)
+		create view stock.seen with (security_invoker) as select * from stock.lost`)
 	function := func(name, body string) string {
 		return "create function stock." + name + "() returns bigint language sql security definer set search_path = '' as '" + body + "'; grant execute on function stock." + name + "() to pharmaflow_app;"
 	}
@@ -425,14 +428,14 @@ func TestStructureListsWhatRunsAsTheOwner(t *testing.T) {
 	const why = "the number 1 (db/S23)"
 	listed := map[string]door{"stock.find()": {hash("find"), why}}
 	exec(t, d.Owner, "drop function stock.find()")
-	const nowhere = "stock.find(): is in doors, but the server reaches no such function"
+	closed := find + "revoke execute on function stock.find() from pharmaflow_app"
+	const nowhere = "stock.find(): is in doors, but there is no such function"
 	for _, c := range []struct {
 		name, sql string
 		listed    map[string]door
 		want      string // "" when nothing is wrong
 	}{
 		{"with a reason", find, listed, ""},
-		{"that the server may not call", function("find", "select 1") + "revoke execute on function stock.find() from pharmaflow_app", nil, ""},
 		{"that runs as the server", strings.Replace(find, "security definer", "", 1), nil, ""},
 		{"not listed", find, nil, "stock.find(): runs as the owner"},
 		{"without a reason", find, map[string]door{"stock.find()": {listed["stock.find()"].hash, " "}}, "stock.find(): runs as the owner"},
@@ -441,7 +444,8 @@ func TestStructureListsWhatRunsAsTheOwner(t *testing.T) {
 		{"gone", "", listed, nowhere},
 		{"in capitals", function("find", "SELECT MAX(ID) FROM STOCK.LOST"), nil, "stock.find(): runs as the owner"},
 		{"through a view", function("find", "select max(id) from stock.seen"), nil, "stock.find(): runs as the owner"},
-		{"through another function", function("find", "select stock.inside()"), nil, "stock.find(): runs as the owner"},
+		{"that the server may not call", closed, nil, "stock.find(): runs as the owner"}, // another one may, or an aggregate
+		{"that the server may not call, changed", strings.Replace(closed, "select 1", "select 2", 1), listed, "stock.find(): runs as the owner"},
 		{"a part of a table", function("find", "select max(id) from stock.part"), nil, "stock.find(): runs as the owner"},
 		{"a table of a legal entity", function("find", "select max(legal_entity_id) from drugref.lost"), nil, "stock.find(): runs as the owner"},
 		{"a table of payroll", function("find", "select max(legal_entity_id) from payroll.lost"), nil, "stock.find(): runs as the owner"},
@@ -457,7 +461,7 @@ func TestStructureListsWhatRunsAsTheOwner(t *testing.T) {
 			if c.want == "" && len(found) != 0 || c.want != "" && (len(found) != 1 || !strings.HasPrefix(found[0], c.want)) {
 				t.Errorf("got %q, want %q", found, c.want)
 			}
-			if c.want != "" && c.want != nowhere && !strings.Contains(found[0], `write in doors: "stock.find()": {"`+hash("find")+`", "`) {
+			if c.want != "" && c.want != nowhere && !strings.Contains(strings.Join(found, ""), `write in doors: "stock.find()": {"`+hash("find")+`", "`) {
 				t.Errorf("it does not say what to write: %q", found)
 			}
 			exec(t, d.Owner, "drop trigger if exists odd on drugref.lost; drop routine if exists stock.find()")
@@ -534,13 +538,15 @@ func cloudShop(t *testing.T) (owner, migrates, app *pgxpool.Pool, named func(str
 	})
 	owner, migrates = dbtest.As(t, name, cloud), dbtest.As(t, name, tables)
 	named = strings.NewReplacer("D", id(name), "T", id(tables)).Replace
-	exec(t, owner, named(mayCreate+"; grant create on schema public to T; "+closeIt))
+	exec(t, owner, named(mayCreate+"; "+mayPublic+"; "+closeIt))
 	return owner, migrates, dbtest.As(t, name, "pharmaflow_app"), named
 }
 
 const (
 	mayCreate = "grant create on database D to T"
 	mayNot    = "revoke create on database D from T"
+	mayPublic = "grant create on schema public to T"
+	notPublic = "revoke create on schema public from T"
 	closeIt   = "revoke temporary on database D from public, pharmaflow_app"
 )
 
@@ -585,7 +591,7 @@ func TestUpdateSaysWhichRightsAreMissing(t *testing.T) {
 			if _, err := db.Migrate(ctx, migrates); err != nil {
 				t.Fatal(err)
 			}
-			exec(t, owner, named(mayNot+"; revoke create on schema public from T; "+c.owner))
+			exec(t, owner, named(mayNot+"; "+notPublic+"; "+c.owner))
 			before := list(t, migrates, applied)
 
 			needs(t, c.listed, append(slices.Clone(c.had), c.up...)...)
@@ -610,9 +616,9 @@ func TestUpdateSaysWhichRightsAreMissing(t *testing.T) {
 	}
 }
 
-// wrongNeeds upgrades one version at a time with an account that may not create in the database, so PostgreSQL says
-// which versions need that. It also covers a version that is written in Go. A version that no ordinary account can
-// apply stops the test.
+// wrongNeeds upgrades one version at a time with an account that may not create in the database or in the schema public,
+// so PostgreSQL says which versions need that. It also covers a version that is written in Go. A version that no
+// ordinary account can apply stops the test.
 func wrongNeeds(t *testing.T) (wrong []string) {
 	t.Helper()
 	owner, migrates, _, named := cloudShop(t)
@@ -623,6 +629,7 @@ func wrongNeeds(t *testing.T) (wrong []string) {
 	if err := db.MigrateTo(t.Context(), migrates, versions[0]); err != nil {
 		t.Fatal(err)
 	}
+	exec(t, owner, named(notPublic))
 	unknown := maps.Clone(*db.NeedsCreate)
 	for _, version := range versions[1:] {
 		names, listed := unknown[version]
@@ -638,9 +645,6 @@ func wrongNeeds(t *testing.T) (wrong []string) {
 		if code(err) != "42501" {
 			t.Fatalf("version %d: %v", version, err)
 		}
-		if !listed {
-			wrong = append(wrong, fmt.Sprintf("version %d needs the right to create in the database: add it to needsCreate in db.go, with the names of its extensions when it needs the right for nothing else", version))
-		}
 		if len(names) > 0 {
 			for _, name := range names {
 				exec(t, owner, "create extension "+pgx.Identifier{name}.Sanitize())
@@ -654,7 +658,17 @@ func wrongNeeds(t *testing.T) (wrong []string) {
 			}
 		}
 		exec(t, owner, named(mayCreate))
-		if err := db.MigrateTo(t.Context(), migrates, version); err != nil {
+		err = db.MigrateTo(t.Context(), migrates, version)
+		if code(err) == "42501" {
+			exec(t, owner, named(mayPublic))
+			if err = db.MigrateTo(t.Context(), migrates, version); err == nil {
+				wrong = append(wrong, fmt.Sprintf("version %d creates something in the schema public, where migrate has no right after the first time: use the schema of a module", version))
+			}
+			exec(t, owner, named(notPublic))
+		} else if !listed {
+			wrong = append(wrong, fmt.Sprintf("version %d needs the right to create in the database: add it to needsCreate in db.go, with the names of its extensions when it needs the right for nothing else", version))
+		}
+		if err != nil {
 			t.Fatalf("version %d, with the right to create in the database: %v", version, err)
 		}
 	}
@@ -683,6 +697,8 @@ func TestEachVersionSaysWhetherItCreates(t *testing.T) {
 
 		{"a schema that is not listed", "create schema two", false, nil, "needs the right"},
 		{"another name for a schema", "alter schema two rename to three", false, nil, "needs the right"},
+		{"in public", "create type public.odd as (id bigint)", false, nil, "creates something in the schema public"},
+		{"a function in public", "create function public.odd() returns int language sql return 1", false, nil, "creates something in the schema public"},
 		{"after the sign of a comment", "select '-- ', '/*'; create schema four", false, nil, "needs the right"},
 		{"put together", "-- +goose StatementBegin\ndo $$ begin execute 'create ' || 'schema five'; end $$;\n-- +goose StatementEnd\nselect 1", false, nil, "needs the right"},
 		{"an extension that is not listed", "create extension if not exists citext", false, nil, "needs the right"},
