@@ -51,6 +51,7 @@ first release ([issue 77](https://github.com/somprasongd/pharmaflow/issues/77)).
 | golang.org/x/net | v0.65.0 | BSD-3-Clause |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.51.0 | BSD-3-Clause |
+| golang.org/x/term | v0.49.0 | BSD-3-Clause |
 | golang.org/x/text | v0.45.0 | BSD-3-Clause |
 
 ### Source code of libraries under MPL-2.0

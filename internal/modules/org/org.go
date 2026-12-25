@@ -1,6 +1,5 @@
-// Package org looks after the shop itself: its staff, their roles and rights now; devices, settings, time
-// clock and closing of periods later. It does not know who is signed in or how (SYS-03), and nothing about
-// wages: that is payroll.
+// Package org looks after the shop itself: its staff, their roles and rights, and who is signed in on which device now;
+// settings, time clock and closing of periods later. It knows nothing about wages: that is payroll.
 package org
 
 import (
@@ -12,9 +11,14 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db *db.DB
+	// How many hashes run at once: for a device that is signed in, and for a password from any browser. Apart, so that
+	// nobody outside takes the place of a PIN.
+	inside, outside slots
+}
 
-func New(d *db.DB) *Service { return &Service{d} }
+func New(d *db.DB) *Service { return &Service{d, make(slots, 2), make(slots, 1)} }
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{
@@ -22,6 +26,11 @@ var Sentences = map[string]string{
 	staffChanged:     "แก้ข้อมูล บทบาท หรือสิทธิ์ของพนักงาน",
 	staffDeactivated: "ปิดการใช้งานพนักงาน",
 	staffReactivated: "เปิดการใช้งานพนักงานอีกครั้ง",
+	shopCreated:      "ตั้งร้านครั้งแรก",
+	deviceSignedIn:   "ให้เครื่องเข้าใช้ด้วยบัญชีเจ้าของ",
+	pinCodeIssued:    "ออกรหัสตั้ง PIN",
+	pinSet:           "ตั้งหรือเปลี่ยน PIN ของตัวเอง",
+	pauseLifted:      "ปลดพักหลังใส่ PIN ผิดหลายครั้ง",
 }
 
 const (
@@ -29,11 +38,16 @@ const (
 	staffChanged     = "staff.changed"
 	staffDeactivated = "staff.deactivated"
 	staffReactivated = "staff.reactivated"
+	shopCreated      = "shop.created"
+	deviceSignedIn   = "device.signed_in"
+	pinCodeIssued    = "pin.code_issued"
+	pinSet           = "pin.set"
+	pauseLifted      = "pin.pause_lifted"
 )
 
 // Caller is who sent a request, in which shop, and what they may do there.
 type Caller struct {
-	db.Actor
+	Session
 	// OwnBillsOnly: this person sees only the bills that they sold.
 	OwnBillsOnly bool
 	rights       map[Right]lastDay
@@ -61,7 +75,7 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 	case !slices.Contains(shops, who.Shop):
 		return Caller{}, errNoShop
 	}
-	c := Caller{Actor: who}
+	c := Caller{Session: Session{Actor: who}}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		now, err := orgdb.New(r).Working(ctx, who.Staff)
 		if db.NoRow(err) { // closed after the line above

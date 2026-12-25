@@ -24,13 +24,23 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DeviceSignIn,
+  LockScreen,
+  Me,
+  Nothing,
+  OwnerAccount,
+  PinChange,
+  PinCode,
+  PinWithCode,
   ProblemResponse,
   RightInfo,
   Seen,
+  ShopToSignIn,
   Staff,
   StaffAdded,
   StaffChange,
-  StaffInput
+  StaffInput,
+  Unlock
 } from './api.gen.schemas';
 
 
@@ -728,4 +738,1058 @@ export const useReactivateStaff = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getReactivateStaffMutationOptions(options), queryClient);
+    }
+    export type signInDeviceResponse200 = {
+  data: ShopToSignIn[]
+  status: 200
+}
+
+export type signInDeviceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type signInDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 204>
+}
+
+export type signInDeviceResponseSuccess = (signInDeviceResponse200 | signInDeviceResponse204) & {
+  headers: Headers;
+};
+export type signInDeviceResponseError = (signInDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type signInDeviceResponse = (signInDeviceResponseSuccess | signInDeviceResponseError)
+
+export const getSignInDeviceUrl = () => {
+
+
+
+
+  return `/api/device/sign-in`
+}
+
+/**
+ * Without a device, or without a shop when the owner has several, it answers what there is to choose. Send the same again with the choice.
+ * @summary Sign in this browser as a device of a shop, with the account of an owner
+ */
+export const signInDevice = async (deviceSignIn: DeviceSignIn, options?: RequestInit): Promise<signInDeviceResponse> => {
+
+  const res = await fetch(getSignInDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deviceSignIn)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: signInDeviceResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as signInDeviceResponse
+}
+
+
+
+
+
+export const getSignInDeviceMutationKey = () => ['signInDevice'] as const;
+
+export const getSignInDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signInDevice>>, TError,SignInDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof signInDevice>>, TError,SignInDeviceMutationVariables, TContext> => {
+
+const mutationKey = getSignInDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signInDevice>>, SignInDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  signInDevice(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignInDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof signInDevice>>>
+    export type SignInDeviceMutationBody = DeviceSignIn
+    export type SignInDeviceMutationError = ProblemResponse
+    export type SignInDeviceMutationVariables = {data: DeviceSignIn}
+
+    /**
+ * Without a device, or without a shop when the owner has several, it answers what there is to choose. Send the same again with the choice.
+ * @summary Sign in this browser as a device of a shop, with the account of an owner
+ */
+export const useSignInDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signInDevice>>, TError,SignInDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signInDevice>>,
+        TError,
+        SignInDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSignInDeviceMutationOptions(options), queryClient);
+    }
+    export type getLockScreenResponse200 = {
+  data: LockScreen
+  status: 200
+}
+
+export type getLockScreenResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLockScreenResponseSuccess = (getLockScreenResponse200) & {
+  headers: Headers;
+};
+export type getLockScreenResponseError = (getLockScreenResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLockScreenResponse = (getLockScreenResponseSuccess | getLockScreenResponseError)
+
+export const getGetLockScreenUrl = () => {
+
+
+
+
+  return `/api/device`
+}
+
+/**
+ * @summary What a locked screen shows
+ */
+export const getLockScreen = async ( options?: RequestInit): Promise<getLockScreenResponse> => {
+
+  const res = await fetch(getGetLockScreenUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLockScreenResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLockScreenResponse
+}
+
+
+
+
+
+export const getGetLockScreenQueryKey = () => {
+    const queryKey = [
+    `/api/device`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getLockScreen>>, ProblemResponse>;
+    }
+
+
+export const getGetLockScreenQueryOptions = <TData = Awaited<ReturnType<typeof getLockScreen>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLockScreenQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLockScreen>>> = ({ signal }) => getLockScreen({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> }
+}
+
+export type GetLockScreenQueryResult = NonNullable<Awaited<ReturnType<typeof getLockScreen>>>
+export type GetLockScreenQueryError = ProblemResponse
+
+
+/** @summary What a locked screen shows */
+export function useGetLockScreen<TData = Awaited<ReturnType<typeof getLockScreen>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLockScreen>>,
+          TError,
+          Awaited<ReturnType<typeof getLockScreen>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> }
+/** @summary What a locked screen shows */
+export function useGetLockScreen<TData = Awaited<ReturnType<typeof getLockScreen>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLockScreen>>,
+          TError,
+          Awaited<ReturnType<typeof getLockScreen>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> }
+/** @summary What a locked screen shows */
+export function useGetLockScreen<TData = Awaited<ReturnType<typeof getLockScreen>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> }
+/** @summary What a locked screen shows */
+export function useGetLockScreen<TData = Awaited<ReturnType<typeof getLockScreen>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLockScreen>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> } {
+
+  const queryOptions = getGetLockScreenQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLockScreen>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type unlockDeviceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unlockDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type unlockDeviceResponseSuccess = (unlockDeviceResponse204) & {
+  headers: Headers;
+};
+export type unlockDeviceResponseError = (unlockDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type unlockDeviceResponse = (unlockDeviceResponseSuccess | unlockDeviceResponseError)
+
+export const getUnlockDeviceUrl = () => {
+
+
+
+
+  return `/api/device/unlock`
+}
+
+/**
+ * 403 wrong_pin, 429 pin_paused with the time when it can be tried again, or 409 no_pin
+ * @summary Unlock this device with a PIN. Whoever used it before is done
+ */
+export const unlockDevice = async (unlock: Unlock, options?: RequestInit): Promise<unlockDeviceResponse> => {
+
+  const res = await fetch(getUnlockDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unlock)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: unlockDeviceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as unlockDeviceResponse
+}
+
+
+
+
+
+export const getUnlockDeviceMutationKey = () => ['unlockDevice'] as const;
+
+export const getUnlockDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlockDevice>>, TError,UnlockDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof unlockDevice>>, TError,UnlockDeviceMutationVariables, TContext> => {
+
+const mutationKey = getUnlockDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlockDevice>>, UnlockDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  unlockDevice(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlockDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof unlockDevice>>>
+    export type UnlockDeviceMutationBody = Unlock
+    export type UnlockDeviceMutationError = ProblemResponse
+    export type UnlockDeviceMutationVariables = {data: Unlock}
+
+    /**
+ * 403 wrong_pin, 429 pin_paused with the time when it can be tried again, or 409 no_pin
+ * @summary Unlock this device with a PIN. Whoever used it before is done
+ */
+export const useUnlockDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlockDevice>>, TError,UnlockDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlockDevice>>,
+        TError,
+        UnlockDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnlockDeviceMutationOptions(options), queryClient);
+    }
+    export type lockDeviceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type lockDeviceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type lockDeviceResponseSuccess = (lockDeviceResponse204) & {
+  headers: Headers;
+};
+export type lockDeviceResponseError = (lockDeviceResponseDefault) & {
+  headers: Headers;
+};
+
+export type lockDeviceResponse = (lockDeviceResponseSuccess | lockDeviceResponseError)
+
+export const getLockDeviceUrl = () => {
+
+
+
+
+  return `/api/device/lock`
+}
+
+/**
+ * @summary Lock this device
+ */
+export const lockDevice = async (nothing: Nothing, options?: RequestInit): Promise<lockDeviceResponse> => {
+
+  const res = await fetch(getLockDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(nothing)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: lockDeviceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as lockDeviceResponse
+}
+
+
+
+
+
+export const getLockDeviceMutationKey = () => ['lockDevice'] as const;
+
+export const getLockDeviceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext> => {
+
+const mutationKey = getLockDeviceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof lockDevice>>, LockDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  lockDevice(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LockDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof lockDevice>>>
+    export type LockDeviceMutationBody = Nothing
+    export type LockDeviceMutationError = ProblemResponse
+    export type LockDeviceMutationVariables = {data: Nothing}
+
+    /** @summary Lock this device */
+export const useLockDevice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof lockDevice>>, TError,LockDeviceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof lockDevice>>,
+        TError,
+        LockDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLockDeviceMutationOptions(options), queryClient);
+    }
+    export type stayActiveResponse204 = {
+  data: void
+  status: 204
+}
+
+export type stayActiveResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type stayActiveResponseSuccess = (stayActiveResponse204) & {
+  headers: Headers;
+};
+export type stayActiveResponseError = (stayActiveResponseDefault) & {
+  headers: Headers;
+};
+
+export type stayActiveResponse = (stayActiveResponseSuccess | stayActiveResponseError)
+
+export const getStayActiveUrl = () => {
+
+
+
+
+  return `/api/device/active`
+}
+
+/**
+ * The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
+ * @summary Say that somebody is using this device
+ */
+export const stayActive = async (nothing: Nothing, options?: RequestInit): Promise<stayActiveResponse> => {
+
+  const res = await fetch(getStayActiveUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(nothing)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: stayActiveResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as stayActiveResponse
+}
+
+
+
+
+
+export const getStayActiveMutationKey = () => ['stayActive'] as const;
+
+export const getStayActiveMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext> => {
+
+const mutationKey = getStayActiveMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stayActive>>, StayActiveMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  stayActive(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StayActiveMutationResult = NonNullable<Awaited<ReturnType<typeof stayActive>>>
+    export type StayActiveMutationBody = Nothing
+    export type StayActiveMutationError = ProblemResponse
+    export type StayActiveMutationVariables = {data: Nothing}
+
+    /**
+ * The page sends it when there was a key or a touch since the last time, at most every 30 seconds. No other request counts as use. It does not open a locked screen.
+ * @summary Say that somebody is using this device
+ */
+export const useStayActive = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stayActive>>, TError,StayActiveMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stayActive>>,
+        TError,
+        StayActiveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStayActiveMutationOptions(options), queryClient);
+    }
+    export type getMeResponse200 = {
+  data: Me
+  status: 200
+}
+
+export type getMeResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getMeResponseSuccess = (getMeResponse200) & {
+  headers: Headers;
+};
+export type getMeResponseError = (getMeResponseDefault) & {
+  headers: Headers;
+};
+
+export type getMeResponse = (getMeResponseSuccess | getMeResponseError)
+
+export const getGetMeUrl = () => {
+
+
+
+
+  return `/api/me`
+}
+
+/**
+ * @summary Who unlocked this device, and what they may do in this shop
+ */
+export const getMe = async ( options?: RequestInit): Promise<getMeResponse> => {
+
+  const res = await fetch(getGetMeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getMeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getMeResponse
+}
+
+
+
+
+
+export const getGetMeQueryKey = () => {
+    const queryKey = [
+    `/api/me`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMe>>, ProblemResponse>;
+    }
+
+
+export const getGetMeQueryOptions = <TData = Awaited<ReturnType<typeof getMe>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMeQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMe>>> = ({ signal }) => getMe({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+}
+
+export type GetMeQueryResult = NonNullable<Awaited<ReturnType<typeof getMe>>>
+export type GetMeQueryError = ProblemResponse
+
+
+/** @summary Who unlocked this device, and what they may do in this shop */
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMe>>,
+          TError,
+          Awaited<ReturnType<typeof getMe>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Who unlocked this device, and what they may do in this shop */
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMe>>,
+          TError,
+          Awaited<ReturnType<typeof getMe>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Who unlocked this device, and what they may do in this shop */
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Who unlocked this device, and what they may do in this shop */
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> } {
+
+  const queryOptions = getGetMeQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type changeMyPinResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeMyPinResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeMyPinResponseSuccess = (changeMyPinResponse204) & {
+  headers: Headers;
+};
+export type changeMyPinResponseError = (changeMyPinResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeMyPinResponse = (changeMyPinResponseSuccess | changeMyPinResponseError)
+
+export const getChangeMyPinUrl = () => {
+
+
+
+
+  return `/api/me/pin`
+}
+
+/**
+ * @summary Change your own PIN
+ */
+export const changeMyPin = async (pinChange: PinChange, options?: RequestInit): Promise<changeMyPinResponse> => {
+
+  const res = await fetch(getChangeMyPinUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pinChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeMyPinResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeMyPinResponse
+}
+
+
+
+
+
+export const getChangeMyPinMutationKey = () => ['changeMyPin'] as const;
+
+export const getChangeMyPinMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeMyPin>>, TError,ChangeMyPinMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeMyPin>>, TError,ChangeMyPinMutationVariables, TContext> => {
+
+const mutationKey = getChangeMyPinMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeMyPin>>, ChangeMyPinMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeMyPin(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeMyPinMutationResult = NonNullable<Awaited<ReturnType<typeof changeMyPin>>>
+    export type ChangeMyPinMutationBody = PinChange
+    export type ChangeMyPinMutationError = ProblemResponse
+    export type ChangeMyPinMutationVariables = {data: PinChange}
+
+    /** @summary Change your own PIN */
+export const useChangeMyPin = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeMyPin>>, TError,ChangeMyPinMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeMyPin>>,
+        TError,
+        ChangeMyPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeMyPinMutationOptions(options), queryClient);
+    }
+    export type setPinResponse204 = {
+  data: void
+  status: 204
+}
+
+export type setPinResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type setPinResponseSuccess = (setPinResponse204) & {
+  headers: Headers;
+};
+export type setPinResponseError = (setPinResponseDefault) & {
+  headers: Headers;
+};
+
+export type setPinResponse = (setPinResponseSuccess | setPinResponseError)
+
+export const getSetPinUrl = (id: number,) => {
+
+
+
+
+  return `/api/staff/${id}/pin`
+}
+
+/**
+ * @summary Set a PIN with a code from an owner
+ */
+export const setPin = async (id: number,
+    pinWithCode: PinWithCode, options?: RequestInit): Promise<setPinResponse> => {
+
+  const res = await fetch(getSetPinUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pinWithCode)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: setPinResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as setPinResponse
+}
+
+
+
+
+
+export const getSetPinMutationKey = () => ['setPin'] as const;
+
+export const getSetPinMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPin>>, TError,SetPinMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof setPin>>, TError,SetPinMutationVariables, TContext> => {
+
+const mutationKey = getSetPinMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPin>>, SetPinMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setPin(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPinMutationResult = NonNullable<Awaited<ReturnType<typeof setPin>>>
+    export type SetPinMutationBody = PinWithCode
+    export type SetPinMutationError = ProblemResponse
+    export type SetPinMutationVariables = {id: number;data: PinWithCode}
+
+    /** @summary Set a PIN with a code from an owner */
+export const useSetPin = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPin>>, TError,SetPinMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setPin>>,
+        TError,
+        SetPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetPinMutationOptions(options), queryClient);
+    }
+    export type issuePinCodeResponse200 = {
+  data: PinCode
+  status: 200
+}
+
+export type issuePinCodeResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type issuePinCodeResponseSuccess = (issuePinCodeResponse200) & {
+  headers: Headers;
+};
+export type issuePinCodeResponseError = (issuePinCodeResponseDefault) & {
+  headers: Headers;
+};
+
+export type issuePinCodeResponse = (issuePinCodeResponseSuccess | issuePinCodeResponseError)
+
+export const getIssuePinCodeUrl = (id: number,) => {
+
+
+
+
+  return `/api/staff/${id}/pin-code`
+}
+
+/**
+ * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+ * @summary Make a code that lets one person set a PIN once. It also ends their pause
+ */
+export const issuePinCode = async (id: number,
+    ownerAccount: OwnerAccount, options?: RequestInit): Promise<issuePinCodeResponse> => {
+
+  const res = await fetch(getIssuePinCodeUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownerAccount)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: issuePinCodeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as issuePinCodeResponse
+}
+
+
+
+
+
+export const getIssuePinCodeMutationKey = () => ['issuePinCode'] as const;
+
+export const getIssuePinCodeMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof issuePinCode>>, TError,IssuePinCodeMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof issuePinCode>>, TError,IssuePinCodeMutationVariables, TContext> => {
+
+const mutationKey = getIssuePinCodeMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof issuePinCode>>, IssuePinCodeMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  issuePinCode(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IssuePinCodeMutationResult = NonNullable<Awaited<ReturnType<typeof issuePinCode>>>
+    export type IssuePinCodeMutationBody = OwnerAccount
+    export type IssuePinCodeMutationError = ProblemResponse
+    export type IssuePinCodeMutationVariables = {id: number;data: OwnerAccount}
+
+    /**
+ * An owner proves who they are with the account, not with a PIN, so it works on a locked screen too.
+ * @summary Make a code that lets one person set a PIN once. It also ends their pause
+ */
+export const useIssuePinCode = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof issuePinCode>>, TError,IssuePinCodeMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof issuePinCode>>,
+        TError,
+        IssuePinCodeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getIssuePinCodeMutationOptions(options), queryClient);
+    }
+    export type liftPinPauseResponse204 = {
+  data: void
+  status: 204
+}
+
+export type liftPinPauseResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type liftPinPauseResponseSuccess = (liftPinPauseResponse204) & {
+  headers: Headers;
+};
+export type liftPinPauseResponseError = (liftPinPauseResponseDefault) & {
+  headers: Headers;
+};
+
+export type liftPinPauseResponse = (liftPinPauseResponseSuccess | liftPinPauseResponseError)
+
+export const getLiftPinPauseUrl = (id: number,) => {
+
+
+
+
+  return `/api/staff/${id}/lift-pause`
+}
+
+/**
+ * @summary End the pause after wrong PINs. The count stays
+ */
+export const liftPinPause = async (id: number,
+    ownerAccount: OwnerAccount, options?: RequestInit): Promise<liftPinPauseResponse> => {
+
+  const res = await fetch(getLiftPinPauseUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownerAccount)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: liftPinPauseResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as liftPinPauseResponse
+}
+
+
+
+
+
+export const getLiftPinPauseMutationKey = () => ['liftPinPause'] as const;
+
+export const getLiftPinPauseMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof liftPinPause>>, TError,LiftPinPauseMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof liftPinPause>>, TError,LiftPinPauseMutationVariables, TContext> => {
+
+const mutationKey = getLiftPinPauseMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof liftPinPause>>, LiftPinPauseMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  liftPinPause(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LiftPinPauseMutationResult = NonNullable<Awaited<ReturnType<typeof liftPinPause>>>
+    export type LiftPinPauseMutationBody = OwnerAccount
+    export type LiftPinPauseMutationError = ProblemResponse
+    export type LiftPinPauseMutationVariables = {id: number;data: OwnerAccount}
+
+    /** @summary End the pause after wrong PINs. The count stays */
+export const useLiftPinPause = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof liftPinPause>>, TError,LiftPinPauseMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof liftPinPause>>,
+        TError,
+        LiftPinPauseMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLiftPinPauseMutationOptions(options), queryClient);
     }

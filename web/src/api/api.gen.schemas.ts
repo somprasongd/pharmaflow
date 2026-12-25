@@ -27,7 +27,17 @@ export interface Problem {
   requestId?: string;
   /** What is wrong with which field of the request. At most 50, and message says when there are more */
   fields?: FieldProblem[];
+  /**
+     * Only of a pause (429): how long until it can be tried again
+     * @minimum 1
+     */
+  retryAfterSeconds?: number;
 }
+
+/**
+ * Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
+ */
+export interface Nothing { [key: string]: unknown }
 
 export type Role = typeof Role[keyof typeof Role];
 
@@ -137,6 +147,98 @@ export interface Staff {
   isYou: boolean;
   now?: StaffNow;
   left?: StaffLeft;
+}
+
+export interface OwnerAccount {
+  login: string;
+  password: string;
+}
+
+export interface DeviceSignIn {
+  login: string;
+  password: string;
+  /**
+     * Null: not chosen yet, or the only one
+     * @nullable
+     */
+  shopId: number | null;
+  /**
+     * Sign in as this device
+     * @nullable
+     */
+  deviceId: number | null;
+  /**
+     * Or the name of a new one. Both null: not chosen yet
+     * @nullable
+     */
+  newDevice: string | null;
+  /** The user knows that the browser that is this device now stops working. Without it: 409 device_in_use */
+  takeOver: boolean;
+}
+
+export interface DeviceToSignIn {
+  id: number;
+  /** It is in the numbers of bills */
+  code: string;
+  name: string;
+  /** A browser is signed in as this device */
+  inUse: boolean;
+}
+
+export interface ShopToSignIn {
+  id: number;
+  name: string;
+  devices: DeviceToSignIn[];
+}
+
+export interface PersonToUnlock {
+  id: number;
+  name: string;
+}
+
+export interface LockScreen {
+  shop: string;
+  device: string;
+  people: PersonToUnlock[];
+}
+
+export interface Unlock {
+  staffId: number;
+  /** 6 digits */
+  pin: string;
+}
+
+export interface PinChange {
+  /** The one from before */
+  pin: string;
+  /** 6 digits */
+  newPin: string;
+}
+
+export interface PinWithCode {
+  /** 8 digits */
+  code: string;
+  /** 6 digits */
+  newPin: string;
+}
+
+export interface PinCode {
+  code: string;
+  /** How long it can be used */
+  minutes: number;
+}
+
+export interface Me {
+  id: number;
+  name: string;
+  roles: Role[];
+  /** Names from GET /api/rights */
+  rights: string[];
+  shop: string;
+  device: string;
+  deviceCode: string;
+  /** The page locks itself after this long without a key or a touch */
+  idleSeconds: number;
 }
 
 /**
