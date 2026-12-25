@@ -18,7 +18,7 @@ export function RadioGroupItem({ className = '', ...rest }: Omit<Radio.Root.Prop
       data-slot="radio-group-item"
       onKeyDown={confirmForm}
       {...rest}
-      className={`relative inline-flex min-h-control-sm cursor-pointer items-center border-input px-3.5 font-display text-md font-semibold not-first-of-type:border-l first-of-type:rounded-l-md last-of-type:rounded-r-md focus-visible:z-10 not-data-disabled:hover:bg-secondary not-data-disabled:hover:text-secondary-foreground data-checked:bg-primary data-checked:text-primary-foreground data-disabled:cursor-not-allowed data-disabled:bg-muted data-disabled:text-muted-foreground ${className}`}
+      className={`relative inline-flex min-h-control-sm cursor-pointer items-center border-input px-3.5 font-display text-md font-semibold not-first-of-type:border-l first-of-type:rounded-l-md last-of-type:rounded-r-md focus-visible:z-10 not-data-checked:not-data-disabled:hover:bg-secondary not-data-checked:not-data-disabled:hover:text-secondary-foreground data-checked:bg-primary data-checked:text-primary-foreground data-disabled:cursor-not-allowed data-disabled:bg-muted data-disabled:text-muted-foreground ${className}`}
     />
   )
 }

@@ -35,6 +35,13 @@ export const described = (element: Element) =>
 export const click = (element: HTMLElement, init: MouseEventInit = {}) =>
   act(async () => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })))
 
+/** Puts something else in a field, the way a person does. */
+export async function choose(field: HTMLInputElement | HTMLSelectElement, value: string) {
+  // React looks at the property of the element itself, and would say that nothing changed.
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, value)
+  await act(async () => field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })))
+}
+
 let clock = 0
 type Key = {
   /** Milliseconds since the key before. The default is a person who types. */
@@ -71,7 +78,7 @@ export async function press(key: string, options: Key = {}) {
 function whatTheBrowserDoes(key: string, target: Element | null, shift = false) {
   if (key === 'Tab') nextStop(target, shift)?.focus()
   else if (target instanceof HTMLButtonElement && key === 'Enter') target.click()
-  else if (target instanceof HTMLInputElement && key.length === 1) target.value += key
+  else if (target instanceof HTMLInputElement && key.length === 1) target.value += target.readOnly ? '' : key
   else if (target instanceof HTMLSelectElement && key.length === 1) {
     // Typing in a list takes the first choice that starts with it.
     const choice = [...target.options].find((option) => !option.disabled && option.text.startsWith(key))

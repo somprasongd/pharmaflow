@@ -1,9 +1,10 @@
-import { useId, type ComponentProps, type ReactElement } from 'react'
+import { useContext, useId, type ComponentProps, type ReactElement } from 'react'
 import { Checkbox } from './checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from './field'
 import { Input } from './input'
 import { NativeSelect } from './native-select'
 import { RadioGroup, RadioGroupItem } from './radio-group'
+import { Saving } from './saving'
 import { UNKNOWN } from './unknown'
 
 // In every field null means that nobody knows the value. It is written out, and never looks like a
@@ -58,8 +59,9 @@ type TextFieldProps = Control<'input'> & {
   onChange?: (value: string) => void
 }
 
-export function TextField({ label, hint, error, value, defaultValue, onChange, ...rest }: TextFieldProps) {
-  const content = value === null ? { type: 'text', value: UNKNOWN, readOnly: true, disabled: true } : { value, defaultValue }
+export function TextField({ label, hint, error, value, defaultValue, onChange, readOnly, ...rest }: TextFieldProps) {
+  const saving = useContext(Saving)
+  const content = value === null ? { type: 'text', value: UNKNOWN, readOnly: true, disabled: true } : { value, defaultValue, readOnly: readOnly || saving }
   return (
     <Labelled label={label} hint={hint} error={error}>
       {(own) => <Input {...rest} {...content} {...own} onChange={(event) => onChange?.(event.target.value)} />}
@@ -71,10 +73,11 @@ type ChoiceProps = { options: Options; value: string | null; onChange: (value: s
 
 export function SelectField({ label, hint, error, options, value, onChange, ...rest }: Control<'select'> & ChoiceProps) {
   const isKnown = known(options, value)
+  const saving = useContext(Saving)
   return (
     <Labelled label={label} hint={hint} error={error}>
       {(own) => (
-        <NativeSelect {...rest} {...own} value={isKnown && value !== null ? value : ''} onChange={(event) => onChange(event.target.value)}>
+        <NativeSelect {...rest} {...own} value={isKnown && value !== null ? value : ''} onChange={(event) => { if (!saving) onChange(event.target.value) }}>
           {/* Without a choice of its own for unknown, the browser shows the first choice as if somebody took it. */}
           {!isKnown && <option value="" disabled hidden>{UNKNOWN}</option>}
           {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
@@ -91,7 +94,7 @@ export function CheckboxField({ label, hint, error, name, checked, onChange }: C
   return (
     <Field>
       <label className="flex min-h-control-sm cursor-pointer items-center gap-2.5 self-start">
-        <Checkbox {...own} name={name} checked={checked === true} indeterminate={checked === null} onCheckedChange={onChange} />
+        <Checkbox {...own} name={name} readOnly={useContext(Saving)} checked={checked === true} indeterminate={checked === null} onCheckedChange={onChange} />
         <span>{label}{checked === null && <span className="text-muted-foreground"> · {UNKNOWN}</span>}</span>
       </label>
       {notes}
@@ -108,7 +111,7 @@ export function RadioField({ label, hint, error, name, options, value, onChange 
   return (
     <Field>
       <FieldLabel id={labelId}>{label}</FieldLabel>
-      <RadioGroup {...own} name={name} aria-labelledby={labelId} value={value} onValueChange={(choice) => { if (choice !== null) onChange(choice) }}>
+      <RadioGroup {...own} name={name} readOnly={useContext(Saving)} aria-labelledby={labelId} value={value} onValueChange={(choice) => { if (choice !== null) onChange(choice) }}>
         {options.map(([option, text]) => <RadioGroupItem key={option} value={option}>{text}</RadioGroupItem>)}
       </RadioGroup>
       {notes}

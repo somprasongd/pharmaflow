@@ -4,7 +4,7 @@ import { Button, IconButton } from './button'
 import { columnsOf, DataTable } from './data-table'
 import { CheckboxField, RadioField, SelectField, TextField } from './form-fields'
 import { Notice } from './notice'
-import { click, described, find, mount, press } from './testing'
+import { choose, click, described, find, mount, press } from './testing'
 
 const nothing = () => {}
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -57,6 +57,15 @@ test('ui/S6 a wrong value says how to fix it, in every kind of field', async () 
   await mount(oneOfEach({ hint: 'ดูที่กล่อง', error: 'เลือกหน่วยที่ขาย' }))
   expect(all(controls).map(described)).toEqual(all(controls).map(() => ['เลือกหน่วยที่ขาย', 'ดูที่กล่อง']))
   expect(all(controls).map((control) => control.getAttribute('aria-invalid'))).toEqual(Array(4).fill('true'))
+})
+
+test('ui/S6 what somebody types or chooses reaches the screen', async () => {
+  const [typed, chosen] = [vi.fn(), vi.fn()]
+  await mount(<><TextField label="เลข Lot" onChange={typed} /><SelectField label="หน่วย" options={units} value="strip" onChange={chosen} /></>)
+  await choose(find<HTMLInputElement>('input'), 'DEMO-1')
+  expect(typed.mock.calls).toEqual([['DEMO-1']])
+  await choose(find<HTMLSelectElement>('select'), 'box')
+  expect(chosen.mock.calls).toEqual([['box']])
 })
 
 test('ui/S6 a text nobody knows is not a zero or an empty field', async () => {
@@ -165,7 +174,8 @@ test('ui/S10 a wide table scrolls in its own frame, also from the keyboard', asy
 test('ui/S10 a row is chosen with a button, and says that it is chosen', async () => {
   const onSelect = vi.fn()
   await mount(table(lots, { selected: '2', onSelect }))
-  expect(all('tbody tr').map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true'])
+  // On the button, which has the focus: a screen reader does not read what the row around it says.
+  expect(all('tbody button').map((button) => button.getAttribute('aria-current'))).toEqual([null, 'true'])
   find('tbody tr:first-child button').focus()
   await press('Enter')
   expect(onSelect).toHaveBeenCalledWith('1')

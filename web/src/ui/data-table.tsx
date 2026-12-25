@@ -1,4 +1,5 @@
 import { createColumnHelper, tableFeatures, useTable, type ColumnDef, type RowData } from '@tanstack/react-table'
+import { PlainButton } from './button'
 import { Empty } from './empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from './table'
 import { UNKNOWN } from './unknown'
@@ -20,6 +21,7 @@ type DataTableProps<Row extends RowData> = {
   columns: ColumnDef<Features, Row, any>[]
   rows: Row[]
   rowKey: (row: Row) => string
+  /** Only with onSelect: the button in the first cell says that its row is chosen. */
   selected?: string
   onSelect?: (key: string) => void
 }
@@ -41,7 +43,7 @@ export function DataTable<Row extends RowData>({ label, columns, rows, rowKey, s
       </TableHeader>
       <TableBody>
         {table.getRowModel().rows.map((row) => (
-          <TableRow key={row.id} aria-current={row.id === selected || undefined} className={onSelect && 'not-aria-current:hover:bg-accent'}>
+          <TableRow key={row.id} data-selected={row.id === selected || undefined} className={onSelect && 'not-data-selected:hover:bg-accent'}>
             {row.getAllCells().map((cell, index) => {
               const { accessorFn, columnDef } = cell.column
               const value: unknown = accessorFn && cell.getValue()
@@ -51,7 +53,7 @@ export function DataTable<Row extends RowData>({ label, columns, rows, rowKey, s
               if (index > 0) return <TableCell key={cell.id} header={header && <table.FlexRender header={header} />} className={columnDef.meta?.number ? numbers : ''}>{shown}</TableCell>
               return (
                 <TableRowHead key={cell.id}>
-                  {onSelect ? <button type="button" onClick={() => onSelect(row.id)} className="rounded-sm text-left font-sans text-link underline underline-offset-3 after:absolute after:inset-0">{shown}</button> : shown}
+                  {onSelect ? <PlainButton aria-current={row.id === selected || undefined} onClick={() => onSelect(row.id)} className="rounded-sm text-left font-sans text-link underline underline-offset-3 after:absolute after:inset-0">{shown}</PlainButton> : shown}
                 </TableRowHead>
               )
             })}

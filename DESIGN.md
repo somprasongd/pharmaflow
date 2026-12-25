@@ -105,6 +105,16 @@ typography:
     fontSize: 0.9375rem
     fontWeight: 400
     lineHeight: 1.4375rem
+  menu:
+    fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 0.9375rem
+    fontWeight: 400
+    lineHeight: 1.4375rem
+  menu-active:
+    fontFamily: '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif'
+    fontSize: 0.9375rem
+    fontWeight: 600
+    lineHeight: 1.4375rem
   body-sm:
     fontFamily: '"IBM Plex Sans Thai Looped", "Leelawadee UI", Tahoma, sans-serif'
     fontSize: 0.875rem
@@ -339,14 +349,14 @@ components:
   menu-item:
     backgroundColor: "{colors.bar}"
     textColor: "{colors.bar-foreground}"
-    typography: "{typography.body-md}"
+    typography: "{typography.menu}"
     rounded: "{rounded.md}"
     height: "{spacing.control-sm}"
     padding: 0 12px
   menu-item-active:
     backgroundColor: "{colors.bar-hover}"
     textColor: "{colors.action}"
-    typography: "{typography.button}"
+    typography: "{typography.menu-active}"
   table-header:
     backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
@@ -454,7 +464,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 ฟอนต์สองตัวจากตระกูลเดียวกัน ใช้ตามงาน ไม่ใช่ตามความชอบ ทั้งคู่ยังเป็นข้อเสนอ
 
-- **IBM Plex Sans Thai** ไม่มีหัว: หัวข้อ ปุ่ม ป้าย ตัวเลขใหญ่ กวาดตาเร็ว
+- **IBM Plex Sans Thai** ไม่มีหัว: หัวข้อ ปุ่ม ป้าย Menu ตัวเลขใหญ่ กวาดตาเร็ว
 - **IBM Plex Sans Thai Looped** มีหัว: ชื่อยา เนื้อหา ตาราง แยกตัวที่คล้ายกัน เช่น ด ค ต ได้ง่ายกว่า
 
 | ระดับ | ใช้กับ | คลาส |
@@ -471,7 +481,9 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 | `{typography.caption}` | คำอธิบายและวิธีแก้ใต้ช่องกรอก | `text-xs` |
 | `{typography.body-lg}` | ช่องยิง Barcode | `text-lg` |
 | `{typography.body}` | เนื้อหา ช่องกรอก | `text-base` |
-| `{typography.body-md}` | ตาราง Menu กล่องคำเตือน | `text-md` |
+| `{typography.body-md}` | ตาราง กล่องคำเตือน | `text-md` |
+| `{typography.menu}` | ชื่อหน้าใน Menu | `text-md` |
+| `{typography.menu-active}` | หน้าที่เปิดอยู่ใน Menu | `text-md` |
 | `{typography.body-strong}` | ชื่อยาในตะกร้า | `text-base` |
 | `{typography.body-sm}` | Lot วันหมดอายุ คำอธิบาย | `text-sm` |
 | `{typography.shortcut}` | คีย์ลัด เล็กสุดที่ใช้ได้ | `text-xs` |
@@ -542,6 +554,8 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **`button-icon`**: ต้องมี `aria-label` ทุกปุ่ม
 - **`shortcut-key`**: คีย์ลัดท้ายปุ่มที่ใช้บ่อย เช่น F4 เลี่ยง F1 F3 F5 F11 F12 เพราะเบราว์เซอร์ใช้อยู่
 
+ปุ่มทุกปุ่มไม่รับ Enter ที่กดค้าง เพราะ Enter ที่ยืนยันกล่องแล้วยังค้างอยู่จะกดปุ่มที่ได้โฟกัสกลับ แล้วเปิดกล่องเดิมซ้ำ
+
 ปุ่มที่กดไม่ได้ใช้พื้น `{colors.muted}` ตัวอักษร `{colors.muted-foreground}` และต้องเขียนเหตุผลไว้ข้างปุ่ม · ระหว่างบันทึก ปุ่มกดซ้ำไม่ได้และบอกว่ากำลังบันทึก
 
 ### ช่องกรอก
@@ -594,7 +608,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 
 **เครื่องยิง Barcode ห้ามยืนยันกล่องและห้ามเปลี่ยนตัวเลือกในกล่อง** เพราะเครื่องยิงพิมพ์รหัสเร็วแล้วกด Enter ให้เอง กล่องจึงไม่รับ Enter ที่ตามหลังคีย์ก่อนหน้าไม่ถึง 50 มิลลิวินาที และไม่รับ Enter ที่กดค้าง ช่องว่างในรหัสก็ไม่กดปุ่มหรือกาช่อง ส่วนกล่องเลือกในกล่องไม่รับการพิมพ์ตัวอักษรเพื่อหาตัวเลือก ใช้ลูกศรแทน กฎนี้กันไม่ได้เมื่อเครื่องยิงช้ากว่านั้นหรือตั้งให้เว้นจังหวะก่อน Enter และรหัสที่ยิงยังเข้าไปอยู่ในช่องที่โฟกัสอยู่
 
-ระหว่างบันทึก กล่องอยู่ที่เดิม ปิดและกดซ้ำไม่ได้ ถ้าบันทึกไม่สำเร็จกล่องยังเปิดอยู่ให้ลองใหม่
+ระหว่างบันทึก กล่องอยู่ที่เดิม ปิด กดซ้ำ และแก้ค่าในช่องไม่ได้ ถ้าบันทึกไม่สำเร็จกล่องยังเปิดอยู่ให้ลองใหม่
 
 ## Do's and Don'ts
 

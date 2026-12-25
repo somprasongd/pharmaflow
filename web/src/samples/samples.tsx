@@ -65,6 +65,14 @@ export function Samples() {
     close()
   }
   const same = { onConfirm: confirm, onCancel: close }
+  const choices = (
+    <>
+      <RadioField label="คืนเป็น" options={payments} value={payment} onChange={setPayment} />
+      <RadioField label="สภาพของ" options={conditions} value={condition} onChange={setCondition} />
+      <SelectField label="จำนวนที่คืน" options={amounts} value={amount} onChange={setAmount} />
+      <CheckboxField label="รับของคืนแล้ว" checked={returned} onChange={setReturned} />
+    </>
+  )
 
   return (
     <main className="samples">
@@ -118,15 +126,8 @@ export function Samples() {
 
       {open === 'plain' && <ConfirmDialog title="ยกเลิกบิลตัวอย่าง?" description="บิลเดิมยังดูได้" confirm="ยกเลิกบิล คืน 135.00" cancel="ไม่ยกเลิก" {...same} />}
       {open === 'reason' && <ConfirmDialog title="ยกเลิกบิลตัวอย่าง?" confirm="ยกเลิกบิล คืน 135.00" cancel="ไม่ยกเลิก" {...same}><TextField label="เหตุผล" name="reason" required /></ConfirmDialog>}
-      {open === 'choice' && (
-        <ConfirmDialog title="คืนเงินตัวอย่าง" confirm="คืนเงิน 90.00" {...same}>
-          <RadioField label="คืนเป็น" options={payments} value={payment} onChange={setPayment} />
-          <RadioField label="สภาพของ" options={conditions} value={condition} onChange={setCondition} />
-          <SelectField label="จำนวนที่คืน" options={amounts} value={amount} onChange={setAmount} />
-          <CheckboxField label="รับของคืนแล้ว" checked={returned} onChange={setReturned} />
-        </ConfirmDialog>
-      )}
-      {open === 'slow' && <ConfirmDialog title="บันทึกตัวอย่าง?" confirm="บันทึก" {...same} />}
+      {open === 'choice' && <ConfirmDialog title="คืนเงินตัวอย่าง" confirm="คืนเงิน 90.00" {...same}>{choices}</ConfirmDialog>}
+      {open === 'slow' && <ConfirmDialog title="บันทึกตัวอย่าง?" confirm="บันทึก" {...same}><TextField label="เหตุผล" />{choices}</ConfirmDialog>}
       {open === 'sheet' && (
         <Sheet open onOpenChange={close}>
           <SheetContent aria-label="แผงตัวอย่าง" className="samples-bar on-plum">

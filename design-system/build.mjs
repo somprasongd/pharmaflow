@@ -73,7 +73,8 @@ const measure = (theme, mode) => {
 const pairs = measure('mangosteen', 'light')
 const all = themes.flatMap((t) => ['light', 'dark'].flatMap((mode) => measure(t.id, mode)))
 
-const failed = all.filter((p) => p.value < p.min)
+// เขียนกลับด้านไว้ เพราะสีที่คำนวณไม่ได้ให้ค่า NaN ซึ่งไม่น้อยกว่าเลขใด
+const failed = all.filter((p) => !(p.value >= p.min))
 if (failed.length) {
   for (const p of failed) console.error(`ชัดไม่พอ: ${p.theme} ${p.mode} ${p.use} ${p.fg} บน ${p.bg} = ${p.value.toFixed(2)} ต้อง ${p.min}`)
   process.exit(1)

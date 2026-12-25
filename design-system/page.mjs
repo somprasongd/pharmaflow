@@ -23,7 +23,7 @@ const btn = {
   outline: `${base} h-control px-4 border border-input bg-card text-foreground hover:bg-secondary hover:text-secondary-foreground`,
   ghost: `${base} h-control px-4 text-foreground hover:bg-secondary hover:text-secondary-foreground`,
   small: `${base} h-control-sm px-3 text-sm border border-input bg-card text-foreground hover:bg-secondary hover:text-secondary-foreground`,
-  icon: `${base} size-control text-muted-foreground hover:bg-accent hover:text-link`,
+  icon: `${base} size-control text-muted-foreground hover:bg-secondary hover:text-secondary-foreground`,
 }
 const field = 'h-control w-full rounded-md border border-input bg-card px-3 text-base placeholder:text-muted-foreground disabled:bg-muted disabled:text-muted-foreground'
 const label = 'mb-1 block font-display text-sm font-semibold'
@@ -99,7 +99,7 @@ const line = (n, name, unit, qty, price, meta, extra = '') => `<li class="border
 <span class="text-sm text-muted-foreground">${n}</span>
 <p class="truncate font-semibold">${name}</p>
 <select aria-label="หน่วยของ ${name}" class="h-control-sm rounded-md border border-input bg-card px-2 text-sm"><option>${unit}</option></select>
-<div class="flex items-center"><button type="button" data-step="-1" aria-label="ลด ${name}" class="size-control-sm rounded-l-md border border-input hover:bg-accent">−</button><output class="flex h-control-sm w-11 items-center justify-center border-y border-input font-semibold tabular-nums">${qty}</output><button type="button" data-step="1" aria-label="เพิ่ม ${name}" class="size-control-sm rounded-r-md border border-input hover:bg-accent">+</button></div>
+<div class="flex items-center"><button type="button" data-step="-1" aria-label="ลด ${name}" class="size-control-sm rounded-l-md border border-input hover:bg-secondary hover:text-secondary-foreground">−</button><output class="flex h-control-sm w-11 items-center justify-center border-y border-input font-semibold tabular-nums">${qty}</output><button type="button" data-step="1" aria-label="เพิ่ม ${name}" class="size-control-sm rounded-r-md border border-input hover:bg-secondary hover:text-secondary-foreground">+</button></div>
 <span data-sum class="text-right font-display text-lg font-semibold tabular-nums"></span>
 <button type="button" aria-label="ฉลากของ ${name}" class="${btn.icon}">${icon.tag()}</button>
 </div>

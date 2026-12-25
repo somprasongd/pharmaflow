@@ -27,7 +27,7 @@ export function TableHead({ className = '', ...rest }: ComponentProps<'th'>) {
 }
 
 export function TableRow({ className = '', ...rest }: ComponentProps<'tr'>) {
-  return <tr data-slot="table-row" {...rest} className={`relative border-b border-border last:border-b-0 aria-current:bg-secondary max-md:flex max-md:flex-col max-md:gap-0.5 max-md:px-4 max-md:py-3 ${className}`} />
+  return <tr data-slot="table-row" {...rest} className={`relative border-b border-border last:border-b-0 data-selected:bg-secondary max-md:flex max-md:flex-col max-md:gap-0.5 max-md:px-4 max-md:py-3 ${className}`} />
 }
 
 /** The first cell, which names the row. */

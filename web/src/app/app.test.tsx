@@ -11,7 +11,8 @@ import { allRights, menuFor, type Right } from './menu'
 // The rows of the table in docs/design/03-screens-permissions.md section 3 that decide which pages show.
 const owner: Right[] = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'view-cost', 'adjust-stock', 'receive-goods', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'manage-shop']
 const pharmacist: Right[] = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'adjust-stock', 'receive-goods', 'count-stock', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace']
-const assistant: Right[] = ['sell', 'receive-goods', 'count-stock', 'view-customers', 'view-sales-report']
+// Of the sales report an assistant sees only today, which comes with the right to sell.
+const assistant: Right[] = ['sell', 'receive-goods', 'count-stock', 'view-customers']
 const accountant: Right[] = ['view-cost', 'pay-suppliers', 'view-sales-report', 'view-drug-register']
 
 const everything = [
@@ -191,14 +192,25 @@ test('menu/S13 going back in the browser closes the whole menu, and the focus go
   await expect.poll(() => document.activeElement).toBe(find('main'))
 })
 
-const only = (right: Right) => pagesFor([right]).slice(2)
-test('menu/S14 one right is enough for every page where it does its work', () => {
-  expect(only('sell')).toEqual(['ขายยา', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'])
-  expect(only('refund')).toEqual(['บิล'])
-  expect(only('manage-cash')).toEqual(['รอบขาย'])
-  expect(only('edit-products')).toEqual(['รายการสินค้า', 'เครื่องมือข้อมูล'])
-  expect(only('edit-prices')).toEqual(['รายการสินค้า'])
-  expect(only('classify-drugs')).toEqual(['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'])
-  expect(only('adjust-stock')).toEqual(['Lot และวันหมดอายุ'])
-  expect(only('view-cost')).toEqual(['บิล'])
+// Every right and the pages where it does its work. The type check stops when one is missing.
+const pagesOf: Record<Right, string[]> = {
+  sell: ['ขายยา', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'],
+  refund: ['บิล'],
+  'manage-cash': ['รอบขาย'],
+  'edit-products': ['รายการสินค้า', 'เครื่องมือข้อมูล'],
+  'edit-prices': ['รายการสินค้า'],
+  'classify-drugs': ['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
+  'view-cost': ['บิล'],
+  'receive-goods': ['รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
+  'adjust-stock': ['Lot และวันหมดอายุ'],
+  'count-stock': ['อุณหภูมิ'],
+  'pay-suppliers': ['ใบรับและเจ้าหนี้', 'ผู้ขาย'],
+  'view-customers': ['บิล', 'ลูกค้าและสมาชิก'],
+  'view-sales-report': ['ยอดขาย'],
+  'view-drug-register': ['ขย.'],
+  'track-and-trace': ['Track and Trace'],
+  'manage-shop': ['เครื่องมือข้อมูล', 'ร้าน เครื่อง และระบบ', 'พนักงาน'],
+}
+test.each([...allRights])('menu/S14 the right %s is enough for every page where it does its work', (right) => {
+  expect(pagesFor([right])).toEqual(['Dashboard', 'งานค้าง', ...pagesOf[right]])
 })

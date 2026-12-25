@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton } from './button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './dialog'
+import { Saving } from './saving'
 
 type ConfirmDialogProps = {
   title: string
@@ -51,7 +52,7 @@ export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่
           {(description || children) && (
             <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
               {description && <DialogDescription>{description}</DialogDescription>}
-              {children}
+              <Saving value={busy}>{children}</Saving>
             </div>
           )}
           <DialogFooter>

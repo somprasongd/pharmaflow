@@ -1,7 +1,8 @@
+import { parseSync, Visitor } from 'vite'
 import { expect, test } from 'vitest'
 
 // The text of every file that ends up in the app, so a rule also holds for screens written later.
-const files = Object.entries(import.meta.glob<string>(['/index.html', '/src/**/*.{ts,tsx,css}', '!/src/**/*.test.*', '!/src/ui/testing.tsx', '!/src/api/**'], { query: '?raw', import: 'default', eager: true }))
+const files = Object.entries(import.meta.glob<string>(['/index.html', '/src/**/*.{ts,tsx,js,jsx,mjs,css}', '!/src/**/*.test.*', '!/src/ui/testing.tsx', '!/src/api/**'], { query: '?raw', import: 'default', eager: true }))
 
 // Every style sheet the app may import: ours, those of the design system and those of libraries.
 const sheets = Object.fromEntries(
@@ -32,47 +33,46 @@ test('reads the files of the app', () => {
   expect(inApp).toEqual(expect.arrayContaining(['src/app/styles.css', 'design-system/tokens.css', 'design-system/themes.css', 'node_modules/tailwindcss/index.css']))
 })
 
-/** What an element is given, without the values: those are in quotes or braces, and may have a > in them. */
-function given(text: string) {
-  let names = ''
-  let quote = ''
-  let depth = 0
-  for (const char of text) {
-    if (quote) quote = char === quote ? '' : quote
-    else if (char === '{') depth++
-    else if (char === '}') depth--
-    else if (depth) continue
-    else if (char === '"' || char === "'") quote = char
-    else if (char === '>') break
-    else names += char
-  }
-  return names
+/** The elements in this file that can be pressed, wherever they are. */
+function pressed(text: string, file = 'file.tsx') {
+  const { program, errors } = parseSync(file, text)
+  if (errors.length > 0) throw new Error(`cannot read ${file}: ${errors[0]?.message}`)
+  const tags: string[] = []
+  new Visitor({
+    JSXOpeningElement({ name, attributes }) {
+      const names = attributes.map((each) => (each.type === 'JSXAttribute' && each.name.type === 'JSXIdentifier' ? each.name.name : ''))
+      if (name.type === 'JSXIdentifier' && /^[a-z]/.test(name.name) && names.some((each) => /^on(Click|DoubleClick|Pointer\w+|Mouse\w+)$/.test(each))) tags.push(name.name)
+    },
+  }).visit(program)
+  return tags
 }
-/** The elements in this text that can be pressed, also inside a value of another one. */
-const pressed = (text: string) =>
-  [...text.matchAll(/<([a-z]\w*)\b/g)].filter(({ 0: start, index }) => /\bon(Click|DoubleClick|Pointer\w+|Mouse\w+)=/.test(given(text.slice(index + start.length)))).map(([, tag]) => tag)
 
 test('ui/S1 only elements that the keyboard reaches can be pressed', () => {
-  expect(files.flatMap(([file, text]) => pressed(text).filter((tag) => !/^(button|a|input|select)$/.test(tag ?? '')).map((tag) => `${file} ${tag}`))).toEqual([])
+  const scripts = files.filter(([file]) => /\.[jt]sx?$|\.mjs$/.test(file))
+  expect(scripts.length).toBeGreaterThan(20)
+  expect(scripts.flatMap(([file, text]) => pressed(text, file).filter((tag) => !/^(button|a|input|select)$/.test(tag)).map((tag) => `${file} ${tag}`))).toEqual([])
 })
 
 test('ui/S1 every way to write an element that can be pressed is found', () => {
   const ways = [
-    '<div onClick={open}>',
-    '<div className="[&>svg]:size-4" onClick={open}>',
-    "<div className='[&>svg]:size-4' onClick={open}>",
-    '<div className={`[&>svg]:size-4 ${look}`} onClick={open}>',
-    '<div ref={(it) => keep(it)} onClick={open}>',
-    '<div\n  className="a > b"\n  onPointerDown={open}\n>',
-    '<div data-x={a > b} onClick={open}>',
-    '<div className={count > 0 ? "a" : `b ${c}`} style={{ width: a > b ? 1 : 2 }} onClick={open}>',
+    '<div onClick={open} />',
+    '<div className="[&>svg]:size-4" onClick={open} />',
+    '<div className={`[&>svg]:size-4 ${look}`} onClick={open} />',
+    '<div ref={(it) => keep(it)} onClick={open} />',
+    '<div\n  className="a > b"\n  onPointerDown={open}\n/>',
+    '<div data-x={"}"} onClick={open} />',
+    '<div title={/* don\'t */ `${name}\'s`} onClick={open} />',
+    '<div {...rest} onMouseUp={open}><b /></div>',
     '<Card action={<div onClick={open} />} />',
   ]
   for (const way of ways) expect(pressed(way), way).toEqual(['div'])
-  expect(pressed('<div className="a"><button onClick={open}>')).toEqual(['button'])
-  expect(pressed('<button icon={<div onClick={open} />} onClick={open}>')).toEqual(['button', 'div'])
-  expect(pressed('<Button onClick={open}>')).toEqual([])
-  expect(pressed('<div className={a > b ? c : d}><Button onClick={open}>')).toEqual([])
+  expect(pressed('<button icon={<div onClick={open} />} onClick={open} />').toSorted()).toEqual(['button', 'div'])
+  expect(pressed('<div className={a > b ? c : d}><Button onClick={open} /></div>')).toEqual([])
+})
+
+test('ui/S1 only the parts for buttons write a button of their own', () => {
+  // The others get it from there, so all of them ignore an Enter that is held down.
+  expect(files.filter(([, text]) => /<button\b/.test(text)).map(([file]) => file)).toEqual(['/src/ui/button.tsx'])
 })
 
 const noRing = /\boutline-(none|hidden|0)\b|outline(-width|-style)?:\s*(none|0)/
@@ -123,8 +123,14 @@ test('ui/S8 every way to write a colour is found', () => {
   expect(found(new RegExp(`${status.source}|${raw.source}`, 'i'), ['text-[1.5rem]', 'max-w-[26rem]', 'text-foreground', 'bg-primary', '[scrollbar-color:var(--bar-hover)_transparent]', 'fill="none"', 'stroke="currentColor"', 'border-l-3', 'unblock', 'text-(length:--control)'])).toEqual([])
 })
 
+const internet = /((?:https?|wss?):|["'`(]\s*)\/\/[\w.-]+/
+test('ui/S12 every way to write an address on the internet is found', () => {
+  const ways = ['https://a.example/x.js', 'http://a.example', 'new WebSocket("wss://a.example")', 'ws://a.example', "'//a.example/x.js'", '"//a.example"', '`//a.example/${name}`', 'url(//a.example/x.woff2)', 'url( //a.example)']
+  expect(found(internet, ways)).toEqual(ways)
+  expect(found(internet, ['// a comment', 'open() // then', '"/assets/x.js"', '`/api/${id}`', 'a.replace(/\\//g, "")'])).toEqual([])
+})
+
 test('ui/S12 nothing comes from the internet', () => {
-  const internet = /(https?:|["'(]\s*)\/\/[\w.-]+/
   expect(using(internet)).toEqual([])
   expect(inApp.filter((sheet) => internet.test(sheets[sheet] ?? ''))).toEqual([])
   // Whatever a style sheet loads is packed next to it.

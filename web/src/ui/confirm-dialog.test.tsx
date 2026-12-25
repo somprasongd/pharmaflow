@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { act, type ReactNode } from 'react'
+import { act, useState, type ReactNode } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { Button } from './button'
 import { ConfirmDialog } from './confirm-dialog'
+import { columnsOf, DataTable } from './data-table'
 import { CheckboxField, RadioField, SelectField, TextField } from './form-fields'
-import { click, find, mount, press, scan } from './testing'
+import { choose, click, find, mount, press, scan } from './testing'
 
 const onConfirm = vi.fn<() => void | Promise<void>>()
 const onCancel = vi.fn()
@@ -134,11 +136,14 @@ test('ui/S13 a barcode does not confirm, wherever the focus is', async () => {
 test.each(kinds)('ui/S13 a barcode does not confirm or change %s', async (_, field, control) => {
   await mount(withField(field()))
   const typed = control === 'input'
-  for (const code of ['1000', '00 00', '0000000', '1 1']) {
+  const codes = ['1000', '00 00', '0000000', '1 1']
+  for (const code of codes) {
     find(`[role=dialog] ${control}`).focus()
     await scan(code)
   }
-  if (!typed) expect(onChange).not.toHaveBeenCalled()
+  // A text field takes the whole code, also the spaces in it.
+  if (typed) expect(find<HTMLInputElement>('[role=dialog] input').value).toBe(codes.join(''))
+  else expect(onChange).not.toHaveBeenCalled()
   expect(onConfirm).not.toHaveBeenCalled()
   expect(onCancel).not.toHaveBeenCalled()
 })
@@ -178,6 +183,37 @@ test('ui/S13 an Enter that is still held down does not confirm, and a new one do
   expect(onConfirm).toHaveBeenCalledOnce()
 })
 
+// Everything that can open a dialog and has the focus again after it.
+const row = columnsOf<{ id: string }>()
+const columns = row.columns([row.accessor('id', { header: 'บิล' })])
+const openers: [name: string, opener: (open: () => void) => ReactNode][] = [
+  ['a button', (open) => <Button onClick={open}>ยกเลิกบิล</Button>],
+  ['a row', (open) => <DataTable label="บิล" columns={columns} rows={[{ id: 'บิล 1' }]} rowKey={({ id }) => id} onSelect={open} />],
+]
+function Opened({ opener }: { opener: (open: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return <>{opener(() => setOpen(true))}{open && <ConfirmDialog title="?" confirm="ยืนยัน" onConfirm={() => { onConfirm(); setOpen(false) }} onCancel={onCancel}><TextField label="เหตุผล" /></ConfirmDialog>}</>
+}
+
+test.each(openers)('ui/S13 an Enter that confirmed and is still held down does not press %s that opened the dialog', async (_, opener) => {
+  await mount(<Opened opener={opener} />)
+  find('button').focus()
+  await press('Enter')
+  expect(document.activeElement).toBe(find('[role=dialog] input'))
+  await press('Enter')
+  await expect.poll(() => document.activeElement).toBe(find('button'))
+  for (let time = 0; time < 5; time++) await press('Enter', { repeat: true, after: 33 })
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(onConfirm).toHaveBeenCalledOnce()
+  // A new press of either key still works.
+  for (const key of ['Enter', ' ']) {
+    await press(key)
+    expect(document.querySelector('[role=dialog]')).not.toBeNull()
+    await press('Enter')
+    await expect.poll(() => document.activeElement).toBe(find('button'))
+  }
+})
+
 test('ui/S13 after a barcode a person can still confirm', async () => {
   await mount(plain)
   await scan()
@@ -209,6 +245,28 @@ test('ui/S14 work that takes time starts once, and the dialog stays until it end
   expect(button('ยกเลิกบิล').getAttribute('aria-disabled')).not.toBe('true')
   await press('Escape')
   expect(onCancel).toHaveBeenCalledOnce()
+})
+
+test.each(kinds)('ui/S14 while the work goes on nobody can change %s, and the focus stays there', async (_, field, control) => {
+  let finish = nothing
+  onConfirm.mockReturnValue(new Promise((done) => { finish = done }))
+  await mount(withField(field()))
+  const element = find<HTMLInputElement>(`[role=dialog] ${control}`)
+  const change = async () => {
+    if (element instanceof HTMLSelectElement) await choose(element, '10')
+    else await press(control === 'input' ? 'ก' : ' ')
+  }
+  await press('Enter')
+  await change()
+  await click(element)
+  expect(onChange).not.toHaveBeenCalled()
+  if (control === 'input') expect(element.value).toBe('')
+  expect(document.activeElement).toBe(element)
+
+  await act(async () => finish())
+  await change()
+  if (control === 'input') expect(element.value).toBe('ก')
+  else expect(onChange).toHaveBeenCalled()
 })
 
 test('ui/S14 after work that failed the dialog is still there for another try', async () => {
