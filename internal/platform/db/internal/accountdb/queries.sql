@@ -73,10 +73,15 @@ where n.nspname = 'public' and c.relname = 'goose_db_version' and pg_get_userbyi
 select exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relname = 'goose_db_version');
 
+-- name: HasExtensions :one
+-- False also when none is named.
+select coalesce(bool_and(exists (select from pg_catalog.pg_extension e where e.extname = wanted.extension)), false)::bool
+from unnest(sqlc.arg(names)::text[]) wanted (extension);
+
 -- name: OwnerMustRun :many
 -- The owner of the database and all that this account must run before an account that is not the owner can migrate:
--- the right to create schemas and extensions, when a missing migration does that, the right to create the first table
--- in public, and the right that CloseDatabase cannot take away.
+-- the right to create schemas and extensions, when a missing migration does that (needsCreate in db.go), the right to
+-- create the first table in public, and the right that CloseDatabase cannot take away.
 select format('%s รัน: %s', pg_get_userbyid(d.datdba), must.run)::text from pg_catalog.pg_database d
   cross join (select not exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relname = 'goose_db_version') as is_first) this

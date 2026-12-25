@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
-	"regexp"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -36,6 +34,12 @@ const restore = "ให้กู้จากไฟล์สำรองลงฐ
 
 var app = "pharmaflow_app" // the account of the server. The migrations have the same name.
 
+// needsCreate names the versions after the first migrate that need the right to create in the database: those that add
+// a schema or an extension. The owner of the tables may have had it only that once. A version that only adds extensions
+// names them, because it needs no right for those that the owner of the database already added. PostgreSQL itself
+// tells the test of db/S24 what belongs here.
+var needsCreate = map[int64][]string{}
+
 var migrations fs.FS = files.Migrations // a test adds its own
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
@@ -50,7 +54,8 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies every migration that is missing and returns how many it applied. The account of
+// Migrate applies every migration that is missing and returns how many it applied, or 0 when one of them
+// fails: those before it stay applied, and the next run goes on from there. The account of
 // pool becomes the owner of the tables, so the server must use another one: pharmaflow_app. It returns
 // ErrNoRights or ErrNoRowSecurity, as Check does, for a database that the server would refuse for that.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
@@ -77,7 +82,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 			return 0, errors.Join(fmt.Errorf("%w %s", ErrNotOwner, other[0]), err)
 		}
 	}
-	creates, err := createsSchema(ctx, account, p)
+	creates, err := mustCreate(ctx, account, p)
 	if err != nil {
 		return 0, err
 	}
@@ -99,16 +104,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	return len(done), whole(ctx, account) // or this says that all is well and the server does not start
 }
 
-var (
-	// the way back and the comments, which do not run
-	notRun   = regexp.MustCompile(`(?s)-- \+goose Down.*|--[^\n]*|/\*.*?\*/`)
-	creating = regexp.MustCompile(`(?i)\bcreate\s+(schema|extension)\b`)
-)
-
-// createsSchema reports whether a missing migration creates a schema or an extension. PostgreSQL then asks for a
-// right on the database, which the owner of the tables may have had only for the first migrate. It reads the SQL
-// files, so it does not see what a migration written in Go creates.
-func createsSchema(ctx context.Context, account *accountdb.Queries, p *goose.Provider) (bool, error) {
+// mustCreate reports whether a missing migration needs the right to create in the database.
+func mustCreate(ctx context.Context, account *accountdb.Queries, p *goose.Provider) (bool, error) {
 	if old, err := account.HasVersions(ctx); err != nil || !old {
 		return true, err
 	}
@@ -117,15 +114,12 @@ func createsSchema(ctx context.Context, account *accountdb.Queries, p *goose.Pro
 		return false, err
 	}
 	for _, one := range all {
-		if one.State != goose.StatePending || one.Source.Type != goose.TypeSQL {
+		extensions, listed := needsCreate[one.Source.Version]
+		if !listed || one.State != goose.StatePending {
 			continue
 		}
-		text, err := fs.ReadFile(migrations, path.Join("migrations", one.Source.Path))
-		if err != nil {
-			return false, err
-		}
-		if creating.Match(notRun.ReplaceAll(text, nil)) {
-			return true, nil
+		if there, err := account.HasExtensions(ctx, extensions); err != nil || !there {
+			return true, err
 		}
 	}
 	return false, nil

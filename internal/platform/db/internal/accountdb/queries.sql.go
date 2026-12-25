@@ -29,6 +29,19 @@ func (q *Queries) HasAccount(ctx context.Context, name string) (bool, error) {
 	return exists, err
 }
 
+const hasExtensions = `-- name: HasExtensions :one
+select coalesce(bool_and(exists (select from pg_catalog.pg_extension e where e.extname = wanted.extension)), false)::bool
+from unnest($1::text[]) wanted (extension)
+`
+
+// False also when none is named.
+func (q *Queries) HasExtensions(ctx context.Context, names []string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasExtensions, names)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasVersions = `-- name: HasVersions :one
 select exists (select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relname = 'goose_db_version')
@@ -157,8 +170,8 @@ type OwnerMustRunParams struct {
 }
 
 // The owner of the database and all that this account must run before an account that is not the owner can migrate:
-// the right to create schemas and extensions, when a missing migration does that, the right to create the first table
-// in public, and the right that CloseDatabase cannot take away.
+// the right to create schemas and extensions, when a missing migration does that (needsCreate in db.go), the right to
+// create the first table in public, and the right that CloseDatabase cannot take away.
 func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, ownerMustRun, arg.Creates, arg.App)
 	if err != nil {
