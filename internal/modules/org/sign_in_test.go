@@ -614,7 +614,7 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	}
 	answer := make(chan error, 1)
 	go func() { answer <- s.unlock(t.Context(), at, helper, wrongPIN) }()
-	defer hold.Rollback(context.Background())
+	defer func() { _ = hold.Rollback(context.Background()) }()
 	waits := "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())"
 	for rows(t, owner, waits) != "1" {
 		select {
