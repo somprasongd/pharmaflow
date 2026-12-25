@@ -226,7 +226,13 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() { _ = c.app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
-	defer func() { _ = c.app.Shutdown() }()
+	var opened []net.Conn
+	defer func() {
+		for _, conn := range opened { // first, or the server waits for them
+			_ = conn.Close()
+		}
+		_ = c.app.Shutdown()
+	}()
 	for size, want := range map[int]int{1 << 20: http.StatusCreated, 1<<20 + 1: http.StatusRequestEntityTooLarge} {
 		text := form(role, "")
 		if want == http.StatusCreated {
@@ -238,6 +244,7 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		opened = append(opened, conn)
 		if _, err := fmt.Fprintf(conn, "POST /api/staff HTTP/1.1\r\nHost: shop.test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, text); err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +253,7 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SYS-02/S27 %d bytes: %v", size, err)
 		}
-		_, _ = res.Body.Close(), conn.Close()
+		_ = res.Body.Close()
 		if res.StatusCode != want {
 			t.Errorf("SYS-02/S27 %d bytes: %d, want %d", size, res.StatusCode, want)
 		}
