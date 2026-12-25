@@ -65,3 +65,27 @@ test('merge/S8 others who push at the same time', async (t) => {
   assert.equal((await m.merge()).asChecked, false)
   assert.match(m.lines.at(-1), /ยังไม่ได้ตรวจ/)
 })
+
+test('gate/S38 make merge waits only before a gate runs again, and takes in main after that', async (t) => {
+  const still = await ready(t)
+  await still.merge({ turn: () => assert.fail('waited for nothing') })
+  const w = await ready(t)
+  w.onMain({ 'docs/one.md': 'x\n' })
+  w.ran.length = 0
+  let turns = 0
+  // Another work is merged meanwhile. The turn stays, so it is not asked for again.
+  await w.merge({ turn: async () => { if (turns++) return false; assert.deepEqual(w.ran, []); w.onMain({ 'docs/two.md': 'x\n' }); return true } })
+  assert.equal(turns, 1)
+  assert.equal(w.git('show', 'origin/main:docs/two.md'), 'x\n')
+  const dirty = await ready(t)
+  dirty.onMain({ 'docs/one.md': 'x\n' })
+  await assert.rejects(dirty.merge({ turn: async () => { dirty.write('docs/later.md', 'x\n'); return true } }), /ยังไม่ commit/)
+  assert.equal(dirty.git('diff', '--cached', '--name-only'), '')
+  // Whatever turn() says: it can give up waiting too.
+  for (const change of [(m) => m.git('switch', '--quiet', '--create', 'other'), (m) => { m.write('docs/later.md', 'x\n'); m.commit('later') }]) {
+    const m = await ready(t)
+    m.onMain({ 'docs/one.md': 'x\n' })
+    await assert.rejects(m.merge({ turn: async () => { change(m); return false } }), /เปลี่ยนไประหว่างรอ/)
+    assert.deepEqual([m.calls, m.onGitHub('work'), m.onGitHub('other')], [[], '', ''])
+  }
+})

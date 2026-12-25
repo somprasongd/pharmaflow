@@ -93,6 +93,18 @@ test('chores/S12 the command itself runs the tools of the repo', (t) => {
   assert.match(stderr, /หยุดที่ขั้น "make verify"/)
 })
 
+test('gate/S38 make ready looks at the files and at main after the wait', async (t) => {
+  const w = work(t)
+  const calls = []
+  const run = (turn) => ready(w.root, { turn, tool: (name) => { calls.push(name); return 0 }, log: () => {} }).then(() => '', (e) => e.message)
+  assert.equal(await run(async () => { assert.deepEqual(calls, []); w.onMain({ 'docs/new.md': 'new\n' }); return true }), '')
+  assert.equal(w.git('rev-parse', 'HEAD^2').trim(), w.onGitHub('main'))
+  assert.deepEqual(calls, ['verify', 'review'])
+  assert.match(await run(async () => { w.write('docs/later.md', 'x\n'); return true }), /ยังไม่ commit/)
+  assert.equal(calls.length, 2)
+  assert.match(await run(() => assert.fail('waited for nothing')), /ยังไม่ commit/)
+})
+
 const names = ['CMD', 'TREE', 'FILE', 'ISSUE', 'COMMENT', 'DIR', 'DB', 'WORKERS']
 const values = Object.fromEntries(names.map((name) => [name, `outer ${name}`]))
 
