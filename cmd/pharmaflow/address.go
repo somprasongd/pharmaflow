@@ -58,14 +58,17 @@ type refused struct {
 	cause   error // for the log, which shows no text of it
 }
 
-func (r *refused) Unwrap() []error { return []error{r.why, r.cause} }
+func (r *refused) Unwrap() []error {
+	if pg := answer(r.cause); pg != nil {
+		return []error{r.why, pg, r.cause} // the log shows the code of the first one
+	}
+	return []error{r.why, r.cause}
+}
 
 func (r *refused) Error() string {
 	text := "เข้าฐานข้อมูลที่ตั้งใน " + r.setting + " ไม่ได้ (failed to connect): " + r.why.Error()
-	if connect, ok := errors.AsType[*pgconn.ConnectError](r.cause); ok {
-		if pg, ok := errors.AsType[*pgconn.PgError](connect); ok {
-			text += " (รหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก") + ")"
-		}
+	if pg := answer(r.cause); pg != nil {
+		text += " (รหัส " + cmp.Or(log.Code(pg), "ที่ไม่รู้จัก") + ")"
 	}
 	if r.at.Hosts != "" {
 		text += " · เครื่อง " + r.at.Hosts
@@ -79,8 +82,22 @@ func (r *refused) Error() string {
 	return text + dbaddress.Format
 }
 
-// reach is how long the database may take to let us in.
+// reach is how long each step may take when the address does not say: to find a name, to be let in at one address of
+// it, and to get a first answer there.
 var reach = 10 * time.Second
+
+// The driver tries every address of a name, with TLS and then all of them again without, and gives each its own time.
+// So these only end what is not a normal setup. They are in docs/design/07-self-hosting.md section 8.
+const (
+	longest = time.Hour // for one step
+	steps   = 20        // for one host: twice to find the name, and twice for each of nine addresses
+)
+
+// starting is how long all questions to the database may take before the server listens. A database can let us in and
+// go silent after that.
+var starting = time.Minute
+
+var lookup pgconn.LookupFunc = net.DefaultResolver.LookupHost
 
 // within opens the database in the setting for work, and closes it.
 func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error) error {
@@ -92,16 +109,20 @@ func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error)
 	if err != nil {
 		return err
 	}
-	soon, cancel := context.WithTimeout(ctx, reach)
+	wait := min(cmp.Or(at.Wait, reach), longest)
+	soon, cancel := context.WithTimeout(ctx, steps*wait*time.Duration(at.Count))
 	defer cancel()
-	pool, err := db.Open(soon, address)
+	pool, err := db.Open(soon, address, wait, lookup)
 	if err == nil {
 		defer shut(ctx, pool)
 		err = work(pool)
 	}
+	if errors.Is(err, errLate) { // it let us in, and then a question got no answer
+		return &refused{setting, at, errLate, err}
+	}
 	// also later: a connection that was lost is opened again
 	if connect, failed := errors.AsType[*pgconn.ConnectError](err); failed {
-		return &refused{setting, at, reason(connect, strings.Contains(at.Hosts, ",")), err}
+		return &refused{setting, at, reason(connect, at.Count > 1), err}
 	}
 	if pool == nil && errors.Is(err, context.DeadlineExceeded) { // the pool gave up, without a reason of the driver
 		return &refused{setting, at, errLate, err}
@@ -109,22 +130,43 @@ func within(ctx context.Context, setting string, work func(*pgxpool.Pool) error)
 	return err
 }
 
+// answer is what PostgreSQL said when it did not let us in, or nil. When several did, it is one that does not get
+// better by itself.
+func answer(err error) (first *pgconn.PgError) {
+	connect, ok := errors.AsType[*pgconn.ConnectError](err)
+	if !ok {
+		return nil
+	}
+	for _, one := range outcomes(connect) {
+		pg, ok := errors.AsType[*pgconn.PgError](one)
+		if ok && !errors.Is(said(pg), errBusy) {
+			return pg
+		}
+		first = cmp.Or(first, pg)
+	}
+	return first
+}
+
+func said(pg *pgconn.PgError) error {
+	switch pg.Code {
+	case "3D000":
+		return errNoDatabase
+	case "28000", "28P01":
+		return errLogin
+	case "42501":
+		return errRight
+	case "53300", "57P03", "57P01":
+		return errBusy
+	case "42704", "22023", "55P02":
+		return errSetting
+	}
+	return errOther
+}
+
 // reason is why no connection was made. The driver tried every address of every host.
 func reason(err error, manyHosts bool) error {
-	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
-		switch pg.Code {
-		case "3D000":
-			return errNoDatabase
-		case "28000", "28P01":
-			return errLogin
-		case "42501":
-			return errRight
-		case "53300", "57P03", "57P01":
-			return errBusy
-		case "42704", "22023", "55P02":
-			return errSetting
-		}
-		return errOther
+	if pg := answer(err); pg != nil {
+		return said(pg)
 	}
 	for _, kind := range []error{pgconn.ErrReadOnlyConnection, pgconn.ErrReadWriteConnection, pgconn.ErrPrimaryConnection, pgconn.ErrStandbyConnection} {
 		if errors.Is(err, kind) {
@@ -137,17 +179,38 @@ func reason(err error, manyHosts bool) error {
 	if manyHosts {
 		order = []error{errTalk, errNoHost, errNoAnswer, errLate}
 	}
-	found := each(err)
-	if len(found) == 0 {
-		found = []error{err}
-	}
-	for i, one := range found {
-		found[i] = missed(one)
+	var found []error
+	for _, one := range outcomes(err) {
+		found = append(found, missed(one))
 	}
 	return order[slices.IndexFunc(order, func(why error) bool { return slices.Contains(found, why) })]
 }
 
-// each is why each address failed, which the driver joins into one error.
+// outcomes is why each address failed in the end. The driver asks first with TLS and then without, unless the address
+// wants only one of them: that there is no TLS is then no reason, but what came after it. What PostgreSQL itself said
+// stays, unless it only said that nobody may enter in that way, which is 28000.
+func outcomes(err error) (last []error) {
+	all := each(err)
+	if len(all) == 0 {
+		return []error{err}
+	}
+	at := map[string]int{}
+	for _, one := range all {
+		i, before := at[place(one)]
+		if !before {
+			at[place(one)] = len(last)
+			last = append(last, one)
+			continue
+		}
+		pg, answered := errors.AsType[*pgconn.PgError](one)
+		if old, ok := errors.AsType[*pgconn.PgError](last[i]); !ok || answered && (old.Code == "28000" || pg.Code != "28000") {
+			last[i] = one
+		}
+	}
+	return last
+}
+
+// each is why each try failed, which the driver joins into one error.
 func each(err any) []error {
 	switch e := err.(type) {
 	case interface{ Unwrap() []error }:
@@ -156,6 +219,12 @@ func each(err any) []error {
 		return each(e.Unwrap())
 	}
 	return nil
+}
+
+// place is the address that the driver tried. It says it only in its text, which is not for showing.
+func place(err error) string {
+	at, _, _ := strings.Cut(err.Error(), "): ")
+	return at
 }
 
 // missed is why one address failed.

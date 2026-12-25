@@ -5,13 +5,20 @@ package dbaddress
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
+	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
+	"github.com/jackc/pgservicefile"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -41,6 +48,8 @@ var (
 	ErrAccount   = errors.New("ชื่อบัญชี" + plainLetters + "คั่นบัญชีกับรหัสด้วย : ที่ไม่เขียนแทน")
 	ErrDatabase  = errors.New("ชื่อฐาน" + plainLetters + "คั่นฐานกับตัวเลือกด้วย ?" + Machine)
 	ErrSocket    = errors.New("ซ็อกเก็ตต้องเขียนไว้ที่เครื่อง และเขียน / ในนั้นเป็น %2F")
+	ErrHost      = errors.New("ชื่อเครื่อง" + plainLetters + "หลายเครื่องคั่นด้วย ," + Machine)
+	ErrBrackets  = errors.New("เลข IPv6 ต้องอยู่ใน [ ] เช่น postgres://บัญชี:รหัส@[::1]:5432/ฐาน")
 	ErrPort      = errors.New("พอร์ตไม่ใช่เลข 1-65535" + Machine)
 	ErrCount     = errors.New("จำนวนพอร์ตไม่เท่าจำนวนเครื่อง" + Machine)
 	ErrName      = errors.New("มีชื่อตัวเลือกที่โปรแกรมไม่รู้จัก ชื่อเป็นตัวพิมพ์เล็กทั้งหมด เช่น sslmode หรือบัญชีหรือรหัสมีอักขระที่ต้องเขียนแทน" + Machine)
@@ -61,6 +70,8 @@ func KnownToLog() {
 	log.Known(ErrAccount, "database address: the account has a character that it may not have")
 	log.Known(ErrDatabase, "database address: the database has a character that it may not have")
 	log.Known(ErrSocket, "database address: a socket stands where the database is")
+	log.Known(ErrHost, "database address: the host has a character that it may not have")
+	log.Known(ErrBrackets, "database address: IPv6 without its brackets")
 	log.Known(ErrPort, "database address: the port is wrong")
 	log.Known(ErrCount, "database address: the ports do not match the hosts")
 	log.Known(ErrName, "database address: an option is not known")
@@ -86,8 +97,12 @@ func (r *refused) Unwrap() []error {
 	return []error{r.why, r.cause}
 }
 
-// Place is what may be shown of an address. Hosts is "" when one of them does not look like a host.
-type Place struct{ Hosts, Database string }
+// Place is what may be shown of an address. Hosts is "" when one of them may not be shown.
+type Place struct {
+	Hosts, Database string
+	Count           int           // of the hosts
+	Wait            time.Duration // for one host, or 0 when the address does not say
+}
 
 // Check finds what is wrong with the address that stands in setting. It asks nobody.
 func Check(setting, address string) (Place, error) {
@@ -117,6 +132,8 @@ var (
 	// Any other character in the name of an account or a database may be one that was meant to end it, and
 	// what follows a password. PostgreSQL writes both names in its log.
 	name = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+	brackets = regexp.MustCompile(`^\[[^\[\]]+\](:[^\[\]]*)?$`)
 )
 
 // read: the driver reads some addresses in another way than their author meant: after a password with an @
@@ -163,6 +180,12 @@ func read(address string) (at Place, why, cause error) {
 	if account == "" || account[0] == ':' { // what looks like the host can be the account and the password
 		return at, ErrNoAccount, nil
 	}
+	if servers, _, _ := strings.Cut(strings.ReplaceAll(tail, "?", "/"), "/"); slices.ContainsFunc(strings.Split(servers, ","), unclosed) {
+		return at, ErrBrackets, nil
+	}
+	if tooLong(options) {
+		return at, ErrOption, nil
+	}
 	conf, err := pgxpool.ParseConfig(address)
 	if err != nil {
 		switch text := err.Error(); { // only to choose, never to show
@@ -189,20 +212,96 @@ func read(address string) (at Place, why, cause error) {
 	case database != "" && !name.MatchString(database): // without one, PostgreSQL takes that of the account
 		return at, ErrDatabase, nil
 	}
-	return Place{Hosts: hosts(conf), Database: database}, nil, nil
-}
-
-// hosts is every host with its port, or "" when one of them does not look like a host.
-func hosts(conf *pgxpool.Config) string {
-	all := []*pgconn.FallbackConfig{{Host: conf.ConnConfig.Host, Port: conf.ConnConfig.Port}}
-	var found []string
+	all, shown := []*pgconn.FallbackConfig{{Host: conf.ConnConfig.Host, Port: conf.ConnConfig.Port}}, true
+	var hosts []string
 	for _, one := range append(all, conf.ConnConfig.Fallbacks...) { // TLS on and off are two
-		if !host.MatchString(one.Host) {
-			return ""
+		if !possible(one) {
+			return at, ErrHost, nil
 		}
-		if at := net.JoinHostPort(one.Host, fmt.Sprint(one.Port)); !slices.Contains(found, at) {
-			found = append(found, at)
+		shown = shown && host.MatchString(one.Host)
+		if at := net.JoinHostPort(one.Host, fmt.Sprint(one.Port)); !slices.Contains(hosts, at) {
+			hosts = append(hosts, at)
 		}
 	}
-	return strings.Join(found, ", ")
+	at = Place{Database: database, Count: len(hosts), Wait: conf.ConnConfig.ConnectTimeout}
+	if shown {
+		at.Hosts = strings.Join(hosts, ", ")
+	}
+	return at, nil, nil
+}
+
+// tooLong reports whether connect_timeout is more seconds than the driver can hold: it would take another number,
+// which can be a very short time. It is looked for where the driver finds it, in the same order.
+func tooLong(options string) bool {
+	const key = "connect_timeout"
+	given, _ := url.ParseQuery(options) // the driver refuses what is wrong
+	seconds := given.Get(key)
+	if seconds == "" {
+		seconds = ofService(key)
+	}
+	if seconds == "" {
+		seconds = os.Getenv("PGCONNECT_TIMEOUT")
+	}
+	n, err := strconv.ParseInt(seconds, 10, 64)
+	return err == nil && n > int64(math.MaxInt64/time.Second)
+}
+
+// ofService is what the file of PGSERVICE says, or "". The driver reports what is wrong with the file.
+func ofService(key string) string {
+	name := os.Getenv("PGSERVICE")
+	if name == "" {
+		return ""
+	}
+	path := os.Getenv("PGSERVICEFILE")
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(home, ".pg_service.conf")
+	}
+	file, err := pgservicefile.ReadServicefile(path)
+	if err != nil {
+		return ""
+	}
+	service, err := file.GetService(name)
+	if err != nil {
+		return ""
+	}
+	return service.Settings[key]
+}
+
+// unclosed reports whether server is IPv6 without brackets, or has a bracket too few. The driver would take a part
+// of it as the port.
+func unclosed(server string) bool {
+	plain, err := url.PathUnescape(server)
+	if err != nil {
+		return false // the driver refuses it
+	}
+	if isSocket(plain) {
+		return false
+	}
+	if strings.ContainsAny(plain, "[]") {
+		return !brackets.MatchString(server)
+	}
+	if ipv6(plain) {
+		return true
+	}
+	i := strings.LastIndex(plain, ":") // and perhaps a port
+	return i >= 0 && ipv6(plain[:i])
+}
+
+func ipv6(host string) bool {
+	at, err := netip.ParseAddr(host)
+	return err == nil && at.Is6()
+}
+
+func isSocket(host string) bool {
+	network, _ := pgconn.NetworkAddress(host, 0)
+	return network == "unix"
+}
+
+// possible reports whether there can be such a host: a folder with a socket, a number or a name.
+func possible(at *pgconn.FallbackConfig) bool {
+	return isSocket(at.Host) || ipv6(at.Host) || name.MatchString(at.Host)
 }

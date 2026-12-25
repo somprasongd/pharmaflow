@@ -19,7 +19,7 @@ pharmaflow/
 ├─ cmd/                     จุดเริ่มโปรแกรม: pharmaflow/ (เซิร์ฟเวอร์), setup/ (ตัวติดตั้ง) · POS agent อยู่อีก repo ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md))
 ├─ internal/
 │  ├─ modules/              งานของร้าน 15 ส่วน และ report (ข้อ 3)
-│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), auth, audit, files, jobs, log, money, thaidate
+│  ├─ platform/             ของกลางที่ไม่รู้จักร้านยา: db, dbaddress (ตรวจรูปแบบที่อยู่ฐาน), disk (เตือนก่อนดิสก์เต็ม), auth, audit, files, jobs, log, money, thaidate
 │  ├─ server/               ที่เดียวที่รู้จักทุกส่วน: ประกอบ API งานเบื้องหลัง ตัวรับซิงก์
 │  ├─ host/                 เครื่องที่ติดตั้ง: PostgreSQL ในชุด, ชื่อและใบรับรองในร้าน, Windows service
 │  └─ setup/                ติดตั้ง เปลี่ยนรุ่น ถอน
@@ -205,6 +205,7 @@ packages/rules/src/
 | Fiber | `server`, `http.go` และโค้ดที่สร้าง | กติกาของร้านไม่เปลี่ยน |
 | pgx, sqlc | `platform/db` และ `internal/<ส่วน>db` · `platform/log` ใช้แค่ข้อผิดพลาดของ pgx · `platform/dbaddress` ใช้แค่ตัวอ่านที่อยู่ ไม่เชื่อมต่อ · `cmd/pharmaflow` ใช้ข้อผิดพลาดของ pgx และถือ `pgxpool.Pool` เพื่อส่งต่อ · `platform/jobs` ส่งธุรกรรมกับ pool ให้ River · ทั้งสี่ไม่สั่ง SQL เอง ยกเว้นเงื่อนไขเดียวใน `platform/jobs` ที่เป็นข้อความตายตัวส่งให้ River หางานที่จบโดยไม่สำเร็จ (`forbidigo` กันไม่ให้เพิ่มที่อื่น) | แก้ทีละส่วนได้ |
 | River | `platform/jobs` (การทดสอบตรวจ) · migration 7 สร้างตารางด้วยโค้ดใน `platform/jobs/schema` จึงไม่มีไฟล์ใน `db/migrations` | แก้ที่เดียว |
+| golang.org/x/sys | `platform/disk` เฉพาะบน Windows เพราะ Go เองถามที่ว่างของดิสก์ไม่ได้ · มีอยู่แล้วเพราะไลบรารีอื่นใช้ | แก้ที่เดียว |
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
 | shadcn/ui, Base UI, TanStack Table | `web/src/ui` | หน้าจอไม่เปลี่ยน |
@@ -229,6 +230,10 @@ packages/rules/src/
 | `make installer` | รวมเป็นตัวติดตั้ง Windows | P1.1 |
 | `make verify` | รันเฉพาะที่งานนี้ต้องตรวจก่อน merge แล้วออกใบผ่าน ([11](11-ai-sdlc.md) ข้อ 4) | มีแล้ว ยกเว้นการทดสอบหน้าจอ |
 | `make review` | พิมพ์ใบสั่งให้ผู้รีวิวจากโค้ดที่ผ่านด่านแล้ว ([11](11-ai-sdlc.md) ข้อ 6) | มีแล้ว |
+| `make trial CMD='…'` | ลองคำสั่งในสำเนาของโค้ดที่ลบตัวเองเมื่อจบ `DB=1` เพิ่ม PostgreSQL · `make trial-clean` เก็บของที่ค้าง ([11](11-ai-sdlc.md) ข้อ 2) | มีแล้ว |
+| `make prove` | ทำโค้ดให้ผิดตาม `.verify/breaks.json` แล้วบอกว่าการทดสอบใดจับได้ | มีแล้ว |
+| `make ready ISSUE=…` | รวม `main` เขียนไฟล์โจทย์ รันด่าน และออกใบสั่งรีวิว | มีแล้ว |
+| `make finish` | หลัง merge ลบ worktree กับ branch ในเครื่อง | มีแล้ว |
 | `make merge` | รวม `main` ตรวจซ้ำ เปิด PR และ merge เมื่อมีใบผ่าน ผลรีวิว และคำอนุญาตของเจ้าของครบ ([11](11-ai-sdlc.md) ข้อ 4) | มีแล้ว |
 | `make e2e` | ทดสอบในเบราว์เซอร์ | P1.1 |
 | `make compat` | ทดสอบกับข้อมูลทุกรุ่นที่แจกแล้ว | P1.6 |
