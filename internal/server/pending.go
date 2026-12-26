@@ -23,4 +23,6 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseIncomplete},
 	{Kind: "supplier.license_expired", Title: "ผู้ขายที่ใบอนุญาตหมดอายุ", OpenAt: "/stock/suppliers?license=expired",
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseExpired},
+	{Kind: "receipt.lot_incomplete", Title: "ใบรับที่ยังขาดเลข Lot หรือวันหมดอายุ", OpenAt: "/stock/receipts?lotIncomplete=true",
+		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLotIncomplete},
 }

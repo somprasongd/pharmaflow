@@ -314,6 +314,14 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// GoodsReceiptUnit defines model for GoodsReceiptUnit.
+type GoodsReceiptUnit struct {
+	BaseUnit   string `json:"baseUnit"`
+	UnitFactor int32  `json:"unitFactor"`
+	UnitId     int64  `json:"unitId"`
+	UnitName   string `json:"unitName"`
+}
+
 // IngredientFound defines model for IngredientFound.
 type IngredientFound struct {
 	// Code The number in the register
@@ -670,6 +678,16 @@ type ProductSuspend struct {
 	Version int32 `json:"version"`
 }
 
+// ProductToReceive defines model for ProductToReceive.
+type ProductToReceive struct {
+	Id           int64   `json:"id"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Units The smallest first. As a line of a receipt wants them
+	Units []GoodsReceiptUnit `json:"units"`
+}
+
 // ProductToSell Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
 type ProductToSell struct {
 	BaseUnit          string       `json:"baseUnit"`
@@ -728,6 +746,11 @@ type ProductUnits struct {
 type ProductVersion struct {
 	// Version Of ProductUnits or Product
 	Version int32 `json:"version"`
+}
+
+// ProductsToReceive defines model for ProductsToReceive.
+type ProductsToReceive struct {
+	Products []ProductToReceive `json:"products"`
 }
 
 // UnitPrices defines model for UnitPrices.
@@ -795,6 +818,12 @@ type ListProductsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListProductsToReceiveParams defines parameters for ListProductsToReceive.
+type ListProductsToReceiveParams struct {
+	// Ids The ids with a comma between them, such as 1,2. Up to 200
+	Ids string `form:"ids" json:"ids"`
+}
+
 // ListPriceChangesParams defines parameters for ListPriceChanges.
 type ListPriceChangesParams struct {
 	// Before next of the answer before
@@ -860,6 +889,9 @@ type ServerInterface interface {
 	// AddProduct Add a product that the shop describes itself. Every shop of the group has it
 	// (POST /api/products)
 	AddProduct(c fiber.Ctx) error
+	// ListProductsToReceive The names and the units in use of some products, for who receives goods and may not edit products
+	// (GET /api/products-to-receive)
+	ListProductsToReceive(c fiber.Ctx, params ListProductsToReceiveParams) error
 	// GetProduct One product as the form shows it, and whether it can be sold
 	// (GET /api/products/{id})
 	GetProduct(c fiber.Ctx, id Id) error
@@ -1137,6 +1169,43 @@ func (siw *ServerInterfaceWrapper) AddProduct(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.AddProduct(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListProductsToReceive operation middleware
+func (siw *ServerInterfaceWrapper) ListProductsToReceive(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProductsToReceiveParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ids", query, &params.Ids, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ids: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProductsToReceive(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1651,6 +1720,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/ingredients", wrapper.FindIngredients)
 
+	router.Get(options.BaseURL+"/api/products-to-receive", wrapper.ListProductsToReceive)
+
 	router.Get(options.BaseURL+"/api/products/:id", wrapper.GetProduct)
 
 	router.Post(options.BaseURL+"/api/products/:id/change", wrapper.ChangeProduct)
@@ -1885,6 +1956,35 @@ type AddProductdefaultJSONResponse struct {
 }
 
 func (response AddProductdefaultJSONResponse) VisitAddProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListProductsToReceiveRequestObject struct {
+	Params ListProductsToReceiveParams
+}
+
+type ListProductsToReceiveResponseObject interface {
+	VisitListProductsToReceiveResponse(ctx fiber.Ctx) error
+}
+
+type ListProductsToReceive200JSONResponse ProductsToReceive
+
+func (response ListProductsToReceive200JSONResponse) VisitListProductsToReceiveResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductsToReceivedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductsToReceivedefaultJSONResponse) VisitListProductsToReceiveResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2339,6 +2439,9 @@ type StrictServerInterface interface {
 	// AddProduct Add a product that the shop describes itself. Every shop of the group has it
 	// (POST /api/products)
 	AddProduct(ctx context.Context, request AddProductRequestObject) (AddProductResponseObject, error)
+	// ListProductsToReceive The names and the units in use of some products, for who receives goods and may not edit products
+	// (GET /api/products-to-receive)
+	ListProductsToReceive(ctx context.Context, request ListProductsToReceiveRequestObject) (ListProductsToReceiveResponseObject, error)
 	// GetProduct One product as the form shows it, and whether it can be sold
 	// (GET /api/products/{id})
 	GetProduct(ctx context.Context, request GetProductRequestObject) (GetProductResponseObject, error)
@@ -2607,6 +2710,33 @@ func (sh *strictHandler) AddProduct(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(AddProductResponseObject); ok {
 		if err := validResponse.VisitAddProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListProductsToReceive operation middleware
+func (sh *strictHandler) ListProductsToReceive(ctx fiber.Ctx, params ListProductsToReceiveParams) error {
+	var request ListProductsToReceiveRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProductsToReceive(ctx.Context(), request.(ListProductsToReceiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProductsToReceive")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductsToReceiveResponseObject); ok {
+		if err := validResponse.VisitListProductsToReceiveResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

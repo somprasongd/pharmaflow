@@ -53,6 +53,11 @@ func (h handlers) ListProducts(ctx context.Context, r catalogapi.ListProductsReq
 	return catalogapi.ListProducts200JSONResponse(page), err
 }
 
+func (h handlers) ListProductsToReceive(ctx context.Context, r catalogapi.ListProductsToReceiveRequestObject) (catalogapi.ListProductsToReceiveResponseObject, error) {
+	products, err := h.s.toReceive(ctx, org.CallerOf(ctx).Actor, r.Params.Ids)
+	return catalogapi.ListProductsToReceive200JSONResponse{Products: products}, err
+}
+
 func (h handlers) SaveProductInShop(ctx context.Context, r catalogapi.SaveProductInShopRequestObject) (catalogapi.SaveProductInShopResponseObject, error) {
 	return catalogapi.SaveProductInShop204Response{}, h.s.saveInShop(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }

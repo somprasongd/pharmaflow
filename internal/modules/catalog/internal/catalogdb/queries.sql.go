@@ -535,6 +535,36 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 	return items, nil
 }
 
+const listNamesOf = `-- name: ListNamesOf :many
+select p.id, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+`
+
+type ListNamesOfRow struct {
+	ID           int64
+	TradeName    string
+	StrengthText *string
+}
+
+func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListNamesOfRow, error) {
+	rows, err := q.db.Query(ctx, listNamesOf, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNamesOfRow
+	for rows.Next() {
+		var i ListNamesOfRow
+		if err := rows.Scan(&i.ID, &i.TradeName, &i.StrengthText); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPriceChanges = `-- name: ListPriceChanges :many
 select p.id, p.product_unit_id, u.name as unit, u.factor, (u.retired_at is not null)::boolean as is_retired, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
 from catalog.product_price p join catalog.product_unit u on u.id = p.product_unit_id

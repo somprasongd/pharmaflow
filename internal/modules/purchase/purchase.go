@@ -102,3 +102,8 @@ func CountLicenseIncomplete(ctx context.Context, r db.Reader) (int64, error) {
 func CountLicenseExpired(ctx context.Context, r db.Reader) (int64, error) {
 	return purchasedb.New(r).CountSuppliers(ctx, statuses[purchaseapi.FilterExpired])
 }
+
+// CountLotIncomplete is how many confirmed receipts of this shop have a line without its lot number or last day.
+func CountLotIncomplete(ctx context.Context, r db.Reader) (int64, error) {
+	return purchasedb.New(r).CountLotIncomplete(ctx, r.Actor().Shop)
+}
