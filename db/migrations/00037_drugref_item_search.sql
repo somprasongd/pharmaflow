@@ -21,6 +21,8 @@ grant execute on function drugref.name_key(text), drugref.short_name(text), drug
 alter table drugref.item_revision add column search_text text not null generated always as (
   drugref.name_key(coalesce(trade_name, '')) || e'\n' || drugref.name_key(coalesce(name_th, '')) || e'\n' || drugref.name_key(coalesce(generic_name, ''))) stored;
 
+-- One worker is enough for these. More of them need shared memory, which a container has little of: then the whole update of the program would stop here.
+set local max_parallel_maintenance_workers = 0;
 create index registration_names on drugref.drug_registration using gin (drugref.name_keys(trade_name, name_th, null));
 create index item_names on drugref.item_revision using gin (drugref.name_keys(trade_name, name_th, generic_name));
 create index ingredient_names on drugref.ingredient using gin (drugref.name_keys(name_en, name_th, null));
