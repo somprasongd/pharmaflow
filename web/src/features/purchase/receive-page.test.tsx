@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
+import { Round } from '@/ui/round'
 import { choose, click, mount, press } from '@/ui/testing'
 import { ReceiptsPage } from './receipts-page'
 import { ReceivePage } from './receive-page'
@@ -13,7 +14,7 @@ type Sent = { path: string; key: string | null; body: { version: number; details
 let receipts: GoodsReceipt[]
 let keys: Record<string, number>
 /** Instead of what the server would say to this path, once each. after: the server does it all the same. */
-let replies: Record<string, (Reply | { after: Reply })[]>
+let replies: Record<string, (Reply | { after: Reply } | Promise<Reply>)[]>
 let sent: Sent[]
 let checksOf: (line: GoodsReceiptLine, index: number) => Partial<GoodsReceiptChecked>
 let warnings: GoodsReceiptWarnings
@@ -84,7 +85,7 @@ beforeEach(() => {
     const typed = method === 'POST' ? JSON.parse(body as string) as Sent['body'] : undefined
     const key = new Headers(headers).get('Idempotency-Key')
     if (typed) sent.push({ path, key, body: typed })
-    const own = replies[`${method} ${url.pathname}`]?.shift()
+    const own = await replies[`${method} ${url.pathname}`]?.shift()
     const isAfter = typeof own === 'object' && 'after' in own
     const real = !own || isAfter ? structuredClone(answer(url, typed, key)) : undefined
     const reply = own ? (isAfter ? own.after : own) : real
@@ -274,6 +275,17 @@ test('BUY-01/S27 a unit that changed is only taken by a person', async () => {
   expect(isOff(check)).toBe(false)
 })
 
+test('BUY-01/S27 a unit that is not used any more needs another one', async () => {
+  begin(bill())
+  units = [tablet]
+  await open('?draft=1')
+  expect(text()).toContain('ตอนนี้เลิกใช้หน่วยนี้แล้ว เลือกหน่วยใหม่และตรวจจำนวน จึงจะรับเข้าได้')
+  expect(isOff(check)).toBe(true)
+  await type('หน่วย', JSON.stringify([1, 'เม็ด', 1, 'เม็ด']))
+  await saved()
+  expect(isOff(check)).toBe(false)
+})
+
 const dialog = () => document.querySelector('[role=dialog]')?.textContent
 const before = (id: number) => ({ id, status: 'confirmed' as const, receiptNo: `RC-2569-11-A-00000${id}`, supplierName: 'สมมติ ค้าส่ง', billNo: 'MADE-UP 1', receivedOn: '2026-11-01' })
 
@@ -282,7 +294,7 @@ test('BUY-01/S28 BUY-01/S29 all is said before, every bill was seen, and no answ
   warnings = { license: 'expired', isSupplierRetired: true, sameBills: [before(7), before(8)] }
   await open('?draft=1')
   await push(check)
-  for (const said of ['RC-2569-11-A-000007', 'RC-2569-11-A-000008', 'หมดอายุแล้ว', 'เลิกใช้แล้ว', 'ทุนของทุกบรรทัดจะเป็น “ไม่ทราบ”', 'Lot หรือวันหมดอายุของบรรทัด 1: ขึ้นงานค้าง', 'ส่วนลดของบรรทัด 2']) expect(dialog()).toContain(said)
+  for (const said of ['RC-2569-11-A-000007', 'RC-2569-11-A-000008', 'หมดอายุแล้ว', 'เลิกใช้แล้ว', 'ทุนของทุกบรรทัดที่ยอดไม่เป็น 0 จะเป็น “ไม่ทราบ”', 'Lot หรือวันหมดอายุของบรรทัด 1: ขึ้นงานค้าง', 'ส่วนลดของบรรทัด 2']) expect(dialog()).toContain(said)
   replies['POST /api/goods-receipts/1/confirm'] = [{ status: 409, body: { code: 'same_bill', message: 'เลขบิลนี้รับเข้าแล้ว' } }, { after: 'no answer' }]
   warnings = { ...warnings, sameBills: [before(9), before(8), before(7)] }
   await push('รับเข้า 2 บรรทัด')
@@ -410,4 +422,266 @@ test('BUY-01/S33 a lot number and a bill number may be long, and are only pointe
   expect(text()).toContain('ยาวเท่าเลขบาร์โค้ด')
   await saved()
   expect(receipts[0]?.details.lines).toMatchObject([{ lotNo: '2000000000022' }])
+})
+
+const found = (rest: { isConfirmed?: boolean; cannotSellBecause?: string[] }): Reply => ({ status: 200, body: { product: { id: 1, tradeName: 'Made-up A', baseUnit: 'เม็ด', cannotSellBecause: rest.cannotSellBecause ?? [] }, unitId: 2, unit: 'กล่อง', factor: 10, isConfirmed: rest.isConfirmed ?? true } })
+
+test('BUY-01/S23 a barcode that nobody confirmed is taken with a warning, and a product that is not sold here is not', async () => {
+  begin(bill({ lines: [] }))
+  await open('?draft=1')
+  replies['GET /api/barcode'] = [found({ isConfirmed: false }), found({ cannotSellBecause: ['not_in_shop'] })]
+  await scanned('2000000000022')
+  expect(text()).toContain('ยังไม่มีใครยืนยันเลข 2000000000022 กับกล่องจริง')
+  expect(fields('จำนวนซื้อ')).toHaveLength(1)
+  await scanned('2000000000022')
+  expect(text()).toContain('สาขานี้ยังไม่ได้เปิดขาย Made-up A')
+  expect(fields('จำนวนซื้อ')).toHaveLength(1)
+})
+
+test.each([
+  ['less the discount of the bill', bill({ billDiscount: 1050, lines: [line({ lineDiscount: 500 }), line({ lineTotal: 5000 })] }), '145.00', '134.50'],
+  ['not known with a line that is not', bill({ billDiscount: 1050, lines: [line(), line({ lineTotal: null })] }), 'ไม่ทราบ', 'ไม่ทราบ'],
+  ['not known without the discount of the bill', bill({ billDiscount: null }), '100.00', 'ไม่ทราบ'],
+])('BUY-01/S28 the total is %s', async (_, details, lines, all) => {
+  begin(details)
+  await open('?draft=1')
+  expect(text()).toContain(`รวมทุกบรรทัด${lines}หลังส่วนลดท้ายบิล${all}`)
+  await push(check)
+  expect(dialog()).toContain(`ยอดหลังส่วนลด${all}`)
+})
+
+const every = 'ทุนของทุกบรรทัดที่ยอดไม่เป็น 0 จะเป็น “ไม่ทราบ”'
+// The same cases as costsOf of the server. costs is what it gives, and only to who may see costs.
+test.each<[string, Partial<GoodsReceiptDetails>, (number | null)[] | undefined, string[], string[]]>([
+  ['the tax of the bill', { taxMode: 'unknown' }, undefined, [`ไม่ทราบภาษีในบิลนี้: ${every}`], ['บิลมี VAT']],
+  ['the discount of the bill', { billDiscount: null }, undefined, [`ไม่ทราบส่วนลดท้ายบิล: ${every}`], ['บิลมี VAT']],
+  ['one line', { lines: [line(), line({ lineDiscount: null })] }, [10000, null], ['ทุนของบรรทัด 2 จะเป็น “ไม่ทราบ”', 'ไม่ทราบยอดหรือส่วนลดของบรรทัด 2: ทุนของบรรทัดนั้น'], [every]],
+  ['one line, and a discount to share', { billDiscount: 100, lines: [line(), line({ lineTotal: null })] }, [null, null], ['ทุนของบรรทัด 1, 2 จะเป็น “ไม่ทราบ”', `ไม่ทราบยอดหรือส่วนลดของบรรทัด 2: มีส่วนลดท้ายบิลที่ต้องแบ่ง ${every}`], []],
+  ['the VAT of the shop, with a rate on the bill', { taxMode: 'included', vatRate: 700 }, [null], ['ทุนของบรรทัด 1 จะเป็น “ไม่ทราบ”', `ถ้าร้านยังไม่ได้ตั้งว่าจด VAT หรือไม่ ${every}`], ['ไม่ได้ใส่อัตรา']],
+  ['the VAT of the shop, for who sees no costs', { taxMode: 'added', vatRate: 700 }, undefined, [`ถ้าร้านยังไม่ได้ตั้งว่าจด VAT หรือไม่ ${every}`], ['ตามข้อมูลตอนนี้']],
+  ['the rate of the shop too', { taxMode: 'included' }, undefined, [`จะใช้อัตราที่ร้านตั้งไว้ · ถ้าร้านยังไม่ได้ตั้งว่าจด VAT หรือไม่ หรือยังไม่ได้ตั้งอัตรา ${every}`], []],
+  ['the VAT of the shop, when only a line of 0 has a cost', { taxMode: 'included', vatRate: 700, lines: [line({ lineTotal: 0 }), line()] }, [0, null], ['ทุนของบรรทัด 2 จะเป็น', 'ถ้าร้านยังไม่ได้ตั้งว่าจด VAT หรือไม่'], []],
+  ['nothing', { taxMode: 'included', vatRate: 700 }, [9346], [], ['จะเป็น “ไม่ทราบ”']],
+  ['nothing with the rate of the shop', { taxMode: 'included' }, [9346], ['จะใช้อัตราที่ร้านตั้งไว้'], ['จะเป็น “ไม่ทราบ”']],
+])('BUY-01/S28 a cost will not be known because of %s', async (_, details, costs, said, notSaid) => {
+  begin(bill(details), costs && { costs })
+  await open('?draft=1')
+  await push(check)
+  for (const each of said) expect(dialog()).toContain(each)
+  for (const each of notSaid) expect(dialog()).not.toContain(each)
+})
+
+const confirms = () => sent.filter(({ path }) => path.endsWith('/confirm'))
+
+test('BUY-01/S34 what somebody else changed is looked at before the goods come in', async () => {
+  const one = begin(bill())
+  await open('?draft=1')
+  save(one, bill({ lines: [line({ qty: 100, lotNo: 'MADE-UP-L9' })] }))
+  await push(check)
+  expect(dialog()).toBeUndefined()
+  expect(text()).toContain('มีคนแก้ร่างนี้ไปก่อน จอนี้ยังเป็นค่าก่อนแก้')
+  expect(text()).toContain('ซื้อ คนอื่นบันทึก 100 จอนี้ 10 · Lot คนอื่นบันทึก MADE-UP-L9 จอนี้ MADE-UP-L1')
+  expect([field('จำนวนซื้อ').value, isOff(check)]).toEqual(['10', true])
+  await saved()
+  expect(changes()).toHaveLength(0)
+  await push('ดูแล้ว ใช้ค่าล่าสุดนี้')
+  expect(field('จำนวนซื้อ').value).toBe('100')
+  await push(check)
+  await push('รับเข้า 1 บรรทัด')
+  expect(confirms().map(({ body }) => body.version)).toEqual([2])
+  expect(confirmed).toEqual([1])
+})
+
+test('BUY-01/S34 what changed while the dialog is open is not confirmed with the next press', async () => {
+  const one = begin(bill())
+  await open('?draft=1')
+  await push(check)
+  save(one, bill({ lines: [line({ qty: 100 })] }))
+  replies['POST /api/goods-receipts/1/confirm'] = [{ status: 409, body: { code: 'same_bill', message: 'เลขบิลนี้รับเข้าแล้ว' } }]
+  await push('รับเข้า 1 บรรทัด')
+  expect(dialog()).toBeUndefined()
+  expect(text()).toContain('ยังไม่ได้รับเข้า ไม่มีอะไรเข้าสต็อก')
+  expect(text()).toContain('ซื้อ คนอื่นบันทึก 100 จอนี้ 10')
+  expect([isOff(check), confirmed]).toEqual([true, []])
+})
+
+test('BUY-01/S34 what somebody else saved does not come on the screen by itself', async () => {
+  const one = begin(bill())
+  await open('?draft=1')
+  checksOf = () => ({ unusual: [odd('quantity')] })
+  await push(check)
+  save(one, bill({ lines: [line({ qty: 100 })] }))
+  replies['POST /api/goods-receipts/1/accept'] = ['no answer']
+  await push('บรรทัด 1 ถูกต้องแล้ว')
+  await settle(11_000)
+  expect(field('จำนวนซื้อ').value).toBe('10')
+  expect(text()).toContain('ซื้อ คนอื่นบันทึก 100 จอนี้ 10')
+})
+
+// The tone mark after the vowel, a space too many, and a character that nobody sees.
+test.each(['answer', 'no answer'])('BUY-01/S34 what the server writes in another way is no change by somebody else: %s', async (how) => {
+  const one = begin(bill())
+  await open('?draft=1')
+  if (how === 'no answer') replies['POST /api/goods-receipts/1/change'] = [{ after: 'no answer' }]
+  await type('เลขที่บิลผู้ขาย', 'น\u0E33\u0E48\u200B  ก')
+  await settle(1_100)
+  one.details = { ...one.details, billNo: 'น\u0E48\u0E33 ก' }
+  if (how === 'no answer') await push('ลองใหม่ตอนนี้')
+  await saved()
+  await push(check)
+  expect(text()).not.toContain('มีคน')
+  expect(dialog()).toContain('ยืนยันรับเข้า')
+  expect(changes()).toHaveLength(1)
+})
+
+test('BUY-01/S34 the same person saves and confirms at once, however the server writes it', async () => {
+  const one = begin(bill())
+  await open('?draft=1')
+  await type('Lot', 'made-up-l2')
+  await settle(1_100)
+  one.details = { ...one.details, lines: [line({ lotNo: 'MADE-UP-L2 IN ANOTHER WAY' })] }
+  await push(check)
+  expect(dialog()).toContain('ยืนยันรับเข้า')
+})
+
+test.each(['วันที่รับ', 'ครบกำหนดจ่าย', 'วันผลิต', 'วันหมดอายุ'])('BUY-01/S35 a day that is none is said at %s and not saved', async (label) => {
+  begin(bill({ dueOn: '2026-12-15', lines: [line({ madeOn: '2026-01-01' })] }))
+  await open('?draft=1')
+  const errorAt = () => field(label).getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')
+  const was = field(label).value
+  for (const typed of ['0002-12-01', '2569-12-01', '20260-12-01']) {
+    // happy-dom keeps no year of five digits, and a browser does.
+    if (typed.startsWith('20260')) await act(async () => { Object.defineProperty(field(label), 'value', { configurable: true, get: () => typed, set: () => {} }).dispatchEvent(new Event('input', { bubbles: true })) })
+    else await type(label, typed)
+    await saved()
+    expect(errorAt()).toContain('ใส่วัน เดือน และปีให้ครบ')
+    expect(text()).toContain('ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้')
+  }
+  // Only a part of it: the browser says that the field is empty, and that this is wrong.
+  Reflect.deleteProperty(field(label), 'value')
+  await type(label, was)
+  expect(errorAt()).not.toContain('ให้ครบ')
+  Object.defineProperty(field(label), 'validity', { configurable: true, value: { badInput: true } })
+  await type(label, '')
+  await saved()
+  expect(errorAt()).toContain('ใส่วัน เดือน และปีให้ครบ')
+  expect(changes()).toHaveLength(0)
+  // Emptied all the way it is not known.
+  Object.defineProperty(field(label), 'validity', { configurable: true, value: { badInput: false } })
+  await act(async () => { field(label).focus(); field(label).blur() })
+  await saved()
+  expect(errorAt()).not.toContain('ให้ครบ')
+  expect(changes()).toHaveLength(1)
+})
+
+test('BUY-01/S36 a box is scanned with the focus nowhere, on a button and after a button is gone', async () => {
+  begin(bill({ lines: [line(), line({ lotNo: 'MADE-UP-L2' })] }))
+  const yes = new Set<number>()
+  checksOf = (_, i) => ({ unusual: i === 0 ? [odd('quantity', yes.has(0) ? 'สมมติ หนึ่ง' : null)] : [] })
+  await open('?draft=1')
+  expect(document.activeElement).toBe(document.body)
+  await gun('2000000000022')
+  expect(fields('จำนวนซื้อ')).toHaveLength(3)
+  await saved()
+  yes.add(0)
+  await push('บรรทัด 1 ถูกต้องแล้ว')
+  expect(document.activeElement).not.toBe(document.body)
+  await gun('2000000000039')
+  expect(text()).toContain('เลข 2000000000039 ไม่มีในร้าน')
+  await push('เอาบรรทัด 3. Made-up A ออก')
+  await gun('2000000000022')
+  expect(fields('จำนวนซื้อ')).toHaveLength(3)
+  button('ดูร่างทั้งหมด').focus()
+  await gun('2000000000022')
+  expect(fields('จำนวนซื้อ')).toHaveLength(4)
+})
+
+test('BUY-01/S36 a scanner presses no button, and scans nothing behind a dialog', async () => {
+  begin(bill())
+  checksOf = () => ({ unusual: [odd('quantity')] })
+  await open('?draft=1')
+  button('บรรทัด 1 ถูกต้องแล้ว').focus()
+  let isStopped = false
+  const watch = (event: Event) => { isStopped = (event as KeyboardEvent).key === 'Enter' && event.defaultPrevented }
+  document.addEventListener('keydown', watch)
+  await strike([...'MADE-UP', 'Enter'], 5)
+  expect(isStopped).toBe(true)
+  await strike(['Enter'], 300)
+  expect(isStopped).toBe(false)
+  document.removeEventListener('keydown', watch)
+  await push('ทิ้งร่างนี้')
+  await gun('2000000000022')
+  expect(fields('จำนวนซื้อ')).toHaveLength(1)
+})
+
+test('BUY-02/S19 what was accepted is not said beside a value that came after', async () => {
+  begin(bill())
+  checksOf = () => ({ unusual: [odd('quantity', 'สมมติ หนึ่ง')] })
+  await open('?draft=1')
+  expect(text()).toContain('สมมติ หนึ่ง ยืนยันว่าถูกต้องเมื่อ')
+  replies['POST /api/goods-receipts/1/change'] = ['no answer']
+  await type('จำนวนซื้อ', '900')
+  expect(text()).not.toContain('ยืนยันว่าถูกต้องเมื่อ')
+  await saved()
+  expect(text()).not.toContain('ยืนยันว่าถูกต้องเมื่อ')
+  expect(text()).toContain('ที่เคยยืนยันไว้เป็นของค่าก่อนแก้')
+})
+
+/** An answer that comes when the test says so. */
+function later() {
+  const answers: ((reply: Reply) => void)[] = []
+  const reply = new Promise<Reply>((done) => { answers.push(done) })
+  return { reply, come: (one: Reply) => answers[0]?.(one) }
+}
+const inRound = async () => {
+  address = '?draft=1'
+  confirmed = []
+  const show = await mount(<Round key="before"><Address /></Round>)
+  await settle()
+  return async () => { await show(<Round key="after"><Address /></Round>); await settle() }
+}
+const beforeLock = 'ก่อนล็อกจอมีที่พิมพ์ไว้ในร่างนี้ และอาจยังไม่ได้บันทึก'
+
+test('BUY-01/S37 with the lock nothing more is sent, and whoever comes back is told', async () => {
+  begin(bill())
+  const lock = await inRound()
+  const { reply, come } = later()
+  replies['POST /api/goods-receipts/1/change'] = [reply]
+  await type('Lot', 'MADE-UP-L2')
+  await settle(1_100)
+  await type('จำนวนซื้อ', '12')
+  await lock()
+  come({ status: 500, body: {} })
+  await saved()
+  await settle(11_000)
+  expect(changes()).toHaveLength(1)
+  expect(field('จำนวนซื้อ').value).toBe('10')
+  expect(text()).toContain(beforeLock)
+})
+
+test.each([['typed just now', false], ['saved before', true]])('BUY-01/S37 locked with what was %s', async (_, isSaved) => {
+  begin(bill())
+  const lock = await inRound()
+  await type('จำนวนซื้อ', '12')
+  if (isSaved) await saved()
+  await lock()
+  await saved()
+  expect(changes()).toHaveLength(isSaved ? 1 : 0)
+  expect(field('จำนวนซื้อ').value).toBe(isSaved ? '12' : '10')
+  expect(text()?.includes(beforeLock)).toBe(!isSaved)
+})
+
+test('BUY-01/S25 what was typed during a save is sent once more after the page closes', async () => {
+  begin(bill())
+  await open('?draft=1')
+  const { reply, come } = later()
+  replies['POST /api/goods-receipts/1/change'] = [reply]
+  await type('Lot', 'MADE-UP-L2')
+  await settle(1_100)
+  await type('Lot', 'MADE-UP-L3')
+  await push('ดูร่างทั้งหมด')
+  come({ status: 200, body: { ...stateOf(receipts[0]!), version: 1 } })
+  await saved()
+  expect(changes()).toHaveLength(2)
+  expect(receipts[0]?.details.lines[0]?.lotNo).toBe('MADE-UP-L3')
 })

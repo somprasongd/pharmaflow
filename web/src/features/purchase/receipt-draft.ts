@@ -1,6 +1,6 @@
 import type { FieldProblem, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, TaxMode } from '@/api/api.gen.schemas'
 import { countOf, same } from '@/ui/answers'
-import { formatDate } from '@/ui/dates'
+import { formatDate, isDay } from '@/ui/dates'
 import { bahtOf, satangOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
 import { asKept } from './supplier-forms'
@@ -56,16 +56,23 @@ export function detailsOf(draft: ReceiptDraft): { details: GoodsReceiptDetails; 
     return value ?? null
   }
   const money = read(satangOf, 1_000_000_000, 'ใส่จำนวนเงิน เช่น 120.50 หรือเว้นว่างถ้าไม่ทราบ')
+  const day = (field: string, typed: string) => {
+    if (!typed) return null
+    // Also a year that is only half typed, such as 0002, and one of the Buddhist era. The server takes the same years.
+    if (isDay(typed) && typed > '2000' && typed < '2400') return typed
+    wrong.push({ field: `details.${field}`, message: 'ใส่วัน เดือน และปีให้ครบ ปีเป็น ค.ศ. 4 หลัก เช่น 2027 หรือเว้นว่างทั้งช่องถ้าไม่ทราบ' })
+    return null
+  }
   const count = read(countOf, 1_000_000, 'ใส่จำนวนเต็ม เช่น 12 หรือเว้นว่างถ้าไม่ทราบ')
   const details: GoodsReceiptDetails = {
-    supplierId: draft.supplierId, billNo: words(draft.billNo), receivedOn: draft.receivedOn || null, dueOn: draft.dueOn || null, taxMode: draft.taxMode,
+    supplierId: draft.supplierId, billNo: words(draft.billNo), receivedOn: day('receivedOn', draft.receivedOn), dueOn: day('dueOn', draft.dueOn), taxMode: draft.taxMode,
     vatRate: hasVAT(draft.taxMode) ? read(satangOf, 10_000, 'ใส่อัตราเป็นเปอร์เซ็นต์ เช่น 7 หรือเว้นว่าง')('vatRate', draft.vatRate) : null,
     billDiscount: money('billDiscount', draft.billDiscount), billTotal: money('billTotal', draft.billTotal),
     lines: draft.lines.map((l, i): GoodsReceiptLine => ({
       productId: l.productId, unitId: l.unit?.unitId ?? null, unitName: l.unit?.unitName ?? null, unitFactor: l.unit?.unitFactor ?? null, baseUnit: l.unit?.baseUnit ?? null,
       qty: count(`lines.${i}.qty`, l.qty), freeQty: count(`lines.${i}.freeQty`, l.freeQty),
       unitPrice: money(`lines.${i}.unitPrice`, l.unitPrice), lineTotal: money(`lines.${i}.lineTotal`, l.lineTotal), lineDiscount: money(`lines.${i}.lineDiscount`, l.lineDiscount),
-      lotNo: words(l.lotNo), madeOn: l.madeOn || null, expiresOn: l.expiresOn || null,
+      lotNo: words(l.lotNo), madeOn: day(`lines.${i}.madeOn`, l.madeOn), expiresOn: day(`lines.${i}.expiresOn`, l.expiresOn),
     })),
   }
   return { details, wrong }
@@ -107,16 +114,25 @@ export function neededIn({ supplierId, receivedOn, lines }: GoodsReceiptDetails)
   return [supplierId === null && headNames.supplierId, !receivedOn && headNames.receivedOn, numbers && `หน่วย จำนวนซื้อ และแถมของบรรทัด ${numbers} (ไม่มีแถมใส่ 0)`].filter(Boolean).join(' · ')
 }
 
-/** What is not known and does not stop the goods, and what comes of that. */
-export function missingIn({ billNo, dueOn, taxMode, vatRate, billDiscount, lines }: GoodsReceiptDetails): string[] {
-  const numbers = (is: (line: GoodsReceiptLine) => boolean) => lines.flatMap((line, i) => (is(line) ? [i + 1] : [])).join(', ')
-  const noCost = numbers((l) => l.lineTotal === null || l.lineDiscount === null)
-  const noLot = numbers((l) => l.lotNo === null || l.expiresOn === null)
+const noAmount = (l: GoodsReceiptLine) => l.lineTotal === null || l.lineDiscount === null
+/**
+ * What is not known and does not stop the goods, and what comes of that. When a cost is unknown: costsOf in
+ * internal/modules/purchase/cost.go. costs: what the server works out now, only for who may see costs. Without them
+ * this page does not know what the shop said about VAT, so it says what it depends on.
+ */
+export function missingIn({ billNo, dueOn, taxMode, vatRate, billDiscount, lines }: GoodsReceiptDetails, costs?: (number | null)[]): string[] {
+  const numbers = (is: (line: GoodsReceiptLine, index: number) => boolean) => lines.flatMap((line, i) => (is(line, i) ? [i + 1] : [])).join(', ')
+  const [noValue, noLot, noCost] = [numbers(noAmount), numbers((l) => l.lotNo === null || l.expiresOn === null), numbers((_, i) => costs?.[i] === null)]
   const all = [taxMode === 'unknown' && headNames.taxMode, billDiscount === null && headNames.billDiscount].filter(Boolean).join('และ')
+  const everyLine = 'ทุนของทุกบรรทัดที่ยอดไม่เป็น 0 จะเป็น “ไม่ทราบ”'
+  // A line of 0 costs 0 whatever the tax is, so only another one shows that the server knows enough about it.
+  const isTaxKnown = !!costs && lines.some((l, i) => typeof costs[i] === 'number' && !noAmount(l) && l.lineTotal !== l.lineDiscount)
+  const tax = [vatRate === null && 'ไม่ได้ใส่อัตรา VAT ของบิล จะใช้อัตราที่ร้านตั้งไว้', !isTaxKnown && `ถ้าร้านยังไม่ได้ตั้งว่าจด VAT หรือไม่${vatRate === null ? ' หรือยังไม่ได้ตั้งอัตรา' : ''} ${everyLine}`].filter(Boolean).join(' · ')
   return [
-    all && `ไม่ทราบ${all}: ทุนของทุกบรรทัดจะเป็น “ไม่ทราบ”`,
-    hasVAT(taxMode) && vatRate === null && 'ไม่ได้ใส่อัตรา VAT ของบิล: ใช้อัตราที่ร้านตั้งไว้ ถ้าร้านยังไม่ได้ตั้งข้อมูล VAT ทุนจะเป็น “ไม่ทราบ”',
-    noCost && `ไม่ทราบยอดหรือส่วนลดของบรรทัด ${noCost}: ทุนของ${billDiscount ? 'ทุกบรรทัดที่ต้องแบ่งส่วนลดท้ายบิล' : 'บรรทัดนั้น'}จะเป็น “ไม่ทราบ”`,
+    noCost && `ตามข้อมูลตอนนี้ ทุนของบรรทัด ${noCost} จะเป็น “ไม่ทราบ”`,
+    all && `ไม่ทราบ${all}: ${everyLine}`,
+    hasVAT(taxMode) && tax && `บิลมี VAT: ${tax}`,
+    noValue && `ไม่ทราบยอดหรือส่วนลดของบรรทัด ${noValue}: ${billDiscount ? `มีส่วนลดท้ายบิลที่ต้องแบ่ง ${everyLine}` : 'ทุนของบรรทัดนั้นจะเป็น “ไม่ทราบ”'}`,
     noLot && `ไม่มีเลข Lot หรือวันหมดอายุของบรรทัด ${noLot}: ขึ้นงานค้าง และยังแก้หลังรับเข้าไม่ได้ ถ้ามีบนกล่องให้ใส่ตอนนี้`,
     !billNo && 'ไม่มีเลขที่บิล: เตือนไม่ได้ถ้ารับบิลนี้ซ้ำ',
     !dueOn && 'ไม่ทราบวันครบกำหนดจ่าย',

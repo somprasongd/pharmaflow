@@ -8,6 +8,7 @@ import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { isRoundOver } from '@/ui/round'
 import { OpenDraft, ofOther } from './open-draft'
 import { ReceiptEditor } from './receipt-editor'
 import { ReceiptList } from './receipt-list'
@@ -34,7 +35,7 @@ const nothing = (): GoodsReceiptDetails => ({ supplierId: null, billNo: null, re
 
 function Drafts({ onOpen }: { onOpen: (id: number) => void }) {
   const client = useQueryClient()
-  const [left] = useState(() => [...opened.get(client)?.values() ?? []].filter(isLeft))
+  const [left] = useState(() => [...opened.get(client)?.values() ?? []].filter((work) => work.isLeft))
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ title: string; isUnsure: boolean }>()
   // The state only changes with the next render, which is too late for a second press.
@@ -70,7 +71,7 @@ function Drafts({ onOpen }: { onOpen: (id: number) => void }) {
 function Left({ work, onOpen }: { work: OpenDraft; onOpen: (id: number) => void }) {
   const view = useSyncExternalStore(work.subscribe, work.get)
   useEffect(() => { work.resume(); return () => work.leave() }, [work])
-  if (!isLeft(work)) return null
+  if (!work.isLeft) return null
   return <Notice kind="unknown" title={`ร่างที่เพิ่งปิด${view.draft.billNo && ` บิล ${view.draft.billNo}`} ยังบันทึกไม่ครบ`} actions={<Button variant="outline" onClick={() => onOpen(view.seen.id)}>กลับไปทำต่อ</Button>}>ที่พิมพ์ไว้ยังอยู่ในหน้าต่างนี้เท่านั้น ถ้าปิดโปรแกรมหรือล็อกจอจะหาย</Notice>
 }
 
@@ -82,14 +83,12 @@ function newKey() {
 
 /** The drafts that were open. They go with the client, so with the lock of the screen. */
 const opened = new WeakMap<QueryClient, Map<number, OpenDraft>>()
-/** Something of it is not saved, or nobody knows whether it is. */
-const isLeft = (work: OpenDraft) => !work.isSaved && work.view.message?.stops !== 'over'
 
 function Draft({ id, onBack, onConfirmed }: { id: number; onBack: () => void; onConfirmed: () => void }) {
   const client = useQueryClient()
   const [all] = useState(() => opened.get(client) ?? new Map<number, OpenDraft>())
   opened.set(client, all)
-  const [kept] = useState(() => { const one = all.get(id); return one && isLeft(one) ? one : undefined })
+  const [kept] = useState(() => { const one = all.get(id); return one?.isLeft ? one : undefined })
   const keep = useCallback((work: OpenDraft) => { all.set(id, work) }, [all, id])
   if (kept) return <ReceiptEditor work={kept} onBack={onBack} onConfirmed={onConfirmed} />
   return <Loaded id={id} onOpen={keep} onBack={onBack} onConfirmed={onConfirmed} />
@@ -97,8 +96,9 @@ function Draft({ id, onBack, onConfirmed }: { id: number; onBack: () => void; on
 
 function Loaded({ id, onOpen, onBack, onConfirmed }: { id: number; onOpen: (work: OpenDraft) => void; onBack: () => void; onConfirmed: () => void }) {
   const { data, error, isFetching, refetch } = useReceipt(id, 'edit')
+  const client = useQueryClient()
   const [work, setWork] = useState<OpenDraft>()
-  if (!work && data?.status === 'draft' && !data.isMoneyHidden) setWork(new OpenDraft(data))
+  if (!work && data?.status === 'draft' && !data.isMoneyHidden) setWork(new OpenDraft(data, () => isRoundOver(client)))
   useEffect(() => { if (work) onOpen(work) }, [work, onOpen])
   if (work) return <ReceiptEditor work={work} onBack={onBack} onConfirmed={onConfirmed} />
   return (

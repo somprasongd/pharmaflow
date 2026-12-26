@@ -35,9 +35,12 @@ export type View = {
   isBusy: boolean
 }
 
+/** The drafts that something was typed in and not saved, as far as this window knows. Only which: what it was goes with the lock. */
+const unsaved = new Set<number>()
+
 /**
  * A draft that somebody types in. It saves itself, never two things at once, and never over what somebody else saved. It
- * is only in memory: after the screen was locked nothing of it is left.
+ * is only in memory: after the screen was locked nothing of it is left, and nothing more is sent.
  */
 export class OpenDraft {
   view: View
@@ -46,10 +49,13 @@ export class OpenDraft {
   #timer: ReturnType<typeof setTimeout> | undefined
   readonly #told = new Set<() => void>()
   readonly #id: number
+  readonly #isOver: () => boolean
 
-  constructor(begun: GoodsReceipt) {
+  /** isOver: the person who types in it is gone. */
+  constructor(begun: GoodsReceipt, isOver: () => boolean) {
     this.#id = begun.id
-    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false }
+    this.#isOver = isOver
+    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false, ...(unsaved.has(begun.id) && { message: lost }) }
   }
 
   readonly subscribe = (told: () => void) => {
@@ -59,6 +65,8 @@ export class OpenDraft {
   readonly get = () => this.view
 
   get isDirty() { return !same(detailsOf(this.view.draft).details, this.view.seen.details) || detailsOf(this.view.draft).wrong.length > 0 }
+  /** Somebody typed something that may be nowhere but on this screen. */
+  get isLeft() { return this.view.message?.stops !== 'over' && (this.view.isBusy || this.isDirty || this.view.message?.stops === 'unsure') }
   /** What is on the screen is what the server has, so its checks and warnings are about that. */
   get isSaved() { return !this.view.isBusy && !this.isDirty && !this.view.message?.stops }
 
@@ -78,7 +86,7 @@ export class OpenDraft {
     if (this.view.isBusy || wrong.length > 0 || this.view.message?.stops || !this.isDirty) return
     await this.#run(async () => {
       const { draft } = this.view
-      const { isDone, isUnsure, problem, data } = await ask(changeGoodsReceipt(this.#id, { version: this.view.seen.version, details }, { signal: inTime() }))
+      const { isDone, isUnsure, problem, data } = await this.#ask(() => changeGoodsReceipt(this.#id, { version: this.view.seen.version, details }, { signal: inTime() }))
       if (isDone) return this.#took(data as GoodsReceiptState, details, draft)
       if (isUnsure) {
         this.#sent.push(details)
@@ -108,7 +116,7 @@ export class OpenDraft {
     const line = key === null ? null : draft.lines.findIndex((each) => each.key === key)
     const checked = key === null ? seen.checks.bill : checks.get(key)
     if (this.isDirty || !checked) return
-    const { isDone, isUnsure, problem, data } = await ask(acceptGoodsReceiptLine(this.#id, { version: seen.version, line, seen: checked.seen }, { signal: inTime() }))
+    const { isDone, isUnsure, problem, data } = await this.#ask(() => acceptGoodsReceiptLine(this.#id, { version: seen.version, line, seen: checked.seen }, { signal: inTime() }))
     if (isDone) this.#took(data as GoodsReceiptState, seen.details, draft)
     else if (isUnsure) this.#show({ message: { ...unsure, title: 'ไม่ทราบว่ายืนยันบรรทัดแล้วหรือยัง', lines: ['โปรแกรมจะโหลดค่าตอนนี้มาให้ดู ถ้ายังไม่ขึ้นว่ามีคนยืนยัน ให้กดอีกครั้ง'] } })
     else await this.#refused(problem)
@@ -118,7 +126,7 @@ export class OpenDraft {
   async confirm(sameBills: number[]): Promise<Confirmed> {
     let came: Confirmed = 'unsure'
     await this.#run(async () => {
-      const { isDone, isUnsure, problem } = await ask(confirmGoodsReceipt(this.#id, { version: this.view.seen.version, sameBills }, { signal: inTime() }))
+      const { isDone, isUnsure, problem } = await this.#ask(() => confirmGoodsReceipt(this.#id, { version: this.view.seen.version, sameBills }, { signal: inTime() }))
       came = isDone ? 'done' : isUnsure ? 'unsure' : problem
       if (isDone || isUnsure) return
       await this.#look({ title: 'ยังไม่ได้รับเข้า ไม่มีอะไรเข้าสต็อก', lines: saidOf(problem) })
@@ -140,7 +148,16 @@ export class OpenDraft {
 
   #show(part: Partial<View>) {
     this.view = { ...this.view, ...part }
+    if (this.isDirty && this.view.message?.stops !== 'over') unsaved.add(this.#id)
+    else unsaved.delete(this.#id)
     for (const told of this.#told) told()
+  }
+
+  /** Nothing goes out for a person who is gone: it would be in the name of the next one. */
+  async #ask(request: () => Promise<{ status: number; data: unknown }>): Promise<{ isDone: boolean; isUnsure: boolean; problem: Refusal; data: unknown }> {
+    const answer = this.#isOver() ? undefined : await request().catch(() => undefined)
+    const { problem, ...rest } = resultOf(answer)
+    return { ...rest, problem: { ...problem, status: answer?.status }, data: answer?.data }
   }
 
   #wait() {
@@ -184,27 +201,25 @@ export class OpenDraft {
   }
 
   async #look(refusal?: { title: string; lines: string[] }) {
-    const { isDone, isUnsure, problem, data } = await ask(getGoodsReceipt(this.#id, { signal: inTime() }))
+    const { isDone, isUnsure, problem, data } = await this.#ask(() => getGoodsReceipt(this.#id, { signal: inTime() }))
     if (isUnsure) return this.#show({ message: refusal ? { kind: 'unknown', ...refusal, lines: [...refusal.lines, 'โหลดค่าตอนนี้ไม่ได้'], stops: 'unsure' } : unsure })
     if (!isDone) return this.#show({ message: { kind: 'block', title: problem.status === 404 ? 'ร่างนี้ถูกทิ้งไปแล้ว' : problem.message ?? '', lines: [left], stops: 'over' } })
     const now = data as GoodsReceipt
     const { draft, seen } = this.view
     if (now.status !== 'draft') return this.#show({ seen: now, message: { kind: 'warn', title: `ร่างนี้ยืนยันรับเข้าไปแล้ว ${now.receiptNo ?? ''}`, lines: this.isDirty ? [left] : [], stops: 'over' } })
     if (now.isMoneyHidden) return this.#show({ message: { kind: 'block', title: 'คุณทำร่างนี้ต่อไม่ได้แล้ว', lines: [ofOther, ...(this.isDirty ? [left] : [])], stops: 'over' } })
-    const message: Message | undefined = refusal && { kind: 'block', ...refusal }
-    const there = asSent(now.details)
-    if ([seen.details, ...this.#sent].some((each) => same(each, there))) {
-      const wasSent = this.#sent.length > 0 && !same(seen.details, there)
+    // Nobody changed it since this page saved it. Whatever is written in another way there was so when it was saved.
+    const there = now.version === seen.version ? seen.details : asSent(now.details)
+    const mine = detailsOf(draft)
+    const isShown = mine.wrong.length === 0 && same(mine.details, there)
+    if (isShown || [seen.details, ...this.#sent].some((each) => same(each, there))) {
+      const isNewlySaved = !same(seen.details, there)
       this.#sent = []
-      return this.#show({ ...this.#from(now, this.#keysOf(now, draft)), draft, message, ...(wasSent && { savedAt: new Date().toISOString() }) })
+      return this.#show({ ...this.#from({ ...now, details: there }, this.#keysOf(now, draft)), draft, theirs: undefined, message: refusal && { kind: 'block', ...refusal }, ...(isNewlySaved && { savedAt: new Date().toISOString() }) })
     }
     this.#sent = []
-    const mine = detailsOf(draft)
-    if (mine.wrong.length === 0 && (same(mine.details, there) || same(mine.details, seen.details))) {
-      // Nothing that was typed here is lost.
-      return this.#show({ ...this.#from(now, draftOf(now.details)), message: { kind: 'warn', title: 'มีคนแก้ร่างนี้ไปก่อน จอนี้เป็นค่าล่าสุดแล้ว', lines: ['ตรวจทุกช่องอีกครั้งก่อนทำต่อ'] } })
-    }
-    this.#show({ theirs: now, message: { kind: 'block', title: 'มีคนบันทึกร่างนี้ไปก่อน จอนี้จึงหยุดบันทึก', lines: [], stops: 'others' } })
+    // Never on the screen by itself: the next press may be the one that takes the goods in.
+    this.#show({ theirs: now, message: { kind: 'block', title: this.isDirty ? 'มีคนบันทึกร่างนี้ไปก่อน จอนี้จึงหยุดบันทึก' : 'มีคนแก้ร่างนี้ไปก่อน จอนี้ยังเป็นค่าก่อนแก้', lines: refusal ? [refusal.title] : [], stops: 'others' } })
   }
 
   /** The lines of the server with the keys of those on the screen, when they are the same ones. */
@@ -217,13 +232,8 @@ export class OpenDraft {
 
 const left = 'ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้ แต่บันทึกลงใบนี้ไม่ได้ จดไว้ก่อนออก'
 export const ofOther = 'มีคนอื่นบันทึกร่างนี้ล่าสุด และคุณไม่มีสิทธิ์เห็นทุน จึงไม่เห็นเงินที่เขาคีย์ ให้คนที่บันทึกล่าสุด หรือเจ้าของและเภสัชกรที่เห็นทุนทำต่อ'
+const lost: Message = { kind: 'warn', title: 'ก่อนล็อกจอมีที่พิมพ์ไว้ในร่างนี้ และอาจยังไม่ได้บันทึก', lines: ['จอนี้แสดงเท่าที่บันทึกไว้แล้ว ตรวจกับบิลอีกครั้งก่อนทำต่อ'] }
 const unsure: Message = { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: ['ติดต่อเซิร์ฟเวอร์ไม่ได้ ที่พิมพ์ไว้ยังอยู่บนจอนี้ โปรแกรมจะลองใหม่เอง อย่าเพิ่งปิดหน้านี้'], stops: 'unsure' }
-
-async function ask(request: Promise<{ status: number; data: unknown }>): Promise<{ isDone: boolean; isUnsure: boolean; problem: Refusal; data: unknown }> {
-  const answer = await request.catch(() => undefined)
-  const { problem, ...rest } = resultOf(answer)
-  return { ...rest, problem: { ...problem, status: answer?.status }, data: answer?.data }
-}
 
 const lineIn = (field: string) => /^details\.lines\.(\d+)\./.exec(field)?.[1]
 /** Everything that a refusal says, with the line that it is about. */

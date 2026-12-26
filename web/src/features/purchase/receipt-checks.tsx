@@ -30,13 +30,15 @@ type ChecksProps = {
   onAccept?: () => void
   /** What is on the screen is not what was checked, or something else is going on. */
   isWaiting?: boolean
+  /** What was checked is what was there before somebody typed. */
+  isOld?: boolean
   /** What the button says is right. */
   what?: string
   /** The receipt of somebody who sees no money in it. */
   isHidden?: boolean
 }
 
-export function Checks({ checked, baseUnit = '', onAccept, isWaiting = false, what = '', isHidden }: ChecksProps) {
+export function Checks({ checked, baseUnit = '', onAccept, isWaiting = false, isOld = false, what = '', isHidden }: ChecksProps) {
   if (!checked) return null
   const { unusual, unchecked, atConfirm, compared: c } = checked
   const [open, accepted] = [unusual.filter(({ acceptedAt }) => !acceptedAt), unusual.filter(({ acceptedAt }) => acceptedAt)]
@@ -49,7 +51,8 @@ export function Checks({ checked, baseUnit = '', onAccept, isWaiting = false, wh
           {isWaiting && onAccept && <p>รอบันทึกร่างก่อน จึงจะกดยืนยันได้</p>}
         </Notice>
       )}
-      {accepted.map(({ check, acceptedBy, acceptedAt }) => <p key={check}>{(words[check] ?? strange)[1]} · {acceptedBy ?? UNKNOWN} ยืนยันว่าถูกต้องเมื่อ {formatDateTime(acceptedAt)}</p>)}
+      {isOld && accepted.length > 0 && <p>แก้ค่าแล้ว ที่เคยยืนยันไว้เป็นของค่าก่อนแก้ จะตรวจใหม่เมื่อบันทึกร่าง</p>}
+      {!isOld && accepted.map(({ check, acceptedBy, acceptedAt }) => <p key={check}>{(words[check] ?? strange)[1]} · {acceptedBy ?? UNKNOWN} ยืนยันว่าถูกต้องเมื่อ {formatDateTime(acceptedAt)}</p>)}
       {unchecked.length > 0 && <p className="text-muted-foreground">ตรวจไม่ได้ เพราะไม่มีข้อมูลพอ: {namesOf(unchecked)}</p>}
       {atConfirm.length > 0 && <p className="text-muted-foreground">{isHidden ? 'ไม่บอกผลกับคุณ เพราะไม่มีสิทธิ์เห็นทุน' : 'ยังไม่ได้ตรวจ จะตรวจตอนกดยืนยันรับเข้า'}: {namesOf(atConfirm)}</p>}
       {c && <p className="text-muted-foreground">ใช้เทียบ: ทุนครั้งก่อน {per(c.lastCost, c.lastQty)} · เคยรับมากสุด {c.mostQty === null ? 'ไม่มีให้เทียบ' : `${c.mostQty.toLocaleString('en-US')} ${baseUnit}`} · ราคาขาย {per(c.priceSatang, c.priceFactor)}</p>}

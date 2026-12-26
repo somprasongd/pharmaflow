@@ -2,7 +2,7 @@ import { Plus, X } from 'lucide-react'
 import type { GoodsReceiptUnit, ProductToReceive } from '@/api/api.gen.schemas'
 import { Button, IconButton } from '@/ui/button'
 import { formatDate, wrongYear } from '@/ui/dates'
-import { SelectField, TextField } from '@/ui/form-fields'
+import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import type { OpenDraft, View } from './open-draft'
@@ -21,6 +21,7 @@ type LineProps = {
   put: (line: LineDraft) => void
   onLot: () => void
   onRemove: () => void
+  onAccept: (key: string) => void
 }
 
 const dayHint = (day: string) => wrongYear(day) ?? (day ? formatDate(day) : 'เว้นว่างถ้าไม่ทราบ')
@@ -28,7 +29,7 @@ const dayHint = (day: string) => wrongYear(day) ?? (day ? formatDate(day) : 'เ
 const valueOf = (unit: GoodsReceiptUnit) => JSON.stringify([unit.unitId, unit.unitName, unit.unitFactor, unit.baseUnit])
 
 /** One lot. isFirst: it was just added, so the next thing to type is how many. */
-export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove }: LineProps) {
+export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept }: LineProps) {
   const own = (field: 'qty' | 'freeQty' | 'unitPrice' | 'lineTotal' | 'lineDiscount' | 'lotNo' | 'madeOn' | 'expiresOn') => ({
     value: line[field], onChange: (typed: string) => put(typedIn(line, { [field]: typed })), error: errorOf(`lines.${index}.${field}`), autoComplete: 'off',
   })
@@ -58,10 +59,10 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
         <TextField label="ยอดรวมบรรทัด" inputMode="decimal" hint={worked('lineTotal', 'จำนวน × ราคา')} {...own('lineTotal')} />
         <TextField label="ส่วนลดบรรทัด" inputMode="decimal" {...own('lineDiscount')} />
         <TextField label="Lot" maxLength={50} hint={codeHint(line.lotNo)} {...own('lotNo')} />
-        <TextField label="วันผลิต" type="date" hint={dayHint(line.madeOn)} {...own('madeOn')} />
-        <TextField label="วันหมดอายุ" type="date" hint={dayHint(line.expiresOn)} {...own('expiresOn')} />
+        <DateField label="วันผลิต" hint={dayHint(line.madeOn)} {...own('madeOn')} />
+        <DateField label="วันหมดอายุ" hint={dayHint(line.expiresOn)} {...own('expiresOn')} />
       </div>
-      <Checks checked={view.checks.get(line.key)} baseUnit={line.unit?.baseUnit ?? UNKNOWN} what={`บรรทัด ${index + 1} `} isWaiting={!work.isSaved} onAccept={view.message?.stops === 'over' ? undefined : () => void work.accept(line.key)} />
+      <Checks checked={view.checks.get(line.key)} baseUnit={line.unit?.baseUnit ?? UNKNOWN} what={`บรรทัด ${index + 1} `} isWaiting={!work.isSaved} isOld={work.isDirty} onAccept={view.message?.stops === 'over' ? undefined : () => onAccept(line.key)} />
       <div><Button variant="outline" size="sm" onClick={onLot}><Plus className="size-4" />อีก Lot ของตัวนี้</Button></div>
     </section>
   )

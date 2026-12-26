@@ -55,6 +55,8 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		t.Fatal(status, body)
 	}
 	exec(madeUpGoods)
+	exec(`drop index org.organization_only_one; insert into org.organization (name) values ('other group'); insert into catalog.product (organization_id, trade_name) values (2, 'Made-up Other');
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (2, 2, 'ขวด', 1, true)`)
 	const list, one = "/api/goods-receipts", "/api/goods-receipts/1"
 	begin, change := `{"details":`+madeUpBill+`}`, func(version int, bill string) string {
 		return fmt.Sprintf(`{"version":%d,"details":%s}`, version, bill)
@@ -98,7 +100,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S32 a filter", at(1, helper, ""), "GET", list + "?lotIncomplete=true&status=confirmed", "", 200, `{"receipts":[{"billNo":"MADE-UP 1","id":3,`, false},
 		{"BUY-01/S32 the pending work", at(1, helper, ""), "GET", "/api/pending", "", 200, `{"count":1,"isUrgent":false,"kind":"receipt.lot_incomplete","openAt":"/stock/receipts?lotIncomplete=true",`, false},
 		{"BUY-01/S32 nothing to do", at(2, 4, ""), "GET", list + "?lotIncomplete=true", "", 200, `{"receipts":[]}`, false},
-		{"BUY-01/S20", at(1, helper, ""), "GET", "/api/products-to-receive?ids=1,99", "", 200, `{"products":[{"id":1,"strengthText":null,"tradeName":"Made-up Tab","units":[{"baseUnit":"เม็ด","unitFactor":1,"unitId":1,"unitName":"เม็ด"},{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}]}]}`, false},
+		{"BUY-01/S20 not of this group, and not there", at(1, helper, ""), "GET", "/api/products-to-receive?ids=1,2,99", "", 200, `{"products":[{"id":1,"strengthText":null,"tradeName":"Made-up Tab","units":[{"baseUnit":"เม็ด","unitFactor":1,"unitId":1,"unitName":"เม็ด"},{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}]}]}`, false},
 		{"BUY-01/S20 may not receive", at(1, seller, ""), "GET", "/api/products-to-receive?ids=1", "", 403, "", false},
 		{"BUY-01/S20 no ids", at(1, helper, ""), "GET", "/api/products-to-receive?ids=x", "", 422, `"field":"ids"`, false},
 		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},

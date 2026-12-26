@@ -15,15 +15,17 @@ export function ConfirmReceipt({ work, view, supplier, onDone, onClose }: { work
   /** A bill that somebody else took in just now: read it, and confirm again. */
   const [isSameBill, setIsSameBill] = useState(false)
   const { details, warnings } = view.seen
-  const missing = missingIn(details)
+  const missing = missingIn(details, view.seen.costs)
   const { all } = sumOf(details)
   async function confirm() {
     const came = await work.confirm(warnings.sameBills.map(({ id }) => id))
     if (came === 'done') return onDone()
     setIsUnsure(came === 'unsure')
     if (came === 'unsure') return
-    setIsSameBill(came.code === 'same_bill')
-    if (came.code !== 'same_bill') onClose()
+    // Only as long as it is still about what this dialog showed.
+    const isSame = came.code === 'same_bill' && work.isSaved
+    setIsSameBill(isSame)
+    if (!isSame) onClose()
   }
   function cancel() {
     if (isUnsure) void work.look()

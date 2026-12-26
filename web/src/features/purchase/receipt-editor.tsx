@@ -6,9 +6,9 @@ import { discardGoodsReceipt, getListSuppliersQueryKey, listSuppliers } from '@/
 import { inTime, isLikeBarcode, loaded, resultOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { formatDate, formatDateTime, wrongYear } from '@/ui/dates'
+import { formatDate, formatDateTime, isDay, wrongYear } from '@/ui/dates'
 import { Empty } from '@/ui/empty'
-import { SelectField, TextField } from '@/ui/form-fields'
+import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
@@ -65,8 +65,9 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
     const was = work.view.draft
     return () => put({ ...was, lines: work.view.draft.lines.map((line) => was.lines.find(({ key }) => key === line.key) ?? line) })
   }
-  const stray = useStrayScan(begin)
+  const stray = useStrayScan(begin, (code) => { if (!isOver) void scan(code) })
 
+  const onAccept = (key: string | null) => { keepFocus(); void work.accept(key) }
   function add(line: LineDraft) {
     // Somebody may have begun to scan the next one: that must not go into the quantity.
     setAdded(search.current?.querySelector('input')?.value || stray.isRunning() ? undefined : line.key)
@@ -90,14 +91,17 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
 
   const sum = sumOf(details)
   const open = openIn(view)
-  // What it shows must be as the server has it now: somebody may have taken in the same bill, or changed a unit.
+  // What it shows must be as the server has it now, and as it stood on the screen: somebody may have changed the draft or a
+  // unit, or taken in the same bill.
   async function finish() {
     await work.look()
     if (work.isSaved && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
+    // What it says stands far above the button.
+    else if (work.view.message) status.current?.focus()
   }
   const empties = draft.lines.reduce((n, l) => n + [l.freeQty, l.lineDiscount].filter((each) => !each.trim()).length, draft.billDiscount.trim() ? 0 : 1)
   const needed = neededIn(details)
-  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
   const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
     : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
   return (
@@ -110,21 +114,20 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
       {message && (
         <Notice kind={message.kind} title={message.title} actions={message.stops === 'unsure' ? <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); void work.look() }}>ลองใหม่ตอนนี้</Button> : view.theirs ? (
           <>
-            <Button variant="outline" busy={view.isBusy || wrong.length > 0} onClick={() => { keepFocus(); void work.keepMine() }}>เก็บตามจอนี้ แทนของคนอื่น</Button>
-            <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); work.takeTheirs() }}>ใช้ของคนอื่น ทิ้งที่พิมพ์บนจอนี้</Button>
+            {isDirty && <Button variant="outline" busy={view.isBusy || wrong.length > 0} onClick={() => { keepFocus(); void work.keepMine() }}>เก็บตามจอนี้ แทนของคนอื่น</Button>}
+            <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); work.takeTheirs() }}>{isDirty ? 'ใช้ของคนอื่น ทิ้งที่พิมพ์บนจอนี้' : 'ดูแล้ว ใช้ค่าล่าสุดนี้'}</Button>
           </>
         ) : seen.status === 'confirmed' && <Button variant="outline" onClick={onConfirmed}>เปิดใบรับ</Button>}>
-          {[...message.lines, ...(view.theirs ? [...differences(view.theirs.details, draft, products.nameOf), 'เลือกก่อนว่าจะใช้ของใคร'] : [])].map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
+          {[...message.lines, ...(view.theirs ? [...differences(view.theirs.details, draft, products.nameOf), ...(isDirty ? ['เลือกก่อนว่าจะใช้ของใคร'] : [])] : [])].map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
         </Notice>
       )}
       <Saving value={isOver}>
-        <div className="contents" onKeyDownCapture={(event) => { const code = stray.codeOf(event); if (code && !isOver) void scan(code) }}>
         <section aria-label="หัวใบ" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           <SupplierPick id={draft.supplierId} error={errorOf('supplierId')} dueOn={draft.dueOn} receivedOn={draft.receivedOn} onPick={(supplierId) => put({ supplierId })} onDue={(dueOn) => put({ dueOn })} />
           <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <TextField {...own('billNo')} maxLength={100} hint={codeHint(draft.billNo) ?? 'ไม่มีเลขให้เว้นว่าง อย่าพิมพ์ 0'} />
-            <TextField {...own('receivedOn')} type="date" hint={wrongYear(draft.receivedOn) ?? formatDate(draft.receivedOn || null)} />
-            <TextField {...own('dueOn')} type="date" hint={wrongYear(draft.dueOn) ?? formatDate(draft.dueOn || null)} />
+            <DateField {...own('receivedOn')} hint={wrongYear(draft.receivedOn) ?? formatDate(draft.receivedOn || null)} />
+            <DateField {...own('dueOn')} hint={wrongYear(draft.dueOn) ?? formatDate(draft.dueOn || null)} />
             <SelectField label={headNames.taxMode} options={taxModes} value={draft.taxMode} onChange={(taxMode) => put({ taxMode: taxMode as TaxMode })} error={errorOf('taxMode')} />
             {hasVAT(draft.taxMode) && <TextField {...own('vatRate')} inputMode="decimal" hint="เว้นว่าง: ใช้อัตราที่ร้านตั้งไว้" />}
           </div>
@@ -143,6 +146,7 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
           <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={products.productOf(line.productId)} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
             put={(next) => putLines((lines) => lines.map((each) => (each.key === line.key ? next : each)))}
             onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
+            onAccept={onAccept}
             onRemove={() => { keepFocus(); putLines((lines) => lines.filter((each) => each.key !== line.key)) }} />
         ))}
         <section aria-label="ท้ายบิล" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
@@ -158,10 +162,9 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
             <p className="flex flex-col"><span className="font-display text-sm font-semibold">รวมทุกบรรทัด</span>{sum.lines === null || sum.lines < 0 ? UNKNOWN : bahtOf(sum.lines)}</p>
             <p className="flex flex-col"><span className="font-display text-sm font-semibold">หลังส่วนลดท้ายบิล{draft.taxMode === 'added' && ' ก่อน VAT'}</span><b className="text-xl">{sum.all === null || sum.all < 0 ? UNKNOWN : bahtOf(sum.all)}</b></p>
           </div>
-          <Checks checked={seen.checks.bill} what="ยอดท้ายบิล " isWaiting={!isSaved} onAccept={isOver ? undefined : () => void work.accept(null)} />
+          <Checks checked={seen.checks.bill} what="ยอดท้ายบิล " isWaiting={!isSaved} isOld={isDirty} onAccept={isOver ? undefined : () => onAccept(null)} />
           <div className="flex flex-wrap items-center gap-2"><Button busy={!isSaved} disabledReason={why} onClick={() => void finish()}>ตรวจครั้งสุดท้ายและรับเข้า</Button></div>
         </section>
-        </div>
       </Saving>
       {asking === 'confirm' && <ConfirmReceipt work={work} view={view} supplier={<SupplierName id={seen.details.supplierId} />} onDone={onConfirmed} onClose={() => setAsking(undefined)} />}
       {asking === 'discard' && <Discard work={work} onDone={onBack} onClose={() => setAsking(undefined)} />}
@@ -202,7 +205,7 @@ function SupplierPick({ id, error, receivedOn, dueOn, onPick, onDue }: SupplierP
   const keepFocus = useFocusKept(whole)
   const pick = (next: number) => { keepFocus(); setIsChanging(false); setAdding(undefined); onPick(next) }
   const credit = data?.creditDays ?? null
-  const day = credit === null || !receivedOn ? undefined : new Date(Date.parse(`${receivedOn}T00:00:00Z`) + credit * 86_400_000).toISOString().slice(0, 10)
+  const day = credit === null || !isDay(receivedOn) ? undefined : new Date(Date.parse(`${receivedOn}T00:00:00Z`) + credit * 86_400_000).toISOString().slice(0, 10)
   return (
     <div ref={whole} role="group" aria-label="ผู้ขาย" tabIndex={-1} className="flex flex-col gap-2 rounded-sm">
       {id !== null && (
