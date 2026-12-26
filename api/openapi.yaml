@@ -348,7 +348,6 @@ paths:
         - { name: until, in: query, schema: { type: string, format: date-time }, description: Before this moment }
         - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: Only what this person did }
         - { name: about, in: query, schema: { $ref: "#/components/schemas/TraceKind" }, description: Only saves that changed this kind of thing. Each comes with all its rows }
-        - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, the strictest legal class first" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
