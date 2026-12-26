@@ -1,0 +1,337 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, useState } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
+import { choose, click, mount, press } from '@/ui/testing'
+import { ReceivePage } from './receive-page'
+
+// Every product, supplier and number here is made up.
+type Reply = { status: number; body?: unknown } | 'no answer'
+type Sent = { path: string; key: string | null; body: { version: number; details: GoodsReceiptDetails; sameBills?: number[]; line?: number | null; seen?: string } }
+let receipts: GoodsReceipt[]
+let keys: Record<string, number>
+/** Instead of what the server would say to this path, once each. after: the server does it all the same. */
+let replies: Record<string, (Reply | { after: Reply })[]>
+let sent: Sent[]
+let checksOf: (line: GoodsReceiptLine, index: number) => Partial<GoodsReceiptChecked>
+let warnings: GoodsReceiptWarnings
+let units: GoodsReceiptUnit[]
+
+const tablet: GoodsReceiptUnit = { unitId: 1, unitName: 'เม็ด', unitFactor: 1, baseUnit: 'เม็ด' }
+const box: GoodsReceiptUnit = { unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด' }
+const line = (rest: Partial<GoodsReceiptLine> = {}): GoodsReceiptLine => ({ productId: 1, ...box, qty: 10, freeQty: 0, unitPrice: null, lineTotal: 10000, lineDiscount: 0, lotNo: 'MADE-UP-L1', madeOn: null, expiresOn: '2099-12-31', ...rest })
+const bill = (rest: Partial<GoodsReceiptDetails> = {}): GoodsReceiptDetails => ({ supplierId: 1, billNo: 'MADE-UP 1', receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: 0, billTotal: null, lines: [line()], ...rest })
+const checked = (rest: Partial<GoodsReceiptChecked> = {}): GoodsReceiptChecked => ({ seen: 'made-up', unusual: [], unchecked: [], atConfirm: [], ...rest })
+const odd = (check: 'cost' | 'quantity' | 'changed' | 'total', acceptedBy: string | null = null) => ({ check, acceptedBy, acceptedAt: acceptedBy && '2026-12-01T03:00:00Z' })
+function save(one: GoodsReceipt, details: GoodsReceiptDetails) {
+  if (JSON.stringify(one.details) !== JSON.stringify(details)) one.version += 1
+  one.details = details
+}
+function begin(details: GoodsReceiptDetails, rest: Partial<GoodsReceipt> = {}) {
+  const one: GoodsReceipt = { id: receipts.length + 1, version: 1, status: 'draft', receiptNo: null, details, isMoneyHidden: false, warnings, unitChanges: [], checks: { bill: checked(), lines: [] }, ...rest }
+  receipts.push(one)
+  return one
+}
+const stateOf = (one: GoodsReceipt) => ({
+  version: one.version, warnings,
+  unitChanges: one.details.lines.flatMap((l, i) => {
+    const now = units.find(({ unitId }) => unitId === l.unitId)
+    return l.unitId !== null && (now?.baseUnit !== l.baseUnit || now?.unitFactor !== l.unitFactor) ? [{ line: i, was: { unitId: l.unitId, unitName: l.unitName, unitFactor: l.unitFactor, baseUnit: l.baseUnit }, now: now ?? null }] : []
+  }),
+  checks: { bill: one.checks.bill, lines: one.details.lines.map((l, i) => checked(checksOf(l, i))) },
+})
+const changed: Reply = { status: 409, body: { code: 'changed', message: 'มีคนแก้ข้อมูลนี้ไปก่อน' } }
+
+function answer(url: URL, body: Sent['body'] | undefined, key: string | null): Reply {
+  const [, id, what] = /^\/api\/goods-receipts\/(\d+)\/?(\w*)/.exec(url.pathname) ?? []
+  const one = receipts.find((each) => `${each.id}` === id)
+  if (url.pathname === '/api/goods-receipts' && body) {
+    const isNew = !keys[key ?? '']
+    keys[key ?? ''] ??= begin(body.details).id
+    return { status: 200, body: { id: keys[key ?? ''], isNew, status: 'draft', state: {} } }
+  }
+  if (url.pathname === '/api/goods-receipts') return { status: 200, body: { receipts: receipts.filter(({ status }) => status === url.searchParams.get('status')).map(({ id: each, status, receiptNo, details: { billNo, receivedOn } }) => ({ id: each, status, receiptNo, billNo, receivedOn, supplierName: 'สมมติ ค้าส่ง' })) } }
+  if (id && !one) return { status: 404, body: { code: 'receipt_not_found', message: 'ไม่พบใบรับนี้' } }
+  if (one && !body) return { status: 200, body: { ...one, ...stateOf(one) } }
+  if (one && body) {
+    if (body.version !== one.version && JSON.stringify(body.details) !== JSON.stringify(one.details)) return changed
+    if (what === 'change') save(one, body.details)
+    if (what === 'confirm') { const isAgain = one.status === 'confirmed'; Object.assign(one, { status: 'confirmed', receiptNo: 'RC-2569-12-A-000001' }); return { status: 200, body: { receiptNo: one.receiptNo, isAgain, warnings } } }
+    if (what === 'discard') { receipts = receipts.filter((each) => each !== one); return { status: 204 } }
+    return { status: 200, body: stateOf(one) }
+  }
+  if (url.pathname === '/api/barcode') return url.searchParams.get('code') === '2000000000022' ? { status: 200, body: { product: { id: 1, tradeName: 'Made-up A', baseUnit: 'เม็ด', cannotSellBecause: [] }, unitId: 2, unit: 'กล่อง', factor: 10, isConfirmed: true } } : { status: 404, body: { code: 'barcode_not_found', message: 'ไม่พบ' } }
+  if (url.pathname === '/api/products-to-receive') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units }] } }
+  if (url.pathname === '/api/products') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, nameTh: null, genericName: null }] } }
+  if (url.pathname === '/api/suppliers' && body) return { status: 200, body: { id: 1, isNew: true, isRetired: false } }
+  if (url.pathname === '/api/suppliers') return { status: 200, body: { suppliers: [] } }
+  return { status: 200, body: { id: 1, version: 1, creditDays: 30, isRetired: false, licenseStatus: 'valid', licenses: [], details: { name: 'สมมติ ค้าส่ง' } } }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  receipts = []
+  keys = {}
+  replies = {}
+  sent = []
+  checksOf = () => ({})
+  warnings = { license: 'valid', isSupplierRetired: false, sameBills: [] }
+  units = [tablet, box]
+  vi.stubGlobal('fetch', async (path: string, { method, body, headers }: RequestInit) => {
+    const url = new URL(path, 'http://shop.test')
+    const typed = method === 'POST' ? JSON.parse(body as string) as Sent['body'] : undefined
+    const key = new Headers(headers).get('Idempotency-Key')
+    if (typed) sent.push({ path, key, body: typed })
+    const own = replies[`${method} ${url.pathname}`]?.shift()
+    const isAfter = typeof own === 'object' && 'after' in own
+    const real = !own || isAfter ? structuredClone(answer(url, typed, key)) : undefined
+    const reply = own ? (isAfter ? own.after : own) : real
+    if (!reply || reply === 'no answer') throw new TypeError('Failed to fetch')
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
+  })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+const settle = (time = 50) => act(async () => { await vi.advanceTimersByTimeAsync(time) })
+/** Long enough that the draft saves itself. */
+const saved = async () => { await settle(1_100); await settle() }
+let address: string
+let confirmed: number[]
+function Address() {
+  const [search, setSearch] = useState(address)
+  const go = (next: string) => { address = next; setSearch(next) }
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} onConfirmed={(id) => confirmed.push(id)} />
+}
+async function open(search = '') {
+  address = search
+  confirmed = []
+  const show = await mount(<QueryClientProvider client={new QueryClient()}><Address /></QueryClientProvider>)
+  await settle()
+  return show
+}
+const text = () => document.body.textContent
+function button(name: string) {
+  const found = [...document.querySelectorAll('button')].findLast((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
+  if (!found) throw new Error(`no button ${name} in ${[...document.querySelectorAll('button')].map((each) => each.textContent).join()}`)
+  return found
+}
+const isOff = (name: string) => button(name).hasAttribute('data-disabled')
+const push = async (name: string) => { button(name).focus(); await click(button(name)); await settle() }
+/** The fields with this name, from the top. */
+const fields = (label: string) => [...document.querySelectorAll('label')].filter((each) => each.textContent === label).map((each) => document.getElementById(each.htmlFor) as HTMLInputElement)
+function field(label: string, at = 0) {
+  const found = fields(label)[at]
+  if (!found) throw new Error(`no field ${label}`)
+  return found
+}
+const type = (label: string, value: string, at = 0) => choose(field(label, at), value)
+const scanned = async (code: string) => { await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', code); field('ยิง Barcode หรือค้นสินค้าที่มีในร้าน').focus(); await press('Enter'); await settle() }
+const changes = () => sent.filter(({ path }) => path.endsWith('/change'))
+const check = 'ตรวจครั้งสุดท้ายและรับเข้า'
+
+test('BUY-01/S21 a new draft whose answer was lost begins once', async () => {
+  await open()
+  replies['POST /api/goods-receipts'] = [{ after: 'no answer' }]
+  await push('เริ่มรับเข้าใบใหม่')
+  expect(text()).toContain('ไม่ทราบว่าเริ่มใบใหม่แล้วหรือยัง')
+  await push('เริ่มรับเข้าใบใหม่')
+  expect(sent[0]?.key).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/)
+  expect(sent[1]?.key).toBe(sent[0]?.key)
+  expect([receipts.length, address]).toEqual([1, '?draft=1'])
+  expect(sent[0]?.body.details).toMatchObject({ billDiscount: null, taxMode: 'unknown', lines: [] })
+})
+
+test('BUY-01/S22 BUY-01/S23 BUY-01/S25 a supplier by name, a box by its barcode, and it saves itself', async () => {
+  begin(bill({ supplierId: null, billDiscount: null, lines: [] }))
+  await open('?draft=1')
+  await type('ค้นผู้ขายด้วยชื่อ', 'สมมติ ค้าส่ง')
+  await settle(400)
+  await settle()
+  await push('เพิ่มผู้ขายใหม่ชื่อ “สมมติ ค้าส่ง”')
+  await push('เพิ่มผู้ขาย')
+  await scanned('2000000000022')
+  expect(field('จำนวนซื้อ')).toBe(document.activeElement)
+  await type('จำนวนซื้อ', '3')
+  expect(text()).toContain('ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์')
+  expect(changes()).toHaveLength(0)
+  await saved()
+  expect(text()).toContain('บันทึกร่างแล้ว')
+  expect(changes()).toHaveLength(1)
+  expect(receipts[0]?.details).toMatchObject({ supplierId: 1, billDiscount: null, lines: [{ ...box, qty: 3, freeQty: null, lineTotal: null, lineDiscount: null, lotNo: null }] })
+  expect(localStorage.length + sessionStorage.length).toBe(0)
+
+  await scanned('2000000000039')
+  expect(text()).toContain('เลข 2000000000039 ไม่มีในร้าน')
+  expect(field('จำนวนซื้อ').value).toBe('3')
+  await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Made-up')
+  await settle(400)
+  await settle()
+  await push('Made-up A')
+  expect(fields('หน่วย').map((each) => each.value)).toEqual([JSON.stringify([2, 'กล่อง', 10, 'เม็ด']), ''])
+  await push('ดูบิลแล้ว ไม่มีแถมและส่วนลดอื่น ใส่ 0')
+  await saved()
+  expect(receipts[0]?.details).toMatchObject({ billDiscount: 0, lines: [{ freeQty: 0, lineDiscount: 0 }, { unitId: null, freeQty: 0 }] })
+})
+
+test('BUY-01/S24 one amount is worked out from the other, and what was typed stays', async () => {
+  begin(bill({ lines: [line({ qty: 3, lineTotal: null })] }))
+  await open('?draft=1')
+  await type('ยอดรวมบรรทัด', '100.00')
+  expect([field('ราคาต่อหน่วย').value, field('ยอดรวมบรรทัด').value]).toEqual(['33.33', '100.00'])
+  await type('จำนวนซื้อ', '4')
+  expect([field('ราคาต่อหน่วย').value, field('ยอดรวมบรรทัด').value]).toEqual(['25.00', '100.00'])
+  await type('ราคาต่อหน่วย', '24')
+  await type('จำนวนซื้อ', '5')
+  expect([field('ราคาต่อหน่วย').value, field('ยอดรวมบรรทัด').value]).toEqual(['24', '100.00'])
+  await type('ยอดรวมบรรทัด', '')
+  await type('ราคาต่อหน่วย', '1.15')
+  await saved()
+  expect(receipts[0]?.details.lines[0]).toMatchObject({ qty: 5, unitPrice: 115, lineTotal: 575 })
+  await type('ยอดรวมบรรทัด', 'x')
+  await saved()
+  expect(text()).toContain('ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้')
+  expect(changes()).toHaveLength(1)
+})
+
+test('BUY-01/S26 no answer: nothing is lost, and what did arrive is no change by somebody else', async () => {
+  begin(bill())
+  await open('?draft=1')
+  replies['POST /api/goods-receipts/1/change'] = [{ after: 'no answer' }]
+  await type('เลขที่บิลผู้ขาย', 'MADE-UP 2')
+  await saved()
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  await type('Lot', 'MADE-UP-L2')
+  await push('ลองใหม่ตอนนี้')
+  await saved()
+  expect(text()).not.toContain('มีคน')
+  expect(receipts[0]?.details).toMatchObject({ billNo: 'MADE-UP 2', lines: [{ lotNo: 'MADE-UP-L2' }] })
+})
+
+test.each([['เก็บตามจอนี้ แทนของคนอื่น', 'MINE', 10], ['ใช้ของคนอื่น ทิ้งที่พิมพ์บนจอนี้', 'THEIRS', 7]])('BUY-01/S26 somebody else saved first: %s', async (choice, billNo, qty) => {
+  const one = begin(bill())
+  await open('?draft=1')
+  save(one, bill({ billNo: 'THEIRS', lines: [line({ qty: 7 })] }))
+  await type('เลขที่บิลผู้ขาย', 'MINE')
+  await saved()
+  expect(text()).toContain('เลขที่บิลผู้ขาย: คนอื่นบันทึก THEIRS จอนี้ MINE')
+  expect(text()).toContain('บรรทัด 1: คนอื่นบันทึก Made-up A · 7 กล่อง (10 เม็ด)')
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  expect(one.details.billNo).toBe('THEIRS')
+  expect(changes()).toHaveLength(1)
+  await push(choice)
+  await saved()
+  expect([field('เลขที่บิลผู้ขาย').value, one.details.billNo, one.details.lines[0]?.qty]).toEqual([billNo, billNo, qty])
+})
+
+test('BUY-01/S25 leaving sends what is not saved yet, and an answer that never came is still known after', async () => {
+  begin(bill())
+  await open('?draft=1')
+  replies['POST /api/goods-receipts/1/change'] = [{ status: 500, body: {} }]
+  await type('เลขที่บิลผู้ขาย', 'MADE-UP 3')
+  await push('ดูร่างทั้งหมด')
+  expect(changes()).toHaveLength(1)
+  expect(text()).toContain('บิล MADE-UP 3 ยังบันทึกไม่ครบ')
+  await push('สมมติ ค้าส่ง')
+  expect(field('เลขที่บิลผู้ขาย').value).toBe('MADE-UP 3')
+  await push('ลองใหม่ตอนนี้')
+  await saved()
+  expect(receipts[0]?.details.billNo).toBe('MADE-UP 3')
+})
+
+test('BUY-01/S27 a unit that changed is only taken by a person', async () => {
+  begin(bill())
+  units = [{ ...tablet, baseUnit: 'แผง', unitName: 'แผง' }, { ...box, baseUnit: 'แผง' }]
+  await open('?draft=1')
+  expect(text()).toContain('ตอนคีย์หน่วยเป็น กล่อง (10 เม็ด)')
+  expect(field('หน่วย').value).toContain('เม็ด')
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  expect(changes()[0]?.body.details.lines[0]?.baseUnit).toBe('เม็ด')
+  expect(isOff(check)).toBe(true)
+  await push('ตรวจจำนวนแล้ว ใช้ กล่อง (10 แผง)')
+  await saved()
+  expect(receipts[0]?.details.lines[0]).toMatchObject({ unitId: 2, baseUnit: 'แผง', qty: 10 })
+  expect(isOff(check)).toBe(false)
+})
+
+const dialog = () => document.querySelector('[role=dialog]')?.textContent
+const before = (id: number) => ({ id, status: 'confirmed' as const, receiptNo: `RC-2569-11-A-00000${id}`, supplierName: 'สมมติ ค้าส่ง', billNo: 'MADE-UP 1', receivedOn: '2026-11-01' })
+
+test('BUY-01/S28 BUY-01/S29 all is said before, every bill was seen, and no answer is not done', async () => {
+  begin(bill({ billDiscount: null, lines: [line({ lotNo: null }), line({ lineTotal: null })] }))
+  warnings = { license: 'expired', isSupplierRetired: true, sameBills: [before(7), before(8)] }
+  await open('?draft=1')
+  await push(check)
+  for (const said of ['RC-2569-11-A-000007', 'RC-2569-11-A-000008', 'หมดอายุแล้ว', 'เลิกใช้แล้ว', 'ทุนของทุกบรรทัดจะเป็น “ไม่ทราบ”', 'Lot หรือวันหมดอายุของบรรทัด 1: ขึ้นงานค้าง', 'ส่วนลดของบรรทัด 2']) expect(dialog()).toContain(said)
+  replies['POST /api/goods-receipts/1/confirm'] = [{ status: 409, body: { code: 'same_bill', message: 'เลขบิลนี้รับเข้าแล้ว' } }, { after: 'no answer' }]
+  warnings = { ...warnings, sameBills: [before(9), before(8), before(7)] }
+  await push('รับเข้า 2 บรรทัด')
+  expect(dialog()).toContain('ยังไม่ได้รับเข้า มีใบรับของบิลเดียวกันเพิ่มมา')
+  expect(dialog()).toContain('RC-2569-11-A-000009')
+  await push('รับเข้า 2 บรรทัด')
+  expect(dialog()).toContain('ไม่ทราบว่ารับเข้าแล้วหรือยัง')
+  expect(confirmed).toEqual([])
+  await push('ส่งยืนยันอีกครั้ง')
+  expect(confirmed).toEqual([1])
+  expect(sent.filter(({ path }) => path.endsWith('/confirm')).map(({ body }) => body)).toEqual([{ version: 1, sameBills: [7, 8] }, { version: 1, sameBills: [9, 8, 7] }, { version: 1, sameBills: [9, 8, 7] }])
+})
+
+test('BUY-02/S18 BUY-02/S19 each line is accepted by itself, and only as it was saved', async () => {
+  const yes = new Set<number>()
+  begin(bill({ lines: [line(), line({ lotNo: 'MADE-UP-L2' })] }))
+  checksOf = (_, i) => ({ seen: `line ${i}`, unusual: [odd('quantity', yes.has(i) ? 'สมมติ หนึ่ง' : null)], unchecked: ['price'], compared: { lastCost: 10000, lastQty: 100, mostQty: 10, priceSatang: null, priceFactor: null } })
+  await open('?draft=1')
+  expect(text()).toContain('จำนวนมากกว่าที่เคยรับมาก')
+  expect(text()).toContain('ตรวจไม่ได้ เพราะไม่มีข้อมูลพอ: ราคาขายเทียบทุน')
+  expect(text()).toContain('ทุนครั้งก่อน 100.00 ต่อ 100 เม็ด')
+  expect(text()).not.toContain('ผ่าน')
+  expect(text()).toContain('เหลือ 2 จุด')
+  await type('Lot', 'MADE-UP-L3')
+  expect(isOff('บรรทัด 1 ถูกต้องแล้ว')).toBe(true)
+  await saved()
+  yes.add(0)
+  await push('บรรทัด 1 ถูกต้องแล้ว')
+  expect(sent.at(-1)).toMatchObject({ path: '/api/goods-receipts/1/accept', body: { version: 2, line: 0, seen: 'line 0' } })
+  expect(text()).toContain('สมมติ หนึ่ง ยืนยันว่าถูกต้องเมื่อ')
+  expect(text()).toContain('เหลือ 1 จุด')
+  replies['POST /api/goods-receipts/1/accept'] = [changed]
+  await push('บรรทัด 2 ถูกต้องแล้ว')
+  expect(text()).toContain('มีคนแก้ข้อมูลนี้ไปก่อน')
+  expect(isOff(check)).toBe(true)
+})
+
+test('BUY-02/S18 BUY-02/S20 who may not see costs hears of them only when they confirm', async () => {
+  begin(bill())
+  checksOf = () => ({ atConfirm: ['cost'] })
+  await open('?draft=1')
+  expect(text()).toContain('ยังไม่ได้ตรวจ จะตรวจตอนกดยืนยันรับเข้า: ทุนเทียบครั้งก่อน')
+  expect(text()).not.toContain('ใช้เทียบ')
+  await push(check)
+  replies['POST /api/goods-receipts/1/confirm'] = [{ status: 409, body: { code: 'unusual', message: 'มีข้อผิดปกติที่ยังไม่มีใครยืนยัน' } }]
+  checksOf = () => ({ unusual: [odd('changed')] })
+  await push('รับเข้า 1 บรรทัด')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(text()).toContain('ไม่มีอะไรเข้าสต็อก')
+  expect(text()).toContain('ตัวเลขต่างจากที่ตรวจไปแล้ว')
+  expect(confirmed).toEqual([])
+})
+
+test('BUY-01/S31 a draft that somebody else saved says who goes on with it, and sends nothing more', async () => {
+  const one = begin(bill())
+  await open('?draft=1')
+  save(one, bill({ billNo: 'THEIRS', lines: [line({ lineTotal: null })] }))
+  one.isMoneyHidden = true
+  replies['POST /api/goods-receipts/1/change'] = [{ status: 403, body: { code: 'receipt_of_other', message: 'ร่างนี้มีคนอื่นบันทึกล่าสุด' } }]
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  await saved()
+  expect(text()).toContain('ให้คนที่บันทึกล่าสุด หรือเจ้าของและเภสัชกรที่เห็นทุนทำต่อ')
+  expect(field('Lot').value).toBe('MADE-UP-L2')
+  expect(changes()).toHaveLength(1)
+  await push('ดูร่างทั้งหมด')
+  await push('สมมติ ค้าส่ง')
+  expect(text()).toContain('คุณทำร่างนี้ต่อไม่ได้')
+  expect(document.querySelector('input')).toBeNull()
+})

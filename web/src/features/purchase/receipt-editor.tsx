@@ -1,0 +1,208 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { BarcodeFound, ProductToSell, SupplierInList, TaxMode } from '@/api/api.gen.schemas'
+import { findBarcode, listProducts } from '@/api/catalog'
+import { discardGoodsReceipt, getListSuppliersQueryKey, listSuppliers } from '@/api/purchase'
+import { inTime, isLikeBarcode, loaded, resultOf } from '@/ui/answers'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { formatDate, formatDateTime, wrongYear } from '@/ui/dates'
+import { Empty } from '@/ui/empty'
+import { SelectField, TextField } from '@/ui/form-fields'
+import { bahtOf } from '@/ui/money'
+import { Notice } from '@/ui/notice'
+import { Saving } from '@/ui/saving'
+import { UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import type { OpenDraft, View } from './open-draft'
+import { Checks, isOpen, Warnings } from './receipt-checks'
+import { ConfirmReceipt } from './receipt-confirm'
+import { detailsOf, differences, hasVAT, headNames, lineOf, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
+import { Line } from './receipt-lines'
+import { useProducts, useSupplier } from './receipt-view'
+import { SearchPick } from './search-pick'
+import { AddSupplier } from './supplier-forms'
+import { creditOf } from './supplier-words'
+
+/** How many places have something unusual that nobody accepted. */
+const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
+
+type Said = { kind: 'warn' | 'block' | 'unknown'; title: string; text: string }
+
+export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; onBack: () => void; onConfirmed: () => void }) {
+  const view = useSyncExternalStore(work.subscribe, work.get)
+  const { draft, message, seen } = view
+  const products = useProducts(draft.lines.map(({ productId }) => productId))
+  const [asking, setAsking] = useState<'confirm' | 'discard'>()
+  const [said, setSaid] = useState<Said>()
+  /** The key of the line that was added last, when the next thing to type is in it. */
+  const [added, setAdded] = useState<string>()
+  const search = useRef<HTMLDivElement>(null)
+  const status = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(status)
+  const { isDirty, isSaved } = work
+  const { details, wrong } = detailsOf(draft)
+  const isOver = message?.stops === 'over'
+
+  useEffect(() => { work.resume(); return () => work.leave() }, [work])
+  // The page itself is closed or loaded again.
+  const isAtRisk = !isSaved && !isOver
+  useEffect(() => {
+    if (!isAtRisk) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [isAtRisk])
+
+  const put = (part: Partial<ReceiptDraft>) => work.change({ ...work.view.draft, ...part })
+  const putLines = (change: (lines: LineDraft[]) => LineDraft[]) => put({ lines: change(work.view.draft.lines) })
+  const errorOf = (field: string) => [...wrong, ...view.wrong].find((each) => each.field === `details.${field}`)?.message
+  const own = (name: 'billNo' | 'receivedOn' | 'dueOn' | 'vatRate' | 'billDiscount' | 'billTotal') => ({ label: headNames[name], value: draft[name], onChange: (typed: string) => put({ [name]: typed }), error: errorOf(name), autoComplete: 'off' })
+
+  function add(line: LineDraft) {
+    // Somebody may have begun to scan the next one: that must not go into the quantity.
+    setAdded(search.current?.querySelector('input')?.value ? undefined : line.key)
+    putLines((lines) => [...lines, line])
+  }
+  async function scan(code: string) {
+    setSaid(undefined)
+    const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
+    const { isDone, isUnsure, problem } = resultOf(answer)
+    const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
+    if (isUnsure) return setSaid({ kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}` })
+    if (!answer || !isDone) return setSaid({ kind: 'block', title: problem.code === 'barcode_not_found' ? `เลข ${code} ไม่มีในร้าน` : problem.message ?? '', text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อ หรือเพิ่มสินค้าที่หน้ารายการสินค้าก่อน ${kept}` })
+    const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
+    if (product.cannotSellBecause.includes('not_in_shop')) return setSaid({ kind: 'block', title: `สาขานี้ยังไม่ได้เปิดขาย ${product.tradeName}`, text: `ยังไม่ได้เพิ่มบรรทัด เปิดขายที่หน้ารายการสินค้าก่อน ${kept}` })
+    add(lineOf(product.id, { unitId, unitName: unit, unitFactor: factor, baseUnit: product.baseUnit }))
+    if (!isConfirmed) setSaid({ kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` })
+  }
+
+  const sum = sumOf(details)
+  const open = openIn(view)
+  // What it shows must be as the server has it now: somebody may have taken in the same bill, or changed a unit.
+  async function finish() {
+    await work.look()
+    if (work.isSaved && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
+  }
+  const empties = draft.lines.reduce((n, l) => n + [l.freeQty, l.lineDiscount].filter((each) => !each.trim()).length, draft.billDiscount.trim() ? 0 : 1)
+  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
+    : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={onBack}>ดูร่างทั้งหมด</Button>
+        {!isOver && <Button variant="outline" busy={view.isBusy} onClick={() => setAsking('discard')}>ทิ้งร่างนี้</Button>}
+        <p ref={status} role="status" tabIndex={-1} className="rounded-sm text-sm">{saved}</p>
+      </div>
+      {message && (
+        <Notice kind={message.kind} title={message.title} actions={message.stops === 'unsure' ? <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); void work.look() }}>ลองใหม่ตอนนี้</Button> : view.theirs ? (
+          <>
+            <Button variant="outline" busy={view.isBusy || wrong.length > 0} onClick={() => { keepFocus(); void work.keepMine() }}>เก็บตามจอนี้ แทนของคนอื่น</Button>
+            <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); work.takeTheirs() }}>ใช้ของคนอื่น ทิ้งที่พิมพ์บนจอนี้</Button>
+          </>
+        ) : seen.status === 'confirmed' && <Button variant="outline" onClick={onConfirmed}>เปิดใบรับ</Button>}>
+          {[...message.lines, ...(view.theirs ? [...differences(view.theirs.details, draft, products.nameOf), 'เลือกก่อนว่าจะใช้ของใคร'] : [])].map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
+        </Notice>
+      )}
+      <Saving value={isOver}>
+        <section aria-label="หัวใบ" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
+          <SupplierPick id={draft.supplierId} error={errorOf('supplierId')} dueOn={draft.dueOn} receivedOn={draft.receivedOn} onPick={(supplierId) => put({ supplierId })} onDue={(dueOn) => put({ dueOn })} />
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <TextField {...own('billNo')} maxLength={100} hint="ไม่มีเลขให้เว้นว่าง อย่าพิมพ์ 0" />
+            <TextField {...own('receivedOn')} type="date" hint={wrongYear(draft.receivedOn) ?? formatDate(draft.receivedOn || null)} />
+            <TextField {...own('dueOn')} type="date" hint={wrongYear(draft.dueOn) ?? formatDate(draft.dueOn || null)} />
+            <SelectField label={headNames.taxMode} options={taxModes} value={draft.taxMode} onChange={(taxMode) => put({ taxMode: taxMode as TaxMode })} error={errorOf('taxMode')} />
+            {hasVAT(draft.taxMode) && <TextField {...own('vatRate')} inputMode="decimal" hint="เว้นว่าง: ใช้อัตราที่ร้านตั้งไว้" />}
+          </div>
+          {isSaved && <Warnings of={seen.warnings} />}
+        </section>
+        <SearchPick label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
+          ask={async (q, signal) => (await loaded(listProducts({ q }, { signal }))).products.slice(0, 20)}
+          textOf={({ tradeName, strengthText, nameTh, genericName }) => [[tradeName, strengthText].filter(Boolean).join(' '), nameTh, genericName].filter(Boolean).join(' · ')}
+          onPick={({ id }) => { setSaid(undefined); add(lineOf(id, null)) }}
+          onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; void scan(typed.replace(/\s/g, '')); return true }}
+          renderAfter={(q, isNone) => isNone && !isLikeBarcode(q) && <p className="text-sm">ไม่มีในร้าน เพิ่มสินค้าที่หน้ารายการสินค้าก่อน แล้วกลับมาทำร่างนี้ต่อได้</p>} />
+        {said && <Notice kind={said.kind} title={said.title}>{said.text}</Notice>}
+        {products.error && <Notice kind="unknown" title="โหลดชื่อและหน่วยของสินค้าไม่ได้" actions={<Button variant="outline" size="sm" onClick={() => void products.refetch()}>ลองใหม่</Button>} />}
+        {draft.lines.length === 0 && <Empty>ยิงหรือค้นสินค้าตัวแรกเพื่อเริ่ม</Empty>}
+        {draft.lines.map((line, index) => (
+          <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={products.productOf(line.productId)} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
+            put={(next) => putLines((lines) => lines.map((each) => (each.key === line.key ? next : each)))}
+            onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
+            onRemove={() => { keepFocus(); putLines((lines) => lines.filter((each) => each.key !== line.key)) }} />
+        ))}
+        <section aria-label="ท้ายบิล" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
+          {empties > 0 && draft.lines.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>ช่องแถมและส่วนลดที่ว่าง {empties} ช่อง คือ “ไม่ทราบ”</span>
+              <Button variant="outline" size="sm" onClick={() => { keepFocus(); put({ billDiscount: draft.billDiscount.trim() || '0', lines: draft.lines.map((l) => ({ ...l, freeQty: l.freeQty.trim() || '0', lineDiscount: l.lineDiscount.trim() || '0' })) }) }}>ดูบิลแล้ว ไม่มีแถมและส่วนลดอื่น ใส่ 0</Button>
+            </div>
+          )}
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <TextField {...own('billDiscount')} inputMode="decimal" />
+            <TextField {...own('billTotal')} inputMode="decimal" hint="ยอดสุดท้ายในบิล รวม VAT ใส่เพื่อเทียบกับที่คีย์" />
+            <p className="flex flex-col"><span className="font-display text-sm font-semibold">รวมทุกบรรทัด</span>{sum.lines === null || sum.lines < 0 ? UNKNOWN : bahtOf(sum.lines)}</p>
+            <p className="flex flex-col"><span className="font-display text-sm font-semibold">หลังส่วนลดท้ายบิล{draft.taxMode === 'added' && ' ก่อน VAT'}</span><b className="text-xl">{sum.all === null || sum.all < 0 ? UNKNOWN : bahtOf(sum.all)}</b></p>
+          </div>
+          <Checks checked={seen.checks.bill} what="ยอดท้ายบิล " isWaiting={!isSaved} onAccept={isOver ? undefined : () => void work.accept(null)} />
+          <div className="flex flex-wrap items-center gap-2"><Button busy={!isSaved} disabledReason={why} onClick={() => void finish()}>ตรวจครั้งสุดท้ายและรับเข้า</Button></div>
+        </section>
+      </Saving>
+      {asking === 'confirm' && <ConfirmReceipt work={work} view={view} supplier={<SupplierName id={seen.details.supplierId} />} onDone={onConfirmed} onClose={() => setAsking(undefined)} />}
+      {asking === 'discard' && <Discard work={work} onDone={onBack} onClose={() => setAsking(undefined)} />}
+    </>
+  )
+}
+
+function Discard({ work, onDone, onClose }: { work: OpenDraft; onDone: () => void; onClose: () => void }) {
+  const [problem, setProblem] = useState<string>()
+  async function discard() {
+    const { seen } = work.view
+    const { isDone, isUnsure, problem: refusal } = resultOf(await discardGoodsReceipt(seen.id, { version: seen.version }, { signal: inTime() }).catch(() => undefined))
+    if (isDone || refusal.code === 'receipt_not_found') { work.drop(); return onDone() }
+    setProblem(isUnsure ? 'ไม่ทราบว่าทิ้งแล้วหรือยัง กดอีกครั้งได้' : `ยังไม่ได้ทิ้ง ${refusal.message}`)
+    if (!isUnsure) void work.look()
+  }
+  return (
+    <ConfirmDialog title="ทิ้งร่างนี้" description={`ที่คีย์ไว้ ${work.view.draft.lines.length} บรรทัดจะหายและเอากลับมาไม่ได้ ไม่มีอะไรเข้าสต็อก`} confirm="ทิ้งร่าง" cancel="เก็บร่างไว้" onConfirm={discard} onCancel={onClose}>
+      {problem && <Notice kind="block" title={problem} />}
+    </ConfirmDialog>
+  )
+}
+
+function SupplierName({ id }: { id: number | null }) {
+  const { data, error } = useSupplier(id)
+  return id === null ? UNKNOWN : data?.details.name ?? (error ? 'โหลดชื่อไม่ได้' : 'กำลังโหลด…')
+}
+
+type SupplierPickProps = { id: number | null; error?: string; receivedOn: string; dueOn: string; onPick: (id: number) => void; onDue: (day: string) => void }
+
+function SupplierPick({ id, error, receivedOn, dueOn, onPick, onDue }: SupplierPickProps) {
+  const client = useQueryClient()
+  const { data } = useSupplier(id)
+  const [isChanging, setIsChanging] = useState(false)
+  /** The name that the form to add one begins with. */
+  const [adding, setAdding] = useState<string>()
+  const pick = (next: number) => { setIsChanging(false); setAdding(undefined); onPick(next) }
+  const credit = data?.creditDays ?? null
+  const day = credit === null || !receivedOn ? undefined : new Date(Date.parse(`${receivedOn}T00:00:00Z`) + credit * 86_400_000).toISOString().slice(0, 10)
+  return (
+    <div className="flex flex-col gap-2">
+      {id !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 wrap-anywhere"><span className="font-display text-sm font-semibold">ผู้ขาย: </span><b><SupplierName id={id} /></b>{data && <span className="text-sm text-muted-foreground"> · วันเครดิต {creditOf(credit)}</span>}</p>
+          {!isChanging && <Button variant="outline" size="sm" onClick={() => setIsChanging(true)}>เปลี่ยนผู้ขาย</Button>}
+          {day && day !== dueOn && <Button variant="outline" size="sm" onClick={() => onDue(day)}>ใช้วันครบกำหนด {formatDate(day)}</Button>}
+        </div>
+      )}
+      {(id === null || isChanging) && (
+        <SearchPick label="ค้นผู้ขายด้วยชื่อ" name="suppliers" keyOf={({ id: each }: SupplierInList) => each} textOf={({ name }) => name} onPick={(one) => pick(one.id)}
+          ask={async (q, signal) => (await loaded(listSuppliers({ q }, { signal }))).suppliers.slice(0, 20)}
+          renderAfter={(q) => <div><Button variant="outline" size="sm" onClick={() => setAdding(q)}>เพิ่มผู้ขายใหม่ชื่อ “{q}”</Button></div>} />
+      )}
+      {error && <p role="alert" className="text-sm">{error}</p>}
+      {adding !== undefined && <AddSupplier start={adding} onCancel={() => setAdding(undefined)} onDone={(one) => { pick(one.id); void client.invalidateQueries({ queryKey: getListSuppliersQueryKey() }) }} />}
+    </div>
+  )
+}

@@ -38,3 +38,6 @@ export function resultOf(answer?: { status: number; data: unknown }) {
   return { isDone, isUnsure: !isDone && (!answer || answer.status >= 500 || !problem.message), problem }
 }
 export const problemOf = (error: Error | null) => (error?.cause ?? {}) as Partial<Problem>
+
+/** As long as a barcode is. The server knows whether it is one. */
+export const isLikeBarcode = (typed: string) => /^(\d{8}|\d{12,14})$/.test(typed.replace(/\s/g, ''))

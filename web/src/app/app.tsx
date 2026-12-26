@@ -5,6 +5,7 @@ import { SystemStatus } from '@/features/ops/system-status'
 import { SettingsPage } from '@/features/org/settings-page'
 import { StaffPage } from '@/features/org/staff-page'
 import { ReceiptsPage } from '@/features/purchase/receipts-page'
+import { ReceivePage } from '@/features/purchase/receive-page'
 import { SuppliersPage } from '@/features/purchase/suppliers-page'
 import { PendingPage, usePending } from '@/features/report/pending-page'
 import { Button } from '@/ui/button'
@@ -46,6 +47,7 @@ export function AppView({ path: typed, search = '', rights, person }: AppProps &
     if (path === '/') return <SystemStatus />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />

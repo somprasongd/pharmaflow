@@ -102,8 +102,8 @@ test('menu/S8 a slash at the end opens the same page', () => {
 })
 
 test('menu/S9 a page without a screen says so', () => {
-  const main = mainOf(show('/stock/receive', allRights))
-  expect(main).toContain('>รับเข้า</h1>')
+  const main = mainOf(show('/stock/lots', allRights))
+  expect(main).toContain('>Lot และวันหมดอายุ</h1>')
   expect(main).toContain('ยังไม่ได้สร้างหน้านี้')
 })
 
