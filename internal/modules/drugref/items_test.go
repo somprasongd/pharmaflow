@@ -104,24 +104,24 @@ var itemTables = []string{"drug_registration", "registration_ingredient", "regis
 // newGroups tells for every ingredient that came with the items which groups of the interactions it is in. The last line has those in none.
 const newGroups = `with m (said, names) as (values ('อินซูลิน', array['Isophane insulin', 'Soluble insulin', 'Insulin glargine', 'Insulin aspart']),
 	('กลุ่มเบตาอะโกนิสต์', array['Salmeterol', 'Formoterol', 'Olodaterol']), ('^แคลเซียม$|แร่ธาตุ', array['Calcium gluconate']), ('แร่ธาตุ|ยาลดกรดชนิดน้ำ', array['Magnesium oxide', 'Magnesium carbonate']),
-	('ยาจับฟอสเฟต', array['Magnesium carbonate']), ('ยาต้านเกล็ดเลือด', array['Ticlopidine']), ('ยาที่ทำให้ง่วง', array['Melatonin', 'Azelastine', 'Olopatadine']), ('ยาที่ทำให้ QT ยาว', array['Lumefantrine']),
+	('ยาจับฟอสเฟต', array['Magnesium carbonate']), ('ยาต้านเกล็ดเลือด', array['Ticlopidine']), ('ยาที่ทำให้ง่วง', array['Melatonin', 'Azelastine', 'Olopatadine', 'Brimonidine']), ('ยาที่ทำให้ QT ยาว', array['Lumefantrine']),
 	('ฤทธิ์แอนติโคลิเนอร์จิก', array['Tropicamide']), ('ยาที่ต้านโดพามีน', array['Reserpine']),
 	('^$', array['Lincomycin', 'Sodium hyaluronate', 'Kaolin', 'Ergocalciferol', 'Fluticasone', 'Thiamphenicol', 'Ethanol', 'Dopamine', 'Adrenaline', 'Beclomethasone', 'Calcitonin', 'Nitrofurazone', 'Potassium guaiacolsulfonate',
-		'Calcitriol', 'Hydrogen peroxide', 'Lactic acid', 'Sodium cromoglycate', 'Dolutegravir', 'Latanoprost', 'Brimonidine', 'Econazole', 'Dorzolamide', 'Fluorometholone', 'Oseltamivir', 'Ammonia', 'Dulaglutide',
+		'Calcitriol', 'Hydrogen peroxide', 'Lactic acid', 'Sodium cromoglycate', 'Dolutegravir', 'Latanoprost', 'Econazole', 'Dorzolamide', 'Fluorometholone', 'Oseltamivir', 'Ammonia', 'Dulaglutide',
 		'Lactobacillus acidophilus', 'Fish oil', 'Brinzolamide', 'Travoprost', 'Tafluprost', 'Sulodexide', 'Artemether', 'Pemirolast', 'Pirenoxine', 'Liraglutide', 'Petrolatum', 'Nepafenac', 'Diquafosol', 'Coenzyme q10', 'Omega-3-acid ethyl esters'])) `
 
 func TestFirstItems(t *testing.T) {
 	d := dbtest.New(t)
 	for table, want := range map[string]int64{
-		"drug_registration": 11098, "registration_ingredient": 16650, "registration_atc": 9338, "ingredient where code > 'ING-00798'": 58, "ingredient_alias": 972, "dosage_form_alias": 153,
-		"item where level = 'product'": 11101, "item where level = 'generic'": 1193, "item_revision": 12294, "item_change": 12294, "item_unit": 0, "item_barcode": 0,
+		"drug_registration": 11098, "registration_ingredient": 16650, "registration_atc": 9338, "ingredient where code > 'ING-00798'": 58, "ingredient_alias": 989, "dosage_form_alias": 153,
+		"item where level = 'product'": 11101, "item where level = 'generic'": 1197, "item_revision": 12298, "item_change": 12298, "item_unit": 0, "item_barcode": 0,
 	} {
 		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
 			t.Errorf("OPS-06/S34 %s has %d rows, want %d", table, got, want)
 		}
 	}
 	for _, table := range itemTables {
-		if found := all[string](t, d.Owner, `select x::text from drugref.`+table+` x where x::text ~* '(^|[^a-z])(tmt|fda|https?:|www\.)|(^|[^ก-๙])(อย\.|อ\.ย\.|สมสท)|สำนักงานคณะกรรมการ|คำขอ|เลขรับ|อนุมัติ|ขอรับรอง|รายการเดิม|ปลอดภัย|รายการขาย|รายการของร้าน|คีย์|ชีต|(^|[^0-9])885[0-9]{10}([^0-9]|$)|(เภสัชกร|ผู้เชี่ยวชาญ|คน)[^ ]{0,12}(ตรวจ|รับรอง|ยืนยัน)แล้ว' limit 1`); len(found) != 0 {
+		if found := all[string](t, d.Owner, `select x::text from drugref.`+table+` x where x::text ~* '(^|[^a-z])(tmt|fda|https?:|www\.)|(^|[^ก-๙])(อย\.|อ\.ย\.|สมสท)|สำนักงานคณะกรรมการ|คำขอ|เลขรับ|อนุมัติ|ขอรับรอง|รายการเดิม|ขอตัด|เพิ่ม(กล่อง|ภาชนะ|ขวด| ขวด|แผง|รูปแบบ|ขนาด|บรรจุ)|ขนาดบรรจุ[^,]{0,25}เดิม|ปลอดภัย|รายการขาย|รายการของร้าน|คีย์|ชีต|(^|[^0-9])885[0-9]{10}([^0-9]|$)|(เภสัชกร|ผู้เชี่ยวชาญ|คน)[^ ]{0,12}(ตรวจ|รับรอง|ยืนยัน)แล้ว' limit 1`); len(found) != 0 {
 			t.Errorf("OPS-06/S34 %s holds %s", table, found[0])
 		}
 	}
@@ -132,7 +132,9 @@ func TestFirstItems(t *testing.T) {
 		{"OPS-06/S34 for animals, for export or no longer active", "select registration_no from drugref.drug_registration where registration_no !~ '^[12][ABC] ' or registration_no ~ '\\(E\\)' or status <> 'active' or not has_detail"},
 		{"OPS-06/S34 only for other countries", "select registration_no from drugref.drug_registration where condition_text ~ 'ส่งออก|ต่างประเทศ'"},
 		{"OPS-06/S34 a zero, a dash or a made-up date for what is not known", `select registration_no from drugref.drug_registration where approved_on = '1980-01-01' or exists (select from unnest(array[trade_name, name_th, form_text, legal_text, holder, manufacturer, country, appearance_th, pack_text, essential_list, condition_text]) v where v !~ '[A-Za-z0-9ก-ฮ]')
-			union all select amount_text from drugref.registration_ingredient where amount_text !~ '[1-9]|q\.s' or name_text !~ '[A-Za-z0-9ก-ฮ]' or per_text !~ '[A-Za-z0-9ก-ฮ]' or base_text !~ '[1-9]'`},
+			union all select amount_text from drugref.registration_ingredient where amount_text !~ '[1-9]|q\.s' or name_text !~ '[A-Za-z0-9ก-ฮ]' or per_text !~ '[A-Za-z0-9ก-ฮ]' or per_text ~ '^0+(\.0+)?(\s|$)'
+			union all select p from drugref.registration_ingredient, regexp_split_to_table(base_text, '; ') p where regexp_replace(p, '^eq\.to [0-9.]+', '') !~ '[1-9]' or p ~ '-$'`},
+		{"OPS-06/S34 no word on where it may be sold", "select 'not 9' where (select count(*) from drugref.drug_registration where condition_text ~ 'เฉพาะ') <> 9"},
 		{"OPS-06/S34 the name of an ingredient as its amount", "select r.amount_text from drugref.registration_ingredient r join drugref.ingredient i on lower(r.amount_text) = lower(i.name_en)"},
 		{"OPS-06/S34 a registration without an item", "select registration_no from drugref.drug_registration d where not exists (select from drugref.item i where i.registration_id = d.id)"},
 		{"OPS-06/S34 an item without a revision of release 2", "select code from drugref.item i where not exists (select from drugref.item_revision r join drugref.release v on v.id = r.release_id where r.id = i.current_revision_id and v.version = 2)"},
@@ -152,7 +154,7 @@ func TestFirstItems(t *testing.T) {
 			where r.dosage_form ~ '^(tablet|capsule|sublingual)' and x.strength_unit in ('g', 'mg', 'mcg') and (select count(*) from drugref.item_ingredient y where y.item_revision_id = r.id) = 1
 				and r.trade_name ~* '[0-9]\s*(mg|mcg|microgram|gm|g|gram)\M' and not exists (select from regexp_matches(replace(r.trade_name, ',', ''), '([0-9]*\.?[0-9]+)\s*(mg|mcg|microgram|gm|g|gram)\M', 'gi') m
 					where abs(m[1]::numeric * case when lower(m[2]) = 'mg' then 1 when lower(m[2]) in ('mcg', 'microgram') then 0.001 else 1000 end / (x.strength * case x.strength_unit when 'g' then 1000 when 'mcg' then 0.001 else 1 end) - 1) < 0.02)
-				and d.registration_no not in ('2A 51/60', '2A 52/60', '2A 95/46', '2C 3/63', '1C 56/52 (N)', '1C 57/52 (N)', '1C 133/53 (N)', '1A 129/35', '1C 107/44 (N)')`},
+				and d.registration_no not in ('2C 3/63', '1C 56/52 (N)', '1C 57/52 (N)', '1C 133/53 (N)', '1A 129/35', '1C 107/44 (N)')`},
 		{"OPS-06/S38 a strength far from that of every other product", `with v as materialized (select r.trade_name, x.item_revision_id as rev, x.ingredient_id as drug, case when r.dosage_form ~ '^(tablet|capsule|sublingual)' then 'solid' else r.dosage_form end as form,
 				case when x.strength_unit in ('g', 'mg', 'mcg') then 'mg' else x.strength_unit end as unit, x.strength * case x.strength_unit when 'g' then 1000 when 'mcg' then 0.001 else 1 end / coalesce(x.per_amount, 1) as n
 				from drugref.item_ingredient x join drugref.item_revision r on r.id = x.item_revision_id where r.level = 'product' and x.strength is not null)
