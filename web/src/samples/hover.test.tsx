@@ -28,7 +28,7 @@ const looks = (elements: Element[]) => [...new Set(elements.map(look))]
 // Each component with a look of its own while it is chosen, current or off. A box has no look for the
 // mouse, and happy-dom does not see how the bar at the bottom fades a name.
 const off = (['default', 'action', 'secondary', 'outline', 'ghost', 'bar'] as const).map((variant) => <Button key={variant} variant={variant} disabledReason="ยังมีบิลพักอยู่">ปิดรอบขาย</Button>)
-const page = <QueryClientProvider client={new QueryClient()}><Samples />{off}<AppView path="/catalog/products" rights={allRights} /></QueryClientProvider>
+const page = <QueryClientProvider client={new QueryClient()}><Samples />{off}<AppView path="/catalog/labels" rights={allRights} /></QueryClientProvider>
 const kinds: [name: string, element: string, state: string, mouseChangesOthers: boolean][] = [
   ['the choice that is made', '[role=radio]', '[data-checked]', true],
   ['a box with a mark', '[role=checkbox]', '[data-checked]', false],

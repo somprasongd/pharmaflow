@@ -1,5 +1,6 @@
 import { Construction, Lock } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
+import { ProductsPage } from '@/features/catalog/products-page'
 import { SystemStatus } from '@/features/ops/system-status'
 import { SettingsPage } from '@/features/org/settings-page'
 import { StaffPage } from '@/features/org/staff-page'
@@ -29,6 +30,7 @@ export function AppView({ path: typed, rights, person }: AppProps & { path: stri
 
   function content() {
     if (path === '/') return <SystemStatus />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} mayEdit={rights.has('edit-products')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
