@@ -31,6 +31,7 @@ import type {
   DeviceRevoke,
   DeviceSignIn,
   LegalEntityChange,
+  ListTraceParams,
   LockScreen,
   Me,
   Nothing,
@@ -50,6 +51,7 @@ import type {
   StaffAdded,
   StaffChange,
   StaffInput,
+  TracePage,
   Unlock
 } from './api.gen.schemas';
 
@@ -1298,7 +1300,154 @@ export const useChangeSetting = <TError = ProblemResponse,
       > => {
       return useMutation(getChangeSettingMutationOptions(options), queryClient);
     }
-    export type changeColorModeResponse204 = {
+    export type listTraceResponse200 = {
+  data: TracePage
+  status: 200
+}
+
+export type listTraceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listTraceResponseSuccess = (listTraceResponse200) & {
+  headers: Headers;
+};
+export type listTraceResponseError = (listTraceResponseDefault) & {
+  headers: Headers;
+};
+
+export type listTraceResponse = (listTraceResponseSuccess | listTraceResponseError)
+
+export const getListTraceUrl = (params?: ListTraceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trace?${stringifiedParams}` : `/api/trace`
+}
+
+/**
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * @summary What was changed in this shop, by whom, when and why, the last first
+ */
+export const listTrace = async (params?: ListTraceParams, options?: RequestInit): Promise<listTraceResponse> => {
+
+  const res = await fetch(getListTraceUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listTraceResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listTraceResponse
+}
+
+
+
+
+
+export const getListTraceQueryKey = (params?: ListTraceParams,) => {
+    const queryKey = [
+    `/api/trace`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listTrace>>, ProblemResponse>;
+    }
+
+
+export const getListTraceQueryOptions = <TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(params?: ListTraceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTraceQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTrace>>> = ({ signal }) => listTrace(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
+}
+
+export type ListTraceQueryResult = NonNullable<Awaited<ReturnType<typeof listTrace>>>
+export type ListTraceQueryError = ProblemResponse
+
+
+/**
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * @summary What was changed in this shop, by whom, when and why, the last first
+ */
+export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
+ params: undefined |  ListTraceParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTrace>>,
+          TError,
+          Awaited<ReturnType<typeof listTrace>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
+/**
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * @summary What was changed in this shop, by whom, when and why, the last first
+ */
+export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
+ params?: ListTraceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTrace>>,
+          TError,
+          Awaited<ReturnType<typeof listTrace>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
+/**
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * @summary What was changed in this shop, by whom, when and why, the last first
+ */
+export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
+ params?: ListTraceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
+/**
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * @summary What was changed in this shop, by whom, when and why, the last first
+ */
+export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
+ params?: ListTraceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTrace>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> } {
+
+  const queryOptions = getListTraceQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type changeColorModeResponse204 = {
   data: void
   status: 204
 }

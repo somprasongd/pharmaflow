@@ -4,8 +4,9 @@ import { issuePinCode, liftPinPause } from '@/api/org'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { TextField } from '@/ui/form-fields'
 import { AccountFields } from './account-fields'
-import { inTime, Refused, useAttempt } from './attempt'
+import { inTime, noAnswer, Refused, useAttempt, wrongWith } from './attempt'
 
 type OwnerDialogProps<Answer> = {
   title: string
@@ -16,25 +17,31 @@ type OwnerDialogProps<Answer> = {
   onDone: (answer: Answer) => void | Promise<void>
   onCancel: () => void
   onBusy?: (isBusy: boolean) => void
+  /** Also asks why. */
+  reason?: { value: string; onChange: (value: string) => void; hint: string }
+  /** No answer came: finds out what is known, in words. */
+  onLost?: () => Promise<ReactNode>
 }
 
 /** Something that takes the account of an owner. The server says who may. */
-export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel, onBusy }: OwnerDialogProps<Answer>) {
+export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel, onBusy, reason, onLost }: OwnerDialogProps<Answer>) {
   const [account, setAccount] = useState({ login: '', password: '' })
   const { send, refusal, secondsLeft } = useAttempt()
+  const [lost, setLost] = useState<ReactNode>()
   const run = async () => {
     onBusy?.(true)
     await send(async () => {
       const answer = await request(account)
       if (answer.status < 300) await onDone(answer)
       return answer
-    })
+    }, onLost && (async () => setLost(await onLost())))
     onBusy?.(false)
   }
   return (
     <ConfirmDialog title={title} description={description} confirm={confirm} onConfirm={run} onCancel={onCancel}>
+      {reason && <TextField label="เหตุผล" autoComplete="off" {...reason} error={wrongWith(refusal, 'reason')} />}
       <AccountFields value={account} onChange={setAccount} refusal={refusal} />
-      <Refused refusal={refusal} secondsLeft={secondsLeft} shown={['login', 'password']} />
+      {refusal === noAnswer && lost ? lost : <Refused refusal={refusal} secondsLeft={secondsLeft} shown={['login', 'password', ...(reason ? ['reason'] : [])]} />}
     </ConfirmDialog>
   )
 }

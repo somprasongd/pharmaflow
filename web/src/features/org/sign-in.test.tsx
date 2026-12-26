@@ -96,6 +96,23 @@ test('SYS-03/S50 a new device gets a name, what is wrong stands beside it, and a
   button('ต่อไป')
 })
 
+test('SYS-05/S23 no more new devices today: the words of the server, and one that is there can be chosen instead', async () => {
+  await show(<SignIn onDone={finished} />)
+  await typeAccount()
+  replies['/api/device/sign-in'] = { status: 200, body: [shop(1, 'สาขาหนึ่ง')] }
+  await push('ต่อไป')
+  await pick('เครื่องนี้คือ', 'new')
+  await choose(field('ชื่อเครื่องใหม่'), 'เครื่องที่หก')
+  const words = 'บัญชีนี้ตั้งเครื่องใหม่ครบ 5 เครื่องใน 24 ชั่วโมงแล้ว ตั้งเพิ่มได้ในอีกราว 7 ชั่วโมง หรือเลือกเครื่องเดิม'
+  replies['/api/device/sign-in'] = refuse(409, 'devices_used', words)
+  await push('เข้าใช้')
+  expect(find('[role=alert]').textContent).toContain(words)
+  replies = {}
+  await pick('เครื่องนี้คือ', '10')
+  await push('เข้าใช้')
+  expect([sent.at(-1)?.body, done]).toEqual([{ ...account, shopId: 1, deviceId: 10, newDevice: null, takeOver: false }, 1])
+})
+
 test('SYS-03/S50 sends once, and says why it was refused', async () => {
   await show(<SignIn onDone={finished} />)
   await typeAccount()
