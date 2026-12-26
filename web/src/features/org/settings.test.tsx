@@ -255,6 +255,20 @@ test('SYS-05/S17 the device got another name since: its colour mode is still the
   expect(texts('[role=status]').join()).toContain('บันทึกแล้ว')
 })
 
+test('SYS-09/S21 a save of ours was stored but not loaded, and somebody put the old value back: that is said, not overwritten', async () => {
+  await open()
+  await push('การขาย')
+  await choose(list(0), '5')
+  replies['/api/settings'] = 'no answer'
+  await push('บันทึก')
+  await choose(list(0), '3')
+  replies = { '/api/settings/change': refused(409, 'changed', 'มีคนแก้ไปก่อน') }
+  stored[pharmacists] = { value: '2', version: 2 }
+  await push('บันทึก')
+  expect(sent).toHaveLength(2)
+  expect(texts('[role=alert]').join()).toContain('ตอนนี้เป็น 2 นาที')
+})
+
 test('SYS-09/S24 what was saved stands beside the word saved, also when the page had an older value of another device', async () => {
   await open()
   await push('การขาย')

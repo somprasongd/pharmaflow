@@ -177,8 +177,9 @@ function SettingForm({ name, now, nameOf, save, onReload, read, children }: Sett
     setDone('')
     const send = () => save({ value, version }).catch(() => undefined)
     let answer = await send()
-    if (answer?.status === 409 && version === now.version) {
+    if (answer?.status === 409 && version === now.version && unsure.current !== version) {
       // The colour mode and the name of the device have one version. The value on the screen is still there: nobody else changed it.
+      // Not when a save of ours may have come in between: then somebody else put this value back.
       const all = await onReload()
       const again = all && read(all)
       if (again && again.value === now.value && again.version !== version) {

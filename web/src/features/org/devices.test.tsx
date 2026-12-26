@@ -137,6 +137,16 @@ test.each([[1, 'ห้องยา'], [2, 'หลังร้าน']])('SYS-05/
   expect([alerts().includes('ยังไม่ได้บันทึก'), text()?.includes('เปลี่ยนชื่อแล้ว')]).toEqual([refusals === 2, refusals === 1])
 })
 
+test.each(['เคาน์เตอร์สอง', 'หลังร้าน'])('SYS-05/S16 no answer, and then the name is %s: nothing goes over it before the page has said so', async (name) => {
+  await rename('ห้องยา', 'no answer')
+  isNamed(name, 3)
+  await push('บันทึกชื่อ')
+  replies['/api/devices/2/rename'] = refused(409, 'changed', 'มีคนแก้ไปก่อน')
+  await push('บันทึกชื่อ')
+  expect(names()).toEqual([{ version: 1, name: 'ห้องยา' }, { version: 1, name: 'ห้องยา' }])
+  expect(alerts()).toContain(`ตอนนี้ชื่อ “${name}”`)
+})
+
 test('SYS-05/S16 the present name does not load: the old version is sent again, so nothing is overwritten unseen', async () => {
   await rename('ห้องยา', refused(409, 'changed', 'มีคนแก้ไปก่อน'))
   replies['/api/devices'] = 'no answer'

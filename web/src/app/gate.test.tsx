@@ -570,7 +570,7 @@ test('SYS-09/S19 whoever may not manage the shop finds the colour mode in their 
 })
 
 /** Revokes the device that asks. In the server from then on: nobody knows it. */
-async function revokeThis(reply: Reply, isOut = true) {
+async function revokeThis(reply: Reply, isOut = true, then = signedOut) {
   replies['/api/me'] = is(me({ rights: ['manage-shop'] }))
   replies['/api/devices'] = { status: 200, body: [{ id: 1, code: 'A', name: 'หน้าร้าน', version: 1, isThis: true, signedIn: true, lastSeenAt: null, revoked: null }] }
   await mount(<Gate>{() => <Devices />}</Gate>)
@@ -580,7 +580,7 @@ async function revokeThis(reply: Reply, isOut = true) {
   const { promise, answer } = later()
   holds['/api/devices/1/revoke'] = promise
   await push('เพิกถอนเครื่อง A')
-  if (isOut) replies['/api/me'] = replies['/api/devices'] = signedOut
+  if (isOut) replies['/api/me'] = replies['/api/devices'] = then
   // A question on its way hears of it before the page has its answer.
   await comesBack()
   answer()
@@ -593,6 +593,8 @@ test('SYS-05/S21 a device that revokes itself: the names stay whatever the serve
   await comesBack()
   expect(dialog()).toContain('สมมติ สอง')
   expect([document.querySelector('[role=dialog] a'), JSON.stringify({ ...localStorage, ...sessionStorage }).includes('สมมติ')]).toEqual([null, false])
+  // Closed while the server does not answer: what it said before counts.
+  replies['/api/me'] = 'no answer'
   await push('จดแล้ว ปิดรายชื่อ')
   expect([title(), dialog()]).toEqual(['เข้าใช้ร้าน', undefined])
 })
@@ -610,4 +612,13 @@ test('SYS-05/S19 a device that revokes itself and gets no answer: it is out, and
   expect(dialog()).toMatch(/เครื่องนี้ออกจากร้านแล้ว แต่ไม่ได้คำตอบว่าเพิกถอนสำเร็จหรือไม่.*เข้าใช้ร้านอีกครั้ง/)
   await push('ไปหน้าเข้าใช้ร้าน')
   expect(title()).toBe('เข้าใช้ร้าน')
+})
+
+test('SYS-05/S19 a device that revokes itself, and the list does not load either: the sign-in screen says where to look', async () => {
+  await revokeThis('no answer', true, 'no answer')
+  expect(dialog()).toContain('จึงไม่ทราบว่าเพิกถอนแล้วหรือยัง')
+  replies['/api/me'] = signedOut
+  await comesBack()
+  expect([title(), dialog()]).toEqual(['เข้าใช้ร้าน', undefined])
+  expect(document.body.textContent).toMatch(/ไม่ทราบว่าสำเร็จหรือไม่.*หมวดเครื่องขาย/)
 })

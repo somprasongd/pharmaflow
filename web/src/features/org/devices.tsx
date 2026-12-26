@@ -14,8 +14,11 @@ import { inTime } from './attempt'
 import { OwnerDialog } from './owner-dialog'
 import { failureOf, loaded, type Failure } from './shop-form'
 
-/** While this is on, a device that is signed out does not go to the sign-in screen: there is something to read first. */
-export const HoldSignIn = createContext<(on: boolean) => void>(() => {})
+/**
+ * hold: while this is on, a device that is signed out does not go to the sign-in screen: there is something to read first.
+ * tellLost: whether this device was to be revoked and nobody knows the result, for the sign-in screen to say so.
+ */
+export const HoldSignIn = createContext<{ hold: (on: boolean) => void; tellLost: (isLost: boolean) => void }>({ hold: () => {}, tellLost: () => {} })
 
 const named = ({ code, name }: Pick<Device, 'code' | 'name'>) => `เครื่อง ${code} · ${name}`
 
@@ -36,7 +39,7 @@ export function Devices() {
     return [columnsInUse(show), columnsRevoked(show)]
   }, [])
 
-  const hold = useContext(HoldSignIn)
+  const { hold, tellLost } = useContext(HoldSignIn)
   const isHeld = !!open?.device.isThis && (open.about === 'after' || (open.about === 'revoke' && isSending))
   useEffect(() => {
     if (!isHeld) return
@@ -69,9 +72,14 @@ export function Devices() {
         <Revoke
           about={open.about}
           device={open.device}
-          onReload={() => reload(open.device.id)}
+          onReload={async () => {
+            const found = await reload(open.device.id)
+            if (open.device.isThis) tellLost(!found.isOut)
+            return found
+          }}
           onBusy={setSending}
           onDone={(people, reason) => {
+            tellLost(false)
             setOpen({ about: 'after', device: open.device, people, reason })
             if (!open.device.isThis) void refetch()
           }}
@@ -120,8 +128,9 @@ function Rename({ device, onReload, onDone, onCancel }: RenameProps) {
     const send = () => renameDevice(device.id, { version, name }, inTime()).catch(() => undefined)
     let answer = await send()
     let now = await onReload()
-    // The colour mode has the same version. When the name is still the one on the screen, nobody else changed it.
-    if (answer?.status === 409 && now && !now.revoked && now.name === seen.name && now.version !== version) {
+    // The colour mode has the same version. When the name is still the one on the screen, nobody else changed it,
+    // unless a save of ours may have come in between.
+    if (answer?.status === 409 && unsure.current !== version && now && !now.revoked && now.name === seen.name && now.version !== version) {
       version = now.version
       answer = await send()
       now = await onReload()
