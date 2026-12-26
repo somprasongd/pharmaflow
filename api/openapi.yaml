@@ -678,6 +678,44 @@ paths:
           description: Saved, or nothing to save. 409 changed when somebody saved after it was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/central-items:
+    get:
+      tags: [catalog]
+      operationId: findCentralItems
+      x-permission: edit-products
+      summary: Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 }, description: "Up to 10 words, each somewhere in the English, Thai or generic name or in an ingredient. Or a whole registration number" }
+        - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same q" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CentralItemPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/central-items/copy:
+    post:
+      tags: [catalog]
+      operationId: copyCentralItems
+      x-permission: edit-products
+      summary: Add products that are copies of central items. Every shop of the group has them
+      description: >-
+        A drug cannot be sold until a pharmacist confirms it. Sending this again changes nothing and gives the same products
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CentralItemsCopy" }
+      responses:
+        "200":
+          description: What happened to each, in the order of the request. Some may be added while others are not
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CentralItemsCopied" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/suspend:
     post:
       tags: [catalog]
@@ -1272,8 +1310,70 @@ components:
         cannotSellBecause:
           type: array
           items: { $ref: "#/components/schemas/CannotSell" }
+    CentralItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CentralItem" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    CentralItem:
+      type: object
+      description: "Null: the central data does not know it"
+      required: [id, kind, tradeName, nameTh, genericName, strengthText, dosageForm, route, manufacturer, registrationNo, legalClass, conditionText, ingredientsKnown, baseUnit, productId]
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, description: As in ProductDetails }
+        tradeName: { type: string, description: In Thai when the registration has no English one }
+        nameTh: { type: [string, "null"] }
+        genericName: { type: [string, "null"] }
+        strengthText: { type: [string, "null"] }
+        dosageForm: { type: [string, "null"] }
+        route: { type: [string, "null"] }
+        manufacturer: { type: [string, "null"] }
+        registrationNo: { type: [string, "null"] }
+        legalClass: { type: [string, "null"], description: A draft that no pharmacist has checked }
+        conditionText: { type: [string, "null"], description: "Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy" }
+        ingredientsKnown: { $ref: "#/components/schemas/IngredientsKnown" }
+        baseUnit: { type: [string, "null"], description: "Null: somebody has to say it to copy this" }
+        productId: { type: [integer, "null"], format: int64, description: "The product of the group that is a copy of this already. Null: there is none" }
+    CentralItemsCopy:
+      type: object
+      required: [items, sellHere]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/CentralItemToCopy" }
+        sellHere: { type: boolean, description: "true: this shop has all of them from now on, also those that the group had already" }
+    CentralItemToCopy:
+      type: object
+      required: [id, baseUnit]
+      properties:
+        id: { type: integer, format: int64 }
+        baseUnit: { type: [string, "null"], description: "The smallest unit that is sold, which the strength is counted in. Used only when the central data has none" }
+    CentralItemsCopied:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CentralItemCopied" }
+    CentralItemCopied:
+      type: object
+      required: [id, result, productId]
+      properties:
+        id: { type: integer, format: int64 }
+        result: { $ref: "#/components/schemas/CopyResult" }
+        productId: { type: [integer, "null"], format: int64, description: "The new product, or the one that was there. Null: nothing was added" }
+    CopyResult:
+      type: string
+      enum: [added, already_there, not_found, discontinued, base_unit_unknown, cannot_copy]
+      x-enum-varnames: [CopyAdded, CopyAlreadyThere, CopyNotFound, CopyDiscontinued, CopyBaseUnitUnknown, CopyRefused]
+      description: "base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself"
     CannotSell:
       type: string
       enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug, suspended, not_in_shop]
       x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug, Suspended, NotInShop]
-      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"
+      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"

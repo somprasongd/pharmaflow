@@ -8,13 +8,45 @@ select 'form'::text as list, f.code from drugref.dosage_form f
 union all select 'unit', u.code from drugref.strength_unit u
 union all select 'class', c.code from drugref.legal_class c;
 
--- name: IsDrugName :one
--- Whether one of these is the whole name of a drug or an ingredient, whatever the capitals and spaces.
-with typed as (select lower(regexp_replace(btrim(n), '\s+', ' ', 'g')) as name from unnest(sqlc.arg(names)::text[]) n),
-  known as (
-    select r.trade_name as name from drugref.drug_registration r
-    union all select r.name_th from drugref.drug_registration r
-    union all select unnest(array[v.trade_name, v.name_th, v.generic_name]) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
-    union all select unnest(array[g.name_en, g.name_th]) from drugref.ingredient g
-    union all select a.alias from drugref.ingredient_alias a)
-select exists (select from known k join typed t on lower(regexp_replace(btrim(k.name), '\s+', ' ', 'g')) = t.name);
+-- name: IsDrug :one
+-- Whether one of these is the whole name of a drug or an ingredient, or this is the number of a drug registration,
+-- whatever the capitals and spaces. It counts, because PostgreSQL would look for a first one without the indexes.
+with typed as (select array_agg(drugref.name_key(n)) as names, drugref.registration_key(sqlc.narg(registration_no)::text) as number from unnest(sqlc.arg(names)::text[]) n)
+select (select count(*) from drugref.drug_registration r where drugref.name_keys(r.trade_name, r.name_th, null) && (select t.names from typed t) or drugref.registration_key(r.registration_no) = (select t.number from typed t))
+  + (select count(*) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
+    and (drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && (select t.names from typed t) or drugref.registration_key(v.registration_no) = (select t.number from typed t)))
+  + (select count(*) from drugref.ingredient g where drugref.name_keys(g.name_en, g.name_th, null) && (select t.names from typed t))
+  + (select count(*) from drugref.ingredient_alias a where drugref.name_keys(a.alias, null, null) && (select t.names from typed t)) > 0;
+
+-- name: FindItems :many
+-- The items to copy that have every one of these words somewhere in their names or ingredients, or whose registration
+-- number is all that was typed. Those with a name that begins with it come first.
+with word as materialized (select '%' || regexp_replace(drugref.name_key(w), '([\\%_])', '\\\1', 'g') || '%' as pattern from unnest(sqlc.arg(words)::text[]) w),
+  called as materialized (
+    select g.id, drugref.name_key(unnest(array[g.name_en, g.name_th])) as name from drugref.ingredient g
+    union all select a.ingredient_id, drugref.name_key(a.alias) from drugref.ingredient_alias a),
+  found as (
+    select f.id from word cross join lateral (
+      select v.id from drugref.item_revision v where v.search_text like word.pattern
+      union select x.item_revision_id from called c join drugref.ingredient_main named on named.id = c.id join drugref.ingredient_main m on m.main_id = named.main_id
+        join drugref.item_ingredient x on x.ingredient_id = m.id where c.name like word.pattern) f
+    group by f.id having count(*) = cardinality(sqlc.arg(words)::text[])
+    union select v.id from drugref.item_revision v where drugref.registration_key(v.registration_no) = drugref.registration_key(sqlc.arg(typed)::text))
+select i.id from found join drugref.item i on i.current_revision_id = found.id join drugref.item_revision r on r.id = found.id
+where i.level = 'product' and i.status = 'active'
+order by not (starts_with(r.search_text, drugref.name_key(sqlc.arg(typed)::text)) or strpos(r.search_text, e'\n' || drugref.name_key(sqlc.arg(typed)::text)) > 0), r.search_text, i.id
+limit sqlc.arg(most)::integer offset sqlc.arg(skip)::bigint;
+
+-- name: ReadItems :many
+-- As they are now. release: the newest, so nothing that changed before counts as new for a copy.
+select i.id, i.kind, i.status, r.id as revision_id, (select max(n.id) from drugref.release n)::bigint as release_id, coalesce(r.trade_name, '')::text as trade_name, r.name_th, r.generic_name, r.strength_text,
+  r.dosage_form, r.route, r.is_kit, r.has_ingredient, r.ingredients_complete, r.manufacturer, r.registration_no, g.legal_class, g.condition_text
+from drugref.item i join drugref.item_revision r on r.id = i.current_revision_id left join drugref.drug_registration g on g.id = i.registration_id
+where i.id = any (sqlc.arg(ids)::bigint[]) and i.level = 'product';
+
+-- name: ListItemIngredients :many
+select x.item_revision_id, g.code, coalesce(trim_scale(x.strength)::text, '')::text as strength, x.strength_unit, coalesce(trim_scale(x.per_amount)::text, '')::text as per_amount, x.per_unit
+from drugref.item_ingredient x join drugref.ingredient g on g.id = x.ingredient_id where x.item_revision_id = any (sqlc.arg(revisions)::bigint[]) order by x.item_revision_id, x.position;
+
+-- name: ListItemUnits :many
+select u.item_id, u.name, u.factor, u.is_base from drugref.item_unit u where u.item_id = any (sqlc.arg(ids)::bigint[]) and u.withdrawn_reason is null order by u.item_id, u.factor, u.id;

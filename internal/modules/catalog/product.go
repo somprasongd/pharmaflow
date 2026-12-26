@@ -136,19 +136,30 @@ func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, ty
 		if err := audit.Do(ctx, tx, productAdded, ""); err != nil {
 			return err
 		}
-		q := catalogdb.New(tx)
-		has, complete := hasIngredient(d)
-		if id, err = q.AddProduct(ctx, catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: likeDrug && !confirm, LegalClass: d.LegalClass, Checked: confirm, TradeName: d.TradeName,
-			NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
-			HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
-			return err
-		}
-		if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
-			return err
-		}
-		return q.AddBaseUnit(ctx, catalogdb.AddBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
+		id, err = insertProduct(ctx, catalogdb.New(tx), who, drugref.Item{}, d, ids, confirm, likeDrug && !confirm)
+		return err
 	})
 	return id, err
+}
+
+// insertProduct adds a product with its base unit. from is what it is a copy of, or empty. When the group has a copy of that
+// already, nothing is added and db.NoRow knows the error.
+func insertProduct(ctx context.Context, q *catalogdb.Queries, who db.Actor, from drugref.Item, d catalogapi.ProductDetails, ids []*int64, checked, likeDrug bool) (int64, error) {
+	has, complete := hasIngredient(d)
+	add := catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: likeDrug, LegalClass: d.LegalClass, Checked: checked, TradeName: d.TradeName,
+		NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
+		HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}
+	if from.ID != 0 {
+		add.Item, add.ItemRevision, add.SeenRelease = &from.ID, &from.Revision, &from.Release
+	}
+	id, err := q.AddProduct(ctx, add)
+	if err != nil {
+		return 0, err
+	}
+	if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
+		return 0, err
+	}
+	return id, q.AddBaseUnit(ctx, catalogdb.AddBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
 }
 
 // changeProduct saves the form. confirm: a pharmacist says that the kind, legal class and ingredients are right as they
@@ -225,16 +236,19 @@ func needed(confirm bool) []org.Right {
 	return []org.Right{org.EditGoods}
 }
 
-// namedLikeDrug: only a pharmacist may say that something with the name of a drug is not one (docs/design/02, gate 2).
+// namedLikeDrug: only a pharmacist may say that something with the name or registration number of a drug is not one
+// (docs/design/02, gate 2).
 func (s *Service) namedLikeDrug(ctx context.Context, r db.Reader, d catalogapi.ProductDetails) (bool, error) {
 	if d.Kind == nil || *d.Kind == drugKind {
 		return false, nil
 	}
 	names := []string{d.TradeName}
-	if d.NameTh != nil {
-		names = append(names, *d.NameTh)
+	for _, other := range []*string{d.NameTh, d.GenericName} {
+		if other != nil {
+			names = append(names, *other)
+		}
 	}
-	return s.drugs.IsDrugName(ctx, r, names...)
+	return s.drugs.IsDrug(ctx, r, d.RegistrationNo, names...)
 }
 
 // looked is what a pharmacist confirms: everything but the manufacturer, so a field that is added later counts.

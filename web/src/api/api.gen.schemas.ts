@@ -692,7 +692,7 @@ export interface ProductChange {
 }
 
 /**
- * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
+ * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
  */
 export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
 
@@ -807,6 +807,103 @@ export interface ProductPage {
 }
 
 /**
+ * Null: the central data does not know it
+ */
+export interface CentralItem {
+  id: number;
+  /** As in ProductDetails */
+  kind: string;
+  /** In Thai when the registration has no English one */
+  tradeName: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /** @nullable */
+  strengthText: string | null;
+  /** @nullable */
+  dosageForm: string | null;
+  /** @nullable */
+  route: string | null;
+  /** @nullable */
+  manufacturer: string | null;
+  /** @nullable */
+  registrationNo: string | null;
+  /**
+     * A draft that no pharmacist has checked
+     * @nullable
+     */
+  legalClass: string | null;
+  /**
+     * Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy
+     * @nullable
+     */
+  conditionText: string | null;
+  ingredientsKnown: IngredientsKnown;
+  /**
+     * Null: somebody has to say it to copy this
+     * @nullable
+     */
+  baseUnit: string | null;
+  /**
+     * The product of the group that is a copy of this already. Null: there is none
+     * @nullable
+     */
+  productId: number | null;
+}
+
+export interface CentralItemPage {
+  items: CentralItem[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
+export interface CentralItemToCopy {
+  id: number;
+  /**
+     * The smallest unit that is sold, which the strength is counted in. Used only when the central data has none
+     * @nullable
+     */
+  baseUnit: string | null;
+}
+
+export interface CentralItemsCopy {
+  /** @maxItems 50 */
+  items: CentralItemToCopy[];
+  /** true: this shop has all of them from now on, also those that the group had already */
+  sellHere: boolean;
+}
+
+/**
+ * base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself
+ */
+export type CopyResult = typeof CopyResult[keyof typeof CopyResult];
+
+
+export const CopyResult = {
+  CopyAdded: 'added',
+  CopyAlreadyThere: 'already_there',
+  CopyNotFound: 'not_found',
+  CopyDiscontinued: 'discontinued',
+  CopyBaseUnitUnknown: 'base_unit_unknown',
+  CopyRefused: 'cannot_copy',
+} as const;
+
+export interface CentralItemCopied {
+  id: number;
+  result: CopyResult;
+  /**
+     * The new product, or the one that was there. Null: nothing was added
+     * @nullable
+     */
+  productId: number | null;
+}
+
+export interface CentralItemsCopied {
+  items: CentralItemCopied[];
+}
+
+/**
  * The request failed
  */
 export type ProblemResponse = Problem;
@@ -844,6 +941,19 @@ export type ListProductsParams = {
   status?: ProductStatus;
   /**
    * next of the answer before, with the same filters
+   * @maxLength 30
+   */
+  page?: string;
+};
+
+export type FindCentralItemsParams = {
+  /**
+   * Up to 10 words, each somewhere in the English, Thai or generic name or in an ingredient. Or a whole registration number
+   * @maxLength 100
+   */
+  q: string;
+  /**
+   * next of the answer before, with the same q
    * @maxLength 30
    */
   page?: string;

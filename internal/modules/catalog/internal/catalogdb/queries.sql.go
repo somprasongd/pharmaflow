@@ -61,16 +61,19 @@ func (q *Queries) AddIngredient(ctx context.Context, arg AddIngredientParams) er
 }
 
 const addProduct = `-- name: AddProduct :one
-insert into catalog.product (kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values ($1::text, case when $1::text is not null then $2::bigint end, case when $1::text is not null then now() end,
-  $3, $4, case when $5::boolean then $2::bigint end, case when $5::boolean then now() end,
-  $6, $7, $8, $9, $10, $11, $12,
-  $13, $14, $15, $16, $2::bigint, $2::bigint)
-returning id
+values ($1, $2, $3, $4::text, case when $4::text is not null then $5::bigint end, case when $4::text is not null then now() end,
+  $6, $7, case when $8::boolean then $5::bigint end, case when $8::boolean then now() end,
+  $9, $10, $11, $12, $13, $14, $15,
+  $16, $17, $18, $19, $5::bigint, $5::bigint)
+on conflict (organization_id, item_id) do nothing returning id
 `
 
 type AddProductParams struct {
+	Item                *int64
+	ItemRevision        *int64
+	SeenRelease         *int64
 	Kind                *string
 	By                  int64
 	NamedLikeDrug       bool
@@ -89,8 +92,12 @@ type AddProductParams struct {
 	RegistrationNo      *string
 }
 
+// No row: the group has a product of this item of the central data already.
 func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addProduct,
+		arg.Item,
+		arg.ItemRevision,
+		arg.SeenRelease,
 		arg.Kind,
 		arg.By,
 		arg.NamedLikeDrug,
@@ -111,6 +118,58 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const addUnit = `-- name: AddUnit :exec
+insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
+values ($1, $2, $3, false, $4::bigint, $4::bigint)
+`
+
+type AddUnitParams struct {
+	Product int64
+	Name    string
+	Factor  int32
+	By      int64
+}
+
+func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) error {
+	_, err := q.db.Exec(ctx, addUnit,
+		arg.Product,
+		arg.Name,
+		arg.Factor,
+		arg.By,
+	)
+	return err
+}
+
+const findCopies = `-- name: FindCopies :many
+select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any ($1::bigint[])
+`
+
+type FindCopiesRow struct {
+	ID     int64
+	ItemID int64
+}
+
+// The products of the group that were copied from these items of the central data.
+func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopiesRow, error) {
+	rows, err := q.db.Query(ctx, findCopies, central)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindCopiesRow
+	for rows.Next() {
+		var i FindCopiesRow
+		if err := rows.Scan(&i.ID, &i.ItemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const hasProduct = `-- name: HasProduct :one
@@ -453,6 +512,22 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.RegistrationNo,
 		arg.ID,
 	)
+	return err
+}
+
+const sellInShop = `-- name: SellInShop :exec
+insert into catalog.shop_product (product_id, created_by, updated_by) values ($1, $2::bigint, $2::bigint)
+on conflict (shop_id, product_id) do nothing
+`
+
+type SellInShopParams struct {
+	Product int64
+	By      int64
+}
+
+// What the shop says about one that it sells already stays.
+func (q *Queries) SellInShop(ctx context.Context, arg SellInShopParams) error {
+	_, err := q.db.Exec(ctx, sellInShop, arg.Product, arg.By)
 	return err
 }
 

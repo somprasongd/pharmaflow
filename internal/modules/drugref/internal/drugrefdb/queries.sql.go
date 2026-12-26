@@ -52,23 +52,79 @@ func (q *Queries) FindIngredients(ctx context.Context, arg FindIngredientsParams
 	return items, nil
 }
 
-const isDrugName = `-- name: IsDrugName :one
-with typed as (select lower(regexp_replace(btrim(n), '\s+', ' ', 'g')) as name from unnest($1::text[]) n),
-  known as (
-    select r.trade_name as name from drugref.drug_registration r
-    union all select r.name_th from drugref.drug_registration r
-    union all select unnest(array[v.trade_name, v.name_th, v.generic_name]) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
-    union all select unnest(array[g.name_en, g.name_th]) from drugref.ingredient g
-    union all select a.alias from drugref.ingredient_alias a)
-select exists (select from known k join typed t on lower(regexp_replace(btrim(k.name), '\s+', ' ', 'g')) = t.name)
+const findItems = `-- name: FindItems :many
+with word as materialized (select '%' || regexp_replace(drugref.name_key(w), '([\\%_])', '\\\1', 'g') || '%' as pattern from unnest($1::text[]) w),
+  called as materialized (
+    select g.id, drugref.name_key(unnest(array[g.name_en, g.name_th])) as name from drugref.ingredient g
+    union all select a.ingredient_id, drugref.name_key(a.alias) from drugref.ingredient_alias a),
+  found as (
+    select f.id from word cross join lateral (
+      select v.id from drugref.item_revision v where v.search_text like word.pattern
+      union select x.item_revision_id from called c join drugref.ingredient_main named on named.id = c.id join drugref.ingredient_main m on m.main_id = named.main_id
+        join drugref.item_ingredient x on x.ingredient_id = m.id where c.name like word.pattern) f
+    group by f.id having count(*) = cardinality($1::text[])
+    union select v.id from drugref.item_revision v where drugref.registration_key(v.registration_no) = drugref.registration_key($2::text))
+select i.id from found join drugref.item i on i.current_revision_id = found.id join drugref.item_revision r on r.id = found.id
+where i.level = 'product' and i.status = 'active'
+order by not (starts_with(r.search_text, drugref.name_key($2::text)) or strpos(r.search_text, e'\n' || drugref.name_key($2::text)) > 0), r.search_text, i.id
+limit $3::integer offset $4::bigint
 `
 
-// Whether one of these is the whole name of a drug or an ingredient, whatever the capitals and spaces.
-func (q *Queries) IsDrugName(ctx context.Context, names []string) (bool, error) {
-	row := q.db.QueryRow(ctx, isDrugName, names)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type FindItemsParams struct {
+	Words []string
+	Typed string
+	Most  int32
+	Skip  int64
+}
+
+// The items to copy that have every one of these words somewhere in their names or ingredients, or whose registration
+// number is all that was typed. Those with a name that begins with it come first.
+func (q *Queries) FindItems(ctx context.Context, arg FindItemsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, findItems,
+		arg.Words,
+		arg.Typed,
+		arg.Most,
+		arg.Skip,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const isDrug = `-- name: IsDrug :one
+with typed as (select array_agg(drugref.name_key(n)) as names, drugref.registration_key($1::text) as number from unnest($2::text[]) n)
+select (select count(*) from drugref.drug_registration r where drugref.name_keys(r.trade_name, r.name_th, null) && (select t.names from typed t) or drugref.registration_key(r.registration_no) = (select t.number from typed t))
+  + (select count(*) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
+    and (drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && (select t.names from typed t) or drugref.registration_key(v.registration_no) = (select t.number from typed t)))
+  + (select count(*) from drugref.ingredient g where drugref.name_keys(g.name_en, g.name_th, null) && (select t.names from typed t))
+  + (select count(*) from drugref.ingredient_alias a where drugref.name_keys(a.alias, null, null) && (select t.names from typed t)) > 0
+`
+
+type IsDrugParams struct {
+	RegistrationNo *string
+	Names          []string
+}
+
+// Whether one of these is the whole name of a drug or an ingredient, or this is the number of a drug registration,
+// whatever the capitals and spaces. It counts, because PostgreSQL would look for a first one without the indexes.
+func (q *Queries) IsDrug(ctx context.Context, arg IsDrugParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isDrug, arg.RegistrationNo, arg.Names)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listCodes = `-- name: ListCodes :many
@@ -92,6 +148,151 @@ func (q *Queries) ListCodes(ctx context.Context) ([]ListCodesRow, error) {
 	for rows.Next() {
 		var i ListCodesRow
 		if err := rows.Scan(&i.List, &i.Code); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemIngredients = `-- name: ListItemIngredients :many
+select x.item_revision_id, g.code, coalesce(trim_scale(x.strength)::text, '')::text as strength, x.strength_unit, coalesce(trim_scale(x.per_amount)::text, '')::text as per_amount, x.per_unit
+from drugref.item_ingredient x join drugref.ingredient g on g.id = x.ingredient_id where x.item_revision_id = any ($1::bigint[]) order by x.item_revision_id, x.position
+`
+
+type ListItemIngredientsRow struct {
+	ItemRevisionID int64
+	Code           string
+	Strength       string
+	StrengthUnit   *string
+	PerAmount      string
+	PerUnit        *string
+}
+
+func (q *Queries) ListItemIngredients(ctx context.Context, revisions []int64) ([]ListItemIngredientsRow, error) {
+	rows, err := q.db.Query(ctx, listItemIngredients, revisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemIngredientsRow
+	for rows.Next() {
+		var i ListItemIngredientsRow
+		if err := rows.Scan(
+			&i.ItemRevisionID,
+			&i.Code,
+			&i.Strength,
+			&i.StrengthUnit,
+			&i.PerAmount,
+			&i.PerUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemUnits = `-- name: ListItemUnits :many
+select u.item_id, u.name, u.factor, u.is_base from drugref.item_unit u where u.item_id = any ($1::bigint[]) and u.withdrawn_reason is null order by u.item_id, u.factor, u.id
+`
+
+type ListItemUnitsRow struct {
+	ItemID int64
+	Name   string
+	Factor int32
+	IsBase bool
+}
+
+func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUnitsRow, error) {
+	rows, err := q.db.Query(ctx, listItemUnits, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemUnitsRow
+	for rows.Next() {
+		var i ListItemUnitsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Name,
+			&i.Factor,
+			&i.IsBase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readItems = `-- name: ReadItems :many
+select i.id, i.kind, i.status, r.id as revision_id, (select max(n.id) from drugref.release n)::bigint as release_id, coalesce(r.trade_name, '')::text as trade_name, r.name_th, r.generic_name, r.strength_text,
+  r.dosage_form, r.route, r.is_kit, r.has_ingredient, r.ingredients_complete, r.manufacturer, r.registration_no, g.legal_class, g.condition_text
+from drugref.item i join drugref.item_revision r on r.id = i.current_revision_id left join drugref.drug_registration g on g.id = i.registration_id
+where i.id = any ($1::bigint[]) and i.level = 'product'
+`
+
+type ReadItemsRow struct {
+	ID                  int64
+	Kind                string
+	Status              string
+	RevisionID          int64
+	ReleaseID           int64
+	TradeName           string
+	NameTh              *string
+	GenericName         *string
+	StrengthText        *string
+	DosageForm          *string
+	Route               *string
+	IsKit               bool
+	HasIngredient       *bool
+	IngredientsComplete bool
+	Manufacturer        *string
+	RegistrationNo      *string
+	LegalClass          *string
+	ConditionText       *string
+}
+
+// As they are now. release: the newest, so nothing that changed before counts as new for a copy.
+func (q *Queries) ReadItems(ctx context.Context, ids []int64) ([]ReadItemsRow, error) {
+	rows, err := q.db.Query(ctx, readItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadItemsRow
+	for rows.Next() {
+		var i ReadItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Status,
+			&i.RevisionID,
+			&i.ReleaseID,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.DosageForm,
+			&i.Route,
+			&i.IsKit,
+			&i.HasIngredient,
+			&i.IngredientsComplete,
+			&i.Manufacturer,
+			&i.RegistrationNo,
+			&i.LegalClass,
+			&i.ConditionText,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

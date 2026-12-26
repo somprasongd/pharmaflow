@@ -15,13 +15,14 @@ select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text,
 from catalog.product_ingredient i where i.product_id = sqlc.arg(product) order by i.position;
 
 -- name: AddProduct :one
-insert into catalog.product (kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+-- No row: the group has a product of this item of the central data already.
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values (sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
+values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
   sqlc.arg(named_like_drug), sqlc.narg(legal_class), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
   sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(route), sqlc.arg(is_kit),
   sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
-returning id;
+on conflict (organization_id, item_id) do nothing returning id;
 
 -- name: SaveProduct :exec
 -- checked: the one who saves confirms what is saved now. check_again: what a pharmacist confirmed before does not hold any more.
@@ -93,3 +94,16 @@ on conflict (shop_id, product_id) do update set storage_place = excluded.storage
 update catalog.shop_product s set suspended = sqlc.narg(reason)::text is not null, suspended_reason = sqlc.narg(reason)::text,
   version = s.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where s.shop_id = sqlc.arg(shop)::bigint and s.product_id = sqlc.arg(product);
+
+-- name: FindCopies :many
+-- The products of the group that were copied from these items of the central data.
+select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any (sqlc.arg(central)::bigint[]);
+
+-- name: AddUnit :exec
+insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
+values (sqlc.arg(product), sqlc.arg(name), sqlc.arg(factor), false, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
+
+-- name: SellInShop :exec
+-- What the shop says about one that it sells already stays.
+insert into catalog.shop_product (product_id, created_by, updated_by) values (sqlc.arg(product), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (shop_id, product_id) do nothing;
