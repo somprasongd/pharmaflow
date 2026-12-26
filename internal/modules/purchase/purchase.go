@@ -1,0 +1,74 @@
+// Package purchase looks after who the shops buy from. The whole group shares the suppliers and their licences. Receiving
+// goods, orders and what the shop owes come later.
+//
+// What nobody knows is null here and "ไม่ทราบ" on the screen. A licence without its last day is such a thing: it never counts
+// as one that holds. What is wrong with a licence is a warning and stops nothing (docs/design/02 section 4).
+package purchase
+
+import (
+	"context"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+type Service struct{ db *db.DB }
+
+func New(d *db.DB) *Service { return &Service{d} }
+
+const (
+	supplierAdded   = "supplier.added"
+	supplierChanged = "supplier.changed"
+	daysChanged     = "supplier.days_changed"
+	supplierRetired = "supplier.retired"
+	supplierResumed = "supplier.resumed"
+	licenseAdded    = "supplier.license_added"
+	licenseRetired  = "supplier.license_retired"
+)
+
+// Sentences say in Thai what each action in the audit log means, for the page that shows it.
+var Sentences = map[string]string{
+	supplierAdded:   "เพิ่มผู้ขาย",
+	supplierChanged: "แก้ข้อมูลผู้ขาย",
+	daysChanged:     "แก้วันเครดิตของผู้ขาย",
+	supplierRetired: "เลิกใช้ผู้ขาย",
+	supplierResumed: "กลับมาใช้ผู้ขาย",
+	licenseAdded:    "เพิ่มใบอนุญาตของผู้ขาย",
+	licenseRetired:  "เลิกใช้ใบอนุญาตของผู้ขาย",
+}
+
+// LicenseStatus is what is known about the licences of a supplier on the Thai day of today.
+type LicenseStatus string
+
+const (
+	LicenseValid         LicenseStatus = "valid"          // one of them holds, also on its last day
+	LicenseExpired       LicenseStatus = "expired"        // the last day of every one is over
+	LicenseMissing       LicenseStatus = "missing"        // there is none
+	LicenseExpiryUnknown LicenseStatus = "expiry_unknown" // none is known to hold, and one has no last day
+)
+
+// ErrNoSupplier is also for a supplier of another group.
+var ErrNoSupplier = problem.New(problem.NotFound, "supplier_not_found", "ไม่พบผู้ขายนี้")
+
+// Standing is what to warn about before goods of a supplier are received. It is never a reason to refuse them.
+type Standing struct {
+	License   LicenseStatus // anything but LicenseValid is a warning
+	IsRetired bool          // the shops do not use this supplier any more
+}
+
+// LicenseOf is for who receives goods, in its own transaction.
+func LicenseOf(ctx context.Context, r db.Reader, supplier int64) (Standing, error) {
+	row, err := purchasedb.New(r).ReadSupplier(ctx, supplier)
+	if db.NoRow(err) {
+		return Standing{}, ErrNoSupplier
+	}
+	return Standing{LicenseStatus(row.LicenseStatus), row.IsRetired}, err
+}
+
+// statuses are those that each filter of the list shows.
+var statuses = map[purchaseapi.LicenseFilter][]string{
+	purchaseapi.FilterIncomplete: {string(LicenseMissing), string(LicenseExpiryUnknown)},
+	purchaseapi.FilterExpired:    {string(LicenseExpired)},
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
 	"github.com/somprasongd/pharmaflow/internal/modules/report"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -75,7 +76,7 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 	}
 	staff := org.New(db.New(d.App))
 	if modules == nil {
-		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App))}
+		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)), purchase.New(db.New(d.App))}
 	}
 	c := &client{}
 	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)
@@ -124,7 +125,11 @@ func TestNobodyIsSignedIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closed, _ := start(t, api.Spec)
+	closed, owner := start(t, api.Spec)
+	// An assistant has this right. Without it there is no operation with a right that this one may use.
+	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'receive-goods', false)"); err != nil {
+		t.Fatal(err)
+	}
 	for _, o := range all {
 		path := regexp.MustCompile(`:\w+`).ReplaceAllString(o.path, "1")
 		real := &client{app: New("1.2.3", d.App, fstest.MapFS{}, nil)} // as the program runs it

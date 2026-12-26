@@ -105,6 +105,8 @@ var doors = map[string]door{
 		"shows the hash of the code that such a person can still use, and none without a shop. Whoever ends the code waits for the transaction (SYS-03/S21, S26, S75)"},
 	"org.create_first_shop(text,text,text,text,text,text)": {"ca8256a3c7d28d2932eeb49dccc76150a426a9ba2ca3c1a9035e04812321107b",
 		"makes the group, its shop and its owner in an empty database, refuses when there is a group, and shows only the id of the new shop (SYS-03/S31, S32)"},
+	"purchase.keep_old_supplier()": {"73c76b4d1e48fd80c2cf0e2315ab93ebcf85ccd302c18699de7452933bb8a3d7",
+		"keeps the old name, tax number, phone, contact and address of the row that changed, shows nothing, and the server may not call it (BUY-03/S16)"},
 	"stock.apply_movement()": {"7bdcd21a5f74205fdf0ac32a581a69730608817748b9f24c3da20b1da09c0b80",
 		"adds a movement that the server wrote to the balance of its own lot, refuses less than nothing, shows nothing, and the server may not call it (STK-01/S9, STK-02/S2, S3)"},
 	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",

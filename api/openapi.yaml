@@ -1100,6 +1100,175 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLots" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/suppliers:
+    get:
+      tags: [purchase]
+      operationId: listSuppliers
+      x-permission: person
+      summary: The suppliers of the group, by name. For who receives goods or pays suppliers
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address" }
+        - { name: license, in: query, schema: { $ref: "#/components/schemas/LicenseFilter" }, description: "Without it: whatever their licences" }
+        - { name: retired, in: query, schema: { type: boolean }, description: "true: only those that are not used any more. Without it: only those in use" }
+        - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupplierPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [purchase]
+      operationId: addSupplier
+      x-permission: receive-goods
+      summary: Add a supplier. A name is enough
+      description: >-
+        When the group has one with this name, whatever its spaces and case, that one is the answer and stays as it is, also when it is retired. So the same request twice adds one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SupplierAdd" }
+      responses:
+        "200":
+          description: The new supplier, or the one that has this name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupplierAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}:
+    get:
+      tags: [purchase]
+      operationId: getSupplier
+      x-permission: person
+      summary: One supplier with its licences, also those that are retired. For who receives goods or pays suppliers
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The supplier
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Supplier" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/change:
+    post:
+      tags: [purchase]
+      operationId: changeSupplier
+      x-permission: receive-goods
+      summary: Save a supplier as the form shows it
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SupplierChange" }
+      responses:
+        "204":
+          description: "Saved, or nothing to save. 409 changed when somebody saved after the form was read"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/credit-days:
+    post:
+      tags: [purchase]
+      operationId: changeCreditDays
+      x-permission: pay-suppliers
+      summary: Say how many days the shop has to pay this supplier
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditDaysChange" }
+      responses:
+        "204":
+          description: "Saved, or nothing to save. 409 changed when somebody saved after the form was read"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/retire:
+    post:
+      tags: [purchase]
+      operationId: retireSupplier
+      x-permission: receive-goods
+      summary: Stop using a supplier. Nothing about it is lost
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
+      responses:
+        "204":
+          description: Retired, also when it was already
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/resume:
+    post:
+      tags: [purchase]
+      operationId: resumeSupplier
+      x-permission: receive-goods
+      summary: Use a retired supplier again
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
+      responses:
+        "204":
+          description: In use, also when it was already
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/licenses:
+    post:
+      tags: [purchase]
+      operationId: addSupplierLicense
+      x-permission: receive-goods
+      summary: Add a licence. A renewed one is another licence
+      description: >-
+        With a day, the same number without one is retired
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SupplierLicenseAdd" }
+      responses:
+        "200":
+          description: The licence, also when it was there
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupplierLicenseAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/suppliers/{id}/licenses/{license}/retire:
+    post:
+      tags: [purchase]
+      operationId: retireSupplierLicense
+      x-permission: receive-goods
+      summary: Stop counting a licence, such as one that was typed wrong
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: license, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
+      responses:
+        "204":
+          description: Retired, also when it was already
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -2112,3 +2281,108 @@ components:
       enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug, suspended, not_in_shop]
       x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug, Suspended, NotInShop]
       description: "not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"
+    SupplierAdd:
+      type: object
+      description: "What is not there or null is not known"
+      required: [name]
+      properties:
+        name: { type: string, description: "Up to 200 characters. No other supplier of the group has it, whatever its spaces and case" }
+        taxId: { type: [string, "null"], description: "13 digits. Of a person it is the number of the ID card" }
+        phone: { type: [string, "null"] }
+        contact: { type: [string, "null"], description: "Whom to call there" }
+        address: { type: [string, "null"] }
+        fdaPartnerType: { type: [string, "null"], description: "Both as the Track and Trace system of the FDA shows them" }
+        fdaPartnerCode: { type: [string, "null"] }
+    SupplierDetails:
+      type: object
+      description: "Null: not known"
+      required: [name, taxId, phone, contact, address, fdaPartnerType, fdaPartnerCode]
+      properties:
+        name: { type: string, description: "Up to 200 characters. No other supplier of the group has it, whatever its spaces and case" }
+        taxId: { type: [string, "null"], description: "13 digits. Of a person it is the number of the ID card" }
+        phone: { type: [string, "null"] }
+        contact: { type: [string, "null"], description: "Whom to call there" }
+        address: { type: [string, "null"] }
+        fdaPartnerType: { type: [string, "null"], description: "Both as the Track and Trace system of the FDA shows them" }
+        fdaPartnerCode: { type: [string, "null"] }
+    SupplierAdded:
+      type: object
+      required: [id, isNew, isRetired]
+      properties:
+        id: { type: integer, format: int64 }
+        isNew: { type: boolean, description: "false: it was there, and nothing that was sent is saved" }
+        isRetired: { type: boolean, description: "true: it was there and is not used any more. Ask before it is used again" }
+    SupplierChange:
+      type: object
+      required: [version, details]
+      properties:
+        version: { type: integer, format: int32, description: Of Supplier }
+        details: { $ref: "#/components/schemas/SupplierDetails" }
+    CreditDaysChange:
+      type: object
+      required: [version, creditDays]
+      properties:
+        version: { type: integer, format: int32, description: Of Supplier }
+        creditDays: { type: [integer, "null"], format: int32, description: "0 to 365. 0: paid at once. Null: not known" }
+    Supplier:
+      type: object
+      required: [id, version, details, creditDays, isRetired, licenseStatus, licenses]
+      properties:
+        id: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        details: { $ref: "#/components/schemas/SupplierDetails" }
+        creditDays: { type: [integer, "null"], format: int32, description: "0: paid at once. Null: not known" }
+        isRetired: { type: boolean }
+        licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
+        licenses:
+          type: array
+          items: { $ref: "#/components/schemas/SupplierLicense" }
+    SupplierLicense:
+      type: object
+      required: [id, licenseNo, expiresOn, isExpired, isRetired]
+      properties:
+        id: { type: integer, format: int64 }
+        licenseNo: { type: string, description: As it was typed }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it holds. Null: not known" }
+        isExpired: { type: boolean, description: "By the Thai day of today. false also when expiresOn is null, which does not say that it holds" }
+        isRetired: { type: boolean, description: "true: it does not count, and is here to look back" }
+    SupplierLicenseAdd:
+      type: object
+      required: [licenseNo, expiresOn]
+      properties:
+        licenseNo: { type: string, description: "As the licence says, up to 100 characters" }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31, at most 10 years from today. Null: not known" }
+    SupplierLicenseAdded:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+    LicenseStatus:
+      type: string
+      enum: [valid, expired, missing, expiry_unknown]
+      x-enum-varnames: [LicenseValid, LicenseExpired, LicenseMissing, LicenseExpiryUnknown]
+      description: "Of the licences in use, by the Thai day of today. valid: one of them holds. missing: there is none. expiry_unknown: none is known to hold, and one has no day. Only a warning: it stops nothing"
+    LicenseFilter:
+      type: string
+      enum: [incomplete, expired]
+      x-enum-varnames: [FilterIncomplete, FilterExpired]
+      description: "incomplete: missing or expiry_unknown"
+    SupplierPage:
+      type: object
+      required: [suppliers]
+      properties:
+        suppliers:
+          type: array
+          items: { $ref: "#/components/schemas/SupplierInList" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    SupplierInList:
+      type: object
+      description: "Null: not known. The tax number is only in Supplier"
+      required: [id, name, phone, creditDays, isRetired, licenseStatus]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        phone: { type: [string, "null"] }
+        creditDays: { type: [integer, "null"], format: int32 }
+        isRetired: { type: boolean }
+        licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
