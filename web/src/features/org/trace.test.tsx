@@ -82,8 +82,8 @@ test('SYS-06/S38 what nobody knows is written out, and what was not set too', as
   expect(table()[0]![3]).toContain('ก่อนนั้นใช้ค่าเริ่มต้น')
 })
 
+const revoked = (before: string | null, after: string | null) => [field('เพิกถอนเมื่อ', before, after, { type: 'time' })]
 test('SYS-06/S38 a device that was not revoked yet says so, not that nobody knows', async () => {
-  const revoked = (before: string | null, after: string | null) => [field('เพิกถอนเมื่อ', before, after, { type: 'time' })]
   await open(save('เพิกถอนเครื่อง', { rows: [row({ kind: 'device', label: 'เครื่อง', change: 'insert', fields: revoked(null, null) }), row({ kind: 'device', label: 'เครื่อง', fields: revoked(null, '2026-12-26T03:00:00Z') })] }))
   expect(details()).toEqual(['เพิกถอนเมื่อ: ยังไม่มี', 'เพิกถอนเมื่อ: ยังไม่มี → 26 ธ.ค. 2569 10:00'])
 })
