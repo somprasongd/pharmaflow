@@ -33,10 +33,12 @@ export function AppView({ path: typed, search = '', rights, person }: AppProps &
   const groups = menuFor(rights)
   const page = groups.flatMap((group) => group.pages).find((each) => each.path === path)
   const pending = usePending(path)
+  // While it is asked again after nothing but failures, nobody knows either.
+  const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
-  return <Shell groups={groups} path={path} person={person} tasks={pending.error ? null : pending.data?.length}>{content()}</Shell>
+  return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{content()}</Shell>
 
   function content() {
     if (path === '/') return <SystemStatus />

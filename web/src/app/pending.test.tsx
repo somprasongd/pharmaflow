@@ -114,7 +114,7 @@ test('SYS-07/S13 no work and no answer are not the same words, also when there w
   replies = ['no answer']
   await act(async () => { window.dispatchEvent(new Event('visibilitychange')) })
   await settle()
-  expect([main().includes('ไม่มีงานค้าง'), main().includes('ติดต่อเซิร์ฟเวอร์ไม่ได้'), main().includes('จึงไม่ทราบว่ามีงานค้างหรือไม่')]).toEqual([false, true, true])
+  expect([main().includes('ไม่มีงานค้าง'), main().includes('ไม่ทราบ: ติดต่อเซิร์ฟเวอร์ไม่ได้'), main().includes('จึงไม่ทราบว่ามีงานค้างหรือไม่')]).toEqual([false, true, true])
   button('ลองใหม่').focus()
   await click(button('ลองใหม่'))
   await settle()
@@ -203,6 +203,21 @@ test('SYS-07/S17 what is done is gone on coming back, and the server is asked on
   expect(questions()).toBe(4)
 })
 
+test('SYS-07/S17 a window that was seen all the time asks once when somebody comes back to it, and the focus stays in the page', async () => {
+  await open()
+  task('product.waiting').focus()
+  work = [topics]
+  // A tab that was hidden gets both at once.
+  await act(async () => { window.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
+  await settle()
+  expect([groups().map(([title]) => title), questions()]).toEqual([['ทำเมื่อว่าง'], 2])
+  expect([document.activeElement === document.body, find('main').contains(document.activeElement)]).toEqual([false, true])
+  work = []
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  await settle()
+  expect([main().includes('ไม่มีงานค้าง'), questions()]).toEqual([true, 3])
+})
+
 test('SYS-07/S18 another person sees nothing of the one before, also when that answer comes late', async () => {
   await open()
   expect(main()).toContain('product.waiting')
@@ -228,4 +243,17 @@ test('SYS-07/S19 the bar at the bottom says how many kinds there are, nothing wi
   replies = ['no answer']
   await follow(menu('/tasks'))
   expect(mark()).toBe('งานค้าง? ไม่ทราบจำนวน')
+})
+
+test('SYS-07/S19 while it is asked again after no answer the bar still says that nobody knows', async () => {
+  replies = ['no answer']
+  await open()
+  expect(mark()).toBe('งานค้าง? ไม่ทราบจำนวน')
+  let release!: () => void
+  hold = new Promise((done) => { release = done })
+  await follow(menu('/dashboard'))
+  expect([questions(), mark()]).toEqual([2, 'งานค้าง? ไม่ทราบจำนวน'])
+  release()
+  await settle()
+  expect(mark()).toBe('งานค้าง3 เรื่อง')
 })
