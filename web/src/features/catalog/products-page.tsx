@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import type { ProductStatus, ProductToSell } from '@/api/api.gen.schemas'
+import type { ProductToSell } from '@/api/api.gen.schemas'
 import { getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -9,22 +9,35 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer, isLikeBarcode } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
+import { filtersIn, searchOf, type Filters } from './product-filters'
 import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
-import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
+type ProductsPageProps = {
+  title: string
+  mayEdit: boolean
+  mayClassify: boolean
+  mayPrice?: boolean
+  /** The filters as they stand in the address, with the names of GET /api/products. What is searched is never there: it may be the name of a product. */
+  search?: string
+  /** Puts other filters in the address. Without it the page keeps them itself. */
+  onSearch?: (search: string) => void
+}
+
 /** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit, mayClassify, mayPrice }: { title: string; mayEdit: boolean; mayClassify: boolean; mayPrice?: boolean }) {
+export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, onSearch }: ProductsPageProps) {
   const [typed, setTyped] = useState('')
   const q = usePaused(typed)
-  const [kind, setKind] = useState('')
-  const [status, setStatus] = useState<ProductStatus | ''>('')
-  const [unchecked, setUnchecked] = useState(false)
+  const [own, setOwn] = useState('')
+  const filters = filtersIn(search ?? own)
+  const { kind, status, unchecked } = filters
+  const filter = (change: Partial<Filters>) => (onSearch ?? setOwn)(searchOf({ ...filters, ...change }))
   const [open, setOpen] = useState<ProductToSell>()
   const [isAdding, setIsAdding] = useState(false)
   /** Said in the details that open after that. */
@@ -80,10 +93,10 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice }: { title:
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
         <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.select() /* the next scan takes its place */ }} />
-        <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
-        <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => setStatus(next as ProductStatus | '')} />
+        <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={(next) => filter({ kind: next })} />
+        <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => filter({ status: next as Filters['status'] })} />
       </div>
-      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ตัวที่ทะเบียนยากับฉลากร่างบอกประเภทไม่ตรงกันอยู่ก่อน แล้วตามด้วยยาที่ควบคุมเข้มกว่า" checked={unchecked} onChange={setUnchecked} />
+      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ตัวที่ทะเบียนยากับฉลากร่างบอกประเภทไม่ตรงกันอยู่ก่อน แล้วตามด้วยยาที่ควบคุมเข้มกว่า" checked={unchecked} onChange={(next) => filter({ unchecked: next })} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>

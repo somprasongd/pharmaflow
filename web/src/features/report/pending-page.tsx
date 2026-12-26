@@ -1,0 +1,92 @@
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useRef, type MouseEvent } from 'react'
+import type { PendingWork, Problem } from '@/api/api.gen.schemas'
+import { getListPendingQueryKey, listPending } from '@/api/report'
+import { Button } from '@/ui/button'
+import { Empty } from '@/ui/empty'
+import { Notice } from '@/ui/notice'
+import { Page } from '@/ui/page'
+import { UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
+
+/** A refusal is an error, so what was loaded before stays and is said to be old. */
+async function load(signal: AbortSignal): Promise<PendingWork[]> {
+  // What the browser says when nothing answers is in English.
+  const answer = await listPending({ signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) }).catch(() => undefined)
+  if (answer?.status !== 200) throw new Error((answer?.data as Partial<Problem> | undefined)?.message || 'ติดต่อเซิร์ฟเวอร์ไม่ได้')
+  return answer.data
+}
+
+/** What waits for this person. The server is asked again with every other page and when somebody comes back to the window, never by the clock. */
+export function usePending(path: string) {
+  const pending = useQuery({ queryKey: getListPendingQueryKey(), queryFn: ({ signal }) => load(signal), retry: false, networkMode: 'always' })
+  const { refetch } = pending
+  const askedOn = useRef(path)
+  useEffect(() => {
+    if (askedOn.current === path) return
+    askedOn.current = path
+    void refetch()
+  }, [path, refetch])
+  return pending
+}
+
+type Link = { href: string; onClick: (event: MouseEvent) => void }
+type LinkTo = (address: string) => Link | undefined
+
+/** The server leaves out what this person may not do. linkTo: undefined for what is not a page of the program. */
+export function PendingPage({ title, pending: { data, error, isFetching, refetch }, linkTo }: { title: string; pending: UseQueryResult<PendingWork[]>; linkTo: LinkTo }) {
+  const place = useRef<HTMLDivElement>(null)
+  const keepFocus = useFocusKept(place)
+  return (
+    <Page title={title}>
+      <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จรายการหายเอง · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
+      <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังนับใหม่…' : 'กำลังโหลด…') : data && !error && `${data.length} เรื่อง`}</p>
+      <div ref={place} tabIndex={-1} className="flex max-w-4xl flex-col gap-4 rounded-lg">
+        {error && (
+          <Notice kind={data ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void refetch()}>ลองใหม่</Button>}>
+            {data?.length ? 'นับใหม่ไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : 'จึงไม่ทราบว่ามีงานค้างหรือไม่'}
+          </Notice>
+        )}
+        {data?.length === 0 && !error && (
+          <Empty icon={CircleCheck}>
+            <p className="font-semibold">ไม่มีงานค้าง</p>
+            <p>นับเฉพาะงานที่คุณมีสิทธิ์ทำ</p>
+          </Empty>
+        )}
+        <Group title="ทำวันนี้" work={data?.filter(({ isUrgent }) => isUrgent)} linkTo={linkTo} />
+        <Group title="ทำเมื่อว่าง" work={data?.filter(({ isUrgent }) => !isUrgent)} linkTo={linkTo} />
+      </div>
+    </Page>
+  )
+}
+
+function Group({ title, work, linkTo }: { title: string; work: PendingWork[] | undefined; linkTo: LinkTo }) {
+  const id = useId()
+  if (!work?.length) return null
+  return (
+    <section aria-labelledby={id} className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
+      <h2 id={id} className="border-b border-border px-4 py-3 text-lg font-semibold">{title}</h2>
+      <ul className="divide-y divide-border">{work.map((one) => <li key={one.kind}><Row work={one} link={linkTo(one.openAt)} /></li>)}</ul>
+    </section>
+  )
+}
+
+const row = 'flex min-h-control-lg items-center gap-3 px-4 py-2.5'
+
+function Row({ work: { title, isUrgent, count }, link }: { work: PendingWork; link: Link | undefined }) {
+  const said = (
+    <>
+      {isUrgent ? <TriangleAlert className="size-5 shrink-0" /> : <ChevronRight className="size-5 shrink-0 text-muted-foreground" />}
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        <span className="font-semibold">{title}</span>
+        {count === null && <span className="block text-sm text-muted-foreground">นับไม่ได้ตอนนี้</span>}
+        {!link && <span className="block text-sm text-muted-foreground">เปิดจากที่นี่ไม่ได้ โหลดโปรแกรมใหม่แล้วลองอีกครั้ง</span>}
+      </span>
+      {count === null
+        ? <span className="shrink-0 rounded-sm border border-dashed border-unknown-border bg-unknown-surface px-2 py-0.5 font-display text-sm font-semibold text-unknown-foreground">{UNKNOWN}</span>
+        : <span className="shrink-0 rounded-sm bg-secondary px-2 py-0.5 font-display text-sm font-semibold text-secondary-foreground tabular-nums">{count.toLocaleString('en-US')}<span className="sr-only"> รายการ</span></span>}
+    </>
+  )
+  return link ? <a {...link} className={`${row} -outline-offset-2 hover:bg-accent`}>{said}</a> : <div className={row}>{said}</div>
+}
