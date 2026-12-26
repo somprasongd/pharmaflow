@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { Product, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
-import { addProduct, changeProduct, getListProductsQueryKey, getProduct, listProducts } from '@/api/catalog'
+import type { ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
+import { addProduct, changeProduct, getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -11,13 +11,13 @@ import { Saving } from '@/ui/saving'
 import { IngredientPicker } from './ingredient-picker'
 import { clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, warningOf } from './product-draft'
 import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
-import { useChoices } from './queries'
+import { loadProduct, useChoices, type ProductSeen } from './queries'
 import { useMayConfirm } from './use-may-confirm'
 import { inTime, loaded, resultOf, searchFor } from './words'
 
 type ProductFormProps = {
   /** As it was when the form opened. Nothing: add one. */
-  product?: Product
+  product?: ProductSeen
   /** Of a new one: what somebody searched for before that. */
   start?: Partial<ProductDetails>
   /** It may go while the form is open. What was typed stays to be seen. */
@@ -59,7 +59,9 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     if (message?.noRight) setMessage(undefined)
   }
   const missing = missingFrom(draft)
-  const confirm = mayConfirm && !missing
+  /** A pharmacist confirms the units too, so without them saving does not count as that. */
+  const cannotConfirm = missing ? `ยังไม่ระบุ${missing}` : seen && !seen.units ? 'ไม่ทราบหน่วยและตัวคูณของสินค้านี้ โหลดไม่ได้' : undefined
+  const confirm = mayConfirm && !cannotConfirm
   const warning = confirm ? undefined : warningOf(draft, seen)
   const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
   const cannotSend = !mayEdit || !!message?.mustLook
@@ -96,7 +98,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   /** Sends once, and never by itself again. */
   const save = () => run(async () => {
     if (cannotSend) return
-    if (wasOffered && !mayConfirm && !missing) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
+    if (wasOffered && !mayConfirm && !cannotConfirm) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
     const details = clean(draft)
     setErrors({})
     setMessage(undefined)
@@ -128,7 +130,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const look = () => run(async () => {
     try {
       if (seen) {
-        const now = await loaded(getProduct(seen.id, { signal: inTime() }))
+        const now = await loadProduct(seen.id, inTime())
         const { merged, lines } = merge(draft, seen.details, now.details, choices.data)
         setSeen(now)
         setIsUnsure(false)
@@ -173,7 +175,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
               </Notice>
             )}
             {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
-            {mayConfirm && missing && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุ${missing}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
+            {mayConfirm && cannotConfirm && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะ${cannotConfirm}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
             {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
             {message && (
               <div ref={said} tabIndex={-1} className="rounded-md">

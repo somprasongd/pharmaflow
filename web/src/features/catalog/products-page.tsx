@@ -9,6 +9,7 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { BarcodeAnswer, isLikeBarcode } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
@@ -56,6 +57,13 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
   const openRow = open && rows?.find(({ id }) => id === open.id)
   const isCurrent = !!openRow && !isRefetching && (!error || isFetchNextPageError)
 
+  function show(row?: ProductToSell) {
+    // From another product: where the first one was opened.
+    if (!open) opener.current = document.activeElement
+    setAdded(undefined)
+    setOpen(row)
+  }
+
   function load(more: boolean) {
     keepFocus()
     // A page that cannot be opened any more: the list begins anew.
@@ -71,7 +79,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
     <Page title={title}>
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
-        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ หรือตัวยา" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} />
+        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.select() /* the next scan takes its place */ }} />
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => setStatus(next as ProductStatus | '')} />
       </div>
@@ -80,8 +88,8 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked)} />}
-      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(undefined); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
+      {rows?.length === 0 && !isSearching && !error && (isLikeBarcode(q) ? <BarcodeAnswer key={q} code={q} mayEdit={mayEdit} onOpen={show} /> : <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked)} />)}
+      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
       {isAdding && <CentralItems mayEdit={mayEdit} mayClassify={mayClassify} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
@@ -90,7 +98,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }

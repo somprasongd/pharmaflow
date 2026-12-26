@@ -14,6 +14,8 @@ let sent: { path: string; body: ProductAdd & ProductChange }[]
 let asked: string[]
 /** The server finds the name or the registration number of a drug, so a confirmation that comes with a save does not count. */
 let isLikeDrug: boolean
+/** Not: they cannot be loaded. */
+let hasUnits: boolean
 
 const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
 const one = { code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }
@@ -28,6 +30,7 @@ function answer(url: URL): Reply {
     return { status: 200, body: { dosageForms: [{ code: 'made-up-form', nameTh: 'รูปแบบสมมติ' }], routes: [nameless('oral')], legalClasses: [{ code: 'made-up-class', nameTh: 'ประเภทสมมติ' }], strengthUnits: [nameless('mg'), nameless('mL')] } }
   }
   if (url.pathname === '/api/ingredients') return { status: 200, body: { ingredients: register, hasMore: false } }
+  if (url.pathname.endsWith('/units')) return hasUnits ? { status: 200, body: { version: product?.version, units: [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }, { id: 2, name: 'กล่อง', factor: 100, isBase: false, barcodes: [] }] } } : refused(500, 'internal', 'ระบบผิดพลาด')
   if (url.pathname !== '/api/products') return product ? { status: 200, body: product } : refused(404, 'not_found', 'ไม่พบสินค้านี้')
   const isHere = product && !!product.shop === !url.searchParams.get('status')
   return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] : [] } }
@@ -39,6 +42,7 @@ beforeEach(() => {
   sent = []
   asked = []
   isLikeDrug = false
+  hasUnits = true
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
     if (method !== 'POST') asked.push(path)
@@ -563,4 +567,21 @@ test('PRD-03/S21 what was saved but cannot be loaded again does not keep the old
   product = made({ tradeName: 'Sommut 2' }, { version: 4, checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] })
   await push('โหลดค่าตอนนี้')
   expect([text().includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่'), fact('การยืนยันของเภสัชกร')]).toEqual([false, 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู'])
+})
+
+test('PRD-04/S18 saving confirms the units too, so they are seen above the button', async () => {
+  await openChange({}, {}, true)
+  await type('ชื่อไทย', 'สมมติ')
+  expect(text()).toContain('หน่วย: เม็ด (หน่วยฐาน), กล่อง = 100 เม็ด')
+  await push(save)
+  expect(sent[0]?.body.confirm).toBe(true)
+})
+
+test('PRD-04/S18 without the units it is saved, but not as confirmed', async () => {
+  hasUnits = false
+  await openChange({}, {}, true)
+  await type('ชื่อไทย', 'สมมติ')
+  expect(text()).toContain('ยังไม่ถือว่าคุณยืนยัน เพราะไม่ทราบหน่วยและตัวคูณ')
+  await push(save)
+  expect(sent[0]?.body.confirm).toBe(false)
 })

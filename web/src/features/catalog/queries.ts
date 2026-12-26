@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import type { ProductChoice } from '@/api/api.gen.schemas'
-import { getListProductChoicesQueryKey, listProductChoices } from '@/api/catalog'
+import type { Product, ProductChoice, ProductUnit } from '@/api/api.gen.schemas'
+import { getListProductChoicesQueryKey, getProduct, listProductChoices, listProductUnits } from '@/api/catalog'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime, loaded } from './words'
 
@@ -16,6 +16,15 @@ export function usePaused(typed: string) {
     return () => clearTimeout(timer)
   }, [typed])
   return q
+}
+
+/** units: those of just this version of the product. Undefined: nobody knows them, which is not the same as none. */
+export type ProductSeen = Product & { units: ProductUnit[] | undefined }
+
+export async function loadProduct(id: number, signal: AbortSignal): Promise<ProductSeen> {
+  const [product, all] = await Promise.all([loaded(getProduct(id, { signal })), loaded(listProductUnits(id, { signal })).catch(() => undefined)])
+  // Somebody may have saved between the two answers.
+  return { ...product, units: all?.version === product.version ? all.units : undefined }
 }
 
 /** The codes of the central data. They change only with the program. */

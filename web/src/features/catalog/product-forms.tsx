@@ -21,7 +21,7 @@ function StillStopped({ seen, of }: { seen: Product; of: string[] }) {
   return <Notice kind="warn" title="ทำแล้วก็ยังขายไม่ได้">{others.map(({ text }) => text).join(' · ')}</Notice>
 }
 
-function Form({ wrong, shown, children }: { wrong: FieldProblem[]; shown: string[]; children: ReactNode }) {
+export function Form({ wrong, shown, children }: { wrong: FieldProblem[]; shown: string[]; children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => { if (wrong.length > 0) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [wrong])
   const others = wrong.filter(({ field }) => !shown.includes(field))
@@ -32,7 +32,7 @@ function Form({ wrong, shown, children }: { wrong: FieldProblem[]; shown: string
     </div>
   )
 }
-const errorOf = (wrong: FieldProblem[], name: string) => wrong.find(({ field }) => field === name)?.message
+export const errorOf = (wrong: FieldProblem[], name: string) => wrong.find(({ field }) => field === name)?.message
 
 /** Begins to sell it in this shop, or changes where it is kept and when to order it. */
 export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSave>) {
