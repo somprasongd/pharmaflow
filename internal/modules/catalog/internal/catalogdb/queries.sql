@@ -90,6 +90,15 @@ where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_
   and (sqlc.narg(after)::bigint is null or (x.place, x.is_later, lower(x.trade_name), x.id) > (select coalesce(sqlc.narg(after_place)::integer, a.place), a.is_later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
 order by x.place, x.is_later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
 
+-- name: CountPending :one
+-- Of what this shop sells and has not suspended, each in one of these at most. waiting: it cannot be sold, and not only
+-- because nobody said what kind it is, which takes no pharmacist. unchecked: it can be sold, also what is said not to be a drug.
+select count(*) filter (where x.cannot_sell <> '{}' and x.cannot_sell <> '{kind_unknown}') as waiting,
+  count(*) filter (where x.cannot_sell = '{kind_unknown}') as kind_unknown,
+  count(*) filter (where x.cannot_sell = '{}' and x.checked_at is null) as unchecked
+from (select p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended) as cannot_sell
+  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) x;
+
 -- name: SaveInShop :exec
 -- Also begins to sell it here.
 insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)

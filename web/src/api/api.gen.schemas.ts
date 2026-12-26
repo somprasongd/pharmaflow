@@ -965,6 +965,22 @@ export interface ProductSuspend {
   reason: string;
 }
 
+export interface PendingWork {
+  /** Such as product.waiting. A later version has more */
+  kind: string;
+  /** In Thai */
+  title: string;
+  /** Something cannot go on until it is done, such as a sale */
+  isUrgent: boolean;
+  /**
+     * Null: it could not be read. Show that it is not known, never 0 or nothing
+     * @nullable
+     */
+  count: number | null;
+  /** The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted */
+  openAt: string;
+}
+
 export interface ProductVersion {
   /** Of ProductUnits or Product */
   version: number;
