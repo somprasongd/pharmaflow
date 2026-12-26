@@ -1,4 +1,4 @@
-import { CircleQuestionMark, OctagonX, TriangleAlert } from 'lucide-react'
+import { Check, CircleQuestionMark, OctagonX, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 // The word is read out before the title. On screen the icon and the title say it.
@@ -32,4 +32,12 @@ export function Notice({ kind, title, children, actions, quiet }: NoticeProps) {
       </div>
     </div>
   )
+}
+
+const badges = { warn: kinds.warn, unknown: kinds.unknown, done: { Icon: Check, look: 'border-transparent bg-done-surface text-done-foreground' } }
+
+/** A few words about one row, in the look of a notice. The words say everything: the colour only helps. */
+export function StatusBadge({ kind, children }: { kind: keyof typeof badges; children: string }) {
+  const { Icon, look } = badges[kind]
+  return <span className={`inline-flex min-h-7 items-center gap-1 rounded-sm border px-2 font-display text-sm font-semibold ${look}`}><Icon className="size-4 shrink-0" />{children}</span>
 }

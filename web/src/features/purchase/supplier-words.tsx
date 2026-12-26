@@ -1,28 +1,17 @@
-import { Check, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { LicenseFilter, LicenseStatus, Supplier } from '@/api/api.gen.schemas'
+import { StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 
-const looks = {
-  done: 'bg-done-surface text-done-foreground',
-  warn: 'bg-warn text-warn-solid-foreground',
-  unknown: 'border border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground',
+type Badge = [kind: 'done' | 'warn' | 'unknown', text: string]
+// Nothing is stopped by them, so they warn and do not look like a stop.
+const badges: Record<LicenseStatus, Badge> = {
+  valid: ['done', 'ใช้ได้'], expired: ['warn', 'หมดอายุ'], missing: ['warn', 'ไม่มีเลขใบอนุญาต'], expiry_unknown: ['unknown', 'ไม่ทราบวันหมดอายุ'],
 }
-type Badge = { text: string; Icon: LucideIcon; look: string }
-const [unknown, badges]: [Badge, Record<LicenseStatus, Badge>] = [
-  { text: UNKNOWN, Icon: CircleQuestionMark, look: looks.unknown },
-  {
-    valid: { text: 'ใช้ได้', Icon: Check, look: looks.done },
-    // Nothing is stopped by them, so they warn and do not look like a stop.
-    expired: { text: 'หมดอายุ', Icon: TriangleAlert, look: looks.warn },
-    missing: { text: 'ไม่มีเลขใบอนุญาต', Icon: TriangleAlert, look: looks.warn },
-    expiry_unknown: { text: 'ไม่ทราบวันหมดอายุ', Icon: CircleQuestionMark, look: looks.unknown },
-  },
-]
 
 /** What is known about the licences. One that a newer server knows and this page does not is unknown, never good. */
 export function LicenseBadge({ status }: { status: LicenseStatus }) {
-  const { text, Icon, look } = badges[status] ?? unknown
-  return <span className={`inline-flex min-h-7 items-center gap-1 rounded-sm px-2 font-display text-sm font-semibold ${look}`}><Icon className="size-4 shrink-0" />{text}</span>
+  const [kind, text] = badges[status] ?? ['unknown', UNKNOWN]
+  return <StatusBadge kind={kind}>{text}</StatusBadge>
 }
 
 export const Retired = () => <span className="inline-flex min-h-7 items-center rounded-sm border border-input bg-card px-2 font-display text-sm font-semibold text-foreground">เลิกใช้แล้ว</span>
