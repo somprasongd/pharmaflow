@@ -30,7 +30,7 @@ export function AppView({ path: typed, rights, person }: AppProps & { path: stri
 
   function content() {
     if (path === '/') return <SystemStatus />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} mayEdit={rights.has('edit-products')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>

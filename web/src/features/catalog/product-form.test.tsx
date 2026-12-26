@@ -56,7 +56,7 @@ beforeEach(() => {
 const settle = (time = 30) => act(async () => { await new Promise((done) => setTimeout(done, time)) })
 async function open(mayEdit = true) {
   const client = new QueryClient()
-  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} /></QueryClientProvider>
+  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={false} /></QueryClientProvider>
   const show = await mount(page(mayEdit))
   await settle()
   return async (may: boolean) => { await show(page(may)); await settle() }

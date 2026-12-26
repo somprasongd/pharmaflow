@@ -1,0 +1,30 @@
+import type { ReactNode } from 'react'
+import type { ProductDetails } from '@/api/api.gen.schemas'
+import { Notice } from '@/ui/notice'
+import { UNKNOWN } from '@/ui/unknown'
+import { strengthOf } from './words'
+
+export const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="flex flex-col gap-3 border-t border-border pt-4"><h3 className="font-semibold">{title}</h3>{children}</section>
+export const List = ({ rows }: { rows: [string, string][] }) => (
+  <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+    {rows.map(([name, value]) => <div key={name}><dt className="font-display text-sm font-semibold text-muted-foreground">{name}</dt><dd className="wrap-anywhere">{value}</dd></div>)}
+  </dl>
+)
+export const CannotCheck = ({ children }: { children: ReactNode }) => <Notice kind="unknown" quiet title="ตรวจยาตีกันจากข้อมูลนี้ไม่ได้">{children}</Notice>
+
+/** Only a full list of ingredients that are all in the register can be checked. Anything else says that it cannot. */
+export function Ingredients({ of: { ingredientsKnown, ingredients, baseUnit } }: { of: ProductDetails }) {
+  if (ingredientsKnown === 'none') return <p>ไม่มีตัวยา</p>
+  const isFull = ingredientsKnown === 'complete' && ingredients.length > 0
+  const why = ingredients.length === 0 ? 'ไม่ทราบตัวยา' : !isFull ? 'รู้ตัวยาไม่ครบ' : ingredients.some(({ code }) => !code) && 'มีตัวยาที่ไม่อยู่ในทะเบียนตัวยา'
+  return (
+    <>
+      {ingredients.length > 0 && (
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {ingredients.map((each, at) => <li key={at} className="wrap-anywhere">{each.name || UNKNOWN} · {strengthOf(each, baseUnit)}{!each.code && ' · ไม่อยู่ในทะเบียนตัวยา'}</li>)}
+        </ul>
+      )}
+      {why && <CannotCheck>{why}</CannotCheck>}
+    </>
+  )
+}

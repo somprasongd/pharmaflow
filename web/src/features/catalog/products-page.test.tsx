@@ -82,7 +82,7 @@ const settle = (time = 30) => act(async () => { await new Promise((done) => setT
 const afterPause = async () => { await settle(300); await settle() }
 async function open(mayEdit = true) {
   const client = new QueryClient()
-  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} /></QueryClientProvider>
+  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={false} /></QueryClientProvider>
   const show = await mount(page(mayEdit))
   await settle()
   return { client, show: async (may: boolean) => { await show(page(may)); await settle() }, leave: () => show(null) }
