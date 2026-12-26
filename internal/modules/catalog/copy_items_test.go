@@ -308,6 +308,23 @@ func TestDrugAsSomethingElse(t *testing.T) {
 	}
 }
 
+func TestDrugWithStrengthAsSomethingElse(t *testing.T) {
+	s, d, _ := setupItems(t)
+	exec(t, d.Owner, "insert into drugref.strength_unit (code) values ('%'), ('g'), ('piece'), ('dose'), ('unit') on conflict do nothing")
+	for name, want := range map[string]bool{
+		"Made-up Product A 500 mg": true, "made-up product a 500MG": true, "Made-up Product A 1,000 mg": true, "Made-up Product A 5 mg/5 ml": true, "Made-up Product A 5 mg / mL": true,
+		"Made-up Product A 0.1 %": true, "Made-up Product A 0.1% 15 g": true, "Made-up Product A 25 mg/dose": true, "น้ำยาสมมติ 500 มก.": true, "น้ำยาสมมติ 5 มก./5 มล.": true,
+		"Made-up Product A 30 piece": false, "Made-up Product A 30 unit": false, "Made-up Product A 30 เม็ด": false, "Made-up Product A 500": false, "Made-up Product A 500 mgx": false,
+		"Made-up Product A 500 mg Drink": false, "Made-up Other 500 mg": false, "500 mg": false,
+	} {
+		in := bare(ptr("supplement"))
+		in.TradeName, in.NameTh = "Made-up Thing", &name // the same check as for the other names, and it takes Thai
+		if got := state(read(t, s, owner, inShop(t, s, owner, add(t, s, owner, false, in)))); (got == "[named_like_drug] true") != want {
+			t.Errorf("PRD-02/S19 %q: got %s, want it stopped: %v", name, got, want)
+		}
+	}
+}
+
 // The only test here with the real data, because the amount matters.
 func TestCentralSearchIsFast(t *testing.T) {
 	d := dbtest.NewWithCentralData(t)
