@@ -269,6 +269,26 @@ const madeUpClasses = `
 	insert into drugref.label_target (revision_id, formula) select c.current_revision_id, 'tablet|oral|MADE-UP-1:' || ascii(d.item) || 'mg' from draft d join drugref.content c using (code);
 	drop table draft`
 
+// The label of a drug has the ingredient that was merged into that of the drug, and a supplement has the formula of a label.
+func TestClassOfAnotherFormula(t *testing.T) {
+	s, d, item := setupItems(t)
+	exec(t, d.Owner, madeUpClasses)
+	exec(t, d.Owner, `insert into drugref.ingredient (code, name_en) values ('MADE-UP-OLD', 'Made-up Former');
+		update drugref.label_target set formula = replace(formula, 'MADE-UP-1:65', 'MADE-UP-OLD:65') where formula like '%MADE-UP-1:65mg';
+		update drugref.ingredient set merged_into_id = (select id from drugref.ingredient where code = 'MADE-UP-1'), merged_release_id = 1 where code = 'MADE-UP-OLD';
+		update drugref.item set registration_id = null, variant = null, kind = 'supplement' where code = 'CLASS B'`)
+	got, ids := copied(t, s, owner, true, ptr("เม็ด"), item("CLASS A"), item("CLASS B"))
+	if got != "added added" {
+		t.Fatal("PRD-02/S22 PRD-02/S23", got)
+	}
+	if p := read(t, s, owner, ids[0]); *p.details.LegalClass != "dangerous" || p.conflict == nil {
+		t.Errorf("PRD-02/S22 the label of a merged ingredient: %s %+v", *p.details.LegalClass, p.conflict)
+	}
+	if p := read(t, s, owner, ids[1]); p.details.LegalClass != nil || p.conflict != nil {
+		t.Errorf("PRD-02/S22 no drug has the class %v", p.details.LegalClass)
+	}
+}
+
 func TestTwoSourcesOfTheClass(t *testing.T) {
 	s, d, item := setupItems(t)
 	exec(t, d.Owner, madeUpClasses)
