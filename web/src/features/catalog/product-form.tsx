@@ -29,7 +29,7 @@ type ProductFormProps = {
   onCancel: () => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
-type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean; /** Only true until the next change here. */ isSame?: boolean }
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean; /** What was typed is there already, as long as nothing else is changed. */ isSame?: boolean }
 
 export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
   const client = useQueryClient()
@@ -37,8 +37,8 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const [seen, setSeen] = useState(product)
   const [blank] = useState({ ...emptyDetails, ...start })
   const [draft, setDraft] = useState(product?.details ?? blank)
-  /** The fields that somebody changed here, also when that is the old value again. */
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  /** What was sent since the last look, and nobody knows whether the server did it. */
+  const [sent, setSent] = useState<ProductDetails[]>([])
   const [errors, setErrors] = useState<Errors>({})
   const [message, setMessage] = useState<Message>()
   const [busy, setBusy] = useState(false)
@@ -67,6 +67,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const warning = confirm ? undefined : warningOf(draft, seen)
   const toScan = barcodesToScan(draft, seen)
   const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
+  const isThere = !!message?.isSame && !isDirty && !(confirm && !seen?.checkedAt)
   const cannotSend = !mayEdit || !!message?.mustLook
 
   useEffect(() => {
@@ -114,6 +115,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     // A refusal says nothing about what was sent before it.
     setIsUnsure(isUnsure || isUnknown)
     if (isUnknown) {
+      setSent((old) => [...old, details])
       void lookAtList()
       return setMessage(seen
         ? { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }
@@ -134,12 +136,13 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     try {
       if (seen) {
         const now = await loadProduct(seen.id, inTime())
-        const { merged, lines } = merge(draft, touched, seen.details, now.details, choices.data)
+        const { merged, lines } = merge(draft, sent, seen.details, now.details, choices.data)
         setSeen(now)
+        setSent([])
         setIsUnsure(false)
         setDraft(merged)
-        const isSame = !isChanged(merged, now.details) && !(confirm && !now.checkedAt)
-        return setMessage({ kind: 'warn', isSame, title: isSame ? 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก' : 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก', lines: [...unitsChanged(seen, now), ...lines] })
+        const isSame = [seen.details, ...sent].some((each) => isChanged(draft, each))
+        return setMessage({ kind: 'warn', isSame, title: 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก', lines: [...unitsChanged(seen, now), ...lines] })
       }
       const q = searchFor(sentName.current)
       // Also what this shop does not sell yet: a new product is there.
@@ -154,11 +157,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     }
   })
 
-  function put(part: Partial<ProductDetails>) {
-    setTouched((old) => new Set([...old, ...Object.keys(part)]))
-    setMessage((old) => (old?.isSame ? undefined : old))
-    setDraft((old) => ({ ...old, ...part }))
-  }
+  const put = (part: Partial<ProductDetails>) => setDraft((old) => ({ ...old, ...part }))
   // The errors of the other rows would stand at the wrong one.
   const remove = (at: number) => { setErrors({}); put({ ingredients: draft.ingredients.filter((_, each) => each !== at) }) }
   const close = () => { if (!running.current) { if (isDirty || isUnsure) setAsking('leave'); else onCancel() } }
@@ -188,7 +187,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
             {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
             {message && (
               <div ref={said} tabIndex={-1} className="rounded-md">
-                <Notice kind={message.kind} title={message.title} actions={message.mustLook && <Button variant="outline" busy={busy} onClick={() => void look()}>{seen ? 'โหลดค่าตอนนี้' : 'ค้นชื่อนี้ดูก่อน'}</Button>}>
+                <Notice kind={message.kind} title={isThere ? 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก' : message.title} actions={message.mustLook && <Button variant="outline" busy={busy} onClick={() => void look()}>{seen ? 'โหลดค่าตอนนี้' : 'ค้นชื่อนี้ดูก่อน'}</Button>}>
                   {message.lines.map((line, at) => <p key={at} className="wrap-anywhere">{line}</p>)}
                 </Notice>
               </div>

@@ -483,15 +483,50 @@ test.each<[string, () => Promise<void>, () => Promise<void>, Partial<ProductDeta
   expect(sent[1]?.body).toEqual({ version: 4, confirm: false, details: { ...drug, nameTh: 'ชื่อเดิม', manufacturer: 'โรงงานใหม่' } })
 })
 
-test('PRD-03/S37 it does not go on saying that nothing differs after the next letter', async () => {
+test('PRD-03/S37 it does not go on saying that nothing differs after the next letter, but what somebody else changed stays', async () => {
   await openChange()
   await type('ชื่อไทย', 'สมมติ')
   replies = ['no answer']
   await push(save)
-  product = made({ nameTh: 'สมมติ' }, { version: 4 })
+  product = made({ nameTh: 'สมมติ', manufacturer: 'โรงงานใหม่' }, { version: 4 })
   await push('โหลดค่าตอนนี้')
   expect(text()).toContain('ไม่ต้องบันทึกอีก')
+  field('ชื่อไทย').focus()
   await type('ชื่อไทย', 'สมมติ ใหม่')
+  expect(text()).not.toContain('ไม่ต้องบันทึกอีก')
+  expect(text()).toContain('ผู้ผลิต ตอนนี้: โรงงานใหม่')
+  expect(document.activeElement).toBe(field('ชื่อไทย'))
+})
+
+test.each<[string, string, string]>([['is there', 'ชื่อที่ส่ง', 'ชื่อที่ส่ง'], ['is not there, and is changed back', 'ชื่อเดิม', 'ชื่อเดิม']])('PRD-03/S38 after a look at what was sent and %s, a later change by somebody else is not overwritten', async (_, there, typed) => {
+  await openChange({}, { nameTh: 'ชื่อเดิม' })
+  await type('ชื่อไทย', 'ชื่อที่ส่ง')
+  replies = ['no answer', refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')]
+  await push(save)
+  if (typed !== 'ชื่อที่ส่ง') await type('ชื่อไทย', typed)
+  product = made({ nameTh: there }, { version: 4 })
+  await push('โหลดค่าตอนนี้')
+  await type('ผู้ผลิต', 'โรงงานของฉัน')
+  product = made({ nameTh: 'ชื่อของเขา' }, { version: 5 })
+  await push(save)
+  await push('โหลดค่าตอนนี้')
+  expect([field('ชื่อไทย').value, field('ผู้ผลิต').value]).toEqual(['ชื่อของเขา', 'โรงงานของฉัน'])
+  await push(save)
+  expect(sent[2]?.body).toEqual({ version: 5, confirm: false, details: { ...drug, nameTh: 'ชื่อของเขา', manufacturer: 'โรงงานของฉัน' } })
+})
+
+test.each<[string, string, string, Partial<ProductDetails>, string]>([
+  ['a name', 'ชื่อไทย', 'ชื่อเดิม', { nameTh: 'ชื่อของเขา' }, 'ชื่อของเขา'], ['the ingredients', 'ความแรง', '5', { ingredients: [{ ...one, strength: '10' }] }, '10'],
+])('PRD-03/S39 %s that was changed back before anything was sent is what somebody else made of it', async (_, label, old, theirs, value) => {
+  await openChange({}, { nameTh: 'ชื่อเดิม' })
+  await type(label, '6')
+  await type(label, old)
+  replies = [refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')]
+  product = made({ nameTh: 'ชื่อเดิม', ...theirs }, { version: 4 })
+  await push(save)
+  await push('โหลดค่าตอนนี้')
+  expect(field(label).value).toBe(value)
+  // Nothing that was typed is there.
   expect(text()).not.toContain('ไม่ต้องบันทึกอีก')
 })
 

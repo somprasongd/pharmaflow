@@ -344,6 +344,44 @@ test.each<[string, string, string, string, string, Partial<Body>]>([
   expect(sent[1]?.body).toEqual({ version: 2, ...body })
 })
 
+test.each<[string, string, string, string]>([['is there', '02-111-1111', '02-111-1111', '02-111-1111'], ['is not there, and is changed back', '02-111-1111', '02-000-0000', '02-000-0000'], ['is there in another way of writing', ' 02-111-1111 ', '02-111-1111', ' 02-111-1111 ']])('BUY-03/S37 after a look at what was sent and %s, a later change by somebody else is not overwritten', async (_, sentPhone, there, typed) => {
+  suppliers = [made(1, {}, { phone: '02-000-0000' })]
+  await open()
+  await openRow()
+  await push('แก้ข้อมูล')
+  await choose(field('โทร'), sentPhone)
+  replies['POST /api/suppliers/1/change'] = ['no answer']
+  await push('บันทึกผู้ขาย')
+  if (typed !== sentPhone) await choose(field('โทร'), typed)
+  suppliers = [made(1, { version: 2 }, { phone: there })]
+  await push(look)
+  await choose(field('ผู้ติดต่อ'), 'สมมติ ก')
+  meanwhile = () => { suppliers = [made(1, { version: 3 }, { phone: '02-222-2222' })] }
+  await push('บันทึกผู้ขาย')
+  expect([field('โทร').value, field('ผู้ติดต่อ').value]).toEqual(['02-222-2222', 'สมมติ ก'])
+  expect(top()).toContain('โทร: ตอนนี้เป็น “02-222-2222”')
+  await push('บันทึกผู้ขาย')
+  expect(sent[2]?.body).toEqual({ version: 3, details: { ...none, name: 'สมมติ 1', phone: '02-222-2222', contact: 'สมมติ ก' } })
+})
+
+test.each<[string, string, string, string, string, Partial<Supplier>, Partial<SupplierDetails>]>([
+  ['the days to pay', 'แก้วันเครดิต', 'วันเครดิต', '30', '60', { creditDays: 60 }, {}],
+  ['the details', 'แก้ข้อมูล', 'โทร', '02-000-0000', '02-222-2222', {}, { phone: '02-222-2222' }],
+])('BUY-03/S38 %s: a field that was changed back before anything was sent is what somebody else made of it', async (_, first, label, old, theirs, rest, details) => {
+  suppliers = [made(1, { creditDays: 30 }, { phone: '02-000-0000' })]
+  await open({ mayPay: true })
+  await openRow()
+  await push(first)
+  await choose(field(label), '7')
+  await choose(field(label), old)
+  meanwhile = () => { suppliers = [made(1, { version: 5, creditDays: 30, ...rest }, { phone: '02-000-0000', ...details })] }
+  await push(buttons().at(-1) ?? '')
+  expect(field(label).value).toBe(theirs)
+  expect(top()).toContain(`${label}: ตอนนี้เป็น “${theirs}”`)
+  // Nothing that was typed is there.
+  expect(top()).not.toContain('ไม่ต้องบันทึกอีก')
+})
+
 test('BUY-03/S36 a tax number typed with dashes is the one that the server has', async () => {
   const typed = '0-0000 00000-00-๐'
   await open()

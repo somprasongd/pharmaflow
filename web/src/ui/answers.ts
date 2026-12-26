@@ -14,6 +14,13 @@ export function countOf(typed: string): number | null | undefined {
 /** After it nobody knows whether the server did it. */
 export const inTime = () => AbortSignal.timeout(10_000)
 
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/**
+ * Whether a field stays as typed when what the server has now is loaded. before: what the form had from the server, and
+ * everything that was sent since and not answered. Whoever goes back to the old value after that takes back what may be there now.
+ */
+export const staysTyped = (typed: unknown, now: unknown, before: unknown[]) => !same(typed, now) && before.some((each) => !same(typed, each))
+
 /** A refusal is an error here, with what the server said as the cause, so what was loaded before outlives it. */
 export async function loaded<Answer extends { status: number; data: unknown }>(asked: Promise<Answer>): Promise<Extract<Answer, { status: 200 }>['data']> {
   // What the browser says when nothing answers is in English.
