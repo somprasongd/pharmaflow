@@ -51,20 +51,23 @@ export function ConfirmProduct({ seen, onSend, onCancel }: ConfirmProductProps) 
     >
       {wrong.length > 0 && <Notice kind="block" title="ยังไม่ได้ยืนยัน">{wrong.map(({ field, message }) => <p key={field}>{message}</p>)}<p>แก้ที่ฟอร์มแก้ข้อมูลสินค้าก่อน</p></Notice>}
       <Notice kind="warn" title="รอยืนยันเพราะ" quiet>{whyOf(seen).map((why) => <p key={why}>{why}</p>)}</Notice>
+      {/* What matters most is first: on a small screen the rest is only seen after scrolling. */}
+      <List rows={[
+        ['ชนิด', kindOf(details)],
+        ['ประเภทตามกฎหมาย', legalClassOf(details, seen.cannotSellBecause)],
+      ]} />
+      <Part title="ตัวยา"><Ingredients of={details} /></Part>
       <List rows={[
         ['ชื่ออังกฤษ', details.tradeName],
         ['ชื่อไทย', details.nameTh || UNKNOWN],
         ['ชื่อสามัญ', details.genericName || UNKNOWN],
         ['ความแรงตามกล่อง', details.strengthText || UNKNOWN],
-        ['ชนิด', kindOf(details)],
-        ['ประเภทตามกฎหมาย', legalClassOf(details, seen.cannotSellBecause)],
         ['รูปแบบยา', nameIn(choices?.dosageForms, details.dosageForm)],
         ['ทางให้ยา', nameIn(choices?.routes, details.route)],
         ['ยาชุด', details.isKit ? 'ใช่ มียาหลายตัวแยกกันในแพ็กเดียว' : 'ไม่ใช่'],
         ['หน่วยฐาน', details.baseUnit],
         ['เลขทะเบียน', details.registrationNo || UNKNOWN],
       ]} />
-      <Part title="ตัวยา"><Ingredients of={details} /></Part>
     </ConfirmDialog>
   )
 }
