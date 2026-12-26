@@ -93,6 +93,14 @@ func CheckSeen(packages []string) (problems []string) {
 	return problems
 }
 
+// CheckShipped takes every package that is in the program of a shop, and refuses the one with the made-up data of tests.
+func CheckShipped(packages []string) (problems []string) {
+	if slices.Contains(packages, repo+"internal/platform/db/dbtest") {
+		problems = append(problems, "gate/S50 cmd: the program of a shop must not have internal/platform/db/dbtest, which is for tests and make dev")
+	}
+	return problems
+}
+
 func moduleOf(pkg string) (string, bool) {
 	rest, ok := strings.CutPrefix(pkg, "internal/modules/")
 	name, _, _ := strings.Cut(rest, "/")

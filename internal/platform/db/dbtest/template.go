@@ -19,34 +19,37 @@ import (
 // patience is how long one step of making or removing a database may take.
 const patience = 2 * time.Minute
 
-// The migrations hold all the central data, so a package runs them once, and New copies the result. Nobody uses the
+// The migrations take long, so a package runs them once for each kind of data that it uses, and New copies the result. Nobody uses the
 // template of another program or of an earlier run: what is in it comes from the code that was compiled, and nothing
 // can tell for certain whether two programs were compiled from the same files.
-var (
+type template struct {
+	small  bool
 	once   sync.Once
 	ready  string
 	holder *pgx.Conn // open until this program ends, however it ends: its lock says that ready is in use
-)
+}
+
+var withSmall, withCentral = template{small: true}, template{}
 
 // migrated returns the name of the database that New copies.
-func migrated(t testing.TB) string {
+func (m *template) migrated(t testing.TB) string {
 	t.Helper()
-	once.Do(func() {
+	m.once.Do(func() {
 		name := "pf_template_" + strings.ToLower(rand.Text())
 		conn, err := hold(t, name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		removeLeft(t, conn)
-		if err := fill(t, conn, name); err != nil {
+		if err := fill(t, conn, name, m.small); err != nil {
 			t.Fatalf("no database with the current structure to copy: %v", err)
 		}
-		ready, holder = name, conn
+		m.ready, m.holder = name, conn
 	})
-	if holder == nil {
+	if m.holder == nil {
 		t.Fatal("no database with the current structure to copy: see the first test of this package that failed")
 	}
-	return ready
+	return m.ready
 }
 
 // hold returns a connection that keeps the template from being removed. It comes before the template, so another
@@ -62,7 +65,7 @@ func hold(t testing.TB, name string) (*pgx.Conn, error) {
 	return conn, run(ctx, conn, "select pg_advisory_lock(hashtext('"+name+"'))")
 }
 
-func fill(t testing.TB, conn *pgx.Conn, name string) error {
+func fill(t testing.TB, conn *pgx.Conn, name string, small bool) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
@@ -70,6 +73,11 @@ func fill(t testing.TB, conn *pgx.Conn, name string) error {
 		return err
 	}
 	owner := As(t, name, "pharmaflow_owner")
+	if small {
+		if err := migrateSmall(ctx, owner); err != nil {
+			return fmt.Errorf("with the made-up data of dbtest/small: %w", err)
+		}
+	}
 	migrate(t, owner)
 	// A test of platform/db can put up migrations of its own, and the tests after it do not want those.
 	all, err := fs.Glob(files.Migrations, "migrations/*.sql")
