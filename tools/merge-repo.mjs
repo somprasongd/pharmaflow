@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { does as gates, repo, tools } from './gate-repo.mjs'
 import { merge } from './merge.mjs'
-import { reportOf, review, writeBrief } from './review.mjs'
+import { closing, reportOf, review, writeBrief } from './review.mjs'
 import { verify } from './verify.mjs'
 
 export const passed = 'อ่านแล้ว\n\nสรุป: ต้องแก้ 0 · จดไว้ 2\n'
@@ -63,6 +63,8 @@ function withGitHub(r, remote) {
     create: () => { pr = true; return '' },
     edit: () => '',
     view: () => '{"mergeable":"MERGEABLE"}',
+    run: () => '[]',
+    issue: () => { throw new Error('no such issue') },
     merge: (args) => {
       assert.equal(args.at(-1), onGitHub('work'))
       r.git('fetch', '--quiet', 'origin')
@@ -76,8 +78,8 @@ function withGitHub(r, remote) {
   return {
     ...r, remote, github, calls, ran, does, lines, onGitHub,
     verify: () => verify(r.root, { does, log: () => {} }),
-    reviewed: (text = passed, who = review(r.root).reviewers) => { const now = review(r.root); writeBrief(r.root, now); for (const w of who) r.write(reportOf(now, w), text) },
-    merge: (options) => merge(r.root, { gh: (args) => { calls.push(args[1]); return github[args[1]](args) }, does, log: (l) => lines.push(l), wait: 0, ...options }),
+    reviewed: (text = passed, who = review(r.root).reviewers) => { const now = review(r.root); writeBrief(r.root, now); for (const w of who) r.write(reportOf(now, w), `${text}${closing(w)}\n`) },
+    merge: (options) => merge(r.root, { gh: (args) => { const what = args[0] === 'pr' ? args[1] : args[0]; calls.push(what); return github[what](args) }, does, log: (l) => lines.push(l), wait: 0, ...options }),
     sent: () => readFileSync(join(r.root, '.verify/pr.sent.md'), 'utf8'),
     // Another machine changes main. No file and no branch here is touched.
     onMain: (files) => {

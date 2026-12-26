@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { repo, verified } from './gate-repo.mjs'
 import { weakened } from './guard.mjs'
 import { impact } from './impact.mjs'
-import { brief, pointsIn, reportOf, review } from './review.mjs'
+import { brief, closing, pointsIn, reportOf, review } from './review.mjs'
 import { today } from './steps.mjs'
 import { passFor } from './verify.mjs'
 
@@ -160,7 +160,8 @@ function rounds(t) {
     ...r,
     order,
     next: (files) => { for (const [f, text] of Object.entries(files)) r.write(f, text); r.commit('next'); return r.change().tree },
-    reported: (who, points = [], open = points.length) => r.write(reportOf(r.change(), who), `# ผล\n\n${points.map((p, i) => `ต้องแก้ ${i + 1}: ${p}\n`).join('')}\nสรุป: ต้องแก้ ${open} · จดไว้ 4\n`),
+    // end: '' is what a helper wrote and the reviewer did not read yet.
+    reported: (who, points = [], open = points.length, end = closing(who)) => r.write(reportOf(r.change(), who), `# ผล\n\n${points.map((p, i) => `ต้องแก้ ${i + 1}: ${p}\n`).join('')}\nสรุป: ต้องแก้ ${open} · จดไว้ 4\n${end}\n`),
     // What main gets, and how it comes in: any files that the job changes in the same commit.
     main: (files, own = {}) => {
       r.git('switch', '--quiet', 'main')
@@ -242,6 +243,7 @@ test('briefing/S10 the points are as many as the last line says', () => {
   const end = (n) => `\nสรุป: ต้องแก้ ${n} · จดไว้ 0\n`
   assert.deepEqual(pointsIn(`## ต้องแก้\n### ต้องแก้ 1: a\r\n**ต้องแก้ 2:** b${end(2)}`), ['a', 'b'])
   assert.deepEqual(pointsIn(end(0)), [])
+  assert.deepEqual(pointsIn(`ต้องแก้ 1: a${end(1)}ตรวจทานแล้ว: code-review`), ['a'])
   for (const text of [undefined, '', 'ต้องแก้ 1: a', `ต้องแก้ 1: a${end(0)}`, end(1), `> ต้องแก้ 1: a${end(1)}`]) assert.equal(pointsIn(text), undefined, text)
 })
 
@@ -299,6 +301,21 @@ test('briefing/S12 a report about a version that was replaced is named', (t) => 
   r.reported(both[0], ['sale.go:9 งานก่อน'])
   r.next({ [sale]: lines('// three') })
   assert.ok(!/งานก่อน|รุ่นที่ถูกแทน/.test(brief(r.order())))
+})
+
+test('briefing/S17 only a report that its reviewer has closed is a whole one', (t) => {
+  const r = rounds(t)
+  const [first, second] = both
+  r.next({ [sale]: lines('// one') })
+  for (const who of both) r.reported(who, ['sale.go:3 ยอดผิด'], 1, who === second ? '' : undefined)
+  r.next({ [sale]: lines('// one', '// two') })
+  const text = brief(r.order())
+  assert.match(text, /^รอบรีวิว: ตรวจทั้งงาน เพราะไม่มีผล.*ตรวจทานครบทุกคน$/m)
+  for (const who of [first, second]) {
+    assert.ok(text.includes(`> ${who}: sale.go:3 ยอดผิด`), who)
+    assert.ok(text.includes(`.${who}.md\n  บรรทัดปิดท้าย: \`ตรวจทานแล้ว: ${who}\``), who)
+  }
+  assert.match(text, /ตัวช่วยที่ผู้รีวิวเปิดและผู้เขียนห้ามใส่/)
 })
 
 test('briefing/S13 the open points of the others stay when one report cannot be read', (t) => {

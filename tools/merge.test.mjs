@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { questions } from './merge.mjs'
+import { leftToTick, questions, resultOfMain } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { openIn, reportOf, review, writeBrief } from './review.mjs'
+import { closedBy, openIn, reportOf, review, writeBrief } from './review.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
   const w = work(t)
@@ -45,6 +45,64 @@ test('merge/S2 only a clear last line is a result', () => {
   assert.equal(openIn(passed), 0)
   assert.equal(openIn('**สรุป: ต้องแก้ 3 · จดไว้ 0**\r\n\r\n'), 3)
   for (const text of [undefined, '', 'ผ่าน', 'สรุป: ต้องแก้ 0 · จดไว้ 0\nแต่ยังไม่จบ', 'ไม่ได้สรุป: ต้องแก้ 0 · จดไว้ 0', 'สรุป: ต้องแก้ 0 · จดไว้ 0 แต่ดูไม่ครบ', 'สรุป: ต้องแก้ - · จดไว้ 0']) assert.equal(openIn(text), undefined, text)
+})
+
+test('merge/S12 a report counts when its reviewer has closed it', async (t) => {
+  const w = await ready(t)
+  const now = review(w.root)
+  const [code, security] = ['code-review', 'security-reviewer'].map((who) => reportOf(now, who))
+  // What a helper of either reviewer leaves behind, and what someone else signed.
+  for (const [file, who, end] of [[code, 'code-review', ''], [security, 'security-reviewer', ''], [security, 'security-reviewer', 'ตรวจทานแล้ว: code-review\n']]) {
+    w.reviewed()
+    w.write(file, `${passed}${end}`)
+    await stopped(w, (e) => e.message.includes(`${who}: ผู้รีวิวยังตรวจทานไม่จบ ${file}`) && e.message.includes(`รอ ${who} ตรวจทาน`) && !e.message.includes(`${who === 'code-review' ? 'security-reviewer' : 'code-review'}: `))
+  }
+  w.reviewed()
+  // The same report still counts after main moved, and only when it is closed.
+  w.write(code, passed)
+  w.onMain({ 'docs/other.md': 'x\n' })
+  await stopped(w, /code-review: ผู้รีวิวยังตรวจทานไม่จบ/)
+  w.reviewed()
+  await w.merge()
+  assert.equal(openIn(`${passed}**ตรวจทานแล้ว: code-review**\r\n`), 0)
+  assert.ok(closedBy(`${passed}**ตรวจทานแล้ว: code-review**\r\n`, 'code-review'))
+  for (const text of [undefined, '', passed, `ตรวจทานแล้ว: code-review\n${passed}`, `${passed}ยังไม่ได้ตรวจทานแล้ว: code-review`, `${passed}ตรวจทานแล้ว: code-review\nเพิ่มทีหลัง`]) assert.ok(!closedBy(text, 'code-review'), text)
+})
+
+test('merge/S13 what GitHub found last in main is told and stops nothing', async (t) => {
+  const run = (n, conclusion, status = 'completed') => ({ status, conclusion, url: `https://github.test/runs/${n}`, displayTitle: `Merge pull request #${n} from a/b` })
+  const say = (...runs) => resultOfMain(() => JSON.stringify(runs))
+  assert.match(say(run(8, 'success'), run(7, 'failure')), /ผ่าน: PR #8 https:\/\/github\.test\/runs\/8$/)
+  assert.match(say(run(9, '', 'in_progress'), run(8, 'cancelled'), run(7, 'failure'), run(6, 'success')), /^เตือน: .*ไม่ผ่าน \(failure\): PR #7 https:\/\/github\.test\/runs\/7 · มีผลใหม่กว่าที่ยังรันอยู่/)
+  assert.match(say(run(8, 'timed_out')), /ไม่ผ่าน/)
+  assert.match(say({ ...run(8, 'failure'), displayTitle: 'Fix main' }), /"Fix main" https/)
+  for (const text of [say(), say(run(9, '', 'queued')), resultOfMain(() => 'no'), resultOfMain(() => { throw new Error('away') })]) assert.match(text, /^ไม่ทราบผลตรวจของ main/)
+  const w = await ready(t)
+  w.github.run = () => JSON.stringify([run(7, 'failure')])
+  assert.equal((await w.merge()).number, 7)
+  assert.ok(w.lines.findIndex((l) => l.startsWith('เตือน: ')) < w.lines.findIndex((l) => l.startsWith('merge แล้ว')))
+  assert.match(w.lines.join('\n'), /ไม่ผ่าน \(failure\): PR #7/)
+})
+
+test('merge/S14 boxes that the PR ticked and the issue did not', async (t) => {
+  const issues = { 5: '- [ ] ขายได้\n- [ ] คืนได้\n- [x] พิมพ์ได้\n', 6: '- [x] ครบ\n' }
+  const asked = []
+  const gh = (args) => { asked.push(args.slice(0, 2).join(' ')); return JSON.stringify({ body: issues[args[2]] ?? assert.fail('no such issue') }) }
+  const some = leftToTick('Part of #5\n- [x] ขายได้\n- [ ] คืนได้\n- [x] พิมพ์ได้\n', gh)
+  assert.match(some, /^#5 ยังไม่ติ๊ก 1 ข้อ[^\n]*\n- \[ \] ขายได้$/)
+  assert.match(leftToTick('Fixes #5', gh), /#5 ยังไม่ติ๊ก 2 ข้อ[^\n]*\n- \[ \] ขายได้\n- \[ \] คืนได้$/)
+  assert.match(leftToTick('Closes #6\n- [x] ครบ', gh), /^#6 ไม่มีข้อ[^\n]*$/)
+  assert.match(leftToTick('Part of #5\n- [x] ขายได้แล้ว', gh), /ไม่มีข้อความเดียวกันใน issue[^\n]*\n- ขายได้แล้ว$/)
+  assert.match(leftToTick('Part of #9\n- [x] ขายได้', gh), /^อ่าน issue #9 ไม่ได้[^\n]*$/)
+  assert.match(leftToTick('no issue', gh), /ไม่รู้ว่าเป็นงานของ issue ใด/)
+  assert.deepEqual([...new Set(asked)], ['issue view'])
+  // An issue that cannot be read does not undo the merge.
+  const w = work(t)
+  w.write('.verify/pr.md', 'Add sale\n\nPart of #9\n- [x] ขายได้\n')
+  await w.verify()
+  w.reviewed()
+  assert.equal((await w.merge()).asChecked, true)
+  assert.match(w.lines.at(-1), /อ่าน issue #9 ไม่ได้/)
 })
 
 test('merge/S3 what may weaken the gate needs the word of the owner', async (t) => {
@@ -113,7 +171,7 @@ test('merge/S6 push, one PR with the evidence, merge', async (t) => {
   w.github.merge = ((real) => (args) => { w.github.merge = real; throw new Error('GitHub is away') })(w.github.merge)
   await assert.rejects(w.merge(), /GitHub is away/)
   const pr = await w.merge()
-  assert.deepEqual(w.calls, ['list', 'create', 'list', 'view', 'merge', 'list', 'edit', 'view', 'merge'])
+  assert.deepEqual(w.calls, ['run', 'list', 'create', 'list', 'view', 'merge', 'run', 'list', 'edit', 'view', 'merge'])
   assert.equal(pr.asChecked, true)
   assert.equal(w.git('show', 'origin/main:internal/modules/sale/sale.go'), 'package sale\n')
   assert.match(w.sent(), /^What it does\n[\s\S]*ความเสี่ยง: สูง\n[\s\S]*ด่านที่ผ่าน: ของที่ห้ามเผยแพร่, /)

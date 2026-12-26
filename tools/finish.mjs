@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { github } from './ready.mjs'
+import { boxesIn, issuesIn } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { treeOf } from './verify.mjs'
 
@@ -24,15 +25,17 @@ function repositories(folder, top = folder) {
   return all.filter((f) => f.isDirectory() && f.name !== '.git').flatMap((f) => repositories(join(folder, f.name), top))
 }
 
+/** The boxes of an issue on GitHub, or undefined when nobody can tell. */
+export const boxesOf = (gh, issue) => quietly(() => boxesIn(JSON.parse(gh(['issue', 'view', issue, '--json', 'body'])).body))
+
 /** The boxes that are still open, from the issues that the text of the PR names. Has to be read before the folder goes. */
 function open(folder, gh) {
   const pr = quietly(() => readFileSync(join(folder, '.verify/pr.md'), 'utf8')) ?? ''
-  const issues = [...new Set([...pr.matchAll(/\b(?:Closes|Part of) #(\d+)/gi)].map((m) => m[1]))]
+  const issues = issuesIn(pr)
   if (!issues.length) return ['ไม่รู้ว่าเป็นงานของ issue ใด ให้ดูข้อ "เสร็จเมื่อ" เอง']
   return issues.flatMap((n) => {
-    const body = quietly(() => JSON.parse(gh(['issue', 'view', n, '--json', 'body'])).body)
-    if (body === undefined) return [`อ่าน issue #${n} ไม่ได้ ให้ดูข้อ "เสร็จเมื่อ" เอง`]
-    const boxes = body.split(/\r?\n/).filter((l) => /^\s*[-*] \[ \]/.test(l))
+    const boxes = boxesOf(gh, n)?.filter((b) => !b.done).map((b) => `- [ ] ${b.what}`)
+    if (!boxes) return [`อ่าน issue #${n} ไม่ได้ ให้ดูข้อ "เสร็จเมื่อ" เอง`]
     return boxes.length ? [`#${n} ยังไม่ติ๊ก ${boxes.length} ข้อ ติ๊กเฉพาะที่ทำจริง:`, ...boxes] : [`#${n} ไม่มีข้อที่ยังไม่ติ๊ก`]
   })
 }
