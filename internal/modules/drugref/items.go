@@ -19,7 +19,10 @@ type Item struct {
 	DosageForm, Route     *string
 	Manufacturer          *string
 	RegistrationNo        *string
-	LegalClass, Condition *string // Condition: where it may be sold, such as only in hospitals
+	LegalClass            *string // the stricter of the next two
+	RegisteredClass       *string
+	LabelClass            *string // of the draft of the label for this formula and strength
+	Condition             *string // where it may be sold, such as only in hospitals
 	IsKit                 bool
 	HasIngredient         *bool // true without Ingredients: it has some, and nobody knows which
 	IngredientsComplete   bool
@@ -56,12 +59,13 @@ func (*Service) ListItems(ctx context.Context, r db.Reader, ids []int64) ([]Item
 	all, revisions := make([]Item, 0, len(rows)), make([]int64, 0, len(rows))
 	for _, i := range rows {
 		revisions = append(revisions, i.RevisionID)
-		if i.LegalClass != nil && *i.LegalClass == "unknown" { // "look at the registration" is no class
-			i.LegalClass = nil
+		class, ofLabel := i.RegisteredClass, orNil(i.LabelClass)
+		if class == nil || i.LabelIsStricter {
+			class = ofLabel
 		}
 		all = append(all, Item{ID: i.ID, Revision: i.RevisionID, Release: i.ReleaseID, Discontinued: i.Status != "active", Kind: i.Kind, TradeName: i.TradeName, NameTh: i.NameTh,
 			GenericName: i.GenericName, StrengthText: i.StrengthText, DosageForm: i.DosageForm, Route: i.Route, Manufacturer: i.Manufacturer, RegistrationNo: i.RegistrationNo,
-			LegalClass: i.LegalClass, Condition: i.ConditionText, IsKit: i.IsKit, HasIngredient: i.HasIngredient, IngredientsComplete: i.IngredientsComplete})
+			LegalClass: class, RegisteredClass: i.RegisteredClass, LabelClass: ofLabel, Condition: i.ConditionText, IsKit: i.IsKit, HasIngredient: i.HasIngredient, IngredientsComplete: i.IngredientsComplete})
 	}
 	ingredients, err := q.ListItemIngredients(ctx, revisions)
 	if err != nil {

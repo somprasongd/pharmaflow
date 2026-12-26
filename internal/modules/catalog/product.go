@@ -44,6 +44,7 @@ type product struct {
 	checkedAt  *time.Time
 	condition  *string // where the registration of what it is a copy of says that it may be sold
 	checkedBy  *string // the name of the pharmacist
+	conflict   *catalogapi.ClassConflict
 	details    catalogapi.ProductDetails
 	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
 	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
@@ -108,6 +109,9 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 			return p, err
 		}
 	}
+	if row.ClassByRegistration != nil && row.ClassByLabel != nil {
+		p.conflict = &catalogapi.ClassConflict{Registration: *row.ClassByRegistration, Label: *row.ClassByLabel}
+	}
 	if row.ItemID != nil {
 		if p.condition, err = s.drugs.Condition(ctx, r, *row.ItemID); err != nil {
 			return p, err
@@ -168,6 +172,9 @@ func insertProduct(ctx context.Context, q *catalogdb.Queries, who db.Actor, from
 		HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}
 	if from.ID != 0 {
 		add.Item, add.ItemRevision, add.SeenRelease = &from.ID, &from.Revision, &from.Release
+		if !is.checked && classSources(from) == catalogapi.ClassDiffers {
+			add.ClassByRegistration, add.ClassByLabel = from.RegisteredClass, from.LabelClass
+		}
 	}
 	id, err := q.AddProduct(ctx, add)
 	if err != nil {
