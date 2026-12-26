@@ -54,6 +54,10 @@ import type {
   StaffChange,
   StaffInput,
   TracePage,
+  UnconfirmedAnswer,
+  UnconfirmedClose,
+  UnconfirmedOpen,
+  UnconfirmedTopic,
   Unlock
 } from './api.gen.schemas';
 
@@ -1398,6 +1402,424 @@ export const useChangeSetting = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeSettingMutationOptions(options), queryClient);
+    }
+    export type listUnconfirmedResponse200 = {
+  data: UnconfirmedTopic[]
+  status: 200
+}
+
+export type listUnconfirmedResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listUnconfirmedResponseSuccess = (listUnconfirmedResponse200) & {
+  headers: Headers;
+};
+export type listUnconfirmedResponseError = (listUnconfirmedResponseDefault) & {
+  headers: Headers;
+};
+
+export type listUnconfirmedResponse = (listUnconfirmedResponseSuccess | listUnconfirmedResponseError)
+
+export const getListUnconfirmedUrl = () => {
+
+
+
+
+  return `/api/unconfirmed`
+}
+
+/**
+ * @summary What nobody has confirmed yet that a shop may do, with its warning and what this shop chose
+ */
+export const listUnconfirmed = async ( options?: RequestInit): Promise<listUnconfirmedResponse> => {
+
+  const res = await fetch(getListUnconfirmedUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listUnconfirmedResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listUnconfirmedResponse
+}
+
+
+
+
+
+export const getListUnconfirmedQueryKey = () => {
+    const queryKey = [
+    `/api/unconfirmed`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listUnconfirmed>>, ProblemResponse>;
+    }
+
+
+export const getListUnconfirmedQueryOptions = <TData = Awaited<ReturnType<typeof listUnconfirmed>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListUnconfirmedQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listUnconfirmed>>> = ({ signal }) => listUnconfirmed({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> }
+}
+
+export type ListUnconfirmedQueryResult = NonNullable<Awaited<ReturnType<typeof listUnconfirmed>>>
+export type ListUnconfirmedQueryError = ProblemResponse
+
+
+/** @summary What nobody has confirmed yet that a shop may do, with its warning and what this shop chose */
+export function useListUnconfirmed<TData = Awaited<ReturnType<typeof listUnconfirmed>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUnconfirmed>>,
+          TError,
+          Awaited<ReturnType<typeof listUnconfirmed>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> }
+/** @summary What nobody has confirmed yet that a shop may do, with its warning and what this shop chose */
+export function useListUnconfirmed<TData = Awaited<ReturnType<typeof listUnconfirmed>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUnconfirmed>>,
+          TError,
+          Awaited<ReturnType<typeof listUnconfirmed>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> }
+/** @summary What nobody has confirmed yet that a shop may do, with its warning and what this shop chose */
+export function useListUnconfirmed<TData = Awaited<ReturnType<typeof listUnconfirmed>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> }
+/** @summary What nobody has confirmed yet that a shop may do, with its warning and what this shop chose */
+export function useListUnconfirmed<TData = Awaited<ReturnType<typeof listUnconfirmed>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnconfirmed>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> } {
+
+  const queryOptions = getListUnconfirmedQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnconfirmed>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type openUnconfirmedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type openUnconfirmedResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type openUnconfirmedResponseSuccess = (openUnconfirmedResponse204) & {
+  headers: Headers;
+};
+export type openUnconfirmedResponseError = (openUnconfirmedResponseDefault) & {
+  headers: Headers;
+};
+
+export type openUnconfirmedResponse = (openUnconfirmedResponseSuccess | openUnconfirmedResponseError)
+
+export const getOpenUnconfirmedUrl = () => {
+
+
+
+
+  return `/api/unconfirmed/open`
+}
+
+/**
+ * @summary Open one topic in this shop
+ */
+export const openUnconfirmed = async (unconfirmedOpen: UnconfirmedOpen, options?: RequestInit): Promise<openUnconfirmedResponse> => {
+
+  const res = await fetch(getOpenUnconfirmedUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unconfirmedOpen)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: openUnconfirmedResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as openUnconfirmedResponse
+}
+
+
+
+
+
+export const getOpenUnconfirmedMutationKey = () => ['openUnconfirmed'] as const;
+
+export const getOpenUnconfirmedMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof openUnconfirmed>>, TError,OpenUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof openUnconfirmed>>, TError,OpenUnconfirmedMutationVariables, TContext> => {
+
+const mutationKey = getOpenUnconfirmedMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof openUnconfirmed>>, OpenUnconfirmedMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  openUnconfirmed(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type OpenUnconfirmedMutationResult = NonNullable<Awaited<ReturnType<typeof openUnconfirmed>>>
+    export type OpenUnconfirmedMutationBody = UnconfirmedOpen
+    export type OpenUnconfirmedMutationError = ProblemResponse
+    export type OpenUnconfirmedMutationVariables = {data: UnconfirmedOpen}
+
+    /** @summary Open one topic in this shop */
+export const useOpenUnconfirmed = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof openUnconfirmed>>, TError,OpenUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof openUnconfirmed>>,
+        TError,
+        OpenUnconfirmedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getOpenUnconfirmedMutationOptions(options), queryClient);
+    }
+    export type closeUnconfirmedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type closeUnconfirmedResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type closeUnconfirmedResponseSuccess = (closeUnconfirmedResponse204) & {
+  headers: Headers;
+};
+export type closeUnconfirmedResponseError = (closeUnconfirmedResponseDefault) & {
+  headers: Headers;
+};
+
+export type closeUnconfirmedResponse = (closeUnconfirmedResponseSuccess | closeUnconfirmedResponseError)
+
+export const getCloseUnconfirmedUrl = () => {
+
+
+
+
+  return `/api/unconfirmed/close`
+}
+
+/**
+ * @summary Close one topic in this shop
+ */
+export const closeUnconfirmed = async (unconfirmedClose: UnconfirmedClose, options?: RequestInit): Promise<closeUnconfirmedResponse> => {
+
+  const res = await fetch(getCloseUnconfirmedUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unconfirmedClose)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: closeUnconfirmedResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as closeUnconfirmedResponse
+}
+
+
+
+
+
+export const getCloseUnconfirmedMutationKey = () => ['closeUnconfirmed'] as const;
+
+export const getCloseUnconfirmedMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeUnconfirmed>>, TError,CloseUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof closeUnconfirmed>>, TError,CloseUnconfirmedMutationVariables, TContext> => {
+
+const mutationKey = getCloseUnconfirmedMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof closeUnconfirmed>>, CloseUnconfirmedMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  closeUnconfirmed(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CloseUnconfirmedMutationResult = NonNullable<Awaited<ReturnType<typeof closeUnconfirmed>>>
+    export type CloseUnconfirmedMutationBody = UnconfirmedClose
+    export type CloseUnconfirmedMutationError = ProblemResponse
+    export type CloseUnconfirmedMutationVariables = {data: UnconfirmedClose}
+
+    /** @summary Close one topic in this shop */
+export const useCloseUnconfirmed = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeUnconfirmed>>, TError,CloseUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof closeUnconfirmed>>,
+        TError,
+        CloseUnconfirmedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCloseUnconfirmedMutationOptions(options), queryClient);
+    }
+    export type answerUnconfirmedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type answerUnconfirmedResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type answerUnconfirmedResponseSuccess = (answerUnconfirmedResponse204) & {
+  headers: Headers;
+};
+export type answerUnconfirmedResponseError = (answerUnconfirmedResponseDefault) & {
+  headers: Headers;
+};
+
+export type answerUnconfirmedResponse = (answerUnconfirmedResponseSuccess | answerUnconfirmedResponseError)
+
+export const getAnswerUnconfirmedUrl = () => {
+
+
+
+
+  return `/api/unconfirmed/answer`
+}
+
+/**
+ * @summary Write down an answer that the shop got about one topic
+ */
+export const answerUnconfirmed = async (unconfirmedAnswer: UnconfirmedAnswer, options?: RequestInit): Promise<answerUnconfirmedResponse> => {
+
+  const res = await fetch(getAnswerUnconfirmedUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unconfirmedAnswer)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: answerUnconfirmedResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as answerUnconfirmedResponse
+}
+
+
+
+
+
+export const getAnswerUnconfirmedMutationKey = () => ['answerUnconfirmed'] as const;
+
+export const getAnswerUnconfirmedMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerUnconfirmed>>, TError,AnswerUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof answerUnconfirmed>>, TError,AnswerUnconfirmedMutationVariables, TContext> => {
+
+const mutationKey = getAnswerUnconfirmedMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof answerUnconfirmed>>, AnswerUnconfirmedMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  answerUnconfirmed(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnswerUnconfirmedMutationResult = NonNullable<Awaited<ReturnType<typeof answerUnconfirmed>>>
+    export type AnswerUnconfirmedMutationBody = UnconfirmedAnswer
+    export type AnswerUnconfirmedMutationError = ProblemResponse
+    export type AnswerUnconfirmedMutationVariables = {data: UnconfirmedAnswer}
+
+    /** @summary Write down an answer that the shop got about one topic */
+export const useAnswerUnconfirmed = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerUnconfirmed>>, TError,AnswerUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof answerUnconfirmed>>,
+        TError,
+        AnswerUnconfirmedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnswerUnconfirmedMutationOptions(options), queryClient);
     }
     export type listTraceResponse200 = {
   data: TracePage

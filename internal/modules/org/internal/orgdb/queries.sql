@@ -283,6 +283,37 @@ from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.sh
 insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.shop(), sqlc.arg(key), sqlc.arg(value), sqlc.arg(by)::bigint)
 on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by;
 
+-- name: ReadTopics :many
+-- Of this shop, also those that nobody touched: closed, version 0 and no answer. After LockShop when it is to change.
+select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
+  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(o.switched_by, 0)::bigint as switched_by_id, coalesce(p.name, '')::text as switched_by, org.today()::text as today
+from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.shop_option o on o.shop_id = org.shop() and o.key = k.key
+  left join org.staff p on p.id = o.switched_by order by k.nr;
+
+-- name: ReadAnswers :many
+-- The last one first.
+select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
+from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
+where a.shop_id = org.shop() and o.key = any (sqlc.arg(keys)::text[]) order by a.id desc;
+
+-- name: SwitchTopic :exec
+insert into org.shop_option as o (shop_id, key, enabled, reason, switched_at, switched_by, updated_by)
+values (org.shop(), sqlc.arg(key), sqlc.arg(enabled), nullif(sqlc.arg(reason)::text, ''), now(), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (shop_id, key) do update set enabled = excluded.enabled, reason = excluded.reason, switched_at = excluded.switched_at, switched_by = excluded.switched_by,
+  version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by;
+
+-- name: AnswerTopic :one
+-- Keeps the last answer with the topic. Before AddAnswer, and after SwitchTopic when the answer closes it.
+insert into org.shop_option as o (shop_id, key, enabled, answer, updated_by) values (org.shop(), sqlc.arg(key), false, sqlc.arg(answer)::text, sqlc.arg(by)::bigint)
+on conflict (shop_id, key) do update set answer = excluded.answer, version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by returning o.id;
+
+-- name: AddAnswer :exec
+insert into org.shop_option_answer (shop_id, option_id, answer, condition, letter_no, answered_by, answered_on, message, created_by)
+values (org.shop(), sqlc.arg(option), sqlc.arg(answer), nullif(sqlc.arg(condition)::text, ''), nullif(sqlc.arg(letter_no)::text, ''), sqlc.arg(answered_by), sqlc.arg(answered_on)::text::date, sqlc.arg(message), sqlc.arg(by)::bigint);
+
+-- name: TopicIsOpen :one
+select exists (select from org.shop_option o where o.shop_id = org.shop() and o.key = sqlc.arg(key) and o.enabled);
+
 -- name: LockIdle :exec
 -- Before a lock time changes. Locks who was idle for too long: this person, or null for everybody in the shop. They
 -- ended back then, as org.session_of does at the next request.

@@ -247,6 +247,68 @@ paths:
           description: Saved, or nothing to save. A new lock time already counts for who is unlocked now
         default:
           $ref: "#/components/responses/Problem"
+  /api/unconfirmed:
+    get:
+      tags: [org]
+      operationId: listUnconfirmed
+      x-permission: manage-shop
+      summary: What nobody has confirmed yet that a shop may do, with its warning and what this shop chose
+      responses:
+        "200":
+          description: Always every topic that this version knows
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/UnconfirmedTopic" } }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/unconfirmed/open:
+    post:
+      tags: [org]
+      operationId: openUnconfirmed
+      x-permission: manage-shop
+      summary: Open one topic in this shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UnconfirmedOpen" }
+      responses:
+        "204":
+          description: "Open. 409 answered_no: the last answer says that it may not be done. 409 already_open: somebody opened it before, and that stays"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/unconfirmed/close:
+    post:
+      tags: [org]
+      operationId: closeUnconfirmed
+      x-permission: manage-shop
+      summary: Close one topic in this shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UnconfirmedClose" }
+      responses:
+        "204":
+          description: Closed, also when it was closed before
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/unconfirmed/answer:
+    post:
+      tags: [org]
+      operationId: answerUnconfirmed
+      x-permission: manage-shop
+      summary: Write down an answer that the shop got about one topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UnconfirmedAnswer" }
+      responses:
+        "204":
+          description: "Saved. An answer that it may not be done closes the topic too. 409 newer_answer: the shop has one of a later day"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/trace:
     get:
       tags: [org]
@@ -1113,6 +1175,88 @@ components:
         key: { type: string }
         version: { type: integer, format: int32, description: The one that came with the settings }
         value: { type: string }
+    UnconfirmedTopic:
+      type: object
+      required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, lastAnswer, isConfirmed, lastChange, answers, version]
+      properties:
+        key: { type: string, description: "drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more" }
+        title: { type: string, description: Thai text for the user }
+        whileClosed: { type: string, description: What the program does while it is closed }
+        careful: { type: string, description: "The warning, in four parts: what to be careful about" }
+        unknown: { type: string, description: What nobody knows yet }
+        ask: { type: string, description: Whom to ask }
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/UnconfirmedSource" }
+        needsPharmacist: { type: boolean, description: Opening it and writing down an answer take the PIN of a pharmacist }
+        isOpen: { type: boolean }
+        lastAnswer:
+          description: "What the last answer says. Null: the shop has none yet. It confirms nothing by itself"
+          oneOf: [{ $ref: "#/components/schemas/UnconfirmedAnswerKind" }, { type: "null" }]
+        isConfirmed: { type: boolean, description: "The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters" }
+        lastChange:
+          description: "Who opened or closed it last. Null: nobody ever did"
+          oneOf: [{ $ref: "#/components/schemas/UnconfirmedSwitch" }, { type: "null" }]
+        answers:
+          type: array
+          description: The last one first, and that one counts
+          items: { $ref: "#/components/schemas/UnconfirmedAnswered" }
+        version: { type: integer, format: int32 }
+    UnconfirmedAnswerKind:
+      type: string
+      description: "It may be done, it may be done under a condition, or it may not be done"
+      enum: [can, conditional, cannot]
+    UnconfirmedSource:
+      type: object
+      required: [name, url]
+      properties:
+        name: { type: string }
+        url: { type: string }
+    UnconfirmedSwitch:
+      type: object
+      required: [by, at, reason]
+      properties:
+        by: { type: string }
+        at: { type: string, format: date-time }
+        reason: { type: [string, "null"], description: "Null: somebody closed it, which needs none. When an answer closed it, the server says so here" }
+    UnconfirmedAnswered:
+      type: object
+      required: [answer, condition, letterNo, answeredBy, answeredOn, message, savedBy, savedAt]
+      properties:
+        answer: { $ref: "#/components/schemas/UnconfirmedAnswerKind" }
+        condition: { type: [string, "null"], description: Only of a conditional answer }
+        letterNo: { type: [string, "null"], description: "The number of the letter. Null: not known" }
+        answeredBy: { type: string, description: Who answered the shop }
+        answeredOn: { type: string, description: "The day of the answer: 2026-12-31" }
+        message: { type: string }
+        savedBy: { type: string }
+        savedAt: { type: string, format: date-time }
+    UnconfirmedOpen:
+      type: object
+      required: [key, version, reason]
+      properties:
+        key: { type: string }
+        version: { type: integer, format: int32, description: The one that came with the topic }
+        reason: { type: string }
+        pharmacist: { $ref: "#/components/schemas/Unlock" }
+    UnconfirmedClose:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string }
+    UnconfirmedAnswer:
+      type: object
+      required: [key, version, answer, condition, letterNo, answeredBy, answeredOn, message]
+      properties:
+        key: { type: string }
+        version: { type: integer, format: int32, description: "The one that came with the topic. An older one is good enough to say that it may not be done, unless the last answer says that already" }
+        answer: { $ref: "#/components/schemas/UnconfirmedAnswerKind" }
+        condition: { type: [string, "null"], description: "Required when the answer is conditional, and null otherwise" }
+        letterNo: { type: [string, "null"], description: "The number of the letter. Null: not known" }
+        answeredBy: { type: string }
+        answeredOn: { type: string, description: "2026-12-31, not after today and not before the day of the last answer" }
+        message: { type: string, description: "What the answer says" }
+        pharmacist: { $ref: "#/components/schemas/Unlock" }
     LockScreen:
       type: object
       required: [shop, device, theme, colorMode, people]
