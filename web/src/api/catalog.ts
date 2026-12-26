@@ -24,12 +24,15 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  FindIngredientsParams,
+  IngredientsFound,
   ListProductsParams,
   ProblemResponse,
   Product,
   ProductAdd,
   ProductAdded,
   ProductChange,
+  ProductChoices,
   ProductInShopSave,
   ProductPage,
   ProductSuspend
@@ -313,7 +316,268 @@ export const useAddProduct = <TError = ProblemResponse,
       > => {
       return useMutation(getAddProductMutationOptions(options), queryClient);
     }
-    export type getProductResponse200 = {
+    export type listProductChoicesResponse200 = {
+  data: ProductChoices
+  status: 200
+}
+
+export type listProductChoicesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductChoicesResponseSuccess = (listProductChoicesResponse200) & {
+  headers: Headers;
+};
+export type listProductChoicesResponseError = (listProductChoicesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductChoicesResponse = (listProductChoicesResponseSuccess | listProductChoicesResponseError)
+
+export const getListProductChoicesUrl = () => {
+
+
+
+
+  return `/api/product-choices`
+}
+
+/**
+ * @summary The codes that a product can have, as the central data and the program know them
+ */
+export const listProductChoices = async ( options?: RequestInit): Promise<listProductChoicesResponse> => {
+
+  const res = await fetch(getListProductChoicesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductChoicesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductChoicesResponse
+}
+
+
+
+
+
+export const getListProductChoicesQueryKey = () => {
+    const queryKey = [
+    `/api/product-choices`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProductChoices>>, ProblemResponse>;
+    }
+
+
+export const getListProductChoicesQueryOptions = <TData = Awaited<ReturnType<typeof listProductChoices>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductChoicesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductChoices>>> = ({ signal }) => listProductChoices({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> }
+}
+
+export type ListProductChoicesQueryResult = NonNullable<Awaited<ReturnType<typeof listProductChoices>>>
+export type ListProductChoicesQueryError = ProblemResponse
+
+
+/** @summary The codes that a product can have, as the central data and the program know them */
+export function useListProductChoices<TData = Awaited<ReturnType<typeof listProductChoices>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductChoices>>,
+          TError,
+          Awaited<ReturnType<typeof listProductChoices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> }
+/** @summary The codes that a product can have, as the central data and the program know them */
+export function useListProductChoices<TData = Awaited<ReturnType<typeof listProductChoices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductChoices>>,
+          TError,
+          Awaited<ReturnType<typeof listProductChoices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> }
+/** @summary The codes that a product can have, as the central data and the program know them */
+export function useListProductChoices<TData = Awaited<ReturnType<typeof listProductChoices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> }
+/** @summary The codes that a product can have, as the central data and the program know them */
+export function useListProductChoices<TData = Awaited<ReturnType<typeof listProductChoices>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductChoices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> } {
+
+  const queryOptions = getListProductChoicesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductChoices>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type findIngredientsResponse200 = {
+  data: IngredientsFound
+  status: 200
+}
+
+export type findIngredientsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type findIngredientsResponseSuccess = (findIngredientsResponse200) & {
+  headers: Headers;
+};
+export type findIngredientsResponseError = (findIngredientsResponseDefault) & {
+  headers: Headers;
+};
+
+export type findIngredientsResponse = (findIngredientsResponseSuccess | findIngredientsResponseError)
+
+export const getFindIngredientsUrl = (params: FindIngredientsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/ingredients?${stringifiedParams}` : `/api/ingredients`
+}
+
+/**
+ * @summary Ingredients of the central register by a part of any of their names, those that begin with it first
+ */
+export const findIngredients = async (params: FindIngredientsParams, options?: RequestInit): Promise<findIngredientsResponse> => {
+
+  const res = await fetch(getFindIngredientsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: findIngredientsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as findIngredientsResponse
+}
+
+
+
+
+
+export const getFindIngredientsQueryKey = (params?: FindIngredientsParams,) => {
+    const queryKey = [
+    `/api/ingredients`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof findIngredients>>, ProblemResponse>;
+    }
+
+
+export const getFindIngredientsQueryOptions = <TData = Awaited<ReturnType<typeof findIngredients>>, TError = ProblemResponse>(params: FindIngredientsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getFindIngredientsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof findIngredients>>> = ({ signal }) => findIngredients(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> }
+}
+
+export type FindIngredientsQueryResult = NonNullable<Awaited<ReturnType<typeof findIngredients>>>
+export type FindIngredientsQueryError = ProblemResponse
+
+
+/** @summary Ingredients of the central register by a part of any of their names, those that begin with it first */
+export function useFindIngredients<TData = Awaited<ReturnType<typeof findIngredients>>, TError = ProblemResponse>(
+ params: FindIngredientsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findIngredients>>,
+          TError,
+          Awaited<ReturnType<typeof findIngredients>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> }
+/** @summary Ingredients of the central register by a part of any of their names, those that begin with it first */
+export function useFindIngredients<TData = Awaited<ReturnType<typeof findIngredients>>, TError = ProblemResponse>(
+ params: FindIngredientsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findIngredients>>,
+          TError,
+          Awaited<ReturnType<typeof findIngredients>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> }
+/** @summary Ingredients of the central register by a part of any of their names, those that begin with it first */
+export function useFindIngredients<TData = Awaited<ReturnType<typeof findIngredients>>, TError = ProblemResponse>(
+ params: FindIngredientsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> }
+/** @summary Ingredients of the central register by a part of any of their names, those that begin with it first */
+export function useFindIngredients<TData = Awaited<ReturnType<typeof findIngredients>>, TError = ProblemResponse>(
+ params: FindIngredientsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findIngredients>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> } {
+
+  const queryOptions = getFindIngredientsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getProductResponse200 = {
   data: Product
   status: 200
 }
