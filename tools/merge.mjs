@@ -6,9 +6,10 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { boxesOf, soon } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { briefed, callersIn, openIn, reportOf, review } from './review.mjs'
+import { boxesIn, briefed, callersIn, closedBy, closesIn, closing, issuesIn, openIn, plain, pointLines, reportOf, review } from './review.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
@@ -27,8 +28,10 @@ function earlier(root, work) {
   for (const [, tree, base] of files) {
     if (!same.has(tree + base)) same.set(tree + base, quietly(() => git(root, ['merge-tree', '--write-tree', `--merge-base=${base}^{tree}`, tree, `${work.base}^{tree}`])) === work.tree)
   }
-  return files.filter(([, tree, base]) => same.get(tree + base)).map(([file, tree, base, who]) => ({ file: `.verify/${file}`, tree, base, who, open: openIn(read(join(root, '.verify', file))) }))
+  return files.filter(([, tree, base]) => same.get(tree + base)).map(([file, tree, base, who]) => ({ file: `.verify/${file}`, tree, base, who, ...resultIn(read(join(root, '.verify', file)), who) }))
 }
+
+const resultIn = (report, who) => ({ open: openIn(report), lines: pointLines(report), closed: closedBy(report, who) })
 
 // Whether this reviewer is done. Without a report about this code the newest one about the same work counts,
 // if main changed nothing since then that the work changes, uses or is used by.
@@ -37,9 +40,12 @@ function standing(root, work, who, before) {
   const report = read(join(root, file))
   const mine = before.filter((r) => r.who === who)
   const newest = mine.filter((r) => !mine.some((o) => o.base !== r.base && isIn(root, r.base, o.base)))
-  const reports = report === undefined ? newest : [{ file, tree: work.tree, open: openIn(report) }]
-  const bad = reports.find((r) => r.open !== 0)
-  if (bad) return { problem: `${bad.open ? `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ` : 'บรรทัดสุดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>"'} ใน ${bad.file}` }
+  const reports = report === undefined ? newest : [{ file, tree: work.tree, ...resultIn(report, who) }]
+  const waits = reports.find((r) => !r.closed)
+  if (waits) return { problem: `ผู้รีวิวยังตรวจทานไม่จบ ${waits.file} ไม่มีบรรทัดสุดท้าย "${closing(who)}" ให้รอ ${who} ตรวจทานทั้งไฟล์แล้วใส่เอง ห้ามใส่แทน` }
+  const bad = reports.find((r) => r.open !== 0 || r.lines)
+  if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
+  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
   return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
@@ -181,8 +187,37 @@ function branchOf(root) {
   return branch
 }
 
+/** What GitHub found last in main. It only tells: work that repairs main has to come in. */
+export function resultOfMain(gh) {
+  const runs = quietly(() => JSON.parse(gh(['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '20', '--json', 'status,conclusion,url,displayTitle'], soon)))
+  if (!Array.isArray(runs)) return 'ไม่ทราบผลตรวจของ main: อ่านจาก GitHub ไม่ได้'
+  // Stopped or left out says nothing about the code.
+  const last = runs.findIndex((r) => r.status === 'completed' && !['cancelled', 'skipped', 'neutral', 'stale'].includes(r.conclusion))
+  const running = runs.slice(0, last < 0 ? undefined : last).some((r) => r.status !== 'completed') ? ' · มีผลใหม่กว่าที่ยังรันอยู่ ไม่ได้รอ' : ''
+  if (last < 0) return `ไม่ทราบผลตรวจของ main: ยังไม่มีผลที่จบแล้ว${running}`
+  const { conclusion, displayTitle, url } = runs[last]
+  const pr = /^Merge pull request (#\d+) /.exec(displayTitle)?.[1]
+  const which = plain(`${pr ? `PR ${pr}` : `"${displayTitle}"`} ${url}`)
+  return conclusion === 'success' ? `ผลตรวจล่าสุดของ main ผ่าน: ${which}${running}` : `เตือน: ผลตรวจล่าสุดของ main ไม่ผ่าน (${conclusion}): ${which}${running}\nmerge ต่อได้ แต่ต้องมีคนแก้ main`
+}
+
+/** The boxes that the PR says are done and the issue does not. Nobody ticks them here. */
+export function leftToTick(body, gh) {
+  const issues = issuesIn(body)
+  if (!issues.length) return 'ไม่รู้ว่าเป็นงานของ issue ใด ให้ติ๊กข้อ "เสร็จเมื่อ" เอง'
+  const done = boxesIn(body).filter((b) => b.done).map((b) => b.what)
+  const found = issues.map((issue) => ({ issue, boxes: boxesOf(gh, issue) }))
+  const lines = found.flatMap(({ issue, boxes }) => {
+    if (!boxes) return [`อ่าน issue #${issue} ไม่ได้ ให้เทียบข้อ "เสร็จเมื่อ" เอง`]
+    const left = boxes.filter((b) => !b.done && (closesIn(body).includes(issue) || done.includes(b.what))).map((b) => `- [ ] ${b.what}`)
+    return left.length ? [`#${issue} ยังไม่ติ๊ก ${left.length} ข้อที่ PR บอกว่าเสร็จ ติ๊กเฉพาะที่ทำจริง:`, ...left] : [`#${issue} ไม่มีข้อที่ PR บอกว่าเสร็จแต่ยังไม่ติ๊ก`]
+  })
+  const lost = found.every((f) => f.boxes) ? done.filter((what) => !found.some((f) => f.boxes.some((b) => b.what === what))) : []
+  return [...lines, ...(lost.length ? [`PR ติ๊กข้อที่ไม่มีข้อความเดียวกันใน issue ให้เทียบเอง:\n${list(lost)}`] : [])].join('\n')
+}
+
 /**
- * gh(args): runs GitHub's own command and returns its output. does: the gates, for a test.
+ * gh(args, more): runs GitHub's own command and returns its output. more: options of execFileSync. does: the gates, for a test.
  * again(round): starts over after main came in, with the tools that came with it.
  * turn(): waits for the other gates. Only when a gate has to run again, and before main comes in: it can move meanwhile.
  */
@@ -218,6 +253,7 @@ export async function merge(root, options) {
     refuse(`push ไม่ได้ ถ้า branch บน GitHub มี commit ที่เครื่องนี้ไม่มี ให้ดูว่าใครเขียน ห้ามเขียนทับ:\n${e.stderr || e.message}`)
   }
 
+  log(resultOfMain(gh))
   const file = join(root, '.verify', 'pr.sent.md')
   writeFileSync(file, body)
   // Anyone can open a PR from a copy of the repository with the same branch name.
@@ -235,6 +271,7 @@ export async function merge(root, options) {
   if (!isIn(root, head, main)) throw new Error(`GitHub บอกว่า merge แล้ว แต่ main ยังไม่มี ${head} ดูที่ ${pr.url}`)
   const asChecked = git(root, ['rev-parse', `${main}^{tree}`]) === work.tree
   log(`merge แล้ว ${pr.url}`)
+  log(leftToTick(text.body, gh))
   if (!asChecked) log('main ขยับในจังหวะที่ merge โค้ดชุดที่ได้ยังไม่ได้ตรวจ ให้รัน make test และ make check กับ main ล่าสุด')
   return { ...pr, asChecked }
 }
@@ -245,7 +282,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     if (!program) refuse('ไม่พบคำสั่ง gh ให้ลง GitHub CLI แล้วรัน gh auth login')
     await merge(here, {
-      gh: (args) => execFileSync(program, args, { cwd: here, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+      gh: (args, more) => execFileSync(program, args, { cwd: here, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...more }),
       round: Number(process.argv[2] ?? 1),
       again: (round) => { process.exitCode = spawnSync(process.execPath, [join(here, 'tools/merge.mjs'), String(round)], { cwd: here, stdio: 'inherit' }).status ?? 1 },
     })
