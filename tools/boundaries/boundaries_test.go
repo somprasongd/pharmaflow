@@ -1,8 +1,10 @@
 package boundaries
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -27,10 +29,47 @@ func TestRepository(t *testing.T) {
 		}
 		problems = append(problems, CheckImports(m, strings.Split(string(out), "\n"))...)
 		problems = append(problems, CheckSeen(strings.Split(string(out), "\n"))...)
+		shipped := exec.Command("go", "list", "-deps", "./cmd/...")
+		shipped.Dir, shipped.Env, shipped.Stderr = list.Dir, list.Env, os.Stderr
+		if out, err = shipped.Output(); err != nil {
+			t.Fatal(err)
+		}
+		problems = append(problems, CheckShipped(strings.Fields(string(out)))...)
 	}
 	problems = append(problems, CheckSQL(m, os.DirFS("../.."))...)
 	for _, p := range problems {
 		t.Error(p)
+	}
+}
+
+// Here and not in internal/platform/jobs: it reads all code, and the tests of that package would run after every change.
+func TestNobodyElseKnowsRiver(t *testing.T) {
+	root := os.DirFS("../..")
+	seen := 0
+	if err := fs.WalkDir(root, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (name == "spikes" || name == "node_modules" || strings.HasPrefix(name, ".") && name != ".") {
+			return fs.SkipDir
+		}
+		if filepath.Ext(name) != ".go" {
+			return nil
+		}
+		text, err := fs.ReadFile(root, name)
+		if strings.Contains(string(text), "\"github.com/"+"riverqueue/") {
+			if strings.HasPrefix(name, "internal/platform/jobs/") {
+				seen++
+			} else {
+				t.Errorf("jobs/S12 %s uses River: call internal/platform/jobs", name)
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen < 2 {
+		t.Errorf("jobs/S12 found River in %d files, so this test looks in the wrong place", seen)
 	}
 }
 
@@ -73,6 +112,11 @@ func TestCheckSeen(t *testing.T) {
 	for _, hidden := range []string{"cmd/pharmaflow/testdata/x", "internal/server/_x", "spikes/y"} {
 		expect(t, CheckSeen([]string{main + " " + server + " " + repo + hidden, server}), "no lint or test looks into "+repo+hidden)
 	}
+}
+
+func TestCheckShipped(t *testing.T) {
+	expect(t, CheckShipped([]string{repo + "internal/platform/db"}), "")
+	expect(t, CheckShipped([]string{"fmt", repo + "internal/platform/db/dbtest"}), "gate/S50 cmd: the program of a shop must not have")
 }
 
 const schemas = "create schema platform; create schema org; create schema stock; create schema sale;\n" +

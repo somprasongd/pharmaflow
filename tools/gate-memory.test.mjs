@@ -155,8 +155,9 @@ test('gate/S24 a web test that did not run does not count as passed', async (t) 
   assert.ok(none.ok && /รัน 0 ไฟล์/.test(none.text), 'the repo has no web test')
 })
 
-test('gate/S25 every web test runs again after a change in any file', async (t) => {
+test('gate/S25 every web test runs again after a change in a file that a web test may read, and no other', async (t) => {
   const r = shop(t)
+  r.write('web/src/features/sale/sale.test.tsx', "import './sale'\nread('../../../../docs/named.md', 'internal/named.go')\n")
   r.commit('files')
   r.git('branch', '--force', 'main')
   const ran = async (file) => {
@@ -165,8 +166,15 @@ test('gate/S25 every web test runs again after a change in any file', async (t) 
     assert.deepEqual(await web(), ['sale.test.tsx stock.test.tsx'], file)
     assert.deepEqual(await web(), [], `${file}, with nothing changed since`)
   }
-  // The document comes first, so the change is only a document.
-  for (const file of ['docs/a.md', 'spikes/a/a.txt', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'internal/a.go', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
+  // These come first, so the change is only them.
+  for (const file of ['docs/a.md', 'spikes/a/a.txt', 'internal/a.go', 'db/migrations/00001_a.sql', 'go.mod']) {
+    r.write(file, `${file === 'go.mod' ? 'module github.com/somprasongd/pharmaflow\n\n' : ''}// changed\n`)
+    const { calls, text } = await verified(r)
+    assert.ok(!calls.some((c) => c.includes('web tests')) && /ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: .*เว็บ/.test(text), `${file}: ${calls}\n${text}`)
+    r.git('checkout', '--quiet', '.')
+    r.git('clean', '--quiet', '-d', '--force')
+  }
+  for (const file of ['docs/named.md', 'internal/named.go', 'tools/web-tests.mjs', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
 })
 
 test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {

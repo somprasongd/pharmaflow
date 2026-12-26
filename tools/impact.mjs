@@ -1,6 +1,5 @@
 // What a change touches, and so what has to be tested (docs/design/11-ai-sdlc.md section 5).
-// Go picks its own tests through its cache, and the web tests all run every time. This file
-// decides the rest: which gates run, which screens, and how risky the change is.
+// Which gates and which Go tests run, which screens, and how risky the change is. steps.mjs decides about the web tests.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
@@ -72,7 +71,7 @@ export function impact(changed, { goImports, webImports }) {
     full,
     generate: full || changed.some((f) => isSource(f) || isGenerated(f)),
     build: full || code.some(isWeb),
-    // Every web test runs either way.
+    // Only what the gate writes about them: every web test runs, or none (steps.mjs).
     web: full ? 'all' : 'none',
     screens: { all: [...all].sort(), smoke: [...smoke].sort() },
     risk: unknown.length || changed.some(isHighRisk) ? 'high' : code.length ? 'normal' : 'low',
@@ -132,6 +131,64 @@ export function readGoImports(root) {
   }
   return found
 }
+
+/** folder of each Go package → the packages that its code imports, those that its tests import, and the files outside it that its tests name. */
+export function readGoPackages(root) {
+  const strip = (all) => all.split(' ').filter((p) => p.startsWith(repo)).map((p) => p.slice(repo.length))
+  const found = new Map()
+  for (const GOOS of ['windows', 'linux']) {
+    const out = execFileSync('go', ['list', '-e', '-f', '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}} {{join .XTestImports " "}}', './...'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GOOS } })
+    for (const line of out.split(/\r?\n/).filter((l) => l.startsWith(repo))) {
+      const [path, code, tests] = line.split('|')
+      const one = found.get(path.slice(repo.length)) ?? { code: new Set(), tests: new Set(), names: new Set() }
+      strip(code).forEach((p) => one.code.add(p))
+      strip(tests).forEach((p) => one.tests.add(p))
+      found.set(path.slice(repo.length), one)
+    }
+  }
+  for (const f of globSync('{cmd,internal,db,web}/**/*_test.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))) {
+    const dir = posix.dirname(f)
+    for (const [, path] of readFileSync(`${root}/${f}`, 'utf8').matchAll(/["`]((?:\.\.\/)*\.\.(?:\/[^"`]*)?)["`]/g)) {
+      const name = posix.join(dir, path).replace(/(.)\/$/, '$1')
+      // Only dots is a wrong name that a test tries out, unless it is the whole repository.
+      // dbtest puts the names of files together, and only of packages that it imports.
+      if (/[^./]/.test(path) || (name === '.' && dir !== 'internal/platform/db/dbtest')) found.get(dir)?.names.add(name)
+    }
+  }
+  return found
+}
+
+const isIn = (name, f) => name === f || name === '.' || f.startsWith(`${name.replace(/\/$/, '')}/`)
+/** Whether a test in Go names the file, or a folder that it is in. */
+export const namedInGo = (packages) => (f) => [...packages.values()].some(({ names }) => [...names].some((n) => isIn(n, f)))
+
+
+/**
+ * The Go packages whose tests can see the change, or 'all'. A test file is seen by its own package only. Other code is
+ * seen by whatever calls it, directly or through others, and by the tests that use one of those.
+ */
+export function goPackages(changed, packages) {
+  const seen = new Set()
+  const code = new Set()
+  for (const f of changed) {
+    const readers = [...packages].filter(([, { names }]) => [...names].some((n) => isIn(n, f))).map(([dir]) => dir)
+    readers.forEach((dir) => seen.add(dir))
+    // What every Go test is built or run with, whoever else names it.
+    if (/^go\.(mod|sum)$|^tools\/(test|go-results|run)\.mjs$/.test(f)) return 'all'
+    // The tools have tests of their own, and what the web shows is not in a Go test: they serve files of their own.
+    if (/^tools\//.test(f) || (isWeb(f) && !f.endsWith('.go'))) continue
+    const own = isDoc(f) ? undefined : packageOf(f, packages)
+    if (own && f.endsWith('_test.go')) seen.add(own)
+    else if (own) code.add(own)
+    else if (![...packages.values()].some(({ names }) => [...names].some((n) => n !== '.' && isIn(n, f))) && !isDoc(f) && !isOrders(f) && !knownToOthers(f)) return 'all'
+  }
+  const reached = callersOf(code, new Map([...packages].map(([dir, p]) => [dir, [...p.code]])))
+  for (const [dir, { tests }] of packages) if (reached.has(dir) || [...tests].some((p) => reached.has(p))) seen.add(dir)
+  // The tests in tools/ have a step of their own.
+  return [...seen].filter((dir) => !dir.startsWith('tools/')).sort()
+}
+// Files at the root that say how to look at code, make it or write about it, and nothing that a Go test runs with.
+const knownToOthers = (f) => /^(\.golangci\.yml|\.gitleaks\.toml|sqlc\.yaml|package(-lock)?\.json|\.gitignore|\.gitattributes)$|^\.github\//.test(f)
 
 export function readGoFiles(root) {
   const files = globSync('{cmd,internal,db,web,tools}/**/*.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))

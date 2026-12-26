@@ -1,14 +1,15 @@
-// The web tests for make verify: all of them, whatever changed. What a web test reads cannot be told from its imports.
+// The web tests for make verify: all of them or none. Which of them a change reaches cannot be told from their imports.
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bin, Refused, root as here, run } from './run.mjs'
 
+export const isWebTest = (f) => /^(web|design-system|packages)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f)
 export const unstable = 'เคยไม่ผ่านทั้งที่ไม่มีไฟล์ใดเปลี่ยน การทดสอบอาจไม่นิ่ง หรือตอนนั้นเครื่องไม่พร้อม'
 
 /** since changes nothing here, only the tests of the gate look at it. parts collects { key, ok } of the files that did not pass, to warn when they do later. */
 export async function webTests(root, memory, since, parts, vitest = realVitest) {
-  const tests = memory.files.filter((f) => /^(web|design-system|packages)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f))
+  const tests = memory.files.filter(isWebTest)
   const key = (test) => memory.key(test, () => false, memory.tree)
   const { failure, errors, results, empty = [], skipped = [] } = tests.length ? await vitest(root, tests) : { errors: 0, results: new Map() }
   for (const [test, ok] of results) if (!ok) parts.push({ key: key(test), ok })
