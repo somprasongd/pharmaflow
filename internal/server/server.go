@@ -17,6 +17,8 @@ import (
 	"github.com/valyala/fasthttp"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -48,7 +50,7 @@ type module interface{ Register(fiber.Router) }
 func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fiber.App {
 	at := db.New(pool)
 	staff := org.New(at)
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), fileAPI{files.NewShelf(at, store), sending})
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New()), fileAPI{files.NewShelf(at, store), sending})
 }
 
 // mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.

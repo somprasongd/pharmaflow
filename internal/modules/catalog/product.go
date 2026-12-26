@@ -1,0 +1,363 @@
+package catalog
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const drugKind = "drug"
+
+// The database has the same two lists. There is no kind for tobacco or alcohol (docs/design/04).
+var (
+	kinds  = []string{drugKind, "herbal", "medical_supply", "supplement", "food", "cosmetic", "household", "other"}
+	routes = []string{"oral", "oromucosal", "topical", "eye", "ear", "nasal", "inhaled", "vaginal", "rectal", "injection", "other"}
+
+	amount = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,6})?$`)
+
+	errChanged   = problem.New(problem.Conflict, "changed", "มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
+	errNoProduct = problem.New(problem.NotFound, "not_found", "ไม่พบสินค้านี้")
+)
+
+// product is one as the form shows it, with what the form cannot change.
+type product struct {
+	version   int32
+	wasDrug   bool // somebody made something else of a drug, and no pharmacist has looked
+	checkedAt *time.Time
+	details   catalogapi.ProductDetails
+}
+
+func (p product) isDrug() bool { return p.details.Kind != nil && *p.details.Kind == drugKind }
+
+// cannotSell is empty when it can be sold.
+func (p product) cannotSell() []catalogapi.CannotSell {
+	why := []catalogapi.CannotSell{}
+	if p.details.Kind == nil {
+		why = append(why, catalogapi.KindUnknown)
+	}
+	if p.isDrug() && p.details.LegalClass == nil {
+		why = append(why, catalogapi.LegalClassUnknown)
+	}
+	if (p.isDrug() || p.wasDrug) && p.checkedAt == nil {
+		why = append(why, catalogapi.NotConfirmed)
+	}
+	return why
+}
+
+// needsPharmacist: also something that is not a drug, because anybody may say that (docs/design/02, gate 2).
+func (p product) needsPharmacist() bool {
+	return p.checkedAt == nil && (p.details.Kind != nil || p.wasDrug)
+}
+
+func (s *Service) product(ctx context.Context, who db.Actor, id int64) (p product, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		p, err = s.read(ctx, r, id)
+		return err
+	})
+	return p, err
+}
+
+func (s *Service) read(ctx context.Context, r db.Reader, id int64) (p product, err error) {
+	q := catalogdb.New(r)
+	row, err := q.ReadProduct(ctx, id)
+	if db.NoRow(err) {
+		return p, errNoProduct
+	} else if err != nil {
+		return p, err
+	}
+	items, err := q.ListIngredients(ctx, id)
+	if err != nil {
+		return p, err
+	}
+	var ids []int64
+	for _, i := range items {
+		if i.IngredientID != nil {
+			ids = append(ids, *i.IngredientID)
+		}
+	}
+	found, err := s.drugs.FindIngredients(ctx, r, ids, nil)
+	if err != nil {
+		return p, err
+	}
+	known := catalogapi.IngredientsUnknown
+	switch {
+	case row.HasIngredient == nil:
+	case !*row.HasIngredient:
+		known = catalogapi.IngredientsNone
+	case row.IngredientsComplete:
+		known = catalogapi.IngredientsComplete
+	default:
+		known = catalogapi.IngredientsPartial
+	}
+	p = product{version: row.Version, wasDrug: row.WasDrug, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
+		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
+		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}}
+	if row.CheckedAt.Valid {
+		p.checkedAt = &row.CheckedAt.Time
+	}
+	for _, i := range items {
+		one := catalogapi.ProductIngredient{Name: &i.SubstanceName, Strength: orNil(i.Strength), StrengthUnit: i.StrengthUnit, PerAmount: orNil(i.PerAmount), PerUnit: i.PerUnit}
+		if i.IngredientID != nil {
+			at := slices.IndexFunc(found, func(f drugref.Ingredient) bool { return f.ID == *i.IngredientID }) // a foreign key: it is there
+			one.Code, one.Name = &found[at].Code, &found[at].Name
+		}
+		p.details.Ingredients = append(p.details.Ingredients, one)
+	}
+	return p, nil
+}
+
+// orNil is nil for a number that is not known.
+func orNil(number string) *string {
+	if number == "" {
+		return nil
+	}
+	return &number
+}
+
+func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, typed catalogapi.ProductDetails) (id int64, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm)
+		if err != nil {
+			return err
+		} else if len(wrong) > 0 {
+			return problem.Wrong(wrong...)
+		}
+		if err := audit.Do(ctx, tx, productAdded, ""); err != nil {
+			return err
+		}
+		q := catalogdb.New(tx)
+		has, complete := hasIngredient(d)
+		if id, err = q.AddProduct(ctx, catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, LegalClass: d.LegalClass, Checked: confirm, TradeName: d.TradeName,
+			NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
+			HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
+			return err
+		}
+		if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
+			return err
+		}
+		return q.AddBaseUnit(ctx, catalogdb.AddBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
+	})
+	return id, err
+}
+
+// changeProduct saves the form. confirm: a pharmacist says that the kind, legal class and ingredients are right as they
+// are in it. Without that, a change of what the pharmacist looked at takes the last yes back.
+func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, version int32, confirm bool, typed catalogapi.ProductDetails) error {
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		q := catalogdb.New(tx)
+		if err := q.LockProduct(ctx, id); err != nil {
+			return err
+		}
+		now, err := s.read(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm)
+		if err != nil {
+			return err
+		}
+		if reflect.DeepEqual(now.details, d) && (!confirm || now.checkedAt != nil) { // also sent again, because the first answer was lost
+			return nil
+		} else if version != now.version {
+			return errChanged
+		} else if len(wrong) > 0 {
+			return problem.Wrong(wrong...)
+		}
+		action := productChanged
+		if confirm {
+			action = productChecked
+		}
+		if err := audit.Do(ctx, tx, action, ""); err != nil {
+			return err
+		}
+		has, complete := hasIngredient(d)
+		wasDrug := !confirm && (now.isDrug() || now.wasDrug) && (d.Kind == nil || *d.Kind != drugKind)
+		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, LegalClass: d.LegalClass, Checked: confirm,
+			CheckAgain: !reflect.DeepEqual(looked(now.details), looked(d)), TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
+			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
+			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(now.details.Ingredients, d.Ingredients) {
+			if err := q.RemoveIngredients(ctx, id); err != nil {
+				return err
+			}
+			if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
+				return err
+			}
+		}
+		return q.RenameBaseUnit(ctx, catalogdb.RenameBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
+	})
+}
+
+// looked is what a pharmacist confirms: everything but these three, so a field that is added later counts.
+func looked(d catalogapi.ProductDetails) catalogapi.ProductDetails {
+	d.NameTh, d.Manufacturer, d.BaseUnit = nil, nil, ""
+	return d
+}
+
+func hasIngredient(d catalogapi.ProductDetails) (has *bool, complete bool) {
+	if d.IngredientsKnown != catalogapi.IngredientsUnknown {
+		has = new(d.IngredientsKnown != catalogapi.IngredientsNone)
+	}
+	return has, d.IngredientsKnown == catalogapi.IngredientsComplete
+}
+
+func addIngredients(ctx context.Context, q *catalogdb.Queries, who db.Actor, id int64, d catalogapi.ProductDetails, ids []*int64) error {
+	for n, i := range d.Ingredients {
+		if err := q.AddIngredient(ctx, catalogdb.AddIngredientParams{Product: id, Position: int32(n + 1), IngredientID: ids[n], SubstanceName: *i.Name,
+			Strength: i.Strength, StrengthUnit: i.StrengthUnit, PerAmount: i.PerAmount, PerUnit: i.PerUnit, By: who.Staff}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// wrongDetails cleans what was typed and says everything that is wrong at once.
+type wrongDetails []problem.Field
+
+func (w *wrongDetails) add(field, message string) {
+	*w = append(*w, problem.Field{Name: "details." + field, Message: message})
+}
+
+func (w *wrongDetails) text(field string, s **string, most int) {
+	clean, ok := org.Detail(*s, most)
+	if *s = clean; !ok {
+		w.add(field, fmt.Sprintf("ใส่ข้อความที่มีตัวอักษรหรือตัวเลข ไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
+	}
+}
+
+func (w *wrongDetails) needed(field string, s *string, most int) {
+	if clean, ok := org.Detail(s, most); !ok || clean == nil {
+		w.add(field, fmt.Sprintf("ใส่ข้อความ ไม่เกิน %d ตัวอักษร", most))
+	} else {
+		*s = *clean
+	}
+}
+
+func (w *wrongDetails) code(field string, s **string, known func(string) bool) {
+	if *s != nil && **s == "" {
+		*s = nil
+	}
+	if *s != nil && !known(**s) {
+		w.add(field, "ไม่รู้จักตัวเลือกนี้ เลือกใหม่ หรือเว้นว่างถ้าไม่ทราบ")
+	}
+}
+
+// number is a number with its unit: both or none.
+func (w *wrongDetails) number(field, unitField string, n, unit **string, units map[string]bool) {
+	w.code(unitField, unit, func(c string) bool { return units[c] })
+	if *n != nil && strings.TrimSpace(**n) == "" {
+		*n = nil
+	}
+	if *n != nil {
+		clean := strings.TrimLeft(strings.TrimSpace(**n), "0")
+		if strings.Contains(clean, ".") {
+			clean = strings.TrimRight(strings.TrimRight(clean, "0"), ".")
+		}
+		if strings.HasPrefix(clean, ".") {
+			clean = "0" + clean
+		}
+		if !amount.MatchString(strings.TrimSpace(**n)) || clean == "" {
+			w.add(field, "ใส่ตัวเลขมากกว่า 0 ทศนิยมไม่เกิน 6 ตำแหน่ง หรือเว้นว่างถ้าไม่ทราบ")
+			return
+		}
+		*n = &clean
+	}
+	if *n == nil && *unit != nil {
+		w.add(field, "ใส่ตัวเลขให้คู่กับหน่วย หรือเว้นว่างทั้งคู่ถ้าไม่ทราบ")
+	} else if *n != nil && *unit == nil {
+		w.add(unitField, "เลือกหน่วยให้คู่กับตัวเลข")
+	}
+}
+
+// clean gives the form as it would be saved, and the number of each ingredient in the register: nil when it is not there.
+func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDetails, confirm bool) (_ catalogapi.ProductDetails, ids []*int64, wrong wrongDetails, err error) {
+	lists, err := s.drugs.ListCodes(ctx, r)
+	if err != nil {
+		return d, nil, nil, err
+	}
+	if wrong.needed("tradeName", &d.TradeName, 200); strings.ContainsFunc(d.TradeName, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
+		wrong.add("tradeName", "ใส่ชื่อหลักเป็นภาษาอังกฤษ ส่วนชื่อไทยใส่ที่ช่องชื่อไทย")
+	}
+	wrong.text("nameTh", &d.NameTh, 200)
+	wrong.text("genericName", &d.GenericName, 500)
+	wrong.text("strengthText", &d.StrengthText, 500)
+	wrong.text("manufacturer", &d.Manufacturer, 200)
+	wrong.text("registrationNo", &d.RegistrationNo, 100)
+	wrong.needed("baseUnit", &d.BaseUnit, 50)
+	wrong.code("dosageForm", &d.DosageForm, func(c string) bool { return lists.DosageForms[c] })
+	wrong.code("route", &d.Route, func(c string) bool { return slices.Contains(routes, c) })
+	wrong.code("kind", &d.Kind, func(c string) bool { return slices.Contains(kinds, c) })
+	wrong.code("legalClass", &d.LegalClass, func(c string) bool { return lists.LegalClasses[c] && c != "unknown" }) // "look at the registration" is no class
+	isDrug := d.Kind != nil && *d.Kind == drugKind
+	switch {
+	case !isDrug && d.LegalClass != nil:
+		wrong.add("legalClass", "ใส่ประเภทยาได้เฉพาะสินค้าที่เป็นยา")
+	case confirm && d.Kind == nil:
+		wrong.add("kind", "ระบุชนิดก่อนยืนยัน")
+	case confirm && isDrug && d.LegalClass == nil:
+		wrong.add("legalClass", "ระบุประเภทยาก่อนยืนยัน")
+	}
+	ids, err = s.cleanIngredients(ctx, r, &d, lists, isDrug, &wrong)
+	return d, ids, wrong, err
+}
+
+func (s *Service) cleanIngredients(ctx context.Context, r db.Reader, d *catalogapi.ProductDetails, lists drugref.Codes, isDrug bool, wrong *wrongDetails) ([]*int64, error) {
+	some := d.IngredientsKnown == catalogapi.IngredientsPartial || d.IngredientsKnown == catalogapi.IngredientsComplete
+	switch {
+	case !d.IngredientsKnown.Valid():
+		wrong.add("ingredientsKnown", "เลือกว่าไม่ทราบ ไม่มีตัวยา รู้ไม่ครบ หรือครบ")
+	case isDrug && d.IngredientsKnown == catalogapi.IngredientsNone:
+		wrong.add("ingredientsKnown", "ยาต้องมีตัวยา ถ้าไม่รู้ให้เลือกไม่ทราบ")
+	case some && len(d.Ingredients) == 0:
+		wrong.add("ingredients", "ใส่ตัวยาอย่างน้อย 1 รายการ หรือเลือกว่าไม่ทราบ")
+	case !some && len(d.Ingredients) > 0:
+		wrong.add("ingredients", "มีรายการตัวยาอยู่ ให้เลือกว่าครบหรือรู้ไม่ครบ หรือเอารายการออก")
+	}
+	var codes []string
+	for _, i := range d.Ingredients {
+		if i.Code != nil {
+			codes = append(codes, *i.Code)
+		}
+	}
+	found, err := s.drugs.FindIngredients(ctx, r, nil, codes)
+	if err != nil {
+		return nil, err
+	}
+	d.Ingredients = append([]catalogapi.ProductIngredient{}, d.Ingredients...) // Write may run again with what was typed
+	ids, seen := make([]*int64, len(d.Ingredients)), map[int64]bool{}
+	for n := range d.Ingredients {
+		i, field := &d.Ingredients[n], fmt.Sprintf("ingredients.%d.", n)
+		if i.Code == nil {
+			if wrong.text(field+"name", &i.Name, 200); i.Name == nil {
+				wrong.add(field+"name", "เลือกตัวยาจากทะเบียน หรือพิมพ์ชื่อถ้าไม่มีในทะเบียน")
+			}
+		} else if at := slices.IndexFunc(found, func(f drugref.Ingredient) bool { return f.Code == *i.Code }); at < 0 {
+			wrong.add(field+"code", "ไม่มีตัวยานี้ในทะเบียน")
+		} else if f := &found[at]; seen[f.Main] {
+			wrong.add(field+"code", "ตัวยานี้มีในรายการแล้ว")
+		} else {
+			seen[f.Main], ids[n], i.Name = true, &f.ID, &f.Name
+		}
+		wrong.number(field+"strength", field+"strengthUnit", &i.Strength, &i.StrengthUnit, lists.StrengthUnits)
+		wrong.number(field+"perAmount", field+"perUnit", &i.PerAmount, &i.PerUnit, lists.StrengthUnits)
+		if i.Strength == nil && i.PerAmount != nil {
+			wrong.add(field+"strength", "ใส่ความแรงก่อนใส่ว่าต่อเท่าใด")
+		}
+	}
+	return ids, nil
+}

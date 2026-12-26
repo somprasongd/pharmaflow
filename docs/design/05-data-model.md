@@ -24,6 +24,8 @@
 - ชื่อและเลขใบประกอบถูกทำให้สะอาดที่เดียวตอนรับเข้า (`internal/modules/org/text.go`): NFC เว้นวรรคเดียว ตัดอักขระที่มองไม่เห็นหรือกลับทิศ และรวมสิ่งที่พิมพ์ได้หลายแบบแต่เห็นเหมือนกัน คือสระแอ สระอำ และลำดับสระกับวรรณยุกต์ โดยเรียงพยัญชนะ สระ แล้ววรรณยุกต์ ตาม [Unicode Standard 17.0 ข้อ 16.1](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-16/) · ฐานข้อมูลเทียบชื่อด้วยกติกาเดียวกัน (`org.plain_text`) จึงซ้ำไม่ได้แม้เขียนมาทางอื่น การทดสอบเทียบสองที่นี้ทุกตัวอักษรของ Unicode
 
 ## สินค้า
+**สร้างแล้วเฉพาะของที่ร้านเพิ่มเอง** (migration 00028): product, product_ingredient และ product_unit บางช่อง ช่องใดมีจริงดูเครื่องหมาย ✓ ใน [13](13-central-catalogue.md) ข้อ 3 ที่เหลือในหัวข้อนี้ที่ขึ้นต้นด้วย product, shop_product และ shop_category ยังเป็นแบบ
+
 - **legal_category**: name, legal_class, goes_to_ky9/10/11 · **shop_category**: name, parent_id
 - **product**: ช่องครบอยู่ใน [13](13-central-catalogue.md) ข้อ 3 · item_id + item_revision_id (รายการกลางฉบับที่คัดลอกมา ว่าง = ร้านเพิ่มเอง ซ้ำได้), kind (null = ยังไม่ระบุ ขายไม่ได้) พร้อมผู้ระบุและเภสัชกรที่ตรวจ, legal_class, tax_type, default_sale_qty, sale_note, ky11_flag, tramadol_type (ไม่ใช่/สูตรเดี่ยวเม็ด/สูตรผสมเม็ด/อื่น, null = ไม่ทราบ), tablets_per_base และ bottles_per_base (null = ไม่ทราบ), content_amount + unit (ปริมาณในหนึ่งขวด ต่อหน่วยฐาน = bottles_per_base × content_amount, null = ไม่ทราบ), infant_formula (null = ไม่ทราบ), no_label, merged_into_id (สินค้าซ้ำที่รวมแล้ว)
 - **shop_product** (ต่อสาขา): shop_id, product_id, last_cost, reorder_point, max_qty, fixture_id?, shelf_no?, shelf_order?, default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่เปิดขาย

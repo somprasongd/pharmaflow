@@ -525,6 +525,62 @@ paths:
             application/pdf: { schema: { type: string, format: binary } }
         default:
           $ref: "#/components/responses/Problem"
+  /api/products:
+    post:
+      tags: [catalog]
+      operationId: addProduct
+      x-permission: edit-products
+      summary: Add a product that the shop describes itself. Every shop of the group has it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductAdd" }
+      responses:
+        "201":
+          description: The product was added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}:
+    get:
+      tags: [catalog]
+      operationId: getProduct
+      x-permission: edit-products
+      summary: One product as the form shows it, and whether it can be sold
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/change:
+    post:
+      tags: [catalog]
+      operationId: changeProduct
+      x-permission: edit-products
+      summary: Save a product as the form shows it
+      description: >-
+        Every change but one of the Thai name, manufacturer or base unit takes back what a pharmacist confirmed, and a drug
+        cannot be sold until one confirms it again
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductChange" }
+      responses:
+        "204":
+          description: Saved, or nothing to save. 409 changed when somebody saved after the form was read
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -960,3 +1016,79 @@ components:
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
         theme: { type: string, description: An id in design-system/tokens.mjs }
         colorMode: { $ref: "#/components/schemas/ColorMode" }
+    ProductAdd:
+      type: object
+      required: [confirm, details]
+      properties:
+        confirm: { type: boolean, description: As in ProductChange }
+        details: { $ref: "#/components/schemas/ProductDetails" }
+    ProductAdded:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+    ProductChange:
+      type: object
+      required: [version, confirm, details]
+      properties:
+        version: { type: integer, format: int32, description: The one that came with the form }
+        confirm:
+          type: boolean
+          description: "true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs"
+        details: { $ref: "#/components/schemas/ProductDetails" }
+    ProductDetails:
+      type: object
+      description: "Null: not known"
+      required: [kind, legalClass, tradeName, nameTh, genericName, strengthText, dosageForm, route, isKit, ingredientsKnown, ingredients, manufacturer, registrationNo, baseUnit]
+      properties:
+        kind: { type: [string, "null"], description: "drug, herbal, medical_supply, supplement, food, cosmetic, household or other. Null: not said yet, and it cannot be sold" }
+        legalClass: { type: [string, "null"], description: "Only of a drug: a code of the central data, such as dangerous. Null: not known, and it cannot be sold" }
+        tradeName: { type: string, description: In English }
+        nameTh: { type: [string, "null"], description: Another name to find it by }
+        genericName: { type: [string, "null"] }
+        strengthText: { type: [string, "null"], description: As the box says }
+        dosageForm: { type: [string, "null"], description: A code of the central data }
+        route: { type: [string, "null"], description: "oral, oromucosal, topical, eye, ear, nasal, inhaled, vaginal, rectal, injection or other" }
+        isKit: { type: boolean, description: Several drugs in one pack }
+        ingredientsKnown: { $ref: "#/components/schemas/IngredientsKnown" }
+        ingredients:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/ProductIngredient" }
+        manufacturer: { type: [string, "null"] }
+        registrationNo: { type: [string, "null"] }
+        baseUnit: { type: string, description: "The smallest unit that is sold, such as a tablet" }
+    IngredientsKnown:
+      type: string
+      enum: [unknown, none, partial, complete]
+      x-enum-varnames: [IngredientsUnknown, IngredientsNone, IngredientsPartial, IngredientsComplete]
+      description: "unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are"
+    ProductIngredient:
+      type: object
+      required: [code, name, strength, strengthUnit, perAmount, perUnit]
+      properties:
+        code: { type: [string, "null"], description: "The number in the register, such as ING-00000. Null: it is not in the register, and cannot be checked" }
+        name: { type: [string, "null"], description: "Needed without a code. With one, the server puts the name of the register here" }
+        strength: { type: [string, "null"], description: "A number above 0 as text, such as 0.5: of the ingredient, never of its salt. Null: not known" }
+        strengthUnit: { type: [string, "null"], description: A code of the central data }
+        perAmount: { type: [string, "null"], description: "5 for 125 mg in 5 mL. Null: in one of the base unit" }
+        perUnit: { type: [string, "null"], description: A code of the central data }
+    Product:
+      type: object
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        details: { $ref: "#/components/schemas/ProductDetails" }
+        canSell: { type: boolean, description: "Whether what is known of the product lets it be sold. What a branch has open comes later" }
+        cannotSellBecause:
+          type: array
+          description: Empty when it can be sold
+          items: { $ref: "#/components/schemas/CannotSell" }
+        needsPharmacist: { type: boolean, description: "A pharmacist has to look at it, also when it can be sold until then" }
+        checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed" }
+    CannotSell:
+      type: string
+      enum: [kind_unknown, legal_class_unknown, not_confirmed]
+      x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed]
+      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it"
