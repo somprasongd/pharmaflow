@@ -113,6 +113,29 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	return id, err
 }
 
+const hasProduct = `-- name: HasProduct :one
+select exists (select from catalog.product p where p.id = $1)
+`
+
+func (q *Queries) HasProduct(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasProduct, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasReorderPoint = `-- name: HasReorderPoint :one
+select catalog.has_reorder_point($1)::boolean
+`
+
+// In any shop of the group. Lock the product first, as who sets one does.
+func (q *Queries) HasReorderPoint(ctx context.Context, product int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasReorderPoint, product)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listIngredients = `-- name: ListIngredients :many
 select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
 from catalog.product_ingredient i where i.product_id = $1 order by i.position
@@ -154,6 +177,87 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 	return items, nil
 }
 
+const listProducts = `-- name: ListProducts :many
+with x as not materialized (
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, s.id is not null as in_shop, s.suspended, s.storage_place,
+    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
+    (starts_with(lower(p.trade_name), lower($1::text)) or starts_with(lower(p.name_th), lower($1::text))) is not true as is_later
+  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $2::bigint
+)
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, u.name as base_unit
+from x join catalog.product_unit u on u.product_id = x.id and u.is_base
+where (cardinality($3::text[]) = 0 or x.id in (select catalog.find_products($3::text[])))
+  and ($4::text is null or x.kind = $4::text)
+  and case $5::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+    when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
+  and ($6::bigint is null or (x.is_later, lower(x.trade_name), x.id) > (select a.is_later, lower(a.trade_name), a.id from x a where a.id = $6::bigint))
+order by x.is_later, lower(x.trade_name), x.id limit $7::integer
+`
+
+type ListProductsParams struct {
+	Typed  string
+	Shop   int64
+	Words  []string
+	Kind   *string
+	Status string
+	After  *int64
+	Most   int32
+}
+
+type ListProductsRow struct {
+	ID           int64
+	TradeName    string
+	NameTh       *string
+	GenericName  *string
+	StrengthText *string
+	Kind         *string
+	LegalClass   *string
+	StoragePlace *string
+	CannotSell   []string
+	BaseUnit     string
+}
+
+// A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
+// begins with what was typed come first. after: the last product of the page before.
+func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
+	rows, err := q.db.Query(ctx, listProducts,
+		arg.Typed,
+		arg.Shop,
+		arg.Words,
+		arg.Kind,
+		arg.Status,
+		arg.After,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProductsRow
+	for rows.Next() {
+		var i ListProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.Kind,
+			&i.LegalClass,
+			&i.StoragePlace,
+			&i.CannotSell,
+			&i.BaseUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProduct = `-- name: LockProduct :exec
 select p.id from catalog.product p where p.id = $1 for no key update
 `
@@ -164,16 +268,23 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.kind, p.was_drug, p.named_like_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
-  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit
-from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base where p.id = $1
+select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
+  s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
+  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell
+from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = $2
 `
+
+type ReadProductParams struct {
+	Shop int64
+	ID   int64
+}
 
 type ReadProductRow struct {
 	ID                  int64
 	Kind                *string
 	WasDrug             bool
-	NamedLikeDrug       bool
 	LegalClass          *string
 	CheckedAt           pgtype.Timestamptz
 	TradeName           string
@@ -189,17 +300,22 @@ type ReadProductRow struct {
 	RegistrationNo      *string
 	Version             int32
 	BaseUnit            string
+	ShopVersion         *int32
+	StoragePlace        *string
+	ReorderPoint        *int32
+	Suspended           *bool
+	SuspendedReason     *string
+	CannotSell          []string
 }
 
-// With its base unit: every product has one.
-func (q *Queries) ReadProduct(ctx context.Context, id int64) (ReadProductRow, error) {
-	row := q.db.QueryRow(ctx, readProduct, id)
+// With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
+func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadProductRow, error) {
+	row := q.db.QueryRow(ctx, readProduct, arg.Shop, arg.ID)
 	var i ReadProductRow
 	err := row.Scan(
 		&i.ID,
 		&i.Kind,
 		&i.WasDrug,
-		&i.NamedLikeDrug,
 		&i.LegalClass,
 		&i.CheckedAt,
 		&i.TradeName,
@@ -215,6 +331,12 @@ func (q *Queries) ReadProduct(ctx context.Context, id int64) (ReadProductRow, er
 		&i.RegistrationNo,
 		&i.Version,
 		&i.BaseUnit,
+		&i.ShopVersion,
+		&i.StoragePlace,
+		&i.ReorderPoint,
+		&i.Suspended,
+		&i.SuspendedReason,
+		&i.CannotSell,
 	)
 	return i, err
 }
@@ -239,9 +361,35 @@ type RenameBaseUnitParams struct {
 	Product int64
 }
 
-// Nothing is counted in it yet. The job that adds stock must stop this once there is any (PRD-04).
+// Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+// any (PRD-04).
 func (q *Queries) RenameBaseUnit(ctx context.Context, arg RenameBaseUnitParams) error {
 	_, err := q.db.Exec(ctx, renameBaseUnit, arg.Name, arg.By, arg.Product)
+	return err
+}
+
+const saveInShop = `-- name: SaveInShop :exec
+insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)
+values ($1, $2, $3, $4::bigint, $4::bigint)
+on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point,
+  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by
+`
+
+type SaveInShopParams struct {
+	Product      int64
+	StoragePlace *string
+	ReorderPoint *int32
+	By           int64
+}
+
+// Also begins to sell it here.
+func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
+	_, err := q.db.Exec(ctx, saveInShop,
+		arg.Product,
+		arg.StoragePlace,
+		arg.ReorderPoint,
+		arg.By,
+	)
 	return err
 }
 
@@ -304,6 +452,30 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.Manufacturer,
 		arg.RegistrationNo,
 		arg.ID,
+	)
+	return err
+}
+
+const suspend = `-- name: Suspend :exec
+update catalog.shop_product s set suspended = $1::text is not null, suspended_reason = $1::text,
+  version = s.version + 1, updated_at = now(), updated_by = $2::bigint
+where s.shop_id = $3::bigint and s.product_id = $4
+`
+
+type SuspendParams struct {
+	Reason  *string
+	By      int64
+	Shop    int64
+	Product int64
+}
+
+// No reason: it is sold again.
+func (q *Queries) Suspend(ctx context.Context, arg SuspendParams) error {
+	_, err := q.db.Exec(ctx, suspend,
+		arg.Reason,
+		arg.By,
+		arg.Shop,
+		arg.Product,
 	)
 	return err
 }

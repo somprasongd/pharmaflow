@@ -61,6 +61,10 @@ type door struct {
 // because a trigger, an aggregate or another function may call it. A reviewer checks every line. An ordinary function
 // that such a function calls runs as the owner too and is not listed, so a change there needs the same care.
 var doors = map[string]door{
+	"catalog.find_products(text[])": {"ead7886daf740687df30ac3034d54c194a90a7bcd0d8b63aff9a23aea98baf35",
+		"only the numbers of the products of the group of this transaction that have the words. The caller reads the products under row security (PRD-01/S13)"},
+	"catalog.has_reorder_point(bigint)": {"8f668ea11f89c62e61c806b8e60858846caad08ab65a263da57607189a83800f",
+		"only yes or no: whether any shop of the group of this transaction has a reorder point for a product. Not which shop, and always no for a product of another group (PRD-01/S16)"},
 	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
 		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
 	"org.shops_of(bigint)": {"e64203e74732ae4ffbed5d46f97a6a52bcfba5abac99febac604a6d80303987e",
