@@ -129,6 +129,11 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 	return out, nil
 }
 
+func (h handlers) ListTrace(ctx context.Context, r orgapi.ListTraceRequestObject) (orgapi.ListTraceResponseObject, error) {
+	page, err := h.s.trace(ctx, CallerOf(ctx).Actor, r.Params)
+	return orgapi.ListTrace200JSONResponse(page), err
+}
+
 func (h handlers) RenameDevice(ctx context.Context, r orgapi.RenameDeviceRequestObject) (orgapi.RenameDeviceResponseObject, error) {
 	return orgapi.RenameDevice204Response{}, h.s.renameDevice(ctx, CallerOf(ctx).Actor, r.Id, r.Body.Version, r.Body.Name)
 }
