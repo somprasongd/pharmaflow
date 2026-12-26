@@ -357,6 +357,20 @@ paths:
               schema: { $ref: "#/components/schemas/TracePage" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/pending:
+    get:
+      tags: [report]
+      operationId: listPending
+      x-permission: person
+      summary: What waits for somebody in this shop, only what the caller may do. Counted anew each time, so what is done is gone
+      responses:
+        "200":
+          description: One entry for each kind of work, the urgent ones first. A kind without work is not here
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PendingWork" } }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device/color-mode:
     post:
       tags: [org]
@@ -1689,6 +1703,15 @@ components:
         version: { type: integer, format: int32, description: Of ProductInShop }
         suspend: { type: boolean, description: "false: sell it again" }
         reason: { type: string, description: Why. Needed both ways }
+    PendingWork:
+      type: object
+      required: [kind, title, isUrgent, count, openAt]
+      properties:
+        kind: { type: string, description: "Such as product.waiting. A later version has more" }
+        title: { type: string, description: In Thai }
+        isUrgent: { type: boolean, description: "Something cannot go on until it is done, such as a sale" }
+        count: { type: [integer, "null"], format: int64, description: "Null: it could not be read. Show that it is not known, never 0 or nothing" }
+        openAt: { type: string, description: "The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted" }
     ProductVersion:
       type: object
       required: [version]
