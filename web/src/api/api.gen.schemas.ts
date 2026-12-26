@@ -523,6 +523,15 @@ export interface SettingChange {
   value: string;
 }
 
+export type UnconfirmedTopicMissingItem = typeof UnconfirmedTopicMissingItem[keyof typeof UnconfirmedTopicMissingItem];
+
+
+export const UnconfirmedTopicMissingItem = {
+  answer: 'answer',
+  letterNo: 'letterNo',
+  file: 'file',
+} as const;
+
 export interface UnconfirmedSource {
   name: string;
   url: string;
@@ -550,7 +559,29 @@ export interface UnconfirmedSwitch {
   reason: string | null;
 }
 
+/**
+ * The one before is a wrong file, it is not whole or cannot be read, or this is one more page
+ */
+export type UnconfirmedFileReason = typeof UnconfirmedFileReason[keyof typeof UnconfirmedFileReason];
+
+
+export const UnconfirmedFileReason = {
+  wrong_file: 'wrong_file',
+  incomplete: 'incomplete',
+  more: 'more',
+} as const;
+
+export interface UnconfirmedFile {
+  /** At /api/files/authority_answer/{id} */
+  id: number;
+  /** Why there is another one. Null: the first */
+  reason: UnconfirmedFileReason | null;
+  attachedBy: string;
+  attachedAt: string;
+}
+
 export interface UnconfirmedAnswered {
+  id: number;
   answer: UnconfirmedAnswerKind;
   /**
      * Only of a conditional answer
@@ -569,6 +600,8 @@ export interface UnconfirmedAnswered {
   message: string;
   savedBy: string;
   savedAt: string;
+  /** The last one first. None is ever taken away */
+  files: UnconfirmedFile[];
 }
 
 export interface UnconfirmedTopic {
@@ -590,8 +623,10 @@ export interface UnconfirmedTopic {
   isOpen: boolean;
   /** What the last answer says. Null: the shop has none yet. It confirms nothing by itself */
   lastAnswer: UnconfirmedAnswerKind | null;
-  /** The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters */
+  /** The last answer is that it may be done, perhaps under a condition, and nothing is missing of it. It says that there is a letter, and never that something is legal */
   isConfirmed: boolean;
+  /** What the last answer still needs. Empty when that is only that it may not be done */
+  missing: UnconfirmedTopicMissingItem[];
   /** Who opened or closed it last. Null: nobody ever did */
   lastChange: UnconfirmedSwitch | null;
   /** The last one first, and that one counts */
@@ -1074,6 +1109,15 @@ export type ChangeShopLogoParams = {
   replaces: number;
 };
 
+export type AttachToUnconfirmedParams = {
+  /** The id of the answer */
+  answer: number;
+  /** The id of the last file that the page shows with it, or 0 when there is none */
+  after: number;
+  /** Only when there is a file already */
+  reason?: UnconfirmedFileReason;
+};
+
 export type ListTraceParams = {
   /** From this moment on */
   since?: string;
@@ -1083,8 +1127,6 @@ export type ListTraceParams = {
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
-  /** true: only what no pharmacist has checked as it is now, the strictest legal class first */
-  unchecked?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30

@@ -223,7 +223,7 @@ func TestTwoChangeTheLogo(t *testing.T) {
 // The last one began while there was room, and another one took it. The logo is as it was seen, so only the count refuses.
 func TestTooManyLogosAtOnce(t *testing.T) {
 	l := withLogos(t)
-	for i := range logosOfPerson - 1 {
+	for i := range filesOfPerson - 1 {
 		if got := l.change(t, at(1, boss), l.now(t, 1, boss), i+1); got != "<nil>" {
 			t.Fatal(got)
 		}
@@ -240,7 +240,7 @@ func TestTooManyLogosAtOnce(t *testing.T) {
 		}
 	}, picture(t, 51)}
 	got, saved := said(l.ChangeLogo(t.Context(), at(1, boss), l.shelf, 0, late)), rows(t, l.owner, "select count(*)::text from platform.file_object")
-	if got != "too_many_logos" || saved != fmt.Sprint(logosOfPerson) || l.now(t, 1, boss) != 0 {
+	if got != "too_many_logos" || saved != fmt.Sprint(filesOfPerson) || l.now(t, 1, boss) != 0 {
 		t.Errorf("SYS-01/S27 one more that began before: %s, %s logos were saved", got, saved)
 	}
 }
@@ -256,7 +256,7 @@ func TestTooManyLogos(t *testing.T) {
 		}
 	}
 	for _, who := range []int64{boss, both} {
-		for i := range logosOfPerson {
+		for i := range filesOfPerson {
 			if got := send(at(1, who)); got != "<nil>" {
 				t.Fatalf("SYS-01/S27 logo %d of %d: %s", i+1, who, got)
 			}

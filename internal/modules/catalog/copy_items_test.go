@@ -250,6 +250,21 @@ func TestCopyAndConfirm(t *testing.T) {
 	changeAll(t, s, there[0], "[] true")
 }
 
+func TestCopyWithTheNameOfADrug(t *testing.T) {
+	for _, confirm := range []bool{false, true} {
+		s, d, item := setupItems(t)
+		id := item("MADE-UP-ITEM-3")
+		exec(t, d.Owner, "update drugref.item_revision set registration_no = 'mu 5/6' where id = (select current_revision_id from drugref.item where code = 'MADE-UP-ITEM-3')")
+		got, there := copiedAs(t, s, pharmacist, confirm, true, ptr("ชิ้น"), id)
+		if got != "added" || state(read(t, s, owner, there[0])) != "[named_like_drug] true" {
+			t.Fatalf("PRD-03/S31 copied, confirmed %v: %s %v", confirm, got, there)
+		}
+		if got := change(t, s, pharmacist, there[0], true, func(*details) {}); got != "<nil>" || state(read(t, s, owner, there[0])) != "[] false" {
+			t.Errorf("PRD-03/S31 confirmed after it was seen: %s %s", got, state(read(t, s, owner, there[0])))
+		}
+	}
+}
+
 func TestCopyAgain(t *testing.T) {
 	s, d, item := setupItems(t)
 	id := item("PART")

@@ -110,6 +110,9 @@ var shown = map[string]string{
 	"org.shop_option_answer.option_id":   "a number: which topic",
 	"org.shop_option_answer.answer":      "one of three words",
 	"org.shop_option_answer.answered_on": "the day of an answer",
+	"org.shop_option_file.answer_id":     "a number: which answer",
+	"org.shop_option_file.file_id":       "a number: which file, and nothing of what it shows",
+	"org.shop_option_file.reason":        "one of three words",
 
 	"catalog.product.item_id":              "a number of the central data",
 	"catalog.product.item_revision_id":     "a number of the central data",

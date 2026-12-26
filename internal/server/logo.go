@@ -16,22 +16,29 @@ import (
 
 var errUploadSlow = problem.New(problem.Unavailable, "upload_slow", "ได้รับไฟล์ไม่ครบในเวลาที่กำหนด ดูว่าเครือข่ายใช้ได้แล้วส่งใหม่")
 
-// logoAPI takes the logo of a shop. It is not in the module org, because the generated code there holds a whole request in
-// memory before anybody looks at it.
-type logoAPI struct {
+// uploadAPI takes the files of the module org: the logo of a shop, and the letters with answers. It is not in that module,
+// because the generated code there holds a whole request in memory before anybody looks at it.
+type uploadAPI struct {
 	staff *org.Service
 	shelf *files.Shelf
-	// limit is how long the picture may take to arrive. It holds one of the places of files.MostStored meanwhile.
+	// limit is how long a file may take to arrive. It holds one of the places of files.MostStored meanwhile.
 	limit time.Duration
 }
 
-func (l logoAPI) Register(r fiber.Router) { r.Post("/api/shop/logo/change", l.change) }
+func (l uploadAPI) Register(r fiber.Router) {
+	r.Post("/api/shop/logo/change", func(c fiber.Ctx) error { return l.receive(c, l.logo) })
+	r.Post("/api/unconfirmed/answer/attach", func(c fiber.Ctx) error { return l.receive(c, l.letter) })
+}
 
-func (l logoAPI) change(c fiber.Ctx) error {
+func (l uploadAPI) receive(c fiber.Ctx, take func(c fiber.Ctx, file io.Reader) error) error {
 	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(l.limit)); err != nil {
 		return err
 	}
-	err := l.take(c)
+	var file io.Reader = bytes.NewReader(nil)
+	if body := c.Request().BodyStream(); body != nil {
+		file = arriving{body}
+	}
+	err := take(c, file)
 	if err != nil {
 		readRest(c)
 		return err
@@ -39,16 +46,23 @@ func (l logoAPI) change(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (l logoAPI) take(c fiber.Ctx) error {
+func (l uploadAPI) logo(c fiber.Ctx, picture io.Reader) error {
 	seen, err := strconv.ParseInt(c.Query("replaces"), 10, 64)
 	if err != nil {
 		return errMalformed
 	}
-	var picture io.Reader = bytes.NewReader(nil)
-	if body := c.Request().BodyStream(); body != nil {
-		picture = arriving{body}
-	}
 	return l.staff.ChangeLogo(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, seen, picture)
+}
+
+func (l uploadAPI) letter(c fiber.Ctx, file io.Reader) error {
+	to := org.Attachment{Reason: c.Query("reason")}
+	var err, second error
+	to.Answer, err = strconv.ParseInt(c.Query("answer"), 10, 64)
+	to.After, second = strconv.ParseInt(c.Query("after"), 10, 64)
+	if err != nil || second != nil {
+		return errMalformed
+	}
+	return l.staff.AttachToAnswer(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, to, file)
 }
 
 // readRest throws away what is left of a refused file, no more than the size of a whole one and only until the read
