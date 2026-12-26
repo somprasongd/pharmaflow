@@ -173,15 +173,15 @@ func TestPagesAndFilters(t *testing.T) {
 
 func TestManyEntries(t *testing.T) {
 	d, pools := setup(t)
-	// Six in ten are of shop 1. Each save has two rows.
+	// Six in ten are of shop 1, and four of those by person 8. Each save has two rows.
 	exec(t, pools.Owner, `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, action, change, entity, entity_id, created_at, write_id)
-		select 1, 1, case when i % 10 < 6 then 1 else 2 end, 7, 'quiet.added', 'insert', 'stock.quiet', i, '2026-12-01'::timestamptz + i * interval '1 minute', 1000 + i from generate_series(1, 20000) i, generate_series(1, 2);
+		select 1, 1, case when i % 10 < 6 then 1 else 2 end, case when i % 5000 = 1 then 8 else 7 end, 'quiet.added', 'insert', 'stock.quiet', i, '2026-12-01'::timestamptz + i * interval '1 minute', 1000 + i from generate_series(1, 20000) i, generate_series(1, 2);
 		analyze platform.audit_log`)
 	old := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	// It counts what PostgreSQL fetches from the table and by its indexes, not how long that takes.
 	const count = `select pg_stat_get_xact_tuples_returned(c.oid) + (select sum(pg_stat_get_xact_tuples_fetched(i)) from
 		(select c.oid union all select indexrelid from pg_index where indrelid = c.oid) x (i))::bigint from pg_class c where c.oid = 'platform.audit_log'::regclass`
-	cheap := func(name string, q audit.Question) (first []audit.Save) {
+	cheap := func(name string, saves int, q audit.Question) (first []audit.Save) {
 		t.Helper()
 		if err := d.Read(t.Context(), one, func(ctx context.Context, r db.Reader) error {
 			var before, after int64
@@ -190,14 +190,14 @@ func TestManyEntries(t *testing.T) {
 			}
 			for range 7 { // PostgreSQL may choose another plan after five
 				all, next, err := audit.OfShop(ctx, r, show, q)
-				if first = all; err != nil || len(all) != 30 || next == "" {
+				if first = all; err != nil || len(all) != saves || (next == "") != (saves < 30) {
 					t.Errorf("SYS-06/S33 %s: %d saves, %q %v", name, len(all), next, err)
 				}
 			}
 			if err := r.QueryRow(ctx, count).Scan(&after); err != nil {
 				return err
 			}
-			if n := (after - before) / 7; n < 60 || n > 1500 { // 30 saves of 2 rows, one of 250, and what the check of each reads
+			if n := (after - before) / 7; n < int64(saves) || n > 1500 { // 30 saves of 2 rows, one of 250, and what the check of each reads
 				t.Errorf("SYS-06/S33 %s: %d rows for one page", name, n)
 			}
 			return nil
@@ -206,14 +206,17 @@ func TestManyEntries(t *testing.T) {
 		}
 		return first
 	}
-	cheap("the first page", audit.Question{})
-	cheap("a late page", audit.Question{Page: fmt.Sprint(old.UnixMicro(), "-0")})
-	cheap("an old time", audit.Question{Until: &old})
+	cheap("the first page", 30, audit.Question{})
+	cheap("a late page", 30, audit.Question{Page: fmt.Sprint(old.UnixMicro(), "-0")})
+	rare, nobody := int64(8), int64(9)
+	cheap("somebody who did little", 4, audit.Question{Staff: &rare})
+	cheap("somebody who did nothing", 0, audit.Question{Staff: &nobody})
+	cheap("an old time", 30, audit.Question{Until: &old})
 
 	if err := change(t, d, one, "quiet.added", "", "insert into stock.quiet select 1, i from generate_series(1, 250) i"); err != nil {
 		t.Fatal(err)
 	}
-	all := cheap("after a large save", audit.Question{Since: &old})
+	all := cheap("after a large save", 30, audit.Question{Since: &old})
 	if len(all[0].Entries) != 100 || all[0].MoreRows != 150 || all[0].Entries[99].ID != 100 || len(all[1].Entries) != 2 || all[1].MoreRows != 0 {
 		t.Errorf("SYS-06/S34 %d entries and %d more", len(all[0].Entries), all[0].MoreRows)
 	}

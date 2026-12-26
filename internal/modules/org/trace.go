@@ -43,7 +43,8 @@ var traced = map[string]tracedTable{
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
 		{"permission", "สิทธิ์", orgapi.FieldRight}, {"allowed", "ให้ทำได้", orgapi.FieldYesNo}}},
 	"org.device": {orgapi.TraceKindDevice, "เครื่อง", "id", []tracedField{
-		{"code", "รหัสเครื่อง", orgapi.FieldText}, {"name", "ชื่อเครื่อง", orgapi.FieldText}, {"revoked_at", "เลิกใช้เมื่อ", orgapi.FieldTime}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
+		{"code", "รหัสเครื่อง", orgapi.FieldText}, {"name", "ชื่อเครื่อง", orgapi.FieldText}, {"revoked_at", "เพิกถอนเมื่อ", orgapi.FieldTime},
+		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
 	"org.device_session": {orgapi.TraceKindDevice, "การเข้าใช้ของเครื่อง", "device_id", []tracedField{
 		{"staff_id", "เข้าใช้ด้วยบัญชีของ", personField}, {"ended_at", "ออกเมื่อ", orgapi.FieldTime}, {"ended_by", "คนที่ให้ออก", personField}}},
 
@@ -83,14 +84,8 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 		}
 	}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		now, err := orgdb.New(r).Working(ctx, who.Staff)
-		if db.NoRow(err) {
-			return errSignedOut
-		} else if err != nil {
+		if _, err := readAuthority(ctx, orgdb.New(r), who.Staff); err != nil {
 			return err
-		}
-		if personOf(now).rights()[ManageShop] == "" {
-			return ErrForbidden
 		}
 		saves, next, err := audit.OfShop(ctx, r, showable, q)
 		if errors.Is(err, audit.ErrPage) {

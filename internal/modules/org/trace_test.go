@@ -40,7 +40,7 @@ func traceOf(t *testing.T, s *Service, who db.Actor, p orgapi.ListTraceParams) s
 func about(kind orgapi.TraceKind) orgapi.ListTraceParams { return orgapi.ListTraceParams{About: &kind} }
 
 func TestTraceOfAShop(t *testing.T) {
-	s, owner, _, second := shopWithTwoTills(t)
+	s, owner, first, second := shopWithTwoTills(t)
 	who := on(1, boss, 1)
 	must := func(err error) {
 		t.Helper()
@@ -87,12 +87,19 @@ func TestTraceOfAShop(t *testing.T) {
 		t.Errorf("SYS-06/S31 %v", err)
 	}
 
+	_, err := s.revokeDevice(t.Context(), device(t, s, first), first, 2, "หายสมมติ", "owner-1", phrase)
+	must(err)
+	got, _, _ := strings.Cut(traceOf(t, s, who, about(orgapi.TraceKindDevice)), "\n")
+	if !strings.Contains(got, `{"after":null,"before":null,"isKept":false,"label":"คนที่เพิกถอน","type":"text"}`) || strings.Count(got, "หายสมมติ") != 1 || strings.Count(got, `"label"`) != 3 {
+		t.Errorf("SYS-06/S36 a revoked device: %s", got)
+	}
+
 	// Numbers that are nowhere else, to look for in the answer.
 	exec(t, owner, "update platform.audit_log set write_id = write_id + 7770000; alter table platform.audit_log alter column id restart with 8880000; alter table org.staff_permission alter column id restart with 9990000")
 	must(change(t, s, who, helper, rights(true, "refund", "sell")))
 	out, err := s.trace(t.Context(), who, orgapi.ListTraceParams{})
 	text, _ := json.Marshal(out)
-	if err != nil || len(out.Saves) != 6 || regexp.MustCompile(`777\d{4}|888\d{4}|999\d{4}`).Match(clock.ReplaceAll(text, nil)) {
+	if err != nil || len(out.Saves) != 7 || regexp.MustCompile(`777\d{4}|888\d{4}|999\d{4}`).Match(clock.ReplaceAll(text, nil)) {
 		t.Errorf("SYS-06/S36 a number of the database is in %s %v", text, err)
 	}
 

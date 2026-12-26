@@ -14,14 +14,9 @@ func (s *Service) unlock(ctx context.Context, at Session, staff int64, pin strin
 	if !pinForm.MatchString(pin) {
 		return badPIN("pin", msgPINForm)
 	}
-	who := db.Actor{Shop: at.Shop, Staff: staff, Device: at.Device}
-	return s.try(ctx, who, byUnlock, pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
+	at.Staff = staff
+	return s.try(ctx, at, byUnlock, pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
 		q := orgdb.New(tx)
-		if _, err := q.LockSession(ctx, at.id); db.NoRow(err) { // another browser became this device meanwhile
-			return errSignedOut
-		} else if err != nil {
-			return err
-		}
 		if err := q.LockScreens(ctx, orgdb.LockScreensParams{Why: "next_person", Device: at.Device}); err != nil {
 			return err
 		}
@@ -62,7 +57,9 @@ func (s *Service) lockScreen(ctx context.Context, at Session) (l lockScreen, err
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := orgdb.New(r)
 		d, err := q.ReadDevice(ctx, at.Device)
-		if err != nil {
+		if db.NoRow(err) { // revoked after the guard let it in
+			return errSignedOut
+		} else if err != nil {
 			return err
 		}
 		l.device = d.Name
@@ -118,7 +115,9 @@ func (s *Service) me(ctx context.Context, who Caller) (m myself, err error) {
 		if m.shop, err = q.ShopName(ctx); err != nil {
 			return err
 		}
-		if m.device, err = q.ReadDevice(ctx, who.Device); err != nil {
+		if m.device, err = q.ReadDevice(ctx, who.Device); db.NoRow(err) {
+			return errSignedOut
+		} else if err != nil {
 			return err
 		}
 		m.look, err = readLook(ctx, q, who.Device)

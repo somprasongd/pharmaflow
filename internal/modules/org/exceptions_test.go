@@ -17,6 +17,7 @@ var notInTrace = map[string]string{
 	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
 	"org.staff_permission.staff_id":      "a number. The answer has the name of the person",
 	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
+	"org.device.revoked_reason":          "the entry has it as the reason",
 	"org.device_session.device_id":       "a number. The answer has the name of the device",
 	"org.device_session.token_hash":      "lets someone in",
 }
