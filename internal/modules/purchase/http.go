@@ -102,3 +102,8 @@ func (h handlers) ConfirmGoodsReceipt(ctx context.Context, r purchaseapi.Confirm
 	done, err := h.s.confirmReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 	return purchaseapi.ConfirmGoodsReceipt200JSONResponse(done), err
 }
+
+func (h handlers) AcceptGoodsReceiptLine(ctx context.Context, r purchaseapi.AcceptGoodsReceiptLineRequestObject) (purchaseapi.AcceptGoodsReceiptLineResponseObject, error) {
+	state, err := h.s.acceptLine(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+	return purchaseapi.AcceptGoodsReceiptLine200JSONResponse(state), err
+}

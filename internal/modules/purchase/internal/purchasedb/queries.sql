@@ -83,28 +83,28 @@ select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint an
 
 -- name: ReadReceipt :one
 select r.id, r.status, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
-  coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, purchase.is_future(r.received_date)::boolean as is_future
+  coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, r.bill_total, purchase.is_future(r.received_date)::boolean as is_future
 from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status <> 'discarded';
 
 -- name: IsDiscarded :one
 select exists (select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status = 'discarded');
 
 -- name: ListReceiptLines :many
-select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.line_total, l.line_discount, l.cost_net, l.lot_no,
+select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
   coalesce(to_char(l.mfg_date, 'YYYY-MM-DD'), '')::text as made_on, coalesce(to_char(l.exp_date, 'YYYY-MM-DD'), '')::text as expires_on
 from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = sqlc.arg(receipt) order by l.position;
 
 -- name: SaveReceipt :exec
 update purchase.goods_receipt r set supplier_id = sqlc.narg(supplier), bill_no = sqlc.narg(bill_no), received_date = sqlc.narg(received_on)::text::date, due_date = sqlc.narg(due_on)::text::date,
-  tax_mode = nullif(sqlc.arg(tax_mode)::text, 'unknown'), vat_rate = sqlc.narg(vat_rate), bill_discount = sqlc.narg(bill_discount), version = r.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+  tax_mode = nullif(sqlc.arg(tax_mode)::text, 'unknown'), vat_rate = sqlc.narg(vat_rate), bill_discount = sqlc.narg(bill_discount), bill_total = sqlc.narg(bill_total), version = r.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
 -- name: SaveReceiptLine :exec
-insert into purchase.goods_receipt_line as l (receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, line_total, line_discount, lot_no, mfg_date, exp_date, created_by, updated_by)
-values (sqlc.arg(receipt), sqlc.arg(position), sqlc.arg(product), sqlc.narg(unit), sqlc.narg(unit_name), sqlc.narg(unit_factor), sqlc.narg(base_unit), sqlc.narg(qty), sqlc.narg(free_qty), sqlc.narg(line_total), sqlc.narg(line_discount),
+insert into purchase.goods_receipt_line as l (receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, unit_price, line_total, line_discount, lot_no, mfg_date, exp_date, created_by, updated_by)
+values (sqlc.arg(receipt), sqlc.arg(position), sqlc.arg(product), sqlc.narg(unit), sqlc.narg(unit_name), sqlc.narg(unit_factor), sqlc.narg(base_unit), sqlc.narg(qty), sqlc.narg(free_qty), sqlc.narg(unit_price), sqlc.narg(line_total), sqlc.narg(line_discount),
   sqlc.narg(lot_no), sqlc.narg(made_on)::text::date, sqlc.narg(expires_on)::text::date, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (shop_id, receipt_id, position) do update set product_id = excluded.product_id, unit_id = excluded.unit_id, unit_name = excluded.unit_name, unit_factor = excluded.unit_factor, base_unit = excluded.base_unit,
-  qty = excluded.qty, free_qty = excluded.free_qty, line_total = excluded.line_total, line_discount = excluded.line_discount, lot_no = excluded.lot_no, mfg_date = excluded.mfg_date, exp_date = excluded.exp_date,
+  qty = excluded.qty, free_qty = excluded.free_qty, unit_price = excluded.unit_price, line_total = excluded.line_total, line_discount = excluded.line_discount, lot_no = excluded.lot_no, mfg_date = excluded.mfg_date, exp_date = excluded.exp_date,
   updated_at = now(), updated_by = excluded.updated_by;
 
 -- name: DropReceiptLines :exec
@@ -115,15 +115,16 @@ delete from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigi
 update purchase.goods_receipt r set status = 'discarded', updated_at = now(), updated_by = sqlc.arg(by)::bigint where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
 -- name: SaveCost :exec
-update purchase.goods_receipt_line l set cost_net = sqlc.narg(cost)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
+update purchase.goods_receipt_line l set cost_net = sqlc.narg(cost)::bigint, is_cost_unusual = sqlc.narg(is_cost_unusual)::boolean, updated_at = now(), updated_by = sqlc.arg(by)::bigint where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
 
 -- name: ConfirmReceipt :one
 -- The next number of this device: org.LockRights lets one command of a device go on at a time, and the table refuses a
 -- number twice. The month is the one of the Thai day of today. The version stays: it is of what was confirmed.
+-- confirmed_at is the moment after stock.Lock, not when the transaction began: ReceivedBefore needs the order of the stock.
 with this as (select purchase.period_now()::text as period)
 update purchase.goods_receipt r set status = 'confirmed', vat_registered = sqlc.narg(vat_registered), vat_rate = sqlc.narg(vat_rate), device_code = sqlc.arg(device)::text, period = this.period,
   running_no = (select coalesce(max(o.running_no), 0) + 1 from purchase.goods_receipt o where o.shop_id = r.shop_id and o.device_code = sqlc.arg(device)::text and o.period = this.period),
-  confirmed_at = now(), confirmed_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+  confirmed_at = clock_timestamp(), confirmed_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) returning r.receipt_no::text;
 
 -- name: ListReceipts :many
@@ -139,3 +140,39 @@ select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesc
 from purchase.goods_receipt r join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and r.id <> sqlc.arg(but) and r.supplier_id = sqlc.arg(supplier)::bigint and purchase.name_key(r.bill_no) = purchase.name_key(sqlc.arg(bill_no)::text)
 order by r.id desc;
+
+-- name: ReceivedBefore :many
+-- What this shop received of these products in receipts that it confirmed, from any supplier. No row: never. last is the
+-- receipt confirmed last in which it was bought, and most the one with the most of it. Quantities are in the base unit. What
+-- only came free cost nothing, so it says nothing about the cost. last_qty 0: never bought.
+with one as materialized (
+  select l.product_id, l.receipt_id, r.confirmed_at, sum((l.qty + l.free_qty)::bigint * l.unit_factor) as qty, array_agg(l.unit_id) as units,
+    sum((l.qty + l.free_qty)::bigint * l.unit_factor) filter (where l.qty > 0 or l.cost_net > 0) as bought,
+    sum(l.cost_net) filter (where l.qty > 0 or l.cost_net > 0) as cost, bool_and(l.cost_net is not null) filter (where l.qty > 0 or l.cost_net > 0) as is_known
+  from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+  where l.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and l.product_id = any (sqlc.arg(products)::bigint[])
+  group by l.product_id, l.receipt_id, r.confirmed_at)
+select p.product_id, coalesce(last.receipt_id, 0)::bigint as last_id, coalesce(last.bought, 0)::bigint as last_qty, coalesce(last.cost, 0)::bigint as last_cost, coalesce(last.is_known, false)::boolean as is_cost_known,
+  most.receipt_id as most_id, most.qty::bigint as most_qty, (select array_agg(distinct u.id) from one o, unnest(o.units) u (id) where o.product_id = p.product_id)::bigint[] as units
+from (select distinct o.product_id from one o) p
+  join lateral (select o.receipt_id, o.qty from one o where o.product_id = p.product_id order by o.qty desc, o.receipt_id limit 1) most on true
+  left join lateral (select o.receipt_id, o.bought, o.cost, o.is_known from one o where o.product_id = p.product_id and o.bought > 0 order by o.confirmed_at desc, o.receipt_id desc limit 1) last on true;
+
+-- name: ListAccepted :many
+select a.id, a.line_id, a.kind, a.seen, a.created_at, a.created_by from purchase.goods_receipt_accepted a where a.shop_id = sqlc.arg(shop)::bigint and a.receipt_id = sqlc.arg(receipt) order by a.id;
+
+-- name: Accept :exec
+insert into purchase.goods_receipt_accepted (receipt_id, line_id, kind, seen, created_by) values (sqlc.arg(receipt), sqlc.narg(line), sqlc.arg(kind), sqlc.arg(seen), sqlc.arg(by)::bigint);
+
+-- name: DropAccepted :exec
+-- Those that do not hold any more when the receipt is confirmed. The audit log keeps them.
+delete from purchase.goods_receipt_accepted a where a.shop_id = sqlc.arg(shop)::bigint and a.receipt_id = sqlc.arg(receipt) and a.id <> all (sqlc.arg(but)::bigint[]);
+
+-- name: ListTold :many
+-- What this person got to know about the costs of these products in the last 24 hours, in any draft.
+select t.product_id, t.unit_costs from purchase.goods_receipt_told t
+where t.shop_id = sqlc.arg(shop)::bigint and t.created_by = sqlc.arg(staff)::bigint and t.product_id = any (sqlc.arg(products)::bigint[]) and t.created_at > now() - interval '24 hours'
+order by t.id;
+
+-- name: Tell :exec
+insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit_costs), sqlc.arg(by)::bigint);

@@ -321,6 +321,39 @@ func (all prices) cheapest(l soldLine, asMember, byQuantity bool) (best *linePri
 	return best
 }
 
+// Retail is what the shop asks everybody for one of a unit.
+type Retail struct {
+	ID     int64 // of the row that says so: another price is another row
+	Unit   Unit
+	Satang int64
+}
+
+// RetailOf gives what the shop of the transaction asks now for those of these units that are in use, the smallest unit
+// first. One without a price is not there.
+func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, err error) {
+	ids, q := make([]int64, len(units)), catalogdb.New(r)
+	for i, u := range units {
+		ids[i] = u.ID
+	}
+	now, err := q.Clock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: r.Actor().Shop, Units: ids, At: now})
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range prices(rows).at(now.Time) {
+		if u := units[slices.Index(ids, p.ProductUnitID)]; p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && !u.IsRetired {
+			all = append(all, Retail{p.ID, u, *p.PriceSatang})
+		}
+	}
+	slices.SortFunc(all, func(a, b Retail) int {
+		return cmp.Or(cmp.Compare(a.Unit.Factor, b.Unit.Factor), cmp.Compare(a.Unit.ID, b.Unit.ID))
+	})
+	return all, nil
+}
+
 // productPrices is what the page with the prices of a product shows, also a unit without any.
 func (s *Service) productPrices(ctx context.Context, who db.Actor, product int64) (out catalogapi.ProductPrices, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {

@@ -11,6 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accept = `-- name: Accept :exec
+insert into purchase.goods_receipt_accepted (receipt_id, line_id, kind, seen, created_by) values ($1, $2, $3, $4, $5::bigint)
+`
+
+type AcceptParams struct {
+	Receipt int64
+	Line    *int64
+	Kind    string
+	Seen    string
+	By      int64
+}
+
+func (q *Queries) Accept(ctx context.Context, arg AcceptParams) error {
+	_, err := q.db.Exec(ctx, accept,
+		arg.Receipt,
+		arg.Line,
+		arg.Kind,
+		arg.Seen,
+		arg.By,
+	)
+	return err
+}
+
 const addLicense = `-- name: AddLicense :one
 insert into purchase.supplier_license (supplier_id, license_no, expires_on, created_by, updated_by)
 values ($1, $2, $3::text::date, $4::bigint, $4::bigint) returning id
@@ -73,7 +96,7 @@ const confirmReceipt = `-- name: ConfirmReceipt :one
 with this as (select purchase.period_now()::text as period)
 update purchase.goods_receipt r set status = 'confirmed', vat_registered = $1, vat_rate = $2, device_code = $3::text, period = this.period,
   running_no = (select coalesce(max(o.running_no), 0) + 1 from purchase.goods_receipt o where o.shop_id = r.shop_id and o.device_code = $3::text and o.period = this.period),
-  confirmed_at = now(), confirmed_by = $4::bigint, updated_at = now(), updated_by = $4::bigint
+  confirmed_at = clock_timestamp(), confirmed_by = $4::bigint, updated_at = now(), updated_by = $4::bigint
 from this where r.shop_id = $5::bigint and r.id = $6 returning r.receipt_no::text
 `
 
@@ -88,6 +111,7 @@ type ConfirmReceiptParams struct {
 
 // The next number of this device: org.LockRights lets one command of a device go on at a time, and the table refuses a
 // number twice. The month is the one of the Thai day of today. The version stays: it is of what was confirmed.
+// confirmed_at is the moment after stock.Lock, not when the transaction began: ReceivedBefore needs the order of the stock.
 func (q *Queries) ConfirmReceipt(ctx context.Context, arg ConfirmReceiptParams) (string, error) {
 	row := q.db.QueryRow(ctx, confirmReceipt,
 		arg.VatRegistered,
@@ -126,6 +150,22 @@ type DiscardReceiptParams struct {
 
 func (q *Queries) DiscardReceipt(ctx context.Context, arg DiscardReceiptParams) error {
 	_, err := q.db.Exec(ctx, discardReceipt, arg.By, arg.Shop, arg.ID)
+	return err
+}
+
+const dropAccepted = `-- name: DropAccepted :exec
+delete from purchase.goods_receipt_accepted a where a.shop_id = $1::bigint and a.receipt_id = $2 and a.id <> all ($3::bigint[])
+`
+
+type DropAcceptedParams struct {
+	Shop    int64
+	Receipt int64
+	But     []int64
+}
+
+// Those that do not hold any more when the receipt is confirmed. The audit log keeps them.
+func (q *Queries) DropAccepted(ctx context.Context, arg DropAcceptedParams) error {
+	_, err := q.db.Exec(ctx, dropAccepted, arg.Shop, arg.Receipt, arg.But)
 	return err
 }
 
@@ -232,6 +272,51 @@ func (q *Queries) IsLicenseRetired(ctx context.Context, arg IsLicenseRetiredPara
 	return column_1, err
 }
 
+const listAccepted = `-- name: ListAccepted :many
+select a.id, a.line_id, a.kind, a.seen, a.created_at, a.created_by from purchase.goods_receipt_accepted a where a.shop_id = $1::bigint and a.receipt_id = $2 order by a.id
+`
+
+type ListAcceptedParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+type ListAcceptedRow struct {
+	ID        int64
+	LineID    *int64
+	Kind      string
+	Seen      string
+	CreatedAt pgtype.Timestamptz
+	CreatedBy int64
+}
+
+func (q *Queries) ListAccepted(ctx context.Context, arg ListAcceptedParams) ([]ListAcceptedRow, error) {
+	rows, err := q.db.Query(ctx, listAccepted, arg.Shop, arg.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAcceptedRow
+	for rows.Next() {
+		var i ListAcceptedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LineID,
+			&i.Kind,
+			&i.Seen,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLicenses = `-- name: ListLicenses :many
 select l.id, l.license_no, coalesce(to_char(l.expires_on, 'YYYY-MM-DD'), '')::text as expires_on, coalesce(purchase.is_expired(l.expires_on), false)::boolean as is_expired, (l.retired_at is not null)::boolean as is_retired
 from purchase.supplier_license l where l.supplier_id = $1 order by l.retired_at is not null, l.expires_on desc nulls first, l.id desc
@@ -273,7 +358,7 @@ func (q *Queries) ListLicenses(ctx context.Context, supplier int64) ([]ListLicen
 }
 
 const listReceiptLines = `-- name: ListReceiptLines :many
-select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.line_total, l.line_discount, l.cost_net, l.lot_no,
+select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
   coalesce(to_char(l.mfg_date, 'YYYY-MM-DD'), '')::text as made_on, coalesce(to_char(l.exp_date, 'YYYY-MM-DD'), '')::text as expires_on
 from purchase.goods_receipt_line l where l.shop_id = $1::bigint and l.receipt_id = $2 order by l.position
 `
@@ -284,20 +369,22 @@ type ListReceiptLinesParams struct {
 }
 
 type ListReceiptLinesRow struct {
-	ID           int64
-	ProductID    int64
-	UnitID       *int64
-	UnitName     *string
-	UnitFactor   *int32
-	BaseUnit     *string
-	Qty          *int32
-	FreeQty      *int32
-	LineTotal    *int64
-	LineDiscount *int64
-	CostNet      *int64
-	LotNo        *string
-	MadeOn       string
-	ExpiresOn    string
+	ID            int64
+	ProductID     int64
+	UnitID        *int64
+	UnitName      *string
+	UnitFactor    *int32
+	BaseUnit      *string
+	Qty           *int32
+	FreeQty       *int32
+	UnitPrice     *int64
+	LineTotal     *int64
+	LineDiscount  *int64
+	CostNet       *int64
+	IsCostUnusual *bool
+	LotNo         *string
+	MadeOn        string
+	ExpiresOn     string
 }
 
 func (q *Queries) ListReceiptLines(ctx context.Context, arg ListReceiptLinesParams) ([]ListReceiptLinesRow, error) {
@@ -318,9 +405,11 @@ func (q *Queries) ListReceiptLines(ctx context.Context, arg ListReceiptLinesPara
 			&i.BaseUnit,
 			&i.Qty,
 			&i.FreeQty,
+			&i.UnitPrice,
 			&i.LineTotal,
 			&i.LineDiscount,
 			&i.CostNet,
+			&i.IsCostUnusual,
 			&i.LotNo,
 			&i.MadeOn,
 			&i.ExpiresOn,
@@ -453,6 +542,44 @@ func (q *Queries) ListSuppliers(ctx context.Context, arg ListSuppliersParams) ([
 	return items, nil
 }
 
+const listTold = `-- name: ListTold :many
+select t.product_id, t.unit_costs from purchase.goods_receipt_told t
+where t.shop_id = $1::bigint and t.created_by = $2::bigint and t.product_id = any ($3::bigint[]) and t.created_at > now() - interval '24 hours'
+order by t.id
+`
+
+type ListToldParams struct {
+	Shop     int64
+	Staff    int64
+	Products []int64
+}
+
+type ListToldRow struct {
+	ProductID int64
+	UnitCosts string
+}
+
+// What this person got to know about the costs of these products in the last 24 hours, in any draft.
+func (q *Queries) ListTold(ctx context.Context, arg ListToldParams) ([]ListToldRow, error) {
+	rows, err := q.db.Query(ctx, listTold, arg.Shop, arg.Staff, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListToldRow
+	for rows.Next() {
+		var i ListToldRow
+		if err := rows.Scan(&i.ProductID, &i.UnitCosts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockReceipt = `-- name: LockReceipt :exec
 select from purchase.goods_receipt r where r.shop_id = $1::bigint and r.id = $2 for no key update
 `
@@ -480,7 +607,7 @@ func (q *Queries) LockSupplier(ctx context.Context, id int64) error {
 
 const readReceipt = `-- name: ReadReceipt :one
 select r.id, r.status, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
-  coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, purchase.is_future(r.received_date)::boolean as is_future
+  coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, r.bill_total, purchase.is_future(r.received_date)::boolean as is_future
 from purchase.goods_receipt r where r.shop_id = $1::bigint and r.id = $2 and r.status <> 'discarded'
 `
 
@@ -502,6 +629,7 @@ type ReadReceiptRow struct {
 	TaxMode      string
 	VatRate      *int32
 	BillDiscount *int64
+	BillTotal    *int64
 	IsFuture     bool
 }
 
@@ -521,6 +649,7 @@ func (q *Queries) ReadReceipt(ctx context.Context, arg ReadReceiptParams) (ReadR
 		&i.TaxMode,
 		&i.VatRate,
 		&i.BillDiscount,
+		&i.BillTotal,
 		&i.IsFuture,
 	)
 	return i, err
@@ -563,6 +692,69 @@ func (q *Queries) ReadSupplier(ctx context.Context, id int64) (ReadSupplierRow, 
 		&i.LicenseStatus,
 	)
 	return i, err
+}
+
+const receivedBefore = `-- name: ReceivedBefore :many
+with one as materialized (
+  select l.product_id, l.receipt_id, r.confirmed_at, sum((l.qty + l.free_qty)::bigint * l.unit_factor) as qty, array_agg(l.unit_id) as units,
+    sum((l.qty + l.free_qty)::bigint * l.unit_factor) filter (where l.qty > 0 or l.cost_net > 0) as bought,
+    sum(l.cost_net) filter (where l.qty > 0 or l.cost_net > 0) as cost, bool_and(l.cost_net is not null) filter (where l.qty > 0 or l.cost_net > 0) as is_known
+  from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+  where l.shop_id = $1::bigint and r.status = 'confirmed' and l.product_id = any ($2::bigint[])
+  group by l.product_id, l.receipt_id, r.confirmed_at)
+select p.product_id, coalesce(last.receipt_id, 0)::bigint as last_id, coalesce(last.bought, 0)::bigint as last_qty, coalesce(last.cost, 0)::bigint as last_cost, coalesce(last.is_known, false)::boolean as is_cost_known,
+  most.receipt_id as most_id, most.qty::bigint as most_qty, (select array_agg(distinct u.id) from one o, unnest(o.units) u (id) where o.product_id = p.product_id)::bigint[] as units
+from (select distinct o.product_id from one o) p
+  join lateral (select o.receipt_id, o.qty from one o where o.product_id = p.product_id order by o.qty desc, o.receipt_id limit 1) most on true
+  left join lateral (select o.receipt_id, o.bought, o.cost, o.is_known from one o where o.product_id = p.product_id and o.bought > 0 order by o.confirmed_at desc, o.receipt_id desc limit 1) last on true
+`
+
+type ReceivedBeforeParams struct {
+	Shop     int64
+	Products []int64
+}
+
+type ReceivedBeforeRow struct {
+	ProductID   int64
+	LastID      int64
+	LastQty     int64
+	LastCost    int64
+	IsCostKnown bool
+	MostID      int64
+	MostQty     int64
+	Units       []int64
+}
+
+// What this shop received of these products in receipts that it confirmed, from any supplier. No row: never. last is the
+// receipt confirmed last in which it was bought, and most the one with the most of it. Quantities are in the base unit. What
+// only came free cost nothing, so it says nothing about the cost. last_qty 0: never bought.
+func (q *Queries) ReceivedBefore(ctx context.Context, arg ReceivedBeforeParams) ([]ReceivedBeforeRow, error) {
+	rows, err := q.db.Query(ctx, receivedBefore, arg.Shop, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReceivedBeforeRow
+	for rows.Next() {
+		var i ReceivedBeforeRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.LastID,
+			&i.LastQty,
+			&i.LastCost,
+			&i.IsCostKnown,
+			&i.MostID,
+			&i.MostQty,
+			&i.Units,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const retireLicense = `-- name: RetireLicense :exec
@@ -671,19 +863,21 @@ func (q *Queries) SameBills(ctx context.Context, arg SameBillsParams) ([]SameBil
 }
 
 const saveCost = `-- name: SaveCost :exec
-update purchase.goods_receipt_line l set cost_net = $1::bigint, updated_at = now(), updated_by = $2::bigint where l.shop_id = $3::bigint and l.id = $4
+update purchase.goods_receipt_line l set cost_net = $1::bigint, is_cost_unusual = $2::boolean, updated_at = now(), updated_by = $3::bigint where l.shop_id = $4::bigint and l.id = $5
 `
 
 type SaveCostParams struct {
-	Cost *int64
-	By   int64
-	Shop int64
-	ID   int64
+	Cost          *int64
+	IsCostUnusual *bool
+	By            int64
+	Shop          int64
+	ID            int64
 }
 
 func (q *Queries) SaveCost(ctx context.Context, arg SaveCostParams) error {
 	_, err := q.db.Exec(ctx, saveCost,
 		arg.Cost,
+		arg.IsCostUnusual,
 		arg.By,
 		arg.Shop,
 		arg.ID,
@@ -708,8 +902,8 @@ func (q *Queries) SaveCreditDays(ctx context.Context, arg SaveCreditDaysParams) 
 
 const saveReceipt = `-- name: SaveReceipt :exec
 update purchase.goods_receipt r set supplier_id = $1, bill_no = $2, received_date = $3::text::date, due_date = $4::text::date,
-  tax_mode = nullif($5::text, 'unknown'), vat_rate = $6, bill_discount = $7, version = r.version + 1, updated_at = now(), updated_by = $8::bigint
-where r.shop_id = $9::bigint and r.id = $10
+  tax_mode = nullif($5::text, 'unknown'), vat_rate = $6, bill_discount = $7, bill_total = $8, version = r.version + 1, updated_at = now(), updated_by = $9::bigint
+where r.shop_id = $10::bigint and r.id = $11
 `
 
 type SaveReceiptParams struct {
@@ -720,6 +914,7 @@ type SaveReceiptParams struct {
 	TaxMode      string
 	VatRate      *int32
 	BillDiscount *int64
+	BillTotal    *int64
 	By           int64
 	Shop         int64
 	ID           int64
@@ -734,6 +929,7 @@ func (q *Queries) SaveReceipt(ctx context.Context, arg SaveReceiptParams) error 
 		arg.TaxMode,
 		arg.VatRate,
 		arg.BillDiscount,
+		arg.BillTotal,
 		arg.By,
 		arg.Shop,
 		arg.ID,
@@ -742,11 +938,11 @@ func (q *Queries) SaveReceipt(ctx context.Context, arg SaveReceiptParams) error 
 }
 
 const saveReceiptLine = `-- name: SaveReceiptLine :exec
-insert into purchase.goods_receipt_line as l (receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, line_total, line_discount, lot_no, mfg_date, exp_date, created_by, updated_by)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-  $12, $13::text::date, $14::text::date, $15::bigint, $15::bigint)
+insert into purchase.goods_receipt_line as l (receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, unit_price, line_total, line_discount, lot_no, mfg_date, exp_date, created_by, updated_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+  $13, $14::text::date, $15::text::date, $16::bigint, $16::bigint)
 on conflict (shop_id, receipt_id, position) do update set product_id = excluded.product_id, unit_id = excluded.unit_id, unit_name = excluded.unit_name, unit_factor = excluded.unit_factor, base_unit = excluded.base_unit,
-  qty = excluded.qty, free_qty = excluded.free_qty, line_total = excluded.line_total, line_discount = excluded.line_discount, lot_no = excluded.lot_no, mfg_date = excluded.mfg_date, exp_date = excluded.exp_date,
+  qty = excluded.qty, free_qty = excluded.free_qty, unit_price = excluded.unit_price, line_total = excluded.line_total, line_discount = excluded.line_discount, lot_no = excluded.lot_no, mfg_date = excluded.mfg_date, exp_date = excluded.exp_date,
   updated_at = now(), updated_by = excluded.updated_by
 `
 
@@ -760,6 +956,7 @@ type SaveReceiptLineParams struct {
 	BaseUnit     *string
 	Qty          *int32
 	FreeQty      *int32
+	UnitPrice    *int64
 	LineTotal    *int64
 	LineDiscount *int64
 	LotNo        *string
@@ -779,6 +976,7 @@ func (q *Queries) SaveReceiptLine(ctx context.Context, arg SaveReceiptLineParams
 		arg.BaseUnit,
 		arg.Qty,
 		arg.FreeQty,
+		arg.UnitPrice,
 		arg.LineTotal,
 		arg.LineDiscount,
 		arg.LotNo,
@@ -838,4 +1036,25 @@ func (q *Queries) StartReceipt(ctx context.Context, arg StartReceiptParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const tell = `-- name: Tell :exec
+insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values ($1, $2, $3, $4::bigint)
+`
+
+type TellParams struct {
+	Receipt   int64
+	Product   int64
+	UnitCosts string
+	By        int64
+}
+
+func (q *Queries) Tell(ctx context.Context, arg TellParams) error {
+	_, err := q.db.Exec(ctx, tell,
+		arg.Receipt,
+		arg.Product,
+		arg.UnitCosts,
+		arg.By,
+	)
+	return err
 }

@@ -8,11 +8,45 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for GoodsReceiptCheck.
+const (
+	CheckAmount   GoodsReceiptCheck = "amount"
+	CheckChanged  GoodsReceiptCheck = "changed"
+	CheckCost     GoodsReceiptCheck = "cost"
+	CheckPrice    GoodsReceiptCheck = "price"
+	CheckQuantity GoodsReceiptCheck = "quantity"
+	CheckTotal    GoodsReceiptCheck = "total"
+	CheckUnit     GoodsReceiptCheck = "unit"
+)
+
+// Valid indicates whether the value is a known member of the GoodsReceiptCheck enum.
+func (e GoodsReceiptCheck) Valid() bool {
+	switch e {
+	case CheckAmount:
+		return true
+	case CheckChanged:
+		return true
+	case CheckCost:
+		return true
+	case CheckPrice:
+		return true
+	case CheckQuantity:
+		return true
+	case CheckTotal:
+		return true
+	case CheckUnit:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GoodsReceiptStatus.
 const (
@@ -118,6 +152,9 @@ type FieldProblem struct {
 
 // GoodsReceipt defines model for GoodsReceipt.
 type GoodsReceipt struct {
+	// Checks What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
+	Checks GoodsReceiptChecks `json:"checks"`
+
 	// Costs Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs
 	Costs *[]*int64 `json:"costs,omitempty"`
 
@@ -125,7 +162,7 @@ type GoodsReceipt struct {
 	Details GoodsReceiptDetails `json:"details"`
 	Id      int64               `json:"id"`
 
-	// IsMoneyHidden true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last
+	// IsMoneyHidden true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last
 	IsMoneyHidden bool `json:"isMoneyHidden"`
 
 	// ReceiptNo Such as RC-2569-12-A-000001. Null: a draft
@@ -140,6 +177,18 @@ type GoodsReceipt struct {
 	Warnings GoodsReceiptWarnings `json:"warnings"`
 }
 
+// GoodsReceiptAccept defines model for GoodsReceiptAccept.
+type GoodsReceiptAccept struct {
+	// Line Which of details.lines, from 0. Null: the total of the bill
+	Line *int32 `json:"line"`
+
+	// Seen The one of GoodsReceiptChecked that the person saw
+	Seen string `json:"seen"`
+
+	// Version Of GoodsReceipt
+	Version int32 `json:"version"`
+}
+
 // GoodsReceiptChange defines model for GoodsReceiptChange.
 type GoodsReceiptChange struct {
 	// Details Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
@@ -147,6 +196,51 @@ type GoodsReceiptChange struct {
 
 	// Version Of GoodsReceipt
 	Version int32 `json:"version"`
+}
+
+// GoodsReceiptCheck cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
+type GoodsReceiptCheck string
+
+// GoodsReceiptChecked defines model for GoodsReceiptChecked.
+type GoodsReceiptChecked struct {
+	// AtConfirm Those that the caller gets no result of now, because they may not see costs: cost comes when they confirm their draft. Say so, and never show them as passed. Empty for a confirmed receipt
+	AtConfirm []GoodsReceiptCheck `json:"atConfirm"`
+
+	// Compared The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs
+	Compared *GoodsReceiptCompared `json:"compared,omitempty"`
+
+	// Seen Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt
+	Seen string `json:"seen"`
+
+	// Unchecked Those that cannot be told, because something is not known. Never show them as passed. A confirmed receipt keeps only that of the cost, for who may see costs
+	Unchecked []GoodsReceiptCheck `json:"unchecked"`
+
+	// Unusual Of a confirmed receipt: what was unusual, and who accepted it. Without the right to see costs nothing there says that cost or price was
+	Unusual []GoodsReceiptUnusual `json:"unusual"`
+}
+
+// GoodsReceiptChecks What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
+type GoodsReceiptChecks struct {
+	Bill GoodsReceiptChecked `json:"bill"`
+
+	// Lines One for each of details.lines
+	Lines []GoodsReceiptChecked `json:"lines"`
+}
+
+// GoodsReceiptCompared The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs
+type GoodsReceiptCompared struct {
+	// LastCost In satang, for all of lastQty
+	LastCost *int64 `json:"lastCost"`
+
+	// LastQty Of the base unit, the last time that it was bought
+	LastQty *int64 `json:"lastQty"`
+
+	// MostQty Of the base unit, in the receipt that had most of it
+	MostQty     *int64 `json:"mostQty"`
+	PriceFactor *int32 `json:"priceFactor"`
+
+	// PriceSatang What the shop asks for priceFactor of the base unit
+	PriceSatang *int64 `json:"priceSatang"`
 }
 
 // GoodsReceiptConfirm defines model for GoodsReceiptConfirm.
@@ -175,6 +269,9 @@ type GoodsReceiptDetails struct {
 
 	// BillNo Of the supplier, up to 100 characters
 	BillNo *string `json:"billNo"`
+
+	// BillTotal What the bill says at its end, with VAT. Only to check the lines with
+	BillTotal *int64 `json:"billTotal"`
 
 	// DueOn Such as 2026-12-31: when the shop has to pay
 	DueOn *string            `json:"dueOn"`
@@ -232,6 +329,9 @@ type GoodsReceiptLine struct {
 
 	// UnitName Such as a box
 	UnitName *string `json:"unitName"`
+
+	// UnitPrice Of one of the unit, before lineDiscount. Only to check lineTotal with
+	UnitPrice *int64 `json:"unitPrice"`
 }
 
 // GoodsReceiptPage defines model for GoodsReceiptPage.
@@ -261,6 +361,8 @@ type GoodsReceiptStarted struct {
 
 // GoodsReceiptState What a screen needs after saving a draft
 type GoodsReceiptState struct {
+	// Checks What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
+	Checks      GoodsReceiptChecks       `json:"checks"`
 	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
 
 	// Version For the next request
@@ -289,6 +391,17 @@ type GoodsReceiptUnitChange struct {
 	// Now Null: it is not used any more, and another has to be chosen
 	Now *GoodsReceiptUnit `json:"now"`
 	Was GoodsReceiptUnit  `json:"was"`
+}
+
+// GoodsReceiptUnusual defines model for GoodsReceiptUnusual.
+type GoodsReceiptUnusual struct {
+	AcceptedAt *time.Time `json:"acceptedAt"`
+
+	// AcceptedBy The name. Null: nobody yet
+	AcceptedBy *string `json:"acceptedBy"`
+
+	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
+	Check GoodsReceiptCheck `json:"check"`
 }
 
 // GoodsReceiptVersion defines model for GoodsReceiptVersion.
@@ -497,6 +610,9 @@ type ListSuppliersParams struct {
 // StartGoodsReceiptJSONRequestBody defines body for StartGoodsReceipt for application/json ContentType.
 type StartGoodsReceiptJSONRequestBody = GoodsReceiptStart
 
+// AcceptGoodsReceiptLineJSONRequestBody defines body for AcceptGoodsReceiptLine for application/json ContentType.
+type AcceptGoodsReceiptLineJSONRequestBody = GoodsReceiptAccept
+
 // ChangeGoodsReceiptJSONRequestBody defines body for ChangeGoodsReceipt for application/json ContentType.
 type ChangeGoodsReceiptJSONRequestBody = GoodsReceiptChange
 
@@ -538,6 +654,9 @@ type ServerInterface interface {
 	// GetGoodsReceipt One receipt
 	// (GET /api/goods-receipts/{id})
 	GetGoodsReceipt(c fiber.Ctx, id Id) error
+	// AcceptGoodsReceiptLine Say that everything unusual in one line of a draft, or in the total of its bill, is right
+	// (POST /api/goods-receipts/{id}/accept)
+	AcceptGoodsReceiptLine(c fiber.Ctx, id Id) error
 	// ChangeGoodsReceipt Save a whole draft in place of what it was
 	// (POST /api/goods-receipts/{id}/change)
 	ChangeGoodsReceipt(c fiber.Ctx, id Id) error
@@ -690,6 +809,35 @@ func (siw *ServerInterfaceWrapper) GetGoodsReceipt(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AcceptGoodsReceiptLine operation middleware
+func (siw *ServerInterfaceWrapper) AcceptGoodsReceiptLine(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AcceptGoodsReceiptLine(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1130,6 +1278,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/goods-receipts/:id/confirm", wrapper.ConfirmGoodsReceipt)
 
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/accept", wrapper.AcceptGoodsReceiptLine)
+
 }
 
 type ProblemJSONResponse Problem
@@ -1216,6 +1366,36 @@ type GetGoodsReceiptdefaultJSONResponse struct {
 }
 
 func (response GetGoodsReceiptdefaultJSONResponse) VisitGetGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AcceptGoodsReceiptLineRequestObject struct {
+	Id   Id `json:"id"`
+	Body *AcceptGoodsReceiptLineJSONRequestBody
+}
+
+type AcceptGoodsReceiptLineResponseObject interface {
+	VisitAcceptGoodsReceiptLineResponse(ctx fiber.Ctx) error
+}
+
+type AcceptGoodsReceiptLine200JSONResponse GoodsReceiptState
+
+func (response AcceptGoodsReceiptLine200JSONResponse) VisitAcceptGoodsReceiptLineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type AcceptGoodsReceiptLinedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AcceptGoodsReceiptLinedefaultJSONResponse) VisitAcceptGoodsReceiptLineResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1585,6 +1765,9 @@ type StrictServerInterface interface {
 	// GetGoodsReceipt One receipt
 	// (GET /api/goods-receipts/{id})
 	GetGoodsReceipt(ctx context.Context, request GetGoodsReceiptRequestObject) (GetGoodsReceiptResponseObject, error)
+	// AcceptGoodsReceiptLine Say that everything unusual in one line of a draft, or in the total of its bill, is right
+	// (POST /api/goods-receipts/{id}/accept)
+	AcceptGoodsReceiptLine(ctx context.Context, request AcceptGoodsReceiptLineRequestObject) (AcceptGoodsReceiptLineResponseObject, error)
 	// ChangeGoodsReceipt Save a whole draft in place of what it was
 	// (POST /api/goods-receipts/{id}/change)
 	ChangeGoodsReceipt(ctx context.Context, request ChangeGoodsReceiptRequestObject) (ChangeGoodsReceiptResponseObject, error)
@@ -1731,6 +1914,47 @@ func (sh *strictHandler) GetGoodsReceipt(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(GetGoodsReceiptResponseObject); ok {
 		if err := validResponse.VisitGetGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AcceptGoodsReceiptLine operation middleware
+func (sh *strictHandler) AcceptGoodsReceiptLine(ctx fiber.Ctx, id Id) error {
+	var request AcceptGoodsReceiptLineRequestObject
+
+	request.Id = id
+
+	var body AcceptGoodsReceiptLineJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AcceptGoodsReceiptLine(ctx.Context(), request.(AcceptGoodsReceiptLineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptGoodsReceiptLine")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AcceptGoodsReceiptLineResponseObject); ok {
+		if err := validResponse.VisitAcceptGoodsReceiptLineResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

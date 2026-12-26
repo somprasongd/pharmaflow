@@ -70,10 +70,13 @@ func shows(t *testing.T, s *Service, who db.Actor) string {
 
 const allSettings = "select concat_ws(' ', shop_id, key, value, version, updated_by) from org.shop_setting union all select concat_ws(' ', 'device', id, color_mode, version, updated_by) from org.device order by 1"
 
+// unusualTimes is what nobody set about the checks of a goods receipt (BUY-02/S15).
+const unusualTimes = `{"isSet":false,"key":"unusual_cost_times","value":"2","version":0},{"isSet":false,"key":"unusual_markup_times","value":"10","version":0},{"isSet":false,"key":"unusual_loss_times","value":"5","version":0},{"isSet":false,"key":"unusual_quantity_times","value":"10","version":0}`
+
 func TestSettings(t *testing.T) {
 	s, owner, _, _ := shopWithTwoTills(t)
 	who := on(1, manager, 1)
-	want := `{"colorMode":{"isSet":false,"value":"light","version":1},"shop":[{"isSet":false,"key":"theme","value":"mangosteen","version":0},{"isSet":false,"key":"pharmacist_lock_minutes","value":"2","version":0},{"isSet":false,"key":"other_lock_minutes","value":"10","version":0}],"theme":"mangosteen"}`
+	want := `{"colorMode":{"isSet":false,"value":"light","version":1},"shop":[{"isSet":false,"key":"theme","value":"mangosteen","version":0},{"isSet":false,"key":"pharmacist_lock_minutes","value":"2","version":0},{"isSet":false,"key":"other_lock_minutes","value":"10","version":0},` + unusualTimes + `],"theme":"mangosteen"}`
 	if got := shows(t, s, who); got != want {
 		t.Errorf("SYS-09/S1 nobody chose: %s", got)
 	}
@@ -85,7 +88,7 @@ func TestSettings(t *testing.T) {
 	if err := s.changeColorMode(t.Context(), who, "dark", 1); err != nil {
 		t.Errorf("SYS-09/S1 %v", err)
 	}
-	want = `{"colorMode":{"isSet":true,"value":"dark","version":2},"shop":[{"isSet":true,"key":"theme","value":"pandan","version":1},{"isSet":true,"key":"pharmacist_lock_minutes","value":"2","version":1},{"isSet":true,"key":"other_lock_minutes","value":"3","version":2}],"theme":"pandan"}`
+	want = `{"colorMode":{"isSet":true,"value":"dark","version":2},"shop":[{"isSet":true,"key":"theme","value":"pandan","version":1},{"isSet":true,"key":"pharmacist_lock_minutes","value":"2","version":1},{"isSet":true,"key":"other_lock_minutes","value":"3","version":2},` + unusualTimes + `],"theme":"pandan"}`
 	if got := shows(t, s, who); got != want {
 		t.Errorf("SYS-09/S1 somebody chose: %s", got)
 	}
@@ -107,6 +110,11 @@ func TestSettings(t *testing.T) {
 8 settings.color_mode_changed org.device 1 {"color_mode": null} {"color_mode": "dark"}`
 	if got := rows(t, owner, "select concat_ws(' ', staff_id, action, entity, shop_id, before, after) from platform.audit_log order by id"); got != entries {
 		t.Errorf("SYS-09/S12 got\n%s", got)
+	}
+	for _, key := range []string{costTimes, markupTimes, lossTimes, quantityTimes} {
+		if err := set(t, s, who, key, "3"); err != nil {
+			t.Errorf("BUY-02/S15 %s: %v", key, err)
+		}
 	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log order by 1"), "\n")
 	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "settings.") })
@@ -384,6 +392,36 @@ func TestWhoChangesSettings(t *testing.T) {
 		if try(sql) == nil {
 			t.Errorf("%s: allowed", name)
 		}
+	}
+}
+
+func TestUnusualTimes(t *testing.T) {
+	s, _, _, _ := shopWithTwoTills(t)
+	who := on(1, manager, 1)
+	of := func(actor db.Actor) string {
+		var times UnusualTimes
+		if err := s.db.Read(t.Context(), actor, func(ctx context.Context, r db.Reader) (err error) {
+			times, err = UnusualTimesOf(ctx, r)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(times)
+	}
+	for i, key := range []string{costTimes, markupTimes, lossTimes, quantityTimes} {
+		for _, value := range []string{"1", "21", "", "2.5", "0", "-3"} {
+			if err := set(t, s, who, key, value); said(err) != "invalid value" {
+				t.Errorf("BUY-02/S15 %s %q: %v", key, value, err)
+			}
+		}
+		for _, value := range []string{"2", "20", fmt.Sprint(i + 11)} {
+			if err := set(t, s, who, key, value); err != nil {
+				t.Errorf("BUY-02/S15 %s %q: %v", key, value, err)
+			}
+		}
+	}
+	if got, others := of(who), of(on(3, other, 3)); got != "{11 12 13 14}" || others != "{2 10 5 10}" {
+		t.Errorf("BUY-02/S15 this shop %s, another %s", got, others)
 	}
 }
 

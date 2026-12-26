@@ -27,8 +27,8 @@ const madeUpGoods = `insert into org.staff (organization_id, name) values (1, '�
 	insert into purchase.supplier (organization_id, name) values (1, 'สมมติ ค้าส่ง');
 	insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'กล่อง', 10, false)`
 
-const madeUpBill = `{"supplierId":1,"billNo":"MADE-UP 1","receivedOn":"2026-01-31","dueOn":null,"taxMode":"none","vatRate":null,"billDiscount":43219876,
-	"lines":[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","qty":10,"freeQty":0,"lineTotal":98765432,"lineDiscount":12345678,"lotNo":null,"madeOn":null,"expiresOn":null}]}`
+const madeUpBill = `{"supplierId":1,"billNo":"MADE-UP 1","receivedOn":"2026-01-31","dueOn":null,"taxMode":"none","vatRate":null,"billDiscount":43219876,"billTotal":null,
+	"lines":[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","qty":10,"freeQty":0,"unitPrice":null,"lineTotal":98765432,"lineDiscount":12345678,"lotNo":null,"madeOn":null,"expiresOn":null}]}`
 
 // money is what madeUpBill says, and the cost that comes from it.
 var money = regexp.MustCompile("98765432|12345678|43219876|43199878|431.?99878")
@@ -39,6 +39,9 @@ func at(shop, staff int64, key string) *client {
 	c.who.Device, c.key = shop, key
 	return c
 }
+
+// checksOfState are looked at in TestReceiptChecksThroughHTTP.
+var checksOfState = regexp.MustCompile(`"state":\{"checks":.*?,"unitChanges"`)
 
 func TestReceiptsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
@@ -95,7 +98,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},
 	} {
 		status, body := c.send(t, step.who, step.method, step.path, step.body)
-		if status != step.status || !strings.Contains(body, step.want) || money.MatchString(body) != step.money {
+		if status != step.status || !strings.Contains(checksOfState.ReplaceAllString(body, `"state":{"unitChanges"`), step.want) || money.MatchString(body) != step.money {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
 		if step.who.who.Staff == helper && strings.Contains(body, `"costs"`) {
@@ -113,6 +116,44 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 	if err := owner.QueryRow(t.Context(), "select string_agg(concat(reason, before, after, other_columns), ' ') from platform.audit_log").Scan(&log); err != nil || !strings.Contains(log, "MADE-UP 2") || money.MatchString(log) {
 		t.Errorf("BUY-01/S15 the log: %v %s", err, log)
 	}
+}
+
+func TestReceiptChecksThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if status, body := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, body)
+	}
+	if _, err := owner.Exec(t.Context(), madeUpGoods); err != nil {
+		t.Fatal(err)
+	}
+	const one, accept = "/api/goods-receipts/1", "/api/goods-receipts/1/accept"
+	bill := strings.NewReplacer(`"billTotal":null`, `"billTotal":87654321`, `"unitPrice":null`, `"unitPrice":76543219`).Replace(madeUpBill)
+	typed := regexp.MustCompile("87654321|76543219")
+	token := regexp.MustCompile(`"seen":"([0-9a-f]+)"`)
+	says := func(scenario string, who *client, method, path, body string, status int, want string, isShown bool) string {
+		t.Helper()
+		got, text := c.send(t, who, method, path, body)
+		if got != status || !strings.Contains(text, want) || typed.MatchString(text) != isShown {
+			t.Errorf("%s: %d %s, want %d %s", scenario, got, text, status, want)
+		}
+		return text
+	}
+	says("BUY-02/S5", at(1, boss, firstKey), "POST", "/api/goods-receipts", `{"details":`+bill+`}`, 200, `{"acceptedAt":null,"acceptedBy":null,"check":"amount"}`, false)
+	says("BUY-02/S13 the draft of another", at(1, helper, ""), "GET", one, "", 200, `"check":"total"`, false)
+	text := says("BUY-02/S13 who may", at(1, boss, ""), "GET", one, "", 200, `"compared"`, true)
+	seen := token.FindAllStringSubmatch(text, -1) // the bill, and then the line
+	if len(seen) != 2 {
+		t.Fatal(text)
+	}
+	line, total := `{"version":1,"line":0,"seen":"`+seen[1][1]+`"}`, `{"version":1,"line":null,"seen":"`+seen[0][1]+`"}`
+	says("BUY-02/S13 the draft of another", at(1, helper, ""), "POST", accept, line, 403, `"receipt_of_other"`, false)
+	says("BUY-02/S13 may not receive", at(1, seller, ""), "POST", accept, line, 403, "", false)
+	says("BUY-02/S13 not signed in", at(1, 0, ""), "POST", accept, line, 401, "", false)
+	says("BUY-02/S14 another shop", at(2, 4, ""), "POST", accept, line, 404, `"receipt_not_found"`, false)
+	says("BUY-02/S9 nobody accepted", at(1, boss, ""), "POST", one+"/confirm", `{"version":1,"sameBills":[]}`, 409, `"unusual"`, false)
+	says("BUY-02/S9 the line", at(1, boss, ""), "POST", accept, line, 200, `"check":"amount"`, false)
+	says("BUY-02/S9 the total", at(1, boss, ""), "POST", accept, total, 200, `"version":1`, false)
+	says("BUY-02/S9 it goes on", at(1, boss, ""), "POST", one+"/confirm", `{"version":1,"sameBills":[]}`, 200, `"receiptNo":"RC-`, false)
 }
 
 func TestBaseUnitOfReceivedGoods(t *testing.T) {
