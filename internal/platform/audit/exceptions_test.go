@@ -33,7 +33,7 @@ func init() {
 		"release", "document", "strength_unit", "unit_name", "dosage_form", "item_category", "ingredient",
 		"content", "content_revision", "content_change", "revision_document", "phrase", "language", "phrase_translation",
 		"legal_class", "label", "label_target", "label_line", "warning_topic", "warning", "warning_ingredient",
-		"warning_gap", "interaction", "interaction_pair", "interaction_gap", "legal_item", "legal_rule", "legal_exception",
+		"warning_gap", "interaction", "interaction_pair", "interaction_gap", "ingredient_alias", "dosage_form_alias", "drug_registration", "registration_ingredient", "registration_atc", "item", "item_revision", "item_ingredient", "item_unit", "item_barcode", "item_change", "legal_item", "legal_rule", "legal_exception",
 	} {
 		untraced["drugref."+table+": insert update delete"] = "only a migration changes it"
 	}
