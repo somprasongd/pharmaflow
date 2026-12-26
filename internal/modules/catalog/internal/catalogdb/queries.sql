@@ -2,10 +2,13 @@
 select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
 -- name: ReadProduct :one
--- With its base unit: every product has one.
-select p.id, p.kind, p.was_drug, p.named_like_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
-  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit
-from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base where p.id = sqlc.arg(id);
+-- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
+select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
+  s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
+  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell
+from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListIngredients :many
 select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
@@ -48,6 +51,45 @@ insert into catalog.product_unit (product_id, name, factor, is_base, created_by,
 values (sqlc.arg(product), sqlc.arg(name), 1, true, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
 
 -- name: RenameBaseUnit :exec
--- Nothing is counted in it yet. The job that adds stock must stop this once there is any (PRD-04).
+-- Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+-- any (PRD-04).
 update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name);
+
+-- name: HasReorderPoint :one
+-- In any shop of the group. Lock the product first, as who sets one does.
+select catalog.has_reorder_point(sqlc.arg(product))::boolean;
+
+-- name: HasProduct :one
+select exists (select from catalog.product p where p.id = sqlc.arg(id));
+
+-- name: ListProducts :many
+-- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
+-- begins with what was typed come first. after: the last product of the page before.
+with x as not materialized (
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, s.id is not null as in_shop, s.suspended, s.storage_place,
+    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
+    (starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text))) is not true as is_later
+  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
+)
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, u.name as base_unit
+from x join catalog.product_unit u on u.product_id = x.id and u.is_base
+where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[])))
+  and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
+  and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+    when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
+  and (sqlc.narg(after)::bigint is null or (x.is_later, lower(x.trade_name), x.id) > (select a.is_later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
+order by x.is_later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
+
+-- name: SaveInShop :exec
+-- Also begins to sell it here.
+insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)
+values (sqlc.arg(product), sqlc.narg(storage_place), sqlc.narg(reorder_point), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point,
+  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by;
+
+-- name: Suspend :exec
+-- No reason: it is sold again.
+update catalog.shop_product s set suspended = sqlc.narg(reason)::text is not null, suspended_reason = sqlc.narg(reason)::text,
+  version = s.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where s.shop_id = sqlc.arg(shop)::bigint and s.product_id = sqlc.arg(product);

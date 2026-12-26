@@ -42,7 +42,7 @@ var app = "pharmaflow_app" // the account of the server. The migrations have the
 // a schema or an extension. The owner of the tables may have had it only that once. A version that only adds extensions
 // names them, because it needs no right for those that the owner of the database already added. PostgreSQL itself
 // tells the test of db/S24 what belongs here.
-var needsCreate = map[int64][]string{}
+var needsCreate = map[int64][]string{29: {"pg_trgm"}}
 
 var migrations fs.FS = files.Migrations // a test adds its own
 

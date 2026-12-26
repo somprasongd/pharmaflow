@@ -36,9 +36,8 @@ func (h handlers) GetProduct(ctx context.Context, r catalogapi.GetProductRequest
 	if err != nil {
 		return nil, err
 	}
-	why := p.cannotSell()
-	return catalogapi.GetProduct200JSONResponse{Id: r.Id, Version: p.version, Details: p.details, CanSell: len(why) == 0, CannotSellBecause: why,
-		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt}, nil
+	return catalogapi.GetProduct200JSONResponse{Id: r.Id, Version: p.version, Details: p.details, CanSell: len(p.cannotSell) == 0, CannotSellBecause: p.cannotSell,
+		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, Shop: p.shop}, nil
 }
 
 func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductRequestObject) (catalogapi.ChangeProductResponseObject, error) {
@@ -47,4 +46,17 @@ func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductR
 		return nil, errPharmacistOnly
 	}
 	return catalogapi.ChangeProduct204Response{}, h.s.changeProduct(ctx, who.Actor, r.Id, r.Body.Version, r.Body.Confirm, r.Body.Details)
+}
+
+func (h handlers) ListProducts(ctx context.Context, r catalogapi.ListProductsRequestObject) (catalogapi.ListProductsResponseObject, error) {
+	page, err := h.s.products(ctx, org.CallerOf(ctx).Actor, r.Params)
+	return catalogapi.ListProducts200JSONResponse(page), err
+}
+
+func (h handlers) SaveProductInShop(ctx context.Context, r catalogapi.SaveProductInShopRequestObject) (catalogapi.SaveProductInShopResponseObject, error) {
+	return catalogapi.SaveProductInShop204Response{}, h.s.saveInShop(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+}
+
+func (h handlers) SuspendProduct(ctx context.Context, r catalogapi.SuspendProductRequestObject) (catalogapi.SuspendProductResponseObject, error) {
+	return catalogapi.SuspendProduct204Response{}, h.s.suspend(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }
