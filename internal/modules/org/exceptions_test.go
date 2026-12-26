@@ -12,6 +12,10 @@ var notInTrace = map[string]string{
 	"org.pin_code":            "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"org.staff_pin":           "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 
+	"catalog.product":            "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+	"catalog.product_ingredient": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+	"catalog.product_unit":       "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+
 	"org.shop.logo_file_id":              "a number. Every save with it also has a row of platform.file_object, so the page does not get it yet",
 	"org.shop_setting.key":               "the action says which setting it is",
 	"org.staff_shop.staff_id":            "a number. The answer has the name of the person",

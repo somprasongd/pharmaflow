@@ -43,6 +43,8 @@ const (
 	ManageShop Right = "manage-shop"
 	ViewHealth Right = "view-health"
 	OpenHealth Right = "open-health-when-needed"
+	Classify   Right = "classify-drugs"
+	EditGoods  Right = "edit-products"
 )
 
 type line struct {
