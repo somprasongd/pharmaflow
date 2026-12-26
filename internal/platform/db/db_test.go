@@ -114,8 +114,8 @@ var (
 		21: `insert into org.device (shop_id, code, name, created_by, revoked_at, revoked_by, revoked_reason) select shop_id, 'ZZ', name, 1, now(), 1, 'made up' from org.device where shop_id = 1 limit 1;`,
 		23: `insert into drugref.ingredient_alias (alias, ingredient_id, kind) values ('x salt', 1, 'salt');
 			insert into drugref.dosage_form_alias (name, dosage_form) values ('x form', 'x');
-			insert into drugref.drug_registration (registration_no, trade_name, name_th, form_text, legal_class, legal_text, status, approved_on, expires_on, holder, manufacturer, country, appearance_th, pack_text, essential_list, has_detail, release_id)
-				select 'X 1', 'x', 'x', 'x', (select min(code) from drugref.legal_class), 'x', 'active', '2020-01-01', '2099-12-31', 'x', 'x', 'x', 'x', 'x', 'x', true, max(id) from drugref.release;
+			insert into drugref.drug_registration (registration_no, trade_name, name_th, form_text, legal_class, legal_text, status, approved_on, expires_on, holder, manufacturer, country, appearance_th, pack_text, essential_list, condition_text, has_detail, release_id)
+				select 'X 1', 'x', 'x', 'x', (select min(code) from drugref.legal_class), 'x', 'active', '2020-01-01', '2099-12-31', 'x', 'x', 'x', 'x', 'x', 'x', 'x', true, max(id) from drugref.release;
 			insert into drugref.registration_ingredient select id, 1, 1, 'x', '1 mg', '1 mg', '1 tablet', 1 from drugref.drug_registration;
 			insert into drugref.registration_atc select id, 'A01AA01' from drugref.drug_registration;
 			insert into drugref.item (code, kind, level, generic_key) values ('X-1', 'drug', 'generic', 'x');

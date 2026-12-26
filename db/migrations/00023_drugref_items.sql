@@ -21,6 +21,17 @@ begin
 end $$;
 -- +goose StatementEnd
 create trigger alias_is_free before insert or update on drugref.ingredient_alias for each row execute function drugref.alias_is_free();
+-- The other way round: a later release may not name an ingredient as another one is already called.
+-- +goose StatementBegin
+create function drugref.name_is_free() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if exists (select from drugref.ingredient_alias a where a.alias = lower(new.name_en) and a.ingredient_id <> new.id) then
+    raise exception '% already means another ingredient', new.name_en;
+  end if;
+  return new;
+end $$;
+-- +goose StatementEnd
+create trigger name_is_free before insert or update of name_en on drugref.ingredient for each row execute function drugref.name_is_free();
 
 create table drugref.dosage_form_alias (
   name        text primary key check (name = lower(btrim(name)) and name ~ '\S'), -- "film-coated tablet"
@@ -47,6 +58,7 @@ create table drugref.drug_registration (
   appearance_th   text, -- "เม็ดกลมสีส้ม"
   pack_text       text, -- the packs as one text. The units of the item are in item_unit
   essential_list  text,
+  condition_text  text, -- "hospitals only"
   has_detail      boolean not null, -- false: only the name, form and class are known yet, so there is no ingredient
   release_id      bigint not null references drugref.release
 );
@@ -56,7 +68,7 @@ create table drugref.registration_ingredient (
   registration_id bigint not null references drugref.drug_registration,
   variant         int not null check (variant > 0),
   position        int not null check (position > 0),
-  name_text       text not null check (name_text ~ '\S'),
+  name_text       text check (name_text ~ '\S'), -- null: the registration has a line without a name
   amount_text     text, -- as registered, often the weight of the salt
   base_text       text, -- "eq. to 500 mg of amoxicillin"
   per_text        text,
@@ -94,7 +106,7 @@ create table drugref.item (
   check ((level = 'generic') = (generic_key is not null)),
   check (level = 'product' or (kind = 'drug' and num_nonnulls(generic_item_id, registration_id) = 0)),
   check (num_nonnulls(registration_id, variant) in (0, 2)),
-  check (registration_id is null or kind = 'drug')
+  check (num_nonnulls(registration_id, generic_item_id) = 0 or kind = 'drug')
 );
 create unique index item_one_generic on drugref.item (generic_key) where status = 'active';
 create index on drugref.item (generic_item_id);
@@ -167,7 +179,8 @@ create function drugref.gtin_ok(code text) returns boolean language sql immutabl
     select sum(substr(lpad(code, 14, '0'), i, 1)::int * case when i % 2 = 1 then 3 else 1 end) % 10 = 0 from generate_series(1, 14) i);
 
 create table drugref.item_barcode (
-  barcode          text primary key check (drugref.gtin_ok(barcode)),
+  id               bigint generated always as identity primary key,
+  barcode          text not null check (drugref.gtin_ok(barcode)),
   item_id          bigint not null references drugref.item,
   item_unit_id     bigint, -- null: which pack it is on is not known, and the shop says so when it scans the first one
   is_confirmed     boolean not null, -- false: nobody compared it with the box. The program says so
@@ -175,6 +188,8 @@ create table drugref.item_barcode (
   withdrawn_reason text check (withdrawn_reason ~ '\S'),
   foreign key (item_id, item_unit_id) references drugref.item_unit (item_id, id)
 );
+-- Twelve digits, and the same with zeros in front, are one number. One that was put on the wrong item is withdrawn, and then the right item can have it.
+create unique index item_one_barcode on drugref.item_barcode (lpad(barcode, 14, '0')) where withdrawn_reason is null;
 create index on drugref.item_barcode (item_id);
 
 create table drugref.item_change ( -- what a release did to an item. A shop that skips releases still sees all of them
@@ -186,9 +201,13 @@ create table drugref.item_change ( -- what a release did to an item. A shop that
 
 grant select on drugref.ingredient_alias, drugref.dosage_form_alias, drugref.drug_registration, drugref.registration_ingredient, drugref.registration_atc, drugref.item,
   drugref.item_revision, drugref.item_ingredient, drugref.item_formula, drugref.item_unit, drugref.item_barcode, drugref.item_change to pharmaflow_app;
+-- item_formula calls these with the rights of who reads it.
+grant execute on function drugref.formula(text, text, boolean, boolean, jsonb), drugref.main_formula(text) to pharmaflow_app;
 
 -- +goose Down
+revoke execute on function drugref.formula(text, text, boolean, boolean, jsonb), drugref.main_formula(text) from pharmaflow_app;
+drop trigger name_is_free on drugref.ingredient;
 drop view drugref.item_formula;
 drop table drugref.item_change, drugref.item_barcode, drugref.item_unit, drugref.item_ingredient, drugref.item_revision, drugref.item, drugref.registration_atc,
   drugref.registration_ingredient, drugref.drug_registration, drugref.dosage_form_alias, drugref.ingredient_alias cascade;
-drop function drugref.gtin_ok(text), drugref.alias_is_free();
+drop function drugref.gtin_ok(text), drugref.alias_is_free(), drugref.name_is_free();
