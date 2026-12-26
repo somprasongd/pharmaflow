@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { FileButton } from '@/ui/file-button'
 import { SelectField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
+import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { Countdown, type Attempt } from './attempt'
 import { textIn } from './settings-info'
@@ -41,7 +42,7 @@ type AttachProps = {
   topic: UnconfirmedTopic
   attempt: Attempt
   /** Closes this, except after a refusal that says that nothing was saved. */
-  onSend: (request: () => ReturnType<typeof attachToUnconfirmed>) => Promise<void>
+  onSend: (answer: number, request: () => ReturnType<typeof attachToUnconfirmed>) => Promise<void>
   onCancel: () => void
 }
 
@@ -59,19 +60,24 @@ export function AttachFile({ topic, attempt: { busy, refusal, secondsLeft, setRe
   if (!last) return null
   const { id, files, answeredBy, answeredOn, letterNo } = last
 
-  function pick(picked: File) {
+  async function pick(picked: File) {
     // During the pause it stays, with the time that is left.
     if (!secondsLeft) setRefusal(undefined)
-    const problem = !types.includes(picked.type) ? 'ไฟล์นี้ไม่ใช่ PDF, JPEG หรือ PNG' : picked.size > maxSize ? 'ไฟล์นี้ใหญ่เกิน 10 MB' : undefined
-    setFile(problem ? undefined : picked)
-    setWrong({ file: problem })
+    setFile(undefined)
+    setWrong({})
+    if (!types.includes(picked.type)) return setWrong({ file: 'ไฟล์นี้ไม่ใช่ PDF, JPEG หรือ PNG' })
+    if (picked.size > maxSize) return setWrong({ file: 'ไฟล์นี้ใหญ่เกิน 10 MB' })
+    // It cannot be taken away again, and the server does not draw it.
+    const opens = !picked.type.startsWith('image/') || await createImageBitmap(picked).then((bitmap) => { bitmap.close(); return true }, () => false)
+    if (!opens) return setWrong({ file: 'เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่รูป' })
+    setFile(picked)
   }
   async function send() {
     const missing = { ...(!file && { file: 'เลือกไฟล์ก่อน' }), ...(files.length && !reason && { reason: 'เลือกเหตุผล' }) }
     setWrong(missing)
     if (!file || missing.reason) return
     const stop = new AbortController()
-    await onSend(() => {
+    await onSend(id, () => {
       sending.current = stop
       return attachToUnconfirmed(file, { answer: id, after: files[0]?.id ?? 0, reason: (reason || undefined) as UnconfirmedFileReason | undefined }, { headers: { 'Content-Type': file.type }, signal: AbortSignal.any([stop.signal, forFile()]) })
     })
@@ -94,10 +100,10 @@ export function AttachFile({ topic, attempt: { busy, refusal, secondsLeft, setRe
             )}
             {file && <p>ไฟล์ที่เลือก ยังไม่ได้แนบ: <strong>{file.name}</strong> · {sizeOf(file)}</p>}
             <div className="flex flex-col items-start gap-1">
-              <FileButton variant="outline" accept={types.join()} busy={busy} onPick={pick}>{file ? 'เลือกไฟล์อื่น' : 'เลือกไฟล์'}</FileButton>
+              <FileButton variant="outline" accept={types.join()} busy={busy} onPick={(picked) => void pick(picked)}>{file ? 'เลือกไฟล์อื่น' : 'เลือกไฟล์'}</FileButton>
               <p className="text-xs text-muted-foreground">PDF, JPEG หรือ PNG ไม่เกิน 10 MB</p>
             </div>
-            {files.length > 0 && <SelectField label="ทำไมจึงแนบเพิ่ม" options={[['', 'เลือกเหตุผล'], ...reasons]} value={reason} onChange={setReason} error={wrong.reason} />}
+            <Saving value={busy}>{files.length > 0 && <SelectField label="ทำไมจึงแนบเพิ่ม" options={[['', 'เลือกเหตุผล'], ...reasons]} value={reason} onChange={setReason} error={wrong.reason} />}</Saving>
           </div>
           <DialogFooter>
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังส่งไฟล์…'}</p>

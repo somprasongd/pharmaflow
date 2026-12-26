@@ -44,7 +44,10 @@ beforeEach(() => {
     '/api/rights': () => [{ id: right, name: 'สมมติ', roles: ['pharmacist'], licensed: true }],
     '/api/staff': () => [person(1, 'สมมติ เจ้าของ', 'owner'), person(2, 'สมมติ เภสัช', 'pharmacist'), person(3, 'สมมติ ไม่มีเลข', 'pharmacist', { licenseNo: null }), person(4, 'สมมติ ตัดสิทธิ์', 'pharmacist', { changes: [{ right, allowed: false }] })],
   }
-  vi.stubGlobal('createImageBitmap', async () => ({ width: 40, height: 20, close: () => {} }))
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+    if ((await blob.text()) === 'broken') throw new Error('not a picture')
+    return { width: 40, height: 20, close: () => {} }
+  })
   vi.stubGlobal('fetch', async (url: string, { method, body, signal }: RequestInit) => {
     const [path = ''] = url.split('?')
     const isFile = path.startsWith(files)
@@ -300,8 +303,10 @@ test('SYS-09/S38 what was said of an earlier state goes when the state is loaded
   await fill('คำตอบที่ได้', 'cannot')
   replies = { [toAnswer]: refused(409, 'newer_answer', 'มีคำตอบที่ใหม่กว่าแล้ว') }
   await push('บันทึกคำตอบ')
+  stored = [topic('price', { ...opened, ...answered({ message: 'สมมติ ของคนอื่น' }) })]
   await reload()
   expect(dialog()!.textContent).toContain('เรื่องนี้ยังเปิดอยู่')
+  expect(dialog()!.textContent).toContain('สมมติ ของคนอื่น')
   stored = [topic('price', { version: 2 })]
   await reload()
   expect(dialog()!.textContent).not.toContain('เรื่องนี้ยังเปิดอยู่')
@@ -340,20 +345,23 @@ async function pick(file: File) {
 test('SYS-09/S45 it says what is missing, and with a letter only that there is one, from whom, when and the condition', async () => {
   stored = [
     topic('price', { ...answered(), missing: ['letterNo', 'file'] }),
-    topic('drug', { ...answered({ answer: 'conditional', condition: 'สมมติ เงื่อนไข', letterNo: 'สมมติ 1/2569', files: [letter(9)] }), isConfirmed: true }),
+    topic('drug', { ...answered({ answer: 'conditional', condition: 'สมมติ เงื่อนไข', letterNo: 'สมมติ 1/2569', files: [letter(9)], message: 'สมมติ ถูกกฎหมาย' }), isConfirmed: true }),
     topic('no', answered({ answer: 'cannot', letterNo: 'สมมติ 2/2569', files: [letter(8)] })),
   ]
   await open()
   for (const words of ['ยังไม่มีไฟล์ของหนังสือ', 'ไม่มีเลขที่หนังสือ', 'บันทึกคำตอบใหม่']) expect(row()).toContain(words)
   expect(row(1)).toContain('มีคำตอบเป็นหนังสือ จาก สมมติ เจ้าหน้าที่ เมื่อ 31 ม.ค. 2569')
   expect(row(1)).toContain('เงื่อนไข: สมมติ เงื่อนไข')
-  expect(row(1)).not.toMatch(/ยังไม่ยืนยัน|ยังไม่มีคนยืนยัน|ทำได้|ถูกกฎหมาย|ผ่าน|ปลอดภัย/)
+  expect(row()).toContain('ข้อความที่ร้านบันทึก: สมมติ ข้อความ')
+  expect(row(1)).toContain('ข้อความที่ร้านบันทึก: สมมติ ถูกกฎหมาย')
+  expect(row(1).replace('ข้อความที่ร้านบันทึก: สมมติ ถูกกฎหมาย', '')).not.toMatch(/ยังไม่ยืนยัน|ยังไม่มีคนยืนยัน|ทำได้|ถูกกฎหมาย|ผ่าน|ปลอดภัย/)
   expect(row(2)).toContain('ยังไม่ยืนยัน')
   expect(row(2)).toContain('คำตอบล่าสุดคือทำไม่ได้')
   // Nobody knows whether the letter still counts: there can be another answer by now.
   replies['/api/unconfirmed'] = 'no answer'
   await reload()
   expect(row(1)).toContain('ยังไม่ยืนยัน')
+  expect(row(1)).toContain('ยังไม่มีคนยืนยันเรื่องนี้')
 })
 
 test('SYS-09/S46 the name and size are seen first, a wrong file is not sent, and it is sent once', async () => {
@@ -370,6 +378,9 @@ test('SYS-09/S46 the name and size are seen first, a wrong file is not sent, and
   Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 })
   await pick(big)
   expect(dialog()!.textContent).toContain('ใหญ่เกิน 10 MB')
+  await pick(new File(['broken'], 'c.png', { type: 'image/png' }))
+  expect(dialog()!.textContent).toContain('เปิดรูปนี้ไม่ได้')
+  expect(dialog()!.textContent).not.toContain('c.png')
   await pick(first)
   expect(dialog()!.textContent).toMatch(/สมมติ\.pdf.*1 KB/)
   expect(sent).toEqual([])
@@ -392,8 +403,14 @@ test('SYS-09/S46 another file needs a reason, a refusal keeps the file, and a pa
   await push('แนบไฟล์')
   expect([sent, dialog()!.textContent.includes('เลือกเหตุผล')]).toEqual([[], true])
   await fill('ทำไมจึงแนบเพิ่ม', 'wrong_file')
+  let release!: () => void
+  hold = new Promise((done) => { release = done })
   replies[toAttach] = refused(429, 'too_many_files', 'สมมติ ครบแล้ว', { retryAfterSeconds: 300 })
   await push('แนบไฟล์')
+  await fill('ทำไมจึงแนบเพิ่ม', 'more')
+  expect(find<HTMLSelectElement>('[role=dialog] select').value).toBe('wrong_file')
+  release()
+  await settle()
   expect(sent).toEqual([[`${toAttach}?answer=1&after=5&reason=wrong_file`, first]])
   for (const words of ['สมมติ ครบแล้ว', 'ไฟล์ยังไม่ได้เก็บ', 'ลองใหม่ได้ในอีก 5:00 นาที', 'สมมติ.pdf']) expect(dialog()!.textContent).toContain(words)
   await push('ไม่แนบ')
@@ -414,6 +431,30 @@ test.each<[string, Reply | 'stop', string]>([['no answer', 'no answer', 'ไม�
   expect([sent.length, loads, dialog()]).toEqual([1, 2, null])
   expect(row()).toContain(words)
   expect(row()).toContain('แนบโดย สมมติ คนแนบ')
+})
+
+test('SYS-09/S47 another answer came before the state was loaded: it is not said that the file is attached to it', async () => {
+  stored = [topic('price', answered())]
+  await open()
+  await push(toAdd)
+  await pick(first)
+  stored = [topic('price', { ...answered({ id: 2 }), version: 1 })]
+  await push('แนบไฟล์')
+  expect(row()).toContain('แต่มีคนบันทึกคำตอบใหม่ต่อจากนั้น')
+  expect(row()).not.toContain('แนบไฟล์แล้ว')
+})
+
+test('SYS-09/S48 when the screen locks the file that is on its way is stopped, and nothing more is asked', async () => {
+  stored = [topic('price', answered())]
+  const leave = await open()
+  await push(toAdd)
+  await pick(first)
+  hold = new Promise(() => {})
+  await push('แนบไฟล์')
+  expect([sent.length, signals[0]!.aborted, loads]).toEqual([1, false, 1])
+  await leave()
+  await settle()
+  expect([sent.length, signals[0]!.aborted, loads]).toEqual([1, true, 1])
 })
 
 test('SYS-09/S48 a picture is drawn in the page, a PDF is downloaded after a word about this device, and nothing stays', async () => {

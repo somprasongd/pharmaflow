@@ -55,10 +55,13 @@ export function Topics({ isOpen }: { isOpen: boolean }) {
 /** Sends one thing at a time, and then loads what holds now. Nothing is sent again without somebody who presses. */
 function useAsk(key: string, onReload: Reload) {
   const attempt = useAttempt()
+  // Whoever locked the screen or left the page asks nothing more: somebody else may be there by now.
+  const isGone = useRef(false)
+  useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
   /** Undefined: not sent. */
   async function ask(request: () => Promise<{ status: number; data: unknown }>): Promise<Result | undefined> {
     let result: Result | undefined
-    const load = async (isUnsure: boolean) => { result = { isUnsure, now: (await onReload())?.find((each) => each.key === key) } }
+    const load = async (isUnsure: boolean) => { result = { isUnsure, now: isGone.current ? undefined : (await onReload())?.find((each) => each.key === key) } }
     const refused = await attempt.send(async () => {
       const answer = await request()
       const { code = '' } = (answer.data ?? {}) as Partial<Problem>
@@ -103,11 +106,11 @@ function Topic({ topic, isUnknown, loadedAt, onReload }: TopicProps) {
     const { refused, now } = result
     say(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now, false))
   }
-  async function attach(request: Parameters<typeof sender.ask>[0]) {
+  async function attach(answer: number, request: Parameters<typeof sender.ask>[0]) {
     const result = await sender.ask(request)
     if (!result) return
     const { refused, isUnsure, now } = result
-    if (!refused) end(done('แนบไฟล์แล้ว', now))
+    if (!refused) end(now && now.answers[0]?.id !== answer ? { kind: 'unknown', title: 'เซิร์ฟเวอร์เก็บไฟล์แล้ว แต่มีคนบันทึกคำตอบใหม่ต่อจากนั้น', text: 'ไฟล์อยู่กับคำตอบก่อนหน้า ดูคำตอบล่าสุดด้านบน' } : done('แนบไฟล์แล้ว', now))
     else if (isUnsure) end({ kind: 'unknown', title: unsure, text: now ? 'โหลดสถานะตอนนี้มาแล้ว ถ้าไฟล์ขึ้นในรายการแล้ว ไม่ต้องแนบอีก' : lookFirst() })
     else if (refused.code === 'changed') end({ kind: 'block', title: 'มีคนแนบไฟล์หรือบันทึกคำตอบไปก่อน หรือครั้งก่อนของคุณสำเร็จแล้ว', text: `ครั้งนี้ไม่ได้แนบ ${lookFirst(now)}` })
   }
@@ -122,7 +125,7 @@ function Topic({ topic, isUnknown, loadedAt, onReload }: TopicProps) {
       {!isUnknown && last && <StoredFiles title={title} files={last.files} onShow={setShowing} />}
       <details>
         <summary className="min-h-control-sm cursor-pointer content-center self-start text-link">ระวังอะไร และถามใคร</summary>
-        <Warning topic={topic} />
+        <Warning topic={isUnknown ? { ...topic, isConfirmed: false } : topic} />
       </details>
       {/* Always there, so a screen reader hears the words arrive. */}
       <div ref={place} tabIndex={-1} className={said ? 'rounded-md' : 'absolute'}>
@@ -163,7 +166,7 @@ function State({ topic: { isOpen, whileClosed, isConfirmed, missing, lastChange,
               ...(missing.includes('file') ? ['ยังไม่มีไฟล์ของหนังสือ'] : []),
             ].join(' · ') || UNKNOWN}</p>
           )}
-          <p>{last.message}</p>
+          <p>ข้อความที่ร้านบันทึก: {last.message}</p>
           <p className="text-sm">{!isConfirmed && `ใครตอบ: ${last.answeredBy} · วันที่ได้คำตอบ: ${formatDate(last.answeredOn)} · `}เลขที่หนังสือ: {last.letterNo ?? UNKNOWN} · บันทึกโดย {last.savedBy}</p>
         </>
       )}
@@ -212,11 +215,13 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
 function AnswerTopic({ topic, loadedAt, onReload, onEnd, onCancel, onClose }: AskProps & { loadedAt: number; onClose: () => void }) {
   const [seen, setSeen] = useState(topic)
   const [form, setForm] = useState({ answer: '', condition: '', answeredBy: '', answeredOn: '', letterNo: '', message: '' })
-  const [problem, setProblem] = useState<{ at: number; mayBeOpen: boolean; shown: ReactNode }>()
+  const [problem, setProblem] = useState<{ at: number; kind: 'block' | 'unknown'; title: string; text: string; mayBeOpen: boolean; isLoaded: boolean }>()
   const place = useRef<HTMLDivElement>(null)
   useEffect(() => { if (problem) place.current?.focus() }, [problem])
   // Loaded again since: only that it is still open, against the answer, has to be said on.
-  const shown = problem && (loadedAt <= problem.at || (problem.mayBeOpen && topic.isOpen)) && problem.shown
+  const isReloaded = !!problem && loadedAt > problem.at
+  const shown = problem && (!isReloaded || (problem.mayBeOpen && topic.isOpen)) ? problem : undefined
+  const isKnown = isReloaded || !!problem?.isLoaded
   const { answer, condition, answeredBy, answeredOn, letterNo, message } = form
   const put = (name: keyof typeof form) => (value: string) => setForm((now) => ({ ...now, [name]: value }))
 
@@ -228,25 +233,17 @@ function AnswerTopic({ topic, loadedAt, onReload, onEnd, onCancel, onClose }: As
   function onResult({ refused, isUnsure, now }: Result) {
     if (!refused) return onEnd(done('บันทึกคำตอบแล้ว', now))
     const { code } = refused
-    const isKnown = isUnsure || code === 'changed' || code === 'newer_answer'
-    if (!isKnown) return refused
+    if (!isUnsure && code !== 'changed' && code !== 'newer_answer') return refused
     // Sent again after no answer, the old version finds out whether somebody else was in between.
     if (now && !isUnsure) setSeen(now)
     const mayBeOpen = code === 'newer_answer' && answer === 'cannot' && now?.isOpen !== false
     const text = code === 'newer_answer' ? '' : now ? 'ดูสถานะตอนนี้ก่อน ที่พิมพ์ไว้ยังอยู่ ถ้ายังต้องบันทึก กดอีกครั้ง' : 'โหลดสถานะตอนนี้ไม่ได้ ที่พิมพ์ไว้ยังอยู่'
-    const words = (
-      <Notice kind={isUnsure ? 'unknown' : 'block'} title={isUnsure ? unsure : `ไม่ได้บันทึก ${code === 'changed' ? 'มีคนแก้เรื่องนี้ไปก่อน' : refused.message}`} actions={mayBeOpen && <Button variant="outline" onClick={onClose}>ปิดเรื่องนี้ตอนนี้</Button>}>
-        {mayBeOpen && <p><strong>{now ? 'เรื่องนี้ยังเปิดอยู่' : 'ไม่ทราบว่าเรื่องนี้ยังเปิดอยู่หรือไม่'}</strong></p>}
-        {text && <p>{text}</p>}
-        {now && <State topic={now} />}
-      </Notice>
-    )
-    setProblem({ at: Date.now(), mayBeOpen, shown: words })
+    setProblem({ at: Date.now(), kind: isUnsure ? 'unknown' : 'block', title: isUnsure ? unsure : `ไม่ได้บันทึก ${code === 'changed' ? 'มีคนแก้เรื่องนี้ไปก่อน' : refused.message}`, text, mayBeOpen, isLoaded: !!now })
   }
   return (
     <Decide topic={topic} title={`บันทึกคำตอบ: ${topic.title}`} confirm="บันทึกคำตอบ" startAtTop={!!shown} onReload={onReload} onResult={onResult} onCancel={onCancel} missing={missing}
       request={(pharmacist, options) => answerUnconfirmed({ key: topic.key, version: seen.version, answer: answer as UnconfirmedAnswerKind, condition: answer === 'conditional' ? condition : null, letterNo: letterNo.trim() || null, answeredBy, answeredOn, message, pharmacist }, options)}
-      about={<p>เรื่องนี้ขึ้นว่า “ยังไม่ยืนยัน” จนกว่าจะมีเลขที่หนังสือและไฟล์ของคำตอบนี้ แนบไฟล์ได้หลังบันทึก</p>}
+      about={<p>เรื่องนี้ขึ้นว่า “ยังไม่ยืนยัน” จนกว่าจะมีเลขที่หนังสือและไฟล์ของคำตอบนี้ แนบไฟล์ได้หลังบันทึก · ถ้าคำตอบคือทำไม่ได้ ป้ายยังอยู่แม้แนบครบ</p>}
       decided={[
         `คำตอบที่ได้: ${textIn(answers, answer)}`,
         ...(answer === 'conditional' ? [`เงื่อนไข: ${condition}`] : []),
@@ -256,7 +253,15 @@ function AnswerTopic({ topic, loadedAt, onReload, onEnd, onCancel, onClose }: As
     >
       {(wrong) => (
         <>
-          {shown && <div ref={place} tabIndex={-1} className="rounded-md">{shown}</div>}
+          {shown && (
+            <div ref={place} tabIndex={-1} className="rounded-md">
+              <Notice kind={shown.kind} title={shown.title} actions={shown.mayBeOpen && <Button variant="outline" onClick={onClose}>ปิดเรื่องนี้ตอนนี้</Button>}>
+                {shown.mayBeOpen && <p><strong>{isKnown ? 'เรื่องนี้ยังเปิดอยู่' : 'ไม่ทราบว่าเรื่องนี้ยังเปิดอยู่หรือไม่'}</strong></p>}
+                {shown.text && <p>{shown.text}</p>}
+                {isKnown && <State topic={topic} />}
+              </Notice>
+            </div>
+          )}
           <SelectField label="คำตอบที่ได้" options={[['', 'เลือกคำตอบ'], ...answers]} value={answer} hint={answer === 'cannot' ? 'บันทึกแล้วเรื่องนี้ปิดทันที' : undefined} onChange={put('answer')} error={wrong.answer} />
           {answer === 'conditional' && <TextField label="เงื่อนไข" autoComplete="off" value={condition} onChange={put('condition')} error={wrong.condition} />}
           <TextField label="ใครตอบ" autoComplete="off" hint="หน่วยงานหรือคนที่ตอบร้าน" value={answeredBy} onChange={put('answeredBy')} error={wrong.answeredBy} />
