@@ -17,7 +17,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import type { OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
-import { detailsOf, differences, hasVAT, headNames, lineOf, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
+import { detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
 import { useProducts, useSupplier } from './receipt-view'
 import { SearchPick } from './search-pick'
@@ -85,7 +85,8 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
     if (work.isSaved && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
   }
   const empties = draft.lines.reduce((n, l) => n + [l.freeQty, l.lineDiscount].filter((each) => !each.trim()).length, draft.billDiscount.trim() ? 0 : 1)
-  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const needed = neededIn(details)
+  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
   const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
     : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
   return (
@@ -184,20 +185,22 @@ function SupplierPick({ id, error, receivedOn, dueOn, onPick, onDue }: SupplierP
   const [isChanging, setIsChanging] = useState(false)
   /** The name that the form to add one begins with. */
   const [adding, setAdding] = useState<string>()
-  const pick = (next: number) => { setIsChanging(false); setAdding(undefined); onPick(next) }
+  const whole = useRef<HTMLDivElement>(null)
+  const keepFocus = useFocusKept(whole)
+  const pick = (next: number) => { keepFocus(); setIsChanging(false); setAdding(undefined); onPick(next) }
   const credit = data?.creditDays ?? null
   const day = credit === null || !receivedOn ? undefined : new Date(Date.parse(`${receivedOn}T00:00:00Z`) + credit * 86_400_000).toISOString().slice(0, 10)
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={whole} role="group" aria-label="ผู้ขาย" tabIndex={-1} className="flex flex-col gap-2 rounded-sm">
       {id !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="min-w-0 wrap-anywhere"><span className="font-display text-sm font-semibold">ผู้ขาย: </span><b><SupplierName id={id} /></b>{data && <span className="text-sm text-muted-foreground"> · วันเครดิต {creditOf(credit)}</span>}</p>
           {!isChanging && <Button variant="outline" size="sm" onClick={() => setIsChanging(true)}>เปลี่ยนผู้ขาย</Button>}
-          {day && day !== dueOn && <Button variant="outline" size="sm" onClick={() => onDue(day)}>ใช้วันครบกำหนด {formatDate(day)}</Button>}
+          {day && day !== dueOn && <Button variant="outline" size="sm" onClick={() => { keepFocus(); onDue(day) }}>ใช้วันครบกำหนด {formatDate(day)}</Button>}
         </div>
       )}
       {(id === null || isChanging) && (
-        <SearchPick label="ค้นผู้ขายด้วยชื่อ" name="suppliers" keyOf={({ id: each }: SupplierInList) => each} textOf={({ name }) => name} onPick={(one) => pick(one.id)}
+        <SearchPick label="ค้นผู้ขายด้วยชื่อ" name="suppliers" isFirst={isChanging} keyOf={({ id: each }: SupplierInList) => each} textOf={({ name }) => name} onPick={(one) => pick(one.id)}
           ask={async (q, signal) => (await loaded(listSuppliers({ q }, { signal }))).suppliers.slice(0, 20)}
           renderAfter={(q) => <div><Button variant="outline" size="sm" onClick={() => setAdding(q)}>เพิ่มผู้ขายใหม่ชื่อ “{q}”</Button></div>} />
       )}

@@ -60,7 +60,7 @@ export function ReceiptView({ receipt: { status, receiptNo, details, isMoneyHidd
         ...(isMoneyHidden ? [] : [[headNames.billDiscount, money(details.billDiscount)], [headNames.billTotal, money(details.billTotal)]] as [string, string][]),
       ]} />
       {isMoneyHidden && <p className="text-md text-muted-foreground">ไม่แสดงราคา ส่วนลด และทุน เพราะคุณไม่มีสิทธิ์เห็นทุน</p>}
-      <Warnings of={warnings} />
+      {isDraft && <Warnings of={warnings} />}
       <DataTable label="สินค้าในใบรับ" columns={isMoneyHidden ? plain : costs ? withCosts : withMoney} rows={rows} rowKey={({ index }) => `${index}`} />
       {[...checks.lines.map((one, i): [string, GoodsReceiptChecked] => [`บรรทัด ${i + 1}`, one]), ['ยอดท้ายบิล', checks.bill] as [string, GoodsReceiptChecked]].filter(([, one]) => isWorth(one)).map(([title, one]) => (
         <section key={title} aria-label={title}><h3 className="font-display text-sm font-semibold">{title}</h3><Checks checked={one} isHidden={isMoneyHidden} /></section>

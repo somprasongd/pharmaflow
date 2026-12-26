@@ -4,6 +4,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
 import { choose, click, mount, press } from '@/ui/testing'
+import { ReceiptsPage } from './receipts-page'
 import { ReceivePage } from './receive-page'
 
 // Every product, supplier and number here is made up.
@@ -101,7 +102,9 @@ let confirmed: number[]
 function Address() {
   const [search, setSearch] = useState(address)
   const go = (next: string) => { address = next; setSearch(next) }
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} onConfirmed={(id) => confirmed.push(id)} />
+  const [done, setDone] = useState<number>()
+  if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search
@@ -171,6 +174,7 @@ test('BUY-01/S22 BUY-01/S23 BUY-01/S25 a supplier by name, a box by its barcode,
   expect(fields('หน่วย').map((each) => each.value)).toEqual([JSON.stringify([2, 'กล่อง', 10, 'เม็ด']), ''])
   await push('ดูบิลแล้ว ไม่มีแถมและส่วนลดอื่น ใส่ 0')
   await saved()
+  expect(text()).toContain('ใส่ก่อน: หน่วย จำนวนซื้อ และแถมของบรรทัด 2 (ไม่มีแถมใส่ 0)')
   expect(receipts[0]?.details).toMatchObject({ billDiscount: 0, lines: [{ freeQty: 0, lineDiscount: 0 }, { unitId: null, freeQty: 0 }] })
 })
 
@@ -215,7 +219,7 @@ test.each([['เก็บตามจอนี้ แทนของคนอื
   await type('เลขที่บิลผู้ขาย', 'MINE')
   await saved()
   expect(text()).toContain('เลขที่บิลผู้ขาย: คนอื่นบันทึก THEIRS จอนี้ MINE')
-  expect(text()).toContain('บรรทัด 1: คนอื่นบันทึก Made-up A · 7 กล่อง (10 เม็ด)')
+  expect(text()).toContain('บรรทัด 1: Made-up A ซื้อ คนอื่นบันทึก 7 จอนี้ 10เลือกก่อน')
   await type('Lot', 'MADE-UP-L2')
   await saved()
   expect(one.details.billNo).toBe('THEIRS')
@@ -275,6 +279,8 @@ test('BUY-01/S28 BUY-01/S29 all is said before, every bill was seen, and no answ
   expect(confirmed).toEqual([])
   await push('ส่งยืนยันอีกครั้ง')
   expect(confirmed).toEqual([1])
+  expect(text()).toContain('รับเข้าแล้ว ดูได้อย่างเดียว')
+  expect(text()).not.toContain('ยังเป็นร่าง')
   expect(sent.filter(({ path }) => path.endsWith('/confirm')).map(({ body }) => body)).toEqual([{ version: 1, sameBills: [7, 8] }, { version: 1, sameBills: [9, 8, 7] }, { version: 1, sameBills: [9, 8, 7] }])
 })
 

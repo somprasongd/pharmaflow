@@ -97,6 +97,12 @@ export function sumOf({ lines, billDiscount }: GoodsReceiptDetails) {
   return { lines: sum, all: billDiscount === null ? null : sum - billDiscount }
 }
 
+/** What must be known before the goods come in. 0 is an answer, and empty is none. */
+export function neededIn({ supplierId, receivedOn, lines }: GoodsReceiptDetails) {
+  const numbers = lines.flatMap(({ unitId, qty, freeQty }, i) => (unitId === null || qty === null || freeQty === null ? [i + 1] : [])).join(', ')
+  return [supplierId === null && headNames.supplierId, !receivedOn && headNames.receivedOn, numbers && `หน่วย จำนวนซื้อ และแถมของบรรทัด ${numbers} (ไม่มีแถมใส่ 0)`].filter(Boolean).join(' · ')
+}
+
 /** What is not known and does not stop the goods, and what comes of that. */
 export function missingIn({ billNo, dueOn, taxMode, vatRate, billDiscount, lines }: GoodsReceiptDetails): string[] {
   const numbers = (is: (line: GoodsReceiptLine) => boolean) => lines.flatMap((line, i) => (is(line) ? [i + 1] : [])).join(', ')
@@ -114,10 +120,14 @@ export function missingIn({ billNo, dueOn, taxMode, vatRate, billDiscount, lines
 }
 
 const shown = (value: string) => value || UNKNOWN
-function lineText(line: LineDraft | undefined, nameOf: (product: number) => string) {
-  if (!line) return 'ไม่มีบรรทัดนี้'
-  const { unit, qty, freeQty, unitPrice, lineTotal, lineDiscount, lotNo, madeOn, expiresOn } = line
-  return `${nameOf(line.productId)} · ${shown(qty)} ${unit ? unitText(unit) : 'ไม่ทราบหน่วย'} แถม ${shown(freeQty)} · ราคา ${shown(unitPrice)} ยอด ${shown(lineTotal)} ลด ${shown(lineDiscount)} · Lot ${shown(lotNo)} ผลิต ${formatDate(madeOn || null)} หมดอายุ ${formatDate(expiresOn || null)}`
+const partsOf = ({ productId, unit, ...l }: LineDraft, nameOf: (product: number) => string): [string, string][] => [
+  ['สินค้า', nameOf(productId)], ['หน่วย', unit ? unitText(unit) : UNKNOWN], ['ซื้อ', shown(l.qty)], ['แถม', shown(l.freeQty)], ['ราคา', shown(l.unitPrice)], ['ยอด', shown(l.lineTotal)], ['ส่วนลด', shown(l.lineDiscount)],
+  ['Lot', shown(l.lotNo)], ['ผลิต', formatDate(l.madeOn || null)], ['หมดอายุ', formatDate(l.expiresOn || null)],
+]
+function lineSays(there: LineDraft | undefined, here: LineDraft | undefined, nameOf: (product: number) => string) {
+  const [theirs, mine] = [there && partsOf(there, nameOf), here && partsOf(here, nameOf)]
+  if (there && theirs && mine) return `${nameOf(there.productId)} ${theirs.flatMap(([name, value], i) => (value === mine[i]?.[1] ? [] : `${name} คนอื่นบันทึก ${value} จอนี้ ${mine[i]?.[1]}`)).join(' · ')}`
+  return `มีเฉพาะที่${theirs ? 'คนอื่นบันทึก' : 'จอนี้'} ${(theirs ?? mine ?? []).map((part) => part.join(' ')).join(' · ')}`
 }
 
 /** Everything in which what somebody else saved is not as on this screen. */
@@ -131,6 +141,6 @@ export function differences(theirs: GoodsReceiptDetails, mine: ReceiptDraft, nam
     .map((name) => (name === 'supplierId' ? 'ผู้ขายเป็นคนละราย' : `${headNames[name]}: คนอื่นบันทึก ${say(name, there)} จอนี้ ${say(name, mine)}`))
   const lines = Array.from({ length: Math.max(theirs.lines.length, mine.lines.length) }, (_, i) => i)
     .filter((i) => !same({ ...there.lines[i], key: '' }, { ...here.lines[i], key: '' }))
-    .map((i) => `บรรทัด ${i + 1}: คนอื่นบันทึก ${lineText(there.lines[i], nameOf)} จอนี้ ${lineText(mine.lines[i], nameOf)}`)
+    .map((i) => `บรรทัด ${i + 1}: ${lineSays(there.lines[i], here.lines[i], nameOf)}`)
   return [...heads, ...lines]
 }

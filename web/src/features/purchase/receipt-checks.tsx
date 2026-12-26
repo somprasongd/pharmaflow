@@ -44,7 +44,7 @@ export function Checks({ checked, baseUnit = '', onAccept, isWaiting = false, wh
   return (
     <div className="flex flex-col gap-2 text-sm">
       {open.length > 0 && (
-        <Notice kind="block" title={`ผิดปกติ ${open.length} ข้อ ต้องแก้ หรือกดยืนยันว่าถูกต้อง`} actions={onAccept && <Button variant="outline" busy={isWaiting} onClick={onAccept}>{what}ถูกต้องแล้ว</Button>}>
+        <Notice kind="block" title={`ผิดปกติ ${open.length} ข้อ ${onAccept ? 'ต้องแก้ หรือกดยืนยันว่าถูกต้อง' : 'ยังไม่มีใครยืนยันว่าถูกต้อง'}`} actions={onAccept && <Button variant="outline" busy={isWaiting} onClick={onAccept}>{what}ถูกต้องแล้ว</Button>}>
           <ul className="list-disc pl-5">{open.map(({ check }) => <li key={check}>{(words[check] ?? strange)[1]}</li>)}</ul>
           {isWaiting && onAccept && <p>รอบันทึกร่างก่อน จึงจะกดยืนยันได้</p>}
         </Notice>

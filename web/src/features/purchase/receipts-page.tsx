@@ -12,8 +12,9 @@ import { ReceiptView } from './receipt-view'
 /** The number of a receipt in the address. Anybody can type one there. */
 export const idIn = (search: string, name: string) => { const typed = new URLSearchParams(search).get(name) ?? ''; return /^[1-9]\d{0,14}$/.test(typed) ? Number(typed) : undefined }
 
-export const useReceipt = (id: number) => useQuery({
-  queryKey: getGetGoodsReceiptQueryKey(id),
+/** use: what it is loaded for. A draft that was just confirmed must not be shown as the draft that it was. */
+export const useReceipt = (id: number, use: 'edit' | 'read') => useQuery({
+  queryKey: [...getGetGoodsReceiptQueryKey(id), use],
   queryFn: ({ signal }) => loaded(getGoodsReceipt(id, { signal: AbortSignal.any([signal, inTime()]) })),
   retry: false,
   networkMode: 'always',
@@ -39,7 +40,7 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch }: ReceiptsPa
 }
 
 function One({ id, onBack }: { id: number; onBack: () => void }) {
-  const { data, error, isFetching, refetch } = useReceipt(id)
+  const { data, error, isFetching, refetch } = useReceipt(id, 'read')
   return (
     <>
       <div><Button variant="outline" onClick={onBack}>ดูทุกใบ</Button></div>

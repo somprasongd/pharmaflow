@@ -96,7 +96,7 @@ function Draft({ id, onBack, onConfirmed }: { id: number; onBack: () => void; on
 }
 
 function Loaded({ id, onOpen, onBack, onConfirmed }: { id: number; onOpen: (work: OpenDraft) => void; onBack: () => void; onConfirmed: () => void }) {
-  const { data, error, isFetching, refetch } = useReceipt(id)
+  const { data, error, isFetching, refetch } = useReceipt(id, 'edit')
   const [work, setWork] = useState<OpenDraft>()
   if (!work && data?.status === 'draft' && !data.isMoneyHidden) setWork(new OpenDraft(data))
   useEffect(() => { if (work) onOpen(work) }, [work, onOpen])

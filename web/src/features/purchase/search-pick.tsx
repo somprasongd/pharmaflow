@@ -19,10 +19,12 @@ type SearchPickProps<Item> = {
   /** Under the list. */
   renderAfter?: (typed: string, isNone: boolean) => ReactNode
   place?: RefObject<HTMLDivElement | null>
+  /** Somebody just asked for it. */
+  isFirst?: boolean
 }
 
 /** A field to search in, and what was found as buttons below it. Enter picks nothing: the list may be of another word. */
-export function SearchPick<Item>({ label, name, ask, keyOf, textOf, onPick, onEnter, renderAfter, place }: SearchPickProps<Item>) {
+export function SearchPick<Item>({ label, name, ask, keyOf, textOf, onPick, onEnter, renderAfter, place, isFirst }: SearchPickProps<Item>) {
   const [typed, setTyped] = useState('')
   const q = usePaused(typed)
   const { data, error, isFetching, refetch } = useQuery({
@@ -43,7 +45,7 @@ export function SearchPick<Item>({ label, name, ask, keyOf, textOf, onPick, onEn
   }
   return (
     <div ref={place} className="flex flex-col gap-2">
-      <TextField label={label} type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
+      <TextField label={label} type="search" autoFocus={isFirst} autoComplete="off" maxLength={100} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
       <p role="status" className="text-sm text-muted-foreground empty:absolute">{typed.trim() && (!isCurrent || isFetching) ? 'กำลังค้นหา…' : isCurrent && data && (data.length > 0 ? `พบ ${data.length} รายการ` : 'ไม่พบ')}</p>
       {isCurrent && error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงไม่ทราบว่ามีหรือไม่</Notice>}
       {isCurrent && !!data?.length && (
