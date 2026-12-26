@@ -26,19 +26,21 @@ type Source struct {
 	Count func(ctx context.Context, r db.Reader) (int64, error)
 }
 
-// patience is how long one source may take, so that a slow one does not hide the others. They are
-// asked one after the other, and the web app gives up after 10 seconds.
-var patience = 1500 * time.Millisecond
+// patience is how long one source may take, so that a slow one does not hide the others. They are asked one after the
+// other, and patienceForAll is for all of them, however many there are: the web app gives up after 10 seconds.
+var patience, patienceForAll = 1500 * time.Millisecond, 6 * time.Second
 
 // pending asks each source in a transaction of its own: PostgreSQL ends one after the first error.
 func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.PendingWork {
 	out := []reportapi.PendingWork{}
+	inTime, cancel := context.WithTimeout(ctx, patienceForAll)
+	defer cancel()
 	for _, one := range s.sources {
 		if slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !who.May(r) }) {
 			continue
 		}
 		work := reportapi.PendingWork{Kind: one.Kind, Title: one.Title, IsUrgent: one.Urgent, OpenAt: one.OpenAt}
-		if n, err := s.count(ctx, who.Actor, one); err != nil {
+		if n, err := s.count(inTime, who.Actor, one); err != nil {
 			log.Error(ctx, "pending work could not be counted, and is shown as not known", log.Job(one.Kind), log.Err(err))
 		} else if n == 0 {
 			continue

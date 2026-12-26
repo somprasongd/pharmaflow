@@ -1,22 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import type { Product, ProductChoice, ProductUnit } from '@/api/api.gen.schemas'
 import { getListProductChoicesQueryKey, getProduct, listProductChoices, listProductUnits } from '@/api/catalog'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime, loaded } from './words'
 
-/** Long enough that a word is typed in one go, and too short to be noticed. */
-const pause = 250
-
-/** What was typed, once somebody stops typing for a moment. */
-export function usePaused(typed: string) {
-  const [q, setQ] = useState('')
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(typed.trim()), pause)
-    return () => clearTimeout(timer)
-  }, [typed])
-  return q
-}
+export { usePaused } from '@/ui/use-paused'
 
 /** units: those of just this version of the product. Undefined: nobody knows them, which is not the same as none. */
 export type ProductSeen = Product & { units: ProductUnit[] | undefined }

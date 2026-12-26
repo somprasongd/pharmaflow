@@ -5,12 +5,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { known } from './product-draft'
 import { bothClasses, strengthOf } from './words'
 
-export const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="flex flex-col gap-3 border-t border-border pt-4"><h3 className="font-semibold">{title}</h3>{children}</section>
-export const List = ({ rows }: { rows: [string, string][] }) => (
-  <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-    {rows.map(([name, value]) => <div key={name}><dt className="font-display text-sm font-semibold text-muted-foreground">{name}</dt><dd className="wrap-anywhere">{value}</dd></div>)}
-  </dl>
-)
+export { List, Part } from '@/ui/part'
 export const CannotCheck = ({ children }: { children: ReactNode }) => <Notice kind="unknown" quiet title="ตรวจยาตีกันจากข้อมูลนี้ไม่ได้">{children}</Notice>
 
 /** Where the registration says that it may be sold or used. Without one it says nothing: that is not the same as sold everywhere. */
