@@ -239,6 +239,21 @@ func (q *Queries) FindSupplier(ctx context.Context, name string) (FindSupplierRo
 	return i, err
 }
 
+const forgetTold = `-- name: ForgetTold :exec
+delete from purchase.goods_receipt_told t where t.shop_id = $1::bigint and t.receipt_id = $2
+`
+
+type ForgetToldParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+// When somebody who may see costs saves the draft.
+func (q *Queries) ForgetTold(ctx context.Context, arg ForgetToldParams) error {
+	_, err := q.db.Exec(ctx, forgetTold, arg.Shop, arg.Receipt)
+	return err
+}
+
 const isDiscarded = `-- name: IsDiscarded :one
 select exists (select from purchase.goods_receipt r where r.shop_id = $1::bigint and r.id = $2 and r.status = 'discarded')
 `
@@ -529,6 +544,41 @@ func (q *Queries) ListSuppliers(ctx context.Context, arg ListSuppliersParams) ([
 			&i.IsRetired,
 			&i.LicenseStatus,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTold = `-- name: ListTold :many
+select t.product_id, t.kinds, t.seen from purchase.goods_receipt_told t where t.shop_id = $1::bigint and t.receipt_id = $2
+`
+
+type ListToldParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+type ListToldRow struct {
+	ProductID int64
+	Kinds     string
+	Seen      string
+}
+
+func (q *Queries) ListTold(ctx context.Context, arg ListToldParams) ([]ListToldRow, error) {
+	rows, err := q.db.Query(ctx, listTold, arg.Shop, arg.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListToldRow
+	for rows.Next() {
+		var i ListToldRow
+		if err := rows.Scan(&i.ProductID, &i.Kinds, &i.Seen); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -993,4 +1043,27 @@ func (q *Queries) StartReceipt(ctx context.Context, arg StartReceiptParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const tell = `-- name: Tell :exec
+insert into purchase.goods_receipt_told (receipt_id, product_id, kinds, seen, created_by) values ($1, $2, $3, $4, $5::bigint)
+`
+
+type TellParams struct {
+	Receipt int64
+	Product int64
+	Kinds   string
+	Seen    string
+	By      int64
+}
+
+func (q *Queries) Tell(ctx context.Context, arg TellParams) error {
+	_, err := q.db.Exec(ctx, tell,
+		arg.Receipt,
+		arg.Product,
+		arg.Kinds,
+		arg.Seen,
+		arg.By,
+	)
+	return err
 }

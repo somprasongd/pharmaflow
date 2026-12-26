@@ -26,6 +26,8 @@ var notInTrace = map[string]string{
 	"purchase.goods_receipt_line":     "as purchase.goods_receipt, and no save has it without a row of that table",
 	"purchase.goods_receipt_accepted": "as purchase.goods_receipt: which check was unusual says something about costs. No save has it together with a row of another table that the page shows",
 
+	"purchase.goods_receipt_told": "as purchase.goods_receipt_accepted",
+
 	"stock.lot": "it has the cost, which only who may see costs gets. Nothing changes a lot yet: the job that does (STK-11) decides what the page shows to whom",
 
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",

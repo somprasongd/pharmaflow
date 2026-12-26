@@ -1370,7 +1370,7 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs learn what the checks in atConfirm found, once for each product of a draft
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2582,25 +2582,28 @@ components:
         lines: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptChecked" }, description: One for each of details.lines }
     GoodsReceiptCheck:
       type: string
-      enum: [cost, price, quantity, unit, amount, total]
-      x-enum-varnames: [CheckCost, CheckPrice, CheckQuantity, CheckUnit, CheckAmount, CheckTotal]
+      enum: [cost, price, quantity, unit, amount, total, changed]
+      x-enum-varnames: [CheckCost, CheckPrice, CheckQuantity, CheckUnit, CheckAmount, CheckTotal, CheckChanged]
       description: >-
         cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came
-        before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal. total: the lines
-        against billTotal, and only of the bill
+        before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a
+        satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the
+        bill. changed: the numbers of the product are not those that were checked, and are not checked again
     GoodsReceiptChecked:
       type: object
-      required: [seen, unusual, unchecked]
+      required: [seen, unusual, unchecked, atConfirm]
       properties:
         seen: { type: string, description: "Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt" }
         unusual: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnusual" }, description: "Of a confirmed receipt: what somebody accepted" }
         unchecked: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them" }
+        atConfirm: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed" }
         compared: { $ref: "#/components/schemas/GoodsReceiptCompared" }
     GoodsReceiptUnusual:
       type: object
-      required: [check, acceptedBy, acceptedAt]
+      required: [check, isHeld, acceptedBy, acceptedAt]
       properties:
         check: { $ref: "#/components/schemas/GoodsReceiptCheck" }
+        isHeld: { type: boolean, description: "true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it" }
         acceptedBy: { type: [string, "null"], description: "The name. Null: nobody yet" }
         acceptedAt: { type: [string, "null"], format: date-time }
     GoodsReceiptCompared:

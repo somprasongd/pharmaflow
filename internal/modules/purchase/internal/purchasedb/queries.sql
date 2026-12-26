@@ -166,3 +166,13 @@ insert into purchase.goods_receipt_accepted (receipt_id, line_id, kind, seen, cr
 -- name: DropAccepted :exec
 -- Those that do not hold any more when the receipt is confirmed. The audit log keeps them.
 delete from purchase.goods_receipt_accepted a where a.shop_id = sqlc.arg(shop)::bigint and a.receipt_id = sqlc.arg(receipt) and a.id <> all (sqlc.arg(but)::bigint[]);
+
+-- name: ListTold :many
+select t.product_id, t.kinds, t.seen from purchase.goods_receipt_told t where t.shop_id = sqlc.arg(shop)::bigint and t.receipt_id = sqlc.arg(receipt);
+
+-- name: Tell :exec
+insert into purchase.goods_receipt_told (receipt_id, product_id, kinds, seen, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(kinds), sqlc.arg(seen), sqlc.arg(by)::bigint);
+
+-- name: ForgetTold :exec
+-- When somebody who may see costs saves the draft.
+delete from purchase.goods_receipt_told t where t.shop_id = sqlc.arg(shop)::bigint and t.receipt_id = sqlc.arg(receipt);

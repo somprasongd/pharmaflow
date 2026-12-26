@@ -1716,7 +1716,7 @@ export interface GoodsReceiptUnitChange {
 }
 
 /**
- * cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal. total: the lines against billTotal, and only of the bill
+ * cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
  */
 export type GoodsReceiptCheck = typeof GoodsReceiptCheck[keyof typeof GoodsReceiptCheck];
 
@@ -1728,10 +1728,13 @@ export const GoodsReceiptCheck = {
   CheckUnit: 'unit',
   CheckAmount: 'amount',
   CheckTotal: 'total',
+  CheckChanged: 'changed',
 } as const;
 
 export interface GoodsReceiptUnusual {
   check: GoodsReceiptCheck;
+  /** true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it */
+  isHeld: boolean;
   /**
      * The name. Null: nobody yet
      * @nullable
@@ -1776,6 +1779,8 @@ export interface GoodsReceiptChecked {
   unusual: GoodsReceiptUnusual[];
   /** Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them */
   unchecked: GoodsReceiptCheck[];
+  /** Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed */
+  atConfirm: GoodsReceiptCheck[];
   compared?: GoodsReceiptCompared;
 }
 

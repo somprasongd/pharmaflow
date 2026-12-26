@@ -314,6 +314,11 @@ func (s *Service) changeReceipt(ctx context.Context, who db.Actor, id int64, ver
 			if err := save(ctx, tx, id, d, wrong); err != nil {
 				return err
 			}
+			if me.seesCost {
+				if err := purchasedb.New(tx).ForgetTold(ctx, purchasedb.ForgetToldParams{Shop: who.Shop, Receipt: id}); err != nil {
+					return err
+				}
+			}
 			if now, err = readReceipt(ctx, tx, id); err != nil {
 				return err
 			}
@@ -377,6 +382,7 @@ func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, ve
 // and then the stock. The supplier, so that of two receipts of one bill the second sees the first. The stock before the
 // checks, so that of two receipts of one product the second is compared with the first.
 func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in purchaseapi.GoodsReceiptConfirm) (out purchaseapi.GoodsReceiptConfirmed, err error) {
+	var refusal error // with something written that has to stay
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		me, err := lockReceiver(ctx, tx)
 		if err != nil {
@@ -418,6 +424,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if len(unseen) > 0 {
 			return problem.New(problem.Conflict, "same_bill", "เลขบิลนี้ของผู้ขายรายนี้รับเข้าแล้วในใบ "+strings.Join(unseen, ", ")+" ตรวจก่อน ถ้าเป็นคนละบิลให้ยืนยันอีกครั้ง")
 		}
+		device, err := org.DeviceCode(ctx, tx)
+		if err != nil {
+			return err
+		}
 		if err := stock.Lock(ctx, tx, productsOf(now.details)); err != nil {
 			return err
 		}
@@ -425,14 +435,14 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err != nil {
 			return err
 		}
-		device, err := org.DeviceCode(ctx, tx)
-		if err != nil {
+		var held []int64 // nothing that a person can cause may refuse after settle: put it before
+		if held, refusal, err = checks.settle(ctx, tx, me); err != nil || refusal != nil {
 			return err
 		}
 		if err := audit.Do(ctx, tx, receiptConfirmed, ""); err != nil {
 			return err
 		}
-		if err := checks.settle(ctx, tx); err != nil {
+		if err := q.DropAccepted(ctx, purchasedb.DropAcceptedParams{Shop: who.Shop, Receipt: id, But: held}); err != nil {
 			return err
 		}
 		goods := []stock.Receipt{}
@@ -453,6 +463,9 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		}
 		return err
 	})
+	if err == nil && refusal != nil {
+		return purchaseapi.GoodsReceiptConfirmed{}, refusal
+	}
 	return out, err
 }
 

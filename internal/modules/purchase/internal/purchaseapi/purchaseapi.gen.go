@@ -18,6 +18,7 @@ import (
 // Defines values for GoodsReceiptCheck.
 const (
 	CheckAmount   GoodsReceiptCheck = "amount"
+	CheckChanged  GoodsReceiptCheck = "changed"
 	CheckCost     GoodsReceiptCheck = "cost"
 	CheckPrice    GoodsReceiptCheck = "price"
 	CheckQuantity GoodsReceiptCheck = "quantity"
@@ -29,6 +30,8 @@ const (
 func (e GoodsReceiptCheck) Valid() bool {
 	switch e {
 	case CheckAmount:
+		return true
+	case CheckChanged:
 		return true
 	case CheckCost:
 		return true
@@ -195,11 +198,14 @@ type GoodsReceiptChange struct {
 	Version int32 `json:"version"`
 }
 
-// GoodsReceiptCheck cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal. total: the lines against billTotal, and only of the bill
+// GoodsReceiptCheck cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
 type GoodsReceiptCheck string
 
 // GoodsReceiptChecked defines model for GoodsReceiptChecked.
 type GoodsReceiptChecked struct {
+	// AtConfirm Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed
+	AtConfirm []GoodsReceiptCheck `json:"atConfirm"`
+
 	// Compared The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs
 	Compared *GoodsReceiptCompared `json:"compared,omitempty"`
 
@@ -394,8 +400,11 @@ type GoodsReceiptUnusual struct {
 	// AcceptedBy The name. Null: nobody yet
 	AcceptedBy *string `json:"acceptedBy"`
 
-	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal. total: the lines against billTotal, and only of the bill
+	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
 	Check GoodsReceiptCheck `json:"check"`
+
+	// IsHeld true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it
+	IsHeld bool `json:"isHeld"`
 }
 
 // GoodsReceiptVersion defines model for GoodsReceiptVersion.

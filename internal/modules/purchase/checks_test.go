@@ -158,8 +158,9 @@ func TestChecksOfLines(t *testing.T) {
 		l.ProductId, l.UnitId, l.UnitName, l.BaseUnit = 2, new(int64(4)), new("ชิ้น"), new("ชิ้น")
 		return l
 	}
-	says("BUY-02/S5", "", other(amount(3, 3333, 9999)))
-	says("BUY-02/S5 one satang more", "amount", other(amount(3, 3333, 10000)))
+	for total, want := range map[int64]string{9999: "", 10001: "", 9997: "", 10002: "amount", 9996: "amount"} {
+		says(fmt.Sprint("BUY-02/S5 ", total), want, other(amount(3, 3333, total)))
+	}
 	says("BUY-02/S5 nothing bought", "amount", other(free(tablets(3, 500))))
 
 	s.came(t, till, billOf(free(tablets(100, 0))))
@@ -191,7 +192,7 @@ func TestTotalOfBill(t *testing.T) {
 		mode  purchaseapi.TaxMode
 		total int64
 		want  string
-	}{{purchaseapi.TaxNone, 14000, "[]"}, {purchaseapi.TaxNone, 13999, "total[]"}, {purchaseapi.TaxIncluded, 14000, "[]"}, {purchaseapi.TaxAdded, 14980, "[]"}, {purchaseapi.TaxAdded, 14000, "total[]"}, {purchaseapi.TaxUnknown, 14000, "[total]"}} {
+	}{{purchaseapi.TaxNone, 14000, "[]"}, {purchaseapi.TaxNone, 14002, "[]"}, {purchaseapi.TaxNone, 13998, "[]"}, {purchaseapi.TaxNone, 14003, "total[]"}, {purchaseapi.TaxNone, 13997, "total[]"}, {purchaseapi.TaxIncluded, 14000, "[]"}, {purchaseapi.TaxAdded, 14980, "[]"}, {purchaseapi.TaxAdded, 14000, "total[]"}, {purchaseapi.TaxUnknown, 14000, "[total]"}} {
 		d := billOf(tablets(1, 10000), two)
 		d.TaxMode, d.BillDiscount, d.BillTotal = one.mode, new(int64(1000)), &one.total
 		c := s.begin(t, till.Actor, d).State.Checks
@@ -201,7 +202,7 @@ func TestTotalOfBill(t *testing.T) {
 	d.BillTotal = new(int64(1))
 	equal(t, "BUY-02/S6 no lines", fmt.Sprint(s.begin(t, till.Actor, d).State.Checks.Bill.Unchecked), "[total]")
 	d = billOf(tablets(1, 10000))
-	d.BillTotal = new(int64(9999))
+	d.BillTotal = new(int64(9998))
 	one := s.begin(t, till.Actor, d)
 	equal(t, "BUY-02/S9 the total stops it", s.confirm(t, till, one.Id, 1), "unusual")
 	equal(t, "BUY-02/S9 accepted", s.accept(t, till.Actor, one.Id, 1, -1, one.State.Checks), "")
@@ -330,7 +331,11 @@ func TestWhoMayNotSeeCosts(t *testing.T) {
 		return string(all)
 	}
 	equal(t, "BUY-02/S13 up or down", text(high.State), text(low.State))
-	equal(t, "BUY-02/S13 the name", odd(low.State.Checks), "cost")
+	d.Lines[0].LineTotal = new(int64(10000))
+	equal(t, "BUY-02/S13 as when it is fine", text(s.begin(t, helper, d).State), text(low.State))
+	d.Lines[0].LineTotal = new(int64(3000))
+	equal(t, "BUY-02/S13 what they get", odd(low.State.Checks)+fmt.Sprint(low.State.Checks.Lines[0].AtConfirm)+blind(low.State.Checks), "[cost price quantity][amount] [total]")
+	equal(t, "BUY-02/S13 who may gets it at once", odd(s.receipt(t, low.Id).Checks), "cost")
 	refusal := func(id int64) string {
 		_, err := s.confirmReceipt(t.Context(), helper, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
 		p, _ := errors.AsType[*problem.Problem](err)
@@ -344,11 +349,97 @@ func TestWhoMayNotSeeCosts(t *testing.T) {
 	seen := s.receipt(t, low.Id).Checks.Lines[0].Compared
 	equal(t, "BUY-02/S13 who may", text(seen), `{"lastCost":10000,"lastQty":100,"mostQty":100,"priceFactor":null,"priceSatang":null}`)
 
-	equal(t, "BUY-02/S13 their own", s.accept(t, helper, low.Id, 1, 0, low.State.Checks), "")
-	if log := rows(t, pool, "select concat_ws(' ', action, reason, before, after, other_columns) from platform.audit_log where action = 'goods_receipt.accepted'"); !strings.Contains(log, `"kind": "cost"`) || regexp.MustCompile("10000|3000").MatchString(log) {
+	equal(t, "BUY-02/S13 their own", s.accept(t, helper, low.Id, 1, 0, mine.Checks)+odd(mine.Checks), "cost")
+	if log := rows(t, pool, "select concat_ws(' ', action, reason, before, after, other_columns) from platform.audit_log where action in ('goods_receipt.accepted', 'goods_receipt.told_unusual') order by id"); !strings.Contains(log, `"kind": "cost"`) || strings.Count(log, `"kinds": "cost"`) != 2 || regexp.MustCompile("10000|3000").MatchString(log) {
 		t.Errorf("BUY-02/S13 the log: %s", log)
 	}
 	equal(t, "BUY-02/S13 it goes on", strings.HasPrefix(s.confirm(t, receiver{helper, false}, low.Id, 1), "RC-"), true)
 	of := s.begin(t, till.Actor, d)
 	equal(t, "BUY-02/S13 of another", s.accept(t, helper, of.Id, 1, 0, of.State.Checks), "receipt_of_other")
+}
+
+func TestOneAnswerForEachProduct(t *testing.T) {
+	s, pool := checking(t)
+	b := func(satang int64) purchaseapi.GoodsReceiptLine {
+		l := tablets(100, satang)
+		l.ProductId, l.UnitId, l.UnitName, l.BaseUnit = 2, new(int64(4)), new("ชิ้น"), new("ชิ้น")
+		return l
+	}
+	s.came(t, till, billOf(tablets(100, 10000), b(10000)))
+	me := receiver{helper, false}
+	type draft struct {
+		id      int64
+		version int32
+	}
+	start := func(lines ...purchaseapi.GoodsReceiptLine) *draft {
+		return &draft{s.begin(t, helper, billOf(lines...)).Id, 1}
+	}
+	save := func(who receiver, d *draft, lines ...purchaseapi.GoodsReceiptLine) string {
+		t.Helper()
+		state, err := s.changeReceipt(t.Context(), who.Actor, d.id, d.version, billOf(lines...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.version = state.Version
+		return odd(state.Checks)
+	}
+	reads := func(who receiver, d *draft) purchaseapi.GoodsReceiptChecks {
+		t.Helper()
+		one, err := s.goodsReceipt(t.Context(), who, d.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return one.Checks
+	}
+	tries := func(d *draft) string {
+		t.Helper()
+		_, err := s.confirmReceipt(t.Context(), helper, d.id, purchaseapi.GoodsReceiptConfirm{Version: d.version})
+		if p, ok := errors.AsType[*problem.Problem](err); ok {
+			return p.Message
+		}
+		return fmt.Sprint(err)
+	}
+
+	one := start(tablets(100, 30000))
+	first := tries(one)
+	equal(t, "BUY-02/S16 the name", strings.Contains(first, "บรรทัด 1 (ทุนเทียบครั้งก่อน)"), true)
+	for _, satang := range []int64{10000, 19999, 20000, 1} {
+		equal(t, fmt.Sprint("BUY-02/S16 then ", satang), save(me, one, tablets(100, satang))+" "+tries(one), "cost "+first)
+	}
+	save(me, one)
+	equal(t, "BUY-02/S16 away and back", save(me, one, tablets(100, 10000))+" "+tries(one), "cost "+first)
+	equal(t, "BUY-02/S16 accepted", s.accept(t, helper, one.id, one.version, 0, reads(me, one))+odd(reads(me, one)), "cost+")
+	equal(t, "BUY-02/S16 another amount after that", save(me, one, tablets(100, 10001))+" "+tries(one), "cost "+first)
+	equal(t, "BUY-02/S16 who may sees that it is held", fmt.Sprint(reads(till, one).Lines[0].Unusual[0].IsHeld), "true")
+	equal(t, "BUY-02/S16 who may accepts it", s.accept(t, till.Actor, one.id, one.version, 0, reads(till, one)), "")
+	equal(t, "BUY-02/S16 it goes on", tries(one), "<nil>")
+
+	many := start(tablets(100, 10001), tablets(100, 90000), tablets(100, 10002))
+	tries(many)
+	equal(t, "BUY-02/S16 every line alike", odd(reads(me, many)), "cost|cost|cost")
+
+	wrong := tablets(100, 30000)
+	wrong.UnitPrice = new(int64(1))
+	other := start(wrong)
+	said := tries(other)
+	equal(t, "BUY-02/S16 only what they know", strings.Contains(said, "จำนวนคูณราคา") && !strings.Contains(said, "ทุน"), true)
+	equal(t, "BUY-02/S16 nothing was told", rows(t, pool, fmt.Sprint("select count(*)::text from purchase.goods_receipt_told where receipt_id = ", other.id)), 0)
+
+	two := start(tablets(100, 10000), b(90000))
+	stop := tries(two)
+	equal(t, "BUY-02/S16 the other product", strings.Contains(stop, "บรรทัด 2 (ทุนเทียบครั้งก่อน)") && !strings.Contains(stop, "บรรทัด 1"), true)
+	for _, satang := range []int64{19999, 20001} { // fine, and not
+		equal(t, fmt.Sprint("BUY-02/S16 not checked again ", satang), save(me, two, tablets(100, satang), b(90000))+fmt.Sprint(strings.Contains(tries(two), "บรรทัด 1 (แก้ตัวเลขหลังตรวจแล้ว)")), "changed|costtrue")
+	}
+	equal(t, "BUY-02/S16 as it was", save(me, two, tablets(100, 10000), b(90000))+fmt.Sprint(len(reads(me, two).Lines[0].Unusual)), "cost0")
+	equal(t, "BUY-02/S16 the line", s.accept(t, helper, two.id, two.version, 1, reads(me, two)), "")
+	equal(t, "BUY-02/S16 nothing else to do", tries(two), "<nil>")
+
+	last := start(tablets(100, 90000))
+	tries(last)
+	equal(t, "BUY-02/S16 who may saves it", save(till, last, tablets(100, 10000)), "")
+	const log = "select concat_ws(' ', staff_id, after) from platform.audit_log where action = 'goods_receipt.told_unusual' order by id"
+	if got := rows(t, pool, log); !strings.Contains(got, fmt.Sprintf(`3 {"kinds": "cost", "product_id": 1, "receipt_id": %d}`, one.id)) || !strings.Contains(got, fmt.Sprintf(`3 {"kinds": "", "product_id": 1, "receipt_id": %d}`, two.id)) || strings.Count(got, "kinds") != 5 {
+		t.Errorf("BUY-02/S16 the log: %s", got)
+	}
 }

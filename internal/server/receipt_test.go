@@ -135,7 +135,7 @@ func TestReceiptChecksThroughHTTP(t *testing.T) {
 		}
 		return text
 	}
-	says("BUY-02/S5", at(1, boss, firstKey), "POST", "/api/goods-receipts", `{"details":`+bill+`}`, 200, `{"acceptedAt":null,"acceptedBy":null,"check":"amount"}`, false)
+	says("BUY-02/S5", at(1, boss, firstKey), "POST", "/api/goods-receipts", `{"details":`+bill+`}`, 200, `{"acceptedAt":null,"acceptedBy":null,"check":"amount","isHeld":false}`, false)
 	says("BUY-02/S13 the draft of another", at(1, helper, ""), "GET", one, "", 200, `"check":"total"`, false)
 	text := says("BUY-02/S13 who may", at(1, boss, ""), "GET", one, "", 200, `"compared"`, true)
 	seen := token.FindAllStringSubmatch(text, -1) // the bill, and then the line
