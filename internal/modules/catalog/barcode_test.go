@@ -153,3 +153,19 @@ func TestScan(t *testing.T) {
 	exec(t, d.Owner, "update catalog.product_barcode set removed_by = 1, removed_at = now()")
 	search("", "2000000000039")
 }
+
+func TestTakeOffFromAnOldPage(t *testing.T) {
+	s, d := setup(t)
+	id, base, unit := strip(t, s, "Made-up Strip")
+	scan(t, s, id, unit, "2000000000039")
+	var code int64
+	_, _ = fmt.Sscan(rows(t, d.Owner, "select id::text from catalog.product_barcode"), &code)
+	version := read(t, s, owner, id).version
+	if got := said(s.removeBarcode(t.Context(), owner, id, code, version)); got != "<nil>" {
+		t.Fatal(got)
+	}
+	scan(t, s, id, base, "02000000000039")
+	if got := said(s.removeBarcode(t.Context(), owner, id, code, version)); got != "changed" || sold(t, s, owner, "2000000000039") != "Made-up Strip เม็ด 1 true []" {
+		t.Errorf("PRD-05/S18 %s, scanned: %s", got, sold(t, s, owner, "2000000000039"))
+	}
+}

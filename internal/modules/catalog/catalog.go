@@ -1,6 +1,6 @@
 // Package catalog looks after the products of the shops: what each one is, what is in it and in which units it is
 // counted. The whole group shares them, and each shop says which of them it sells and where it keeps them. A shop
-// types them itself or copies them from the central data. Prices and categories come later.
+// types them itself or copies them from the central data, and sets its own prices. Categories come later.
 //
 // What nobody knows is null here and "ไม่ทราบ" on the screen. A product whose kind or legal class is not known, and a drug
 // that waits for a pharmacist, cannot be sold. A copy of a drug of the central data can, and is shown as not checked until a
@@ -35,6 +35,9 @@ var Sentences = map[string]string{
 	barcodeAdded:       "ผูกบาร์โค้ดกับหน่วยของสินค้า",
 	barcodeConfirmed:   "ยืนยันบาร์โค้ดของสินค้า",
 	barcodeRemoved:     "ถอดบาร์โค้ดออกจากสินค้า",
+	priceSet:           "ตั้งราคาขายของสินค้า",
+	priceStopped:       "เลิกใช้ราคาขายของสินค้า",
+	priceCancelled:     "ยกเลิกราคาขายที่ตั้งไว้ล่วงหน้า",
 }
 
 const (
@@ -52,4 +55,7 @@ const (
 	barcodeAdded       = "product.barcode_added"
 	barcodeConfirmed   = "product.barcode_confirmed"
 	barcodeRemoved     = "product.barcode_removed"
+	priceSet           = "product.price_set"
+	priceStopped       = "product.price_stopped"
+	priceCancelled     = "product.price_cancelled"
 )

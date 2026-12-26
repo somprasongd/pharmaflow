@@ -693,7 +693,7 @@ paths:
       x-permission: person
       summary: The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
       parameters:
-        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word. Or a whole barcode that somebody confirmed" }
         - { name: kind, in: query, schema: { type: string }, description: As in ProductDetails }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
         - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
@@ -935,6 +935,77 @@ paths:
       responses:
         "204":
           description: Taken off, or it was already. 409 changed when somebody saved the product after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/prices:
+    get:
+      tags: [catalog]
+      operationId: listProductPrices
+      x-permission: edit-prices
+      summary: What this shop asks for each unit in use of a product, now and later. A unit without a price is there too
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The base unit first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPrices" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/prices/history:
+    get:
+      tags: [catalog]
+      operationId: listPriceChanges
+      x-permission: edit-prices
+      summary: Every change of a price of a product in this shop, the last first, also of units that are not used any more
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceChangePage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/units/{unit}/prices:
+    post:
+      tags: [catalog]
+      operationId: setProductPrice
+      x-permission: edit-prices
+      summary: Set a price of a unit in this shop, now or from a later time, or stop using it. The one from before stays in the history
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Unit"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductPriceSet" }
+      responses:
+        "204":
+          description: Set, or it was already. 409 changed when somebody changed a price of this unit after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/units/{unit}/prices/cancel:
+    post:
+      tags: [catalog]
+      operationId: cancelProductPrice
+      x-permission: edit-prices
+      summary: Take back what was set for later, before it begins
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Unit"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductPriceCancel" }
+      responses:
+        "204":
+          description: Taken back, or it was already. 409 changed when somebody changed a price of this unit after it was read
         default:
           $ref: "#/components/responses/Problem"
   /api/barcode:
@@ -1784,6 +1855,83 @@ components:
       properties:
         id: { type: integer, format: int64 }
         barcode: { type: string }
+    ProductPrices:
+      type: object
+      required: [units]
+      properties:
+        units:
+          type: array
+          items: { $ref: "#/components/schemas/UnitPrices" }
+    UnitPrices:
+      type: object
+      required: [id, name, factor, isBase, version, now, later]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        factor: { type: integer, format: int32, description: "How many of the base unit it holds. A unit whose factor changed is a new one, without the prices of the old one" }
+        isBase: { type: boolean }
+        version: { type: integer, format: int64, description: "Of the prices of this unit in this shop. 0: none was ever set" }
+        now:
+          type: array
+          description: What holds now. Without a retail price of minQty 1 the price of this unit is not known
+          items: { $ref: "#/components/schemas/ProductPrice" }
+        later:
+          type: array
+          description: What is set for later. A priceSatang of null stops the price then
+          items: { $ref: "#/components/schemas/ProductPrice" }
+    PriceType:
+      type: string
+      enum: [retail, member]
+      x-enum-varnames: [PriceRetail, PriceMember]
+      description: "Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)"
+    ProductPrice:
+      type: object
+      required: [id, priceType, minQty, priceSatang, isTotal, startsAt, setAt, setBy]
+      properties:
+        id: { type: integer, format: int64 }
+        priceType: { $ref: "#/components/schemas/PriceType" }
+        minQty: { type: integer, format: int32, description: For whoever buys at least so many of the unit }
+        priceSatang: { type: [integer, "null"], format: int64, description: "Null: from startsAt on there is no such price, which is not 0" }
+        isTotal: { type: boolean, description: "true: for minQty together, such as 3 for 100 baht. More than that costs as much on average. false: for one" }
+        startsAt: { type: string, format: date-time }
+        setAt: { type: string, format: date-time }
+        setBy: { type: [string, "null"], description: The name of who set it }
+    PriceChange:
+      type: object
+      required: [price, unitId, unit, factor, isRetired, isCancelled]
+      properties:
+        price: { $ref: "#/components/schemas/ProductPrice" }
+        unitId: { type: integer, format: int64 }
+        unit: { type: string }
+        factor: { type: integer, format: int32 }
+        isRetired: { type: boolean, description: The unit is not used any more }
+        isCancelled: { type: boolean, description: "true: this took back what was to begin at startsAt" }
+    PriceChangePage:
+      type: object
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/PriceChange" }
+        next: { type: integer, format: int64, description: "before of the next page. Not there: this was the last" }
+    ProductPriceSet:
+      type: object
+      required: [version, priceType, minQty, priceSatang, isTotal]
+      properties:
+        version: { type: integer, format: int64, description: Of UnitPrices }
+        priceType: { $ref: "#/components/schemas/PriceType" }
+        minQty: { type: integer, format: int32, description: "1, or from 2 to 100000 for a price by quantity. 1 for members" }
+        priceSatang: { type: [integer, "null"], format: int64, description: "From 1 to 100000000. Null: stop using this price" }
+        isTotal: { type: boolean, description: As in ProductPrice. Only with a minQty from 2 }
+        startsAt: { type: string, format: date-time, description: "Later than now, within a year. Not there: now" }
+    ProductPriceCancel:
+      type: object
+      required: [version, priceType, minQty, startsAt]
+      properties:
+        version: { type: integer, format: int64, description: Of UnitPrices }
+        priceType: { $ref: "#/components/schemas/PriceType" }
+        minQty: { type: integer, format: int32 }
+        startsAt: { type: string, format: date-time, description: As in ProductPrice }
     BarcodeTaken:
       type: object
       required: [code, message]
@@ -1801,12 +1949,13 @@ components:
         unit: { type: string }
     BarcodeFound:
       type: object
-      required: [product, unitId, unit, factor, isConfirmed, canSell]
+      required: [product, unitId, unit, factor, priceSatang, isConfirmed, canSell]
       properties:
         product: { $ref: "#/components/schemas/ProductToSell" }
         unitId: { type: integer, format: int64 }
         unit: { type: string }
         factor: { type: integer, format: int32, description: How many of the base unit one of it is }
+        priceSatang: { type: [integer, "null"], format: int64, description: "For one of the unit in this shop now, for somebody who is no member. Null: not known, which is not 0" }
         isConfirmed: { type: boolean, description: "false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product" }
         canSell: { type: boolean, description: "With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed" }
     ProductStatus:

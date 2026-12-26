@@ -170,6 +170,14 @@ var shown = map[string]string{
 	"catalog.product_barcode.removed_by":      "a number: who took it off",
 	"catalog.product_barcode.removed_at":      "when",
 
+	"catalog.product_price.product_unit_id": "a number",
+	"catalog.product_price.price_type":      "retail or member",
+	"catalog.product_price.min_qty":         "how many",
+	"catalog.product_price.price_satang":    "what the shop asks, which every customer sees",
+	"catalog.product_price.is_total":        "about the price",
+	"catalog.product_price.is_cancelled":    "about the price",
+	"catalog.product_price.starts_at":       "when",
+
 	"catalog.shop_product.product_id":    "a number",
 	"catalog.shop_product.storage_place": "a cabinet and shelf",
 	"catalog.shop_product.reorder_point": "how many",

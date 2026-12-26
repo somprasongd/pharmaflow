@@ -53,7 +53,7 @@ insert into catalog.product_unit (product_id, name, factor, is_base, created_by,
 values (sqlc.arg(product), sqlc.arg(name), 1, true, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
 
 -- name: RenameBaseUnit :exec
--- Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+-- Only while nothing is counted in it: see HasReorderPoint and HasPrice. The job that adds stock must also stop this once there is
 -- any (PRD-04).
 update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name);
@@ -61,6 +61,10 @@ where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name
 -- name: HasReorderPoint :one
 -- In any shop of the group. Lock the product first, as who sets one does.
 select catalog.has_reorder_point(sqlc.arg(product))::boolean;
+
+-- name: HasPrice :one
+-- Now or later, in any shop of the group. Lock the product first, as who sets one does.
+select catalog.has_price(sqlc.arg(product))::boolean;
 
 -- name: HasProduct :one
 select exists (select from catalog.product p where p.id = sqlc.arg(id));
@@ -141,7 +145,11 @@ select u.id, u.name, u.factor, u.is_base, u.replaces_id from catalog.product_uni
 where u.product_id = sqlc.arg(product) and u.retired_at is null order by u.is_base desc, u.factor, u.id;
 
 -- name: WasUnit :one
-select exists (select from catalog.product_unit u where u.id = sqlc.arg(id) and u.product_id = sqlc.arg(product) and u.retired_at is not null);
+-- Whether the product had this unit, and nothing that came in place of it, also after more changes, is in use.
+with recursive line as (
+  select u.id, u.retired_at from catalog.product_unit u where u.id = sqlc.arg(id) and u.product_id = sqlc.arg(product)
+  union all select n.id, n.retired_at from catalog.product_unit n join line on n.replaces_id = line.id)
+select coalesce(bool_and(line.retired_at is not null), false)::boolean from line;
 
 -- name: RenameUnit :exec
 update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint where u.id = sqlc.arg(id);
@@ -151,7 +159,7 @@ update catalog.product_unit u set retired_at = now(), retired_by = sqlc.arg(by):
 
 -- name: ListBarcodes :many
 -- Also those that were taken off, for who sends that again.
-select b.id, b.product_unit_id, b.barcode, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = sqlc.arg(product) order by b.id;
 
 -- name: FindBarcode :one
@@ -190,3 +198,42 @@ from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sq
 -- One, or all of a unit.
 update catalog.product_barcode b set removed_by = sqlc.arg(by)::bigint, removed_at = now(), updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where (b.id = sqlc.narg(id) or b.product_unit_id = sqlc.narg(unit)) and b.removed_at is null;
+
+-- name: Clock :one
+-- Not when the transaction began: it may have waited for a lock.
+select clock_timestamp()::timestamptz;
+
+-- name: PricesFrom :many
+-- Of these units in this shop: for each price what holds at a time, and all that begins later. One that was cancelled is
+-- there only when it was to begin later. A price of null: from then on there is none.
+with x as materialized (
+  select distinct on (p.product_unit_id, p.price_type, p.min_qty, p.starts_at) p.id, p.product_unit_id, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
+  from catalog.product_price p where p.shop_id = sqlc.arg(shop)::bigint and p.product_unit_id = any (sqlc.arg(units)::bigint[])
+  order by p.product_unit_id, p.price_type, p.min_qty, p.starts_at, p.id desc)
+select x.* from x where x.starts_at > sqlc.arg(at)::timestamptz or x.starts_at = (select max(n.starts_at) from x n
+  where (n.product_unit_id, n.price_type, n.min_qty) = (x.product_unit_id, x.price_type, x.min_qty) and not n.is_cancelled and n.starts_at <= sqlc.arg(at)::timestamptz)
+order by x.product_unit_id, x.price_type, x.min_qty, x.starts_at;
+
+-- name: LastPrices :many
+-- The last row of each unit in this shop, which tells whether somebody changed a price meanwhile.
+select p.product_unit_id, max(p.id)::bigint as id from catalog.product_price p
+where p.shop_id = sqlc.arg(shop)::bigint and p.product_unit_id = any (sqlc.arg(units)::bigint[]) group by p.product_unit_id;
+
+-- name: ListPriceChanges :many
+-- All that this shop set for a product, also for units that are not used any more, the last first. before: the last one of
+-- the page before.
+select p.id, p.product_unit_id, u.name as unit, u.factor, (u.retired_at is not null)::boolean as is_retired, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
+from catalog.product_price p join catalog.product_unit u on u.id = p.product_unit_id
+where p.shop_id = sqlc.arg(shop)::bigint and u.product_id = sqlc.arg(product) and (sqlc.narg(before)::bigint is null or p.id < sqlc.narg(before)::bigint)
+order by p.id desc limit sqlc.arg(most)::integer;
+
+-- name: AddPrice :exec
+insert into catalog.product_price (product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by)
+values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price_satang), sqlc.arg(is_total), sqlc.arg(is_cancelled), sqlc.arg(starts_at), sqlc.arg(by)::bigint);
+
+-- name: PricedUnits :many
+-- Those of these units that were in use at a time, and whether each is priced as a drug: also while it may be one, because
+-- its kind is not known or it still waits for a pharmacist.
+select u.id, (p.kind = 'drug' or catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false)
+  && array['kind_unknown', 'not_confirmed', 'named_like_drug'])::boolean as as_drug from catalog.product_unit u join catalog.product p on p.id = u.product_id
+where u.id = any (sqlc.arg(units)::bigint[]) and (u.retired_at is null or u.retired_at > sqlc.arg(at)::timestamptz);

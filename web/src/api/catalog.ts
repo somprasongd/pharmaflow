@@ -33,7 +33,9 @@ import type {
   FindCentralItemsParams,
   FindIngredientsParams,
   IngredientsFound,
+  ListPriceChangesParams,
   ListProductsParams,
+  PriceChangePage,
   Problem,
   ProblemResponse,
   Product,
@@ -45,6 +47,9 @@ import type {
   ProductChoices,
   ProductInShopSave,
   ProductPage,
+  ProductPriceCancel,
+  ProductPriceSet,
+  ProductPrices,
   ProductSuspend,
   ProductUnitSave,
   ProductUnitSaved,
@@ -1554,6 +1559,475 @@ export const useRemoveProductBarcode = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getRemoveProductBarcodeMutationOptions(options), queryClient);
+    }
+    export type listProductPricesResponse200 = {
+  data: ProductPrices
+  status: 200
+}
+
+export type listProductPricesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductPricesResponseSuccess = (listProductPricesResponse200) & {
+  headers: Headers;
+};
+export type listProductPricesResponseError = (listProductPricesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductPricesResponse = (listProductPricesResponseSuccess | listProductPricesResponseError)
+
+export const getListProductPricesUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/prices`
+}
+
+/**
+ * @summary What this shop asks for each unit in use of a product, now and later. A unit without a price is there too
+ */
+export const listProductPrices = async (id: number, options?: RequestInit): Promise<listProductPricesResponse> => {
+
+  const res = await fetch(getListProductPricesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductPricesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductPricesResponse
+}
+
+
+
+
+
+export const getListProductPricesQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/products/${id}/prices`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProductPrices>>, ProblemResponse>;
+    }
+
+
+export const getListProductPricesQueryOptions = <TData = Awaited<ReturnType<typeof listProductPrices>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductPricesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductPrices>>> = ({ signal }) => listProductPrices(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> }
+}
+
+export type ListProductPricesQueryResult = NonNullable<Awaited<ReturnType<typeof listProductPrices>>>
+export type ListProductPricesQueryError = ProblemResponse
+
+
+/** @summary What this shop asks for each unit in use of a product, now and later. A unit without a price is there too */
+export function useListProductPrices<TData = Awaited<ReturnType<typeof listProductPrices>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductPrices>>,
+          TError,
+          Awaited<ReturnType<typeof listProductPrices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> }
+/** @summary What this shop asks for each unit in use of a product, now and later. A unit without a price is there too */
+export function useListProductPrices<TData = Awaited<ReturnType<typeof listProductPrices>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductPrices>>,
+          TError,
+          Awaited<ReturnType<typeof listProductPrices>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> }
+/** @summary What this shop asks for each unit in use of a product, now and later. A unit without a price is there too */
+export function useListProductPrices<TData = Awaited<ReturnType<typeof listProductPrices>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> }
+/** @summary What this shop asks for each unit in use of a product, now and later. A unit without a price is there too */
+export function useListProductPrices<TData = Awaited<ReturnType<typeof listProductPrices>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductPrices>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> } {
+
+  const queryOptions = getListProductPricesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductPrices>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listPriceChangesResponse200 = {
+  data: PriceChangePage
+  status: 200
+}
+
+export type listPriceChangesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listPriceChangesResponseSuccess = (listPriceChangesResponse200) & {
+  headers: Headers;
+};
+export type listPriceChangesResponseError = (listPriceChangesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listPriceChangesResponse = (listPriceChangesResponseSuccess | listPriceChangesResponseError)
+
+export const getListPriceChangesUrl = (id: number,
+    params?: ListPriceChangesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products/${id}/prices/history?${stringifiedParams}` : `/api/products/${id}/prices/history`
+}
+
+/**
+ * @summary Every change of a price of a product in this shop, the last first, also of units that are not used any more
+ */
+export const listPriceChanges = async (id: number,
+    params?: ListPriceChangesParams, options?: RequestInit): Promise<listPriceChangesResponse> => {
+
+  const res = await fetch(getListPriceChangesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listPriceChangesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listPriceChangesResponse
+}
+
+
+
+
+
+export const getListPriceChangesQueryKey = (id: number,
+    params?: ListPriceChangesParams,) => {
+    const queryKey = [
+    `/api/products/${id}/prices/history`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPriceChanges>>, ProblemResponse>;
+    }
+
+
+export const getListPriceChangesQueryOptions = <TData = Awaited<ReturnType<typeof listPriceChanges>>, TError = ProblemResponse>(id: number,
+    params?: ListPriceChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPriceChangesQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPriceChanges>>> = ({ signal }) => listPriceChanges(id,params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> }
+}
+
+export type ListPriceChangesQueryResult = NonNullable<Awaited<ReturnType<typeof listPriceChanges>>>
+export type ListPriceChangesQueryError = ProblemResponse
+
+
+/** @summary Every change of a price of a product in this shop, the last first, also of units that are not used any more */
+export function useListPriceChanges<TData = Awaited<ReturnType<typeof listPriceChanges>>, TError = ProblemResponse>(
+ id: number,
+    params: undefined |  ListPriceChangesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPriceChanges>>,
+          TError,
+          Awaited<ReturnType<typeof listPriceChanges>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> }
+/** @summary Every change of a price of a product in this shop, the last first, also of units that are not used any more */
+export function useListPriceChanges<TData = Awaited<ReturnType<typeof listPriceChanges>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListPriceChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPriceChanges>>,
+          TError,
+          Awaited<ReturnType<typeof listPriceChanges>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> }
+/** @summary Every change of a price of a product in this shop, the last first, also of units that are not used any more */
+export function useListPriceChanges<TData = Awaited<ReturnType<typeof listPriceChanges>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListPriceChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> }
+/** @summary Every change of a price of a product in this shop, the last first, also of units that are not used any more */
+export function useListPriceChanges<TData = Awaited<ReturnType<typeof listPriceChanges>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListPriceChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceChanges>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> } {
+
+  const queryOptions = getListPriceChangesQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceChanges>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type setProductPriceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type setProductPriceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type setProductPriceResponseSuccess = (setProductPriceResponse204) & {
+  headers: Headers;
+};
+export type setProductPriceResponseError = (setProductPriceResponseDefault) & {
+  headers: Headers;
+};
+
+export type setProductPriceResponse = (setProductPriceResponseSuccess | setProductPriceResponseError)
+
+export const getSetProductPriceUrl = (id: number,
+    unit: number,) => {
+
+
+
+
+  return `/api/products/${id}/units/${unit}/prices`
+}
+
+/**
+ * @summary Set a price of a unit in this shop, now or from a later time, or stop using it. The one from before stays in the history
+ */
+export const setProductPrice = async (id: number,
+    unit: number,
+    productPriceSet: ProductPriceSet, options?: RequestInit): Promise<setProductPriceResponse> => {
+
+  const res = await fetch(getSetProductPriceUrl(id,unit),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productPriceSet)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: setProductPriceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as setProductPriceResponse
+}
+
+
+
+
+
+export const getSetProductPriceMutationKey = () => ['setProductPrice'] as const;
+
+export const getSetProductPriceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setProductPrice>>, TError,SetProductPriceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof setProductPrice>>, TError,SetProductPriceMutationVariables, TContext> => {
+
+const mutationKey = getSetProductPriceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setProductPrice>>, SetProductPriceMutationVariables> = (props) => {
+          const {id,unit,data} = props ?? {};
+
+          return  setProductPrice(id,unit,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetProductPriceMutationResult = NonNullable<Awaited<ReturnType<typeof setProductPrice>>>
+    export type SetProductPriceMutationBody = ProductPriceSet
+    export type SetProductPriceMutationError = ProblemResponse
+    export type SetProductPriceMutationVariables = {id: number;unit: number;data: ProductPriceSet}
+
+    /** @summary Set a price of a unit in this shop, now or from a later time, or stop using it. The one from before stays in the history */
+export const useSetProductPrice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setProductPrice>>, TError,SetProductPriceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setProductPrice>>,
+        TError,
+        SetProductPriceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetProductPriceMutationOptions(options), queryClient);
+    }
+    export type cancelProductPriceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelProductPriceResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type cancelProductPriceResponseSuccess = (cancelProductPriceResponse204) & {
+  headers: Headers;
+};
+export type cancelProductPriceResponseError = (cancelProductPriceResponseDefault) & {
+  headers: Headers;
+};
+
+export type cancelProductPriceResponse = (cancelProductPriceResponseSuccess | cancelProductPriceResponseError)
+
+export const getCancelProductPriceUrl = (id: number,
+    unit: number,) => {
+
+
+
+
+  return `/api/products/${id}/units/${unit}/prices/cancel`
+}
+
+/**
+ * @summary Take back what was set for later, before it begins
+ */
+export const cancelProductPrice = async (id: number,
+    unit: number,
+    productPriceCancel: ProductPriceCancel, options?: RequestInit): Promise<cancelProductPriceResponse> => {
+
+  const res = await fetch(getCancelProductPriceUrl(id,unit),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productPriceCancel)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelProductPriceResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelProductPriceResponse
+}
+
+
+
+
+
+export const getCancelProductPriceMutationKey = () => ['cancelProductPrice'] as const;
+
+export const getCancelProductPriceMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelProductPrice>>, TError,CancelProductPriceMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelProductPrice>>, TError,CancelProductPriceMutationVariables, TContext> => {
+
+const mutationKey = getCancelProductPriceMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelProductPrice>>, CancelProductPriceMutationVariables> = (props) => {
+          const {id,unit,data} = props ?? {};
+
+          return  cancelProductPrice(id,unit,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelProductPriceMutationResult = NonNullable<Awaited<ReturnType<typeof cancelProductPrice>>>
+    export type CancelProductPriceMutationBody = ProductPriceCancel
+    export type CancelProductPriceMutationError = ProblemResponse
+    export type CancelProductPriceMutationVariables = {id: number;unit: number;data: ProductPriceCancel}
+
+    /** @summary Take back what was set for later, before it begins */
+export const useCancelProductPrice = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelProductPrice>>, TError,CancelProductPriceMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelProductPrice>>,
+        TError,
+        CancelProductPriceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelProductPriceMutationOptions(options), queryClient);
     }
     export type findBarcodeResponse200 = {
   data: BarcodeFound

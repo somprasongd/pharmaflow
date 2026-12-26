@@ -65,6 +65,8 @@ var doors = map[string]door{
 		"only the numbers of the products of the group of this transaction that have the words. The caller reads the products under row security (PRD-01/S13)"},
 	"catalog.has_reorder_point(bigint)": {"8f668ea11f89c62e61c806b8e60858846caad08ab65a263da57607189a83800f",
 		"only yes or no: whether any shop of the group of this transaction has a reorder point for a product. Not which shop, and always no for a product of another group (PRD-01/S16)"},
+	"catalog.has_price(bigint)": {"cea1c2086452b26aeefd098a8b9b8e80837b9c871417f0055640c1c3f23d2c13",
+		"only yes or no: whether any shop of the group of this transaction has a price for a product, now or for later. Not which shop and not how much, and always no for a product of another group (PRD-08/S16)"},
 	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
 		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
 	"org.shops_of(bigint)": {"e64203e74732ae4ffbed5d46f97a6a52bcfba5abac99febac604a6d80303987e",

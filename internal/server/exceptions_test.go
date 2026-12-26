@@ -33,6 +33,6 @@ var onPerson = map[string]string{
 
 	"POST /api/device/color-mode": "light or dark, for this device only and for whoever stands at it (SYS-09/S8)",
 
-	"GET /api/barcode":         "who sells needs it: one product by its code. More than the list of products says: the unit, how many it holds and whether the barcode is confirmed, also for one that is not. No cost, and nobody's name",
+	"GET /api/barcode":         "who sells needs it: one product by its code. More than the list of products says: the unit, how many it holds and whether the barcode is confirmed, also for one that is not. What the shop asks for it too. No cost, and nobody's name",
 	"GET /api/files/:kind/:id": "not only about themselves: the right depends on the kind, so files.go asks for it, and who has none gets 404 as for no file (files/S22)",
 }
