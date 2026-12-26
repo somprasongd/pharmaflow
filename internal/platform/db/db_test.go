@@ -144,6 +144,9 @@ var (
 		30: `insert into catalog.shop_product (shop_id, product_id, storage_place, reorder_point, suspended, suspended_reason, created_by, updated_by) select 1, id, 'A-2', 5, true, 'made up', 1, 1 from catalog.product;`,
 		32: `insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, answer, updated_by) values (1, 'drug_bulk_price', true, 'made up', now(), 1, 'conditional', 1);
 			insert into org.shop_option_answer (shop_id, option_id, answer, condition, letter_no, answered_by, answered_on, message, created_by) select 1, id, 'conditional', 'made up', 'made up', 'made up', '2026-01-01', 'made up', 1 from org.shop_option;`,
+		36: `with letter as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
+				select e.organization_id, e.id, s.id, 'authority_answer', repeat('e', 64), 'application/pdf', 1 from org.shop s join org.legal_entity e on e.id = s.legal_entity_id where s.id = 1 returning id)
+			insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by) select 1, a.id, letter.id, 'more', 1 from letter, org.shop_option_answer a;`,
 		39: `update catalog.product set class_by_registration = 'general', class_by_label = 'dangerous' where checked_at is null and kind = 'drug';`,
 	}
 )

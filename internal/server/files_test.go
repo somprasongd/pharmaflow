@@ -115,22 +115,25 @@ func TestWhoOpensAFile(t *testing.T) {
 		t.Fatal("files/S22", nothing)
 	}
 	picture := madeUpPicture(t)
-	logo, secret := f.add(t, files.Logo, madeUpPDF), f.add(t, files.Prescription, picture)
+	logo, secret, letter := f.add(t, files.Logo, madeUpPDF), f.add(t, files.Prescription, picture), f.add(t, files.Answer, madeUpPDF)
 	for _, c := range []struct {
-		who         string
-		from        *client
-		logo, paper bool
+		who                 string
+		from                *client
+		logo, paper, letter bool
 	}{
-		{"the owner", f.as(boss), true, true},
-		{"the pharmacist", f.as(chemist), true, true},
-		{"the assistant", f.as(helper), true, false},
-		{"the accountant", f.as(bookkeeper), true, false},
-		{"the owner of another legal entity", in(2, 4), false, false},
+		{"the owner", f.as(boss), true, true, true},
+		{"the pharmacist", f.as(chemist), true, true, false},
+		{"the assistant", f.as(helper), true, false, false},
+		{"the accountant", f.as(bookkeeper), true, false, false},
+		{"the owner of another legal entity", in(2, 4), false, false, false},
 	} {
-		for kind, may := range map[files.Kind]bool{files.Logo: c.logo, files.Prescription: c.paper} {
+		for kind, may := range map[files.Kind]bool{files.Logo: c.logo, files.Prescription: c.paper, files.Answer: c.letter} {
 			id, want := logo, madeUpPDF
-			if kind == files.Prescription {
+			switch kind {
+			case files.Prescription:
 				id, want = secret, picture
+			case files.Answer:
+				id = letter
 			}
 			if status, _, body := f.ask(t, c.from, http.MethodGet, kind, id); may && (status != http.StatusOK || !bytes.Equal(body, want)) {
 				t.Errorf("files/S22 %s opens a %s: %d, %d bytes", c.who, kind, status, len(body))
@@ -147,11 +150,11 @@ func TestWhoOpensAFile(t *testing.T) {
 	// Kinds whose owner is not there yet, with a row that the shop could see.
 	if _, err := f.db.Owner.Exec(t.Context(), `insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size, encryption_key)
 		select 1, 1, 1, k, f.storage_key, f.mime, f.size, f.encryption_key from platform.file_object f,
-			unnest(array['product_picture', 'licence', 'receipt', 'authority_answer', 'employment_document', 'medical_certificate']) k where f.kind = 'prescription'`); err != nil {
+			unnest(array['product_picture', 'licence', 'receipt', 'employment_document', 'medical_certificate']) k where f.kind = 'prescription'`); err != nil {
 		t.Fatal(err)
 	}
-	for i, kind := range []files.Kind{"product_picture", "licence", "receipt", "authority_answer", "employment_document", "medical_certificate"} {
-		if got := answer(f.as(boss), kind, secret+1+int64(i)); got != nothing {
+	for i, kind := range []files.Kind{"product_picture", "licence", "receipt", "employment_document", "medical_certificate"} {
+		if got := answer(f.as(boss), kind, letter+1+int64(i)); got != nothing {
 			t.Errorf("files/S22 a %s has no rule yet: %s", kind, got)
 		}
 	}
