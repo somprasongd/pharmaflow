@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem } from '@/api/api.gen.schemas'
-import { resultOf } from '@/ui/answers'
+import { resultOf, staysTyped } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -12,7 +12,7 @@ import { UNKNOWN } from '@/ui/unknown'
 /** What stands in the fields. Empty: not known. */
 export type Draft<Name extends string = string> = Record<Name, string>
 type Answer = { status: number; data: unknown }
-type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[] }
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; /** What the server has now stands in the form. */ isLoaded?: boolean }
 
 type EditFormProps<Name extends string, Seen> = {
   title: string
@@ -27,7 +27,9 @@ type EditFormProps<Name extends string, Seen> = {
   send: (draft: Draft<Name>, seen: Seen) => Promise<Answer>
   /** What the server has now, or undefined when it cannot be loaded. Without it the same thing may simply be sent again. */
   look?: () => Promise<Seen | undefined>
-  /** The server already has what was typed. */
+  /** What was typed, as the server keeps it. Only to compare. */
+  asKept?: (name: Name, typed: string) => string
+  /** The server already has what was typed. Without it: when every field is as there. */
   isThere?: (now: Seen, draft: Draft<Name>) => boolean
   children: (draft: Draft<Name>, put: (part: Partial<Draft<Name>>) => void, errorOf: (name: Name) => string | undefined) => ReactNode
   onDone: (data: unknown, draft: Draft<Name>) => void
@@ -37,12 +39,12 @@ type EditFormProps<Name extends string, Seen> = {
 const said = (value: string) => (value ? `“${value}”` : UNKNOWN)
 
 /** Sends once for each press, and never by itself again. What was typed stays until it is saved or somebody throws it away. */
-export function EditForm<Name extends string, Seen>({ title, confirm, names, seen: begun, valuesOf, check, send, look, isThere, children, onDone, onCancel }: EditFormProps<Name, Seen>) {
+export function EditForm<Name extends string, Seen>({ title, confirm, names, seen: begun, valuesOf, check, send, look, asKept = (_, typed) => typed, isThere, children, onDone, onCancel }: EditFormProps<Name, Seen>) {
   const all = Object.keys(names) as Name[]
   const [seen, setSeen] = useState(begun)
   const [draft, setDraft] = useState(() => valuesOf(begun))
-  /** The fields that somebody typed in, also when that is the old value again. */
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  /** What was sent since the last look, and nobody knows whether the server did it. */
+  const [sent, setSent] = useState<Draft<Name>[]>([])
   const [wrong, setWrong] = useState<FieldProblem[]>([])
   const [message, setMessage] = useState<Message>()
   /** Nobody knows what the server has now, so nothing is sent until it was loaded. */
@@ -85,6 +87,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
     const { isDone, isUnsure: isUnknown, problem, data } = await ask()
     if (isDone) return onDone(data, draft)
     if (isUnknown) {
+      setSent((old) => [...old, draft])
       setIsUnsure(true)
       setMustLook(!!look)
       return setMessage({ kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: [look ? 'ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก' : 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ ถ้ามีชื่อนี้แล้วจะเปิดตัวเดิม ไม่เพิ่มซ้ำ'] })
@@ -101,7 +104,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
     return { ...resultOf(answer), data: answer?.data }
   }
 
-  /** Puts what the server has now only in the fields that nobody touched here, and says what somebody else changed. */
+  /** Puts what the server has now in every field but those that somebody typed here, and says what somebody else changed. */
   async function compare(isRefused: boolean) {
     const now = await look?.()
     const refused = 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก'
@@ -110,27 +113,31 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
       return setMessage((old) => ({ ...(isRefused || !old ? { kind: 'block', title: refused } : old), lines: ['ที่พิมพ์ไว้ยังอยู่ แต่โหลดค่าตอนนี้ไม่ได้ ลองโหลดอีกครั้ง'] }))
     }
     const next = valuesOf(now)
-    const others = all.filter((name) => next[name] !== values[name])
-    const merged = Object.fromEntries(all.map((name) => [name, touched.has(name) ? draft[name] : next[name]])) as Draft<Name>
+    const before = [values, ...sent]
+    const kept = (name: Name, each: Draft<Name>) => asKept(name, each[name])
+    const isOwn = (name: Name) => staysTyped(kept(name, draft), kept(name, next), before.map((each) => kept(name, each)))
+    const merged = Object.fromEntries(all.map((name) => [name, isOwn(name) ? draft[name] : next[name]])) as Draft<Name>
+    // What this form sent itself is no change by somebody else.
+    const others = all.filter((name) => next[name] !== values[name] && kept(name, draft) !== kept(name, next))
+    const isTyped = before.some((each) => all.some((name) => kept(name, draft) !== kept(name, each)))
     setSeen(now)
+    setSent([])
     setDraft(merged)
     setMustLook(false)
     setIsUnsure(false)
+    setIsSaved(isTyped && (isThere ? isThere(now, merged) : all.every((name) => merged[name] === next[name])))
     const lines = others.map((name) => `${names[name]}: ตอนนี้เป็น ${said(next[name])}${merged[name] === next[name] ? '' : ` แต่คุณพิมพ์ ${said(merged[name])}`}`)
-    const isNow = !!isThere?.(now, merged)
-    setIsSaved(isNow)
-    // What this form sent itself is no change by somebody else.
-    if (isNow) return setMessage({ kind: 'warn', title: 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines: ['กด “ไม่บันทึก” เพื่อปิดฟอร์มนี้ได้'] })
-    setMessage({ kind: isRefused ? 'block' : 'warn', title: isRefused ? refused : 'โหลดค่าตอนนี้แล้ว ยังไม่ตรงกับที่คุณพิมพ์', lines: [...lines, 'ที่พิมพ์ไว้ยังอยู่ ตรวจก่อน ถ้ายังต้องการ ให้กดบันทึกอีกครั้ง'] })
+    setMessage({ kind: isRefused ? 'block' : 'warn', title: isRefused ? refused : 'โหลดค่าตอนนี้แล้ว ยังไม่ตรงกับที่คุณพิมพ์', lines, isLoaded: true })
   }
 
   function put(part: Partial<Draft<Name>>) {
-    setTouched((old) => new Set([...old, ...Object.keys(part)]))
-    // It said that nothing differs, which may not be so any more.
-    if (isSaved) setMessage(undefined)
     setIsSaved(false)
     setDraft((old) => ({ ...old, ...part }))
   }
+  // It says that nothing differs only until the next letter. What somebody else changed is said longer.
+  const shown: Message | undefined = !message?.isLoaded ? message : isSaved
+    ? { kind: 'warn', title: 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines: [...message.lines, 'กด “ไม่บันทึก” เพื่อปิดฟอร์มนี้ได้'] }
+    : { ...message, lines: [...message.lines, 'ที่พิมพ์ไว้ยังอยู่ ตรวจก่อน ถ้ายังต้องการ ให้กดบันทึกอีกครั้ง'] }
   const close = () => { if (!running.current) { if (!isSaved && (isDirty || isUnsure)) setIsLeaving(true); else onCancel() } }
   return (
     <Dialog open onOpenChange={close}>
@@ -143,10 +150,10 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
           <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
             <Saving value={busy}>{children(draft, put, (name) => wrong.find(({ field }) => field === name)?.message)}</Saving>
           </div>
-          {message && (
+          {shown && (
             <div ref={notice} tabIndex={-1} className="mx-5 mb-3 max-h-[40dvh] shrink-0 overflow-y-auto rounded-md">
-              <Notice kind={message.kind} title={message.title} actions={mustLook && <Button variant="outline" busy={busy} onClick={() => void run(() => compare(false))}>โหลดค่าตอนนี้</Button>}>
-                {message.lines.map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
+              <Notice kind={shown.kind} title={shown.title} actions={mustLook && <Button variant="outline" busy={busy} onClick={() => void run(() => compare(false))}>โหลดค่าตอนนี้</Button>}>
+                {shown.lines.map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
               </Notice>
             </div>
           )}

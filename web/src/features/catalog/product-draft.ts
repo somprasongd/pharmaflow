@@ -1,4 +1,5 @@
 import type { Product, ProductChoices, ProductDetails, ProductIngredient, ProductUnit } from '@/api/api.gen.schemas'
+import { same, staysTyped } from '@/ui/answers'
 import { UNKNOWN } from '@/ui/unknown'
 import { nameIn, type ProductSeen } from './queries'
 import { bothClasses, kindOf, legalClassOf, strengthOf, unitWords } from './words'
@@ -19,7 +20,6 @@ export const clean = (d: ProductDetails): ProductDetails => ({
   strengthText: textOf(d.strengthText), dosageForm: d.dosageForm || null, route: d.route || null, isKit: d.isKit, ingredientsKnown: d.ingredientsKnown,
   ingredients: d.ingredients.map(cleanIngredient), manufacturer: textOf(d.manufacturer), registrationNo: textOf(d.registrationNo), baseUnit: d.baseUnit.trim(),
 })
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export const isChanged = (d: ProductDetails, from: ProductDetails) => !same(clean(d), clean(from))
 
 /** Each is taken or kept as a whole: a list of ingredients means nothing without how much of it is known. */
@@ -53,13 +53,13 @@ export function barcodesToScan(typed: ProductDetails, seen?: ProductSeen): strin
   return count === 0 ? undefined : `บาร์โค้ด${count ? `ทั้ง ${count} เลข` : 'ทุกเลข'}ของสินค้านี้ต้องยิงยืนยันใหม่`
 }
 
-/** What somebody typed stays, and everything else is as it is now. lines: what changed meanwhile, and where the form differs from it. */
-export function merge(typed: ProductDetails, before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
+/** What somebody typed stays, and everything else is as it is now. sent: without an answer. lines: what changed meanwhile, and where the form differs from it. */
+export function merge(typed: ProductDetails, sent: ProductDetails[], before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
   const [mine, old, current] = [clean(typed), clean(before), clean(now)]
   let merged = current
   const lines: string[] = []
   for (const { label, of, inWords } of parts) {
-    const isMine = !same(of(mine), of(old)) && !same(of(mine), of(current))
+    const isMine = staysTyped(of(mine), of(current), [old, ...sent].map(of))
     if (isMine) merged = { ...merged, ...of(mine) }
     if (isMine || !same(of(old), of(current))) lines.push(`${label} ตอนนี้: ${inWords(current, choices)}${isMine ? ` · ที่คุณพิมพ์: ${inWords(mine, choices)}` : ''}`)
   }

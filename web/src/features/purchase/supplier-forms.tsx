@@ -61,8 +61,7 @@ type OfOne = { seen: Supplier; /** What the server has now. */ look: () => Promi
 export function EditDetails({ seen, ...rest }: OfOne) {
   return (
     <EditForm {...rest} title={`แก้ข้อมูล: ${seen.details.name}`} confirm="บันทึกผู้ขาย" names={detailNames} seen={seen} valuesOf={({ details }) => draftOf(details)}
-      send={(draft, { version }) => changeSupplier(seen.id, { version, details: detailsOf(draft) }, { signal: inTime() })}
-      isThere={({ details }, draft) => fields.every((name) => (details[name] ?? '') === asKept(name, draft[name]))}>
+      send={(draft, { version }) => changeSupplier(seen.id, { version, details: detailsOf(draft) }, { signal: inTime() })} asKept={asKept}>
       {(draft, put, errorOf) => <DetailFields draft={draft} put={put} errorOf={errorOf} />}
     </EditForm>
   )
@@ -75,7 +74,7 @@ export function EditCredit({ seen, ...rest }: OfOne) {
     <EditForm {...rest} title={`แก้วันเครดิต: ${seen.details.name}`} confirm="บันทึกวันเครดิต" names={creditNames} seen={seen} valuesOf={({ creditDays }) => ({ creditDays: creditDays === null ? '' : `${creditDays}` })}
       check={({ creditDays }) => (countOf(creditDays) === undefined ? [{ field: 'creditDays', message: 'ใส่จำนวนวันเป็นเลขเต็ม เช่น 30 หรือเว้นว่างถ้าไม่ทราบ' }] : [])}
       send={({ creditDays }, { version }) => changeCreditDays(seen.id, { version, creditDays: countOf(creditDays) ?? null }, { signal: inTime() })}
-      isThere={({ creditDays }, draft) => creditDays === countOf(draft.creditDays)}>
+      asKept={(_, typed) => { const days = countOf(typed); return days === undefined ? typed : `${days ?? ''}` }}>
       {(draft, put, errorOf) => <TextField label={creditNames.creditDays} hint="0 คือเงินสด · เว้นว่างถ้าไม่ทราบ" inputMode="numeric" autoComplete="off" value={draft.creditDays} onChange={(creditDays) => put({ creditDays })} error={errorOf('creditDays')} />}
     </EditForm>
   )

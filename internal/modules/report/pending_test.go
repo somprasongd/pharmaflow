@@ -48,13 +48,13 @@ func TestPending(t *testing.T) {
 		Source{Kind: "test.owner", Needs: []org.Right{"sell", org.ManageShop}, Count: asks("select 4")},
 		Source{Kind: "test.urgent", Urgent: true, Needs: sell, Count: asks("select 6")},
 	)
-	sees := func(staff int64) string {
-		who, err := org.New(at).Caller(t.Context(), db.Actor{Shop: 1, Staff: staff})
+	sees := func(ctx context.Context, staff int64) string {
+		who, err := org.New(at).Caller(ctx, db.Actor{Shop: 1, Staff: staff})
 		if err != nil {
 			t.Fatal(err)
 		}
 		all := []string{}
-		for _, one := range s.pending(t.Context(), who) {
+		for _, one := range s.pending(ctx, who) {
 			count := "?"
 			if one.Count != nil {
 				count = fmt.Sprint(*one.Count)
@@ -66,11 +66,11 @@ func TestPending(t *testing.T) {
 	dir := t.TempDir()
 	done := log.Open(dir)
 	const assistant = "urgent 6, later 3, broken ?, half ?, slow ?"
-	if got := sees(2); got != assistant {
+	if got := sees(t.Context(), 2); got != assistant {
 		t.Errorf("SYS-07/S2 SYS-07/S5 SYS-07/S7 an assistant sees %q", got)
 	}
 	done()
-	if got := sees(1); got != assistant+", owner 4" {
+	if got := sees(t.Context(), 1); got != assistant+", owner 4" {
 		t.Errorf("SYS-07/S5 the owner sees %q", got)
 	}
 	var said string
@@ -85,19 +85,31 @@ func TestPending(t *testing.T) {
 		}
 	}
 
-	patience, patienceForAll = time.Minute, 300*time.Millisecond
-	many := []Source{{Kind: "test.quick", Needs: sell, Count: asks("select 5")}}
+	// Nothing waits here: the first slow source uses up the time, and all have the same end of it, however many there are.
+	patience, patienceForAll = time.Hour, time.Minute
+	ctx, timeIsUp := context.WithCancel(t.Context())
+	defer timeIsUp()
+	var ends []time.Time
+	many := []Source{{Kind: "test.quick", Needs: sell, Count: func(ctx context.Context, r db.Reader) (int64, error) {
+		end, _ := ctx.Deadline()
+		ends = append(ends, end)
+		return asks("select 5")(ctx, r)
+	}}}
 	for i := range 20 {
 		many = append(many, Source{Kind: "test.slow" + string(rune('a'+i)), Needs: sell, Count: func(ctx context.Context, _ db.Reader) (int64, error) {
+			end, _ := ctx.Deadline()
+			ends = append(ends, end)
+			timeIsUp()
 			<-ctx.Done()
 			return 0, ctx.Err()
 		}})
 	}
 	s = New(at, many...)
-	start := time.Now()
-	got := sees(2)
-	if took := time.Since(start); took > 10*time.Second || !strings.HasPrefix(got, "quick 5, slowa ?, ") || strings.Count(got, "?") != 20 {
-		t.Errorf("SYS-07/S20 after %s an assistant sees %q", took, got)
+	if got := sees(ctx, 2); !strings.HasPrefix(got, "quick 5, slowa ?, ") || strings.Count(got, "?") != 20 {
+		t.Errorf("SYS-07/S20 an assistant sees %q", got)
+	}
+	if len(ends) != 2 || !ends[0].Equal(ends[1]) || time.Until(ends[0]) > patienceForAll {
+		t.Errorf("SYS-07/S20 the quick source and one slow one are asked, with one end for all: %v", ends)
 	}
 }
 
