@@ -1,12 +1,12 @@
 // Tests of what make merge asks for and sends. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { questions } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { openIn, reportOf, review } from './review.mjs'
+import { openIn, reportOf, review, writeBrief } from './review.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
   const w = work(t)
@@ -125,6 +125,14 @@ test('merge/S6 push, one PR with the evidence, merge', async (t) => {
 })
 
 test('merge/S10 what did not run is not among what passed', async (t) => {
+  const go = work(t)
+  const left = 'ข้าม แพ็กเกจ shop/other ที่เครื่องนี้ไม่มีไฟล์ให้รัน: a_linux.go'
+  go.does.goTests = async () => `เฉพาะที่งานนี้กระทบ: other\n${left}`
+  await go.verify()
+  go.reviewed()
+  await go.merge()
+  assert.ok(go.sent().includes(`\n- การทดสอบ Go: ${left}\n`), go.sent())
+
   const w = work(t, 'docs/a.md')
   await w.verify()
   await w.merge()
@@ -132,6 +140,30 @@ test('merge/S10 what did not run is not among what passed', async (t) => {
   assert.match(ran, /scenarios/)
   assert.ok(!ran.includes('ไม่ได้รัน'), ran)
   assert.match(w.sent(), /^- ไม่ได้รัน: การทดสอบ · งานนี้ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: Go และ เว็บ$/m)
+})
+
+test('merge/S11 what the PR says is done is what the reviewers were told', async (t) => {
+  const w = work(t)
+  const say = (text) => w.write('.verify/pr.md', `Add sale\n\n${text}\n`)
+  say('Part of #7\n- [x] ขายได้\n- [ ] คืนได้')
+  await w.verify()
+  w.reviewed()
+  const brief = `.verify/${review(w.root).tree}.review.md`
+  say('Closes #7')
+  await stopped(w, (e) => /code-review: .*ไม่ตรงกับใบสั่ง/.test(e.message) && e.message.includes('- เสร็จทุกข้อของ #7') && e.message.includes('- ยังไม่เสร็จ: คืนได้') && /make review/.test(e.message))
+  // Another brief is not another review.
+  utimesSync(join(w.root, brief), new Date(0), new Date(0))
+  writeBrief(w.root, review(w.root))
+  for (const who of ['code-review', 'security-reviewer']) utimesSync(join(w.root, reportOf(review(w.root), who)), new Date(1000), new Date(1000))
+  await stopped(w, /code-review: .*เปลี่ยนหลังเขียนผล/)
+  w.reviewed()
+  // The same brief again changes nothing.
+  writeBrief(w.root, review(w.root))
+  await w.merge()
+
+  const none = await ready(t)
+  none.remove(`.verify/${review(none.root).tree}.review.md`)
+  await stopped(none, /ไม่มีใบสั่ง/)
 })
 
 test('merge/S6 the PR of a stranger with the same branch name', async (t) => {

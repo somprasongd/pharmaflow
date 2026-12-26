@@ -291,11 +291,14 @@ test('briefing/S12 a report about a version that was replaced is named', (t) => 
   // Of the only version, and one that cannot be read.
   r.write(old, 'x\n')
   assert.ok(brief(r.order()).includes(`${old} (อ่านข้อที่ต้องแก้ไม่ได้)`))
+  // The same reviewer wrote about this version since, so what was open is closed.
+  r.reported(both[0])
+  assert.ok(!brief(r.order()).includes('รุ่นที่ถูกแทน'))
   // Of a job before this one, which is in main now.
   r.git('branch', '--force', 'main')
   r.reported(both[0], ['sale.go:9 งานก่อน'])
   r.next({ [sale]: lines('// three') })
-  assert.ok(!brief(r.order()).includes('งานก่อน'))
+  assert.ok(!/งานก่อน|รุ่นที่ถูกแทน/.test(brief(r.order())))
 })
 
 test('briefing/S13 the open points of the others stay when one report cannot be read', (t) => {
@@ -353,6 +356,8 @@ test('briefing/S16 says what the job claims to have done, and nothing else of th
   assert.ok(!/มั่นใจ|^## กติกา$|ทุกข้อ/m.test(part.split('## "เสร็จเมื่อ"')[1].split('\n## ')[0]))
   r.write('.verify/pr.md', 'Add sale\n\nCloses #7\n')
   assert.match(brief(r.order()), /^> เสร็จทุกข้อของ #7$/m)
+  r.write('.verify/pr.md', 'Add sale\n\nCloses #7\n- [ ] คืนได้\n')
+  assert.throws(() => r.order(), /Closes #7[^]*คืนได้[^]*เลือก/)
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {
