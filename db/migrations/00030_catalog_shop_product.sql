@@ -45,7 +45,15 @@ create function catalog.find_products(words text[]) returns setof bigint
       union select i.product_id from catalog.product_ingredient i where i.organization_id = org.organization() and lower(i.substance_name) like word.pattern) f
   group by f.id having count(*) = cardinality(words)
 $$;
-grant execute on function catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean), catalog.find_products(text[]) to pharmaflow_app;
+-- Whether any shop of the group of this transaction has a reorder point for this product, so its base unit keeps its
+-- name. It runs as the owner, because a shop does not see the rows of the others. So it says itself which group, and
+-- not which shop.
+create function catalog.has_reorder_point(product bigint) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select exists (select from catalog.shop_product s join catalog.product p on p.id = s.product_id
+    where p.id = has_reorder_point.product and p.organization_id = org.organization() and s.reorder_point is not null)
+$$;
+grant execute on function catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean), catalog.find_products(text[]), catalog.has_reorder_point(bigint) to pharmaflow_app;
 
 create trigger trace after insert or update or delete on catalog.shop_product for each row
   execute function platform.trace('product_id', 'storage_place', 'reorder_point', 'suspended');
@@ -57,6 +65,6 @@ create policy change on catalog.shop_product for update using (shop_id = org.sho
 grant select, insert, update (storage_place, reorder_point, suspended, suspended_reason, version, updated_at, updated_by) on catalog.shop_product to pharmaflow_app;
 
 -- +goose Down
-drop function catalog.find_products(text[]), catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean);
+drop function catalog.has_reorder_point(bigint), catalog.find_products(text[]), catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean);
 drop index catalog.product_ingredient_names, catalog.product_names;
 drop table catalog.shop_product;

@@ -225,6 +225,8 @@ type ProductInShop struct {
 
 // ProductInShopSave defines model for ProductInShopSave.
 type ProductInShopSave struct {
+	// BaseUnit The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since
+	BaseUnit     string  `json:"baseUnit"`
 	ReorderPoint *int32  `json:"reorderPoint"`
 	StoragePlace *string `json:"storagePlace"`
 

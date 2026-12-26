@@ -31,10 +31,11 @@ func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in cat
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
 		}
-		now, err := s.lockInShop(ctx, tx, who.Shop, id)
+		p, err := s.lockInShop(ctx, tx, who.Shop, id)
 		if err != nil {
 			return err
 		}
+		now := p.shop
 		action, version := productPutInShop, int32(0)
 		if now != nil {
 			if reflect.DeepEqual(now.StoragePlace, place) && reflect.DeepEqual(now.ReorderPoint, in.ReorderPoint) { // also sent again, because the first answer was lost
@@ -42,7 +43,7 @@ func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in cat
 			}
 			action, version = productShopChanged, now.Version
 		}
-		if version != in.Version {
+		if version != in.Version || in.ReorderPoint != nil && in.BaseUnit != p.details.BaseUnit { // typed in a unit that has another name now
 			return errChanged
 		}
 		if err := audit.Do(ctx, tx, action, ""); err != nil {
@@ -62,10 +63,12 @@ func (s *Service) suspend(ctx context.Context, who db.Actor, id int64, in catalo
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
 		}
-		now, err := s.lockInShop(ctx, tx, who.Shop, id)
+		p, err := s.lockInShop(ctx, tx, who.Shop, id)
 		if err != nil {
 			return err
-		} else if now == nil {
+		}
+		now := p.shop
+		if now == nil {
 			return errNotInShop
 		}
 		action, kept := productResumed, (*string)(nil)
@@ -84,11 +87,11 @@ func (s *Service) suspend(ctx context.Context, who db.Actor, id int64, in catalo
 	})
 }
 
-// lockInShop locks the product, because there may be no row of this shop to lock. nil: this shop does not sell it.
-func (s *Service) lockInShop(ctx context.Context, tx *db.Tx, shop, id int64) (*catalogapi.ProductInShop, error) {
+// lockInShop locks the product, because there may be no row of this shop to lock, and so that nobody renames its base unit
+// meanwhile. The shop part is nil when this shop does not sell it.
+func (s *Service) lockInShop(ctx context.Context, tx *db.Tx, shop, id int64) (product, error) {
 	if err := catalogdb.New(tx).LockProduct(ctx, id); err != nil {
-		return nil, err
+		return product{}, err
 	}
-	p, err := s.read(ctx, tx, shop, id)
-	return p.shop, err
+	return s.read(ctx, tx, shop, id)
 }

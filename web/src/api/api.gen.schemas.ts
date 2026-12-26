@@ -739,6 +739,8 @@ export interface Product {
 export interface ProductInShopSave {
   /** Of ProductInShop. 0: this shop does not sell it yet */
   version: number;
+  /** The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since */
+  baseUnit: string;
   /** @nullable */
   storagePlace: string | null;
   /** @nullable */

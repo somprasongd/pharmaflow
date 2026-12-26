@@ -113,6 +113,29 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	return id, err
 }
 
+const hasProduct = `-- name: HasProduct :one
+select exists (select from catalog.product p where p.id = $1)
+`
+
+func (q *Queries) HasProduct(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasProduct, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasReorderPoint = `-- name: HasReorderPoint :one
+select catalog.has_reorder_point($1)::boolean
+`
+
+// In any shop of the group. Lock the product first, as who sets one does.
+func (q *Queries) HasReorderPoint(ctx context.Context, product int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasReorderPoint, product)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listIngredients = `-- name: ListIngredients :many
 select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
 from catalog.product_ingredient i where i.product_id = $1 order by i.position
@@ -338,7 +361,8 @@ type RenameBaseUnitParams struct {
 	Product int64
 }
 
-// Nothing is counted in it yet. The job that adds stock must stop this once there is any (PRD-04).
+// Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+// any (PRD-04).
 func (q *Queries) RenameBaseUnit(ctx context.Context, arg RenameBaseUnitParams) error {
 	_, err := q.db.Exec(ctx, renameBaseUnit, arg.Name, arg.By, arg.Product)
 	return err

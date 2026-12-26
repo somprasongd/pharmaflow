@@ -51,9 +51,17 @@ insert into catalog.product_unit (product_id, name, factor, is_base, created_by,
 values (sqlc.arg(product), sqlc.arg(name), 1, true, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
 
 -- name: RenameBaseUnit :exec
--- Nothing is counted in it yet. The job that adds stock must stop this once there is any (PRD-04).
+-- Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+-- any (PRD-04).
 update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name);
+
+-- name: HasReorderPoint :one
+-- In any shop of the group. Lock the product first, as who sets one does.
+select catalog.has_reorder_point(sqlc.arg(product))::boolean;
+
+-- name: HasProduct :one
+select exists (select from catalog.product p where p.id = sqlc.arg(id));
 
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name

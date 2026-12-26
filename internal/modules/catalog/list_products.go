@@ -23,12 +23,12 @@ const (
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
 	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Kind: p.Kind, Most: productsOnPage + 1}
 	var wrong []problem.Field
-	if typed, ok := org.Detail(p.Q, 100); !ok {
+	if typed, ok := org.Detail(p.Q, 100); !ok || typed == nil && p.Q != nil && strings.TrimSpace(*p.Q) != "" { // only a dash
 		wrong = append(wrong, problem.Field{Name: "q", Message: "พิมพ์คำค้นที่มีตัวอักษรหรือตัวเลข ไม่เกิน 100 ตัวอักษร"})
 	} else if typed != nil {
-		ask.Typed, ask.Words = *typed, strings.Fields(*typed)
+		ask.Typed, ask.Words = *typed, words(*typed)
 	}
-	if len(ask.Words) > mostWords {
+	if len(strings.Fields(ask.Typed)) > mostWords {
 		wrong = append(wrong, problem.Field{Name: "q", Message: "ค้นได้ครั้งละไม่เกิน 10 คำ"})
 	}
 	if p.Kind != nil && !slices.Contains(kinds, *p.Kind) {
@@ -39,10 +39,11 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 			wrong = append(wrong, problem.Field{Name: "status", Message: "ไม่รู้จักสถานะนี้"})
 		}
 	}
+	noPage := problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"}
 	if p.Page != nil {
 		after, err := strconv.ParseInt(*p.Page, 10, 64)
 		if ask.After = &after; err != nil {
-			wrong = append(wrong, problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
+			wrong = append(wrong, noPage)
 		}
 	}
 	if len(wrong) > 0 {
@@ -50,7 +51,15 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	}
 	var rows []catalogdb.ListProductsRow
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		rows, err = catalogdb.New(r).ListProducts(ctx, ask)
+		q := catalogdb.New(r)
+		if ask.After != nil {
+			if there, err := q.HasProduct(ctx, *ask.After); err != nil {
+				return err
+			} else if !there {
+				return problem.Wrong(noPage)
+			}
+		}
+		rows, err = q.ListProducts(ctx, ask)
 		return err
 	}); err != nil {
 		return out, err
@@ -66,6 +75,17 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell)})
 	}
 	return out, nil
+}
+
+// words are those that somebody typed, each once.
+func words(typed string) []string {
+	once := []string{}
+	for _, w := range strings.Fields(strings.ToLower(typed)) {
+		if !slices.Contains(once, w) {
+			once = append(once, w)
+		}
+	}
+	return once
 }
 
 // reasons are those of catalog.cannot_sell in the database.

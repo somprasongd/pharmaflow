@@ -1202,9 +1202,10 @@ components:
         suspendedBecause: { type: [string, "null"], description: "Null: it is not suspended" }
     ProductInShopSave:
       type: object
-      required: [version, storagePlace, reorderPoint]
+      required: [version, baseUnit, storagePlace, reorderPoint]
       properties:
         version: { type: integer, format: int32, description: "Of ProductInShop. 0: this shop does not sell it yet" }
+        baseUnit: { type: string, description: "The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since" }
         storagePlace: { type: [string, "null"] }
         reorderPoint: { type: [integer, "null"], format: int32 }
     ProductSuspend:

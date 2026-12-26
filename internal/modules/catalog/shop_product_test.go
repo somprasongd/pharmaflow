@@ -6,15 +6,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 func keep(s *Service, t *testing.T, who db.Actor, id int64, version int32, place *string, reorder *int32) string {
 	t.Helper()
-	return said(s.saveInShop(t.Context(), who, id, catalogapi.ProductInShopSave{Version: version, StoragePlace: place, ReorderPoint: reorder}))
+	p, _ := s.product(t.Context(), who, id) // the form that they see
+	return said(s.saveInShop(t.Context(), who, id, catalogapi.ProductInShopSave{Version: version, BaseUnit: p.details.BaseUnit, StoragePlace: place, ReorderPoint: reorder}))
 }
 
 // inShop begins to sell a product in the shop of who.
@@ -69,7 +74,7 @@ func TestSearchProducts(t *testing.T) {
 		"น้ํา": "Zed Made-up 50% Tab", // typed in another way, and looks the same
 		"zed":  "Zed Made-up 50% Tab, Another Zed 500", " ": "Another Zed 500, Zed Made-up 50% Tab", "zed nothing": "",
 		"0% t": "Zed Made-up 50% Tab", "50%": "Zed Made-up 50% Tab", "5_0": "", `5\0`: "",
-		"%": "invalid q", strings.Repeat("a", 101): "invalid q", strings.Repeat("a ", 11): "invalid q",
+		"%": "invalid q", "-": "invalid q", " – ": "invalid q", strings.Repeat("a", 101): "invalid q", strings.Repeat("a ", 11): "invalid q",
 	} {
 		if got := found(t, s, owner, q(typed)); got != want {
 			t.Errorf("PRD-01/S1 PRD-01/S2 PRD-01/S6 %q finds %q, want %q", typed, got, want)
@@ -113,6 +118,100 @@ func TestListOfAShop(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestWordsOnce(t *testing.T) {
+	if got := words("Zed  ฟ้า zed ZED ฟ้า"); !slices.Equal(got, []string{"zed", "ฟ้า"}) {
+		t.Errorf("PRD-01/S2 got %q", got)
+	}
+}
+
+func TestNoSuchPage(t *testing.T) {
+	s, _ := setup(t)
+	id := inShop(t, s, owner, add(t, s, owner, false, named("Made-up Bar")))
+	for page, want := range map[string]string{fmt.Sprint(id): "", "999999": "invalid page", "-5": "invalid page", "x": "invalid page"} {
+		if got := found(t, s, owner, catalogapi.ListProductsParams{Page: &page}); got != want {
+			t.Errorf("PRD-01/S6 page %s: got %q, want %q", page, got, want)
+		}
+	}
+	page := fmt.Sprint(id)
+	if got := found(t, s, stranger, catalogapi.ListProductsParams{Page: &page}); got != "invalid page" {
+		t.Errorf("PRD-01/S6 PRD-01/S13 the page of another group: %q", got)
+	}
+}
+
+func TestRenameUnitOfReorderPoint(t *testing.T) {
+	s, d := setup(t)
+	id := inShop(t, s, owner, add(t, s, owner, false, named("Made-up Bar")))
+	inShop(t, s, branch, id)
+	rename := func(who db.Actor, to string) string {
+		return change(t, s, who, id, false, func(d *details) { d.BaseUnit = to })
+	}
+	try := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("PRD-01/S16 %s: got %s, want %s", what, got, want)
+		}
+	}
+	zero, five := int32(0), int32(5)
+	try("nobody has a point", rename(owner, "ซอง"), "<nil>")
+	try("set in the other shop", keep(s, t, branch, id, 1, nil, &zero), "<nil>")
+	for who, want := range map[db.Actor]bool{owner: true, stranger: false} {
+		if err := db.New(d.App).Read(t.Context(), who, func(ctx context.Context, r db.Reader) error {
+			var has bool
+			if err := r.QueryRow(ctx, "select catalog.has_reorder_point($1)", id).Scan(&has); err != nil || has != want {
+				t.Errorf("PRD-01/S16 shop %d is told %v: %v", who.Shop, has, err)
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	before := read(t, s, owner, id)
+	try("the other shop has one", change(t, s, owner, id, false, func(d *details) { d.BaseUnit, d.TradeName = "กล่อง", "Made-up Box" }), "unit_in_use")
+	if after := read(t, s, owner, id); after.version != before.version || after.details.BaseUnit != "ซอง" || after.details.TradeName != "Made-up Bar" {
+		t.Errorf("PRD-01/S16 refused, but it is %+v", after)
+	}
+	try("something else", change(t, s, owner, id, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }), "<nil>")
+	try("taken out", keep(s, t, branch, id, 2, nil, nil), "<nil>")
+	try("nobody has one any more", rename(owner, "กล่อง"), "<nil>")
+
+	now := read(t, s, owner, id)
+	now.details.BaseUnit = "แผง"
+	got := meanwhile(t, d.Owner, fmt.Sprintf("select 1 from catalog.product where id = %d for no key update; update catalog.shop_product set reorder_point = 5 where shop_id = 2 and product_id = %[1]d", id),
+		func() error { return s.changeProduct(t.Context(), owner, id, now.version, false, now.details) })
+	try("another device sets a point at the same time", said(got), "unit_in_use")
+	exec(t, d.Owner, "update catalog.shop_product set reorder_point = null")
+	got = meanwhile(t, d.Owner, fmt.Sprintf("select 1 from catalog.product where id = %d for no key update; update catalog.product_unit set name = 'แผง' where product_id = %[1]d", id),
+		func() error {
+			return s.saveInShop(t.Context(), owner, id, catalogapi.ProductInShopSave{Version: 1, BaseUnit: "กล่อง", ReorderPoint: &five})
+		})
+	try("another device renames the unit at the same time", said(got), "changed")
+	try("in the unit of now", keep(s, t, owner, id, 1, nil, &five), "<nil>")
+}
+
+// meanwhile runs do while another connection holds sql open, waits until PostgreSQL makes it wait, and then saves sql.
+func meanwhile(t *testing.T, pool *pgxpool.Pool, sql string, do func() error) error {
+	t.Helper()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := tx.Exec(t.Context(), sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- do() }()
+	for end := time.Now().Add(20 * time.Second); rows(t, pool, "select count(*)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()") == "0"; time.Sleep(10 * time.Millisecond) {
+		if len(ended) > 0 || time.Now().After(end) {
+			break // it did not wait, and what it answers says whether that is wrong
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatalf("saving %s: %v", sql, err)
+	}
+	return soon.From(t, "the end of what waited for the other connection", ended)
 }
 
 func TestProductInAShop(t *testing.T) {

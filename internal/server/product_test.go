@@ -35,7 +35,7 @@ func TestProductsThroughHTTP(t *testing.T) {
 		{"PRD-03/S5", boss, "POST", "/api/products", confirmed, http.StatusForbidden, `"pharmacist_only"`},
 		{"PRD-03/S14", boss, "GET", "/api/products/1", "", http.StatusNotFound, `"not_found"`},
 		{"PRD-03/S1", boss, "POST", "/api/products", madeUpDrug, http.StatusCreated, `{"id":1}`},
-		{"PRD-01/S8", boss, "POST", "/api/products/1/shop", `{"version": 0, "storagePlace": null, "reorderPoint": null}`, http.StatusNoContent, ""},
+		{"PRD-01/S8", boss, "POST", "/api/products/1/shop", `{"version": 0, "baseUnit": "เม็ด", "storagePlace": null, "reorderPoint": null}`, http.StatusNoContent, ""},
 		{"PRD-03/S13", helper, "GET", "/api/products/1", "", http.StatusForbidden, `"forbidden"`},
 		{"PRD-03/S13", helper, "POST", "/api/products/1/change", change("1", madeUpDrug), http.StatusForbidden, `"forbidden"`},
 		{"PRD-03/S5", boss, "POST", "/api/products/1/change", change("1", confirmed), http.StatusForbidden, `"pharmacist_only"`},
@@ -64,7 +64,7 @@ func TestProductsThroughHTTP(t *testing.T) {
 
 func TestProductsOfAShopThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
-	const inShop = `{"version": 0, "storagePlace": "A-2", "reorderPoint": 5}`
+	const inShop = `{"version": 0, "baseUnit": "เม็ด", "storagePlace": "A-2", "reorderPoint": 5}`
 	const suspend = `{"version": 1, "suspend": true, "reason": "สมมติ รอตรวจ"}`
 	for _, one := range []struct {
 		scenario           string

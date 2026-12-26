@@ -69,7 +69,7 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 | `catalog.product_unit` ✓ | เครือ | name, factor, is_base · ยังไม่มี: item_unit_id (ว่าง = ร้านเพิ่มเอง), หน่วยซื้อและหน่วยขายเริ่มต้น, fda_package_code |
 | `catalog.product_barcode` | เครือ | product_unit_id, item_barcode_id (ว่าง = ร้านเพิ่มเอง), barcode, in_shop, confirmed_by/at |
 | `catalog.shop_category`, `product_group`, `product_image` | เครือ | หมวดของร้าน กลุ่มไซซ์หรือสี และรูป |
-| `catalog.shop_product` ✓ | สาขา | storage_place (ที่เก็บเป็นข้อความ ตู้-ชั้น เช่น A-2), reorder_point (ว่าง = ไม่ได้ตั้ง ไม่ใช่ 0), suspended พร้อม suspended_reason, version · ไม่มีแถว = สาขานี้ไม่ขาย · ยังไม่มี: max_qty, ที่เก็บจากรายการตู้ (ตู้ ชั้น ลำดับ), default_supplier_id |
+| `catalog.shop_product` ✓ | สาขา | storage_place (ที่เก็บเป็นข้อความ ตู้-ชั้น เช่น A-2), reorder_point (นับเป็นหน่วยฐาน ว่าง = ไม่ได้ตั้ง ไม่ใช่ 0 · มีสาขาใดตั้งไว้ แก้ชื่อหน่วยฐานไม่ได้), suspended พร้อม suspended_reason, version · ไม่มีแถว = สาขานี้ไม่ขาย · ยังไม่มี: max_qty, ที่เก็บจากรายการตู้ (ตู้ ชั้น ลำดับ), default_supplier_id |
 | `catalog.product_price` | สาขา | product_unit_id, price_type (ปลีก สมาชิก ส่ง 1–5), min_qty, price_satang, is_total (3 ชิ้น 100 บาท), starts_at |
 | `stock.lot` | สาขา | product_id, lot_no, mfg_date, exp_date, unit_cost (ว่าง = ไม่ทราบ), supplier_id, consigned (ของฝากขาย), receipt_line_id (บรรทัดที่รับเข้า ใช้ออก ขย.10/11 · ว่าง = ยอดยกมา) |
 | `stock.serial` | สาขา | เลขประจำเครื่องของแต่ละชิ้น |
