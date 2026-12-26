@@ -88,3 +88,10 @@ update platform.file_check set written = pg_current_xact_id(), busy_until = now(
   removal_ended_at = case when sqlc.arg(ended)::boolean then now() end, alone = alone and sqlc.arg(alone)::boolean
 where started_at = sqlc.arg(started_at)::timestamptz and (written::text::numeric % 4294967296)::text = xmin::text
 returning removed::bigint as removed;
+
+-- name: DropFile :exec
+select platform.drop_file(sqlc.arg(id)::bigint);
+
+-- name: FilesAdded :one
+select a.mine::bigint as mine, a.shop::bigint as shop, a.my_seconds::integer as my_seconds, a.shop_seconds::integer as shop_seconds
+from platform.files_added(sqlc.arg(kind)::text) a;

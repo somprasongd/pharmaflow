@@ -74,6 +74,7 @@ var shown = map[string]string{
 	"org.shop.license_no":             "the licence of the shop, which hangs in it. Not the number of a pharmacist",
 	"org.shop.license_hours":          "the hours on that licence",
 	"org.shop.tax_branch":             "which branch it is for the tax office, on every tax document",
+	"org.shop.logo_file_id":           "a number: which file is the logo, not what it shows",
 	"org.legal_entity.kind":           "person or company",
 	"org.legal_entity.vat_registered": "yes or no",
 	"org.legal_entity.vat_rate":       "a rate",
@@ -141,7 +142,7 @@ var hidden = map[string]string{
 	"platform.file_object.mime":           "the row keeps it, and the server may not change it",
 	"platform.file_object.size":           "helps to tell which picture it is. The row keeps it, and the server may not change it",
 	"platform.file_object.encryption_key": "opens a file with health data. The server may not change it",
-	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. The server may not change it yet",
+	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. Only platform.drop_file writes it, once, and only of a logo",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with

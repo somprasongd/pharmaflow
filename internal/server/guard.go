@@ -30,7 +30,8 @@ const (
 // operation is one method and path of openapi.yaml, with the right that it needs and the body that it wants.
 type operation struct {
 	method, path, permission string
-	body                     *schema // nil: none
+	body                     *schema  // of JSON. nil: none
+	file                     []string // the types of a file that it takes instead
 }
 
 var (
@@ -78,18 +79,31 @@ func operations(spec []byte) ([]operation, error) {
 				wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: x-permission is %q: write public, device, person or a right from internal/modules/org/rights.go", methods[i], path, o.Permission))
 			}
 			var body *schema
+			var file []string
 			if o.Body != nil {
 				body = o.Body.Content[onlyType].Schema
-				if len(o.Body.Content) != 1 || body == nil || !o.Body.Required {
+				if file = filesIn(o.Body.Content); o.Body.Required && file != nil {
+					body = nil
+				} else if len(o.Body.Content) != 1 || body == nil || !o.Body.Required {
 					wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: a request body is required, and only %s", methods[i], path, onlyType))
 				} else if err := body.link(doc.Components.Schemas); err != nil {
 					wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: %w", methods[i], path, err))
 				}
 			}
-			all = append(all, operation{methods[i], pattern, o.Permission, body})
+			all = append(all, operation{methods[i], pattern, o.Permission, body, file})
 		}
 	}
 	return all, errors.Join(wrong...)
+}
+
+// filesIn is the types of a request body when each of them is a file, and nil otherwise.
+func filesIn(content map[string]mediaType) []string {
+	for kind, m := range content {
+		if kind == onlyType || m.Schema == nil || m.Schema.Format != "binary" {
+			return nil
+		}
+	}
+	return slices.Sorted(maps.Keys(content))
 }
 
 type checked struct{}
@@ -99,14 +113,24 @@ type checked struct{}
 // one with a parameter both match, the first one counts, and unlisted sees that the modules have the same order. An
 // address under /api that no check covered ends here.
 func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
-	app.Use("/api", onlyOurPages, onlyJSON)
+	app.Use("/api", onlyOurPages)
 	for _, o := range all {
 		app.Add([]string{o.method}, o.path, func(c fiber.Ctx) error {
 			if c.Locals(checked{}) == true {
 				return c.Next()
 			}
+			if o.file == nil {
+				if err := onlyJSON(c); err != nil {
+					return err
+				}
+			}
 			if o.permission != public {
 				if err := allow(c, o.permission, who, staff); err != nil {
+					return err
+				}
+			}
+			if o.file != nil {
+				if err := onlyFile(c, o.file); err != nil {
 					return err
 				}
 			}
@@ -118,10 +142,13 @@ func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
 		})
 	}
 	app.Use("/api", func(c fiber.Ctx) error {
-		if c.Locals(checked{}) != true {
-			return errNotFound
+		if c.Locals(checked{}) == true {
+			return c.Next()
 		}
-		return c.Next()
+		if err := onlyJSON(c); err != nil {
+			return err
+		}
+		return errNotFound
 	})
 }
 

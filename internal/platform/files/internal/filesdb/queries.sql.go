@@ -146,6 +146,15 @@ func (q *Queries) ClaimRemoval(ctx context.Context, storageKey string) (int64, e
 	return claim, err
 }
 
+const dropFile = `-- name: DropFile :exec
+select platform.drop_file($1::bigint)
+`
+
+func (q *Queries) DropFile(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, dropFile, id)
+	return err
+}
+
 const endRemoval = `-- name: EndRemoval :exec
 select platform.end_removal($1::bigint)
 `
@@ -162,6 +171,30 @@ select platform.file_removed($1::bigint)
 func (q *Queries) FileRemoved(ctx context.Context, claim int64) error {
 	_, err := q.db.Exec(ctx, fileRemoved, claim)
 	return err
+}
+
+const filesAdded = `-- name: FilesAdded :one
+select a.mine::bigint as mine, a.shop::bigint as shop, a.my_seconds::integer as my_seconds, a.shop_seconds::integer as shop_seconds
+from platform.files_added($1::text) a
+`
+
+type FilesAddedRow struct {
+	Mine        int64
+	Shop        int64
+	MySeconds   int32
+	ShopSeconds int32
+}
+
+func (q *Queries) FilesAdded(ctx context.Context, kind string) (FilesAddedRow, error) {
+	row := q.db.QueryRow(ctx, filesAdded, kind)
+	var i FilesAddedRow
+	err := row.Scan(
+		&i.Mine,
+		&i.Shop,
+		&i.MySeconds,
+		&i.ShopSeconds,
+	)
+	return i, err
 }
 
 const filesToCheck = `-- name: FilesToCheck :many
