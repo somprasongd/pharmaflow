@@ -17,7 +17,7 @@ const filesOfAnswer = 20
 
 var (
 	errNotSeen    = problem.New(problem.Conflict, "changed", "มีคนแนบไฟล์หรือบันทึกคำตอบใหม่ไปก่อน หรือครั้งก่อนของคุณบันทึกแล้ว โหลดใหม่แล้วดูก่อน")
-	errAnswerFull = problem.New(problem.Conflict, "answer_full", fmt.Sprintf("คำตอบนี้มีไฟล์ครบ %d ไฟล์แล้ว ถ้ายังต้องแนบ ให้บันทึกคำตอบใหม่แล้วแนบกับคำตอบนั้น", filesOfAnswer))
+	errAnswerFull = problem.New(problem.Conflict, "answer_full", fmt.Sprintf("คำตอบนี้มีไฟล์ครบ %d ไฟล์แล้ว ถ้ายังต้องแนบ ให้บันทึกคำตอบใหม่ เขียนให้ต่างจากเดิม เช่น บอกว่าเป็นหนังสือส่วนที่เหลือ แล้วแนบกับคำตอบนั้น", filesOfAnswer))
 	errFirst      = problem.Wrong(problem.Field{Name: "reason", Message: "ไฟล์แรกของคำตอบไม่ต้องบอกเหตุผล"})
 	errWhyAnother = problem.Wrong(problem.Field{Name: "reason", Message: "เลือกว่าแนบไฟล์เพิ่มเพราะอะไร"})
 )
