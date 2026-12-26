@@ -129,7 +129,7 @@ test('PRD-03/S32 it says that the list of ingredients was marked as complete, be
 test.each<[string, Product, string]>([
   ['the name of a drug', waiting({ kind: 'food', legalClass: null }, 'named_like_drug'), 'ชื่อหรือเลขทะเบียนตรงกับยา'],
   ['another kind', waiting({ kind: 'food', legalClass: null }, 'not_confirmed'), 'เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'],
-  ['not a drug', waiting({ kind: 'food', legalClass: null }), 'ร้านระบุว่าไม่ใช่ยา'],
+  ['not a drug', waiting({ kind: 'food', legalClass: null }), 'ระบุไว้ว่าไม่ใช่ยา'],
 ])('PRD-03/S32 it says why it waits: %s', async (_, one, why) => {
   product = one
   await open()

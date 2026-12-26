@@ -200,6 +200,31 @@ test('PRD-03/S25 of what is no drug it says that a name or number of a drug stil
   expect([text().includes(uncheckedAgain), text().includes(mustConfirm)]).toEqual([false, true])
 })
 
+test('PRD-03/S25 with another name something that had the name of a drug may be sold again', async () => {
+  const [stays, depends] = ['สินค้านี้ขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน']
+  const says = () => [text().includes(stays), text().includes(depends)]
+  const like = { checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false }
+  await openChange({ ...like, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null })
+  expect(says()).toEqual([true, false])
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect(says()).toEqual([false, true])
+  await type('ชนิด', 'drug')
+  expect([says()[1], text().includes('เภสัชกรยืนยัน')]).toEqual([false, true])
+  await push(leave)
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  await push(add)
+  await type('ชื่ออังกฤษ', 'Sommut 3')
+  await type('ชนิด', 'food')
+  expect(says()).toEqual([false, true])
+})
+
+test('PRD-03/S25 what was a drug waits for a pharmacist with any name', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['named_like_drug', 'not_confirmed'] }, { kind: 'food', legalClass: null })
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect(text()).toContain('สินค้านี้ขายไม่ได้จนกว่าเภสัชกรจะยืนยัน')
+})
+
 test('PRD-03/S26 a pharmacist sees the condition of the registration before saving confirms it', async () => {
   await openChange({ conditionText: 'เงื่อนไขสมมติ' }, { legalClass: 'dangerous' }, true)
   await type('ความแรง', '6')
