@@ -13,6 +13,8 @@ let prices: { usesMember: boolean; usesQuantity: boolean; units: UnitPrices[] }
 let replies: Record<string, Reply[]>
 let sent: { path: string; body: Record<string, unknown> }[]
 let asked: string[]
+/** What is sent waits for this. */
+let hold: Promise<void> | undefined
 
 const price = (id: number, minQty: number, priceSatang: number | null, rest: Partial<ProductPrice> = {}): ProductPrice =>
   ({ id, priceType: 'retail', minQty, priceSatang, isTotal: false, startsAt: '2026-12-24T07:05:00Z', setAt: '2026-12-24T07:05:00Z', setBy: 'สมมติ เจ้าของ', ...rest })
@@ -31,10 +33,12 @@ beforeEach(() => {
   replies = {}
   sent = []
   asked = []
+  hold = undefined
   vi.stubGlobal('fetch', async (path: string, { body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
     if (typeof body === 'string') sent.push({ path, body: JSON.parse(body) as Record<string, unknown> })
     else asked.push(path)
+    if (typeof body === 'string') await hold
     const reply = replies[url.pathname]?.shift() ?? (typeof body === 'string' ? { status: 204 } : url.pathname === list ? { status: 200, body: prices } : { status: 200, body: { products: [row] } })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -43,10 +47,10 @@ beforeEach(() => {
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
 /** Without the right to edit products: that is another one. */
-const screen = (client: QueryClient, mayPrice: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={false} mayClassify={false} mayPrice={mayPrice} /></QueryClientProvider>
-async function open(mayPrice = true) {
+const screen = (client: QueryClient, mayPrice: boolean, mayEdit = false) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={mayEdit} mayClassify={false} mayPrice={mayPrice} /></QueryClientProvider>
+async function open(mayPrice = true, mayEdit = false) {
   const client = new QueryClient()
-  const show = await mount(screen(client, mayPrice))
+  const show = await mount(screen(client, mayPrice, mayEdit))
   await settle()
   await click(find('tbody button'))
   await settle()
@@ -73,6 +77,8 @@ async function pick(choice: string) {
   await click(one)
 }
 const cards = () => [...document.querySelectorAll('[aria-label="ราคาของแต่ละหน่วย"] > li')].map((each) => each.textContent)
+const unitsOf = (version: number, name: string) => ({ status: 200, body: { version, units: [{ id: 10, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }, { id: 11, name, factor: 10, isBase: false, barcodes: [] }] } })
+const unitsSeen = () => find('[aria-label="หน่วยและบาร์โค้ด"]').textContent
 const [baht, quantity] = ['ราคา (บาท)', 'ซื้อตั้งแต่กี่แผง']
 
 test('PRD-08/S18 every unit has its prices of now, and apart from them what is set for later. None is not 0', async () => {
@@ -242,4 +248,34 @@ test('PRD-08/S24 PRD-08/S22 to stop a price or take one back is said the same wa
   await push('ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
   await push('ยกเลิกราคาล่วงหน้า')
   expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณส่งไป: ยกเลิกราคาปลีก')]).toEqual([2, 1, true, true])
+})
+
+test('PRD-08/S23 a new name stands with the units and barcodes too, and a form that is open keeps what was typed', async () => {
+  const details = { ...row, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null }
+  const product = (version: number) => ({ status: 200, body: { id: 1, version, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, shop: null, details } })
+  replies['/api/products/1'] = [product(1), product(2)]
+  replies['/api/products/1/units'] = [unitsOf(1, 'แผง'), unitsOf(2, 'กล่อง')]
+  await open(true, true)
+  expect(unitsSeen()).toContain('แผง = 10 เม็ด')
+  await push('เปลี่ยนราคาปลีก: แผง')
+  await choose(field(baht), '125')
+  replies[strip] = [changed]
+  const { promise, resolve } = Promise.withResolvers<void>()
+  hold = promise
+  await push('บันทึกราคา')
+  // While that is on its way, a form for the unit is open too.
+  await push('แก้หน่วย: แผง')
+  await choose(field('ชื่อหน่วย'), 'พิมพ์ค้าง')
+  await act(async () => resolve())
+  await settle()
+  expect(unitsSeen()).toContain('กล่อง = 10 เม็ด')
+  expect([field('ชื่อหน่วย').value, field(baht).value]).toEqual(['พิมพ์ค้าง', '125'])
+})
+
+test('PRD-08/S23 who may not edit products does not ask for the units after that either', async () => {
+  await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  replies[strip] = [changed]
+  await push('บันทึกราคา')
+  expect(asked.filter((path) => /products\/1(\/units)?$/.test(path))).toEqual([])
 })

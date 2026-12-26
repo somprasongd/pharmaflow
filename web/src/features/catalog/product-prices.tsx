@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, ProductPrice, UnitPrices } from '@/api/api.gen.schemas'
-import { cancelProductPrice, getListProductPricesQueryKey, listProductPrices, setProductPrice } from '@/api/catalog'
+import { cancelProductPrice, getGetProductQueryKey, getListProductPricesQueryKey, listProductPrices, setProductPrice } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
@@ -32,6 +32,7 @@ function RightIsGone() {
 }
 
 function Prices({ productId }: { productId: number }) {
+  const client = useQueryClient()
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: getListProductPricesQueryKey(productId),
     queryFn: ({ signal }) => loaded(listProductPrices(productId, { signal: AbortSignal.any([signal, inTime()]) })),
@@ -71,6 +72,8 @@ function Prices({ productId }: { productId: number }) {
     const unitId = asked.unit.id
     const { isDone, isUnsure, problem } = resultOf(await request.catch(() => undefined))
     if (!isDone && !isUnsure && problem.fields?.length && asked.form === 'set') return problem.fields
+    // It may be a name, which stands with the units and barcodes too. Asked only for who may see those, and a form that is open keeps what it had.
+    if (problem.code === 'changed' && !isGone.current) void client.invalidateQueries({ queryKey: getGetProductQueryKey(productId) }, { cancelRefetch: false })
     if (problem.code === 'changed' && asked.form === 'set') {
       const now = await look()
       const unit = now?.find(({ id }) => id === unitId)
