@@ -30,7 +30,8 @@ const (
 var (
 	errNoReceipt = problem.New(problem.NotFound, "receipt_not_found", "ไม่พบใบรับนี้")
 	errConfirmed = problem.New(problem.Conflict, "receipt_confirmed", "ใบรับนี้ยืนยันแล้ว แก้หรือทิ้งไม่ได้")
-	errNotYours  = problem.New(problem.Forbidden, "receipt_of_other", "ร่างนี้มีคนอื่นคีย์ราคาไว้ ให้คนนั้นหรือคนที่มีสิทธิ์เห็นทุนทำต่อ")
+	errDiscarded = problem.New(problem.Conflict, "receipt_discarded", "ร่างนี้ถูกทิ้งไปแล้ว เริ่มใบใหม่")
+	errNotYours  = problem.New(problem.Forbidden, "receipt_of_other", "ร่างนี้มีคนอื่นบันทึกล่าสุด ให้คนนั้นหรือคนที่มีสิทธิ์เห็นทุนทำต่อ")
 )
 
 // receiver is who works on receipts. Who may not see costs gets no money but what they typed themselves.
@@ -39,12 +40,24 @@ type receiver struct {
 	seesCost bool
 }
 
-// receipt is one as it is saved. was: the unit of each line at that time.
+// lockReceiver is org.LockRights for who works on receipts. It asks again whether they see costs: that may have ended after
+// the guard let them in.
+func lockReceiver(ctx context.Context, tx *db.Tx) (receiver, error) {
+	if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
+		return receiver{}, err
+	}
+	err := org.LockRights(ctx, tx, org.ViewCost)
+	if err != nil && !errors.Is(err, org.ErrForbidden) {
+		return receiver{}, err
+	}
+	return receiver{tx.Actor(), err == nil}, nil
+}
+
+// receipt is one as it is saved.
 type receipt struct {
 	purchasedb.ReadReceiptRow
 	details purchaseapi.GoodsReceiptDetails
 	lines   []purchasedb.ListReceiptLinesRow
-	was     []countedIn
 }
 
 func (r receipt) isDraft() bool { return r.Status == string(purchaseapi.ReceiptDraft) }
@@ -52,13 +65,6 @@ func (r receipt) isDraft() bool { return r.Status == string(purchaseapi.ReceiptD
 // showsMoney: the amounts of others tell what the goods cost, and those of a confirmed one are the costs of before.
 func (r receipt) showsMoney(who receiver) bool {
 	return who.seesCost || r.isDraft() && r.UpdatedBy == who.Staff
-}
-
-// countedIn is the unit of a line. A draft keeps what it was called, so that 100 tablets never become 100 boxes.
-type countedIn struct {
-	name   *string
-	factor *int32
-	base   string
 }
 
 func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err error) {
@@ -74,9 +80,8 @@ func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err e
 	out.details = purchaseapi.GoodsReceiptDetails{SupplierId: out.SupplierID, BillNo: out.BillNo, ReceivedOn: known(out.ReceivedOn), DueOn: known(out.DueOn), TaxMode: purchaseapi.TaxMode(out.TaxMode),
 		VatRate: out.VatRate, BillDiscount: out.BillDiscount, Lines: []purchaseapi.GoodsReceiptLine{}}
 	for _, l := range out.lines {
-		out.details.Lines = append(out.details.Lines, purchaseapi.GoodsReceiptLine{ProductId: l.ProductID, UnitId: l.UnitID, Qty: l.Qty, FreeQty: l.FreeQty, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount,
+		out.details.Lines = append(out.details.Lines, purchaseapi.GoodsReceiptLine{ProductId: l.ProductID, UnitId: l.UnitID, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit, Qty: l.Qty, FreeQty: l.FreeQty, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount,
 			LotNo: l.LotNo, MadeOn: known(l.MadeOn), ExpiresOn: known(l.ExpiresOn)})
-		out.was = append(out.was, countedIn{l.UnitName, l.UnitFactor, l.BaseUnit})
 	}
 	return out, nil
 }
@@ -132,10 +137,59 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			}
 			out.Costs = &costs
 		}
-		out.Warnings, err = warningsOf(ctx, r, one)
+		state, err := stateOf(ctx, r, one)
+		out.Warnings, out.UnitChanges = state.Warnings, state.UnitChanges
 		return err
 	})
 	return out, err
+}
+
+// stateOf is what a screen shows about a receipt beside what was typed.
+func stateOf(ctx context.Context, r db.Reader, one receipt) (out purchaseapi.GoodsReceiptState, err error) {
+	out.Version, out.UnitChanges = one.Version, []purchaseapi.GoodsReceiptUnitChange{}
+	if out.Warnings, err = warningsOf(ctx, r, one); err != nil || !one.isDraft() {
+		return out, err
+	}
+	all, err := catalog.UnitsOf(ctx, r, productsOf(one.details))
+	out.UnitChanges = append(out.UnitChanges, changedUnits(one.details, all)...)
+	return out, err
+}
+
+// changedUnits is each line whose unit is not any more what the person saw who typed the quantity, so that 100 tablets never
+// become 100 boxes.
+func changedUnits(d purchaseapi.GoodsReceiptDetails, all []catalog.Unit) (changed []purchaseapi.GoodsReceiptUnitChange) {
+	line := int32(-1)
+	for _, l := range d.Lines {
+		if line++; l.UnitId == nil {
+			continue
+		}
+		was := purchaseapi.GoodsReceiptUnit{UnitId: *l.UnitId, UnitName: *l.UnitName, UnitFactor: *l.UnitFactor, BaseUnit: *l.BaseUnit}
+		if now := unitNow(all, *l.UnitId); now == nil || *now != was {
+			changed = append(changed, purchaseapi.GoodsReceiptUnitChange{Line: line, Was: was, Now: now})
+		}
+	}
+	return changed
+}
+
+// unitNow is a unit as it is now, or the one that came in its place. Nil: it is not used any more.
+func unitNow(all []catalog.Unit, id int64) *purchaseapi.GoodsReceiptUnit {
+	at := slices.IndexFunc(all, func(u catalog.Unit) bool { return u.ID == id })
+	for at >= 0 && all[at].IsRetired {
+		old := all[at].ID
+		at = slices.IndexFunc(all, func(u catalog.Unit) bool { return u.Replaces != nil && *u.Replaces == old })
+	}
+	if at < 0 {
+		return nil
+	}
+	return &purchaseapi.GoodsReceiptUnit{UnitId: all[at].ID, UnitName: all[at].Name, UnitFactor: all[at].Factor, BaseUnit: all[at].Base}
+}
+
+func productsOf(d purchaseapi.GoodsReceiptDetails) []int64 {
+	products := []int64{}
+	for _, l := range d.Lines {
+		products = append(products, l.ProductId)
+	}
+	return products
 }
 
 // warningsOf is what somebody should look at. It never stops anything.
@@ -188,10 +242,10 @@ func (s *Service) goodsReceipts(ctx context.Context, who db.Actor, p purchaseapi
 	return out, nil
 }
 
-// startReceipt begins a draft, or gives the one that the same request began before.
-func (s *Service) startReceipt(ctx context.Context, who receiver, key [16]byte, d purchaseapi.GoodsReceiptDetails) (out purchaseapi.GoodsReceiptStarted, err error) {
+// startReceipt begins a draft, or gives the receipt that the same request began before.
+func (s *Service) startReceipt(ctx context.Context, who db.Actor, key [16]byte, d purchaseapi.GoodsReceiptDetails) (out purchaseapi.GoodsReceiptStarted, err error) {
 	wrong := cleanReceipt(&d)
-	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
 			return err
 		}
@@ -200,63 +254,78 @@ func (s *Service) startReceipt(ctx context.Context, who receiver, key [16]byte, 
 		}
 		q, request := purchasedb.New(tx), pgtype.UUID{Bytes: key, Valid: true}
 		id, err := q.StartReceipt(ctx, purchasedb.StartReceiptParams{Key: request, By: who.Staff})
-		if db.NoRow(err) {
-			id, err = q.FindStarted(ctx, purchasedb.FindStartedParams{Shop: who.Shop, Key: request})
-			out = purchaseapi.GoodsReceiptStarted{Id: id}
-			return err
+		if out.IsNew = err == nil; db.NoRow(err) {
+			was, err := q.FindStarted(ctx, purchasedb.FindStartedParams{Shop: who.Shop, Key: request})
+			if err != nil {
+				return err
+			} else if was.Status == "discarded" {
+				return errDiscarded
+			}
+			id = was.ID
 		} else if err != nil {
 			return err
+		} else if err := save(ctx, tx, id, d, wrong); err != nil {
+			return err
 		}
-		out = purchaseapi.GoodsReceiptStarted{Id: id, IsNew: true}
-		units, wrong, err := countIn(ctx, tx, d, wrong)
+		one, err := readReceipt(ctx, tx, id)
 		if err != nil {
 			return err
-		} else if len(wrong) > 0 {
-			return problem.Wrong(wrong...)
 		}
-		return save(ctx, q, who, id, d, units)
+		out.Id, out.Status = id, purchaseapi.GoodsReceiptStatus(one.Status)
+		out.State, err = stateOf(ctx, tx, one)
+		return err
 	})
 	return out, err
 }
 
-func (s *Service) changeReceipt(ctx context.Context, who receiver, id int64, version int32, d purchaseapi.GoodsReceiptDetails) error {
+func (s *Service) changeReceipt(ctx context.Context, who db.Actor, id int64, version int32, d purchaseapi.GoodsReceiptDetails) (out purchaseapi.GoodsReceiptState, err error) {
 	wrong := cleanReceipt(&d)
-	return s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
-		if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
-			return err
-		}
-		now, err := lockDraft(ctx, tx, who, id)
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		me, err := lockReceiver(ctx, tx)
 		if err != nil {
 			return err
 		}
-		units, wrong, err := countIn(ctx, tx, d, wrong)
+		now, err := lockDraft(ctx, tx, me, id)
 		if err != nil {
 			return err
-		} else if len(wrong) == 0 && reflect.DeepEqual(now.details, d) && slices.EqualFunc(now.was, units, sameUnit) { // also sent again, because the first answer was lost
-			return nil
-		} else if version != now.Version {
-			return errChanged
-		} else if len(wrong) > 0 {
-			return problem.Wrong(wrong...)
 		}
-		if err := audit.Do(ctx, tx, receiptChanged, ""); err != nil {
-			return err
+		if len(wrong) > 0 || !reflect.DeepEqual(now.details, d) { // else it is sent again, because the first answer was lost
+			if version != now.Version {
+				return errChanged
+			}
+			if err := audit.Do(ctx, tx, receiptChanged, ""); err != nil {
+				return err
+			}
+			if err := save(ctx, tx, id, d, wrong); err != nil {
+				return err
+			}
+			if now, err = readReceipt(ctx, tx, id); err != nil {
+				return err
+			}
 		}
-		return save(ctx, purchasedb.New(tx), who, id, d, units)
+		out, err = stateOf(ctx, tx, now)
+		return err
 	})
+	return out, err
 }
 
-func sameUnit(a, b countedIn) bool { return reflect.DeepEqual(a, b) }
-
-func save(ctx context.Context, q *purchasedb.Queries, who receiver, id int64, d purchaseapi.GoodsReceiptDetails, units []countedIn) error {
+// save writes a draft as it was typed, or says all that is wrong with it. A unit that changed meanwhile is not wrong: what
+// was typed is kept, and stateOf tells.
+func save(ctx context.Context, tx *db.Tx, id int64, d purchaseapi.GoodsReceiptDetails, wrong []problem.Field) error {
+	if _, unknown, err := namesIn(ctx, tx, d); err != nil {
+		return err
+	} else if wrong = slices.Concat(wrong, unknown); len(wrong) > 0 {
+		return problem.Wrong(wrong...)
+	}
+	q, who := purchasedb.New(tx), tx.Actor()
 	if err := q.SaveReceipt(ctx, purchasedb.SaveReceiptParams{Shop: who.Shop, ID: id, Supplier: d.SupplierId, BillNo: d.BillNo, ReceivedOn: d.ReceivedOn, DueOn: d.DueOn, TaxMode: string(d.TaxMode), VatRate: d.VatRate,
 		BillDiscount: d.BillDiscount, By: who.Staff}); err != nil {
 		return err
 	}
 	last := int32(0)
-	for i, l := range d.Lines {
+	for _, l := range d.Lines {
 		last++
-		if err := q.SaveReceiptLine(ctx, purchasedb.SaveReceiptLineParams{Receipt: id, Position: last, Product: l.ProductId, Unit: l.UnitId, UnitName: units[i].name, UnitFactor: units[i].factor, BaseUnit: units[i].base,
+		if err := q.SaveReceiptLine(ctx, purchasedb.SaveReceiptLineParams{Receipt: id, Position: last, Product: l.ProductId, Unit: l.UnitId, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit,
 			Qty: l.Qty, FreeQty: l.FreeQty, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount, LotNo: l.LotNo, MadeOn: l.MadeOn, ExpiresOn: l.ExpiresOn, By: who.Staff}); err != nil {
 			return err
 		}
@@ -264,13 +333,14 @@ func save(ctx context.Context, q *purchasedb.Queries, who receiver, id int64, d 
 	return q.DropReceiptLines(ctx, purchasedb.DropReceiptLinesParams{Shop: who.Shop, Receipt: id, Last: last})
 }
 
-func (s *Service) discardReceipt(ctx context.Context, who receiver, id int64, version int32) error {
-	return s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
-		if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
+func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, version int32) error {
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		me, err := lockReceiver(ctx, tx)
+		if err != nil {
 			return err
 		}
 		q := purchasedb.New(tx)
-		now, err := lockDraft(ctx, tx, who, id)
+		now, err := lockDraft(ctx, tx, me, id)
 		if errors.Is(err, errNoReceipt) {
 			if gone, failed := q.IsDiscarded(ctx, purchasedb.IsDiscardedParams{Shop: who.Shop, ID: id}); failed != nil || gone {
 				return failed
@@ -288,19 +358,26 @@ func (s *Service) discardReceipt(ctx context.Context, who receiver, id int64, ve
 	})
 }
 
-// confirmReceipt takes the goods into stock in one transaction. Locks: the device, the receipt, its products, and then
-// the stock.
-func (s *Service) confirmReceipt(ctx context.Context, who receiver, id int64, version int32) (out purchaseapi.GoodsReceiptConfirmed, err error) {
-	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
-		if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
+// confirmReceipt takes the goods into stock in one transaction. Locks: the device, the receipt, its supplier, its products,
+// and then the stock. The supplier, so that of two receipts of one bill the second sees the first.
+func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in purchaseapi.GoodsReceiptConfirm) (out purchaseapi.GoodsReceiptConfirmed, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		me, err := lockReceiver(ctx, tx)
+		if err != nil {
 			return err
 		}
-		now, err := lockDraft(ctx, tx, who, id)
+		now, err := lockDraft(ctx, tx, me, id)
 		again := errors.Is(err, errConfirmed)
 		if err != nil && !again {
 			return err
-		} else if version != now.Version { // also when somebody confirmed other lots, dates or costs than this person saw
+		} else if in.Version != now.Version { // also when somebody confirmed other lots, dates or costs than this person saw
 			return errChanged
+		}
+		q := purchasedb.New(tx)
+		if now.SupplierID != nil {
+			if err := q.LockSupplier(ctx, *now.SupplierID); err != nil {
+				return err
+			}
 		}
 		if out.Warnings, err = warningsOf(ctx, tx, now); err != nil {
 			return err
@@ -309,12 +386,15 @@ func (s *Service) confirmReceipt(ctx context.Context, who receiver, id int64, ve
 			out.ReceiptNo = *now.ReceiptNo
 			return nil
 		}
-		units, wrong, err := countIn(ctx, tx, now.details, nil)
+		units, wrong, err := namesIn(ctx, tx, now.details)
 		if err != nil {
 			return err
 		}
 		if wrong = append(wrong, missing(now, units)...); len(wrong) > 0 {
 			return problem.Wrong(wrong...)
+		}
+		if same := out.Warnings.SameBill; same != nil && (in.SameBill == nil || *in.SameBill != same.Id) {
+			return problem.New(problem.Conflict, "same_bill", "เลขบิลนี้ของผู้ขายรายนี้รับเข้าแล้วในใบ "+*same.ReceiptNo+" ตรวจก่อน ถ้าเป็นคนละบิลให้ยืนยันอีกครั้ง")
 		}
 		vat, err := org.VATOf(ctx, tx)
 		if err != nil {
@@ -327,7 +407,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who receiver, id int64, ve
 		if err := audit.Do(ctx, tx, receiptConfirmed, ""); err != nil {
 			return err
 		}
-		q, goods := purchasedb.New(tx), []stock.Receipt{}
+		goods := []stock.Receipt{}
 		for i, cost := range costsOf(now.details, vat) {
 			l := now.lines[i]
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, By: who.Staff}); err != nil {
@@ -348,44 +428,27 @@ func (s *Service) confirmReceipt(ctx context.Context, who receiver, id int64, ve
 	return out, err
 }
 
-// countIn gives the unit of each line as it is now, and nobody renames it until the transaction ends. It adds to wrong what
-// is not there in this group.
-func countIn(ctx context.Context, tx *db.Tx, d purchaseapi.GoodsReceiptDetails, wrong []problem.Field) ([]countedIn, []problem.Field, error) {
-	wrong = slices.Clone(wrong) // Write may run again
+// namesIn looks up the supplier, products and units that a receipt names, and says which are not there in this group. It
+// gives the units as they are now, and nobody changes one until the transaction ends.
+func namesIn(ctx context.Context, tx *db.Tx, d purchaseapi.GoodsReceiptDetails) (all []catalog.Unit, unknown []problem.Field, err error) {
 	if d.SupplierId != nil {
 		if _, err := LicenseOf(ctx, tx, *d.SupplierId); errors.Is(err, ErrNoSupplier) {
-			wrong = append(wrong, problem.Field{Name: "details.supplierId", Message: ErrNoSupplier.Message})
+			unknown = append(unknown, problem.Field{Name: "details.supplierId", Message: ErrNoSupplier.Message})
 		} else if err != nil {
 			return nil, nil, err
 		}
 	}
-	products := []int64{}
-	for _, l := range d.Lines {
-		products = append(products, l.ProductId)
-	}
-	all, err := catalog.KeepUnits(ctx, tx, products)
-	if err != nil {
+	if all, err = catalog.KeepUnits(ctx, tx, productsOf(d)); err != nil {
 		return nil, nil, err
 	}
-	var units []countedIn
 	for i, l := range d.Lines {
-		one, found, there := countedIn{}, l.UnitId == nil, false
-		for _, u := range all {
-			if u.Product != l.ProductId {
-				continue
-			}
-			if there, one.base = true, u.Base; l.UnitId != nil && u.ID == *l.UnitId && !u.IsRetired {
-				found, one.name, one.factor = true, &u.Name, &u.Factor
-			}
+		if !slices.ContainsFunc(all, func(u catalog.Unit) bool { return u.Product == l.ProductId }) {
+			unknown = append(unknown, lineField(i, "productId", "ไม่พบสินค้านี้"))
+		} else if l.UnitId != nil && !slices.ContainsFunc(all, func(u catalog.Unit) bool { return u.Product == l.ProductId && u.ID == *l.UnitId }) {
+			unknown = append(unknown, lineField(i, "unitId", "ไม่พบหน่วยนี้ในสินค้านี้"))
 		}
-		if !there {
-			wrong = append(wrong, lineField(i, "productId", "ไม่พบสินค้านี้"))
-		} else if !found {
-			wrong = append(wrong, lineField(i, "unitId", "ไม่พบหน่วยนี้ในสินค้านี้ หรือเลิกใช้แล้ว เลือกใหม่"))
-		}
-		units = append(units, one)
 	}
-	return units, wrong, nil
+	return all, unknown, nil
 }
 
 func lineField(line int, name, message string) problem.Field {
@@ -393,7 +456,7 @@ func lineField(line int, name, message string) problem.Field {
 }
 
 // missing is what has to be known or put right before the goods come in. Not the bill number, lot, dates and amounts.
-func missing(r receipt, units []countedIn) (wrong []problem.Field) {
+func missing(r receipt, units []catalog.Unit) (wrong []problem.Field) {
 	if r.SupplierID == nil {
 		wrong = append(wrong, problem.Field{Name: "details.supplierId", Message: "เลือกผู้ขาย"})
 	}
@@ -405,13 +468,17 @@ func missing(r receipt, units []countedIn) (wrong []problem.Field) {
 	if len(r.lines) == 0 {
 		wrong = append(wrong, problem.Field{Name: "details.lines", Message: "ใส่สินค้าอย่างน้อย 1 รายการ"})
 	}
+	for _, c := range changedUnits(r.details, units) {
+		now := "เลิกใช้แล้ว เลือกหน่วยใหม่"
+		if c.Now != nil {
+			now = "เปลี่ยนเป็น " + unitText(*c.Now)
+		}
+		wrong = append(wrong, lineField(int(c.Line), "unitId", "ตอนคีย์หน่วยเป็น "+unitText(c.Was)+" ตอนนี้"+now+" ตรวจจำนวนและหน่วยแล้วบันทึกร่างอีกครั้ง"))
+	}
 	sum, all := int64(0), true
 	for i, l := range r.details.Lines {
-		switch {
-		case l.UnitId == nil:
+		if l.UnitId == nil {
 			wrong = append(wrong, lineField(i, "unitId", "เลือกหน่วย"))
-		case units[i].name != nil && !sameUnit(units[i], r.was[i]):
-			wrong = append(wrong, lineField(i, "unitId", "มีคนเปลี่ยนชื่อหน่วยของสินค้านี้หลังบันทึกร่าง ตรวจจำนวนแล้วบันทึกร่างอีกครั้ง"))
 		}
 		switch {
 		case l.Qty == nil:
@@ -420,7 +487,7 @@ func missing(r receipt, units []countedIn) (wrong []problem.Field) {
 			wrong = append(wrong, lineField(i, "freeQty", "ใส่จำนวนแถม ถ้าไม่มีให้ใส่ 0"))
 		case *l.Qty+*l.FreeQty == 0:
 			wrong = append(wrong, lineField(i, "qty", "ใส่จำนวนซื้อหรือจำนวนแถมมากกว่า 0"))
-		case units[i].factor != nil && int64(*l.Qty+*l.FreeQty)*int64(*units[i].factor) > mostInStock:
+		case l.UnitId != nil && int64(*l.Qty+*l.FreeQty)*int64(*l.UnitFactor) > mostInStock:
 			wrong = append(wrong, lineField(i, "qty", fmt.Sprintf("รับได้บรรทัดละไม่เกิน %d หน่วยฐาน ตรวจจำนวนและหน่วย", mostInStock)))
 		}
 		if l.MadeOn != nil && l.ExpiresOn != nil && *l.MadeOn > *l.ExpiresOn {
@@ -428,14 +495,22 @@ func missing(r receipt, units []countedIn) (wrong []problem.Field) {
 		}
 		if l.LineTotal == nil || l.LineDiscount == nil {
 			all = false
-		} else if sum += *l.LineTotal - *l.LineDiscount; *l.LineDiscount > *l.LineTotal {
+		} else if *l.LineDiscount > *l.LineTotal {
+			all = false
 			wrong = append(wrong, lineField(i, "lineDiscount", "ส่วนลดมากกว่ายอดของบรรทัด"))
+		} else {
+			sum += *l.LineTotal - *l.LineDiscount
 		}
 	}
 	if all && len(r.lines) > 0 && r.BillDiscount != nil && *r.BillDiscount > sum {
 		wrong = append(wrong, problem.Field{Name: "details.billDiscount", Message: "ส่วนลดท้ายบิลมากกว่ายอดรวมของบิล"})
 	}
 	return wrong
+}
+
+// unitText is such as กล่อง (10 เม็ด).
+func unitText(u purchaseapi.GoodsReceiptUnit) string {
+	return fmt.Sprintf("%s (%d %s)", u.UnitName, u.UnitFactor, u.BaseUnit)
 }
 
 // cleanReceipt makes what was typed what is saved, and says everything that is wrong at once. A draft may lack anything.
@@ -473,6 +548,13 @@ func cleanReceipt(d *purchaseapi.GoodsReceiptDetails) (wrong []problem.Field) {
 	d.Lines = append([]purchaseapi.GoodsReceiptLine{}, d.Lines...)
 	for i := range d.Lines {
 		l, at := &d.Lines[i], fmt.Sprintf("lines.%d.", i)
+		if l.UnitId == nil {
+			l.UnitName, l.UnitFactor, l.BaseUnit = nil, nil, nil
+		} else {
+			text(at+"unitName", &l.UnitName, 50)
+			text(at+"baseUnit", &l.BaseUnit, 50)
+			add(l.UnitName != nil && l.UnitFactor != nil && *l.UnitFactor > 0 && l.BaseUnit != nil, at+"unitId", "ส่งชื่อหน่วย จำนวนต่อหน่วย และหน่วยฐานที่จอแสดงมาด้วย")
+		}
 		count(at+"qty", l.Qty)
 		count(at+"freeQty", l.FreeQty)
 		money(at+"lineTotal", l.LineTotal)

@@ -75,7 +75,7 @@ insert into purchase.goods_receipt (request_key, created_by, updated_by) values 
 on conflict (shop_id, request_key) do nothing returning id;
 
 -- name: FindStarted :one
-select r.id from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.request_key = sqlc.arg(key);
+select r.id, r.status from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.request_key = sqlc.arg(key);
 
 -- name: LockReceipt :exec
 -- Before it is read to be changed.
@@ -101,7 +101,7 @@ where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
 -- name: SaveReceiptLine :exec
 insert into purchase.goods_receipt_line as l (receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, line_total, line_discount, lot_no, mfg_date, exp_date, created_by, updated_by)
-values (sqlc.arg(receipt), sqlc.arg(position), sqlc.arg(product), sqlc.narg(unit), sqlc.narg(unit_name), sqlc.narg(unit_factor), sqlc.arg(base_unit), sqlc.narg(qty), sqlc.narg(free_qty), sqlc.narg(line_total), sqlc.narg(line_discount),
+values (sqlc.arg(receipt), sqlc.arg(position), sqlc.arg(product), sqlc.narg(unit), sqlc.narg(unit_name), sqlc.narg(unit_factor), sqlc.narg(base_unit), sqlc.narg(qty), sqlc.narg(free_qty), sqlc.narg(line_total), sqlc.narg(line_discount),
   sqlc.narg(lot_no), sqlc.narg(made_on)::text::date, sqlc.narg(expires_on)::text::date, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (shop_id, receipt_id, position) do update set product_id = excluded.product_id, unit_id = excluded.unit_id, unit_name = excluded.unit_name, unit_factor = excluded.unit_factor, base_unit = excluded.base_unit,
   qty = excluded.qty, free_qty = excluded.free_qty, line_total = excluded.line_total, line_discount = excluded.line_discount, lot_no = excluded.lot_no, mfg_date = excluded.mfg_date, exp_date = excluded.exp_date,

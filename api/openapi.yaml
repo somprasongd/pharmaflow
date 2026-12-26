@@ -1292,7 +1292,7 @@ paths:
       x-permission: receive-goods
       summary: Begin a draft. Nothing comes into stock
       description: >-
-        Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+        Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each draft }
       requestBody:
@@ -1338,8 +1338,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/GoodsReceiptChange" }
       responses:
-        "204":
-          description: "Saved, or nothing to save. 409 changed when somebody saved after it was read, and 409 receipt_confirmed when it is no draft any more"
+        "200":
+          description: Saved, or nothing to save. 409 changed when somebody saved after it was read, and 409 receipt_confirmed when it is no draft any more
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptState" }
         default:
           $ref: "#/components/responses/Problem"
   /api/goods-receipts/{id}/discard:
@@ -1367,14 +1370,14 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/GoodsReceiptVersion" }
+            schema: { $ref: "#/components/schemas/GoodsReceiptConfirm" }
       responses:
         "200":
           description: It is confirmed
@@ -2509,10 +2512,13 @@ components:
     GoodsReceiptLine:
       type: object
       description: One lot of one product. Another lot of it is another line
-      required: [productId, unitId, qty, freeQty, lineTotal, lineDiscount, lotNo, madeOn, expiresOn]
+      required: [productId, unitId, unitName, unitFactor, baseUnit, qty, freeQty, lineTotal, lineDiscount, lotNo, madeOn, expiresOn]
       properties:
         productId: { type: integer, format: int64 }
-        unitId: { type: [integer, "null"], format: int64, description: "Of the product: what qty and freeQty count" }
+        unitId: { type: [integer, "null"], format: int64, description: "Of the product: what qty and freeQty count. unitName, unitFactor and baseUnit say what the screen showed about it when they were typed, and never what it is now: see GoodsReceiptUnitChange. All four are null without a unit" }
+        unitName: { type: [string, "null"], description: Such as a box }
+        unitFactor: { type: [integer, "null"], format: int32, description: How many of baseUnit are in it }
+        baseUnit: { type: [string, "null"], description: Such as a tablet }
         qty: { type: [integer, "null"], format: int32, description: "Bought, without what came free" }
         freeQty: { type: [integer, "null"], format: int32 }
         lineTotal: { type: [integer, "null"], format: int64, description: "For all of qty as the bill says, before lineDiscount" }
@@ -2527,16 +2533,53 @@ components:
         details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
     GoodsReceiptStarted:
       type: object
-      required: [id, isNew]
+      required: [id, isNew, status, state]
       properties:
         id: { type: integer, format: int64 }
         isNew: { type: boolean, description: "false: it was there, and nothing that was sent is saved" }
+        status: { $ref: "#/components/schemas/GoodsReceiptStatus" }
+        state: { $ref: "#/components/schemas/GoodsReceiptState" }
+    GoodsReceiptState:
+      type: object
+      description: What a screen needs after saving a draft
+      required: [version, warnings, unitChanges]
+      properties:
+        version: { type: integer, format: int32, description: For the next request }
+        warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
+        unitChanges: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnitChange" } }
+    GoodsReceiptUnitChange:
+      type: object
+      description: >-
+        A line of a draft whose unit is not any more what the screen showed when its quantity was typed. The line is
+        saved as it was typed, and the receipt cannot be confirmed. When the person has seen the new unit and looked at
+        the quantity, send the line with what now says
+      required: [line, was, now]
+      properties:
+        line: { type: integer, format: int32, description: "Which of details.lines, from 0" }
+        was: { $ref: "#/components/schemas/GoodsReceiptUnit" }
+        now:
+          description: "Null: it is not used any more, and another has to be chosen"
+          oneOf: [{ $ref: "#/components/schemas/GoodsReceiptUnit" }, { type: "null" }]
+    GoodsReceiptUnit:
+      type: object
+      required: [unitId, unitName, unitFactor, baseUnit]
+      properties:
+        unitId: { type: integer, format: int64 }
+        unitName: { type: string }
+        unitFactor: { type: integer, format: int32 }
+        baseUnit: { type: string }
     GoodsReceiptChange:
       type: object
       required: [version, details]
       properties:
         version: { type: integer, format: int32, description: Of GoodsReceipt }
         details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
+    GoodsReceiptConfirm:
+      type: object
+      required: [version, sameBill]
+      properties:
+        version: { type: integer, format: int32, description: Of GoodsReceipt }
+        sameBill: { type: [integer, "null"], format: int64, description: "The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none" }
     GoodsReceiptVersion:
       type: object
       required: [version]
@@ -2544,7 +2587,7 @@ components:
         version: { type: integer, format: int32, description: Of GoodsReceipt }
     GoodsReceipt:
       type: object
-      required: [id, version, status, receiptNo, details, isMoneyHidden, warnings]
+      required: [id, version, status, receiptNo, details, isMoneyHidden, warnings, unitChanges]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
@@ -2554,9 +2597,10 @@ components:
         isMoneyHidden: { type: boolean, description: "true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
         costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
         warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
+        unitChanges: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnitChange" }, description: Never of one that is confirmed }
     GoodsReceiptWarnings:
       type: object
-      description: What to look at, as it is now. None of it stops anything
+      description: What to look at, as it is now. None of it stops anything once the person has seen it
       required: [license, isSupplierRetired, sameBill]
       properties:
         license:

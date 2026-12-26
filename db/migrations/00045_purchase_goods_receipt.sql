@@ -34,7 +34,8 @@ create table purchase.goods_receipt (
 );
 create index on purchase.goods_receipt (shop_id, supplier_id);
 
--- One lot of one product. unit_name, unit_factor and base_unit are the unit as it was when the draft was saved.
+-- One lot of one product. unit_name, unit_factor and base_unit are the unit as the person saw it who typed the quantity, also
+-- when somebody changed it meanwhile. Then the receipt cannot be confirmed until they have seen the new one.
 create table purchase.goods_receipt_line (
   shop_id       bigint not null default org.shop() references org.shop,
   id            bigint generated always as identity,
@@ -42,9 +43,9 @@ create table purchase.goods_receipt_line (
   position      integer not null check (position > 0),
   product_id    bigint not null references catalog.product,
   unit_id       bigint references catalog.product_unit,
-  unit_name     text,
-  unit_factor   integer,
-  base_unit     text not null,
+  unit_name     text check (org.is_detail(unit_name, 50)),
+  unit_factor   integer check (unit_factor > 0),
+  base_unit     text check (org.is_detail(base_unit, 50)),
   qty           integer check (qty between 0 and 1000000), -- bought, in the unit
   free_qty      integer check (free_qty between 0 and 1000000), -- what came free is told apart: the register of what was bought needs it
   line_total    bigint check (line_total between 0 and 1000000000), -- as the bill says, before line_discount
@@ -60,7 +61,7 @@ create table purchase.goods_receipt_line (
   primary key (shop_id, id),
   foreign key (shop_id, receipt_id) references purchase.goods_receipt,
   unique (shop_id, receipt_id, position),
-  constraint goods_receipt_line_whole_unit check (num_nonnulls(unit_id, unit_name, unit_factor) in (0, 3))
+  constraint goods_receipt_line_whole_unit check (num_nonnulls(unit_id, unit_name, unit_factor, base_unit) in (0, 4))
 );
 
 -- +goose StatementBegin

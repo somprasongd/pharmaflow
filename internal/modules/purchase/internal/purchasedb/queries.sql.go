@@ -164,7 +164,7 @@ func (q *Queries) FindLicense(ctx context.Context, arg FindLicenseParams) (int64
 }
 
 const findStarted = `-- name: FindStarted :one
-select r.id from purchase.goods_receipt r where r.shop_id = $1::bigint and r.request_key = $2
+select r.id, r.status from purchase.goods_receipt r where r.shop_id = $1::bigint and r.request_key = $2
 `
 
 type FindStartedParams struct {
@@ -172,11 +172,16 @@ type FindStartedParams struct {
 	Key  pgtype.UUID
 }
 
-func (q *Queries) FindStarted(ctx context.Context, arg FindStartedParams) (int64, error) {
+type FindStartedRow struct {
+	ID     int64
+	Status string
+}
+
+func (q *Queries) FindStarted(ctx context.Context, arg FindStartedParams) (FindStartedRow, error) {
 	row := q.db.QueryRow(ctx, findStarted, arg.Shop, arg.Key)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	var i FindStartedRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
 }
 
 const findSupplier = `-- name: FindSupplier :one
@@ -284,7 +289,7 @@ type ListReceiptLinesRow struct {
 	UnitID       *int64
 	UnitName     *string
 	UnitFactor   *int32
-	BaseUnit     string
+	BaseUnit     *string
 	Qty          *int32
 	FreeQty      *int32
 	LineTotal    *int64
@@ -752,7 +757,7 @@ type SaveReceiptLineParams struct {
 	Unit         *int64
 	UnitName     *string
 	UnitFactor   *int32
-	BaseUnit     string
+	BaseUnit     *string
 	Qty          *int32
 	FreeQty      *int32
 	LineTotal    *int64

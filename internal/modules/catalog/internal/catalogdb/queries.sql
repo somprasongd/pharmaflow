@@ -243,5 +243,5 @@ select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[
 
 -- name: ListUnitsOf :many
 -- Also those that are retired.
-select u.id, u.product_id, u.name, u.factor, b.name as base_unit, (u.retired_at is not null)::boolean as is_retired
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any (sqlc.arg(products)::bigint[]);

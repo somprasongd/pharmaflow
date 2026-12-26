@@ -27,10 +27,12 @@ import type {
   CreditDaysChange,
   GoodsReceipt,
   GoodsReceiptChange,
+  GoodsReceiptConfirm,
   GoodsReceiptConfirmed,
   GoodsReceiptPage,
   GoodsReceiptStart,
   GoodsReceiptStarted,
+  GoodsReceiptState,
   GoodsReceiptVersion,
   ListGoodsReceiptsParams,
   ListSuppliersParams,
@@ -1210,7 +1212,7 @@ export const getStartGoodsReceiptUrl = () => {
 }
 
 /**
- * Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
  * @summary Begin a draft. Nothing comes into stock
  */
 export const startGoodsReceipt = async (goodsReceiptStart: GoodsReceiptStart, options?: RequestInit): Promise<startGoodsReceiptResponse> => {
@@ -1270,7 +1272,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type StartGoodsReceiptMutationVariables = {data: GoodsReceiptStart}
 
     /**
- * Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
  * @summary Begin a draft. Nothing comes into stock
  */
 export const useStartGoodsReceipt = <TError = ProblemResponse,
@@ -1410,17 +1412,17 @@ export function useGetGoodsReceipt<TData = Awaited<ReturnType<typeof getGoodsRec
 
 
 
-export type changeGoodsReceiptResponse204 = {
-  data: void
-  status: 204
+export type changeGoodsReceiptResponse200 = {
+  data: GoodsReceiptState
+  status: 200
 }
 
 export type changeGoodsReceiptResponseDefault = {
   data: ProblemResponse
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type changeGoodsReceiptResponseSuccess = (changeGoodsReceiptResponse204) & {
+export type changeGoodsReceiptResponseSuccess = (changeGoodsReceiptResponse200) & {
   headers: Headers;
 };
 export type changeGoodsReceiptResponseError = (changeGoodsReceiptResponseDefault) & {
@@ -1455,7 +1457,7 @@ export const changeGoodsReceipt = async (id: number,
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: changeGoodsReceiptResponse['data'] = body ? JSON.parse(body) : undefined
+  const data: changeGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as changeGoodsReceiptResponse
 }
 
@@ -1634,18 +1636,18 @@ export const getConfirmGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const confirmGoodsReceipt = async (id: number,
-    goodsReceiptVersion: GoodsReceiptVersion, options?: RequestInit): Promise<confirmGoodsReceiptResponse> => {
+    goodsReceiptConfirm: GoodsReceiptConfirm, options?: RequestInit): Promise<confirmGoodsReceiptResponse> => {
 
   const res = await fetch(getConfirmGoodsReceiptUrl(id),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(goodsReceiptVersion)
+    body: JSON.stringify(goodsReceiptConfirm)
   }
 )
 
@@ -1690,12 +1692,12 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ConfirmGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof confirmGoodsReceipt>>>
-    export type ConfirmGoodsReceiptMutationBody = GoodsReceiptVersion
+    export type ConfirmGoodsReceiptMutationBody = GoodsReceiptConfirm
     export type ConfirmGoodsReceiptMutationError = ProblemResponse
-    export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptVersion}
+    export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptConfirm}
 
     /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const useConfirmGoodsReceipt = <TError = ProblemResponse,

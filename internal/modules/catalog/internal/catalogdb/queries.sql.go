@@ -744,17 +744,18 @@ func (q *Queries) ListUnits(ctx context.Context, product int64) ([]ListUnitsRow,
 }
 
 const listUnitsOf = `-- name: ListUnitsOf :many
-select u.id, u.product_id, u.name, u.factor, b.name as base_unit, (u.retired_at is not null)::boolean as is_retired
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any ($1::bigint[])
 `
 
 type ListUnitsOfRow struct {
-	ID        int64
-	ProductID int64
-	Name      string
-	Factor    int32
-	BaseUnit  string
-	IsRetired bool
+	ID         int64
+	ProductID  int64
+	Name       string
+	Factor     int32
+	BaseUnit   string
+	ReplacesID *int64
+	IsRetired  bool
 }
 
 // Also those that are retired.
@@ -773,6 +774,7 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 			&i.Name,
 			&i.Factor,
 			&i.BaseUnit,
+			&i.ReplacesID,
 			&i.IsRetired,
 		); err != nil {
 			return nil, err

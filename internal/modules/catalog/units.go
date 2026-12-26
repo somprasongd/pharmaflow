@@ -262,18 +262,23 @@ type Unit struct {
 	Factor      int32
 	Base        string // what the base unit is called: Factor of it are in this one
 	IsRetired   bool
+	Replaces    *int64 // the unit with another factor that it came in place of
 }
 
-// KeepUnits gives every unit of these products, also those that are retired. A product that is not of the group has none.
-// Nobody renames a base unit until the transaction ends, so who counts in one and who renames it come one after the other.
-func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) (all []Unit, err error) {
-	q := catalogdb.New(tx)
-	if err := q.KeepProducts(ctx, products); err != nil {
+// KeepUnits is UnitsOf for who counts in one. Nobody changes a unit until the transaction ends, so who counts in it and who
+// changes it come one after the other.
+func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) ([]Unit, error) {
+	if err := catalogdb.New(tx).KeepProducts(ctx, products); err != nil {
 		return nil, err
 	}
-	rows, err := q.ListUnitsOf(ctx, products)
+	return UnitsOf(ctx, tx, products)
+}
+
+// UnitsOf gives every unit of these products, also those that are retired. A product that is not of the group has none.
+func UnitsOf(ctx context.Context, r db.Reader, products []int64) (all []Unit, err error) {
+	rows, err := catalogdb.New(r).ListUnitsOf(ctx, products)
 	for _, u := range rows {
-		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired})
+		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired, u.ReplacesID})
 	}
 	return all, err
 }

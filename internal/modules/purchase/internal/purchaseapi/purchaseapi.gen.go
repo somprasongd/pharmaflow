@@ -131,9 +131,12 @@ type GoodsReceipt struct {
 	// ReceiptNo Such as RC-2569-12-A-000001. Null: a draft
 	ReceiptNo *string            `json:"receiptNo"`
 	Status    GoodsReceiptStatus `json:"status"`
-	Version   int32              `json:"version"`
 
-	// Warnings What to look at, as it is now. None of it stops anything
+	// UnitChanges Never of one that is confirmed
+	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
+	Version     int32                    `json:"version"`
+
+	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
 	Warnings GoodsReceiptWarnings `json:"warnings"`
 }
 
@@ -146,13 +149,22 @@ type GoodsReceiptChange struct {
 	Version int32 `json:"version"`
 }
 
+// GoodsReceiptConfirm defines model for GoodsReceiptConfirm.
+type GoodsReceiptConfirm struct {
+	// SameBill The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none
+	SameBill *int64 `json:"sameBill"`
+
+	// Version Of GoodsReceipt
+	Version int32 `json:"version"`
+}
+
 // GoodsReceiptConfirmed defines model for GoodsReceiptConfirmed.
 type GoodsReceiptConfirmed struct {
 	// IsAgain true: it was confirmed before, and this request changed nothing
 	IsAgain   bool   `json:"isAgain"`
 	ReceiptNo string `json:"receiptNo"`
 
-	// Warnings What to look at, as it is now. None of it stops anything
+	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
 	Warnings GoodsReceiptWarnings `json:"warnings"`
 }
 
@@ -191,6 +203,9 @@ type GoodsReceiptInList struct {
 
 // GoodsReceiptLine One lot of one product. Another lot of it is another line
 type GoodsReceiptLine struct {
+	// BaseUnit Such as a tablet
+	BaseUnit *string `json:"baseUnit"`
+
 	// ExpiresOn Such as 2026-12-31: the last day on which it may be used
 	ExpiresOn    *string `json:"expiresOn"`
 	FreeQty      *int32  `json:"freeQty"`
@@ -209,8 +224,14 @@ type GoodsReceiptLine struct {
 	// Qty Bought, without what came free
 	Qty *int32 `json:"qty"`
 
-	// UnitId Of the product: what qty and freeQty count
+	// UnitFactor How many of baseUnit are in it
+	UnitFactor *int32 `json:"unitFactor"`
+
+	// UnitId Of the product: what qty and freeQty count. unitName, unitFactor and baseUnit say what the screen showed about it when they were typed, and never what it is now: see GoodsReceiptUnitChange. All four are null without a unit
 	UnitId *int64 `json:"unitId"`
+
+	// UnitName Such as a box
+	UnitName *string `json:"unitName"`
 }
 
 // GoodsReceiptPage defines model for GoodsReceiptPage.
@@ -232,10 +253,43 @@ type GoodsReceiptStarted struct {
 
 	// IsNew false: it was there, and nothing that was sent is saved
 	IsNew bool `json:"isNew"`
+
+	// State What a screen needs after saving a draft
+	State  GoodsReceiptState  `json:"state"`
+	Status GoodsReceiptStatus `json:"status"`
+}
+
+// GoodsReceiptState What a screen needs after saving a draft
+type GoodsReceiptState struct {
+	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
+
+	// Version For the next request
+	Version int32 `json:"version"`
+
+	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
+	Warnings GoodsReceiptWarnings `json:"warnings"`
 }
 
 // GoodsReceiptStatus defines model for GoodsReceiptStatus.
 type GoodsReceiptStatus string
+
+// GoodsReceiptUnit defines model for GoodsReceiptUnit.
+type GoodsReceiptUnit struct {
+	BaseUnit   string `json:"baseUnit"`
+	UnitFactor int32  `json:"unitFactor"`
+	UnitId     int64  `json:"unitId"`
+	UnitName   string `json:"unitName"`
+}
+
+// GoodsReceiptUnitChange A line of a draft whose unit is not any more what the screen showed when its quantity was typed. The line is saved as it was typed, and the receipt cannot be confirmed. When the person has seen the new unit and looked at the quantity, send the line with what now says
+type GoodsReceiptUnitChange struct {
+	// Line Which of details.lines, from 0
+	Line int32 `json:"line"`
+
+	// Now Null: it is not used any more, and another has to be chosen
+	Now *GoodsReceiptUnit `json:"now"`
+	Was GoodsReceiptUnit  `json:"was"`
+}
 
 // GoodsReceiptVersion defines model for GoodsReceiptVersion.
 type GoodsReceiptVersion struct {
@@ -243,7 +297,7 @@ type GoodsReceiptVersion struct {
 	Version int32 `json:"version"`
 }
 
-// GoodsReceiptWarnings What to look at, as it is now. None of it stops anything
+// GoodsReceiptWarnings What to look at, as it is now. None of it stops anything once the person has seen it
 type GoodsReceiptWarnings struct {
 	IsSupplierRetired bool `json:"isSupplierRetired"`
 
@@ -447,7 +501,7 @@ type StartGoodsReceiptJSONRequestBody = GoodsReceiptStart
 type ChangeGoodsReceiptJSONRequestBody = GoodsReceiptChange
 
 // ConfirmGoodsReceiptJSONRequestBody defines body for ConfirmGoodsReceipt for application/json ContentType.
-type ConfirmGoodsReceiptJSONRequestBody = GoodsReceiptVersion
+type ConfirmGoodsReceiptJSONRequestBody = GoodsReceiptConfirm
 
 // DiscardGoodsReceiptJSONRequestBody defines body for DiscardGoodsReceipt for application/json ContentType.
 type DiscardGoodsReceiptJSONRequestBody = GoodsReceiptVersion
@@ -1177,12 +1231,13 @@ type ChangeGoodsReceiptResponseObject interface {
 	VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error
 }
 
-type ChangeGoodsReceipt204Response struct {
-}
+type ChangeGoodsReceipt200JSONResponse GoodsReceiptState
 
-func (response ChangeGoodsReceipt204Response) VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error {
-	ctx.Status(204)
-	return nil
+func (response ChangeGoodsReceipt200JSONResponse) VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
 }
 
 type ChangeGoodsReceiptdefaultJSONResponse struct {

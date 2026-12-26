@@ -1573,10 +1573,25 @@ export const TaxMode = {
 export interface GoodsReceiptLine {
   productId: number;
   /**
-     * Of the product: what qty and freeQty count
+     * Of the product: what qty and freeQty count. unitName, unitFactor and baseUnit say what the screen showed about it when they were typed, and never what it is now: see GoodsReceiptUnitChange. All four are null without a unit
      * @nullable
      */
   unitId: number | null;
+  /**
+     * Such as a box
+     * @nullable
+     */
+  unitName: string | null;
+  /**
+     * How many of baseUnit are in it
+     * @nullable
+     */
+  unitFactor: number | null;
+  /**
+     * Such as a tablet
+     * @nullable
+     */
+  baseUnit: string | null;
   /**
      * Bought, without what came free
      * @nullable
@@ -1648,23 +1663,6 @@ export interface GoodsReceiptStart {
   details: GoodsReceiptDetails;
 }
 
-export interface GoodsReceiptStarted {
-  id: number;
-  /** false: it was there, and nothing that was sent is saved */
-  isNew: boolean;
-}
-
-export interface GoodsReceiptChange {
-  /** Of GoodsReceipt */
-  version: number;
-  details: GoodsReceiptDetails;
-}
-
-export interface GoodsReceiptVersion {
-  /** Of GoodsReceipt */
-  version: number;
-}
-
 export interface GoodsReceiptInList {
   id: number;
   status: GoodsReceiptStatus;
@@ -1679,7 +1677,7 @@ export interface GoodsReceiptInList {
 }
 
 /**
- * What to look at, as it is now. None of it stops anything
+ * What to look at, as it is now. None of it stops anything once the person has seen it
  */
 export interface GoodsReceiptWarnings {
   /** Of the supplier. Anything but valid is a warning. Null: no supplier yet */
@@ -1687,6 +1685,63 @@ export interface GoodsReceiptWarnings {
   isSupplierRetired: boolean;
   /** Another receipt that this shop confirmed, with the same bill number of the same supplier */
   sameBill: GoodsReceiptInList | null;
+}
+
+export interface GoodsReceiptUnit {
+  unitId: number;
+  unitName: string;
+  unitFactor: number;
+  baseUnit: string;
+}
+
+/**
+ * A line of a draft whose unit is not any more what the screen showed when its quantity was typed. The line is saved as it was typed, and the receipt cannot be confirmed. When the person has seen the new unit and looked at the quantity, send the line with what now says
+ */
+export interface GoodsReceiptUnitChange {
+  /** Which of details.lines, from 0 */
+  line: number;
+  was: GoodsReceiptUnit;
+  /** Null: it is not used any more, and another has to be chosen */
+  now: GoodsReceiptUnit | null;
+}
+
+/**
+ * What a screen needs after saving a draft
+ */
+export interface GoodsReceiptState {
+  /** For the next request */
+  version: number;
+  warnings: GoodsReceiptWarnings;
+  unitChanges: GoodsReceiptUnitChange[];
+}
+
+export interface GoodsReceiptStarted {
+  id: number;
+  /** false: it was there, and nothing that was sent is saved */
+  isNew: boolean;
+  status: GoodsReceiptStatus;
+  state: GoodsReceiptState;
+}
+
+export interface GoodsReceiptChange {
+  /** Of GoodsReceipt */
+  version: number;
+  details: GoodsReceiptDetails;
+}
+
+export interface GoodsReceiptConfirm {
+  /** Of GoodsReceipt */
+  version: number;
+  /**
+     * The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none
+     * @nullable
+     */
+  sameBill: number | null;
+}
+
+export interface GoodsReceiptVersion {
+  /** Of GoodsReceipt */
+  version: number;
 }
 
 export interface GoodsReceipt {
@@ -1704,6 +1759,8 @@ export interface GoodsReceipt {
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
   costs?: (number | null)[];
   warnings: GoodsReceiptWarnings;
+  /** Never of one that is confirmed */
+  unitChanges: GoodsReceiptUnitChange[];
 }
 
 export interface GoodsReceiptConfirmed {
