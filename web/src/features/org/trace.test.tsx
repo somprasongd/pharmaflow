@@ -82,6 +82,12 @@ test('SYS-06/S38 what nobody knows is written out, and what was not set too', as
   expect(table()[0]![3]).toContain('ก่อนนั้นใช้ค่าเริ่มต้น')
 })
 
+test('SYS-09/S30 an answer is not a setting that had a default before', async () => {
+  await open(save('แก้', { rows: [row({ kind: 'settings', label: 'คำตอบที่ร้านได้มา', change: 'insert', fields: [field('คำตอบ', null, 'ทำไม่ได้'), field('วันที่ตอบ', null, '2026-01-31', { type: 'day' })] })] }))
+  expect(table()[0]![3]).toContain('ทำไม่ได้')
+  expect(table()[0]![3]).not.toContain('ตั้งครั้งแรก')
+})
+
 const revoked = (before: string | null, after: string | null) => [field('เพิกถอนเมื่อ', before, after, { type: 'time' })]
 test('SYS-06/S38 a device that was not revoked yet says so, not that nobody knows', async () => {
   await open(save('เพิกถอนเครื่อง', { rows: [row({ kind: 'device', label: 'เครื่อง', change: 'insert', fields: revoked(null, null) }), row({ kind: 'device', label: 'เครื่อง', fields: revoked(null, '2026-12-26T03:00:00Z') })] }))

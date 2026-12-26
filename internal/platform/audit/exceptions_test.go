@@ -104,6 +104,13 @@ var shown = map[string]string{
 	"org.staff_pin.staff_id":       "a number: whose PIN it is",
 	"org.staff_pin.pin_code_id":    "a number: the code that was used, not what it was",
 
+	"org.shop_option.key":                "one of the names in the check shop_option_known",
+	"org.shop_option.enabled":            "yes or no",
+	"org.shop_option.answer":             "one of three words",
+	"org.shop_option_answer.option_id":   "a number: which topic",
+	"org.shop_option_answer.answer":      "one of three words",
+	"org.shop_option_answer.answered_on": "the day of an answer",
+
 	"catalog.product.item_id":              "a number of the central data",
 	"catalog.product.item_revision_id":     "a number of the central data",
 	"catalog.product.seen_release_id":      "a number of the central data",
@@ -153,6 +160,14 @@ var shown = map[string]string{
 // customer, care or payroll (ADR 0018). Write the name of that table, such as "the name of a buyer, old value in
 // sale.buyer_name_change". A reviewer checks every line.
 var hidden = map[string]string{
+	"org.shop_option.reason":             "the entry of the save that opened it has it as the reason, and it stays there",
+	"org.shop_option.switched_at":        "every entry has the time, so the old ones stay there",
+	"org.shop_option.switched_by":        "every entry has the person, so the old ones stay there",
+	"org.shop_option_answer.answered_by": "may be the name of a person. The row is never changed",
+	"org.shop_option_answer.condition":   "may name a person. The row is never changed",
+	"org.shop_option_answer.letter_no":   "of a letter that may name a person. The row is never changed",
+	"org.shop_option_answer.message":     "may name a person. The row is never changed",
+
 	"org.legal_entity.name":          "may be the name of a person, old value in org.legal_entity_change",
 	"org.legal_entity.tax_id":        "may be the number of an ID card, old value in org.legal_entity_change",
 	"org.legal_entity_change.name":   "may be the name of a person. Only org.keep_old_entity writes it",
