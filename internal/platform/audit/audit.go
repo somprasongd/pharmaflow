@@ -1,6 +1,7 @@
 // Package audit keeps who did what (SYS-06). PostgreSQL itself writes an entry for each row that a
 // command adds, changes or removes, from the row as it was and as it is. The command only says what it
-// is doing. An entry is saved together with the change, and the server cannot change, remove or read it.
+// is doing. An entry is saved together with the change, and the server cannot change or remove it. OfShop is the only way
+// to read some, and shows what its caller lists.
 //
 // A migration that creates a table puts the trigger platform.trace on it and names the columns whose
 // values an entry may hold. Name none with a secret, the number of an ID card, or anything about the

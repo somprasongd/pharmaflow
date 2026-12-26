@@ -117,6 +117,8 @@ var doors = map[string]door{
 		"gives up the claim of a file that is gone, and shows nothing (files/S30, S31)"},
 	"platform.open_file(bigint,text)": {"3d6528d42ed42eb425b922ec9cd49f034a3bb40d9421dbfbe9c75139e7114ed9",
 		"shows where one file is, with its key, to the shops that it belongs to, by number and kind. The server asks for the right of the person, because this does not know it (files/S21, S22)"},
+	"platform.shop_trace(jsonb,text[],timestamp with time zone,timestamp with time zone,bigint,text[],timestamp with time zone,integer,integer)": {"389924422173677442e00b79097d240489708ff1b1c7a772dbd5bbe01bf00ba2",
+		"shows entries of the audit log of the shop of the scope, and none without a shop. A save with anything that the server did not list, or about customers, care or wages, is left out whole. The server asks for the right of the person (SYS-06/S26, S27, S28, S30)"},
 	"platform.trace()": {"81014d3b6357983b88469df1c1255067ea8f51902f0abdeefabb10aa9b023c5f",
 		"adds an entry for the row that changes and shows nothing (SYS-06/S3)"},
 	"platform.trace_event(text,text,text,bigint)": {"1e2ae5a6c5c25a79cf1b09cc06d29bb97ccc7ab19df467c096200fb6d4a49121",

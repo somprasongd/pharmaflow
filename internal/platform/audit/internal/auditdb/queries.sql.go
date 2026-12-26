@@ -7,6 +7,8 @@ package auditdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addEvent = `-- name: AddEvent :exec
@@ -44,6 +46,89 @@ func (q *Queries) MayCreateTemporary(ctx context.Context) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const ofShop = `-- name: OfShop :many
+select t.nr::bigint as nr, t.place::bigint as place, t.of_rows::bigint as of_rows, t.saved_at::timestamptz as saved_at, coalesce(t.staff_id, 0)::bigint as staff_id, coalesce(t.device_id, 0)::bigint as device_id,
+  t.action::text as action, coalesce(t.reason, '')::text as reason, t.change::text as change, coalesce(t.entity, '')::text as entity, coalesce(t.entity_id, 0)::bigint as entity_id,
+  coalesce(t.before, '{}')::jsonb as before, coalesce(t.after, '{}')::jsonb as after, coalesce(t.other_columns, '{}')::text[] as other_columns
+from platform.shop_trace($1::jsonb, $2::text[], $3::timestamptz, $4::timestamptz, $5::bigint,
+  $6::text[], $7::timestamptz, $8::integer, $9::integer) t
+order by nr, place
+`
+
+type OfShopParams struct {
+	Shown      []byte
+	Actions    []string
+	Since      pgtype.Timestamptz
+	Until      pgtype.Timestamptz
+	Staff      pgtype.Int8
+	Tables     []string
+	BeforeOrAt pgtype.Timestamptz
+	Skip       int32
+	Saves      int32
+}
+
+type OfShopRow struct {
+	Nr           int64
+	Place        int64
+	OfRows       int64
+	SavedAt      pgtype.Timestamptz
+	StaffID      int64
+	DeviceID     int64
+	Action       string
+	Reason       string
+	Change       string
+	Entity       string
+	EntityID     int64
+	Before       []byte
+	After        []byte
+	OtherColumns []string
+}
+
+func (q *Queries) OfShop(ctx context.Context, arg OfShopParams) ([]OfShopRow, error) {
+	rows, err := q.db.Query(ctx, ofShop,
+		arg.Shown,
+		arg.Actions,
+		arg.Since,
+		arg.Until,
+		arg.Staff,
+		arg.Tables,
+		arg.BeforeOrAt,
+		arg.Skip,
+		arg.Saves,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OfShopRow
+	for rows.Next() {
+		var i OfShopRow
+		if err := rows.Scan(
+			&i.Nr,
+			&i.Place,
+			&i.OfRows,
+			&i.SavedAt,
+			&i.StaffID,
+			&i.DeviceID,
+			&i.Action,
+			&i.Reason,
+			&i.Change,
+			&i.Entity,
+			&i.EntityID,
+			&i.Before,
+			&i.After,
+			&i.OtherColumns,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const say = `-- name: Say :execrows
