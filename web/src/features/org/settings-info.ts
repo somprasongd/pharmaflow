@@ -26,7 +26,7 @@ export const lockTimes = [
 ]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'entity' | 'theme' | 'lock' | 'devices' | 'mode'
+export type SettingId = 'shop' | 'entity' | 'theme' | 'lock' | 'devices' | 'mode' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -36,6 +36,7 @@ const words: Record<SettingId, string> = {
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   devices: 'เครื่องขาย ทะเบียนเครื่อง ชื่อเครื่อง แก้ชื่อ เพิกถอน เครื่องหาย ถูกขโมย เลิกใช้ เพิ่มเครื่อง คอมพิวเตอร์ แท็บเล็ต device tablet revoke',
   mode: 'โหมดสี สว่าง มืด ตามเครื่อง กลางคืน ถนอมสายตา หน้าจอ dark light mode',
+  trace: 'ร่องรอยการใช้งาน ประวัติการแก้ ใครแก้ ใครทำ เมื่อไร ค่าเดิม ก่อนแก้ หลังแก้ ย้อนหลัง audit log history',
 }
 
 const plain = (text: string) => text.normalize('NFC').toLowerCase()
