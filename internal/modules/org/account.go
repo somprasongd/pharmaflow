@@ -28,7 +28,7 @@ func loginOf(typed string) string { return strings.ToLower(strings.TrimSpace(typ
 // exists or not. Token is what the cookie of the browser holds, also of a session that has ended: such a browser is
 // counted apart from those that nobody knows, so nobody outside can stop an owner in the shop. After the session it is
 // also counted apart from the browser that is the device by then, for the name of the owner who signed it in.
-func (s *Service) proveOwner(ctx context.Context, from slots, token, login, password string) (owner int64, err error) {
+func (s *Service) proveOwner(ctx context.Context, from slots, token, login, password string) (owner proof, err error) {
 	login = loginOf(login)
 	key := digest(login)
 	if !loginForm.MatchString(login) { // no account has it, and PostgreSQL takes no NUL
@@ -36,7 +36,7 @@ func (s *Service) proveOwner(ctx context.Context, from slots, token, login, pass
 	}
 	free, err := from.take(ctx)
 	if err != nil {
-		return 0, err
+		return proof{}, err
 	}
 	defer free()
 	var refusal error
@@ -50,15 +50,86 @@ func (s *Service) proveOwner(ctx context.Context, from slots, token, login, pass
 			return nil // not looked at and not counted
 		}
 		right := matches(a.PasswordHash, norm.NFC.String(password))
-		if owner = a.StaffID; !right {
-			owner, refusal = 0, errWrongLogin
+		if owner = (proof{a.StaffID, a.PasswordHash}); !right {
+			owner, refusal = proof{}, errWrongLogin
 		}
 		return q.EndPassword(ctx, orgdb.EndPasswordParams{LoginHash: key, Device: a.DeviceID, Staff: a.StaffID, WasRight: right})
 	})
 	if err != nil {
-		return 0, err
+		return proof{}, err
 	}
 	return owner, refusal
+}
+
+// proof is an owner whose password was right a moment ago, and the hash that said so.
+type proof struct {
+	staff int64
+	hash  string
+}
+
+// holds refuses somebody who is no owner of the shop of tx, and a password that is another one by now. After
+// lockAuthority with this owner as the one who works in tx: whoever changes the password locks the same row.
+func (p proof) holds(ctx context.Context, tx *db.Tx, may authority) error {
+	if may.owner == "" {
+		return ErrForbidden
+	}
+	same, err := orgdb.New(tx).IsPassword(ctx, orgdb.IsPasswordParams{Staff: p.staff, Hash: p.hash})
+	if err == nil && !same {
+		err = errWrongLogin
+	}
+	return err
+}
+
+// changePassword gives an owner a new password. Like revokeDevice it takes the account, at a device where somebody works
+// who may manage the shop. Whatever was proved with the old password and is not saved yet fails (proof.holds). A device
+// that is signed in goes on: its session belongs to the device. A code for a PIN that this owner made ends.
+func (s *Service) changePassword(ctx context.Context, at Session, token, login, old, password string) error {
+	password = norm.NFC.String(password)
+	why := weakPassword(loginOf(login), password)
+	if why == "" && password == norm.NFC.String(old) {
+		why = "รหัสผ่านใหม่เหมือนรหัสเดิม ตั้งรหัสอื่น"
+	}
+	if why != "" { // before the old one is looked at, so this tells nothing about it
+		return problem.Wrong(problem.Field{Name: "newPassword", Message: why})
+	}
+	owner, err := s.proveOwner(ctx, s.inside, token, login, old)
+	if err != nil {
+		return err
+	}
+	free, err := s.inside.take(ctx)
+	if err != nil {
+		return err
+	}
+	hash := hashOf(password)
+	free()
+	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner.staff, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+		may, err := lockAuthority(ctx, tx, at.Staff)
+		if err != nil {
+			return err
+		}
+		if err := owner.holds(ctx, tx, may); err != nil {
+			return err
+		}
+		q := orgdb.New(tx)
+		if _, err := readAuthority(ctx, q, at.Staff); err != nil { // who unlocked the device that asks
+			return err
+		}
+		if now, err := q.SessionOf(ctx, digest(token)); db.NoRow(err) {
+			return errSignedOut
+		} else if err != nil {
+			return err
+		} else if now.UnlockID != at.unlock {
+			return ErrLocked
+		}
+		if err := audit.Do(ctx, tx, accountChanged, ""); err != nil {
+			return err
+		}
+		if err := q.ChangePassword(ctx, orgdb.ChangePasswordParams{Staff: owner.staff, Old: owner.hash, New: hash}); err != nil {
+			return err
+		}
+		// The account belongs to the group. This entry is the one that the trace of the shop shows.
+		return audit.Event(ctx, tx, accountChanged, "", audit.Row{Table: "org.staff", ID: owner.staff})
+	})
 }
 
 // FirstShop is what a new database needs before anybody can sign in.

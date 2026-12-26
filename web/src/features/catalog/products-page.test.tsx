@@ -337,3 +337,115 @@ test('PRD-01/S28 the focus goes back to where it was, and nothing is kept outsid
   await leave()
   expect(text()).not.toContain('Sommut')
 })
+
+test('PRD-01/S21 a form that is open when the right goes says that nothing was saved', async () => {
+  const page = await open()
+  await openProduct()
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  await page.show(false)
+  expect([document.querySelectorAll('[role=dialog]').length, sent, text().includes('ยังไม่ได้บันทึก')]).toEqual([1, [], true])
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+
+  await page.show(true)
+  await push(edit)
+  await choose(field('ที่เก็บ'), 'B-1')
+  replies = { '/api/products/1/shop': [forbidden], '/api/products/1': [forbidden] }
+  await push('บันทึก')
+  expect([text().includes('ยังไม่ได้บันทึก คุณไม่มีสิทธิ์ทำรายการนี้'), text().includes('ที่คุณพิมพ์ ที่เก็บ: B-1')]).toEqual([true, true])
+})
+
+test('PRD-01/S21 what is on its way when the right goes still says what came of it', async () => {
+  const page = await open()
+  await openProduct()
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  let release: (() => void) | undefined
+  hold = new Promise((done) => { release = done })
+  await push(suspend)
+  await page.show(false)
+  expect(text()).not.toContain('ยังไม่ได้บันทึก')
+  release?.()
+  await settle()
+  expect([document.querySelectorAll('[role=dialog]').length, text().includes('ระงับขายแล้ว'), text().includes('ยังไม่ได้บันทึก')]).toEqual([1, true, false])
+})
+
+const stopIt = async () => {
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  await push(suspend)
+}
+const status = () => dialog()?.querySelector('[role=region]')?.firstElementChild?.textContent
+
+test('PRD-01/S29 what was stopped never goes back to can be sold when the right goes', async () => {
+  const page = await open()
+  await openProduct()
+  await stopIt()
+  await page.show(false)
+  expect(status()).toBe('ขายไม่ได้ระงับขายในสาขานี้')
+})
+
+test('PRD-01/S29 a row that is not in the list any more says that nobody knows', async () => {
+  const page = await open()
+  replies['/api/products'] = [{ status: 200, body: { products: products.map(rowOf) } }]
+  await choose(field('สถานะ'), 'can_sell')
+  await settle()
+  await openProduct()
+  replies['/api/products'] = [{ status: 200, body: { products: [] } }]
+  await stopIt()
+  await page.show(false)
+  expect([rows(), status()?.includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่')]).toEqual([[], true])
+})
+
+test('PRD-01/S29 after no answer the list is loaded again, also when nobody looks before closing', async () => {
+  await open()
+  await openProduct()
+  replies['/api/products/1/suspend'] = ['no answer']
+  products[0] = made(1, { canSell: false, cannotSellBecause: ['suspended'], shop: inShop({ version: 2, suspendedBecause: 'เหตุผลสมมติ' }) })
+  await stopIt()
+  await push('ปิด')
+  expect([sent.length, find('tbody').textContent.includes('ระงับขายในสาขานี้')]).toEqual([1, true])
+})
+
+test('PRD-01/S30 a percentage is not per piece, and not a drug is said only when that is sure', async () => {
+  const cream = { code: null, name: 'Made-up substance', strength: '5', strengthUnit: '%', perAmount: null, perUnit: null }
+  products = [
+    made(1, {}, { baseUnit: 'หลอด', ingredientsKnown: 'complete', ingredients: [cream, { ...cream, strengthUnit: 'mg' }] }),
+    made(2, { canSell: false, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null }),
+    made(3, { canSell: false, cannotSellBecause: ['not_confirmed'] }, { kind: 'food', legalClass: null }),
+    made(4, {}, { kind: 'new_kind', legalClass: 'dangerous' }),
+    made(5, {}, { kind: 'new_kind', legalClass: null }),
+  ]
+  await open()
+  const seen: (string | null | undefined)[] = []
+  for (const { id, details: { tradeName } } of products) {
+    await openProduct(tradeName)
+    if (id === 1) expect([...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent)).toEqual(['Made-up substance · 5 % · ไม่อยู่ในทะเบียนตัวยา', 'Made-up substance · 5 mg ต่อ 1 หลอด · ไม่อยู่ในทะเบียนตัวยา'])
+    else seen.push(facts()['ประเภทตามกฎหมาย'])
+    await push('ปิด')
+  }
+  expect(seen).toEqual(['ยังไม่ได้ยืนยันว่าไม่ใช่ยา', 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา', 'ยาอันตราย', 'ไม่ทราบ'])
+})
+
+test('PRD-01/S31 the focus is not lost when something cannot be loaded, also not again', async () => {
+  products = [made(1), made(2), made(3), made(4), made(5)]
+  pageSize = 2
+  await open()
+  replies['/api/products'] = ['no answer']
+  await push('ดูเพิ่ม')
+  expect(document.activeElement?.textContent).toBe('แสดง 2 รายการ ยังมีอีก')
+  await push('ลองใหม่')
+  expect(document.activeElement?.textContent).toBe('แสดง 4 รายการ ยังมีอีก')
+
+  replies['/api/products/1'] = ['no answer', 'no answer']
+  await openProduct()
+  await push(look)
+  expect([text().includes('โหลดรายละเอียดไม่ได้'), dialog()?.contains(document.activeElement)]).toEqual([true, true])
+})
+
+test('PRD-01/S31 the focus is not lost when the list cannot be loaded at all', async () => {
+  replies['/api/products'] = ['no answer', 'no answer']
+  await open()
+  await push('ลองใหม่')
+  expect([text().includes('โหลดรายการสินค้าไม่ได้'), document.activeElement === document.body]).toEqual([true, false])
+})

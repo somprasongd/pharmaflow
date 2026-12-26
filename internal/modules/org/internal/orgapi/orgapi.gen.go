@@ -339,6 +339,17 @@ type OwnerAccount struct {
 	Password string `json:"password"`
 }
 
+// PasswordChange defines model for PasswordChange.
+type PasswordChange struct {
+	Login string `json:"login"`
+
+	// NewPassword 15 to 200 characters, not easy to guess, and not the one from before
+	NewPassword string `json:"newPassword"`
+
+	// Password The one from before
+	Password string `json:"password"`
+}
+
 // PersonToUnlock defines model for PersonToUnlock.
 type PersonToUnlock struct {
 	Id   int64  `json:"id"`
@@ -698,6 +709,9 @@ type ListTraceParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ChangeOwnerPasswordJSONRequestBody defines body for ChangeOwnerPassword for application/json ContentType.
+type ChangeOwnerPasswordJSONRequestBody = PasswordChange
+
 // StayActiveJSONRequestBody defines body for StayActive for application/json ContentType.
 type StayActiveJSONRequestBody = Nothing
 
@@ -760,6 +774,9 @@ type ReactivateStaffJSONRequestBody = Seen
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ChangeOwnerPassword Change the password of the account of an owner of this shop
+	// (POST /api/account/password)
+	ChangeOwnerPassword(c fiber.Ctx) error
 	// GetLockScreen What a locked screen shows
 	// (GET /api/device)
 	GetLockScreen(c fiber.Ctx) error
@@ -854,6 +871,24 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ChangeOwnerPassword operation middleware
+func (siw *ServerInterfaceWrapper) ChangeOwnerPassword(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeOwnerPassword(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // GetLockScreen operation middleware
 func (siw *ServerInterfaceWrapper) GetLockScreen(c fiber.Ctx) error {
@@ -1567,6 +1602,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/me/pin", wrapper.ChangeMyPin)
 
+	router.Post(options.BaseURL+"/api/account/password", wrapper.ChangeOwnerPassword)
+
 	router.Post(options.BaseURL+"/api/staff/:id/pin", wrapper.SetPin)
 
 	router.Post(options.BaseURL+"/api/staff/:id/pin-code", wrapper.IssuePinCode)
@@ -1576,6 +1613,34 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 }
 
 type ProblemJSONResponse Problem
+
+type ChangeOwnerPasswordRequestObject struct {
+	Body *ChangeOwnerPasswordJSONRequestBody
+}
+
+type ChangeOwnerPasswordResponseObject interface {
+	VisitChangeOwnerPasswordResponse(ctx fiber.Ctx) error
+}
+
+type ChangeOwnerPassword204Response struct {
+}
+
+func (response ChangeOwnerPassword204Response) VisitChangeOwnerPasswordResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeOwnerPassworddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeOwnerPassworddefaultJSONResponse) VisitChangeOwnerPasswordResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type GetLockScreenRequestObject struct {
 }
@@ -2384,6 +2449,9 @@ func (response ListTracedefaultJSONResponse) VisitListTraceResponse(ctx fiber.Ct
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ChangeOwnerPassword Change the password of the account of an owner of this shop
+	// (POST /api/account/password)
+	ChangeOwnerPassword(ctx context.Context, request ChangeOwnerPasswordRequestObject) (ChangeOwnerPasswordResponseObject, error)
 	// GetLockScreen What a locked screen shows
 	// (GET /api/device)
 	GetLockScreen(ctx context.Context, request GetLockScreenRequestObject) (GetLockScreenResponseObject, error)
@@ -2490,6 +2558,45 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ChangeOwnerPassword operation middleware
+func (sh *strictHandler) ChangeOwnerPassword(ctx fiber.Ctx) error {
+	var request ChangeOwnerPasswordRequestObject
+
+	var body ChangeOwnerPasswordJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeOwnerPassword(ctx.Context(), request.(ChangeOwnerPasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeOwnerPassword")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeOwnerPasswordResponseObject); ok {
+		if err := validResponse.VisitChangeOwnerPasswordResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // GetLockScreen operation middleware
 func (sh *strictHandler) GetLockScreen(ctx fiber.Ctx) error {

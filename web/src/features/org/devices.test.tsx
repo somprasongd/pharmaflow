@@ -225,8 +225,8 @@ test('SYS-05/S20 who has to change their PIN and how, until somebody presses the
   const written = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level))
   await revokeB()
   expect([...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent)).toEqual([one.name, two.name])
-  expect(dialog()).toMatch(/26 ธ\.ค\. 2569 14:05 โดย สมมติ เจ้าของ · เหตุผล: เครื่องหาย.*เปลี่ยน PIN.*โปรแกรมรุ่นนี้ยังเปลี่ยนรหัสผ่านของเจ้าของไม่ได้/)
-  expect(find('[role=dialog] a').getAttribute('href')).toBe('/settings/staff')
+  expect(dialog()).toMatch(/26 ธ\.ค\. 2569 14:05 โดย สมมติ เจ้าของ · เหตุผล: เครื่องหาย.*เปลี่ยน PIN.*ให้เจ้าของคนนั้นเปลี่ยนรหัสผ่านที่รหัสผ่านของเจ้าของ/)
+  expect([...document.querySelectorAll('[role=dialog] a')].map((each) => each.getAttribute('href'))).toEqual(['/settings/staff', '/settings/shop#owner-password'])
   await press('Escape')
   await scan()
   await click(find('[data-slot=dialog-overlay]'))
@@ -251,6 +251,16 @@ test('SYS-05/S20 somebody else was first: who, when, and that their reason stays
   does['/api/devices/2/revoke'] = isRevoked(2)
   await push('เพิกถอนเครื่อง B')
   expect(dialog()).toMatch(/มีคนเพิกถอนเครื่องนี้ไปก่อนแล้ว.*สมมติ เจ้าของ · เหตุผล: เครื่องหาย/)
+})
+
+test('SYS-05/S20 this device, and the shop has another one: the password is changed there', async () => {
+  await open()
+  await push('เพิกถอน เครื่อง A · หน้าร้าน')
+  await fillIn('เครื่องหาย')
+  replies['/api/devices/1/revoke'] = people
+  await push('เพิกถอนเครื่อง A')
+  expect(dialog()).toContain('ให้แต่ละคนปลดล็อกเครื่องอื่นของร้าน กดชื่อ')
+  expect(dialog()).toContain('เปลี่ยนรหัสผ่าน โดยใช้เครื่องอื่นของร้าน แล้วไปที่หน้า')
 })
 
 test('SYS-05/S22 the names of a device that was revoked before, with the account of an owner', async () => {

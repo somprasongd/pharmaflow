@@ -10,20 +10,23 @@ import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { InShopForm, SuspendForm } from './product-forms'
 import { SellStatus } from './sell-status'
+import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, legalClassOf, loaded, problemOf, strengthOf } from './words'
 
 type ProductDialogProps = {
   /** What the list says, for who may not see more and until the rest is there. */
   row: ProductToSell
+  /** The list says it now, and not only when this was opened. */
+  isCurrent: boolean
   mayEdit: boolean
   /** Where the focus goes when it closes. true: where it was before. */
   focusAfter: () => HTMLElement | true | null
   onClose: () => void
 }
 /** What came of the last thing that was sent, when it was not simply done. */
-type Outcome = { isUnsure: boolean; title: string; typed: string }
+type Outcome = { isUnsure: boolean; title: string; typed?: string }
 
-export function ProductDialog({ row, mayEdit, focusAfter, onClose }: ProductDialogProps) {
+export function ProductDialog({ row, isCurrent, mayEdit, focusAfter, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(row.id), 'dialog'],
@@ -39,34 +42,46 @@ export function ProductDialog({ row, mayEdit, focusAfter, onClose }: ProductDial
   /** Nobody knows what the server has now, so nothing else is changed until it was loaded. */
   const [mustLook, setMustLook] = useState(false)
   const [done, setDone] = useState('')
+  const [isSending, setIsSending] = useState(false)
   const said = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(said)
   const isGone = useRef(false)
   useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
 
   const isReader = !mayEdit || problemOf(error).code === 'forbidden'
   const product = isReader ? undefined : data
-  // Without the right, the buttons go, also the one that had the focus.
-  useEffect(() => { if (isReader && !said.current?.closest('[role=dialog]')?.contains(document.activeElement)) said.current?.focus() }, [isReader])
+  // Without the right a form goes too, but not silently. What is on its way still gets its answer.
+  if (isReader && asking && !isSending) {
+    setAsking(undefined)
+    setOutcome({ isUnsure: false, title: 'ยังไม่ได้บันทึก สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน' })
+  }
+  // The buttons go, also the one that had the focus.
+  useEffect(() => { if (isReader && !asking && !said.current?.closest('[role=dialog]')?.contains(document.activeElement)) said.current?.focus() }, [isReader, asking])
 
+  const lookAtList = () => client.invalidateQueries({ queryKey: getListProductsQueryKey() })
   /** Both what is here and the list behind it. Asks nothing after the screen was locked. */
   async function look() {
     if (isGone.current) return false
-    const [{ isSuccess }] = await Promise.all([refetch(), client.invalidateQueries({ queryKey: getListProductsQueryKey() })])
+    const [{ isSuccess }] = await Promise.all([refetch(), lookAtList()])
     setMustLook(!isSuccess)
     return isSuccess
   }
 
   /** Sends once. Whatever comes of it, somebody looks at what there is now before they send anything else. */
   async function send(request: Promise<{ status: number; data: unknown }>, what: string, typed: string): Promise<FieldProblem[] | undefined> {
+    setIsSending(true)
     const answer = await request.catch(() => undefined)
+    setIsSending(false)
     const problem = (answer?.data ?? {}) as Partial<Problem>
     const isDone = !!answer && answer.status < 300
     const isUnsure = !isDone && (!answer || answer.status >= 500 || !problem.message)
     if (!isDone && !isUnsure && problem.fields?.length) return problem.fields
-    if (isUnsure) setMustLook(true)
-    else await look()
+    if (isUnsure) {
+      setMustLook(true)
+      if (!isGone.current) void lookAtList()
+    } else await look()
     if (isDone) setDone(what)
-    else setOutcome({ isUnsure, typed, title: isUnsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : problem.code === 'changed' ? 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก' : problem.message ?? '' })
+    else setOutcome({ isUnsure, typed, title: isUnsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : problem.code === 'changed' ? 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก' : `ยังไม่ได้บันทึก ${problem.message}` })
     setAsking(undefined)
   }
 
@@ -78,10 +93,17 @@ export function ProductDialog({ row, mayEdit, focusAfter, onClose }: ProductDial
   }
 
   async function lookAgain() {
+    keepFocus()
     if (!(await look())) return
     setOutcome(undefined)
     setDone(outcome?.isUnsure ? 'นี่คือค่าตอนนี้ ดูก่อนว่าครั้งก่อนบันทึกแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'นี่คือค่าตอนนี้')
     said.current?.focus()
+  }
+
+  /** The server may have been slower than the list that was loaded then. */
+  function onClose() {
+    if (mustLook) void lookAtList()
+    leave()
   }
 
   const isStale = !isReader && (mustLook || !!error)
@@ -96,12 +118,12 @@ export function ProductDialog({ row, mayEdit, focusAfter, onClose }: ProductDial
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
-          <Facts row={row} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'} />
+          <Facts row={row} isCurrent={isCurrent} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (
             <Notice kind={outcome.isUnsure ? 'unknown' : 'block'} title={outcome.title} actions={isStale && again}>
-              <p className="wrap-anywhere">ที่คุณพิมพ์ {outcome.typed}</p>
+              {outcome.typed && <p className="wrap-anywhere">ที่คุณพิมพ์ {outcome.typed}</p>}
               {isStale ? <p>ที่เห็นด้านบนอาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน จึงจะแก้ต่อได้</p> : isReader ? <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p> : <p>ด้านบนคือค่าตอนนี้ ดูก่อน ถ้ายังต้องการเปลี่ยน ให้กดใหม่</p>}
             </Notice>
           )}
@@ -114,29 +136,29 @@ export function ProductDialog({ row, mayEdit, focusAfter, onClose }: ProductDial
           {shop && <Button variant="outline" busy={isBusy} onClick={() => ask('suspend')}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
-        {product && asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
-        {product && asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
+        {asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
+        {asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ row, product, missing }: { row: ProductToSell; product?: Product; missing: string }) {
+function Facts({ row, isCurrent, product, missing }: { row: ProductToSell; isCurrent: boolean; product?: Product; missing: string }) {
   const { details, shop, checkedAt, needsPharmacist } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
   const isInShop = product ? !!shop : !row.cannotSellBecause.includes('not_in_shop')
   return (
     <>
-      <SellStatus product={product ?? row} />
+      {product || isCurrent ? <SellStatus product={product ?? row} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้</Notice>}
       <List rows={[
         ['ชื่ออังกฤษ', now.tradeName],
         ['ชื่อไทย', now.nameTh || UNKNOWN],
         ['ชื่อสามัญ', now.genericName || UNKNOWN],
         ['ความแรงตามกล่อง', now.strengthText || UNKNOWN],
         ['ชนิด', kindOf(now)],
-        ['ประเภทตามกฎหมาย', legalClassOf(now)],
+        ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
         // The server does not say who.
         ['การยืนยันของเภสัชกร', product ? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : 'ยังไม่ยืนยัน') : missing],
         ['หน่วยฐาน', now.baseUnit],

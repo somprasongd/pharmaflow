@@ -37,6 +37,7 @@ import type {
   Me,
   Nothing,
   OwnerAccount,
+  PasswordChange,
   PinChange,
   PinCode,
   PinWithCode,
@@ -2825,6 +2826,107 @@ export const useChangeMyPin = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeMyPinMutationOptions(options), queryClient);
+    }
+    export type changeOwnerPasswordResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeOwnerPasswordResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeOwnerPasswordResponseSuccess = (changeOwnerPasswordResponse204) & {
+  headers: Headers;
+};
+export type changeOwnerPasswordResponseError = (changeOwnerPasswordResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeOwnerPasswordResponse = (changeOwnerPasswordResponseSuccess | changeOwnerPasswordResponseError)
+
+export const getChangeOwnerPasswordUrl = () => {
+
+
+
+
+  return `/api/account/password`
+}
+
+/**
+ * The owner proves who they are with the old password, as for revoking a device. 403 wrong_login counts as a wrong try, and 429 password_paused. 422 for a new password that cannot be used: then the old one was not looked at. Devices that are signed in stay so.
+ * @summary Change the password of the account of an owner of this shop
+ */
+export const changeOwnerPassword = async (passwordChange: PasswordChange, options?: RequestInit): Promise<changeOwnerPasswordResponse> => {
+
+  const res = await fetch(getChangeOwnerPasswordUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passwordChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeOwnerPasswordResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeOwnerPasswordResponse
+}
+
+
+
+
+
+export const getChangeOwnerPasswordMutationKey = () => ['changeOwnerPassword'] as const;
+
+export const getChangeOwnerPasswordMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeOwnerPassword>>, TError,ChangeOwnerPasswordMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeOwnerPassword>>, TError,ChangeOwnerPasswordMutationVariables, TContext> => {
+
+const mutationKey = getChangeOwnerPasswordMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeOwnerPassword>>, ChangeOwnerPasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeOwnerPassword(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeOwnerPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changeOwnerPassword>>>
+    export type ChangeOwnerPasswordMutationBody = PasswordChange
+    export type ChangeOwnerPasswordMutationError = ProblemResponse
+    export type ChangeOwnerPasswordMutationVariables = {data: PasswordChange}
+
+    /**
+ * The owner proves who they are with the old password, as for revoking a device. 403 wrong_login counts as a wrong try, and 429 password_paused. 422 for a new password that cannot be used: then the old one was not looked at. Devices that are signed in stay so.
+ * @summary Change the password of the account of an owner of this shop
+ */
+export const useChangeOwnerPassword = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeOwnerPassword>>, TError,ChangeOwnerPasswordMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeOwnerPassword>>,
+        TError,
+        ChangeOwnerPasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeOwnerPasswordMutationOptions(options), queryClient);
     }
     export type setPinResponse204 = {
   data: void

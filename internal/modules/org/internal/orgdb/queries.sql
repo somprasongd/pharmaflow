@@ -83,6 +83,13 @@ from org.begin_password(sqlc.arg(login)::text, sqlc.arg(login_hash)::bytea, sqlc
 -- name: EndPassword :exec
 select org.end_password(sqlc.arg(login_hash)::bytea, nullif(sqlc.arg(device)::bigint, 0), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(was_right)::boolean);
 
+-- name: IsPassword :one
+-- Whether this is still the hash of the password of an owner. After LockPeople with that owner.
+select org.is_password(sqlc.arg(staff)::bigint, sqlc.arg(hash)::text)::boolean;
+
+-- name: ChangePassword :exec
+select org.change_password(sqlc.arg(staff)::bigint, sqlc.arg(old)::text, sqlc.arg(new)::text);
+
 -- name: CreateFirstShop :one
 select org.create_first_shop(sqlc.arg(organization)::text, sqlc.arg(legal_entity)::text, sqlc.arg(shop)::text, sqlc.arg(owner)::text, sqlc.arg(login)::text, sqlc.arg(password_hash)::text)::bigint;
 
