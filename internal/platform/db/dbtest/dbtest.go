@@ -158,10 +158,22 @@ func Account(t testing.TB, name, rights string) {
 	t.Cleanup(func() { admin(t, url, "drop role "+account) })
 }
 
-// New returns a new database with the current structure.
+// New returns a new database with the current structure and a few made-up rows of central data.
 func New(t testing.TB) DB {
 	t.Helper()
-	d := create(t, migrated(t))
+	return copyOf(t, &withSmall)
+}
+
+// NewWithCentralData returns what a shop gets: all the real central data. It takes longer, so it is for tests of that
+// data, and for those where the amount matters, such as a search.
+func NewWithCentralData(t testing.TB) DB {
+	t.Helper()
+	return copyOf(t, &withCentral)
+}
+
+func copyOf(t testing.TB, m *template) DB {
+	t.Helper()
+	d := create(t, m.migrated(t))
 	migrate(t, d.Owner) // nothing is missing, but who may create temporary things in the database is not copied
 	return d
 }

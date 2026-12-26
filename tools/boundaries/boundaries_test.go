@@ -29,6 +29,12 @@ func TestRepository(t *testing.T) {
 		}
 		problems = append(problems, CheckImports(m, strings.Split(string(out), "\n"))...)
 		problems = append(problems, CheckSeen(strings.Split(string(out), "\n"))...)
+		shipped := exec.Command("go", "list", "-deps", "./cmd/...")
+		shipped.Dir, shipped.Env, shipped.Stderr = list.Dir, list.Env, os.Stderr
+		if out, err = shipped.Output(); err != nil {
+			t.Fatal(err)
+		}
+		problems = append(problems, CheckShipped(strings.Fields(string(out)))...)
 	}
 	problems = append(problems, CheckSQL(m, os.DirFS("../.."))...)
 	for _, p := range problems {
@@ -106,6 +112,11 @@ func TestCheckSeen(t *testing.T) {
 	for _, hidden := range []string{"cmd/pharmaflow/testdata/x", "internal/server/_x", "spikes/y"} {
 		expect(t, CheckSeen([]string{main + " " + server + " " + repo + hidden, server}), "no lint or test looks into "+repo+hidden)
 	}
+}
+
+func TestCheckShipped(t *testing.T) {
+	expect(t, CheckShipped([]string{repo + "internal/platform/db"}), "")
+	expect(t, CheckShipped([]string{"fmt", repo + "internal/platform/db/dbtest"}), "gate/S50 cmd: the program of a shop must not have")
 }
 
 const schemas = "create schema platform; create schema org; create schema stock; create schema sale;\n" +
