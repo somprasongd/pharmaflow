@@ -395,6 +395,24 @@ test('SYS-09/S46 the name and size are seen first, a wrong file is not sent, and
   expect([dialog(), document.activeElement?.textContent, row().includes('ยังไม่ยืนยัน')]).toEqual([null, 'แนบไฟล์แล้ว', false])
 })
 
+test('SYS-09/S46 the file chosen last is the one that is sent, even when the picture before it opens later', async () => {
+  stored = [topic('price', { ...answered(), missing: ['file'] })]
+  await open()
+  await push(toAdd)
+  let opened!: () => void
+  vi.stubGlobal('createImageBitmap', () => new Promise((done) => { opened = () => done({ close: () => {} }) }))
+  await pick(new File(['x'], 'before.png', { type: 'image/png' }))
+  await push('แนบไฟล์')
+  expect(dialog()!.textContent).toContain('เลือกไฟล์ก่อน')
+  await pick(first)
+  opened()
+  await settle()
+  expect(dialog()!.textContent).toMatch(/สมมติ\.pdf/)
+  expect(dialog()!.textContent).not.toMatch(/before\.png|เลือกไฟล์ก่อน/)
+  await push('แนบไฟล์')
+  expect(sent).toEqual([[`${toAttach}?answer=1&after=0`, first]])
+})
+
 test('SYS-09/S46 another file needs a reason, a refusal keeps the file, and a pause does not stop closing', async () => {
   stored = [topic('price', { ...opened, ...answered({ files: [letter(5, 'more'), letter(4)] }) })]
   await open()

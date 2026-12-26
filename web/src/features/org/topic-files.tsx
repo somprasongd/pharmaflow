@@ -54,6 +54,7 @@ export function AttachFile({ topic, attempt: { busy, refusal, secondsLeft, setRe
   const [reason, setReason] = useState('')
   const [wrong, setWrong] = useState<{ file?: string; reason?: string }>({})
   const sending = useRef<AbortController>(undefined)
+  const lastPicked = useRef<File>(undefined)
   const place = useRef<HTMLDivElement>(null)
   useEffect(() => () => sending.current?.abort(), [])
   useEffect(() => { if (wrong.file || refusal) place.current?.focus() }, [wrong, refusal])
@@ -63,12 +64,16 @@ export function AttachFile({ topic, attempt: { busy, refusal, secondsLeft, setRe
   async function pick(picked: File) {
     // During the pause it stays, with the time that is left.
     if (!secondsLeft) setRefusal(undefined)
+    lastPicked.current = picked
     setFile(undefined)
     setWrong({})
     if (!types.includes(picked.type)) return setWrong({ file: 'ไฟล์นี้ไม่ใช่ PDF, JPEG หรือ PNG' })
     if (picked.size > maxSize) return setWrong({ file: 'ไฟล์นี้ใหญ่เกิน 10 MB' })
     // It cannot be taken away again, and the server does not draw it.
     const opens = !picked.type.startsWith('image/') || await createImageBitmap(picked).then((bitmap) => { bitmap.close(); return true }, () => false)
+    // Another one was chosen while this one was being opened.
+    if (lastPicked.current !== picked) return
+    setWrong({})
     if (!opens) return setWrong({ file: 'เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่รูป' })
     setFile(picked)
   }
