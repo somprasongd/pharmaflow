@@ -80,6 +80,36 @@ func (q *Queries) AddIngredient(ctx context.Context, arg AddIngredientParams) er
 	return err
 }
 
+const addPrice = `-- name: AddPrice :exec
+insert into catalog.product_price (product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8::bigint)
+`
+
+type AddPriceParams struct {
+	Unit        int64
+	PriceType   string
+	MinQty      int32
+	PriceSatang *int64
+	IsTotal     bool
+	IsCancelled bool
+	StartsAt    pgtype.Timestamptz
+	By          int64
+}
+
+func (q *Queries) AddPrice(ctx context.Context, arg AddPriceParams) error {
+	_, err := q.db.Exec(ctx, addPrice,
+		arg.Unit,
+		arg.PriceType,
+		arg.MinQty,
+		arg.PriceSatang,
+		arg.IsTotal,
+		arg.IsCancelled,
+		arg.StartsAt,
+		arg.By,
+	)
+	return err
+}
+
 const addProduct = `-- name: AddProduct :one
 insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
@@ -186,6 +216,18 @@ type AskAgainForBarcodesParams struct {
 func (q *Queries) AskAgainForBarcodes(ctx context.Context, arg AskAgainForBarcodesParams) error {
 	_, err := q.db.Exec(ctx, askAgainForBarcodes, arg.By, arg.Product)
 	return err
+}
+
+const clock = `-- name: Clock :one
+select clock_timestamp()::timestamptz
+`
+
+// Not when the transaction began: it may have waited for a lock.
+func (q *Queries) Clock(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, clock)
+	var column_1 pgtype.Timestamptz
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const confirmBarcode = `-- name: ConfirmBarcode :exec
@@ -350,8 +392,44 @@ func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
 	return column_1, err
 }
 
+const lastPrices = `-- name: LastPrices :many
+select p.product_unit_id, max(p.id)::bigint as id from catalog.product_price p
+where p.shop_id = $1::bigint and p.product_unit_id = any ($2::bigint[]) group by p.product_unit_id
+`
+
+type LastPricesParams struct {
+	Shop  int64
+	Units []int64
+}
+
+type LastPricesRow struct {
+	ProductUnitID int64
+	ID            int64
+}
+
+// The last row of each unit in this shop, which tells whether somebody changed a price meanwhile.
+func (q *Queries) LastPrices(ctx context.Context, arg LastPricesParams) ([]LastPricesRow, error) {
+	rows, err := q.db.Query(ctx, lastPrices, arg.Shop, arg.Units)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastPricesRow
+	for rows.Next() {
+		var i LastPricesRow
+		if err := rows.Scan(&i.ProductUnitID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBarcodes = `-- name: ListBarcodes :many
-select b.id, b.product_unit_id, b.barcode, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = $1 order by b.id
 `
 
@@ -359,6 +437,7 @@ type ListBarcodesRow struct {
 	ID            int64
 	ProductUnitID int64
 	Barcode       string
+	Gtin          string
 	ConfirmedAt   pgtype.Timestamptz
 	ConfirmedBy   *int64
 	IsRemoved     bool
@@ -378,6 +457,7 @@ func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcod
 			&i.ID,
 			&i.ProductUnitID,
 			&i.Barcode,
+			&i.Gtin,
 			&i.ConfirmedAt,
 			&i.ConfirmedBy,
 			&i.IsRemoved,
@@ -422,6 +502,77 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 			&i.StrengthUnit,
 			&i.PerAmount,
 			&i.PerUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPriceChanges = `-- name: ListPriceChanges :many
+select p.id, p.product_unit_id, u.name as unit, u.factor, (u.retired_at is not null)::boolean as is_retired, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
+from catalog.product_price p join catalog.product_unit u on u.id = p.product_unit_id
+where p.shop_id = $1::bigint and u.product_id = $2 and ($3::bigint is null or p.id < $3::bigint)
+order by p.id desc limit $4::integer
+`
+
+type ListPriceChangesParams struct {
+	Shop    int64
+	Product int64
+	Before  *int64
+	Most    int32
+}
+
+type ListPriceChangesRow struct {
+	ID            int64
+	ProductUnitID int64
+	Unit          string
+	Factor        int32
+	IsRetired     bool
+	PriceType     string
+	MinQty        int32
+	PriceSatang   *int64
+	IsTotal       bool
+	IsCancelled   bool
+	StartsAt      pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	CreatedBy     int64
+}
+
+// All that this shop set for a product, also for units that are not used any more, the last first. before: the last one of
+// the page before.
+func (q *Queries) ListPriceChanges(ctx context.Context, arg ListPriceChangesParams) ([]ListPriceChangesRow, error) {
+	rows, err := q.db.Query(ctx, listPriceChanges,
+		arg.Shop,
+		arg.Product,
+		arg.Before,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPriceChangesRow
+	for rows.Next() {
+		var i ListPriceChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductUnitID,
+			&i.Unit,
+			&i.Factor,
+			&i.IsRetired,
+			&i.PriceType,
+			&i.MinQty,
+			&i.PriceSatang,
+			&i.IsTotal,
+			&i.IsCancelled,
+			&i.StartsAt,
+			&i.CreatedAt,
+			&i.CreatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -614,6 +765,104 @@ type NextVersionParams struct {
 func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error {
 	_, err := q.db.Exec(ctx, nextVersion, arg.CheckAgain, arg.By, arg.ID)
 	return err
+}
+
+const pricedUnits = `-- name: PricedUnits :many
+select u.id, p.kind from catalog.product_unit u join catalog.product p on p.id = u.product_id
+where u.id = any ($1::bigint[]) and (u.retired_at is null or u.retired_at > $2::timestamptz)
+`
+
+type PricedUnitsParams struct {
+	Units []int64
+	At    pgtype.Timestamptz
+}
+
+type PricedUnitsRow struct {
+	ID   int64
+	Kind *string
+}
+
+// Those of these units that were in use at a time, and what kind of product each is of.
+func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]PricedUnitsRow, error) {
+	rows, err := q.db.Query(ctx, pricedUnits, arg.Units, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PricedUnitsRow
+	for rows.Next() {
+		var i PricedUnitsRow
+		if err := rows.Scan(&i.ID, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pricesFrom = `-- name: PricesFrom :many
+with x as materialized (
+  select distinct on (p.product_unit_id, p.price_type, p.min_qty, p.starts_at) p.id, p.product_unit_id, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
+  from catalog.product_price p where p.shop_id = $1::bigint and p.product_unit_id = any ($2::bigint[])
+  order by p.product_unit_id, p.price_type, p.min_qty, p.starts_at, p.id desc)
+select x.id, x.product_unit_id, x.price_type, x.min_qty, x.price_satang, x.is_total, x.is_cancelled, x.starts_at, x.created_at, x.created_by from x where x.starts_at > $3::timestamptz or x.starts_at = (select max(n.starts_at) from x n
+  where (n.product_unit_id, n.price_type, n.min_qty) = (x.product_unit_id, x.price_type, x.min_qty) and not n.is_cancelled and n.starts_at <= $3::timestamptz)
+order by x.product_unit_id, x.price_type, x.min_qty, x.starts_at
+`
+
+type PricesFromParams struct {
+	Shop  int64
+	Units []int64
+	At    pgtype.Timestamptz
+}
+
+type PricesFromRow struct {
+	ID            int64
+	ProductUnitID int64
+	PriceType     string
+	MinQty        int32
+	PriceSatang   *int64
+	IsTotal       bool
+	IsCancelled   bool
+	StartsAt      pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	CreatedBy     int64
+}
+
+// Of these units in this shop: for each price what holds at a time, and all that begins later. One that was cancelled is
+// there only when it was to begin later. A price of null: from then on there is none.
+func (q *Queries) PricesFrom(ctx context.Context, arg PricesFromParams) ([]PricesFromRow, error) {
+	rows, err := q.db.Query(ctx, pricesFrom, arg.Shop, arg.Units, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PricesFromRow
+	for rows.Next() {
+		var i PricesFromRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductUnitID,
+			&i.PriceType,
+			&i.MinQty,
+			&i.PriceSatang,
+			&i.IsTotal,
+			&i.IsCancelled,
+			&i.StartsAt,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const productVersion = `-- name: ProductVersion :one
@@ -916,7 +1165,10 @@ func (q *Queries) Suspend(ctx context.Context, arg SuspendParams) error {
 }
 
 const wasUnit = `-- name: WasUnit :one
-select exists (select from catalog.product_unit u where u.id = $1 and u.product_id = $2 and u.retired_at is not null)
+with recursive line as (
+  select u.id, u.retired_at from catalog.product_unit u where u.id = $1 and u.product_id = $2
+  union all select n.id, n.retired_at from catalog.product_unit n join line on n.replaces_id = line.id)
+select coalesce(bool_and(line.retired_at is not null), false)::boolean from line
 `
 
 type WasUnitParams struct {
@@ -924,9 +1176,10 @@ type WasUnitParams struct {
 	Product int64
 }
 
+// Whether the product had this unit, and nothing that came in place of it, also after more changes, is in use.
 func (q *Queries) WasUnit(ctx context.Context, arg WasUnitParams) (bool, error) {
 	row := q.db.QueryRow(ctx, wasUnit, arg.ID, arg.Product)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

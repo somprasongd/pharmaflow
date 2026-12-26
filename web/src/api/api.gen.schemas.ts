@@ -1042,6 +1042,99 @@ export interface ProductBarcodeAdded {
 }
 
 /**
+ * Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+ */
+export type PriceType = typeof PriceType[keyof typeof PriceType];
+
+
+export const PriceType = {
+  PriceRetail: 'retail',
+  PriceMember: 'member',
+} as const;
+
+export interface ProductPrice {
+  id: number;
+  priceType: PriceType;
+  /** For whoever buys at least so many of the unit */
+  minQty: number;
+  /**
+     * Null: from startsAt on there is no such price, which is not 0
+     * @nullable
+     */
+  priceSatang: number | null;
+  /** true: for minQty together, such as 3 for 100 baht. More than that costs as much on average. false: for one */
+  isTotal: boolean;
+  startsAt: string;
+  setAt: string;
+  /**
+     * The name of who set it
+     * @nullable
+     */
+  setBy: string | null;
+}
+
+export interface UnitPrices {
+  id: number;
+  name: string;
+  /** How many of the base unit it holds. A unit whose factor changed is a new one, without the prices of the old one */
+  factor: number;
+  isBase: boolean;
+  /** Of the prices of this unit in this shop. 0: none was ever set */
+  version: number;
+  /** What holds now. Without a retail price of minQty 1 the price of this unit is not known */
+  now: ProductPrice[];
+  /** What is set for later. A priceSatang of null stops the price then */
+  later: ProductPrice[];
+}
+
+export interface ProductPrices {
+  units: UnitPrices[];
+}
+
+export interface PriceChange {
+  price: ProductPrice;
+  unitId: number;
+  unit: string;
+  factor: number;
+  /** The unit is not used any more */
+  isRetired: boolean;
+  /** true: this took back what was to begin at startsAt */
+  isCancelled: boolean;
+}
+
+export interface PriceChangePage {
+  changes: PriceChange[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
+}
+
+export interface ProductPriceSet {
+  /** Of UnitPrices */
+  version: number;
+  priceType: PriceType;
+  /** 1, or from 2 to 100000 for a price by quantity. 1 for members */
+  minQty: number;
+  /**
+     * From 1 to 100000000. Null: stop using this price
+     * @nullable
+     */
+  priceSatang: number | null;
+  /** As in ProductPrice. Only with a minQty from 2 */
+  isTotal: boolean;
+  /** Later than now, within a year. Not there: now */
+  startsAt?: string;
+}
+
+export interface ProductPriceCancel {
+  /** Of UnitPrices */
+  version: number;
+  priceType: PriceType;
+  minQty: number;
+  /** As in ProductPrice */
+  startsAt: string;
+}
+
+/**
  * Where the barcode is. Not there when the problem is another one
  */
 export interface BarcodePlace {
@@ -1089,6 +1182,11 @@ export interface BarcodeFound {
   unit: string;
   /** How many of the base unit one of it is */
   factor: number;
+  /**
+     * For one of the unit in this shop now, for somebody who is no member. Null: not known, which is not 0
+     * @nullable
+     */
+  priceSatang: number | null;
   /** false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product */
   isConfirmed: boolean;
   /** With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed */
@@ -1275,7 +1373,7 @@ export type ListTraceParams = {
 
 export type ListProductsParams = {
   /**
-   * Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word
+   * Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word. Or a whole barcode that somebody confirmed
    * @maxLength 100
    */
   q?: string;
@@ -1295,6 +1393,11 @@ export type ListProductsParams = {
 export type FindIngredientsParams = {
   /** @maxLength 100 */
   q: string;
+};
+
+export type ListPriceChangesParams = {
+  /** next of the answer before */
+  before?: number;
 };
 
 export type FindBarcodeParams = {

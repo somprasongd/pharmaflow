@@ -152,6 +152,8 @@ var (
 			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, replaces_id, created_by, updated_by) select 1, product_id, 'y', 12, false, id, 1, 1 from old;
 			insert into catalog.product_barcode (organization_id, product_unit_id, barcode, item_barcode_id, confirmed_by, confirmed_at, removed_by, removed_at, created_by, updated_by)
 				select 1, u.id, '2000000000039', b.id, 1, now(), 1, now(), 1, 1 from catalog.product_unit u, drugref.item_barcode b;`,
+		42: `insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by)
+			select 1, id, 'retail', 3, 10000, true, false, now(), 1 from catalog.product_unit union all select 1, id, 'member', 1, null, false, true, now(), 1 from catalog.product_unit;`,
 	}
 )
 

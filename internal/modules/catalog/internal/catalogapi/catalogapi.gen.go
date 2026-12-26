@@ -124,6 +124,24 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
+// Defines values for PriceType.
+const (
+	PriceMember PriceType = "member"
+	PriceRetail PriceType = "retail"
+)
+
+// Valid indicates whether the value is a known member of the PriceType enum.
+func (e PriceType) Valid() bool {
+	switch e {
+	case PriceMember:
+		return true
+	case PriceRetail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProductStatus.
 const (
 	StatusCanSell    ProductStatus = "can_sell"
@@ -158,6 +176,9 @@ type BarcodeFound struct {
 
 	// IsConfirmed false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product
 	IsConfirmed bool `json:"isConfirmed"`
+
+	// PriceSatang For one of the unit in this shop now, for somebody who is no member. Null: not known, which is not 0
+	PriceSatang *int64 `json:"priceSatang"`
 
 	// Product Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
 	Product ProductToSell `json:"product"`
@@ -315,6 +336,31 @@ type IngredientsFound struct {
 
 // IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
 type IngredientsKnown string
+
+// PriceChange defines model for PriceChange.
+type PriceChange struct {
+	Factor int32 `json:"factor"`
+
+	// IsCancelled true: this took back what was to begin at startsAt
+	IsCancelled bool `json:"isCancelled"`
+
+	// IsRetired The unit is not used any more
+	IsRetired bool         `json:"isRetired"`
+	Price     ProductPrice `json:"price"`
+	Unit      string       `json:"unit"`
+	UnitId    int64        `json:"unitId"`
+}
+
+// PriceChangePage defines model for PriceChangePage.
+type PriceChangePage struct {
+	Changes []PriceChange `json:"changes"`
+
+	// Next before of the next page. Not there: this was the last
+	Next *int64 `json:"next,omitempty"`
+}
+
+// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+type PriceType string
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -524,6 +570,68 @@ type ProductPage struct {
 	Products []ProductToSell `json:"products"`
 }
 
+// ProductPrice defines model for ProductPrice.
+type ProductPrice struct {
+	Id int64 `json:"id"`
+
+	// IsTotal true: for minQty together, such as 3 for 100 baht. More than that costs as much on average. false: for one
+	IsTotal bool `json:"isTotal"`
+
+	// MinQty For whoever buys at least so many of the unit
+	MinQty int32 `json:"minQty"`
+
+	// PriceSatang Null: from startsAt on there is no such price, which is not 0
+	PriceSatang *int64 `json:"priceSatang"`
+
+	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+	PriceType PriceType `json:"priceType"`
+	SetAt     time.Time `json:"setAt"`
+
+	// SetBy The name of who set it
+	SetBy    *string   `json:"setBy"`
+	StartsAt time.Time `json:"startsAt"`
+}
+
+// ProductPriceCancel defines model for ProductPriceCancel.
+type ProductPriceCancel struct {
+	MinQty int32 `json:"minQty"`
+
+	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+	PriceType PriceType `json:"priceType"`
+
+	// StartsAt As in ProductPrice
+	StartsAt time.Time `json:"startsAt"`
+
+	// Version Of UnitPrices
+	Version int64 `json:"version"`
+}
+
+// ProductPriceSet defines model for ProductPriceSet.
+type ProductPriceSet struct {
+	// IsTotal As in ProductPrice. Only with a minQty from 2
+	IsTotal bool `json:"isTotal"`
+
+	// MinQty 1, or from 2 to 100000 for a price by quantity. 1 for members
+	MinQty int32 `json:"minQty"`
+
+	// PriceSatang From 1 to 100000000. Null: stop using this price
+	PriceSatang *int64 `json:"priceSatang"`
+
+	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+	PriceType PriceType `json:"priceType"`
+
+	// StartsAt Later than now, within a year. Not there: now
+	StartsAt *time.Time `json:"startsAt,omitempty"`
+
+	// Version Of UnitPrices
+	Version int64 `json:"version"`
+}
+
+// ProductPrices defines model for ProductPrices.
+type ProductPrices struct {
+	Units []UnitPrices `json:"units"`
+}
+
 // ProductStatus A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
 type ProductStatus string
 
@@ -599,6 +707,24 @@ type ProductVersion struct {
 	Version int32 `json:"version"`
 }
 
+// UnitPrices defines model for UnitPrices.
+type UnitPrices struct {
+	// Factor How many of the base unit it holds. A unit whose factor changed is a new one, without the prices of the old one
+	Factor int32 `json:"factor"`
+	Id     int64 `json:"id"`
+	IsBase bool  `json:"isBase"`
+
+	// Later What is set for later. A priceSatang of null stops the price then
+	Later []ProductPrice `json:"later"`
+	Name  string         `json:"name"`
+
+	// Now What holds now. Without a retail price of minQty 1 the price of this unit is not known
+	Now []ProductPrice `json:"now"`
+
+	// Version Of the prices of this unit in this shop. 0: none was ever set
+	Version int64 `json:"version"`
+}
+
 // Id defines model for Id.
 type Id = int64
 
@@ -627,7 +753,7 @@ type FindIngredientsParams struct {
 
 // ListProductsParams defines parameters for ListProducts.
 type ListProductsParams struct {
-	// Q Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word
+	// Q Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word. Or a whole barcode that somebody confirmed
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Kind As in ProductDetails
@@ -641,6 +767,12 @@ type ListProductsParams struct {
 
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
+// ListPriceChangesParams defines parameters for ListPriceChanges.
+type ListPriceChangesParams struct {
+	// Before next of the answer before
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
 // CopyCentralItemsJSONRequestBody defines body for CopyCentralItems for application/json ContentType.
@@ -669,6 +801,12 @@ type AddProductBarcodeJSONRequestBody = ProductBarcodeAdd
 
 // ChangeProductUnitJSONRequestBody defines body for ChangeProductUnit for application/json ContentType.
 type ChangeProductUnitJSONRequestBody = ProductUnitSave
+
+// SetProductPriceJSONRequestBody defines body for SetProductPrice for application/json ContentType.
+type SetProductPriceJSONRequestBody = ProductPriceSet
+
+// CancelProductPriceJSONRequestBody defines body for CancelProductPrice for application/json ContentType.
+type CancelProductPriceJSONRequestBody = ProductPriceCancel
 
 // RetireProductUnitJSONRequestBody defines body for RetireProductUnit for application/json ContentType.
 type RetireProductUnitJSONRequestBody = ProductVersion
@@ -705,6 +843,12 @@ type ServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(c fiber.Ctx, id Id) error
+	// ListProductPrices What this shop asks for each unit in use of a product, now and later. A unit without a price is there too
+	// (GET /api/products/{id}/prices)
+	ListProductPrices(c fiber.Ctx, id Id) error
+	// ListPriceChanges Every change of a price of a product in this shop, the last first, also of units that are not used any more
+	// (GET /api/products/{id}/prices/history)
+	ListPriceChanges(c fiber.Ctx, id Id, params ListPriceChangesParams) error
 	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
 	// (POST /api/products/{id}/shop)
 	SaveProductInShop(c fiber.Ctx, id Id) error
@@ -723,6 +867,12 @@ type ServerInterface interface {
 	// ChangeProductUnit Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
 	// (POST /api/products/{id}/units/{unit}/change)
 	ChangeProductUnit(c fiber.Ctx, id Id, unit Unit) error
+	// SetProductPrice Set a price of a unit in this shop, now or from a later time, or stop using it. The one from before stays in the history
+	// (POST /api/products/{id}/units/{unit}/prices)
+	SetProductPrice(c fiber.Ctx, id Id, unit Unit) error
+	// CancelProductPrice Take back what was set for later, before it begins
+	// (POST /api/products/{id}/units/{unit}/prices/cancel)
+	CancelProductPrice(c fiber.Ctx, id Id, unit Unit) error
 	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
 	// (POST /api/products/{id}/units/{unit}/retire)
 	RetireProductUnit(c fiber.Ctx, id Id, unit Unit) error
@@ -1069,6 +1219,80 @@ func (siw *ServerInterfaceWrapper) ChangeProduct(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListProductPrices operation middleware
+func (siw *ServerInterfaceWrapper) ListProductPrices(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProductPrices(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListPriceChanges operation middleware
+func (siw *ServerInterfaceWrapper) ListPriceChanges(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPriceChangesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListPriceChanges(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // SaveProductInShop operation middleware
 func (siw *ServerInterfaceWrapper) SaveProductInShop(c fiber.Ctx) error {
 
@@ -1259,6 +1483,80 @@ func (siw *ServerInterfaceWrapper) ChangeProductUnit(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// SetProductPrice operation middleware
+func (siw *ServerInterfaceWrapper) SetProductPrice(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "unit" -------------
+	var unit Unit
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unit", c.Params("unit"), &unit, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unit: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SetProductPrice(c, id, unit)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// CancelProductPrice operation middleware
+func (siw *ServerInterfaceWrapper) CancelProductPrice(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "unit" -------------
+	var unit Unit
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unit", c.Params("unit"), &unit, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unit: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.CancelProductPrice(c, id, unit)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // RetireProductUnit operation middleware
 func (siw *ServerInterfaceWrapper) RetireProductUnit(c fiber.Ctx) error {
 
@@ -1344,6 +1642,14 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/api/products/:id/units/:unit/barcodes", wrapper.AddProductBarcode)
 
 	router.Post(options.BaseURL+"/api/products/:id/barcodes/:barcode/remove", wrapper.RemoveProductBarcode)
+
+	router.Get(options.BaseURL+"/api/products/:id/prices", wrapper.ListProductPrices)
+
+	router.Get(options.BaseURL+"/api/products/:id/prices/history", wrapper.ListPriceChanges)
+
+	router.Post(options.BaseURL+"/api/products/:id/units/:unit/prices", wrapper.SetProductPrice)
+
+	router.Post(options.BaseURL+"/api/products/:id/units/:unit/prices/cancel", wrapper.CancelProductPrice)
 
 	router.Get(options.BaseURL+"/api/barcode", wrapper.FindBarcode)
 
@@ -1647,6 +1953,65 @@ func (response ChangeProductdefaultJSONResponse) VisitChangeProductResponse(ctx 
 	return ctx.JSON(&response.Body)
 }
 
+type ListProductPricesRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ListProductPricesResponseObject interface {
+	VisitListProductPricesResponse(ctx fiber.Ctx) error
+}
+
+type ListProductPrices200JSONResponse ProductPrices
+
+func (response ListProductPrices200JSONResponse) VisitListProductPricesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductPricesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductPricesdefaultJSONResponse) VisitListProductPricesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListPriceChangesRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListPriceChangesParams
+}
+
+type ListPriceChangesResponseObject interface {
+	VisitListPriceChangesResponse(ctx fiber.Ctx) error
+}
+
+type ListPriceChanges200JSONResponse PriceChangePage
+
+func (response ListPriceChanges200JSONResponse) VisitListPriceChangesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPriceChangesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPriceChangesdefaultJSONResponse) VisitListPriceChangesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type SaveProductInShopRequestObject struct {
 	Id   Id `json:"id"`
 	Body *SaveProductInShopJSONRequestBody
@@ -1835,6 +2200,66 @@ func (response ChangeProductUnitdefaultJSONResponse) VisitChangeProductUnitRespo
 	return ctx.JSON(&response.Body)
 }
 
+type SetProductPriceRequestObject struct {
+	Id   Id   `json:"id"`
+	Unit Unit `json:"unit"`
+	Body *SetProductPriceJSONRequestBody
+}
+
+type SetProductPriceResponseObject interface {
+	VisitSetProductPriceResponse(ctx fiber.Ctx) error
+}
+
+type SetProductPrice204Response struct {
+}
+
+func (response SetProductPrice204Response) VisitSetProductPriceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SetProductPricedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetProductPricedefaultJSONResponse) VisitSetProductPriceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type CancelProductPriceRequestObject struct {
+	Id   Id   `json:"id"`
+	Unit Unit `json:"unit"`
+	Body *CancelProductPriceJSONRequestBody
+}
+
+type CancelProductPriceResponseObject interface {
+	VisitCancelProductPriceResponse(ctx fiber.Ctx) error
+}
+
+type CancelProductPrice204Response struct {
+}
+
+func (response CancelProductPrice204Response) VisitCancelProductPriceResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type CancelProductPricedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CancelProductPricedefaultJSONResponse) VisitCancelProductPriceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type RetireProductUnitRequestObject struct {
 	Id   Id   `json:"id"`
 	Unit Unit `json:"unit"`
@@ -1897,6 +2322,12 @@ type StrictServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(ctx context.Context, request ChangeProductRequestObject) (ChangeProductResponseObject, error)
+	// ListProductPrices What this shop asks for each unit in use of a product, now and later. A unit without a price is there too
+	// (GET /api/products/{id}/prices)
+	ListProductPrices(ctx context.Context, request ListProductPricesRequestObject) (ListProductPricesResponseObject, error)
+	// ListPriceChanges Every change of a price of a product in this shop, the last first, also of units that are not used any more
+	// (GET /api/products/{id}/prices/history)
+	ListPriceChanges(ctx context.Context, request ListPriceChangesRequestObject) (ListPriceChangesResponseObject, error)
 	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
 	// (POST /api/products/{id}/shop)
 	SaveProductInShop(ctx context.Context, request SaveProductInShopRequestObject) (SaveProductInShopResponseObject, error)
@@ -1915,6 +2346,12 @@ type StrictServerInterface interface {
 	// ChangeProductUnit Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
 	// (POST /api/products/{id}/units/{unit}/change)
 	ChangeProductUnit(ctx context.Context, request ChangeProductUnitRequestObject) (ChangeProductUnitResponseObject, error)
+	// SetProductPrice Set a price of a unit in this shop, now or from a later time, or stop using it. The one from before stays in the history
+	// (POST /api/products/{id}/units/{unit}/prices)
+	SetProductPrice(ctx context.Context, request SetProductPriceRequestObject) (SetProductPriceResponseObject, error)
+	// CancelProductPrice Take back what was set for later, before it begins
+	// (POST /api/products/{id}/units/{unit}/prices/cancel)
+	CancelProductPrice(ctx context.Context, request CancelProductPriceRequestObject) (CancelProductPriceResponseObject, error)
 	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
 	// (POST /api/products/{id}/units/{unit}/retire)
 	RetireProductUnit(ctx context.Context, request RetireProductUnitRequestObject) (RetireProductUnitResponseObject, error)
@@ -2262,6 +2699,61 @@ func (sh *strictHandler) ChangeProduct(ctx fiber.Ctx, id Id) error {
 	return nil
 }
 
+// ListProductPrices operation middleware
+func (sh *strictHandler) ListProductPrices(ctx fiber.Ctx, id Id) error {
+	var request ListProductPricesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProductPrices(ctx.Context(), request.(ListProductPricesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProductPrices")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductPricesResponseObject); ok {
+		if err := validResponse.VisitListProductPricesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListPriceChanges operation middleware
+func (sh *strictHandler) ListPriceChanges(ctx fiber.Ctx, id Id, params ListPriceChangesParams) error {
+	var request ListPriceChangesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListPriceChanges(ctx.Context(), request.(ListPriceChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPriceChanges")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPriceChangesResponseObject); ok {
+		if err := validResponse.VisitListPriceChangesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // SaveProductInShop operation middleware
 func (sh *strictHandler) SaveProductInShop(ctx fiber.Ctx, id Id) error {
 	var request SaveProductInShopRequestObject
@@ -2488,6 +2980,90 @@ func (sh *strictHandler) ChangeProductUnit(ctx fiber.Ctx, id Id, unit Unit) erro
 		return err
 	} else if validResponse, ok := response.(ChangeProductUnitResponseObject); ok {
 		if err := validResponse.VisitChangeProductUnitResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SetProductPrice operation middleware
+func (sh *strictHandler) SetProductPrice(ctx fiber.Ctx, id Id, unit Unit) error {
+	var request SetProductPriceRequestObject
+
+	request.Id = id
+	request.Unit = unit
+
+	var body SetProductPriceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SetProductPrice(ctx.Context(), request.(SetProductPriceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetProductPrice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SetProductPriceResponseObject); ok {
+		if err := validResponse.VisitSetProductPriceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CancelProductPrice operation middleware
+func (sh *strictHandler) CancelProductPrice(ctx fiber.Ctx, id Id, unit Unit) error {
+	var request CancelProductPriceRequestObject
+
+	request.Id = id
+	request.Unit = unit
+
+	var body CancelProductPriceJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.CancelProductPrice(ctx.Context(), request.(CancelProductPriceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelProductPrice")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CancelProductPriceResponseObject); ok {
+		if err := validResponse.VisitCancelProductPriceResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

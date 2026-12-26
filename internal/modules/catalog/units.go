@@ -64,7 +64,7 @@ func (s *Service) units(ctx context.Context, who db.Actor, product int64) (out c
 		if err != nil {
 			return err
 		}
-		names := map[int64]*string{}
+		name := namesOf(ctx, r)
 		out.Units = []catalogapi.ProductUnit{}
 		for _, u := range units {
 			one := catalogapi.ProductUnit{Id: u.ID, Name: u.Name, Factor: u.Factor, IsBase: u.IsBase, Barcodes: []catalogapi.ProductBarcode{}}
@@ -74,12 +74,10 @@ func (s *Service) units(ctx context.Context, who db.Actor, product int64) (out c
 				}
 				shown := catalogapi.ProductBarcode{Id: b.ID, Barcode: b.Barcode}
 				if b.ConfirmedBy != nil {
-					if _, known := names[*b.ConfirmedBy]; !known {
-						if names[*b.ConfirmedBy], err = org.NameOf(ctx, r, *b.ConfirmedBy); err != nil {
-							return err
-						}
+					if shown.ConfirmedBy, err = name(*b.ConfirmedBy); err != nil {
+						return err
 					}
-					shown.ConfirmedAt, shown.ConfirmedBy = &b.ConfirmedAt.Time, names[*b.ConfirmedBy]
+					shown.ConfirmedAt = &b.ConfirmedAt.Time
 				}
 				one.Barcodes = append(one.Barcodes, shown)
 			}
@@ -221,8 +219,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 
 func (s *Service) retireUnit(ctx context.Context, who db.Actor, product, unit int64, version int32) error {
 	return s.changeUnits(ctx, who, product, version, func(ctx context.Context, q *catalogdb.Queries, all units) (step, error) {
-		replaced := slices.ContainsFunc(all, func(u catalogdb.ListUnitsRow) bool { return u.ReplacesID != nil && *u.ReplacesID == unit })
-		if _, err := all.find(unit); errors.Is(err, errNoUnit) && !replaced { // sent again, or never there
+		if _, err := all.find(unit); errors.Is(err, errNoUnit) { // sent again, never there, or another is in its place
 			if was, err := q.WasUnit(ctx, catalogdb.WasUnitParams{Product: product, ID: unit}); err != nil || was {
 				return step{}, err
 			}

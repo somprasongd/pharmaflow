@@ -16,6 +16,7 @@ var notInTrace = map[string]string{
 	"catalog.product_unit":       "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.product_barcode":    "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.shop_product":       "the page has no kind for products yet. No save has it together with a row of another table. The job with the page of products adds it (#27)",
+	"catalog.product_price":      "the page has no kind for prices yet, and the history of the prices of a product has who and when. No save has it together with a row of another table",
 
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",
 

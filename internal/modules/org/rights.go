@@ -45,6 +45,7 @@ const (
 	OpenHealth Right = "open-health-when-needed"
 	Classify   Right = "classify-drugs"
 	EditGoods  Right = "edit-products"
+	EditPrices Right = "edit-prices"
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
 	enableClinical   Right = "enable-unverified-clinical" // opens a topic about treatment or tramadol
@@ -78,7 +79,7 @@ var table = []line{
 	{"เห็นยอดที่ควรมีตอนปิดรอบ", []right{{"view-expected-cash", "", of(Owner, Pharmacist), 0}}},
 	{"แก้ทะเบียนสินค้า ที่เก็บ และแผนผังร้าน", []right{{"edit-products", "", of(Owner, Pharmacist), 0}}},
 	{"กำหนดประเภทยา ตรวจฉลาก ตัวยา รูปแบบยา และจำนวนเม็ด ขวด มิลลิลิตรต่อหน่วย", []right{{"classify-drugs", "", of(Pharmacist), Licensed}}},
-	{"แก้ทุนและราคาขาย", []right{{"edit-prices", "", of(Owner, Pharmacist), 0}}},
+	{"แก้ทุนและราคาขาย", []right{{EditPrices, "", of(Owner, Pharmacist), 0}}},
 	{"เห็นทุนและกำไร", []right{{ViewCost, "", of(Owner, Pharmacist, Accountant), 0}}},
 	{"เงินเข้า–ออกรอบขาย", []right{{"manage-cash", "", of(Owner, Pharmacist), 0}}},
 	{"รับชำระหนี้ลูกค้า", []right{{"receive-debts", "", of(Owner, Pharmacist, Assistant, Accountant), 0}}},

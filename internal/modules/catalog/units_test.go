@@ -286,3 +286,17 @@ func TestCopyUnitsWithOneName(t *testing.T) {
 		t.Errorf("PRD-04/S11 %s: %s", got, shownUnits(t, s, owner, ids[0]))
 	}
 }
+
+func TestRetireFromAnOldPage(t *testing.T) {
+	s, _ := setup(t)
+	id, _, ten := strip(t, s, "Made-up Strip")
+	version := read(t, s, owner, id).version
+	twelve, _ := saveUnit(t, s, owner, id, ten, "แผง", 12)
+	fourteen, _ := saveUnit(t, s, owner, id, twelve, "แผง", 14)
+	if got := said(s.retireUnit(t.Context(), owner, id, ten, version)); got != "changed" || shownUnits(t, s, owner, id) != "เม็ด 1, แผง 14" {
+		t.Errorf("PRD-04/S20 %s, and the units are %s", got, shownUnits(t, s, owner, id))
+	}
+	if last, first := retire(t, s, owner, id, fourteen), said(s.retireUnit(t.Context(), owner, id, ten, version)); last != "<nil>" || first != "<nil>" {
+		t.Errorf("PRD-04/S20 none is left: %s %s", last, first)
+	}
+}
