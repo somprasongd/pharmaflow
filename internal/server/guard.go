@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"go.yaml.in/yaml/v3"
@@ -126,12 +127,15 @@ func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
 			}
 			if o.permission != public {
 				if err := allow(c, o.permission, who, staff); err != nil {
+					if o.file != nil && errors.Is(err, org.ErrForbidden) { // somebody who unlocked the device
+						return refuseFile(c, err)
+					}
 					return err
 				}
 			}
 			if o.file != nil {
 				if err := onlyFile(c, o.file); err != nil {
-					return err
+					return refuseFile(c, err)
 				}
 			}
 			if err := complete(c, o.body); err != nil {
@@ -150,6 +154,16 @@ func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
 		}
 		return errNotFound
 	})
+}
+
+// refuseFile answers why after the file came in, or sending is over. Only for somebody who unlocked the device: nobody else
+// may keep the server waiting.
+func refuseFile(c fiber.Ctx, why error) error {
+	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(sending)); err != nil {
+		return err
+	}
+	readRest(c)
+	return why
 }
 
 // unlisted finds what a module serves that is not in the contract, and so has no check of its own: also what it opens

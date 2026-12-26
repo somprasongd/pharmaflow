@@ -28,24 +28,35 @@ type logoAPI struct {
 func (l logoAPI) Register(r fiber.Router) { r.Post("/api/shop/logo/change", l.change) }
 
 func (l logoAPI) change(c fiber.Ctx) error {
+	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(l.limit)); err != nil {
+		return err
+	}
+	err := l.take(c)
+	if err != nil {
+		readRest(c)
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (l logoAPI) take(c fiber.Ctx) error {
 	seen, err := strconv.ParseInt(c.Query("replaces"), 10, 64)
 	if err != nil {
 		return errMalformed
-	}
-	if c.Request().Header.ContentLength() > files.MaxSize {
-		return problem.Wrong(problem.Field{Name: "picture", Message: files.ErrSize.Error()})
 	}
 	var picture io.Reader = bytes.NewReader(nil)
 	if body := c.Request().BodyStream(); body != nil {
 		picture = arriving{body}
 	}
-	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(l.limit)); err != nil {
-		return err
+	return l.staff.ChangeLogo(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, seen, picture)
+}
+
+// readRest throws away what is left of a refused file, no more than the size of a whole one and only until the read
+// deadline. A browser that is still sending when the line closes shows that there is no connection, and not our answer.
+func readRest(c fiber.Ctx) {
+	if body := c.Request().BodyStream(); body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(body, files.MaxSize))
 	}
-	if err := l.staff.ChangeLogo(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, seen, picture); err != nil {
-		return err
-	}
-	return c.SendStatus(fiber.StatusNoContent)
 }
 
 // arriving is a file on its way from the browser. That it stops is not our mistake, and sent again it may arrive.

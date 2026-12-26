@@ -32,7 +32,7 @@ with last as (
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
   epoch = case when this.restored then gen_random_uuid() else this.epoch end, marker = case when not this.restored then this.marker end,
-  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, let_go = null, removed = null, removal_ended_at = null,
   alone = case when not this.fresh then this.alone end,
   after_id = case when this.fresh then 0 else this.after_id end,
   rows_checked = case when this.fresh then 0 else this.rows_checked end,
@@ -53,7 +53,7 @@ where turn = sqlc.arg(turn)::bigint returning marker;
 -- For so many seconds nobody else may go on. Finished says that this was the last of it. No row: another program went on with it.
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + sqlc.arg(seconds)::bigint * interval '1 second',
   finished_at = case when sqlc.arg(finished)::boolean then now() end, outcome = sqlc.narg(outcome)::text,
-  after_id = sqlc.arg(after_id)::bigint, files = sqlc.narg(files)::bigint, loose = sqlc.narg(loose)::bigint,
+  after_id = sqlc.arg(after_id)::bigint, files = sqlc.narg(files)::bigint, loose = sqlc.narg(loose)::bigint, let_go = sqlc.narg(let_go)::bigint,
   rows_checked = sqlc.arg(rows_checked)::bigint, missing = sqlc.arg(missing)::bigint, damaged = sqlc.arg(damaged)::bigint,
   unreadable = sqlc.arg(unreadable)::bigint
 where turn = sqlc.arg(turn)::bigint;
@@ -66,6 +66,9 @@ select f.id::bigint as id, f.storage_key::text as storage_key from platform.file
 
 -- name: ForgetFiles :exec
 select platform.forget_files(sqlc.arg(seen)::timestamptz);
+
+-- name: FilesLetGo :one
+select platform.files_let_go()::bigint as let_go;
 
 -- name: BeginRemoval :one
 -- No row: the last comparison is not finished, its files were removed, or another program does it. Two hours are more

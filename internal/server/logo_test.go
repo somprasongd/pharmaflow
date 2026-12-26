@@ -156,8 +156,12 @@ func TestWhatIsNoLogo(t *testing.T) {
 		t.Errorf("SYS-01/S26 %d files were kept", n)
 	}
 
+	if status, text := f.change(t, f.as(boss), 0, "image/png", picture); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
+	seen := f.logoSeen(t, f.as(boss))
 	f.logosIn(filepath.Join(t.TempDir(), "gone"), sending)
-	if status, text := f.change(t, f.as(boss), 0, "image/png", picture); status != http.StatusServiceUnavailable || !strings.Contains(text, code+"files_unavailable") || f.logoSeen(t, f.as(boss)) != 0 {
+	if status, text := f.change(t, f.as(boss), seen, "image/png", picture); status != http.StatusServiceUnavailable || !strings.Contains(text, code+"files_unavailable") || f.logoSeen(t, f.as(boss)) != seen {
 		t.Errorf("SYS-01/S28 there is no folder: %d %s", status, text)
 	}
 }
@@ -188,25 +192,63 @@ func TestLogoThatDoesNotArrive(t *testing.T) {
 		}
 		return res.StatusCode, a.Code
 	}
-	listen := func(limit time.Duration) (address string) {
-		t.Helper()
-		f.logosIn(t.TempDir(), limit)
-		listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		app := f.app
-		go func() { _ = app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
-		t.Cleanup(func() { _ = app.Shutdown() })
-		return listener.Addr().String()
-	}
-	address := listen(300 * time.Millisecond)
+	address := f.listen(t, 300*time.Millisecond)
 	for range files.MostStored + 1 { // the last one needs the place of the first
 		if status, code := begin(f.as(boss), address); status != http.StatusServiceUnavailable || code != "upload_slow" {
 			t.Errorf("SYS-01/S28 the rest does not come: %d %s", status, code)
 		}
 	}
-	if status, code := begin(f.as(helper), listen(time.Hour)); status != http.StatusForbidden { // nobody waits for this one
-		t.Errorf("SYS-01/S26 an assistant sends a picture: %d %s", status, code)
+	if status, code := begin(&client{}, f.listen(t, time.Hour)); status != http.StatusUnauthorized { // nobody waits for this one
+		t.Errorf("SYS-01/S26 somebody who is not signed in sends a picture: %d %s", status, code)
+	}
+}
+
+func (f *fileServer) listen(t *testing.T, limit time.Duration) (address string) {
+	t.Helper()
+	f.logosIn(t.TempDir(), limit)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := f.app
+	go func() { _ = app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	t.Cleanup(func() { _ = app.Shutdown() })
+	return listener.Addr().String()
+}
+
+// A browser that still sends the picture when the line closes does not show the answer.
+func TestWhyALogoIsRefusedArrives(t *testing.T) {
+	f := withLogos(t)
+	address := f.listen(t, sending)
+	picture := noise(t, 1000, 800)
+	picture += strings.Repeat("x", 9<<20-len(picture))
+	for _, r := range []struct {
+		who     *client
+		seen    int
+		kind    string
+		content string
+		status  int
+	}{
+		{f.as(helper), 0, "image/png", picture, http.StatusForbidden},
+		{f.as(boss), 7, "image/png", picture, http.StatusConflict},
+		{f.as(boss), 0, "application/pdf", picture, http.StatusUnsupportedMediaType},
+		{f.as(boss), 0, "image/png", picture + strings.Repeat("x", 6<<20), http.StatusUnprocessableEntity},
+	} {
+		f.who = r.who.who
+		for range 3 {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fmt.Sprintf("http://%s/api/shop/logo/change?replaces=%d", address, r.seen), strings.NewReader(r.content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set(fiber.HeaderContentType, r.kind)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Errorf("SYS-01/S26 the answer %d does not arrive: %v", r.status, err)
+				continue
+			}
+			if _ = res.Body.Close(); res.StatusCode != r.status {
+				t.Errorf("SYS-01/S26 got %d, want %d", res.StatusCode, r.status)
+			}
+		}
 	}
 }

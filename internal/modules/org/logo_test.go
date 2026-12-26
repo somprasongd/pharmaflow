@@ -3,17 +3,21 @@ package org
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 type logos struct {
@@ -216,9 +220,41 @@ func TestTwoChangeTheLogo(t *testing.T) {
 	}
 }
 
+// The last one began while there was room, and another one took it. The logo is as it was seen, so only the count refuses.
+func TestTooManyLogosAtOnce(t *testing.T) {
+	l := withLogos(t)
+	for i := range logosOfPerson - 1 {
+		if got := l.change(t, at(1, boss), l.now(t, 1, boss), i+1); got != "<nil>" {
+			t.Fatal(got)
+		}
+	}
+	if err := l.removeLogo(t.Context(), at(1, boss), l.now(t, 1, boss)); err != nil {
+		t.Fatal(err)
+	}
+	late := &slowly{func() {
+		if got := l.change(t, at(1, boss), 0, 50); got != "<nil>" {
+			t.Error(got)
+		}
+		if err := l.removeLogo(t.Context(), at(1, boss), l.now(t, 1, boss)); err != nil {
+			t.Error(err)
+		}
+	}, picture(t, 51)}
+	got, saved := said(l.ChangeLogo(t.Context(), at(1, boss), l.shelf, 0, late)), rows(t, l.owner, "select count(*)::text from platform.file_object")
+	if got != "too_many_logos" || saved != fmt.Sprint(logosOfPerson) || l.now(t, 1, boss) != 0 {
+		t.Errorf("SYS-01/S27 one more that began before: %s, %s logos were saved", got, saved)
+	}
+}
+
 func TestTooManyLogos(t *testing.T) {
 	l := withLogos(t)
 	send := func(who db.Actor) string { return l.change(t, who, l.now(t, who.Shop, who.Staff), 1) }
+	waits := func(whose string, who db.Actor, want time.Duration) {
+		t.Helper()
+		p, ok := errors.AsType[*problem.Problem](l.ChangeLogo(t.Context(), who, l.shelf, l.now(t, who.Shop, who.Staff), picture(t, 1)))
+		if !ok || p.Wait > want || p.Wait < want-5*time.Minute {
+			t.Errorf("SYS-01/S27 %s waits %+v, want about %s", whose, p, want)
+		}
+	}
 	for _, who := range []int64{boss, both} {
 		for i := range logosOfPerson {
 			if got := send(at(1, who)); got != "<nil>" {
@@ -229,8 +265,12 @@ func TestTooManyLogos(t *testing.T) {
 			if got := send(at(1, boss)); got != "too_many_logos" {
 				t.Errorf("SYS-01/S27 one more of the same person: %s", got)
 			}
+			waits("the same person", at(1, boss), 24*time.Hour)
+			exec(t, l.owner, "alter table platform.audit_log disable trigger user; update platform.audit_log set created_at = created_at - interval '23 hours'; alter table platform.audit_log enable trigger user")
+			waits("the same person, 23 hours later", at(1, boss), time.Hour)
 		}
 	}
+	waits("the shop", at(1, manager), time.Hour) // until the first of all is a day old
 	before := rows(t, l.owner, "select count(*)::text from platform.file_object")
 	if got := send(at(1, manager)); got != "too_many_logos" {
 		t.Errorf("SYS-01/S27 one more in the shop: %s", got)

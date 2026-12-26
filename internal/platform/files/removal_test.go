@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -248,6 +249,34 @@ func TestNothingGoesWhenInDoubt(t *testing.T) {
 	if err := s.clear(t.Context(), time.Now()); err != nil || s.store.Verify(t.Context(), name) != nil || text(t, owner, "select written from platform.file_check") != "7" {
 		t.Error("files/S43 a backup was restored: the file is gone, or nobody knows of it any more:", err)
 	}
+}
+
+// A shop that tries many logos leaves files that this database knows. Those are no sign of the wrong database.
+func TestFilesThatWereLetGoAreKnown(t *testing.T) {
+	s, owner := shelf(t)
+	rounds := func(when, why string, loose, letGo, stay int) {
+		t.Helper()
+		run(t, owner, again)
+		compare(t, s) // sees them for the first time
+		run(t, owner, aged)
+		compare(t, s)
+		got := text(t, owner, "select concat_ws(' ', loose, let_go, kept_because) from platform.file_check")
+		if want := strings.TrimSpace(fmt.Sprint(loose, " ", letGo, " ", why)); got != want || len(listed(t, s.store)) != stay {
+			t.Errorf("files/S43 %s: %q with %d files left, want %q with %d", when, got, len(listed(t, s.store)), want, stay)
+		}
+	}
+	compare(t, s) // from now on the storage knows this database
+	for i := range 7 {
+		add(t, s, Logo, jpegOf(t, i+1))
+	}
+	run(t, owner, deleted+" where id > 1; alter table platform.file_object enable trigger trace")
+	rounds("6 of 7 were let go", "", 6, 6, 1)
+	for i := range 6 {
+		add(t, s, Logo, jpegOf(t, 10+i))
+		put(t, s.store, jpegOf(t, 20+i))
+	}
+	run(t, owner, deleted+" where id > 7; alter table platform.file_object enable trigger trace")
+	rounds("nobody knows 6 of 13", "too_many", 12, 6, 13)
 }
 
 func TestTraceOfARemoval(t *testing.T) {
