@@ -104,3 +104,40 @@ func TestProductsOfAShopThroughHTTP(t *testing.T) {
 		t.Errorf("PRD-01/S12 %d rows, want 1 that was saved twice: %v", n, err)
 	}
 }
+
+func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
+	c, _ := start(t, api.Spec)
+	const strip, code = `{"version": 1, "name": "แผง", "factor": 10}`, `{"version": 2, "barcode": "2000000000039"}`
+	for _, one := range []struct {
+		scenario           string
+		staff              int64
+		method, path, body string
+		status             int
+		want               string
+	}{
+		{"PRD-04/S1", boss, "POST", "/api/products", madeUpDrug, http.StatusCreated, `{"id":1}`},
+		{"PRD-04/S7", helper, "POST", "/api/products/1/units", strip, http.StatusForbidden, `"forbidden"`},
+		{"PRD-04/S2", boss, "POST", "/api/products/1/units", `{"version": 1, "name": "แผง", "factor": 1}`, http.StatusUnprocessableEntity, `"field":"factor"`},
+		{"PRD-04/S1", boss, "POST", "/api/products/1/units", strip, http.StatusOK, `{"id":2}`},
+		{"PRD-04/S7", helper, "GET", "/api/products/1/units", "", http.StatusForbidden, `"forbidden"`},
+		{"PRD-04/S7", helper, "POST", "/api/products/1/units/2/change", strip, http.StatusForbidden, `"forbidden"`},
+		{"PRD-04/S7", helper, "POST", "/api/products/1/units/2/retire", `{"version": 2}`, http.StatusForbidden, `"forbidden"`},
+		{"PRD-05/S10", helper, "POST", "/api/products/1/units/2/barcodes", code, http.StatusForbidden, `"forbidden"`},
+		{"PRD-05/S1", boss, "POST", "/api/products/1/units/2/barcodes", code, http.StatusOK, `{"barcode":"2000000000039","id":1}`},
+		{"PRD-05/S11", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 2, "barcode": "2000000000046"}`, http.StatusConflict, `"changed"`},
+		{"PRD-05/S3", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 3, "barcode": "2000000000039"}`, http.StatusConflict, `{"at":{"productId":1,"tradeName":"Made-up Tab","unit":"แผง"},"code":"barcode_taken"`},
+		{"PRD-05/S7", helper, "GET", "/api/barcode?code=2000000000039", "", http.StatusOK, `"canSell":false,"factor":10,"isConfirmed":true,"product":{"baseUnit":"เม็ด"`},
+		{"PRD-05/S8", helper, "GET", "/api/barcode?code=2000000000046", "", http.StatusNotFound, `"barcode_not_found"`},
+		{"PRD-05/S10", 0, "GET", "/api/barcode?code=2000000000039", "", http.StatusUnauthorized, ""},
+		{"PRD-05/S10", helper, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusForbidden, `"forbidden"`},
+		{"PRD-05/S5", boss, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusNoContent, ""},
+		{"PRD-04/S4", boss, "POST", "/api/products/1/units/2/change", `{"version": 4, "name": "แผง", "factor": 12}`, http.StatusOK, `{"id":3}`},
+		{"PRD-04/S13", boss, "POST", "/api/products/1/units/0/change", `{"version": 5, "name": "ลัง", "factor": 500}`, http.StatusNotFound, `"unit_not_found"`},
+		{"PRD-04/S5", boss, "POST", "/api/products/1/units/3/retire", `{"version": 5}`, http.StatusNoContent, ""},
+		{"PRD-04/S5", boss, "GET", "/api/products/1/units", "", http.StatusOK, `{"units":[{"barcodes":[],"factor":1,"id":1,"isBase":true,"name":"เม็ด"}],"version":6}`},
+	} {
+		if status, body := c.send(t, c.as(one.staff), one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) {
+			t.Errorf("%s %d %s %s: %d %s", one.scenario, one.staff, one.method, one.path, status, body)
+		}
+	}
+}

@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addBarcode = `-- name: AddBarcode :one
+insert into catalog.product_barcode (product_unit_id, barcode, confirmed_by, confirmed_at, created_by, updated_by)
+values ($1, $2, $3::bigint, now(), $3::bigint, $3::bigint)
+on conflict (organization_id, gtin) where removed_at is null do nothing returning id
+`
+
+type AddBarcodeParams struct {
+	Unit    int64
+	Barcode string
+	By      int64
+}
+
+// Confirmed by who adds it. No row: the group uses the number already.
+func (q *Queries) AddBarcode(ctx context.Context, arg AddBarcodeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addBarcode, arg.Unit, arg.Barcode, arg.By)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addBaseUnit = `-- name: AddBaseUnit :exec
 insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
 values ($1, $2, 1, true, $3::bigint, $3::bigint)
@@ -126,25 +146,59 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	return id, err
 }
 
-const addUnit = `-- name: AddUnit :exec
-insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
-values ($1, $2, $3, false, $4::bigint, $4::bigint)
+const addUnit = `-- name: AddUnit :one
+insert into catalog.product_unit (product_id, name, factor, is_base, replaces_id, created_by, updated_by)
+values ($1, $2, $3, false, $4, $5::bigint, $5::bigint) returning id
 `
 
 type AddUnitParams struct {
-	Product int64
-	Name    string
-	Factor  int32
-	By      int64
+	Product  int64
+	Name     string
+	Factor   int32
+	Replaces *int64
+	By       int64
 }
 
-func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) error {
-	_, err := q.db.Exec(ctx, addUnit,
+func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addUnit,
 		arg.Product,
 		arg.Name,
 		arg.Factor,
+		arg.Replaces,
 		arg.By,
 	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const askAgainForBarcodes = `-- name: AskAgainForBarcodes :exec
+update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = $1::bigint
+from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = $2 and b.removed_at is null and b.confirmed_at is not null
+`
+
+type AskAgainForBarcodesParams struct {
+	By      int64
+	Product int64
+}
+
+// Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed.
+func (q *Queries) AskAgainForBarcodes(ctx context.Context, arg AskAgainForBarcodesParams) error {
+	_, err := q.db.Exec(ctx, askAgainForBarcodes, arg.By, arg.Product)
+	return err
+}
+
+const confirmBarcode = `-- name: ConfirmBarcode :exec
+update catalog.product_barcode b set confirmed_by = $1::bigint, confirmed_at = now(), updated_at = now(), updated_by = $1::bigint where b.id = $2
+`
+
+type ConfirmBarcodeParams struct {
+	By int64
+	ID int64
+}
+
+func (q *Queries) ConfirmBarcode(ctx context.Context, arg ConfirmBarcodeParams) error {
+	_, err := q.db.Exec(ctx, confirmBarcode, arg.By, arg.ID)
 	return err
 }
 
@@ -168,6 +222,67 @@ func (q *Queries) CountPending(ctx context.Context, shop int64) (CountPendingRow
 	row := q.db.QueryRow(ctx, countPending, shop)
 	var i CountPendingRow
 	err := row.Scan(&i.Waiting, &i.KindUnknown, &i.Unchecked)
+	return i, err
+}
+
+const findBarcode = `-- name: FindBarcode :one
+select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
+  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, base.name as base_unit, s.storage_place,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+  join catalog.product_unit base on base.product_id = p.id and base.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint
+where b.gtin = catalog.gtin($2::text) and b.removed_at is null
+`
+
+type FindBarcodeParams struct {
+	Shop int64
+	Code string
+}
+
+type FindBarcodeRow struct {
+	ID           int64
+	Barcode      string
+	IsConfirmed  bool
+	UnitID       int64
+	Unit         string
+	Factor       int32
+	ProductID    int64
+	TradeName    string
+	NameTh       *string
+	GenericName  *string
+	StrengthText *string
+	Kind         *string
+	LegalClass   *string
+	IsChecked    bool
+	BaseUnit     string
+	StoragePlace *string
+	CannotSell   []string
+}
+
+// What it is on, and why this shop cannot sell the product. Only the whole number counts.
+func (q *Queries) FindBarcode(ctx context.Context, arg FindBarcodeParams) (FindBarcodeRow, error) {
+	row := q.db.QueryRow(ctx, findBarcode, arg.Shop, arg.Code)
+	var i FindBarcodeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Barcode,
+		&i.IsConfirmed,
+		&i.UnitID,
+		&i.Unit,
+		&i.Factor,
+		&i.ProductID,
+		&i.TradeName,
+		&i.NameTh,
+		&i.GenericName,
+		&i.StrengthText,
+		&i.Kind,
+		&i.LegalClass,
+		&i.IsChecked,
+		&i.BaseUnit,
+		&i.StoragePlace,
+		&i.CannotSell,
+	)
 	return i, err
 }
 
@@ -224,6 +339,59 @@ func (q *Queries) HasReorderPoint(ctx context.Context, product int64) (bool, err
 	return column_1, err
 }
 
+const isBarcode = `-- name: IsBarcode :one
+select (catalog.gtin($1::text) is not null)::boolean
+`
+
+func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
+	row := q.db.QueryRow(ctx, isBarcode, code)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listBarcodes = `-- name: ListBarcodes :many
+select b.id, b.product_unit_id, b.barcode, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = $1 order by b.id
+`
+
+type ListBarcodesRow struct {
+	ID            int64
+	ProductUnitID int64
+	Barcode       string
+	ConfirmedAt   pgtype.Timestamptz
+	ConfirmedBy   *int64
+	IsRemoved     bool
+}
+
+// Also those that were taken off, for who sends that again.
+func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcodesRow, error) {
+	rows, err := q.db.Query(ctx, listBarcodes, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBarcodesRow
+	for rows.Next() {
+		var i ListBarcodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductUnitID,
+			&i.Barcode,
+			&i.ConfirmedAt,
+			&i.ConfirmedBy,
+			&i.IsRemoved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIngredients = `-- name: ListIngredients :many
 select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
 from catalog.product_ingredient i where i.product_id = $1 order by i.position
@@ -276,7 +444,9 @@ with x as not materialized (
 )
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
-where (cardinality($5::text[]) = 0 or x.id in (select catalog.find_products($5::text[])))
+where (cardinality($5::text[]) = 0 or x.id in (select catalog.find_products($5::text[]))
+    or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
+      where b.gtin = catalog.gtin(replace($1::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not ($2::boolean and x.is_checked)
   and ($6::text is null or x.kind = $6::text)
   and case $7::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
@@ -361,6 +531,45 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	return items, nil
 }
 
+const listUnits = `-- name: ListUnits :many
+select u.id, u.name, u.factor, u.is_base, u.replaces_id from catalog.product_unit u
+where u.product_id = $1 and u.retired_at is null order by u.is_base desc, u.factor, u.id
+`
+
+type ListUnitsRow struct {
+	ID         int64
+	Name       string
+	Factor     int32
+	IsBase     bool
+	ReplacesID *int64
+}
+
+func (q *Queries) ListUnits(ctx context.Context, product int64) ([]ListUnitsRow, error) {
+	rows, err := q.db.Query(ctx, listUnits, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnitsRow
+	for rows.Next() {
+		var i ListUnitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Factor,
+			&i.IsBase,
+			&i.ReplacesID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProduct = `-- name: LockProduct :exec
 select p.id from catalog.product p where p.id = $1 for no key update
 `
@@ -368,6 +577,54 @@ select p.id from catalog.product p where p.id = $1 for no key update
 func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockProduct, id)
 	return err
+}
+
+const moveBarcodes = `-- name: MoveBarcodes :exec
+update catalog.product_barcode b set product_unit_id = $1, confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = $2::bigint
+where b.product_unit_id = $3 and b.removed_at is null
+`
+
+type MoveBarcodesParams struct {
+	NewUnit int64
+	By      int64
+	OldUnit int64
+}
+
+// To the unit with another factor. Somebody saw them on a pack of the old one, so nobody has confirmed them now.
+func (q *Queries) MoveBarcodes(ctx context.Context, arg MoveBarcodesParams) error {
+	_, err := q.db.Exec(ctx, moveBarcodes, arg.NewUnit, arg.By, arg.OldUnit)
+	return err
+}
+
+const nextVersion = `-- name: NextVersion :exec
+update catalog.product p set
+  checked_by = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_by end,
+  checked_at = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_at end,
+  version = p.version + 1, updated_at = now(), updated_by = $2::bigint where p.id = $3
+`
+
+type NextVersionParams struct {
+	CheckAgain bool
+	By         int64
+	ID         int64
+}
+
+// Of a product whose units or barcodes change, so a form that somebody has open does not save over it. check_again: what a
+// pharmacist confirmed of a drug does not hold any more, but it is sold as before.
+func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error {
+	_, err := q.db.Exec(ctx, nextVersion, arg.CheckAgain, arg.By, arg.ID)
+	return err
+}
+
+const productVersion = `-- name: ProductVersion :one
+select p.version from catalog.product p where p.id = $1
+`
+
+func (q *Queries) ProductVersion(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, productVersion, id)
+	var version int32
+	err := row.Scan(&version)
+	return version, err
 }
 
 const readProduct = `-- name: ReadProduct :one
@@ -454,6 +711,23 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 	return i, err
 }
 
+const removeBarcodes = `-- name: RemoveBarcodes :exec
+update catalog.product_barcode b set removed_by = $1::bigint, removed_at = now(), updated_at = now(), updated_by = $1::bigint
+where (b.id = $2 or b.product_unit_id = $3) and b.removed_at is null
+`
+
+type RemoveBarcodesParams struct {
+	By   int64
+	ID   *int64
+	Unit *int64
+}
+
+// One, or all of a unit.
+func (q *Queries) RemoveBarcodes(ctx context.Context, arg RemoveBarcodesParams) error {
+	_, err := q.db.Exec(ctx, removeBarcodes, arg.By, arg.ID, arg.Unit)
+	return err
+}
+
 const removeIngredients = `-- name: RemoveIngredients :exec
 delete from catalog.product_ingredient i where i.product_id = $1
 `
@@ -478,6 +752,35 @@ type RenameBaseUnitParams struct {
 // any (PRD-04).
 func (q *Queries) RenameBaseUnit(ctx context.Context, arg RenameBaseUnitParams) error {
 	_, err := q.db.Exec(ctx, renameBaseUnit, arg.Name, arg.By, arg.Product)
+	return err
+}
+
+const renameUnit = `-- name: RenameUnit :exec
+update catalog.product_unit u set name = $1, updated_at = now(), updated_by = $2::bigint where u.id = $3
+`
+
+type RenameUnitParams struct {
+	Name string
+	By   int64
+	ID   int64
+}
+
+func (q *Queries) RenameUnit(ctx context.Context, arg RenameUnitParams) error {
+	_, err := q.db.Exec(ctx, renameUnit, arg.Name, arg.By, arg.ID)
+	return err
+}
+
+const retireUnit = `-- name: RetireUnit :exec
+update catalog.product_unit u set retired_at = now(), retired_by = $1::bigint, updated_at = now(), updated_by = $1::bigint where u.id = $2
+`
+
+type RetireUnitParams struct {
+	By int64
+	ID int64
+}
+
+func (q *Queries) RetireUnit(ctx context.Context, arg RetireUnitParams) error {
+	_, err := q.db.Exec(ctx, retireUnit, arg.By, arg.ID)
 	return err
 }
 
@@ -610,4 +913,20 @@ func (q *Queries) Suspend(ctx context.Context, arg SuspendParams) error {
 		arg.Product,
 	)
 	return err
+}
+
+const wasUnit = `-- name: WasUnit :one
+select exists (select from catalog.product_unit u where u.id = $1 and u.product_id = $2 and u.retired_at is not null)
+`
+
+type WasUnitParams struct {
+	ID      int64
+	Product int64
+}
+
+func (q *Queries) WasUnit(ctx context.Context, arg WasUnitParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasUnit, arg.ID, arg.Product)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

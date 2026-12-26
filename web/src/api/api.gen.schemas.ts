@@ -981,18 +981,82 @@ export interface PendingWork {
   openAt: string;
 }
 
+export interface ProductVersion {
+  /** Of ProductUnits or Product */
+  version: number;
+}
+
+export interface ProductBarcode {
+  id: number;
+  barcode: string;
+  /**
+     * When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it
+     * @nullable
+     */
+  confirmedAt: string | null;
+  /**
+     * The name of who did
+     * @nullable
+     */
+  confirmedBy: string | null;
+}
+
+export interface ProductUnit {
+  id: number;
+  name: string;
+  /** How many of the base unit it holds. 1 for the base unit */
+  factor: number;
+  isBase: boolean;
+  barcodes: ProductBarcode[];
+}
+
+export interface ProductUnits {
+  /** Of the product, the same as in Product */
+  version: number;
+  units: ProductUnit[];
+}
+
+export interface ProductUnitSave {
+  /** Of ProductUnits */
+  version: number;
+  /** Such as แผง. No other unit in use of the product has it */
+  name: string;
+  /** How many of the base unit, from 2 to 100000 */
+  factor: number;
+}
+
+export interface ProductUnitSaved {
+  id: number;
+}
+
+export interface ProductBarcodeAdd {
+  /** Of ProductUnits */
+  version: number;
+  /** 8, 12, 13 or 14 digits as on the pack */
+  barcode: string;
+}
+
+export interface ProductBarcodeAdded {
+  id: number;
+  barcode: string;
+}
+
 /**
- * A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
+ * Where the barcode is. Not there when the problem is another one
  */
-export type ProductStatus = typeof ProductStatus[keyof typeof ProductStatus];
+export interface BarcodePlace {
+  productId: number;
+  tradeName: string;
+  unit: string;
+}
 
-
-export const ProductStatus = {
-  StatusCanSell: 'can_sell',
-  StatusCannotSell: 'cannot_sell',
-  StatusSuspended: 'suspended',
-  StatusNotInShop: 'not_in_shop',
-} as const;
+export interface BarcodeTaken {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  at?: BarcodePlace;
+}
 
 /**
  * Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
@@ -1018,6 +1082,31 @@ export interface ProductToSell {
   /** false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it */
   isChecked: boolean;
 }
+
+export interface BarcodeFound {
+  product: ProductToSell;
+  unitId: number;
+  unit: string;
+  /** How many of the base unit one of it is */
+  factor: number;
+  /** false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product */
+  isConfirmed: boolean;
+  /** With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed */
+  canSell: boolean;
+}
+
+/**
+ * A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
+ */
+export type ProductStatus = typeof ProductStatus[keyof typeof ProductStatus];
+
+
+export const ProductStatus = {
+  StatusCanSell: 'can_sell',
+  StatusCannotSell: 'cannot_sell',
+  StatusSuspended: 'suspended',
+  StatusNotInShop: 'not_in_shop',
+} as const;
 
 export interface ProductPage {
   products: ProductToSell[];
@@ -1206,6 +1295,14 @@ export type ListProductsParams = {
 export type FindIngredientsParams = {
   /** @maxLength 100 */
   q: string;
+};
+
+export type FindBarcodeParams = {
+  /**
+   * The whole number. Zeros in front make no difference
+   * @maxLength 100
+   */
+  code: string;
 };
 
 export type FindCentralItemsParams = {

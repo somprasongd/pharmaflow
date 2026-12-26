@@ -80,7 +80,9 @@ with x as not materialized (
 )
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
-where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[])))
+where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
+    or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
+      where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
@@ -114,11 +116,77 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.product_id = sqlc.arg(product);
 -- The products of the group that were copied from these items of the central data.
 select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any (sqlc.arg(central)::bigint[]);
 
--- name: AddUnit :exec
-insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
-values (sqlc.arg(product), sqlc.arg(name), sqlc.arg(factor), false, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
+-- name: AddUnit :one
+insert into catalog.product_unit (product_id, name, factor, is_base, replaces_id, created_by, updated_by)
+values (sqlc.arg(product), sqlc.arg(name), sqlc.arg(factor), false, sqlc.narg(replaces), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint) returning id;
 
 -- name: SellInShop :exec
 -- What the shop says about one that it sells already stays.
 insert into catalog.shop_product (product_id, created_by, updated_by) values (sqlc.arg(product), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (shop_id, product_id) do nothing;
+
+-- name: ProductVersion :one
+select p.version from catalog.product p where p.id = sqlc.arg(id);
+
+-- name: NextVersion :exec
+-- Of a product whose units or barcodes change, so a form that somebody has open does not save over it. check_again: what a
+-- pharmacist confirmed of a drug does not hold any more, but it is sold as before.
+update catalog.product p set
+  checked_by = case when not (sqlc.arg(check_again)::boolean and p.kind is not distinct from 'drug') then p.checked_by end,
+  checked_at = case when not (sqlc.arg(check_again)::boolean and p.kind is not distinct from 'drug') then p.checked_at end,
+  version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where p.id = sqlc.arg(id);
+
+-- name: ListUnits :many
+select u.id, u.name, u.factor, u.is_base, u.replaces_id from catalog.product_unit u
+where u.product_id = sqlc.arg(product) and u.retired_at is null order by u.is_base desc, u.factor, u.id;
+
+-- name: WasUnit :one
+select exists (select from catalog.product_unit u where u.id = sqlc.arg(id) and u.product_id = sqlc.arg(product) and u.retired_at is not null);
+
+-- name: RenameUnit :exec
+update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint where u.id = sqlc.arg(id);
+
+-- name: RetireUnit :exec
+update catalog.product_unit u set retired_at = now(), retired_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint where u.id = sqlc.arg(id);
+
+-- name: ListBarcodes :many
+-- Also those that were taken off, for who sends that again.
+select b.id, b.product_unit_id, b.barcode, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = sqlc.arg(product) order by b.id;
+
+-- name: FindBarcode :one
+-- What it is on, and why this shop cannot sell the product. Only the whole number counts.
+select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
+  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, base.name as base_unit, s.storage_place,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+  join catalog.product_unit base on base.product_id = p.id and base.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
+where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
+
+-- name: IsBarcode :one
+select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
+
+-- name: AddBarcode :one
+-- Confirmed by who adds it. No row: the group uses the number already.
+insert into catalog.product_barcode (product_unit_id, barcode, confirmed_by, confirmed_at, created_by, updated_by)
+values (sqlc.arg(unit), sqlc.arg(barcode), sqlc.arg(by)::bigint, now(), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (organization_id, gtin) where removed_at is null do nothing returning id;
+
+-- name: ConfirmBarcode :exec
+update catalog.product_barcode b set confirmed_by = sqlc.arg(by)::bigint, confirmed_at = now(), updated_at = now(), updated_by = sqlc.arg(by)::bigint where b.id = sqlc.arg(id);
+
+-- name: MoveBarcodes :exec
+-- To the unit with another factor. Somebody saw them on a pack of the old one, so nobody has confirmed them now.
+update catalog.product_barcode b set product_unit_id = sqlc.arg(new_unit), confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where b.product_unit_id = sqlc.arg(old_unit) and b.removed_at is null;
+
+-- name: AskAgainForBarcodes :exec
+-- Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed.
+update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sqlc.arg(product) and b.removed_at is null and b.confirmed_at is not null;
+
+-- name: RemoveBarcodes :exec
+-- One, or all of a unit.
+update catalog.product_barcode b set removed_by = sqlc.arg(by)::bigint, removed_at = now(), updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where (b.id = sqlc.narg(id) or b.product_unit_id = sqlc.narg(unit)) and b.removed_at is null;
