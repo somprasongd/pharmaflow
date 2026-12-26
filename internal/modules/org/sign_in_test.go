@@ -1669,7 +1669,10 @@ func TestFirstShop(t *testing.T) {
 	if _, err := s.revokeDevice(t.Context(), at, token, 2, why, "made-up", phrase); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.signOut(t.Context(), at, token, "made-up", phrase); err != nil {
+	if err := s.changePassword(t.Context(), at, token, "made-up", phrase, nextPhrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.signOut(t.Context(), at, token, "made-up", nextPhrase); err != nil {
 		t.Fatal(err)
 	}
 	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")

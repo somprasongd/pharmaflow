@@ -1,6 +1,6 @@
 // Package catalog looks after the products of the shops: what each one is, what is in it and in which units it is
-// counted. The whole group shares them. For now a shop types them itself; copying them from the central data is issue 28,
-// and barcodes, prices, categories and what each branch sells come later.
+// counted. The whole group shares them, and each shop says which of them it sells and where it keeps them. For now a shop
+// types them itself; copying them from the central data is issue 28, and barcodes, prices and categories come later.
 //
 // What nobody knows is null here and "ไม่ทราบ" on the screen. A product whose kind or legal class is not known, and a drug
 // that no pharmacist has confirmed, cannot be sold.
@@ -20,13 +20,21 @@ func New(d *db.DB, drugs *drugref.Service) *Service { return &Service{d, drugs} 
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{
-	productAdded:   "เพิ่มสินค้า",
-	productChanged: "แก้ข้อมูลสินค้า",
-	productChecked: "ยืนยันชนิด ประเภทยา และตัวยาของสินค้า",
+	productAdded:       "เพิ่มสินค้า",
+	productChanged:     "แก้ข้อมูลสินค้า",
+	productChecked:     "ยืนยันชนิด ประเภทยา และตัวยาของสินค้า",
+	productPutInShop:   "เปิดขายสินค้าในสาขา",
+	productShopChanged: "แก้ที่เก็บหรือจุดสั่งซื้อของสินค้า",
+	productSuspended:   "ระงับขายสินค้า",
+	productResumed:     "เลิกระงับขายสินค้า",
 }
 
 const (
-	productAdded   = "product.added"
-	productChanged = "product.changed"
-	productChecked = "product.checked"
+	productAdded       = "product.added"
+	productChanged     = "product.changed"
+	productChecked     = "product.checked"
+	productPutInShop   = "product.put_in_shop"
+	productShopChanged = "product.shop_changed"
+	productSuspended   = "product.suspended"
+	productResumed     = "product.resumed"
 )

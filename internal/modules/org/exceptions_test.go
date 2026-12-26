@@ -9,12 +9,12 @@ var notInTrace = map[string]string{
 	"platform.file_object":    "an entry does not say the kind, which may be a prescription or a medical certificate. The job that shows changes of a file reads it from the row and lists the kinds",
 	"org.staff_name_change":   "the names and licence numbers that a person had",
 	"org.legal_entity_change": "the names and tax numbers that a legal entity had",
-	"org.pin_code":            "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"org.staff_pin":           "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 
 	"catalog.product":            "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.product_ingredient": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.product_unit":       "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
+	"catalog.shop_product":       "the page has no kind for products yet. No save has it together with a row of another table. The job with the page of products adds it (#27)",
 
 	"org.shop.logo_file_id":              "a number. Every save with it also has a row of platform.file_object, so the page does not get it yet",
 	"org.shop_setting.key":               "the action says which setting it is",

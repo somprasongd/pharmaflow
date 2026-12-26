@@ -14,6 +14,7 @@ import { Tabs } from '@/ui/tabs'
 import { inTime } from './attempt'
 import { card } from './card'
 import { Devices } from './devices'
+import { OwnerPassword, passwordHash } from './owner-password'
 import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { ShopLogo } from './shop-logo'
@@ -33,7 +34,7 @@ type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
   { id: 'sale', title: 'การขาย', holds: ['lock'] },
-  { id: 'devices', title: 'เครื่องขาย', holds: ['devices'] },
+  { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
   { id: 'trace', title: 'ร่องรอยการใช้งาน', holds: ['trace'] },
 ]
@@ -41,11 +42,11 @@ const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
 export function SettingsPage({ title }: { title: string }) {
   const { settings, problem, onReload } = useSettings()
   const [typed, setTyped] = useState('')
-  const [picked, setPicked] = useState('shop')
+  const [picked, setPicked] = useState(location.hash === passwordHash ? 'devices' : 'shop')
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, mode: !!settings, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -78,7 +79,10 @@ export function SettingsPage({ title }: { title: string }) {
       </Card>
     ),
     devices: (
-      <Card title="เครื่องขาย" isHidden={!shows('devices')} about="ทุกเครื่องของสาขานี้ เครื่องหาย ถูกขโมย หรือเลิกใช้แล้ว ให้เพิกถอน · เพิ่มเครื่องโดยเปิดโปรแกรมที่เครื่องใหม่แล้วเข้าใช้ร้าน"><Devices /></Card>
+      <>
+        <Card title="เครื่องขาย" isHidden={!shows('devices')} about="ทุกเครื่องของสาขานี้ เครื่องหาย ถูกขโมย หรือเลิกใช้แล้ว ให้เพิกถอน · เพิ่มเครื่องโดยเปิดโปรแกรมที่เครื่องใหม่แล้วเข้าใช้ร้าน"><Devices /></Card>
+        <Card title="รหัสผ่านของเจ้าของ" isHidden={!shows('password')} about="รหัสที่เจ้าของใช้ให้เครื่องเข้าใช้ร้าน เปลี่ยนเมื่อเครื่องที่เคยพิมพ์รหัสนี้หาย หรือมีคนอื่นรู้ · เครื่องที่เข้าใช้ร้านอยู่ไม่หลุด ถ้ามีเครื่องที่ไม่รู้จัก ให้เพิกถอนด้วย"><OwnerPassword /></Card>
+      </>
     ),
     device: (
       <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>

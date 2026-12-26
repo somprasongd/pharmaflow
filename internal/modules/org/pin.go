@@ -200,8 +200,8 @@ func (s *Service) issueCode(ctx context.Context, at Session, token string, staff
 	code := fmt.Sprintf("%08d", n)
 	hash := hashOf(code)
 	free()
-	err = s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
-		may, person, err := ownerFor(ctx, tx, staff)
+	err = s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner.staff, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+		may, person, err := ownerFor(ctx, tx, owner, staff)
 		if err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func (s *Service) issueCode(ctx context.Context, at Session, token string, staff
 		if err := audit.Do(ctx, tx, pinCodeIssued, ""); err != nil {
 			return err
 		}
-		if err := q.AddPinCode(ctx, orgdb.AddPinCodeParams{Staff: staff, Hash: hash, By: owner}); err != nil {
+		if err := q.AddPinCode(ctx, orgdb.AddPinCodeParams{Staff: staff, Hash: hash, By: owner.staff}); err != nil {
 			return err
 		}
 		// Also after the last lift of the day: the code is what helps then.
@@ -243,8 +243,8 @@ func (s *Service) liftPause(ctx context.Context, at Session, token string, staff
 	if err != nil {
 		return err
 	}
-	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
-		if _, _, err := ownerFor(ctx, tx, staff); err != nil {
+	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner.staff, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+		if _, _, err := ownerFor(ctx, tx, owner, staff); err != nil {
 			return err
 		}
 		if paused, err := pausedPIN(ctx, tx, staff); err != nil || paused == nil {
@@ -273,12 +273,12 @@ func lift(ctx context.Context, tx *db.Tx, staff int64) error {
 }
 
 // ownerFor locks the owner who works in tx and a person who works in this shop now.
-func ownerFor(ctx context.Context, tx *db.Tx, staff int64) (may authority, person staffNow, err error) {
+func ownerFor(ctx context.Context, tx *db.Tx, owner proof, staff int64) (may authority, person staffNow, err error) {
 	if may, err = lockAuthority(ctx, tx, staff); err != nil {
 		return may, person, err
 	}
-	if may.owner == "" {
-		return may, person, ErrForbidden
+	if err = owner.holds(ctx, tx, may); err != nil {
+		return may, person, err
 	}
 	if person, _, err = readPerson(ctx, tx, staff, may.today); err == nil && (person.left || !person.active) {
 		err = errNoStaff

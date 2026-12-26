@@ -147,6 +147,11 @@ var shown = map[string]string{
 	"catalog.product_unit.name":       "the name of a unit",
 	"catalog.product_unit.factor":     "how many of the base unit",
 	"catalog.product_unit.is_base":    "about the unit",
+
+	"catalog.shop_product.product_id":    "a number",
+	"catalog.shop_product.storage_place": "a cabinet and shelf",
+	"catalog.shop_product.reorder_point": "how many",
+	"catalog.shop_product.suspended":     "about the product",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -175,8 +180,8 @@ var hidden = map[string]string{
 	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
 	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
 
-	"org.account.login":             "lets someone in, together with the password. The server may not change it yet",
-	"org.account.password_hash":     "lets someone in. The server may not change it yet",
+	"org.account.login":             "lets someone in, together with the password. The server may not change it",
+	"org.account.password_hash":     "lets someone in. An entry says that it changed, and nothing keeps the old one",
 	"org.device.revoked_by":         "the row keeps it, and an entry says who as well. It changes once",
 	"org.device.revoked_reason":     "the row keeps it, and an entry has it as the reason. It changes once",
 	"org.device_session.token_hash": "lets someone in. The server may not change it",
@@ -187,6 +192,8 @@ var hidden = map[string]string{
 	"org.staff_pin.hint_salt":       "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.hint":            "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
+
+	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
 	"platform.file_object.is_health_data": "PostgreSQL makes it from the kind",

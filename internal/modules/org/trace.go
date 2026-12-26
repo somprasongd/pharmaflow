@@ -56,6 +56,7 @@ var traced = map[string]tracedTable{
 
 	"org.staff":        {orgapi.TraceKindStaff, "พนักงาน", "id", nil}, // also of the shop when something happened to a person, such as pauseLifted
 	"org.account":      {orgapi.TraceKindStaff, "บัญชีของเจ้าของ", "", nil},
+	"org.pin_code":     {orgapi.TraceKindStaff, "รหัสตั้ง PIN", "", nil}, // a new password ends the codes of its owner
 	"org.legal_entity": {orgapi.TraceKindShop, "นิติบุคคล", "", nil},
 	"org.organization": {orgapi.TraceKindShop, "กลุ่มร้าน", "", nil},
 }

@@ -380,6 +380,14 @@ export interface OwnerAccount {
   password: string;
 }
 
+export interface PasswordChange {
+  login: string;
+  /** The one from before */
+  password: string;
+  /** 15 to 200 characters, not easy to guess, and not the one from before */
+  newPassword: string;
+}
+
 export interface DeviceSignIn {
   login: string;
   password: string;
@@ -795,7 +803,7 @@ export interface ProductChange {
 }
 
 /**
- * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that
+ * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
  */
 export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
 
@@ -805,13 +813,34 @@ export const CannotSell = {
   LegalClassUnknown: 'legal_class_unknown',
   NotConfirmed: 'not_confirmed',
   NamedLikeDrug: 'named_like_drug',
+  Suspended: 'suspended',
+  NotInShop: 'not_in_shop',
 } as const;
+
+export interface ProductInShop {
+  version: number;
+  /**
+     * Cabinet and shelf, such as A-2. Null: not said
+     * @nullable
+     */
+  storagePlace: string | null;
+  /**
+     * In the base unit. Null: not set, which is not 0
+     * @nullable
+     */
+  reorderPoint: number | null;
+  /**
+     * Null: it is not suspended
+     * @nullable
+     */
+  suspendedBecause: string | null;
+}
 
 export interface Product {
   id: number;
   version: number;
   details: ProductDetails;
-  /** Whether what is known of the product lets it be sold. What a branch has open comes later */
+  /** In this shop */
   canSell: boolean;
   /** Empty when it can be sold */
   cannotSellBecause: CannotSell[];
@@ -822,6 +851,70 @@ export interface Product {
      * @nullable
      */
   checkedAt: string | null;
+  /** What this shop does with it. Null when it does not sell it */
+  shop: ProductInShop | null;
+}
+
+export interface ProductInShopSave {
+  /** Of ProductInShop. 0: this shop does not sell it yet */
+  version: number;
+  /** The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since */
+  baseUnit: string;
+  /** @nullable */
+  storagePlace: string | null;
+  /** @nullable */
+  reorderPoint: number | null;
+}
+
+export interface ProductSuspend {
+  /** Of ProductInShop */
+  version: number;
+  /** false: sell it again */
+  suspend: boolean;
+  /** Why. Needed both ways */
+  reason: string;
+}
+
+/**
+ * A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
+ */
+export type ProductStatus = typeof ProductStatus[keyof typeof ProductStatus];
+
+
+export const ProductStatus = {
+  StatusCanSell: 'can_sell',
+  StatusCannotSell: 'cannot_sell',
+  StatusSuspended: 'suspended',
+  StatusNotInShop: 'not_in_shop',
+} as const;
+
+/**
+ * Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
+ */
+export interface ProductToSell {
+  id: number;
+  tradeName: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /** @nullable */
+  strengthText: string | null;
+  /** @nullable */
+  kind: string | null;
+  /** @nullable */
+  legalClass: string | null;
+  baseUnit: string;
+  /** @nullable */
+  storagePlace: string | null;
+  canSell: boolean;
+  cannotSellBecause: CannotSell[];
+}
+
+export interface ProductPage {
+  products: ProductToSell[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
 }
 
 /**
@@ -843,6 +936,23 @@ export type ListTraceParams = {
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
+  /**
+   * next of the answer before, with the same filters
+   * @maxLength 30
+   */
+  page?: string;
+};
+
+export type ListProductsParams = {
+  /**
+   * Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word
+   * @maxLength 100
+   */
+  q?: string;
+  /** As in ProductDetails */
+  kind?: string;
+  /** Without it: all that this shop has, also what is suspended */
+  status?: ProductStatus;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
