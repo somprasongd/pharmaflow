@@ -11,12 +11,10 @@ import { Countdown, inTime, noAnswer, useAttempt, type Refusal } from './attempt
 import { card } from './card'
 import { loaded } from './shop-form'
 import { useShop } from './shop-page'
+import { forFile, isResultUnknown, maxSize, Picture, readable } from './stored-file'
 
 /** The server takes the same, and looks into the file too: internal/platform/files/accept.go. */
 const types = ['image/jpeg', 'image/png', 'image/webp']
-const maxSize = 10 * 1024 * 1024
-/** The server stops after a minute, and says so. */
-const forFile = () => AbortSignal.timeout(75_000)
 
 /** Undefined when that did not work. */
 type Reload = () => Promise<Shop | undefined>
@@ -168,13 +166,6 @@ const changedUnseen: Refusal = { ...changed, code: 'changed-unseen' }
 /** Changed, and no answer came to this one. */
 const maybeMine: Refusal = { code: 'maybe-mine', message: 'โลโก้เปลี่ยนแล้ว อาจเป็นรูปที่ส่งครั้งนี้' }
 
-/** With these the server says that it did nothing. After any other failure of its own nobody knows, as without an answer. */
-const surelyNot = ['files_unavailable', 'files_busy', 'upload_slow']
-const isResultUnknown = (answer?: { status: number; data: unknown }) => {
-  const { message, code } = (answer?.data ?? {}) as Partial<Refusal>
-  return !answer || (answer.status >= 300 && !message) || (answer.status >= 500 && !surelyNot.includes(code ?? ''))
-}
-
 /** What went wrong with a picture that was sent, and what to do next. */
 function inWords(refusal: Refusal): { title: string; next: string } {
   const { code, message, fields } = refusal
@@ -191,12 +182,6 @@ function inWords(refusal: Refusal): { title: string; next: string } {
     }
   }
   return { title: fields?.[0]?.message ?? message, next: next() }
-}
-
-/** The generated function reads every answer as a Blob, also a refusal. */
-async function readable(asked: ReturnType<typeof getFile>) {
-  const answer = await asked
-  return answer.status === 200 ? answer : { ...answer, data: JSON.parse(await (answer.data as unknown as Blob).text()) as unknown }
 }
 
 /** Kept only with the other loaded data, which the gate throws away when the screen locks or somebody else comes. */
@@ -219,34 +204,4 @@ function Logo({ id, words, onReload, onSeen }: { id: number; words: string; onRe
   if (!error) return <p role="status" className="text-muted-foreground">กำลังโหลดรูป…</p>
   // The logo may be another one by now.
   return <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void onReload().then(() => refetch())}>โหลดใหม่</Button>}>มีโลโก้แล้ว แต่เปิดรูปไม่ได้</Notice>
-}
-
-/** Twice the height on the page, for a sharp screen. */
-const height = 320
-/** Drawn here and not given to the browser as an address, so the page needs no right to show a blob: (pageMay in internal/server). */
-/** onShown: it is there, or that it cannot be opened. */
-function Picture({ blob, words, onShown }: { blob: Blob; words: string; onShown?: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [isBroken, setBroken] = useState(false)
-  useEffect(() => {
-    let isOver = false
-    createImageBitmap(blob).then((bitmap) => {
-      const place = canvas.current
-      const pen = place?.getContext('2d')
-      if (!isOver && place && pen) {
-        const scale = Math.min(1, height / bitmap.height, (height * 4) / bitmap.width)
-        place.width = Math.max(1, Math.round(bitmap.width * scale))
-        place.height = Math.max(1, Math.round(bitmap.height * scale))
-        // As on paper, whatever the colours of the screen are: a logo without a background can be black.
-        pen.fillStyle = 'white'
-        pen.fillRect(0, 0, place.width, place.height)
-        pen.imageSmoothingQuality = 'high'
-        pen.drawImage(bitmap, 0, 0, place.width, place.height)
-      }
-      bitmap.close()
-    }).catch(() => { if (!isOver) setBroken(true) }).finally(() => { if (!isOver) onShown?.() })
-    return () => { isOver = true }
-  }, [blob, onShown])
-  if (isBroken) return <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>
-  return <canvas ref={canvas} role="img" aria-label={words} className="max-h-40 max-w-full self-start rounded-sm border border-border" />
 }
