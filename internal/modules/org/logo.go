@@ -13,8 +13,8 @@ import (
 )
 
 // How many files of one kind, logos or letters behind an answer, somebody and everybody in a shop may send in 24 hours. Nobody
-// needs more to find a logo that looks right, or for the pages of a letter. Each may have 10 MB and stays for 30 days at least. The weekly job takes no more than 100 files at a time, so a
-// shop that sends 40 every day fills the storage faster than the job empties it.
+// needs more to find a logo that looks right, or for the pages of a letter. Each may have 10 MB. An old logo stays for 30 days at least, and the weekly
+// job takes no more than 100 files at a time, so a shop that sends 40 every day fills the storage faster than the job empties it. A letter always stays.
 const filesOfPerson, filesOfShop = 20, 40
 
 var errLogoChanged = problem.New(problem.Conflict, "logo_changed", "โลโก้ไม่ใช่รูปที่เห็นอยู่แล้ว อาจมีคนเปลี่ยนไปก่อน หรือครั้งก่อนของคุณบันทึกแล้ว โหลดใหม่แล้วดูโลโก้ตอนนี้")
