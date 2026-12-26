@@ -10,12 +10,14 @@ const refused = (status: number, code: string, message: string, rest = {}): Repl
 const [login, password, newPassword] = ['made-up-owner', 'made up words', 'other made up words']
 let reply: Reply
 let sent: unknown[]
+let hold: Promise<void> | undefined
 beforeEach(() => {
   reply = { status: 204 }
   sent = []
+  hold = undefined
   vi.stubGlobal('fetch', async (path: string, { body }: RequestInit) => {
     sent.push([path, JSON.parse(String(body))])
-    await new Promise((done) => setTimeout(done, 5))
+    await (hold ?? new Promise((done) => setTimeout(done, 5)))
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
   })
@@ -38,8 +40,12 @@ async function fillIn(again = newPassword) {
 test('SYS-03/S77 it is sent once, the dialog closes, and the page says so and keeps nothing', async () => {
   await fillIn()
   expect(document.body.innerHTML).not.toMatch(/made up words/)
+  // The answer waits for the second press, however slow the machine is.
+  let release!: () => void
+  hold = new Promise((done) => { release = done })
   await submit()
   await submit()
+  release()
   await settle()
   expect(sent).toEqual([['/api/account/password', { login, password, newPassword }]])
   expect([dialog(), find('[role=status]').textContent]).toEqual([undefined, 'เปลี่ยนรหัสผ่านแล้ว ครั้งต่อไปใช้รหัสใหม่ · รหัสตั้ง PIN ที่บัญชีนี้ออกไว้และยังไม่ได้ใช้ ใช้ไม่ได้แล้ว'])
