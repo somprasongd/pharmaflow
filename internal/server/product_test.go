@@ -2,9 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
 )
@@ -126,7 +128,7 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 		{"PRD-05/S1", boss, "POST", "/api/products/1/units/2/barcodes", code, http.StatusOK, `{"barcode":"2000000000039","id":1}`},
 		{"PRD-05/S11", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 2, "barcode": "2000000000046"}`, http.StatusConflict, `"changed"`},
 		{"PRD-05/S3", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 3, "barcode": "2000000000039"}`, http.StatusConflict, `{"at":{"productId":1,"tradeName":"Made-up Tab","unit":"แผง"},"code":"barcode_taken"`},
-		{"PRD-05/S7", helper, "GET", "/api/barcode?code=2000000000039", "", http.StatusOK, `"canSell":false,"factor":10,"isConfirmed":true,"product":{"baseUnit":"เม็ด"`},
+		{"PRD-05/S7", helper, "GET", "/api/barcode?code=2000000000039", "", http.StatusOK, `"canSell":false,"factor":10,"isConfirmed":true,"priceSatang":null,"product":{"baseUnit":"เม็ด"`},
 		{"PRD-05/S8", helper, "GET", "/api/barcode?code=2000000000046", "", http.StatusNotFound, `"barcode_not_found"`},
 		{"PRD-05/S10", 0, "GET", "/api/barcode?code=2000000000039", "", http.StatusUnauthorized, ""},
 		{"PRD-05/S10", helper, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusForbidden, `"forbidden"`},
@@ -135,6 +137,40 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 		{"PRD-04/S13", boss, "POST", "/api/products/1/units/0/change", `{"version": 5, "name": "ลัง", "factor": 500}`, http.StatusNotFound, `"unit_not_found"`},
 		{"PRD-04/S5", boss, "POST", "/api/products/1/units/3/retire", `{"version": 5}`, http.StatusNoContent, ""},
 		{"PRD-04/S5", boss, "GET", "/api/products/1/units", "", http.StatusOK, `{"units":[{"barcodes":[],"factor":1,"id":1,"isBase":true,"name":"เม็ด"}],"version":6}`},
+	} {
+		if status, body := c.send(t, c.as(one.staff), one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) {
+			t.Errorf("%s %d %s %s: %d %s", one.scenario, one.staff, one.method, one.path, status, body)
+		}
+	}
+}
+
+func TestPricesThroughHTTP(t *testing.T) {
+	c, _ := start(t, api.Spec)
+	later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	retail := func(version int, satang string) string {
+		return fmt.Sprintf(`{"version": %d, "priceType": "retail", "minQty": 1, "priceSatang": %s, "isTotal": false`, version, satang)
+	}
+	cancel := fmt.Sprintf(`{"version": 2, "priceType": "retail", "minQty": 1, "startsAt": %q}`, later)
+	const set = "/api/products/1/units/1/prices"
+	for _, one := range []struct {
+		scenario           string
+		staff              int64
+		method, path, body string
+		status             int
+		want               string
+	}{
+		{"PRD-08/S1", boss, "POST", "/api/products", madeUpDrug, http.StatusCreated, `{"id":1}`},
+		{"PRD-08/S11", helper, "POST", set, retail(0, "1000") + "}", http.StatusForbidden, `"forbidden"`},
+		{"PRD-08/S11", helper, "POST", set + "/cancel", cancel, http.StatusForbidden, `"forbidden"`},
+		{"PRD-08/S11", helper, "GET", "/api/products/1/prices", "", http.StatusForbidden, `"forbidden"`},
+		{"PRD-08/S11", helper, "GET", "/api/products/1/prices/history", "", http.StatusForbidden, `"forbidden"`},
+		{"PRD-08/S2", boss, "POST", set, retail(0, "0") + "}", http.StatusUnprocessableEntity, `"field":"priceSatang"`},
+		{"PRD-08/S1", boss, "POST", set, retail(0, "1000") + "}", http.StatusNoContent, ""},
+		{"PRD-08/S4", boss, "POST", set, retail(1, "null") + fmt.Sprintf(`, "startsAt": %q}`, later), http.StatusNoContent, ""},
+		{"PRD-08/S12", boss, "POST", set, retail(1, "1100") + "}", http.StatusConflict, `"changed"`},
+		{"PRD-08/S4", boss, "GET", "/api/products/1/prices", "", http.StatusOK, `"later":[{"id":2,"isTotal":false,"minQty":1,"priceSatang":null`},
+		{"PRD-08/S4", boss, "POST", set + "/cancel", cancel, http.StatusNoContent, ""},
+		{"PRD-08/S5", boss, "GET", "/api/products/1/prices/history?before=3", "", http.StatusOK, `"price":{"id":2,`},
 	} {
 		if status, body := c.send(t, c.as(one.staff), one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) {
 			t.Errorf("%s %d %s %s: %d %s", one.scenario, one.staff, one.method, one.path, status, body)
