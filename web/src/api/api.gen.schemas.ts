@@ -677,7 +677,7 @@ export interface ProductChange {
 }
 
 /**
- * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it
+ * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that
  */
 export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
 
@@ -686,6 +686,7 @@ export const CannotSell = {
   KindUnknown: 'kind_unknown',
   LegalClassUnknown: 'legal_class_unknown',
   NotConfirmed: 'not_confirmed',
+  NamedLikeDrug: 'named_like_drug',
 } as const;
 
 export interface Product {

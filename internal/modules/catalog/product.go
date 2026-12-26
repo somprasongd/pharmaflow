@@ -36,6 +36,7 @@ var (
 type product struct {
 	version   int32
 	wasDrug   bool // somebody made something else of a drug, and no pharmacist has looked
+	likeDrug  bool // its name is that of a drug in the central data, and no pharmacist has looked
 	checkedAt *time.Time
 	details   catalogapi.ProductDetails
 }
@@ -53,6 +54,9 @@ func (p product) cannotSell() []catalogapi.CannotSell {
 	}
 	if (p.isDrug() || p.wasDrug) && p.checkedAt == nil {
 		why = append(why, catalogapi.NotConfirmed)
+	}
+	if p.likeDrug {
+		why = append(why, catalogapi.NamedLikeDrug)
 	}
 	return why
 }
@@ -102,7 +106,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, id int64) (p product, e
 	default:
 		known = catalogapi.IngredientsPartial
 	}
-	p = product{version: row.Version, wasDrug: row.WasDrug, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
+	p = product{version: row.Version, wasDrug: row.WasDrug, likeDrug: row.NamedLikeDrug, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
 		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}}
 	if row.CheckedAt.Valid {
@@ -129,18 +133,25 @@ func orNil(number string) *string {
 
 func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, typed catalogapi.ProductDetails) (id int64, err error) {
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm)
+		if err := org.LockRights(ctx, tx, needed(confirm)...); err != nil {
+			return err
+		}
+		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm, "")
 		if err != nil {
 			return err
 		} else if len(wrong) > 0 {
 			return problem.Wrong(wrong...)
+		}
+		likeDrug, err := s.namedLikeDrug(ctx, tx, d)
+		if err != nil {
+			return err
 		}
 		if err := audit.Do(ctx, tx, productAdded, ""); err != nil {
 			return err
 		}
 		q := catalogdb.New(tx)
 		has, complete := hasIngredient(d)
-		if id, err = q.AddProduct(ctx, catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, LegalClass: d.LegalClass, Checked: confirm, TradeName: d.TradeName,
+		if id, err = q.AddProduct(ctx, catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: likeDrug && !confirm, LegalClass: d.LegalClass, Checked: confirm, TradeName: d.TradeName,
 			NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
 			HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
@@ -157,6 +168,9 @@ func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, ty
 // are in it. Without that, a change of what the pharmacist looked at takes the last yes back.
 func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, version int32, confirm bool, typed catalogapi.ProductDetails) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, needed(confirm)...); err != nil {
+			return err
+		}
 		q := catalogdb.New(tx)
 		if err := q.LockProduct(ctx, id); err != nil {
 			return err
@@ -165,7 +179,7 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		if err != nil {
 			return err
 		}
-		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm)
+		d, ids, wrong, err := s.clean(ctx, tx, typed, confirm, now.details.TradeName)
 		if err != nil {
 			return err
 		}
@@ -176,6 +190,12 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		} else if len(wrong) > 0 {
 			return problem.Wrong(wrong...)
 		}
+		likeDrug, err := s.namedLikeDrug(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		checkAgain := !reflect.DeepEqual(looked(now.details), looked(d))
+		checked := confirm || now.checkedAt != nil && !checkAgain
 		action := productChanged
 		if confirm {
 			action = productChecked
@@ -185,8 +205,8 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		}
 		has, complete := hasIngredient(d)
 		wasDrug := !confirm && (now.isDrug() || now.wasDrug) && (d.Kind == nil || *d.Kind != drugKind)
-		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, LegalClass: d.LegalClass, Checked: confirm,
-			CheckAgain: !reflect.DeepEqual(looked(now.details), looked(d)), TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
+		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
+			CheckAgain: checkAgain, TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
 			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
@@ -203,9 +223,29 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 	})
 }
 
-// looked is what a pharmacist confirms: everything but these three, so a field that is added later counts.
+// needed are the rights of the one who saves. The guard has looked at them, but one may be gone since.
+func needed(confirm bool) []org.Right {
+	if confirm {
+		return []org.Right{org.EditGoods, org.Classify}
+	}
+	return []org.Right{org.EditGoods}
+}
+
+// namedLikeDrug: only a pharmacist may say that something with the name of a drug is not one (docs/design/02, gate 2).
+func (s *Service) namedLikeDrug(ctx context.Context, r db.Reader, d catalogapi.ProductDetails) (bool, error) {
+	if d.Kind == nil || *d.Kind == drugKind {
+		return false, nil
+	}
+	names := []string{d.TradeName}
+	if d.NameTh != nil {
+		names = append(names, *d.NameTh)
+	}
+	return s.drugs.IsDrugName(ctx, r, names...)
+}
+
+// looked is what a pharmacist confirms: everything but the manufacturer, so a field that is added later counts.
 func looked(d catalogapi.ProductDetails) catalogapi.ProductDetails {
-	d.NameTh, d.Manufacturer, d.BaseUnit = nil, nil, ""
+	d.Manufacturer = nil
 	return d
 }
 
@@ -284,13 +324,14 @@ func (w *wrongDetails) number(field, unitField string, n, unit **string, units m
 	}
 }
 
-// clean gives the form as it would be saved, and the number of each ingredient in the register: nil when it is not there.
-func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDetails, confirm bool) (_ catalogapi.ProductDetails, ids []*int64, wrong wrongDetails, err error) {
+// clean gives the form as it would be saved. before is the trade name that it has now: a name in Thai that came with a copy
+// may stay. And it gives the number of each ingredient in the register: nil when it is not there.
+func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDetails, confirm bool, before string) (_ catalogapi.ProductDetails, ids []*int64, wrong wrongDetails, err error) {
 	lists, err := s.drugs.ListCodes(ctx, r)
 	if err != nil {
 		return d, nil, nil, err
 	}
-	if wrong.needed("tradeName", &d.TradeName, 200); strings.ContainsFunc(d.TradeName, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
+	if wrong.needed("tradeName", &d.TradeName, 200); d.TradeName != before && strings.ContainsFunc(d.TradeName, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
 		wrong.add("tradeName", "ใส่ชื่อหลักเป็นภาษาอังกฤษ ส่วนชื่อไทยใส่ที่ช่องชื่อไทย")
 	}
 	wrong.text("nameTh", &d.NameTh, 200)
@@ -330,7 +371,7 @@ func (s *Service) cleanIngredients(ctx context.Context, r db.Reader, d *cataloga
 	}
 	var codes []string
 	for _, i := range d.Ingredients {
-		if i.Code != nil {
+		if i.Code != nil && !strings.Contains(*i.Code, "\x00") { // PostgreSQL takes none, and no code has one
 			codes = append(codes, *i.Code)
 		}
 	}

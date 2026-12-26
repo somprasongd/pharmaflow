@@ -61,18 +61,19 @@ func (q *Queries) AddIngredient(ctx context.Context, arg AddIngredientParams) er
 }
 
 const addProduct = `-- name: AddProduct :one
-insert into catalog.product (kind, kind_by, kind_at, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values ($1::text, case when $1::text is not null then $2::bigint end, case when $1::text is not null then now() end,
-  $3, case when $4::boolean then $2::bigint end, case when $4::boolean then now() end,
-  $5, $6, $7, $8, $9, $10, $11,
-  $12, $13, $14, $15, $2::bigint, $2::bigint)
+  $3, $4, case when $5::boolean then $2::bigint end, case when $5::boolean then now() end,
+  $6, $7, $8, $9, $10, $11, $12,
+  $13, $14, $15, $16, $2::bigint, $2::bigint)
 returning id
 `
 
 type AddProductParams struct {
 	Kind                *string
 	By                  int64
+	NamedLikeDrug       bool
 	LegalClass          *string
 	Checked             bool
 	TradeName           string
@@ -92,6 +93,7 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	row := q.db.QueryRow(ctx, addProduct,
 		arg.Kind,
 		arg.By,
+		arg.NamedLikeDrug,
 		arg.LegalClass,
 		arg.Checked,
 		arg.TradeName,
@@ -162,7 +164,7 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.kind, p.was_drug, p.named_like_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base where p.id = $1
 `
@@ -171,6 +173,7 @@ type ReadProductRow struct {
 	ID                  int64
 	Kind                *string
 	WasDrug             bool
+	NamedLikeDrug       bool
 	LegalClass          *string
 	CheckedAt           pgtype.Timestamptz
 	TradeName           string
@@ -196,6 +199,7 @@ func (q *Queries) ReadProduct(ctx context.Context, id int64) (ReadProductRow, er
 		&i.ID,
 		&i.Kind,
 		&i.WasDrug,
+		&i.NamedLikeDrug,
 		&i.LegalClass,
 		&i.CheckedAt,
 		&i.TradeName,
@@ -246,20 +250,21 @@ update catalog.product p set
   kind = $1::text,
   kind_by = case when p.kind is not distinct from $1::text then p.kind_by when $1::text is not null then $2::bigint end,
   kind_at = case when p.kind is not distinct from $1::text then p.kind_at when $1::text is not null then now() end,
-  was_drug = $3, legal_class = $4,
-  checked_by = case when $5::boolean then $2::bigint when not $6::boolean then p.checked_by end,
-  checked_at = case when $5::boolean then now() when not $6::boolean then p.checked_at end,
-  trade_name = $7, name_th = $8, generic_name = $9, strength_text = $10,
-  dosage_form = $11, route = $12, is_kit = $13, has_ingredient = $14,
-  ingredients_complete = $15, manufacturer = $16, registration_no = $17,
+  was_drug = $3, named_like_drug = $4, legal_class = $5,
+  checked_by = case when $6::boolean then $2::bigint when not $7::boolean then p.checked_by end,
+  checked_at = case when $6::boolean then now() when not $7::boolean then p.checked_at end,
+  trade_name = $8, name_th = $9, generic_name = $10, strength_text = $11,
+  dosage_form = $12, route = $13, is_kit = $14, has_ingredient = $15,
+  ingredients_complete = $16, manufacturer = $17, registration_no = $18,
   version = p.version + 1, updated_at = now(), updated_by = $2::bigint
-where p.id = $18
+where p.id = $19
 `
 
 type SaveProductParams struct {
 	Kind                *string
 	By                  int64
 	WasDrug             bool
+	NamedLikeDrug       bool
 	LegalClass          *string
 	Checked             bool
 	CheckAgain          bool
@@ -283,6 +288,7 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.Kind,
 		arg.By,
 		arg.WasDrug,
+		arg.NamedLikeDrug,
 		arg.LegalClass,
 		arg.Checked,
 		arg.CheckAgain,

@@ -48,3 +48,9 @@ func (*Service) ListCodes(ctx context.Context, r db.Reader) (Codes, error) {
 	}
 	return all, err
 }
+
+// IsDrugName says whether one of names is the trade name or generic name of a drug in the central data, or the name of an
+// ingredient. Capitals and double spaces do not matter. A vitamin is an ingredient too.
+func (*Service) IsDrugName(ctx context.Context, r db.Reader, names ...string) (bool, error) {
+	return drugrefdb.New(r).IsDrugName(ctx, names)
+}

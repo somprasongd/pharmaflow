@@ -52,6 +52,25 @@ func (q *Queries) FindIngredients(ctx context.Context, arg FindIngredientsParams
 	return items, nil
 }
 
+const isDrugName = `-- name: IsDrugName :one
+with typed as (select lower(regexp_replace(btrim(n), '\s+', ' ', 'g')) as name from unnest($1::text[]) n),
+  known as (
+    select r.trade_name as name from drugref.drug_registration r
+    union all select r.name_th from drugref.drug_registration r
+    union all select unnest(array[v.trade_name, v.name_th, v.generic_name]) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
+    union all select unnest(array[g.name_en, g.name_th]) from drugref.ingredient g
+    union all select a.alias from drugref.ingredient_alias a)
+select exists (select from known k join typed t on lower(regexp_replace(btrim(k.name), '\s+', ' ', 'g')) = t.name)
+`
+
+// Whether one of these is the whole name of a drug or an ingredient, whatever the capitals and spaces.
+func (q *Queries) IsDrugName(ctx context.Context, names []string) (bool, error) {
+	row := q.db.QueryRow(ctx, isDrugName, names)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listCodes = `-- name: ListCodes :many
 select 'form'::text as list, f.code from drugref.dosage_form f
 union all select 'unit', u.code from drugref.strength_unit u
