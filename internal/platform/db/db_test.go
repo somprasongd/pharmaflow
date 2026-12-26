@@ -156,6 +156,10 @@ var (
 			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_by) select 1, id, 'sellable', 5, 'receive', 'purchase.made_up:1', 'made up', 1 from stock.lot;`,
 		42: `insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by)
 			select 1, id, 'retail', 3, 10000, true, false, now(), 1 from catalog.product_unit union all select 1, id, 'member', 1, null, false, true, now(), 1 from catalog.product_unit;`,
+		43: `insert into purchase.supplier (organization_id, name, tax_id, phone, contact, address, credit_days, fda_partner_type, fda_partner_code, retired_at, retired_by, created_by, updated_by)
+				values (1, 'made up', '0999999999999', 'made up', 'made up', 'made up', 30, 'made up', 'made up', now(), 1, 1, 1);
+			insert into purchase.supplier_license (organization_id, supplier_id, license_no, expires_on, retired_at, retired_by, created_by, updated_by) select 1, id, 'made up', '2099-12-31', now(), 1, 1, 1 from purchase.supplier;
+			insert into purchase.supplier_change (organization_id, supplier_id, name, tax_id, phone, contact, address, created_by) select 1, id, 'made up before', '0999999999999', 'made up', 'made up', 'made up', 1 from purchase.supplier;`,
 	}
 )
 

@@ -77,3 +77,13 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/purchase/internal/purchasedb/queries.sql
+    gen:
+      go:
+        package: purchasedb
+        out: internal/modules/purchase/internal/purchasedb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true

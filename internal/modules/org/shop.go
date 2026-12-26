@@ -144,13 +144,9 @@ func cleanEntity(f *entityForm) (wrong wrongDetails) {
 		wrong.add("kind", "เลือกบุคคลธรรมดาหรือนิติบุคคล หรือเว้นว่างถ้าไม่ทราบ")
 	}
 	wrong.name(&f.Name)
-	if f.TaxID != nil {
-		no := taxIDOnly.Replace(plain(*f.TaxID))
-		if f.TaxID = &no; no == "" {
-			f.TaxID = nil
-		} else if !taxIDForm.MatchString(no) {
-			wrong.add("taxId", "ใส่เลขประจำตัวผู้เสียภาษี 13 หลัก หรือเว้นว่างถ้าไม่ทราบ")
-		}
+	var ok bool
+	if f.TaxID, ok = TaxID(f.TaxID); !ok {
+		wrong.add("taxId", WrongTaxID)
 	}
 	switch {
 	case f.VatRate == nil:
@@ -180,6 +176,21 @@ func (w *wrongDetails) text(field string, s **string, most int) {
 	if *s = clean; !ok {
 		w.add(field, fmt.Sprintf("ใส่ข้อความที่มีตัวอักษรหรือตัวเลข ไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
 	}
+}
+
+// WrongTaxID says what a tax number looks like.
+const WrongTaxID = "ใส่เลขประจำตัวผู้เสียภาษี 13 หลัก หรือเว้นว่างถ้าไม่ทราบ"
+
+// TaxID takes the spaces and dashes out of a tax number that a person typed. It makes nil of nothing. Not ok: not 13 digits.
+func TaxID(typed *string) (clean *string, ok bool) {
+	if typed == nil {
+		return nil, true
+	}
+	no := taxIDOnly.Replace(plain(*typed))
+	if no == "" {
+		return nil, true
+	}
+	return &no, taxIDForm.MatchString(no)
 }
 
 // Detail cleans one line that a person typed. It makes nil of nothing, or only a dash: nobody knows, or somebody took it

@@ -1,0 +1,74 @@
+package purchase
+
+import (
+	"context"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
+)
+
+type handlers struct{ s *Service }
+
+// Register adds this module's API to the server.
+func (s *Service) Register(r fiber.Router) {
+	purchaseapi.RegisterHandlers(r, purchaseapi.NewStrictHandler(handlers{s}, nil))
+}
+
+// maySee refuses who has neither right. The contract names one right for a request, so these ask here.
+func maySee(ctx context.Context) (org.Caller, error) {
+	who := org.CallerOf(ctx)
+	if !who.May(org.ReceiveGoods) && !who.May(org.PaySuppliers) {
+		return who, org.ErrForbidden
+	}
+	return who, nil
+}
+
+func (h handlers) ListSuppliers(ctx context.Context, r purchaseapi.ListSuppliersRequestObject) (purchaseapi.ListSuppliersResponseObject, error) {
+	who, err := maySee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.s.suppliers(ctx, who.Actor, r.Params)
+	return purchaseapi.ListSuppliers200JSONResponse(page), err
+}
+
+func (h handlers) GetSupplier(ctx context.Context, r purchaseapi.GetSupplierRequestObject) (purchaseapi.GetSupplierResponseObject, error) {
+	who, err := maySee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	one, err := h.s.supplier(ctx, who.Actor, r.Id)
+	return purchaseapi.GetSupplier200JSONResponse(one), err
+}
+
+func (h handlers) AddSupplier(ctx context.Context, r purchaseapi.AddSupplierRequestObject) (purchaseapi.AddSupplierResponseObject, error) {
+	added, err := h.s.addSupplier(ctx, org.CallerOf(ctx).Actor, purchaseapi.SupplierDetails(*r.Body))
+	return purchaseapi.AddSupplier200JSONResponse(added), err
+}
+
+func (h handlers) ChangeSupplier(ctx context.Context, r purchaseapi.ChangeSupplierRequestObject) (purchaseapi.ChangeSupplierResponseObject, error) {
+	return purchaseapi.ChangeSupplier204Response{}, h.s.changeSupplier(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.Version, r.Body.Details)
+}
+
+func (h handlers) ChangeCreditDays(ctx context.Context, r purchaseapi.ChangeCreditDaysRequestObject) (purchaseapi.ChangeCreditDaysResponseObject, error) {
+	return purchaseapi.ChangeCreditDays204Response{}, h.s.changeCreditDays(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.Version, r.Body.CreditDays)
+}
+
+func (h handlers) RetireSupplier(ctx context.Context, r purchaseapi.RetireSupplierRequestObject) (purchaseapi.RetireSupplierResponseObject, error) {
+	return purchaseapi.RetireSupplier204Response{}, h.s.retire(ctx, org.CallerOf(ctx).Actor, r.Id, true)
+}
+
+func (h handlers) ResumeSupplier(ctx context.Context, r purchaseapi.ResumeSupplierRequestObject) (purchaseapi.ResumeSupplierResponseObject, error) {
+	return purchaseapi.ResumeSupplier204Response{}, h.s.retire(ctx, org.CallerOf(ctx).Actor, r.Id, false)
+}
+
+func (h handlers) AddSupplierLicense(ctx context.Context, r purchaseapi.AddSupplierLicenseRequestObject) (purchaseapi.AddSupplierLicenseResponseObject, error) {
+	id, err := h.s.addLicense(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+	return purchaseapi.AddSupplierLicense200JSONResponse{Id: id}, err
+}
+
+func (h handlers) RetireSupplierLicense(ctx context.Context, r purchaseapi.RetireSupplierLicenseRequestObject) (purchaseapi.RetireSupplierLicenseResponseObject, error) {
+	return purchaseapi.RetireSupplierLicense204Response{}, h.s.retireLicense(ctx, org.CallerOf(ctx).Actor, r.Id, r.License)
+}

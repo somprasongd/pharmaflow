@@ -1398,6 +1398,177 @@ export interface CentralItemsCopied {
 }
 
 /**
+ * What is not there or null is not known
+ */
+export interface SupplierAdd {
+  /** Up to 200 characters. No other supplier of the group has it, whatever its spaces and case */
+  name: string;
+  /**
+     * 13 digits. Of a person it is the number of the ID card
+     * @nullable
+     */
+  taxId?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /**
+     * Whom to call there
+     * @nullable
+     */
+  contact?: string | null;
+  /** @nullable */
+  address?: string | null;
+  /**
+     * Both as the Track and Trace system of the FDA shows them
+     * @nullable
+     */
+  fdaPartnerType?: string | null;
+  /** @nullable */
+  fdaPartnerCode?: string | null;
+}
+
+/**
+ * Null: not known
+ */
+export interface SupplierDetails {
+  /** Up to 200 characters. No other supplier of the group has it, whatever its spaces and case */
+  name: string;
+  /**
+     * 13 digits. Of a person it is the number of the ID card
+     * @nullable
+     */
+  taxId: string | null;
+  /** @nullable */
+  phone: string | null;
+  /**
+     * Whom to call there
+     * @nullable
+     */
+  contact: string | null;
+  /** @nullable */
+  address: string | null;
+  /**
+     * Both as the Track and Trace system of the FDA shows them
+     * @nullable
+     */
+  fdaPartnerType: string | null;
+  /** @nullable */
+  fdaPartnerCode: string | null;
+}
+
+export interface SupplierAdded {
+  id: number;
+  /** false: it was there, and nothing that was sent is saved */
+  isNew: boolean;
+  /** true: it was there and is not used any more. Ask before it is used again */
+  isRetired: boolean;
+}
+
+export interface SupplierChange {
+  /** Of Supplier */
+  version: number;
+  details: SupplierDetails;
+}
+
+export interface CreditDaysChange {
+  /** Of Supplier */
+  version: number;
+  /**
+     * 0 to 365. 0: paid at once. Null: not known
+     * @nullable
+     */
+  creditDays: number | null;
+}
+
+/**
+ * Of the licences in use, by the Thai day of today. valid: one of them holds. missing: there is none. expiry_unknown: none is known to hold, and one has no day. Only a warning: it stops nothing
+ */
+export type LicenseStatus = typeof LicenseStatus[keyof typeof LicenseStatus];
+
+
+export const LicenseStatus = {
+  LicenseValid: 'valid',
+  LicenseExpired: 'expired',
+  LicenseMissing: 'missing',
+  LicenseExpiryUnknown: 'expiry_unknown',
+} as const;
+
+export interface SupplierLicense {
+  id: number;
+  /** As it was typed */
+  licenseNo: string;
+  /**
+     * Such as 2026-12-31: the last day on which it holds. Null: not known
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** By the Thai day of today. false also when expiresOn is null, which does not say that it holds */
+  isExpired: boolean;
+  /** true: it does not count, and is here to look back */
+  isRetired: boolean;
+}
+
+export interface Supplier {
+  id: number;
+  version: number;
+  details: SupplierDetails;
+  /**
+     * 0: paid at once. Null: not known
+     * @nullable
+     */
+  creditDays: number | null;
+  isRetired: boolean;
+  licenseStatus: LicenseStatus;
+  licenses: SupplierLicense[];
+}
+
+export interface SupplierLicenseAdd {
+  /** As the licence says, up to 100 characters */
+  licenseNo: string;
+  /**
+     * Such as 2026-12-31. Null: not known
+     * @nullable
+     */
+  expiresOn: string | null;
+}
+
+export interface SupplierLicenseAdded {
+  id: number;
+}
+
+/**
+ * incomplete: missing or expiry_unknown
+ */
+export type LicenseFilter = typeof LicenseFilter[keyof typeof LicenseFilter];
+
+
+export const LicenseFilter = {
+  FilterIncomplete: 'incomplete',
+  FilterExpired: 'expired',
+} as const;
+
+/**
+ * Null: not known
+ */
+export interface SupplierInList {
+  id: number;
+  name: string;
+  /** @nullable */
+  taxId: string | null;
+  /** @nullable */
+  phone: string | null;
+  /** @nullable */
+  creditDays: number | null;
+  isRetired: boolean;
+  licenseStatus: LicenseStatus;
+}
+
+export interface SupplierPage {
+  suppliers: SupplierInList[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
+/**
  * The request failed
  */
 export type ProblemResponse = Problem;
@@ -1477,6 +1648,23 @@ export type FindCentralItemsParams = {
   q: string;
   /**
    * next of the answer before, with the same q
+   * @maxLength 30
+   */
+  page?: string;
+};
+
+export type ListSuppliersParams = {
+  /**
+   * Up to 10 words. Each is in the name, whatever its spaces and case, or in the tax number
+   * @maxLength 100
+   */
+  q?: string;
+  /** Without it: whatever their licences */
+  license?: LicenseFilter;
+  /** true: only those that are not used any more. Without it: only those in use */
+  retired?: boolean;
+  /**
+   * next of the answer before, with the same filters
    * @maxLength 30
    */
   page?: string;

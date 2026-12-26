@@ -19,6 +19,8 @@ var untraced = map[string]string{
 	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
+	"purchase.supplier_change: insert": "the row itself says who and when. Only purchase.keep_old_supplier writes it, with every change of what it holds (BUY-03/S16)",
+
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
 	"platform.file_loose: insert update delete": "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
 	"platform.file_claim: insert update delete": "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",
@@ -183,6 +185,17 @@ var shown = map[string]string{
 	"catalog.shop_product.reorder_point": "how many",
 	"catalog.shop_product.suspended":     "about the product",
 
+	"purchase.supplier.credit_days":         "how many days the shop has to pay",
+	"purchase.supplier.fda_partner_type":    "one of the words of the FDA",
+	"purchase.supplier.fda_partner_code":    "the code of a business at the FDA",
+	"purchase.supplier.retired_at":          "when",
+	"purchase.supplier.retired_by":          "a number: who stopped using it",
+	"purchase.supplier_license.supplier_id": "a number",
+	"purchase.supplier_license.license_no":  "the licence of a business to sell, make or import drugs. Not the number of a pharmacist",
+	"purchase.supplier_license.expires_on":  "the date on a licence",
+	"purchase.supplier_license.retired_at":  "when",
+	"purchase.supplier_license.retired_by":  "a number: who stopped using it",
+
 	"stock.lot.product_id": "a number",
 	"stock.lot.lot_no":     "the number on a pack, not about a person",
 	"stock.lot.mfg_date":   "the date on a pack",
@@ -232,6 +245,19 @@ var hidden = map[string]string{
 	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
+
+	"purchase.supplier.name":               "may be the name of a person, old value in purchase.supplier_change",
+	"purchase.supplier.name_key":           "PostgreSQL makes it from the name",
+	"purchase.supplier.tax_id":             "may be the number of an ID card, old value in purchase.supplier_change",
+	"purchase.supplier.phone":              "may be of a person, old value in purchase.supplier_change",
+	"purchase.supplier.contact":            "the name of a person, old value in purchase.supplier_change",
+	"purchase.supplier.address":            "may be where a person lives, old value in purchase.supplier_change",
+	"purchase.supplier_change.supplier_id": "a number. Only purchase.keep_old_supplier writes it",
+	"purchase.supplier_change.name":        "may be the name of a person. Only purchase.keep_old_supplier writes it",
+	"purchase.supplier_change.tax_id":      "may be the number of an ID card. Only purchase.keep_old_supplier writes it",
+	"purchase.supplier_change.phone":       "may be of a person. Only purchase.keep_old_supplier writes it",
+	"purchase.supplier_change.contact":     "the name of a person. Only purchase.keep_old_supplier writes it",
+	"purchase.supplier_change.address":     "may be where a person lives. Only purchase.keep_old_supplier writes it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
 	"platform.file_object.is_health_data": "PostgreSQL makes it from the kind",

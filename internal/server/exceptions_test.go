@@ -28,6 +28,8 @@ var onPerson = map[string]string{
 	"GET /api/products":          "what the shop has, for the page that sells. No cost, and nothing that only who edits products needs (PRD-01/S7)",
 	"GET /api/pending":           "only the kinds of work that the caller has every right for: report leaves out the others with their number (SYS-07/S5)",
 	"GET /api/products/:id/lots": "which lot goes first, for who takes it from the shelf. The cost is only there for who may see it (STK-01/S8)",
+	"GET /api/suppliers":         "for either of two rights, and a contract names only one: the module asks for receive-goods or pay-suppliers and refuses everybody else (BUY-03/S14)",
+	"GET /api/suppliers/:id":     "as GET /api/suppliers (BUY-03/S14)",
 	"POST /api/device/lock":      "ends only what you opened on this device",
 	"POST /api/device/active":    "says that you are still there, on this device",
 

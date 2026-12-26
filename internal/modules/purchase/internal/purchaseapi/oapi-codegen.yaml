@@ -1,0 +1,8 @@
+package: purchaseapi
+output: internal/modules/purchase/internal/purchaseapi/purchaseapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [purchase]
