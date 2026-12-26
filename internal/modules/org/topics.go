@@ -135,11 +135,21 @@ func readTopics(ctx context.Context, r db.Reader) ([]topicState, error) {
 }
 
 // CountUnconfirmed is how many topics the shop of the transaction has opened and nobody has confirmed, for the list of
-// pending work. It only shows that: no rule of the program may ask it.
-func CountUnconfirmed(ctx context.Context, r db.Reader) (n int64, err error) {
+// pending work. It only shows that: no rule of the program may ask it. Without those of CountUnconfirmedClinical.
+func CountUnconfirmed(ctx context.Context, r db.Reader) (int64, error) {
+	return countUnconfirmed(ctx, r, false)
+}
+
+// CountUnconfirmedClinical is the same for those whose answer a pharmacist saves, with their PIN on the screen of who
+// manages the shop. So other rights are needed for them: see decide.
+func CountUnconfirmedClinical(ctx context.Context, r db.Reader) (int64, error) {
+	return countUnconfirmed(ctx, r, true)
+}
+
+func countUnconfirmed(ctx context.Context, r db.Reader, clinical bool) (n int64, err error) {
 	all, err := readTopics(ctx, r)
-	for _, now := range all {
-		if confirmed, _ := confirms(now.answers); now.Enabled && !confirmed {
+	for i, now := range all {
+		if confirmed, _ := confirms(now.answers); now.Enabled && !confirmed && topics[i].clinical == clinical {
 			n++
 		}
 	}

@@ -18,7 +18,7 @@ type Source struct {
 	OpenAt string // the page of the web app where it is done
 	Urgent bool   // something cannot go on until it is done
 
-	// Needs are the rights to do this work. Who lacks one does not hear of it. Without any, nobody does.
+	// Needs are the rights to do this work. Who lacks one does not hear of it.
 	Needs []org.Right
 
 	// Count is how many there are now in the shop of the transaction. Nothing is kept about the work, so it is gone when
@@ -33,7 +33,7 @@ var patience = 5 * time.Second
 func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.PendingWork {
 	out := []reportapi.PendingWork{}
 	for _, one := range s.sources {
-		if len(one.Needs) == 0 || slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !who.May(r) }) {
+		if slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !who.May(r) }) {
 			continue
 		}
 		work := reportapi.PendingWork{Kind: one.Kind, Title: one.Title, IsUrgent: one.Urgent, OpenAt: one.OpenAt}

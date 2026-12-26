@@ -43,7 +43,6 @@ func TestPending(t *testing.T) {
 		Source{Kind: "test.half", Needs: sell, Count: func(context.Context, db.Reader) (int64, error) { return 7, errors.New("made up") }},
 		Source{Kind: "test.slow", Needs: sell, Count: asks("select 1 from pg_sleep(60)")},
 		Source{Kind: "test.owner", Needs: []org.Right{"sell", org.ManageShop}, Count: asks("select 4")},
-		Source{Kind: "test.forgotten", Count: asks("select 5")},
 		Source{Kind: "test.urgent", Urgent: true, Needs: sell, Count: asks("select 6")},
 	)
 	sees := func(staff int64) string {
@@ -80,6 +79,30 @@ func TestPending(t *testing.T) {
 	for _, kind := range []string{"test.broken", "test.half", "test.slow"} {
 		if strings.Count(said, kind) != 1 {
 			t.Errorf("SYS-07/S7 the log does not name %s once: %s", kind, said)
+		}
+	}
+}
+
+func TestWrongSources(t *testing.T) {
+	good := Source{Kind: "test.good", Needs: []org.Right{"sell"}, Count: asks("select 1")}
+	refused := func(sources ...Source) (yes bool) {
+		defer func() { yes = recover() != nil }()
+		New(nil, sources...)
+		return false
+	}
+	other := good
+	other.Kind = "test.other"
+	if refused(good, other) {
+		t.Error("SYS-07/S10 refuses good ones")
+	}
+	for what, change := range map[string]func(*Source){
+		"no right": func(s *Source) { s.Needs = nil }, "no such right": func(s *Source) { s.Needs = []org.Right{"sell", "sel"} }, "no kind": func(s *Source) { s.Kind = "" },
+		"a kind that the log hides": func(s *Source) { s.Kind = "test.my-kind" }, "the same kind": func(s *Source) { s.Kind = good.Kind }, "no count": func(s *Source) { s.Count = nil },
+	} {
+		wrong := other
+		change(&wrong)
+		if !refused(good, wrong) {
+			t.Errorf("SYS-07/S10 takes one with %s", what)
 		}
 	}
 }
