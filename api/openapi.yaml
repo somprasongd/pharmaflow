@@ -604,6 +604,36 @@ paths:
               schema: { $ref: "#/components/schemas/ProductAdded" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/product-choices:
+    get:
+      tags: [catalog]
+      operationId: listProductChoices
+      x-permission: edit-products
+      summary: The codes that a product can have, as the central data and the program know them
+      responses:
+        "200":
+          description: Each list in the order to show it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductChoices" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/ingredients:
+    get:
+      tags: [catalog]
+      operationId: findIngredients
+      x-permission: edit-products
+      summary: Ingredients of the central register by a part of any of their names, those that begin with it first
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: At most 20
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IngredientsFound" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}:
     get:
       tags: [catalog]
@@ -1175,9 +1205,37 @@ components:
         strengthUnit: { type: [string, "null"], description: A code of the central data }
         perAmount: { type: [string, "null"], description: "5 for 125 mg in 5 mL. Null: in one of the base unit" }
         perUnit: { type: [string, "null"], description: A code of the central data }
+    ProductChoice:
+      type: object
+      required: [code, nameTh]
+      properties:
+        code: { type: string }
+        nameTh: { type: [string, "null"], description: "Null: the central data has no Thai name for it" }
+    ProductChoices:
+      type: object
+      required: [dosageForms, routes, legalClasses, strengthUnits]
+      properties:
+        dosageForms: { type: array, items: { $ref: "#/components/schemas/ProductChoice" } }
+        routes: { type: array, items: { $ref: "#/components/schemas/ProductChoice" } }
+        legalClasses: { type: array, items: { $ref: "#/components/schemas/ProductChoice" } }
+        strengthUnits: { type: array, items: { $ref: "#/components/schemas/ProductChoice" } }
+    IngredientFound:
+      type: object
+      required: [code, name, nameTh, foundAs]
+      properties:
+        code: { type: string, description: The number in the register }
+        name: { type: string, description: In English }
+        nameTh: { type: [string, "null"] }
+        foundAs: { type: [string, "null"], description: "The other name that was found, such as one of its salts. Null: one of the two above" }
+    IngredientsFound:
+      type: object
+      required: [ingredients, hasMore]
+      properties:
+        ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientFound" } }
+        hasMore: { type: boolean, description: "There are more than these: type more of the name" }
     Product:
       type: object
-      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, shop]
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, shop]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
@@ -1189,6 +1247,7 @@ components:
           items: { $ref: "#/components/schemas/CannotSell" }
         needsPharmacist: { type: boolean, description: "A pharmacist has to look at it, also when it can be sold until then" }
         checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed" }
+        checkedBy: { type: [string, "null"], description: "The name of who confirmed it, as it is now. Null: nobody has" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]

@@ -3,7 +3,7 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
-select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.checked_by, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell

@@ -19,7 +19,10 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-const drugKind = "drug"
+const (
+	drugKind     = "drug"
+	unknownClass = "unknown" // in the central list, but "look at the registration" is no class
+)
 
 // The database has the same two lists. There is no kind for tobacco or alcohol (docs/design/04).
 var (
@@ -38,6 +41,7 @@ type product struct {
 	version    int32
 	wasDrug    bool // somebody made something else of a drug, and no pharmacist has looked
 	checkedAt  *time.Time
+	checkedBy  *string // the name of the pharmacist
 	details    catalogapi.ProductDetails
 	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
 	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
@@ -98,6 +102,9 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	}
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
+		if p.checkedBy, err = org.NameOf(ctx, r, *row.CheckedBy); err != nil {
+			return p, err
+		}
 	}
 	for _, i := range items {
 		one := catalogapi.ProductIngredient{Name: &i.SubstanceName, Strength: orNil(i.Strength), StrengthUnit: i.StrengthUnit, PerAmount: orNil(i.PerAmount), PerUnit: i.PerUnit}
@@ -292,8 +299,8 @@ func (w *wrongDetails) code(field string, s **string, known func(string) bool) {
 }
 
 // number is a number with its unit: both or none.
-func (w *wrongDetails) number(field, unitField string, n, unit **string, units map[string]bool) {
-	w.code(unitField, unit, func(c string) bool { return units[c] })
+func (w *wrongDetails) number(field, unitField string, n, unit **string, units []drugref.Choice) {
+	w.code(unitField, unit, func(c string) bool { return drugref.Has(units, c) })
 	if *n != nil && strings.TrimSpace(**n) == "" {
 		*n = nil
 	}
@@ -334,10 +341,10 @@ func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDe
 	wrong.text("manufacturer", &d.Manufacturer, 200)
 	wrong.text("registrationNo", &d.RegistrationNo, 100)
 	wrong.needed("baseUnit", &d.BaseUnit, 50)
-	wrong.code("dosageForm", &d.DosageForm, func(c string) bool { return lists.DosageForms[c] })
+	wrong.code("dosageForm", &d.DosageForm, func(c string) bool { return drugref.Has(lists.DosageForms, c) })
 	wrong.code("route", &d.Route, func(c string) bool { return slices.Contains(routes, c) })
 	wrong.code("kind", &d.Kind, func(c string) bool { return slices.Contains(kinds, c) })
-	wrong.code("legalClass", &d.LegalClass, func(c string) bool { return lists.LegalClasses[c] && c != "unknown" }) // "look at the registration" is no class
+	wrong.code("legalClass", &d.LegalClass, func(c string) bool { return c != unknownClass && drugref.Has(lists.LegalClasses, c) })
 	isDrug := d.Kind != nil && *d.Kind == drugKind
 	switch {
 	case !isDrug && d.LegalClass != nil:

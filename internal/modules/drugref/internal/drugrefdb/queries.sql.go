@@ -7,6 +7,8 @@ package drugrefdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const findIngredients = `-- name: FindIngredients :many
@@ -72,16 +74,19 @@ func (q *Queries) IsDrugName(ctx context.Context, names []string) (bool, error) 
 }
 
 const listCodes = `-- name: ListCodes :many
-select 'form'::text as list, f.code from drugref.dosage_form f
-union all select 'unit', u.code from drugref.strength_unit u
-union all select 'class', c.code from drugref.legal_class c
+select 'form'::text as list, f.code, f.name_th::text as name_th, 0 as sort from drugref.dosage_form f
+union all select 'unit', u.code, '', 0 from drugref.strength_unit u
+union all select 'class', c.code, c.name_th, c.rank from drugref.legal_class c order by 1, sort, name_th, code
 `
 
 type ListCodesRow struct {
-	List string
-	Code string
+	List   string
+	Code   string
+	NameTh string
+	Sort   int32
 }
 
+// In the order to show them. No name in Thai: an empty text.
 func (q *Queries) ListCodes(ctx context.Context) ([]ListCodesRow, error) {
 	rows, err := q.db.Query(ctx, listCodes)
 	if err != nil {
@@ -91,7 +96,65 @@ func (q *Queries) ListCodes(ctx context.Context) ([]ListCodesRow, error) {
 	var items []ListCodesRow
 	for rows.Next() {
 		var i ListCodesRow
-		if err := rows.Scan(&i.List, &i.Code); err != nil {
+		if err := rows.Scan(
+			&i.List,
+			&i.Code,
+			&i.NameTh,
+			&i.Sort,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchIngredients = `-- name: SearchIngredients :many
+with names as (
+    select i.id, i.name_en as name from drugref.ingredient i
+    union all select i.id, i.name_th from drugref.ingredient i where i.name_th is not null
+    union all select a.ingredient_id, a.alias from drugref.ingredient_alias a),
+  found as (
+    select distinct on (g.id) g.id, g.code, g.name_en, g.name_th, n.name, n.id = g.id and n.name in (g.name_en, coalesce(g.name_th, '')) as is_own,
+      starts_with(lower(n.name), lower($1::text)) as is_first
+    from names n join drugref.ingredient_main m on m.id = n.id join drugref.ingredient g on g.id = m.main_id
+    where strpos(lower(n.name), lower($1::text)) > 0
+    order by g.id, is_own desc, is_first desc, n.name)
+select f.code, f.name_en, f.name_th, case when f.is_own then '' else f.name end::text as found_as from found f
+order by f.is_first desc, lower(f.name_en), f.id limit $2::integer
+`
+
+type SearchIngredientsParams struct {
+	Typed string
+	Most  int32
+}
+
+type SearchIngredientsRow struct {
+	Code    string
+	NameEn  string
+	NameTh  pgtype.Text
+	FoundAs string
+}
+
+// By a part of any name. One that was merged is found as its main one. found_as is empty when it was one of the two names.
+func (q *Queries) SearchIngredients(ctx context.Context, arg SearchIngredientsParams) ([]SearchIngredientsRow, error) {
+	rows, err := q.db.Query(ctx, searchIngredients, arg.Typed, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchIngredientsRow
+	for rows.Next() {
+		var i SearchIngredientsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.NameEn,
+			&i.NameTh,
+			&i.FoundAs,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
