@@ -82,6 +82,12 @@ test('SYS-06/S38 what nobody knows is written out, and what was not set too', as
   expect(table()[0]![3]).toContain('ก่อนนั้นใช้ค่าเริ่มต้น')
 })
 
+test('SYS-06/S38 a device that was not revoked yet says so, not that nobody knows', async () => {
+  const revoked = (before: string | null, after: string | null) => [field('เพิกถอนเมื่อ', before, after, { type: 'time' })]
+  await open(save('เพิกถอนเครื่อง', { rows: [row({ kind: 'device', label: 'เครื่อง', change: 'insert', fields: revoked(null, null) }), row({ kind: 'device', label: 'เครื่อง', fields: revoked(null, '2026-12-26T03:00:00Z') })] }))
+  expect(details()).toEqual(['เพิกถอนเมื่อ: ยังไม่มี', 'เพิกถอนเมื่อ: ยังไม่มี → 26 ธ.ค. 2569 10:00'])
+})
+
 const codes = [field('ก', 'owner', 'x-role', { type: 'role' }), field('ข', 'refund', 'x-right', { type: 'right' }), field('ค', 'pandan', '7', { type: 'setting' }), field('ง', 'dark', 'x-mode', { type: 'colorMode' }), field('จ', 'true', 'false', { type: 'yesNo' }), field('ฉ', 'a', 'b', { type: 'x-type' as 'text' })]
 test('SYS-06/S39 known codes are Thai words, and the others stay as they are', async () => {
   await open(save('แก้', { rows: [row({ fields: codes }), row({ change: 'x-change' as 'update', kind: 'x-kind' as 'shop', label: 'ของใหม่' }), row({ change: 'insert', fields: [field('ก', null, 'owner', { type: 'role' })] }), row({ change: 'delete', fields: [field('ก', 'owner', null, { type: 'role' })] }), row({ change: 'event', kind: 'staff', label: 'พนักงาน', name: 'สมมติ หนึ่ง' })] }))
@@ -96,8 +102,10 @@ test('SYS-06/S39 without the names of the rights: their codes', async () => {
 })
 
 test('SYS-06/S40 it says what is not here, that names are those of now, and what the system is', async () => {
-  await open(save('ให้เครื่องออก', { who: null, isSystem: true }))
-  expect(table()[0]![1]).toBe('ระบบเครื่อง: หน้าร้าน')
+  await open(save('ให้เครื่องออก', { who: null, isSystem: true }), save('แก้ข้อมูลร้าน', { who: 'ระบบ' }))
+  expect(table().map((each) => each[1])).toEqual(['ระบบเครื่อง: หน้าร้าน', 'ระบบเครื่อง: หน้าร้าน'])
+  // A person can have that name too.
+  expect([...document.querySelectorAll('tbody tr')].map((each) => each.querySelector('[data-system]') !== null)).toEqual([true, false])
   for (const part of [/ยังดูที่นี่ไม่ได้.*นิติบุคคล.*VAT.*PIN.*ไฟล์/, /ชื่อที่ใช้อยู่ตอนนี้/, /“ระบบ”.*เบราว์เซอร์.*สาขาอื่น/]) expect(text()).toMatch(part)
 })
 

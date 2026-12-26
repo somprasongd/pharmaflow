@@ -39,7 +39,7 @@ export function Trace({ isOpen }: { isOpen: boolean }) {
       <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
         <li>ยังดูที่นี่ไม่ได้: การแก้ข้อมูลผู้เสียภาษีหรือนิติบุคคลและ VAT · ชื่อ เลขใบประกอบ การเห็นบิล และการปิดหรือเปิดใช้งานของพนักงาน · การออกรหัสและตั้ง PIN · การแก้ที่มีไฟล์แนบ</li>
         <li>ชื่อคนและชื่อเครื่องเป็นชื่อที่ใช้อยู่ตอนนี้ อาจไม่ตรงกับชื่อตอนที่แก้</li>
-        <li>“ระบบ” คือโปรแกรมทำเอง ไม่ใช่คนในสาขานี้กด เช่น เจ้าของนำเบราว์เซอร์ที่เคยใช้กับสาขานี้ไปเข้าใช้สาขาอื่น โปรแกรมจึงให้เครื่องของสาขานี้ออกจากการเข้าใช้ เข้าใช้ร้านที่เครื่องนั้นใหม่ได้</li>
+        <li>“ระบบ” ในกรอบ คือโปรแกรมทำเอง ไม่ใช่คนในสาขานี้กด (ไม่มีกรอบคือชื่อคน) เช่น เจ้าของนำเบราว์เซอร์ที่เคยใช้กับสาขานี้ไปเข้าใช้สาขาอื่น โปรแกรมจึงให้เครื่องของสาขานี้ออกจากการเข้าใช้ เข้าใช้ร้านที่เครื่องนั้นใหม่ได้</li>
       </ul>
       {!saves && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {!isFetchNextPageError && problem}
@@ -59,7 +59,7 @@ const column = columnsOf<TraceSave & { key: string }>()
 const columnsWith = (rights: RightInfo[]) => column.columns([
   column.accessor('at', { header: 'เมื่อ', cell: ({ getValue }) => <span className="md:whitespace-nowrap">{formatDateTime(getValue())}</span> }),
   column.display({ id: 'who', header: 'ใคร', cell: ({ row: { original: { who, isSystem, device } } }) => (
-    <span className="wrap-anywhere">{isSystem ? 'ระบบ' : who || UNKNOWN}<span className="block text-sm text-muted-foreground">เครื่อง: {device || UNKNOWN}</span></span>
+    <span className="wrap-anywhere">{isSystem ? <span data-system className="rounded-sm border px-1">ระบบ</span> : who || UNKNOWN}<span className="block text-sm text-muted-foreground">เครื่อง: {device || UNKNOWN}</span></span>
   ) }),
   column.display({ id: 'did', header: whole('ทำอะไร'), cell: ({ row: { original: { did } } }) => did.map(({ sentence, reason }) => (
     <span key={`${sentence} ${reason}`} className="block wrap-anywhere">{sentence}{reason && <span className="block text-sm text-muted-foreground">เหตุผล: {reason}</span>}</span>
@@ -95,8 +95,8 @@ function valuesOf({ type, isKept, before, after }: TraceField, change: string, r
 
 /** A code that has no words here stays as it is. */
 function inWords(type: string, value: string | null, rights: RightInfo[]) {
-  // The last day of a role, as the form for staff says it, and the colour mode of a device: nothing there means something.
-  if (!value) return type === 'day' ? 'ไม่มีกำหนด' : type === 'colorMode' ? 'ยังไม่ได้ตั้ง' : UNKNOWN
+  // The last day of a role, as the form for staff says it, the colour mode of a device, and when it was revoked: nothing there means something.
+  if (!value) return type === 'day' ? 'ไม่มีกำหนด' : type === 'colorMode' ? 'ยังไม่ได้ตั้ง' : type === 'time' ? 'ยังไม่มี' : UNKNOWN
   switch (type) {
     case 'day': return formatDate(value)
     case 'time': return formatDateTime(value)
