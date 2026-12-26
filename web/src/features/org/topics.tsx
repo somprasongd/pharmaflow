@@ -29,7 +29,9 @@ const answers: [UnconfirmedAnswerKind, string][] = [['can', 'ทำได้'], 
 const aboutPin = ['wrong_pin', 'pin_paused', 'no_pin', 'not_pharmacist', 'not_found']
 const unsure = 'ไม่ได้คำตอบจากเซิร์ฟเวอร์ ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่'
 const lookFirst = (now?: UnconfirmedTopic) => (now ? 'โหลดสถานะตอนนี้มาแล้ว ดูก่อนกดอีกครั้ง' : 'โหลดสถานะตอนนี้ไม่ได้ กด “ลองใหม่” ด้านบนเพื่อดูก่อน')
-const done = (title: string, now?: UnconfirmedTopic): Said => (now ? { title, version: now.version } : { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่โหลดสถานะตอนนี้ไม่ได้', text: 'กด “ลองใหม่” ด้านบนเพื่อดู' })
+const changedSince: Said = { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่มีคนเปลี่ยนเรื่องนี้ต่อจากนั้น', text: 'ดูสถานะตอนนี้ด้านบน' }
+/** isOpen: what it has to be now, or somebody else was quicker than the loading. */
+const done = (title: string, now?: UnconfirmedTopic, isOpen = now?.isOpen): Said => (now ? (now.isOpen === isOpen ? { title, version: now.version } : changedSince) : { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่โหลดสถานะตอนนี้ไม่ได้', text: 'กด “ลองใหม่” ด้านบนเพื่อดู' })
 
 const notKnown = 'border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground'
 
@@ -42,6 +44,7 @@ export function Topics({ isOpen }: { isOpen: boolean }) {
     <>
       {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="unknown" title="ไม่ทราบว่าเรื่องใดเปิดหรือปิดอยู่" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>}
+      {data && <p className="text-muted-foreground">โปรแกรมยังไม่มีงานขาย การเปิดหรือปิดจะมีผลเมื่อมีงานขาย</p>}
       {data?.map((topic) => <Topic key={topic.key} topic={topic} isUnknown={!!error} onReload={onReload} />)}
     </>
   )
@@ -90,7 +93,7 @@ function Topic({ topic, isUnknown, onReload }: TopicProps) {
     const result = await ask(() => closeUnconfirmed({ key }, inTime()))
     if (!result) return
     const { refused, now } = result
-    setSaid(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now))
+    setSaid(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now, false))
   }
   return (
     <article aria-labelledby={id} className="flex flex-col gap-3 border-t border-border pt-4">
@@ -160,7 +163,7 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
   const [reason, setReason] = useState('')
 
   function onResult({ refused, isUnsure, now }: Result) {
-    if (!refused) onEnd(done('เปิดแล้ว', now))
+    if (!refused) onEnd(done('เปิดแล้ว', now, true))
     else if (isUnsure) onEnd({ kind: 'unknown', title: unsure, text: lookFirst(now) })
     else if (['changed', 'already_open', 'answered_no'].includes(refused.code)) onEnd({ kind: 'block', title: refused.code === 'changed' ? 'มีคนแก้เรื่องนี้ไปก่อน' : refused.message, text: `ครั้งนี้ไม่ได้เปิด ${lookFirst(now)}` })
     else return refused

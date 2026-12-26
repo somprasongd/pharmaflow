@@ -93,6 +93,7 @@ async function askPharmacist() {
 test('SYS-09/S33 every topic says what holds, that it is not confirmed, and the last answer', async () => {
   stored = [topic('price', { ...opened, ...answered({ answer: 'conditional', condition: 'สมมติ เงื่อนไข' }) }), topic('drug', answered({ letterNo: 'สมมติ 1/2569' })), topic('new')]
   await open()
+  expect(text()).toContain('จะมีผลเมื่อมีงานขาย')
   for (const words of ['เปิดอยู่', 'ยังไม่ยืนยัน', 'เปิดโดย สมมติ เจ้าของ', '26 ธ.ค. 2569', 'เหตุผล: สมมติ เหตุผล', 'มีเงื่อนไข', 'สมมติ เงื่อนไข', 'สมมติ เจ้าหน้าที่', '31 ม.ค. 2569', 'เลขที่หนังสือ: ไม่ทราบ']) expect(row()).toContain(words)
   for (const words of ['ปิดอยู่', 'ยังไม่ยืนยัน', 'สมมติ ตอนปิด', 'ทำได้', 'เลขที่หนังสือ: สมมติ 1/2569']) expect(row(1)).toContain(words)
   expect(row(2)).toContain('ยังไม่มีคำตอบ')
@@ -181,6 +182,20 @@ test('SYS-09/S36 closing asks nothing and is sent once, and what may not be done
   expect([row().includes('ปิดอยู่'), document.activeElement?.textContent]).toEqual([true, 'ปิดแล้ว'])
   expect(row(1)).toContain('คำตอบล่าสุดคือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่')
   expect(buttons().find((each) => each.getAttribute('aria-label') === 'เปิด สมมติ drug')!.disabled).toBe(true)
+})
+
+test.each(['ปิด', 'เปิด'])('SYS-09/S36 somebody else was quicker after %s: it is not said to be done', async (what) => {
+  const [before, path] = what === 'ปิด' ? [opened, toClose] : [{}, toOpen]
+  stored = [topic('price', before)]
+  await open()
+  // The other device puts it back before what holds now is loaded.
+  does[path] = () => { stored = [topic('price', { ...before, version: 3 })] }
+  await push(`${what} สมมติ price`)
+  if (what === 'เปิด') {
+    await fill('เหตุผลที่เปิด', 'สมมติ')
+    await push('เปิดเรื่องนี้')
+  }
+  expect([sent.length, row().includes(what === 'ปิด' ? 'เปิดอยู่' : 'ปิดอยู่'), row().includes('แต่มีคนเปลี่ยนเรื่องนี้ต่อจากนั้น'), row().includes(`${what}แล้ว`)]).toEqual([1, true, true, false])
 })
 
 test('SYS-09/S37 an answer with its condition, the day in Thai, and that it confirms nothing yet', async () => {
