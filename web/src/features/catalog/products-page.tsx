@@ -1,5 +1,6 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import type { ProductStatus, ProductToSell } from '@/api/api.gen.schemas'
 import { getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { Button } from '@/ui/button'
@@ -9,27 +10,26 @@ import { SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { ProductDialog } from './product-dialog'
+import { ProductForm } from './product-form'
+import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
-/** Long enough that a word is typed in one go, and too short to be noticed. */
-const pause = 250
-
 /** Everybody who sees the menu may look. mayEdit only decides which buttons there are: the server checks every request. */
 export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boolean }) {
   const [typed, setTyped] = useState('')
-  const [q, setQ] = useState('')
+  const q = usePaused(typed)
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState<ProductStatus | ''>('')
   const [open, setOpen] = useState<ProductToSell>()
+  const [isAdding, setIsAdding] = useState(false)
+  /** Said in the details that open after that. */
+  const [added, setAdded] = useState('')
+  const client = useQueryClient()
   const opener = useRef<Element>(null)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(typed.trim()), pause)
-    return () => clearTimeout(timer)
-  }, [typed])
 
   const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
@@ -67,6 +67,7 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
 
   return (
     <Page title={title}>
+      {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
         <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ หรือตัวยา" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} />
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
@@ -76,21 +77,28 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && <Nothing isFiltered={!!(q || kind || status)} />}
-      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
+      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status)} />}
+      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(''); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} focusAfter={() => (opener.current?.isConnected ? true : said.current)} onClose={() => setOpen(undefined)} />}
+      {isAdding && <ProductForm mayEdit={mayEdit} onCancel={() => setIsAdding(false)} onSaved={(id, details) => {
+        setIsAdding(false)
+        setAdded('เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย')
+        // Until the server says more. It is not in the list of this shop yet.
+        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop'] })
+        void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
+      }} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }
 
-function Nothing({ isFiltered }: { isFiltered: boolean }) {
+function Nothing({ isFiltered, mayEdit }: { isFiltered: boolean; mayEdit: boolean }) {
   if (isFiltered) return <Empty>ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง</Empty>
   return (
     <Empty>
       <p className="font-semibold">สาขานี้ยังไม่มีสินค้า</p>
-      <p>ยังเพิ่มสินค้าจากหน้านี้ไม่ได้ จะทำได้ในรุ่นถัดไป</p>
+      <p>{mayEdit ? 'กด “เพิ่มสินค้า” ด้านบนเพื่อเริ่ม' : 'ให้คนที่แก้ทะเบียนสินค้าได้เป็นคนเพิ่ม'}</p>
       <p>ถ้ามีสินค้าที่ยังไม่ได้เปิดขาย ดูได้ที่ช่องสถานะ “สาขานี้ยังไม่ได้เปิดขาย”</p>
     </Empty>
   )
