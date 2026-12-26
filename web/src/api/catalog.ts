@@ -24,11 +24,15 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ListProductsParams,
   ProblemResponse,
   Product,
   ProductAdd,
   ProductAdded,
-  ProductChange
+  ProductChange,
+  ProductInShopSave,
+  ProductPage,
+  ProductSuspend
 } from './api.gen.schemas';
 
 
@@ -77,6 +81,140 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listProductsResponse200 = {
+  data: ProductPage
+  status: 200
+}
+
+export type listProductsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductsResponseSuccess = (listProductsResponse200) & {
+  headers: Headers;
+};
+export type listProductsResponseError = (listProductsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductsResponse = (listProductsResponseSuccess | listProductsResponseError)
+
+export const getListProductsUrl = (params?: ListProductsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products?${stringifiedParams}` : `/api/products`
+}
+
+/**
+ * @summary The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
+ */
+export const listProducts = async (params?: ListProductsParams, options?: RequestInit): Promise<listProductsResponse> => {
+
+  const res = await fetch(getListProductsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductsResponse
+}
+
+
+
+
+
+export const getListProductsQueryKey = (params?: ListProductsParams,) => {
+    const queryKey = [
+    `/api/products`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProducts>>, ProblemResponse>;
+    }
+
+
+export const getListProductsQueryOptions = <TData = Awaited<ReturnType<typeof listProducts>>, TError = ProblemResponse>(params?: ListProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProducts>>> = ({ signal }) => listProducts(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> }
+}
+
+export type ListProductsQueryResult = NonNullable<Awaited<ReturnType<typeof listProducts>>>
+export type ListProductsQueryError = ProblemResponse
+
+
+/** @summary The products of this shop, by name. For the page that sells, so nothing here is only for who edits products */
+export function useListProducts<TData = Awaited<ReturnType<typeof listProducts>>, TError = ProblemResponse>(
+ params: undefined |  ListProductsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProducts>>,
+          TError,
+          Awaited<ReturnType<typeof listProducts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> }
+/** @summary The products of this shop, by name. For the page that sells, so nothing here is only for who edits products */
+export function useListProducts<TData = Awaited<ReturnType<typeof listProducts>>, TError = ProblemResponse>(
+ params?: ListProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProducts>>,
+          TError,
+          Awaited<ReturnType<typeof listProducts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> }
+/** @summary The products of this shop, by name. For the page that sells, so nothing here is only for who edits products */
+export function useListProducts<TData = Awaited<ReturnType<typeof listProducts>>, TError = ProblemResponse>(
+ params?: ListProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> }
+/** @summary The products of this shop, by name. For the page that sells, so nothing here is only for who edits products */
+export function useListProducts<TData = Awaited<ReturnType<typeof listProducts>>, TError = ProblemResponse>(
+ params?: ListProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProducts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> } {
+
+  const queryOptions = getListProductsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProducts>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type addProductResponse201 = {
   data: ProductAdded
@@ -403,4 +541,200 @@ export const useChangeProduct = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeProductMutationOptions(options), queryClient);
+    }
+    export type saveProductInShopResponse204 = {
+  data: void
+  status: 204
+}
+
+export type saveProductInShopResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type saveProductInShopResponseSuccess = (saveProductInShopResponse204) & {
+  headers: Headers;
+};
+export type saveProductInShopResponseError = (saveProductInShopResponseDefault) & {
+  headers: Headers;
+};
+
+export type saveProductInShopResponse = (saveProductInShopResponseSuccess | saveProductInShopResponseError)
+
+export const getSaveProductInShopUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/shop`
+}
+
+/**
+ * @summary Sell a product in this shop, or change where it is kept and when to order it
+ */
+export const saveProductInShop = async (id: number,
+    productInShopSave: ProductInShopSave, options?: RequestInit): Promise<saveProductInShopResponse> => {
+
+  const res = await fetch(getSaveProductInShopUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productInShopSave)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: saveProductInShopResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as saveProductInShopResponse
+}
+
+
+
+
+
+export const getSaveProductInShopMutationKey = () => ['saveProductInShop'] as const;
+
+export const getSaveProductInShopMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveProductInShop>>, TError,SaveProductInShopMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof saveProductInShop>>, TError,SaveProductInShopMutationVariables, TContext> => {
+
+const mutationKey = getSaveProductInShopMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveProductInShop>>, SaveProductInShopMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  saveProductInShop(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveProductInShopMutationResult = NonNullable<Awaited<ReturnType<typeof saveProductInShop>>>
+    export type SaveProductInShopMutationBody = ProductInShopSave
+    export type SaveProductInShopMutationError = ProblemResponse
+    export type SaveProductInShopMutationVariables = {id: number;data: ProductInShopSave}
+
+    /** @summary Sell a product in this shop, or change where it is kept and when to order it */
+export const useSaveProductInShop = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveProductInShop>>, TError,SaveProductInShopMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveProductInShop>>,
+        TError,
+        SaveProductInShopMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveProductInShopMutationOptions(options), queryClient);
+    }
+    export type suspendProductResponse204 = {
+  data: void
+  status: 204
+}
+
+export type suspendProductResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type suspendProductResponseSuccess = (suspendProductResponse204) & {
+  headers: Headers;
+};
+export type suspendProductResponseError = (suspendProductResponseDefault) & {
+  headers: Headers;
+};
+
+export type suspendProductResponse = (suspendProductResponseSuccess | suspendProductResponseError)
+
+export const getSuspendProductUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/suspend`
+}
+
+/**
+ * @summary Stop selling a product in this shop, or sell it again
+ */
+export const suspendProduct = async (id: number,
+    productSuspend: ProductSuspend, options?: RequestInit): Promise<suspendProductResponse> => {
+
+  const res = await fetch(getSuspendProductUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productSuspend)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: suspendProductResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as suspendProductResponse
+}
+
+
+
+
+
+export const getSuspendProductMutationKey = () => ['suspendProduct'] as const;
+
+export const getSuspendProductMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof suspendProduct>>, TError,SuspendProductMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof suspendProduct>>, TError,SuspendProductMutationVariables, TContext> => {
+
+const mutationKey = getSuspendProductMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof suspendProduct>>, SuspendProductMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  suspendProduct(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SuspendProductMutationResult = NonNullable<Awaited<ReturnType<typeof suspendProduct>>>
+    export type SuspendProductMutationBody = ProductSuspend
+    export type SuspendProductMutationError = ProblemResponse
+    export type SuspendProductMutationVariables = {id: number;data: ProductSuspend}
+
+    /** @summary Stop selling a product in this shop, or sell it again */
+export const useSuspendProduct = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof suspendProduct>>, TError,SuspendProductMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof suspendProduct>>,
+        TError,
+        SuspendProductMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSuspendProductMutationOptions(options), queryClient);
     }

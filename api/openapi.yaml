@@ -587,6 +587,24 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
   /api/products:
+    get:
+      tags: [catalog]
+      operationId: listProducts
+      x-permission: person
+      summary: The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word" }
+        - { name: kind, in: query, schema: { type: string }, description: As in ProductDetails }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
+        - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        default:
+          $ref: "#/components/responses/Problem"
     post:
       tags: [catalog]
       operationId: addProduct
@@ -640,6 +658,42 @@ paths:
       responses:
         "204":
           description: Saved, or nothing to save. 409 changed when somebody saved after the form was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/shop:
+    post:
+      tags: [catalog]
+      operationId: saveProductInShop
+      x-permission: edit-products
+      summary: Sell a product in this shop, or change where it is kept and when to order it
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductInShopSave" }
+      responses:
+        "204":
+          description: Saved, or nothing to save. 409 changed when somebody saved after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/suspend:
+    post:
+      tags: [catalog]
+      operationId: suspendProduct
+      x-permission: edit-products
+      summary: Stop selling a product in this shop, or sell it again
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductSuspend" }
+      responses:
+        "204":
+          description: Saved, or nothing to save. 404 not_in_shop when this shop does not sell it
         default:
           $ref: "#/components/responses/Problem"
 components:
@@ -1149,20 +1203,77 @@ components:
         perUnit: { type: [string, "null"], description: A code of the central data }
     Product:
       type: object
-      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt]
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, shop]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
         details: { $ref: "#/components/schemas/ProductDetails" }
-        canSell: { type: boolean, description: "Whether what is known of the product lets it be sold. What a branch has open comes later" }
+        canSell: { type: boolean, description: In this shop }
         cannotSellBecause:
           type: array
           description: Empty when it can be sold
           items: { $ref: "#/components/schemas/CannotSell" }
         needsPharmacist: { type: boolean, description: "A pharmacist has to look at it, also when it can be sold until then" }
         checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed" }
+        shop:
+          description: What this shop does with it. Null when it does not sell it
+          oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    ProductInShop:
+      type: object
+      required: [version, storagePlace, reorderPoint, suspendedBecause]
+      properties:
+        version: { type: integer, format: int32 }
+        storagePlace: { type: [string, "null"], description: "Cabinet and shelf, such as A-2. Null: not said" }
+        reorderPoint: { type: [integer, "null"], format: int32, description: "In the base unit. Null: not set, which is not 0" }
+        suspendedBecause: { type: [string, "null"], description: "Null: it is not suspended" }
+    ProductInShopSave:
+      type: object
+      required: [version, baseUnit, storagePlace, reorderPoint]
+      properties:
+        version: { type: integer, format: int32, description: "Of ProductInShop. 0: this shop does not sell it yet" }
+        baseUnit: { type: string, description: "The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since" }
+        storagePlace: { type: [string, "null"] }
+        reorderPoint: { type: [integer, "null"], format: int32 }
+    ProductSuspend:
+      type: object
+      required: [version, suspend, reason]
+      properties:
+        version: { type: integer, format: int32, description: Of ProductInShop }
+        suspend: { type: boolean, description: "false: sell it again" }
+        reason: { type: string, description: Why. Needed both ways }
+    ProductStatus:
+      type: string
+      enum: [can_sell, cannot_sell, suspended, not_in_shop]
+      x-enum-varnames: [StatusCanSell, StatusCannotSell, StatusSuspended, StatusNotInShop]
+      description: "A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it"
+    ProductPage:
+      type: object
+      required: [products]
+      properties:
+        products:
+          type: array
+          items: { $ref: "#/components/schemas/ProductToSell" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    ProductToSell:
+      type: object
+      description: "Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs"
+      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause]
+      properties:
+        id: { type: integer, format: int64 }
+        tradeName: { type: string }
+        nameTh: { type: [string, "null"] }
+        genericName: { type: [string, "null"] }
+        strengthText: { type: [string, "null"] }
+        kind: { type: [string, "null"] }
+        legalClass: { type: [string, "null"] }
+        baseUnit: { type: string }
+        storagePlace: { type: [string, "null"] }
+        canSell: { type: boolean }
+        cannotSellBecause:
+          type: array
+          items: { $ref: "#/components/schemas/CannotSell" }
     CannotSell:
       type: string
-      enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug]
-      x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug]
-      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that"
+      enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug, suspended, not_in_shop]
+      x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug, Suspended, NotInShop]
+      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"
