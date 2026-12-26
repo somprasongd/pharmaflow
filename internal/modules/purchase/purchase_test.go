@@ -230,7 +230,7 @@ func TestChangeSupplier(t *testing.T) {
 		from unnest(array['purchase.supplier', 'purchase.supplier_license']) t`), "purchase.supplier f f, purchase.supplier_license f f")
 
 	equal(t, "BUY-03/S16 who did what to which row", rows(t, pool, `select concat_ws(' ', staff_id, action, change, entity_id, other_columns) from platform.audit_log where entity = 'purchase.supplier' and entity_id = 1 order by id`),
-		"1 supplier.added insert 1, 2 supplier.changed update 1 {contact,phone}, 1 supplier.credit_changed update 1, 1 supplier.credit_changed update 1, 1 supplier.retired update 1, 1 supplier.resumed update 1")
+		"1 supplier.added insert 1, 2 supplier.changed update 1 {contact,phone}, 1 supplier.days_changed update 1, 1 supplier.days_changed update 1, 1 supplier.retired update 1, 1 supplier.resumed update 1")
 	equal(t, "BUY-03/S16 nothing about a person", rows(t, pool, `select count(*)::text from platform.audit_log l where l::text ~ 'สมมติ|000-1'`), 0)
 	equal(t, "BUY-03/S16 the old values", rows(t, pool, "select concat_ws(' ', supplier_id, created_by, name, coalesce(phone, 'null')) from purchase.supplier_change"), "1 2 สมมติ หนึ่ง null")
 }

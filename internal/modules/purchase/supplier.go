@@ -167,7 +167,7 @@ func (s *Service) changeCreditDays(ctx context.Context, who db.Actor, id int64, 
 	if days != nil && (*days < 0 || *days > mostDays) {
 		return problem.Wrong(problem.Field{Name: "creditDays", Message: fmt.Sprintf("ใส่จำนวนวัน 0 ถึง %d หรือเว้นว่างถ้าไม่ทราบ", mostDays)})
 	}
-	return s.change(ctx, who, org.PaySuppliers, id, creditChanged, func(ctx context.Context, q *purchasedb.Queries, now purchasedb.ReadSupplierRow) (func() error, error) {
+	return s.change(ctx, who, org.PaySuppliers, id, daysChanged, func(ctx context.Context, q *purchasedb.Queries, now purchasedb.ReadSupplierRow) (func() error, error) {
 		if reflect.DeepEqual(now.CreditDays, days) {
 			return nil, nil
 		} else if version != now.Version {

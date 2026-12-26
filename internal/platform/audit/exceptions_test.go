@@ -185,7 +185,7 @@ var shown = map[string]string{
 	"catalog.shop_product.reorder_point": "how many",
 	"catalog.shop_product.suspended":     "about the product",
 
-	"purchase.supplier.credit_days":         "how many days the shop has to pay",
+	"purchase.supplier.credit_days":         "a number of days: when a bill is due",
 	"purchase.supplier.fda_partner_type":    "one of the words of the FDA",
 	"purchase.supplier.fda_partner_code":    "the code of a business at the FDA",
 	"purchase.supplier.retired_at":          "when",

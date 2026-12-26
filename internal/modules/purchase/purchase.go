@@ -21,7 +21,7 @@ func New(d *db.DB) *Service { return &Service{d} }
 const (
 	supplierAdded   = "supplier.added"
 	supplierChanged = "supplier.changed"
-	creditChanged   = "supplier.credit_changed"
+	daysChanged     = "supplier.days_changed"
 	supplierRetired = "supplier.retired"
 	supplierResumed = "supplier.resumed"
 	licenseAdded    = "supplier.license_added"
@@ -32,7 +32,7 @@ const (
 var Sentences = map[string]string{
 	supplierAdded:   "เพิ่มผู้ขาย",
 	supplierChanged: "แก้ข้อมูลผู้ขาย",
-	creditChanged:   "แก้วันเครดิตของผู้ขาย",
+	daysChanged:     "แก้วันเครดิตของผู้ขาย",
 	supplierRetired: "เลิกใช้ผู้ขาย",
 	supplierResumed: "กลับมาใช้ผู้ขาย",
 	licenseAdded:    "เพิ่มใบอนุญาตของผู้ขาย",
