@@ -26,8 +26,9 @@ type Source struct {
 	Count func(ctx context.Context, r db.Reader) (int64, error)
 }
 
-// patience is how long one source may take, so that a slow one does not hide the others.
-var patience = 5 * time.Second
+// patience is how long one source may take, so that a slow one does not hide the others. They are
+// asked one after the other, and the web app gives up after 10 seconds.
+var patience = 1500 * time.Millisecond
 
 // pending asks each source in a transaction of its own: PostgreSQL ends one after the first error.
 func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.PendingWork {
