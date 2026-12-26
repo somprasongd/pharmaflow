@@ -6,32 +6,33 @@ import { getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
 import { Empty } from '@/ui/empty'
-import { SelectField, TextField } from '@/ui/form-fields'
+import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
-import { ProductDialog } from './product-dialog'
+import { ProductDialog, type Done } from './product-dialog'
 import { ProductForm } from './product-form'
 import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
-/** Everybody who sees the menu may look. mayEdit only decides which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boolean }) {
+/** Everybody who sees the menu may look. mayEdit and mayClassify only decide which buttons there are: the server checks every request. */
+export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; mayEdit: boolean; mayClassify: boolean }) {
   const [typed, setTyped] = useState('')
   const q = usePaused(typed)
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState<ProductStatus | ''>('')
+  const [unchecked, setUnchecked] = useState(false)
   const [open, setOpen] = useState<ProductToSell>()
   const [isAdding, setIsAdding] = useState(false)
   /** Said in the details that open after that. */
-  const [added, setAdded] = useState('')
+  const [added, setAdded] = useState<Done>()
   const client = useQueryClient()
   const opener = useRef<Element>(null)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
 
-  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }) }
+  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
   const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -73,22 +74,23 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => setStatus(next as ProductStatus | '')} />
       </div>
+      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ยาที่ควบคุมเข้มกว่าอยู่ก่อน" checked={unchecked} onChange={setUnchecked} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status)} />}
-      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(''); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
+      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked)} />}
+      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(undefined); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <ProductForm mayEdit={mayEdit} onCancel={() => setIsAdding(false)} onSaved={(id, details) => {
+      {isAdding && <ProductForm mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setIsAdding(false)} onSaved={(id, details, asConfirmed) => {
         setIsAdding(false)
-        setAdded('เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย')
-        // Until the server says more. It is not in the list of this shop yet, and nobody confirmed it: a name like a drug is not known here.
+        setAdded({ text: 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย', asConfirmed })
+        // Until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here.
         setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false })
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }
@@ -115,6 +117,6 @@ const columns = column.columns([
   column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),
   column.accessor('baseUnit', { header: 'หน่วยฐาน' }),
   column.accessor('storagePlace', { header: () => <span className="inline-block md:min-w-14">ที่เก็บ</span>, cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
-  column.display({ id: 'status', header: () => <span className="whitespace-nowrap">สถานะ</span>, cell: ({ row: { original } }) => <SellStatus product={original} className="max-md:justify-end" /> }),
+  column.display({ id: 'status', header: () => <span className="whitespace-nowrap">สถานะ</span>, cell: ({ row: { original } }) => <SellStatus product={original} isChecked={original.isChecked} className="max-md:justify-end" /> }),
 ])
 

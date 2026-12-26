@@ -33,7 +33,7 @@ const reasons: Record<CannotSell, Reason> = {
   kind_unknown: { text: 'ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด', isUnknown: true },
   legal_class_unknown: { text: 'ยังไม่ระบุประเภทยาตามกฎหมาย', isUnknown: true },
   not_confirmed: { text: 'รอเภสัชกรยืนยัน' },
-  named_like_drug: { text: 'ชื่อตรงกับยา ต้องให้เภสัชกรยืนยัน' },
+  named_like_drug: { text: 'ชื่อหรือเลขทะเบียนตรงกับยา ต้องให้เภสัชกรยืนยัน' },
   suspended: { text: 'ระงับขายในสาขานี้' },
   not_in_shop: { text: 'สาขานี้ยังไม่ได้เปิดขาย' },
 }
