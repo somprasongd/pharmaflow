@@ -58,11 +58,16 @@ var topics = []topic{
 }
 
 var (
-	errAnsweredNo    = problem.New(problem.Conflict, "answered_no", "คำตอบล่าสุดของเรื่องนี้คือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่ว่าทำได้")
+	errAnsweredNo    = problem.New(problem.Conflict, "answered_no", "คำตอบล่าสุดของเรื่องนี้คือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่ว่าทำได้หรือมีเงื่อนไข")
 	errNotPharmacist = problem.New(problem.Forbidden, "not_pharmacist", "คนนี้ไม่มีสิทธิ์เปิดเรื่องนี้ ต้องเป็นเภสัชกรของสาขานี้ที่มีเลขใบประกอบวิชาชีพ")
 )
 
 const closedByAnswer = "ได้คำตอบว่าทำไม่ได้"
+
+// What an answer may be, with the Thai for the page of the trace. A conditional one closes nothing.
+const can, conditional, cannot = "can", "conditional", "cannot"
+
+var answerNames = map[string]string{can: "ทำได้", conditional: "มีเงื่อนไข", cannot: "ทำไม่ได้"}
 
 // IsOpen is for a module that is about to do what the topic is about, in the shop of the transaction. It is false for
 // a topic that nobody opened or knows, and when it cannot be read: then with the error.
@@ -175,7 +180,7 @@ func (s *Service) openTopic(ctx context.Context, at Session, key Topic, reason s
 		switch {
 		case err != nil:
 			return err
-		case now.Can != nil && !*now.Can:
+		case now.Answer == cannot:
 			return errAnsweredNo
 		case now.Enabled && now.Reason == reason: // sent again, because the first answer was lost
 			return nil
@@ -189,13 +194,10 @@ func (s *Service) openTopic(ctx context.Context, at Session, key Topic, reason s
 	})
 }
 
-// closeTopic takes no PIN and no version: whoever manages the shop can always go back to what is safe.
-func (s *Service) closeTopic(ctx context.Context, at Session, key Topic, reason string) error {
+// closeTopic takes no PIN, no reason and no version: whoever manages the shop can always go back to what is safe.
+func (s *Service) closeTopic(ctx context.Context, at Session, key Topic) error {
 	if _, err := topicOf(key); err != nil {
 		return err
-	}
-	if reason = plain(reason); !readable(reason, 200) {
-		return errReason
 	}
 	return s.db.Write(ctx, at.Actor, func(ctx context.Context, tx *db.Tx) error {
 		if err := LockRights(ctx, tx, ManageShop); err != nil {
@@ -205,25 +207,39 @@ func (s *Service) closeTopic(ctx context.Context, at Session, key Topic, reason 
 		if now, err := lockTopic(ctx, q, key); err != nil || !now.Enabled {
 			return err
 		}
-		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
+		if err := audit.Do(ctx, tx, key.action(), ""); err != nil {
 			return err
 		}
-		return q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: false, Reason: reason, By: at.Staff})
+		return q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: false, By: at.Staff})
 	})
 }
 
 // topicAnswer is what somebody outside told the shop.
 type topicAnswer struct {
-	can             bool
-	by, on, message string // on: 2026-12-31
+	answer              string // can, conditional or cannot
+	condition, letterNo string // "": none
+	by, on, message     string // on: 2026-12-31
 }
 
-func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topicAnswer, version int32, by *approver) error {
+func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topicAnswer, condition, letterNo *string, version int32, by *approver) error {
 	about, err := topicOf(key)
 	if err != nil {
 		return err
 	}
 	var wrong []problem.Field
+	if answerNames[a.answer] == "" {
+		wrong = append(wrong, problem.Field{Name: "answer", Message: "เลือกทำได้ มีเงื่อนไข หรือทำไม่ได้"})
+	}
+	if clean, ok := Detail(condition, 1000); !ok || (clean != nil) != (a.answer == conditional) {
+		wrong = append(wrong, problem.Field{Name: "condition", Message: "เขียนเงื่อนไขเมื่อคำตอบคือมีเงื่อนไขเท่านั้น ไม่เกิน 1,000 ตัวอักษร"})
+	} else if clean != nil {
+		a.condition = *clean
+	}
+	if clean, ok := Detail(letterNo, 100); !ok {
+		wrong = append(wrong, problem.Field{Name: "letterNo", Message: "ใส่เลขที่หนังสือ ไม่เกิน 100 ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ"})
+	} else if clean != nil {
+		a.letterNo = *clean
+	}
 	if a.by = plain(a.by); !readable(a.by, 100) {
 		wrong = append(wrong, problem.Field{Name: "answeredBy", Message: "ใส่ว่าใครตอบ ไม่เกิน 100 ตัวอักษร"})
 	}
@@ -250,13 +266,13 @@ func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topi
 		if err != nil {
 			return err
 		}
-		if len(before) > 0 && a == (topicAnswer{before[0].Can, before[0].AnsweredBy, before[0].AnsweredOn, before[0].Message}) {
+		if len(before) > 0 && a == (topicAnswer{before[0].Answer, before[0].Condition, before[0].LetterNo, before[0].AnsweredBy, before[0].AnsweredOn, before[0].Message}) {
 			return nil // sent again, because the first answer was lost
 		}
 		if now.Version != version {
 			return errDetailsChanged
 		}
-		me, closes := tx.Actor().Staff, now.Enabled && !a.can
+		me, closes := tx.Actor().Staff, now.Enabled && a.answer == cannot
 		reason := ""
 		if closes {
 			reason = closedByAnswer
@@ -269,10 +285,10 @@ func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topi
 				return err
 			}
 		}
-		option, err := q.AnswerTopic(ctx, orgdb.AnswerTopicParams{Key: string(key), Can: a.can, By: me})
+		option, err := q.AnswerTopic(ctx, orgdb.AnswerTopicParams{Key: string(key), Answer: a.answer, By: me})
 		if err != nil {
 			return err
 		}
-		return q.AddAnswer(ctx, orgdb.AddAnswerParams{Option: option, Can: a.can, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message, By: me})
+		return q.AddAnswer(ctx, orgdb.AddAnswerParams{Option: option, Answer: a.answer, Condition: a.condition, LetterNo: a.letterNo, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message, By: me})
 	})
 }

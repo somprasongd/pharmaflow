@@ -1067,7 +1067,7 @@ components:
         value: { type: string }
     UnconfirmedTopic:
       type: object
-      required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, isUnconfirmed, lastChange, answers, version]
+      required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, lastAnswer, isConfirmed, lastChange, answers, version]
       properties:
         key: { type: string, description: "drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more" }
         title: { type: string, description: Thai text for the user }
@@ -1080,7 +1080,10 @@ components:
           items: { $ref: "#/components/schemas/UnconfirmedSource" }
         needsPharmacist: { type: boolean, description: Opening it and writing down an answer take the PIN of a pharmacist }
         isOpen: { type: boolean }
-        isUnconfirmed: { type: boolean, description: The shop has no answer yet }
+        lastAnswer:
+          description: "What the last answer says. Null: the shop has none yet. It confirms nothing by itself"
+          oneOf: [{ $ref: "#/components/schemas/UnconfirmedAnswerKind" }, { type: "null" }]
+        isConfirmed: { type: boolean, description: "The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters" }
         lastChange:
           description: "Who opened or closed it last. Null: nobody ever did"
           oneOf: [{ $ref: "#/components/schemas/UnconfirmedSwitch" }, { type: "null" }]
@@ -1089,6 +1092,10 @@ components:
           description: The last one first, and that one counts
           items: { $ref: "#/components/schemas/UnconfirmedAnswered" }
         version: { type: integer, format: int32 }
+    UnconfirmedAnswerKind:
+      type: string
+      description: "It may be done, it may be done under a condition, or it may not be done"
+      enum: [can, conditional, cannot]
     UnconfirmedSource:
       type: object
       required: [name, url]
@@ -1101,12 +1108,14 @@ components:
       properties:
         by: { type: string }
         at: { type: string, format: date-time }
-        reason: { type: string }
+        reason: { type: [string, "null"], description: "Null: somebody closed it, which needs none" }
     UnconfirmedAnswered:
       type: object
-      required: [can, answeredBy, answeredOn, message, savedBy, savedAt]
+      required: [answer, condition, letterNo, answeredBy, answeredOn, message, savedBy, savedAt]
       properties:
-        can: { type: boolean, description: "True: it may be done" }
+        answer: { $ref: "#/components/schemas/UnconfirmedAnswerKind" }
+        condition: { type: [string, "null"], description: Only of a conditional answer }
+        letterNo: { type: [string, "null"], description: "The number of the letter. Null: not known" }
         answeredBy: { type: string, description: Who answered the shop }
         answeredOn: { type: string, description: "The day of the answer: 2026-12-31" }
         message: { type: string }
@@ -1122,20 +1131,21 @@ components:
         pharmacist: { $ref: "#/components/schemas/Unlock" }
     UnconfirmedClose:
       type: object
-      required: [key, reason]
+      required: [key]
       properties:
         key: { type: string }
-        reason: { type: string }
     UnconfirmedAnswer:
       type: object
-      required: [key, version, can, answeredBy, answeredOn, message]
+      required: [key, version, answer, condition, letterNo, answeredBy, answeredOn, message]
       properties:
         key: { type: string }
         version: { type: integer, format: int32, description: The one that came with the topic }
-        can: { type: boolean }
+        answer: { $ref: "#/components/schemas/UnconfirmedAnswerKind" }
+        condition: { type: [string, "null"], description: "Required when the answer is conditional, and null otherwise" }
+        letterNo: { type: [string, "null"], description: "The number of the letter. Null: not known" }
         answeredBy: { type: string }
         answeredOn: { type: string, description: "2026-12-31, not after today" }
-        message: { type: string, description: "What the answer says, with its number and conditions if there are any" }
+        message: { type: string, description: "What the answer says" }
         pharmacist: { $ref: "#/components/schemas/Unlock" }
     LockScreen:
       type: object

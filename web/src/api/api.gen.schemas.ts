@@ -520,15 +520,40 @@ export interface UnconfirmedSource {
   url: string;
 }
 
+/**
+ * It may be done, it may be done under a condition, or it may not be done
+ */
+export type UnconfirmedAnswerKind = typeof UnconfirmedAnswerKind[keyof typeof UnconfirmedAnswerKind];
+
+
+export const UnconfirmedAnswerKind = {
+  can: 'can',
+  conditional: 'conditional',
+  cannot: 'cannot',
+} as const;
+
 export interface UnconfirmedSwitch {
   by: string;
   at: string;
-  reason: string;
+  /**
+     * Null: somebody closed it, which needs none
+     * @nullable
+     */
+  reason: string | null;
 }
 
 export interface UnconfirmedAnswered {
-  /** True: it may be done */
-  can: boolean;
+  answer: UnconfirmedAnswerKind;
+  /**
+     * Only of a conditional answer
+     * @nullable
+     */
+  condition: string | null;
+  /**
+     * The number of the letter. Null: not known
+     * @nullable
+     */
+  letterNo: string | null;
   /** Who answered the shop */
   answeredBy: string;
   /** The day of the answer: 2026-12-31 */
@@ -555,8 +580,10 @@ export interface UnconfirmedTopic {
   /** Opening it and writing down an answer take the PIN of a pharmacist */
   needsPharmacist: boolean;
   isOpen: boolean;
-  /** The shop has no answer yet */
-  isUnconfirmed: boolean;
+  /** What the last answer says. Null: the shop has none yet. It confirms nothing by itself */
+  lastAnswer: UnconfirmedAnswerKind | null;
+  /** The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters */
+  isConfirmed: boolean;
   /** Who opened or closed it last. Null: nobody ever did */
   lastChange: UnconfirmedSwitch | null;
   /** The last one first, and that one counts */
@@ -580,18 +607,27 @@ export interface UnconfirmedOpen {
 
 export interface UnconfirmedClose {
   key: string;
-  reason: string;
 }
 
 export interface UnconfirmedAnswer {
   key: string;
   /** The one that came with the topic */
   version: number;
-  can: boolean;
+  answer: UnconfirmedAnswerKind;
+  /**
+     * Required when the answer is conditional, and null otherwise
+     * @nullable
+     */
+  condition: string | null;
+  /**
+     * The number of the letter. Null: not known
+     * @nullable
+     */
+  letterNo: string | null;
   answeredBy: string;
   /** 2026-12-31, not after today */
   answeredOn: string;
-  /** What the answer says, with its number and conditions if there are any */
+  /** What the answer says */
   message: string;
   pharmacist?: Unlock;
 }

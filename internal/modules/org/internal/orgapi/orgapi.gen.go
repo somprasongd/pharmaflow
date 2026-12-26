@@ -160,6 +160,27 @@ func (e TraceRowChange) Valid() bool {
 	}
 }
 
+// Defines values for UnconfirmedAnswerKind.
+const (
+	Can         UnconfirmedAnswerKind = "can"
+	Cannot      UnconfirmedAnswerKind = "cannot"
+	Conditional UnconfirmedAnswerKind = "conditional"
+)
+
+// Valid indicates whether the value is a known member of the UnconfirmedAnswerKind enum.
+func (e UnconfirmedAnswerKind) Valid() bool {
+	switch e {
+	case Can:
+		return true
+	case Cannot:
+		return true
+	case Conditional:
+		return true
+	default:
+		return false
+	}
+}
+
 // AfterRevoke defines model for AfterRevoke.
 type AfterRevoke struct {
 	// ChangePin Whoever typed their PIN on this device has to change it
@@ -672,14 +693,21 @@ type TraceSave struct {
 
 // UnconfirmedAnswer defines model for UnconfirmedAnswer.
 type UnconfirmedAnswer struct {
-	AnsweredBy string `json:"answeredBy"`
+	// Answer It may be done, it may be done under a condition, or it may not be done
+	Answer     UnconfirmedAnswerKind `json:"answer"`
+	AnsweredBy string                `json:"answeredBy"`
 
 	// AnsweredOn 2026-12-31, not after today
 	AnsweredOn string `json:"answeredOn"`
-	Can        bool   `json:"can"`
-	Key        string `json:"key"`
 
-	// Message What the answer says, with its number and conditions if there are any
+	// Condition Required when the answer is conditional, and null otherwise
+	Condition *string `json:"condition"`
+	Key       string  `json:"key"`
+
+	// LetterNo The number of the letter. Null: not known
+	LetterNo *string `json:"letterNo"`
+
+	// Message What the answer says
 	Message    string  `json:"message"`
 	Pharmacist *Unlock `json:"pharmacist,omitempty"`
 
@@ -687,25 +715,33 @@ type UnconfirmedAnswer struct {
 	Version int32 `json:"version"`
 }
 
+// UnconfirmedAnswerKind It may be done, it may be done under a condition, or it may not be done
+type UnconfirmedAnswerKind string
+
 // UnconfirmedAnswered defines model for UnconfirmedAnswered.
 type UnconfirmedAnswered struct {
+	// Answer It may be done, it may be done under a condition, or it may not be done
+	Answer UnconfirmedAnswerKind `json:"answer"`
+
 	// AnsweredBy Who answered the shop
 	AnsweredBy string `json:"answeredBy"`
 
 	// AnsweredOn The day of the answer: 2026-12-31
 	AnsweredOn string `json:"answeredOn"`
 
-	// Can True: it may be done
-	Can     bool      `json:"can"`
-	Message string    `json:"message"`
-	SavedAt time.Time `json:"savedAt"`
-	SavedBy string    `json:"savedBy"`
+	// Condition Only of a conditional answer
+	Condition *string `json:"condition"`
+
+	// LetterNo The number of the letter. Null: not known
+	LetterNo *string   `json:"letterNo"`
+	Message  string    `json:"message"`
+	SavedAt  time.Time `json:"savedAt"`
+	SavedBy  string    `json:"savedBy"`
 }
 
 // UnconfirmedClose defines model for UnconfirmedClose.
 type UnconfirmedClose struct {
-	Key    string `json:"key"`
-	Reason string `json:"reason"`
+	Key string `json:"key"`
 }
 
 // UnconfirmedOpen defines model for UnconfirmedOpen.
@@ -726,9 +762,11 @@ type UnconfirmedSource struct {
 
 // UnconfirmedSwitch defines model for UnconfirmedSwitch.
 type UnconfirmedSwitch struct {
-	At     time.Time `json:"at"`
-	By     string    `json:"by"`
-	Reason string    `json:"reason"`
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+
+	// Reason Null: somebody closed it, which needs none
+	Reason *string `json:"reason"`
 }
 
 // UnconfirmedTopic defines model for UnconfirmedTopic.
@@ -741,13 +779,16 @@ type UnconfirmedTopic struct {
 
 	// Careful The warning, in four parts: what to be careful about
 	Careful string `json:"careful"`
-	IsOpen  bool   `json:"isOpen"`
 
-	// IsUnconfirmed The shop has no answer yet
-	IsUnconfirmed bool `json:"isUnconfirmed"`
+	// IsConfirmed The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters
+	IsConfirmed bool `json:"isConfirmed"`
+	IsOpen      bool `json:"isOpen"`
 
 	// Key drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more
 	Key string `json:"key"`
+
+	// LastAnswer What the last answer says. Null: the shop has none yet. It confirms nothing by itself
+	LastAnswer *UnconfirmedAnswerKind `json:"lastAnswer"`
 
 	// LastChange Who opened or closed it last. Null: nobody ever did
 	LastChange *UnconfirmedSwitch `json:"lastChange"`

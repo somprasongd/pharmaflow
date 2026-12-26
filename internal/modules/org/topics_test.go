@@ -43,13 +43,13 @@ func isOpen(t *testing.T, s *Service, who db.Actor, key Topic) (open bool) {
 	return open
 }
 
-func answer(can bool) topicAnswer {
-	return topicAnswer{can: can, by: "สมมติ เจ้าหน้าที่", on: "2026-01-31", message: "สมมติ ข้อความ"}
+func answer(which string) topicAnswer {
+	return topicAnswer{answer: which, by: "สมมติ เจ้าหน้าที่", on: "2026-01-31", message: "สมมติ ข้อความ"}
 }
 
 const (
 	because      = "สมมติ เหตุผล"
-	savedOptions = "select concat_ws(' ', shop_id, key, enabled, reason, switched_by, can, version) from org.shop_option order by id"
+	savedOptions = "select concat_ws(' ', shop_id, key, enabled, reason, switched_by, answer, version) from org.shop_option order by id"
 )
 
 func TestTopicsOfANewShop(t *testing.T) {
@@ -60,7 +60,7 @@ func TestTopicsOfANewShop(t *testing.T) {
 	}
 	for _, about := range topics {
 		one := topicNow(t, s, who, about.key)
-		if one.IsOpen || !one.IsUnconfirmed || one.LastChange != nil || len(one.Answers) != 0 || one.Version != 0 || isOpen(t, s, who, about.key) {
+		if one.IsOpen || one.LastAnswer != nil || one.IsConfirmed || one.LastChange != nil || len(one.Answers) != 0 || one.Version != 0 || isOpen(t, s, who, about.key) {
 			t.Errorf("SYS-09/S25 %+v", one)
 		}
 		text := strings.Join([]string{one.Title, one.WhileClosed, one.Careful, one.Unknown, one.Ask}, "|")
@@ -84,7 +84,7 @@ func TestWhoOpensPrices(t *testing.T) {
 		if err := s.openTopic(t.Context(), at, DrugItemDiscount, because, 0, nil); said(err) != "forbidden" {
 			t.Errorf("SYS-09/S26 %d opens: %v", id, err)
 		}
-		if err := s.answerTopic(t.Context(), at, DrugItemDiscount, answer(true), 0, nil); said(err) != "forbidden" {
+		if err := s.answerTopic(t.Context(), at, DrugItemDiscount, answer(can), nil, nil, 0, nil); said(err) != "forbidden" {
 			t.Errorf("SYS-09/S28 %d answers: %v", id, err)
 		}
 	}
@@ -97,9 +97,6 @@ func TestWhoOpensPrices(t *testing.T) {
 		if err := s.openTopic(t.Context(), who, DrugItemDiscount, reason, 0, nil); said(err) != "invalid reason" {
 			t.Errorf("SYS-09/S26 opens because %q: %v", reason, err)
 		}
-		if err := s.closeTopic(t.Context(), who, DrugItemDiscount, reason); said(err) != "invalid reason" {
-			t.Errorf("SYS-09/S26 closes because %q: %v", reason, err)
-		}
 	}
 	if got := rows(t, owner, savedOptions); got != "" {
 		t.Fatalf("SYS-09/S26 something was saved: %s", got)
@@ -109,14 +106,17 @@ func TestWhoOpensPrices(t *testing.T) {
 			t.Errorf("SYS-09/S26 %s: %v", key, err)
 		}
 	}
-	if one := topicNow(t, s, who.Actor, DrugBulkPrice); one.LastChange == nil || one.LastChange.By != "สมมติ เจ้าของ" || one.LastChange.Reason != because || one.LastChange.At.IsZero() || !one.IsUnconfirmed {
+	if one := topicNow(t, s, who.Actor, DrugBulkPrice); one.LastChange == nil || one.LastChange.By != "สมมติ เจ้าของ" || *one.LastChange.Reason != because || one.LastChange.At.IsZero() {
 		t.Errorf("SYS-09/S26 %+v", one)
 	}
-	if err := s.closeTopic(t.Context(), Session{Actor: on(1, helper, 1)}, DrugBulkPrice, because); said(err) != "forbidden" || !isOpen(t, s, who.Actor, DrugBulkPrice) {
+	if err := s.closeTopic(t.Context(), Session{Actor: on(1, helper, 1)}, DrugBulkPrice); said(err) != "forbidden" || !isOpen(t, s, who.Actor, DrugBulkPrice) {
 		t.Errorf("SYS-09/S26 the helper closes: %v", err)
 	}
-	if err := s.closeTopic(t.Context(), Session{Actor: on(1, manager, 1)}, DrugBulkPrice, because); err != nil || isOpen(t, s, who.Actor, DrugBulkPrice) || !isOpen(t, s, who.Actor, DrugItemDiscount) {
+	if err := s.closeTopic(t.Context(), Session{Actor: on(1, manager, 1)}, DrugBulkPrice); err != nil || isOpen(t, s, who.Actor, DrugBulkPrice) || !isOpen(t, s, who.Actor, DrugItemDiscount) {
 		t.Errorf("SYS-09/S26 closed: %v", err)
+	}
+	if one := topicNow(t, s, who.Actor, DrugBulkPrice); one.LastChange.By != "สมมติ ผู้จัดการ" || one.LastChange.Reason != nil {
+		t.Errorf("SYS-09/S26 who closed it: %+v", one.LastChange)
 	}
 }
 
@@ -147,7 +147,7 @@ func TestPharmacistOpensTramadol(t *testing.T) {
 			t.Errorf("SYS-09/S27 %s: %s", name, got)
 		}
 	}
-	if err := s.answerTopic(t.Context(), at, SellTramadol, answer(true), 0, nil); said(err) != "invalid pharmacist" {
+	if err := s.answerTopic(t.Context(), at, SellTramadol, answer(can), nil, nil, 0, nil); said(err) != "invalid pharmacist" {
 		t.Errorf("SYS-09/S28 an answer without a PIN: %v", err)
 	}
 	if err := s.openTopic(t.Context(), at, DrugBulkPrice, because, 0, &approver{pharm, goodPIN}); said(err) != "invalid pharmacist" {
@@ -182,10 +182,10 @@ func TestPharmacistOpensTramadol(t *testing.T) {
 	if is := now(t, s, token); is != fmt.Sprint(boss) {
 		t.Errorf("SYS-09/S27 the device is with %s", is)
 	}
-	if err := s.closeTopic(t.Context(), at, SellTramadol, because); err != nil || isOpen(t, s, at.Actor, SellTramadol) {
+	if err := s.closeTopic(t.Context(), at, SellTramadol); err != nil || isOpen(t, s, at.Actor, SellTramadol) {
 		t.Errorf("SYS-09/S26 the owner closes without a PIN: %v", err)
 	}
-	if err := s.answerTopic(t.Context(), at, SellTramadol, answer(false), 2, &approver{pharm, goodPIN}); err != nil {
+	if err := s.answerTopic(t.Context(), at, SellTramadol, answer(cannot), nil, nil, 2, &approver{pharm, goodPIN}); err != nil {
 		t.Errorf("SYS-09/S28 %v", err)
 	}
 	// The PIN was right and stays written down, though nothing was opened.
@@ -201,28 +201,37 @@ func TestAnswers(t *testing.T) {
 	save := func(a topicAnswer, version int32) string {
 		t.Helper()
 		_, err := handlers{s}.AnswerUnconfirmed(WithCaller(t.Context(), Caller{Session: who}), orgapi.AnswerUnconfirmedRequestObject{Body: &orgapi.UnconfirmedAnswer{
-			Key: string(DrugItemDiscount), Version: version, Can: a.can, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message}})
+			Key: string(DrugItemDiscount), Version: version, Answer: orgapi.UnconfirmedAnswerKind(a.answer), Condition: orNil(a.condition), LetterNo: orNil(a.letterNo), AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message}})
 		return said(err)
 	}
 	for field, how := range map[string]func(*topicAnswer){
 		"answeredBy": func(a *topicAnswer) { a.by = " " }, "message": func(a *topicAnswer) { a.message = "-" },
-		"answeredOn": func(a *topicAnswer) { a.on = "2999-01-01" }, "answeredOn ": func(a *topicAnswer) { a.on = "31/01/2026" },
+		"answer": func(a *topicAnswer) { a.answer = "maybe" }, "condition": func(a *topicAnswer) { a.answer = conditional }, "condition ": func(a *topicAnswer) { a.condition = "สมมติ" },
+		"letterNo": func(a *topicAnswer) { a.letterNo = strings.Repeat("ก", 101) }, "answeredOn": func(a *topicAnswer) { a.on = "2999-01-01" }, "answeredOn ": func(a *topicAnswer) { a.on = "31/01/2026" },
 	} {
-		a := answer(true)
+		a := answer(can)
 		if how(&a); save(a, 0) != "invalid "+strings.TrimSpace(field) {
 			t.Errorf("SYS-09/S28 %s: %s", field, save(a, 0))
 		}
 	}
-	if got := save(answer(true), 0); got != "<nil>" {
+	if got := save(answer(can), 0); got != "<nil>" {
 		t.Fatal(got)
 	}
-	if one := topicNow(t, s, who.Actor, DrugItemDiscount); one.IsOpen || one.IsUnconfirmed || len(one.Answers) != 1 || one.Answers[0].AnsweredOn != "2026-01-31" || one.Answers[0].AnsweredBy != "สมมติ เจ้าหน้าที่" || one.Answers[0].Message != "สมมติ ข้อความ" || one.Answers[0].SavedBy != "สมมติ เจ้าของ" {
+	if one := topicNow(t, s, who.Actor, DrugItemDiscount); one.IsOpen || one.IsConfirmed || one.LastAnswer == nil || *one.LastAnswer != can || len(one.Answers) != 1 || one.Answers[0].Condition != nil || one.Answers[0].LetterNo != nil || one.Answers[0].AnsweredOn != "2026-01-31" || one.Answers[0].AnsweredBy != "สมมติ เจ้าหน้าที่" || one.Answers[0].Message != "สมมติ ข้อความ" || one.Answers[0].SavedBy != "สมมติ เจ้าของ" {
 		t.Errorf("SYS-09/S28 %+v", one)
 	}
 	if err := s.openTopic(t.Context(), who, DrugItemDiscount, because, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := save(answer(false), 2); got != "<nil>" || isOpen(t, s, who.Actor, DrugItemDiscount) {
+	under := answer(conditional)
+	under.condition, under.letterNo = "สมมติ เงื่อนไข", "สมมติ 1/2569"
+	if got := save(under, 2); got != "<nil>" || !isOpen(t, s, who.Actor, DrugItemDiscount) {
+		t.Errorf("SYS-09/S28 a condition closes nothing: %s", got)
+	}
+	if one := topicNow(t, s, who.Actor, DrugItemDiscount); one.IsConfirmed || *one.LastAnswer != conditional || *one.Answers[0].Condition != under.condition || *one.Answers[0].LetterNo != under.letterNo {
+		t.Errorf("SYS-09/S28 the condition: %+v", one)
+	}
+	if got := save(answer(cannot), 3); got != "<nil>" || isOpen(t, s, who.Actor, DrugItemDiscount) {
 		t.Errorf("SYS-09/S29 it stays open: %s", got)
 	}
 	version := topicNow(t, s, who.Actor, DrugItemDiscount).Version
@@ -232,18 +241,18 @@ func TestAnswers(t *testing.T) {
 	if _, err := owner.Exec(t.Context(), "update org.shop_option set enabled = true"); db.Violated(err) != "shop_option_refused" {
 		t.Errorf("SYS-09/S29 in the database: %v", err)
 	}
-	for _, sql := range []string{"update org.shop_option_answer set can = true", "delete from org.shop_option_answer", "delete from org.shop_option"} {
+	for _, sql := range []string{"update org.shop_option_answer set answer = 'can'", "delete from org.shop_option_answer", "delete from org.shop_option"} {
 		if asServer(t, s, sql) == nil {
 			t.Errorf("SYS-09/S29 allowed: %s", sql)
 		}
 	}
-	if got := save(answer(true), version); got != "<nil>" {
+	if got := save(under, version); got != "<nil>" {
 		t.Error(got)
 	}
 	if err := s.openTopic(t.Context(), who, DrugItemDiscount, because, version+1, nil); err != nil || !isOpen(t, s, who.Actor, DrugItemDiscount) {
 		t.Errorf("SYS-09/S29 after a new answer: %v", err)
 	}
-	if one := topicNow(t, s, who.Actor, DrugItemDiscount); len(one.Answers) != 3 || !one.Answers[0].Can || one.Answers[1].Can || !one.Answers[2].Can {
+	if one := topicNow(t, s, who.Actor, DrugItemDiscount); len(one.Answers) != 4 || one.IsConfirmed || one.Answers[0].Answer != conditional || one.Answers[1].Answer != cannot || one.Answers[2].Answer != conditional || one.Answers[3].Answer != can {
 		t.Errorf("SYS-09/S29 the old answers: %+v", one.Answers)
 	}
 }
@@ -260,26 +269,26 @@ func TestTraceOfTopics(t *testing.T) {
 	if err := s.openTopic(t.Context(), second, DrugItemDiscount, "สมมติ อื่น", 0, nil); said(err) != "changed" {
 		t.Errorf("SYS-09/S30 two open it: %v", err)
 	}
-	if err := s.answerTopic(t.Context(), second, DrugItemDiscount, answer(true), 0, nil); said(err) != "changed" {
+	if err := s.answerTopic(t.Context(), second, DrugItemDiscount, answer(can), nil, nil, 0, nil); said(err) != "changed" {
 		t.Errorf("SYS-09/S30 an answer from an old page: %v", err)
 	}
 	for range 2 {
-		if err := s.answerTopic(t.Context(), who, DrugItemDiscount, answer(false), 1, nil); err != nil {
+		if err := s.answerTopic(t.Context(), who, DrugItemDiscount, answer(cannot), nil, nil, 1, nil); err != nil {
 			t.Errorf("SYS-09/S30 %v", err)
 		}
-		if err := s.closeTopic(t.Context(), who, DrugItemDiscount, because); err != nil { // the answer did already
+		if err := s.closeTopic(t.Context(), who, DrugItemDiscount); err != nil { // the answer did already
 			t.Errorf("SYS-09/S30 %v", err)
 		}
 	}
 	const did = "1 unconfirmed.drug_item_discount_changed "
-	want := did + `org.shop_option สมมติ เหตุผล {"can": null, "key": "drug_item_discount", "enabled": true}
+	want := did + `org.shop_option สมมติ เหตุผล {"key": "drug_item_discount", "answer": null, "enabled": true}
 ` + did + `org.shop_option ได้คำตอบว่าทำไม่ได้ {"enabled": true} {"enabled": false}
-` + did + `org.shop_option ได้คำตอบว่าทำไม่ได้ {"can": null} {"can": false}
-` + did + `org.shop_option_answer ได้คำตอบว่าทำไม่ได้ {"can": false, "option_id": 1, "answered_on": "2026-01-31"}`
+` + did + `org.shop_option ได้คำตอบว่าทำไม่ได้ {"answer": null} {"answer": "cannot"}
+` + did + `org.shop_option_answer ได้คำตอบว่าทำไม่ได้ {"answer": "cannot", "option_id": 1, "answered_on": "2026-01-31"}`
 	if got := rows(t, owner, "select concat_ws(' ', staff_id, action, entity, reason, before, after) from platform.audit_log order by id"); got != want {
 		t.Errorf("SYS-09/S30 got\n%s\nwant\n%s", got, want)
 	}
-	if got := traceOf(t, s, who.Actor, about(orgapi.TraceKindSettings)); !strings.Contains(got, "ลดราคายาทีละรายการ") || strings.Contains(got, "เจ้าหน้าที่") {
+	if got := traceOf(t, s, who.Actor, about(orgapi.TraceKindSettings)); !strings.Contains(got, "ลดราคายาทีละรายการ") || !strings.Contains(got, `"after":"ทำไม่ได้"`) || strings.Contains(got, "เจ้าหน้าที่") {
 		t.Errorf("SYS-09/S30 the page: %s", got)
 	}
 	for _, about := range topics {
@@ -295,14 +304,14 @@ func TestTopicsOfAnotherShop(t *testing.T) {
 	if err := s.openTopic(t.Context(), first, DrugItemDiscount, because, 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.answerTopic(t.Context(), first, DrugItemDiscount, answer(true), 1, nil); err != nil {
+	if err := s.answerTopic(t.Context(), first, DrugItemDiscount, answer(can), nil, nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if one := topicNow(t, s, at(2, both), DrugItemDiscount); isOpen(t, s, at(2, both), DrugItemDiscount) || !one.IsUnconfirmed || one.Version != 0 || len(one.Answers) != 0 {
+	if one := topicNow(t, s, at(2, both), DrugItemDiscount); isOpen(t, s, at(2, both), DrugItemDiscount) || one.LastAnswer != nil || one.IsConfirmed || one.Version != 0 || len(one.Answers) != 0 {
 		t.Errorf("SYS-09/S31 the other shop of the same owner: %+v", one)
 	}
 	exec(t, owner, `insert into org.shop_option (shop_id, id, key, enabled, updated_by) overriding system value values (3, 77, 'sell_tramadol', false, 7);
-		insert into org.shop_option_answer (shop_id, option_id, can, answered_by, answered_on, message, created_by) values (3, 77, true, 'x', '2026-01-01', 'x', 7)`)
+		insert into org.shop_option_answer (shop_id, option_id, answer, answered_by, answered_on, message, created_by) values (3, 77, 'can', 'x', '2026-01-01', 'x', 7)`)
 	seen := ""
 	if err := s.db.Read(t.Context(), on(1, boss, 1), func(ctx context.Context, r db.Reader) error { // a query that forgets the shop
 		return r.QueryRow(ctx, "select (select count(*) from org.shop_option) || ' ' || (select count(*) from org.shop_option_answer)").Scan(&seen)
@@ -310,7 +319,7 @@ func TestTopicsOfAnotherShop(t *testing.T) {
 		t.Errorf("SYS-09/S31 rows of shop 3 are seen from shop 1: %s %v", seen, err)
 	}
 	for _, sql := range []string{"insert into org.shop_option (shop_id, key, enabled, updated_by) values (2, 'sell_tramadol', false, 1)",
-		"insert into org.shop_option_answer (shop_id, option_id, can, answered_by, answered_on, message, created_by) values (3, 77, true, 'x', '2026-01-01', 'x', 7)"} {
+		"insert into org.shop_option_answer (shop_id, option_id, answer, answered_by, answered_on, message, created_by) values (3, 77, 'can', 'x', '2026-01-01', 'x', 7)"} {
 		if err := asServer(t, s, sql); !strings.Contains(fmt.Sprint(err), "row-level security") {
 			t.Errorf("SYS-09/S31 %s: %v", sql, err)
 		}

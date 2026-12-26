@@ -30,7 +30,10 @@ type tracedField struct {
 	kind          orgapi.TraceFieldType
 }
 
-const personField orgapi.TraceFieldType = "person" // the number of somebody. The answer has the name, as a text
+const (
+	personField orgapi.TraceFieldType = "person" // the number of somebody. The answer has the name, as a text
+	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
+)
 
 var traced = map[string]tracedTable{
 	"org.shop": {orgapi.TraceKindShop, "ข้อมูลร้าน", "", []tracedField{
@@ -40,7 +43,7 @@ var traced = map[string]tracedTable{
 	"org.shop_setting": {orgapi.TraceKindSettings, "ค่าตั้งของร้าน", "", []tracedField{{"value", "ค่าที่ตั้ง", orgapi.FieldSetting}}},
 	"org.shop_option":  {orgapi.TraceKindSettings, "เรื่องที่ยังไม่มีคนยืนยัน", "", []tracedField{{"enabled", "เปิดอยู่", orgapi.FieldYesNo}}},
 	"org.shop_option_answer": {orgapi.TraceKindSettings, "คำตอบที่ร้านได้มา", "", []tracedField{
-		{"can", "ทำได้", orgapi.FieldYesNo}, {"answered_on", "วันที่ตอบ", orgapi.FieldDay}}},
+		{"answer", "คำตอบ", answerField}, {"answered_on", "วันที่ตอบ", orgapi.FieldDay}}},
 	"org.staff_shop": {orgapi.TraceKindStaff, "บทบาทในสาขานี้", "staff_id", []tracedField{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
@@ -191,6 +194,12 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		}
 		if f.kind == personField {
 			f.kind, before, after = orgapi.FieldText, called(n.people, number(before)), called(n.people, number(after))
+		}
+		if f.kind == answerField { // its rows are only added, so there is none before
+			f.kind = orgapi.FieldText
+			if after != nil {
+				after = orNil(answerNames[*after])
+			}
 		}
 		out.Fields = append(out.Fields, orgapi.TraceField{Label: f.label, Type: f.kind, IsKept: had || has, Before: before, After: after})
 	}

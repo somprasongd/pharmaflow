@@ -12,13 +12,15 @@ import (
 )
 
 const addAnswer = `-- name: AddAnswer :exec
-insert into org.shop_option_answer (shop_id, option_id, can, answered_by, answered_on, message, created_by)
-values (org.shop(), $1, $2, $3, $4::text::date, $5, $6::bigint)
+insert into org.shop_option_answer (shop_id, option_id, answer, condition, letter_no, answered_by, answered_on, message, created_by)
+values (org.shop(), $1, $2, nullif($3::text, ''), nullif($4::text, ''), $5, $6::text::date, $7, $8::bigint)
 `
 
 type AddAnswerParams struct {
 	Option     int64
-	Can        bool
+	Answer     string
+	Condition  string
+	LetterNo   string
 	AnsweredBy string
 	AnsweredOn string
 	Message    string
@@ -28,7 +30,9 @@ type AddAnswerParams struct {
 func (q *Queries) AddAnswer(ctx context.Context, arg AddAnswerParams) error {
 	_, err := q.db.Exec(ctx, addAnswer,
 		arg.Option,
-		arg.Can,
+		arg.Answer,
+		arg.Condition,
+		arg.LetterNo,
 		arg.AnsweredBy,
 		arg.AnsweredOn,
 		arg.Message,
@@ -158,19 +162,19 @@ func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (int64, erro
 }
 
 const answerTopic = `-- name: AnswerTopic :one
-insert into org.shop_option as o (shop_id, key, enabled, can, updated_by) values (org.shop(), $1, false, $2::boolean, $3::bigint)
-on conflict (shop_id, key) do update set can = excluded.can, version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by returning o.id
+insert into org.shop_option as o (shop_id, key, enabled, answer, updated_by) values (org.shop(), $1, false, $2::text, $3::bigint)
+on conflict (shop_id, key) do update set answer = excluded.answer, version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by returning o.id
 `
 
 type AnswerTopicParams struct {
-	Key string
-	Can bool
-	By  int64
+	Key    string
+	Answer string
+	By     int64
 }
 
 // Keeps the last answer with the topic. Before AddAnswer, and after SwitchTopic when the answer closes it.
 func (q *Queries) AnswerTopic(ctx context.Context, arg AnswerTopicParams) (int64, error) {
-	row := q.db.QueryRow(ctx, answerTopic, arg.Key, arg.Can, arg.By)
+	row := q.db.QueryRow(ctx, answerTopic, arg.Key, arg.Answer, arg.By)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -959,14 +963,16 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 }
 
 const readAnswers = `-- name: ReadAnswers :many
-select o.key, a.can, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, p.name as saved_by
+select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, p.name as saved_by
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
 where a.shop_id = org.shop() and o.key = any ($1::text[]) order by a.id desc
 `
 
 type ReadAnswersRow struct {
 	Key        string
-	Can        bool
+	Answer     string
+	Condition  string
+	LetterNo   string
 	AnsweredBy string
 	AnsweredOn string
 	Message    string
@@ -986,7 +992,9 @@ func (q *Queries) ReadAnswers(ctx context.Context, keys []string) ([]ReadAnswers
 		var i ReadAnswersRow
 		if err := rows.Scan(
 			&i.Key,
-			&i.Can,
+			&i.Answer,
+			&i.Condition,
+			&i.LetterNo,
 			&i.AnsweredBy,
 			&i.AnsweredOn,
 			&i.Message,
@@ -1232,7 +1240,7 @@ func (q *Queries) ReadStaff(ctx context.Context, staff int64) (ReadStaffRow, err
 }
 
 const readTopics = `-- name: ReadTopics :many
-select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, o.can,
+select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
   coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(p.name, '')::text as switched_by, org.today()::text as today
 from unnest($1::text[]) with ordinality k (key, nr) left join org.shop_option o on o.shop_id = org.shop() and o.key = k.key
   left join org.staff p on p.id = o.switched_by order by k.nr
@@ -1242,7 +1250,7 @@ type ReadTopicsRow struct {
 	Key        string
 	Enabled    bool
 	Version    int32
-	Can        *bool
+	Answer     string
 	Reason     string
 	SwitchedAt pgtype.Timestamptz
 	SwitchedBy string
@@ -1263,7 +1271,7 @@ func (q *Queries) ReadTopics(ctx context.Context, keys []string) ([]ReadTopicsRo
 			&i.Key,
 			&i.Enabled,
 			&i.Version,
-			&i.Can,
+			&i.Answer,
 			&i.Reason,
 			&i.SwitchedAt,
 			&i.SwitchedBy,
@@ -1570,7 +1578,7 @@ func (q *Queries) StayActive(ctx context.Context, unlock int64) error {
 
 const switchTopic = `-- name: SwitchTopic :exec
 insert into org.shop_option as o (shop_id, key, enabled, reason, switched_at, switched_by, updated_by)
-values (org.shop(), $1, $2, $3::text, now(), $4::bigint, $4::bigint)
+values (org.shop(), $1, $2, nullif($3::text, ''), now(), $4::bigint, $4::bigint)
 on conflict (shop_id, key) do update set enabled = excluded.enabled, reason = excluded.reason, switched_at = excluded.switched_at, switched_by = excluded.switched_by,
   version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by
 `
