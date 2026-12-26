@@ -399,6 +399,15 @@ func TestUncheckedProducts(t *testing.T) {
 	for n := range 60 {
 		of(fmt.Sprint("Many ", n%7), []string{"dangerous", "special", "general"}[n%3], false)
 	}
+	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error { // as if they were copies whose sources differ
+		if err := audit.Do(ctx, tx, "made.up", ""); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "update catalog.product set class_by_registration = 'general', class_by_label = 'special' where trade_name like 'Many%' and trade_name <> 'Many 6'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	seen, ask := []int64{}, catalogapi.ListProductsParams{Unchecked: &yes}
 	for {
 		page, err := s.products(t.Context(), owner, ask)
