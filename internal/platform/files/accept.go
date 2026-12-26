@@ -27,6 +27,19 @@ var (
 	ErrMoving = errors.New("รับเฉพาะภาพนิ่ง")
 )
 
+// pictureOf says which picture begins like this, and what takes out of it what nobody needs. An empty mime: none.
+func pictureOf(content []byte) (mime string, clean func([]byte) ([]byte, error)) {
+	switch {
+	case bytes.HasPrefix(content, []byte("\xff\xd8\xff")):
+		return "image/jpeg", cleanJPEG
+	case bytes.HasPrefix(content, []byte(pngStart)):
+		return "image/png", cleanPNG
+	case len(content) >= 12 && string(content[:4]) == "RIFF" && string(content[8:12]) == "WEBP":
+		return "image/webp", cleanWebP
+	}
+	return "", nil
+}
+
 // accept reads a file and says what it is from its content. A picture loses everything that is not needed to show it,
 // such as the place where it was taken; the picture itself is not touched. A PDF stays as it is, and it can hold a
 // script: docs/design/08-tech-stack.md section 11 says how to send it to a browser.
@@ -38,18 +51,12 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 	if len(content) > MaxSize {
 		return nil, "", ErrSize
 	}
-	var clean func([]byte) ([]byte, error)
-	switch {
-	case bytes.HasPrefix(content, []byte("\xff\xd8\xff")):
-		mime, clean = "image/jpeg", cleanJPEG
-	case bytes.HasPrefix(content, []byte(pngStart)):
-		mime, clean = "image/png", cleanPNG
-	case len(content) >= 12 && string(content[:4]) == "RIFF" && string(content[8:12]) == "WEBP":
-		mime, clean = "image/webp", cleanWebP
-	case bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-")):
+	mime, clean := pictureOf(content)
+	if mime == "" {
+		if !bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-")) {
+			return nil, "", ErrType
+		}
 		mime, clean = "application/pdf", wholePDF
-	default:
-		return nil, "", ErrType
 	}
 	content, err = clean(content)
 	if err != nil {

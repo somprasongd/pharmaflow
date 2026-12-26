@@ -284,6 +284,8 @@ export interface ShopPrinted {
      * @nullable
      */
   vatRate: number | null;
+  /** Only when the shop has a logo. The picture is at /api/files/logo/{id} */
+  logoId?: number;
 }
 
 /**
@@ -366,6 +368,11 @@ export interface ShopForms {
 export interface Shop {
   printed: ShopPrinted;
   forms?: ShopForms;
+}
+
+export interface LogoSeen {
+  /** The one that the page shows */
+  logoId: number;
 }
 
 export interface OwnerAccount {
@@ -570,9 +577,159 @@ export interface Me {
 }
 
 /**
+ * unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+ */
+export type IngredientsKnown = typeof IngredientsKnown[keyof typeof IngredientsKnown];
+
+
+export const IngredientsKnown = {
+  IngredientsUnknown: 'unknown',
+  IngredientsNone: 'none',
+  IngredientsPartial: 'partial',
+  IngredientsComplete: 'complete',
+} as const;
+
+export interface ProductIngredient {
+  /**
+     * The number in the register, such as ING-00000. Null: it is not in the register, and cannot be checked
+     * @nullable
+     */
+  code: string | null;
+  /**
+     * Needed without a code. With one, the server puts the name of the register here
+     * @nullable
+     */
+  name: string | null;
+  /**
+     * A number above 0 as text, such as 0.5: of the ingredient, never of its salt. Null: not known
+     * @nullable
+     */
+  strength: string | null;
+  /**
+     * A code of the central data
+     * @nullable
+     */
+  strengthUnit: string | null;
+  /**
+     * 5 for 125 mg in 5 mL. Null: in one of the base unit
+     * @nullable
+     */
+  perAmount: string | null;
+  /**
+     * A code of the central data
+     * @nullable
+     */
+  perUnit: string | null;
+}
+
+/**
+ * Null: not known
+ */
+export interface ProductDetails {
+  /**
+     * drug, herbal, medical_supply, supplement, food, cosmetic, household or other. Null: not said yet, and it cannot be sold
+     * @nullable
+     */
+  kind: string | null;
+  /**
+     * Only of a drug: a code of the central data, such as dangerous. Null: not known, and it cannot be sold
+     * @nullable
+     */
+  legalClass: string | null;
+  /** In English */
+  tradeName: string;
+  /**
+     * Another name to find it by
+     * @nullable
+     */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /**
+     * As the box says
+     * @nullable
+     */
+  strengthText: string | null;
+  /**
+     * A code of the central data
+     * @nullable
+     */
+  dosageForm: string | null;
+  /**
+     * oral, oromucosal, topical, eye, ear, nasal, inhaled, vaginal, rectal, injection or other
+     * @nullable
+     */
+  route: string | null;
+  /** Several drugs in one pack */
+  isKit: boolean;
+  ingredientsKnown: IngredientsKnown;
+  /** @maxItems 50 */
+  ingredients: ProductIngredient[];
+  /** @nullable */
+  manufacturer: string | null;
+  /** @nullable */
+  registrationNo: string | null;
+  /** The smallest unit that is sold, such as a tablet */
+  baseUnit: string;
+}
+
+export interface ProductAdd {
+  /** As in ProductChange */
+  confirm: boolean;
+  details: ProductDetails;
+}
+
+export interface ProductAdded {
+  id: number;
+}
+
+export interface ProductChange {
+  /** The one that came with the form */
+  version: number;
+  /** true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs */
+  confirm: boolean;
+  details: ProductDetails;
+}
+
+/**
+ * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that
+ */
+export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
+
+
+export const CannotSell = {
+  KindUnknown: 'kind_unknown',
+  LegalClassUnknown: 'legal_class_unknown',
+  NotConfirmed: 'not_confirmed',
+  NamedLikeDrug: 'named_like_drug',
+} as const;
+
+export interface Product {
+  id: number;
+  version: number;
+  details: ProductDetails;
+  /** Whether what is known of the product lets it be sold. What a branch has open comes later */
+  canSell: boolean;
+  /** Empty when it can be sold */
+  cannotSellBecause: CannotSell[];
+  /** A pharmacist has to look at it, also when it can be sold until then */
+  needsPharmacist: boolean;
+  /**
+     * When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed
+     * @nullable
+     */
+  checkedAt: string | null;
+}
+
+/**
  * The request failed
  */
 export type ProblemResponse = Problem;
+
+export type ChangeShopLogoParams = {
+  /** The logoId that the page shows, or 0 when there is none */
+  replaces: number;
+};
 
 export type ListTraceParams = {
   /** From this moment on */

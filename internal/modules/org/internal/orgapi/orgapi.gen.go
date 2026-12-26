@@ -301,6 +301,12 @@ type LockScreen struct {
 	Theme string `json:"theme"`
 }
 
+// LogoSeen defines model for LogoSeen.
+type LogoSeen struct {
+	// LogoId The one that the page shows
+	LogoId int64 `json:"logoId"`
+}
+
 // Me defines model for Me.
 type Me struct {
 	ColorMode  ColorMode `json:"colorMode"`
@@ -495,10 +501,13 @@ type ShopPrinted struct {
 	AddressShort *string `json:"addressShort"`
 	LegalName    string  `json:"legalName"`
 	LicenseNo    *string `json:"licenseNo"`
-	Name         string  `json:"name"`
-	Phone        *string `json:"phone"`
-	TaxAddress   *string `json:"taxAddress"`
-	TaxBranch    *string `json:"taxBranch"`
+
+	// LogoId Only when the shop has a logo. The picture is at /api/files/logo/{id}
+	LogoId     *int64  `json:"logoId,omitempty"`
+	Name       string  `json:"name"`
+	Phone      *string `json:"phone"`
+	TaxAddress *string `json:"taxAddress"`
+	TaxBranch  *string `json:"taxBranch"`
 
 	// TaxId Only when it is known and the legal entity is registered for VAT
 	TaxId *string `json:"taxId,omitempty"`
@@ -739,6 +748,9 @@ type ChangeSettingJSONRequestBody = SettingChange
 // ChangeShopJSONRequestBody defines body for ChangeShop for application/json ContentType.
 type ChangeShopJSONRequestBody = ShopChange
 
+// RemoveShopLogoJSONRequestBody defines body for RemoveShopLogo for application/json ContentType.
+type RemoveShopLogoJSONRequestBody = LogoSeen
+
 // AddStaffJSONRequestBody defines body for AddStaff for application/json ContentType.
 type AddStaffJSONRequestBody = StaffInput
 
@@ -819,6 +831,9 @@ type ServerInterface interface {
 	// ChangeShop Save the details of this shop as the form shows them
 	// (POST /api/shop/change)
 	ChangeShop(c fiber.Ctx) error
+	// RemoveShopLogo Take the logo of this shop away
+	// (POST /api/shop/logo/remove)
+	RemoveShopLogo(c fiber.Ctx) error
 	// ListStaff Everyone who works or worked in this shop
 	// (GET /api/staff)
 	ListStaff(c fiber.Ctx) error
@@ -1221,6 +1236,24 @@ func (siw *ServerInterfaceWrapper) ChangeShop(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// RemoveShopLogo operation middleware
+func (siw *ServerInterfaceWrapper) RemoveShopLogo(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RemoveShopLogo(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListStaff operation middleware
 func (siw *ServerInterfaceWrapper) ListStaff(c fiber.Ctx) error {
 
@@ -1534,6 +1567,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/shop", wrapper.GetShop)
 
 	router.Post(options.BaseURL+"/api/shop/change", wrapper.ChangeShop)
+
+	router.Post(options.BaseURL+"/api/shop/logo/remove", wrapper.RemoveShopLogo)
 
 	router.Post(options.BaseURL+"/api/legal-entity/change", wrapper.ChangeLegalEntity)
 
@@ -2123,6 +2158,34 @@ func (response ChangeShopdefaultJSONResponse) VisitChangeShopResponse(ctx fiber.
 	return ctx.JSON(&response.Body)
 }
 
+type RemoveShopLogoRequestObject struct {
+	Body *RemoveShopLogoJSONRequestBody
+}
+
+type RemoveShopLogoResponseObject interface {
+	VisitRemoveShopLogoResponse(ctx fiber.Ctx) error
+}
+
+type RemoveShopLogo204Response struct {
+}
+
+func (response RemoveShopLogo204Response) VisitRemoveShopLogoResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type RemoveShopLogodefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RemoveShopLogodefaultJSONResponse) VisitRemoveShopLogoResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListStaffRequestObject struct {
 }
 
@@ -2443,6 +2506,9 @@ type StrictServerInterface interface {
 	// ChangeShop Save the details of this shop as the form shows them
 	// (POST /api/shop/change)
 	ChangeShop(ctx context.Context, request ChangeShopRequestObject) (ChangeShopResponseObject, error)
+	// RemoveShopLogo Take the logo of this shop away
+	// (POST /api/shop/logo/remove)
+	RemoveShopLogo(ctx context.Context, request RemoveShopLogoRequestObject) (RemoveShopLogoResponseObject, error)
 	// ListStaff Everyone who works or worked in this shop
 	// (GET /api/staff)
 	ListStaff(ctx context.Context, request ListStaffRequestObject) (ListStaffResponseObject, error)
@@ -3146,6 +3212,45 @@ func (sh *strictHandler) ChangeShop(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ChangeShopResponseObject); ok {
 		if err := validResponse.VisitChangeShopResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RemoveShopLogo operation middleware
+func (sh *strictHandler) RemoveShopLogo(ctx fiber.Ctx) error {
+	var request RemoveShopLogoRequestObject
+
+	var body RemoveShopLogoJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RemoveShopLogo(ctx.Context(), request.(RemoveShopLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveShopLogo")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RemoveShopLogoResponseObject); ok {
+		if err := validResponse.VisitRemoveShopLogoResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

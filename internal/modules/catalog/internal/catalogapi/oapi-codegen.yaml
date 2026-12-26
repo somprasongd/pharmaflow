@@ -1,0 +1,8 @@
+package: catalogapi
+output: internal/modules/catalog/internal/catalogapi/catalogapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [catalog]

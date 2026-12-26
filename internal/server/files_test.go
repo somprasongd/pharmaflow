@@ -122,9 +122,9 @@ func TestWhoOpensAFile(t *testing.T) {
 		logo, paper bool
 	}{
 		{"the owner", f.as(boss), true, true},
-		{"the pharmacist", f.as(chemist), false, true},
-		{"the assistant", f.as(helper), false, false},
-		{"the accountant", f.as(bookkeeper), false, false},
+		{"the pharmacist", f.as(chemist), true, true},
+		{"the assistant", f.as(helper), true, false},
+		{"the accountant", f.as(bookkeeper), true, false},
 		{"the owner of another legal entity", in(2, 4), false, false},
 	} {
 		for kind, may := range map[files.Kind]bool{files.Logo: c.logo, files.Prescription: c.paper} {

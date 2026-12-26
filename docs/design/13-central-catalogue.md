@@ -1,6 +1,6 @@
 # 13 · สินค้ากลาง และสินค้าของร้าน
 
-**สถานะ**: หลักการตัดสินแล้วใน [ADR 0036](../adr/0036-products-come-from-central-catalogue.md) · **มีจริงแล้ว**: ตารางกลางของทะเบียนตัวยา ฉลาก คำแปล คำเตือน ยาตีกัน และประเภทยา พร้อมข้อมูลชุดแรก (migration 00010 และ 00011 ดูข้อ 9) ตารางรายการสินค้ากลาง (00024) และข้อมูลทะเบียนยา (00025 ดูข้อ 9) · **ยังเป็นข้อเสนอ**: ตารางของร้าน และการตัดสินของเภสัชกร ลองกับ PostgreSQL 19 ด้วยข้อมูลสมมติแล้ว ([spike 03](../../spikes/03-central-catalogue/README.md))
+**สถานะ**: หลักการตัดสินแล้วใน [ADR 0036](../adr/0036-products-come-from-central-catalogue.md) · **มีจริงแล้ว**: ตารางกลางของทะเบียนตัวยา ฉลาก คำแปล คำเตือน ยาตีกัน และประเภทยา พร้อมข้อมูลชุดแรก (migration 00010 และ 00011 ดูข้อ 9) ตารางรายการสินค้ากลาง (00024) และข้อมูลทะเบียนยา (00025 ดูข้อ 9) สินค้าของร้านที่ร้านเพิ่มเอง 3 ตาราง (00028 ดูข้อ 3) · **ยังเป็นข้อเสนอ**: ตารางอื่นของร้าน และการตัดสินเนื้อหายาของเภสัชกร ลองกับ PostgreSQL 19 ด้วยข้อมูลสมมติแล้ว ([spike 03](../../spikes/03-central-catalogue/README.md))
 
 ## 1. ภาพรวม
 
@@ -60,11 +60,13 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 
 ## 3. สินค้าของร้าน
 
+✓ = มีใน migration จริงแล้ว (00028) เฉพาะช่องที่บอกไว้ ที่เหลือยังเป็นข้อเสนอ ตอนนี้มีเฉพาะฝั่งเซิร์ฟเวอร์ของการเพิ่ม อ่านหนึ่งรายการ และแก้สินค้าที่ร้านเพิ่มเอง ยังไม่มีหน้าจอและยังคัดลอกจากฐานกลางไม่ได้
+
 | ตาราง | ระดับ | ช่องสำคัญ |
 |---|---|---|
-| `catalog.product` | เครือ | ดูตารางถัดไป |
-| `catalog.product_ingredient` | เครือ | substance_name, ingredient_id (ว่าง = ไม่มีในทะเบียน), strength + unit |
-| `catalog.product_unit` | เครือ | item_unit_id (ว่าง = ร้านเพิ่มเอง), name, factor, is_base, หน่วยซื้อและหน่วยขายเริ่มต้น, fda_package_code |
+| `catalog.product` ✓ | เครือ | ดูตารางถัดไป |
+| `catalog.product_ingredient` ✓ | เครือ | substance_name, ingredient_id (ว่าง = ไม่มีในทะเบียน), strength + unit, per_amount + unit |
+| `catalog.product_unit` ✓ | เครือ | name, factor, is_base · ยังไม่มี: item_unit_id (ว่าง = ร้านเพิ่มเอง), หน่วยซื้อและหน่วยขายเริ่มต้น, fda_package_code |
 | `catalog.product_barcode` | เครือ | product_unit_id, item_barcode_id (ว่าง = ร้านเพิ่มเอง), barcode, in_shop, confirmed_by/at |
 | `catalog.shop_category`, `product_group`, `product_image` | เครือ | หมวดของร้าน กลุ่มไซซ์หรือสี และรูป |
 | `catalog.shop_product` | สาขา | reorder_point, max_qty, ที่เก็บ (ตู้ ชั้น ลำดับ), default_supplier_id, suspended · ไม่มีแถว = สาขานี้ไม่ขาย |
@@ -76,12 +78,12 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 
 | กลุ่มช่องใน `product` | ช่อง |
 |---|---|
-| มาจากไหน | item_id, item_revision_id (ฉบับที่คัดลอก), seen_release_id (ดูการเปลี่ยนถึงรุ่นใดแล้ว) · **ว่างทั้งสาม = ร้านเพิ่มเอง** |
-| คัดลอกมา แก้ได้ | ทุกช่องของ `item_revision` ยกเว้นแหล่งที่มา · สินค้าที่ร้านเพิ่มเองเลือกหมวดกลางได้ |
-| ของคืออะไร | kind (**ว่าง = ยังไม่ระบุ ขายไม่ได้**), kind_by/at (ใครบอก), kind_checked_by/at (เภสัชกรที่ดูแล้วว่าไม่ใช่ยา) · ร้านเลือกชนิดที่ไม่ใช่ยาหรือเปลี่ยนชนิด เป็นงานค้างให้เภสัชกรทุกครั้ง |
+| มาจากไหน ✓ | item_id, item_revision_id (ฉบับที่คัดลอก), seen_release_id (ดูการเปลี่ยนถึงรุ่นใดแล้ว) · **ว่างทั้งสาม = ร้านเพิ่มเอง** |
+| คัดลอกมา แก้ได้ | ทุกช่องของ `item_revision` ยกเว้นแหล่งที่มา · สินค้าที่ร้านเพิ่มเองเลือกหมวดกลางได้ · ✓ มีแล้ว: trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit, has_ingredient, ingredients_complete, manufacturer, registration_no |
+| ของคืออะไร ✓ | kind (**ว่าง = ยังไม่ระบุ ขายไม่ได้**), kind_by/at (ใครบอก), checked_by/at (เภสัชกรที่ยืนยันชนิด ประเภทยา และตัวยาตามที่เป็นอยู่ แก้ข้อมูลที่ยืนยันแล้วต้องยืนยันใหม่ ยกเว้นผู้ผลิต) · ร้านเลือกชนิดที่ไม่ใช่ยาหรือเปลี่ยนชนิด เป็นงานค้างให้เภสัชกรทุกครั้ง ระหว่างนั้นขายได้ เว้นแต่ was_drug (เคยเป็นยาแล้วถูกเปลี่ยนชนิด) หรือ named_like_drug (ชื่อหลักหรือชื่อไทยตรงกับชื่อการค้า ชื่อสามัญ หรือชื่อตัวยาในฐานกลาง ตามด่าน 2 ใน [02](02-flows-rules.md) ส่วนบาร์โค้ดทำในงานบาร์โค้ด) ซึ่งขายไม่ได้จนเภสัชกรยืนยัน |
 | ชื่อของร้าน | code, print_name, aliases, shop_category_id, sale_note |
-| กฎหมายและภาษี | legal_class + เภสัชกรผู้ยืนยัน (ยาที่ว่าง = ขายไม่ได้), tramadol_type, tax_type, infant_formula |
-| การขาย | default_sale_qty, no_label, merged_into_id, version |
+| กฎหมายและภาษี | legal_class ✓ (ยาที่ว่าง หรือเภสัชกรยังไม่ยืนยันใน checked_by/at = ขายไม่ได้ · คนที่ไม่ใช่เภสัชกรใส่ได้แต่เป็นร่าง), tramadol_type, tax_type, infant_formula |
+| การขาย | default_sale_qty, no_label, merged_into_id, version ✓ |
 
 - บาร์โค้ดที่คัดลอกมาต้อง**ยิงกล่องยืนยันหนึ่งครั้ง**ก่อนใช้ (PRD-05) บาร์โค้ดที่ยืนยันแล้วซ้ำในเครือไม่ได้ และเลขเดียวกันที่ต่างแค่ศูนย์ข้างหน้านับเป็นเลขเดียว
 - เปลี่ยนราคาคือเพิ่มแถว จึงมีประวัติและตั้งล่วงหน้าได้ · ตารางเดียวแทน `shop_unit_price`, `product_price_tier` และ `product_qty_price`

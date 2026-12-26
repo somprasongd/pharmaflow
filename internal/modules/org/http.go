@@ -316,6 +316,13 @@ func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (o
 	if e.VatRegistered != nil && *e.VatRegistered {
 		out.Printed.TaxId = e.TaxID
 	}
+	logo, err := h.s.logo(ctx, who.Actor)
+	if err != nil {
+		return nil, err
+	}
+	if logo != 0 {
+		out.Printed.LogoId = &logo
+	}
 	if who.May(ManageShop) {
 		out.Forms = &orgapi.ShopForms{OtherShops: d.otherShops,
 			Shop: orgapi.ShopChange{Version: a.Version, Details: orgapi.ShopDetails{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress,
@@ -332,6 +339,11 @@ func (h handlers) ChangeShop(ctx context.Context, r orgapi.ChangeShopRequestObje
 	in := r.Body.Details
 	return orgapi.ChangeShop204Response{}, inside("details", h.s.changeShop(ctx, CallerOf(ctx).Actor, shopForm{Name: in.Name, AddressShort: in.AddressShort,
 		TaxAddress: in.TaxAddress, Province: in.Province, Phone: in.Phone, LicenseNo: in.LicenseNo, LicenseHours: in.LicenseHours, TaxBranch: in.TaxBranch, Version: r.Body.Version}))
+}
+
+// RemoveShopLogo is here, and changing it is in internal/server, because a picture is no JSON.
+func (h handlers) RemoveShopLogo(ctx context.Context, r orgapi.RemoveShopLogoRequestObject) (orgapi.RemoveShopLogoResponseObject, error) {
+	return orgapi.RemoveShopLogo204Response{}, h.s.removeLogo(ctx, CallerOf(ctx).Actor, r.Body.LogoId)
 }
 
 func (h handlers) ChangeLegalEntity(ctx context.Context, r orgapi.ChangeLegalEntityRequestObject) (orgapi.ChangeLegalEntityResponseObject, error) {

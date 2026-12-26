@@ -1677,8 +1677,8 @@ func TestFirstShop(t *testing.T) {
 	}
 	done := strings.Split(rows(t, d.Owner, "select distinct action from platform.audit_log order by 1"), "\n")
 	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool {
-		return strings.HasPrefix(action, "staff.") || strings.HasPrefix(action, "details.") || strings.HasPrefix(action, "settings.")
-	}) // TestTraceOfShopDetails, TestSettings
+		return strings.HasPrefix(action, "staff.") || strings.HasPrefix(action, "details.") || strings.HasPrefix(action, "settings.") || strings.HasPrefix(action, "logo.")
+	}) // TestTraceOfShopDetails, TestSettings, TestShopLogo
 	if !slices.Equal(done, known) {
 		t.Errorf("SYS-03/S31 actions %v, sentences for %v", done, known)
 	}

@@ -74,6 +74,7 @@ var shown = map[string]string{
 	"org.shop.license_no":             "the licence of the shop, which hangs in it. Not the number of a pharmacist",
 	"org.shop.license_hours":          "the hours on that licence",
 	"org.shop.tax_branch":             "which branch it is for the tax office, on every tax document",
+	"org.shop.logo_file_id":           "a number: which file is the logo, not what it shows",
 	"org.legal_entity.kind":           "person or company",
 	"org.legal_entity.vat_registered": "yes or no",
 	"org.legal_entity.vat_rate":       "a rate",
@@ -102,6 +103,43 @@ var shown = map[string]string{
 	"org.pin_code.valid_until":     "a time",
 	"org.staff_pin.staff_id":       "a number: whose PIN it is",
 	"org.staff_pin.pin_code_id":    "a number: the code that was used, not what it was",
+
+	"catalog.product.item_id":              "a number of the central data",
+	"catalog.product.item_revision_id":     "a number of the central data",
+	"catalog.product.seen_release_id":      "a number of the central data",
+	"catalog.product.kind":                 "what the product is",
+	"catalog.product.kind_by":              "a number: who said what it is",
+	"catalog.product.kind_at":              "when",
+	"catalog.product.was_drug":             "about the product",
+	"catalog.product.named_like_drug":      "about the product",
+	"catalog.product.legal_class":          "the legal class of the product",
+	"catalog.product.checked_by":           "a number: the pharmacist who confirmed it",
+	"catalog.product.checked_at":           "when",
+	"catalog.product.trade_name":           "the name of a product",
+	"catalog.product.name_th":              "the name of a product",
+	"catalog.product.generic_name":         "the name of a product",
+	"catalog.product.strength_text":        "as the box says",
+	"catalog.product.dosage_form":          "about the product",
+	"catalog.product.route":                "about the product",
+	"catalog.product.is_kit":               "about the product",
+	"catalog.product.has_ingredient":       "about the product",
+	"catalog.product.ingredients_complete": "about the product",
+	"catalog.product.manufacturer":         "a company that makes products, as the box says",
+	"catalog.product.registration_no":      "of the product, public",
+
+	"catalog.product_ingredient.product_id":     "a number",
+	"catalog.product_ingredient.position":       "the place in the list",
+	"catalog.product_ingredient.ingredient_id":  "a number of the central data",
+	"catalog.product_ingredient.substance_name": "what is in the product",
+	"catalog.product_ingredient.strength":       "what is in the product",
+	"catalog.product_ingredient.strength_unit":  "what is in the product",
+	"catalog.product_ingredient.per_amount":     "what is in the product",
+	"catalog.product_ingredient.per_unit":       "what is in the product",
+
+	"catalog.product_unit.product_id": "a number",
+	"catalog.product_unit.name":       "the name of a unit",
+	"catalog.product_unit.factor":     "how many of the base unit",
+	"catalog.product_unit.is_base":    "about the unit",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -141,7 +179,7 @@ var hidden = map[string]string{
 	"platform.file_object.mime":           "the row keeps it, and the server may not change it",
 	"platform.file_object.size":           "helps to tell which picture it is. The row keeps it, and the server may not change it",
 	"platform.file_object.encryption_key": "opens a file with health data. The server may not change it",
-	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. The server may not change it yet",
+	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. Only platform.drop_file writes it, once, and only of a logo",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with
