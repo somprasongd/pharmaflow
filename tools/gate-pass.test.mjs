@@ -34,6 +34,17 @@ test('gate/S2 code runs the tests, and the pass names the screens', async (t) =>
   assert.deepEqual((await verified(r)).calls, [...always, 'scenarios', 'changed web tests: lots.test.tsx', 'build'], 'Go did not change since it passed')
 })
 
+test('gate/S51 a document that a Go test names runs that test again after each change', async (t) => {
+  const r = repo(t)
+  r.write('internal/a/a_test.go', 'package a\n\nconst document = "../../docs/a.md"\n')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  for (const [text, runs] of [['one\n', true], ['one\n', false], ['two\n', true]]) {
+    r.write('docs/a.md', text)
+    assert.equal((await verified(r)).calls.includes('goTests'), runs, text)
+  }
+})
+
 test('gate/S3 a change to the gate runs everything from the start', async (t) => {
   const r = repo(t)
   r.write('web/src/a.test.ts', '')
