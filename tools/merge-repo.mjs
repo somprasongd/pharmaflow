@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { does as gates, repo, tools } from './gate-repo.mjs'
 import { merge } from './merge.mjs'
-import { reportOf, review } from './review.mjs'
+import { reportOf, review, writeBrief } from './review.mjs'
 import { verify } from './verify.mjs'
 
 export const passed = 'อ่านแล้ว\n\nสรุป: ต้องแก้ 0 · จดไว้ 2\n'
@@ -40,7 +40,8 @@ export async function ready(t) {
   }
   const root = folder(t)
   const remote = folder(t)
-  cpSync(first.root, root, { recursive: true })
+  // A report is newer than its brief.
+  cpSync(first.root, root, { recursive: true, preserveTimestamps: true })
   cpSync(first.remote, remote, { recursive: true })
   const r = tools(root)
   r.git('remote', 'set-url', 'origin', remote)
@@ -75,7 +76,7 @@ function withGitHub(r, remote) {
   return {
     ...r, remote, github, calls, ran, does, lines, onGitHub,
     verify: () => verify(r.root, { does, log: () => {} }),
-    reviewed: (text = passed, who = review(r.root).reviewers) => { const now = review(r.root); for (const w of who) r.write(reportOf(now, w), text) },
+    reviewed: (text = passed, who = review(r.root).reviewers) => { const now = review(r.root); writeBrief(r.root, now); for (const w of who) r.write(reportOf(now, w), text) },
     merge: (options) => merge(r.root, { gh: (args) => { calls.push(args[1]); return github[args[1]](args) }, does, log: (l) => lines.push(l), wait: 0, ...options }),
     sent: () => readFileSync(join(r.root, '.verify/pr.sent.md'), 'utf8'),
     // Another machine changes main. No file and no branch here is touched.

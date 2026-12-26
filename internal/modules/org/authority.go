@@ -36,18 +36,48 @@ type authority struct {
 // right from the caller at this moment comes before it, and counts, or after all of it. Both are locked at once in
 // one order, so two people who change each other do not wait for each other.
 func lockAuthority(ctx context.Context, tx *db.Tx, staff ...int64) (a authority, err error) {
-	q, me := orgdb.New(tx), tx.Actor()
-	if err := q.LockPeople(ctx, append(staff, me.Staff)); err != nil {
+	q := orgdb.New(tx)
+	if err := lockCaller(ctx, tx, q, staff...); err != nil {
 		return a, err
+	}
+	return readAuthority(ctx, q, tx.Actor().Staff)
+}
+
+func lockCaller(ctx context.Context, tx *db.Tx, q *orgdb.Queries, staff ...int64) error {
+	me := tx.Actor()
+	if err := q.LockPeople(ctx, append(staff, me.Staff)); err != nil {
+		return err
 	}
 	if me.Device != 0 { // none yet while it signs in
 		if _, err := q.LockSessionOfDevice(ctx, me.Device); db.NoRow(err) { // revoked or signed out after the guard let it in
-			return a, errSignedOut
+			return errSignedOut
 		} else if err != nil {
-			return a, err
+			return err
 		}
 	}
-	return readAuthority(ctx, q, me.Staff)
+	return nil
+}
+
+// LockRights is for a command of another module, before it locks anything else: like lockAuthority, but it refuses a
+// caller who does not have all of these rights any more.
+func LockRights(ctx context.Context, tx *db.Tx, rights ...Right) error {
+	q := orgdb.New(tx)
+	if err := lockCaller(ctx, tx, q); err != nil {
+		return err
+	}
+	now, err := q.Working(ctx, tx.Actor().Staff)
+	if db.NoRow(err) {
+		return errSignedOut
+	} else if err != nil {
+		return err
+	}
+	held := personOf(now).rights()
+	for _, r := range rights {
+		if held[r] == "" {
+			return ErrForbidden
+		}
+	}
+	return nil
 }
 
 // readAuthority is what somebody who may manage the shop may do now. Somebody else is refused.

@@ -193,6 +193,7 @@ func TestWrongProducts(t *testing.T) {
 		{"PRD-03/S10", false, one(catalogapi.ProductIngredient{Code: ptr("ING-90001"), Strength: ptr("1e3"), StrengthUnit: ptr("mg")}), "invalid ingredients.0.strength"},
 		{"PRD-03/S10", false, one(catalogapi.ProductIngredient{Code: ptr("ING-90001"), Strength: ptr("1")}), "invalid ingredients.0.strengthUnit"},
 		{"PRD-03/S10", false, one(catalogapi.ProductIngredient{Code: ptr("ING-90001"), PerAmount: ptr("5"), PerUnit: ptr("mL")}), "invalid ingredients.0.strength"},
+		{"PRD-03/S10", false, one(catalogapi.ProductIngredient{Code: ptr("ING-90001\x00")}), "invalid ingredients.0.code"},
 		{"PRD-03/S11", false, func(d *details) { d.Kind, d.LegalClass = ptr("tobacco"), nil }, "invalid kind"},
 		{"PRD-03/S11", false, func(d *details) { d.Kind, d.LegalClass = ptr("alcohol"), nil }, "invalid kind"},
 		{"PRD-03/S16", false, func(d *details) { d.Kind = ptr("food") }, "invalid legalClass"},
@@ -243,9 +244,7 @@ func TestWhatCanBeSold(t *testing.T) {
 	if got := rows(t, d.Owner, fmt.Sprintf("select checked_by || ' ' || (checked_at is not null) || ' ' || kind_by from catalog.product where id = %d", id)); got != "2 true 1" {
 		t.Errorf("PRD-03/S6 got %s", got)
 	}
-	must(change(t, s, owner, id, false, func(d *details) {
-		d.NameTh, d.Manufacturer, d.BaseUnit = nil, ptr("Made-up Maker"), "แคปซูล"
-	}))
+	must(change(t, s, owner, id, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }))
 	check("PRD-03/S7", id, "[] false")
 
 	id = add(t, s, pharmacist, true, drug())
@@ -253,6 +252,7 @@ func TestWhatCanBeSold(t *testing.T) {
 		"name": func(d *details) { d.TradeName += " 2" }, "class": func(d *details) { d.LegalClass = ptr("special") }, "generic": func(d *details) { d.GenericName = ptr("Made-up A " + d.TradeName) },
 		"strength": func(d *details) { d.StrengthText = ptr("1 mg") }, "form": func(d *details) { d.DosageForm = ptr("tablet") }, "route": func(d *details) { d.Route = ptr("oral") },
 		"registration": func(d *details) { d.RegistrationNo = ptr("MADE-UP 1") }, "kit": func(d *details) { d.IsKit = true }, "partial": func(d *details) { d.IngredientsKnown = catalogapi.IngredientsPartial },
+		"Thai name": func(d *details) { d.NameTh = ptr("ยาสมมติ") }, "unit": func(d *details) { d.BaseUnit = "แผง" },
 		"amount": func(d *details) { d.Ingredients[0].Strength = ptr("2") }, "another": func(d *details) {
 			d.Ingredients = append(d.Ingredients, catalogapi.ProductIngredient{Code: ptr("ING-90002")})
 		},
@@ -275,6 +275,106 @@ func TestWhatCanBeSold(t *testing.T) {
 	check("PRD-03/S8", id, "[] true")
 }
 
+func TestNamedLikeADrug(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, `insert into drugref.ingredient_alias (alias, ingredient_id, kind) select 'made-up salt', id, 'salt' from drugref.ingredient where code = 'ING-90001';
+		insert into drugref.ingredient (code, name_en, name_th) values ('ING-90004', 'Made-up Vitamin', 'วิตามินสมมติ');
+		insert into drugref.drug_registration (registration_no, trade_name, name_th, status, has_detail, release_id)
+			select 'MADE-UP 9', 'Made-up  Brand', 'ยี่ห้อสมมติ', 'active', false, min(id) from drugref.release;
+		insert into drugref.item (code, kind, level) values ('MADE-UP-9', 'drug', 'product'), ('MADE-UP-10', 'food', 'product');
+		insert into drugref.item_revision (item_id, level, no, release_id, trade_name, name_th, generic_name)
+			select i.id, 'product', 1, (select min(id) from drugref.release), 'Made-up Item ' || i.kind, 'รายการสมมติ ' || i.kind, 'Made-up Generic ' || i.kind
+			from drugref.item i where i.code in ('MADE-UP-9', 'MADE-UP-10')`)
+	add := func(t *testing.T, s *Service, who db.Actor, confirm bool, d details) int64 { // and sell it in this shop (PRD-01)
+		return inShop(t, s, owner, add(t, s, who, confirm, d))
+	}
+	const blocked, free = "[named_like_drug] true", "[] true"
+	food := func(name string, th *string) details {
+		in := bare(ptr("food"))
+		in.TradeName, in.NameTh = name, th
+		return in
+	}
+	for _, c := range []struct {
+		name string
+		th   *string
+		want string
+	}{
+		{"MADE-UP brand", nil, blocked},
+		{"Made-up Thing", ptr("ยี่ห้อสมมติ"), blocked},
+		{"made-up item drug", nil, blocked},
+		{"Made-up Thing", ptr("รายการสมมติ drug"), blocked},
+		{"Made-up Generic drug", nil, blocked},
+		{"Made-up product a", nil, blocked},
+		{"Made-up Salt", nil, blocked},
+		{"made-up  vitamin", nil, blocked},
+		{"Made-up Thing", ptr("วิตามินสมมติ"), blocked},
+		{"Made-up Thing", ptr("ของสมมติ"), free},
+		{"Made-up Item food", nil, free},
+		{"Made-up Vitamin Drink", nil, free},
+	} {
+		if got := state(read(t, s, owner, add(t, s, owner, false, food(c.name, c.th)))); got != c.want {
+			t.Errorf("PRD-03/S17 %s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+
+	id := add(t, s, owner, false, food("Made-up Thing", nil))
+	for _, step := range []struct {
+		who     db.Actor
+		confirm bool
+		how     func(*details)
+		want    string
+	}{
+		{owner, false, func(d *details) { d.TradeName = "Made-up Brand" }, blocked},
+		{owner, false, func(d *details) { d.Kind = ptr("supplement") }, blocked},
+		{owner, false, func(d *details) { d.Kind = nil }, "[kind_unknown] false"},
+		{owner, false, func(d *details) { d.Kind = ptr("food") }, blocked},
+		{pharmacist, true, func(*details) {}, "[] false"},
+		{owner, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }, "[] false"},
+		{owner, false, func(d *details) { d.BaseUnit = "กล่อง" }, blocked},
+		{owner, false, func(d *details) { d.TradeName = "Made-up Thing" }, free},
+	} {
+		if got := change(t, s, step.who, id, step.confirm, step.how); got != "<nil>" {
+			t.Fatal(got)
+		}
+		if got := state(read(t, s, owner, id)); got != step.want {
+			t.Errorf("PRD-03/S17 got %s, want %s", got, step.want)
+		}
+	}
+	if got := state(read(t, s, owner, add(t, s, pharmacist, true, food("Made-up Brand", nil)))); got != "[] false" {
+		t.Errorf("PRD-03/S17 added by a pharmacist who confirms: %s", got)
+	}
+}
+
+func TestThaiTradeNameOfACopyStays(t *testing.T) {
+	s, d := setup(t)
+	id := add(t, s, owner, false, drug())
+	exec(t, d.Owner, "update catalog.product set trade_name = 'ยาสมมติ'") // as a copy of an item may have it
+	if got := change(t, s, pharmacist, id, true, func(*details) {}); got != "<nil>" {
+		t.Errorf("PRD-03/S2 not changed: %s", got)
+	}
+	if got := change(t, s, pharmacist, id, true, func(d *details) { d.TradeName = "ยาสมมติ สอง" }); got != "invalid tradeName" {
+		t.Errorf("PRD-03/S2 another one: %s", got)
+	}
+}
+
+// The guard let the request in, and the right goes before it saves.
+func TestRightGoneBeforeSaving(t *testing.T) {
+	s, d := setup(t)
+	id := add(t, s, owner, false, drug())
+	exec(t, d.Owner, `insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'classify-drugs', false), (1, 1, 'edit-products', false)`)
+	kit := func(d *details) { d.IsKit = true }
+	_, added := s.addProduct(t.Context(), owner, false, drug())
+	_, confirmed := s.addProduct(t.Context(), pharmacist, true, drug())
+	for what, got := range map[string]string{"add": said(added), "add and confirm": said(confirmed), "change": change(t, s, owner, id, false, kit), "confirm": change(t, s, pharmacist, id, true, kit)} {
+		if got != "forbidden" {
+			t.Errorf("PRD-03/S18 %s: %s", what, got)
+		}
+	}
+	if got := change(t, s, pharmacist, id, false, kit); got != "<nil>" {
+		t.Errorf("PRD-03/S18 with the right that is left: %s", got)
+	}
+}
+
 func TestTwoSaveOneProduct(t *testing.T) {
 	s, d := setup(t)
 	id := add(t, s, owner, false, drug())
@@ -294,9 +394,9 @@ func TestTwoSaveOneProduct(t *testing.T) {
 	}
 
 	var both sync.WaitGroup
-	got := make([]string, 2)
+	got, now := make([]string, 2), read(t, s, owner, id)
 	for i := range got {
-		p := read(t, s, owner, id)
+		p := now
 		p.details.NameTh = ptr(fmt.Sprint("สมมติ พร้อมกัน ", i))
 		both.Go(func() { got[i] = save(p) })
 	}
@@ -367,6 +467,7 @@ func TestDatabaseKeepsProductsWhole(t *testing.T) {
 		"update catalog.product set has_ingredient = false, ingredients_complete = false":               "product_drug_has_ingredient",
 		"update catalog.product set has_ingredient = null":                                              "product_complete",
 		"update catalog.product set was_drug = true":                                                    "product_was_drug",
+		"update catalog.product set named_like_drug = true":                                             "product_named_like_drug",
 		"update catalog.product set seen_release_id = (select min(id) from drugref.release)":            "product_copied_whole",
 		"insert into catalog.product_unit (product_id, name, factor, is_base) values (1, 'x', 1, true)": "product_one_base_unit",
 		"insert into catalog.product_unit (product_id, name, factor, is_base) values (1, 'x', 2, true)": "product_unit_base_is_one",

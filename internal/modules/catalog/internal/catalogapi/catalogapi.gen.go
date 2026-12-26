@@ -17,6 +17,7 @@ import (
 const (
 	KindUnknown       CannotSell = "kind_unknown"
 	LegalClassUnknown CannotSell = "legal_class_unknown"
+	NamedLikeDrug     CannotSell = "named_like_drug"
 	NotConfirmed      CannotSell = "not_confirmed"
 	NotInShop         CannotSell = "not_in_shop"
 	Suspended         CannotSell = "suspended"
@@ -28,6 +29,8 @@ func (e CannotSell) Valid() bool {
 	case KindUnknown:
 		return true
 	case LegalClassUnknown:
+		return true
+	case NamedLikeDrug:
 		return true
 	case NotConfirmed:
 		return true
@@ -88,7 +91,7 @@ func (e ProductStatus) Valid() bool {
 	}
 }
 
-// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. suspended and not_in_shop: only in this shop
+// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
 
 // FieldProblem defines model for FieldProblem.

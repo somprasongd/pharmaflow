@@ -6,7 +6,7 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
-  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.checked_at, s.suspended)::text[] as cannot_sell
+  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
@@ -15,10 +15,10 @@ select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text,
 from catalog.product_ingredient i where i.product_id = sqlc.arg(product) order by i.position;
 
 -- name: AddProduct :one
-insert into catalog.product (kind, kind_by, kind_at, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values (sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
-  sqlc.narg(legal_class), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
+  sqlc.arg(named_like_drug), sqlc.narg(legal_class), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
   sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(route), sqlc.arg(is_kit),
   sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 returning id;
@@ -29,7 +29,7 @@ update catalog.product p set
   kind = sqlc.narg(kind)::text,
   kind_by = case when p.kind is not distinct from sqlc.narg(kind)::text then p.kind_by when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end,
   kind_at = case when p.kind is not distinct from sqlc.narg(kind)::text then p.kind_at when sqlc.narg(kind)::text is not null then now() end,
-  was_drug = sqlc.arg(was_drug), legal_class = sqlc.narg(legal_class),
+  was_drug = sqlc.arg(was_drug), named_like_drug = sqlc.arg(named_like_drug), legal_class = sqlc.narg(legal_class),
   checked_by = case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint when not sqlc.arg(check_again)::boolean then p.checked_by end,
   checked_at = case when sqlc.arg(checked)::boolean then now() when not sqlc.arg(check_again)::boolean then p.checked_at end,
   trade_name = sqlc.arg(trade_name), name_th = sqlc.narg(name_th), generic_name = sqlc.narg(generic_name), strength_text = sqlc.narg(strength_text),
@@ -60,7 +60,7 @@ where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name
 -- begins with what was typed come first. after: the last product of the page before.
 with x as not materialized (
   select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, s.id is not null as in_shop, s.suspended, s.storage_place,
-    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
+    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
     (starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text))) is not true as is_later
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
 )

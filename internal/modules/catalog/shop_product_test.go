@@ -79,7 +79,8 @@ func TestSearchProducts(t *testing.T) {
 
 func TestListOfAShop(t *testing.T) {
 	s, _ := setup(t)
-	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0}
+	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0,
+		"Made-up product a": add(t, s, owner, false, named("Made-up product a"))} // the name of a drug in the central data
 	a, c := drug(), bare(nil)
 	a.TradeName, c.TradeName = "A drug", "C bare"
 	all["A drug"], all["C bare"], all["E elsewhere"] = add(t, s, owner, false, a), add(t, s, owner, false, c), add(t, s, owner, false, named("E elsewhere"))
@@ -93,14 +94,14 @@ func TestListOfAShop(t *testing.T) {
 	}
 	no := catalogapi.ListProductsParams{Kind: ptr("tobacco"), Page: ptr("x")}
 	for want, ask := range map[string]catalogapi.ListProductsParams{
-		"A drug, B food, C bare, D stopped": {}, "B food": status(catalogapi.StatusCanSell), "A drug, C bare": status(catalogapi.StatusCannotSell),
+		"A drug, B food, C bare, D stopped, Made-up product a": {}, "B food": status(catalogapi.StatusCanSell), "A drug, C bare, Made-up product a": status(catalogapi.StatusCannotSell),
 		"D stopped": status(catalogapi.StatusSuspended), "E elsewhere": status(catalogapi.StatusNotInShop), "A drug": {Kind: ptr("drug")}, "invalid kind page": no,
 	} {
 		if got := found(t, s, owner, ask); got != want {
 			t.Errorf("PRD-01/S3 PRD-01/S4 PRD-01/S6 got %q, want %q", got, want)
 		}
 	}
-	why := map[string]string{"A drug": "[not_confirmed]", "B food": "[]", "C bare": "[kind_unknown]", "D stopped": "[suspended]", "E elsewhere": "[not_in_shop]"}
+	why := map[string]string{"A drug": "[not_confirmed]", "B food": "[]", "C bare": "[kind_unknown]", "D stopped": "[suspended]", "E elsewhere": "[not_in_shop]", "Made-up product a": "[named_like_drug]"}
 	for _, ask := range []catalogapi.ListProductsParams{{}, status(catalogapi.StatusNotInShop)} {
 		page, err := s.products(t.Context(), owner, ask)
 		if err != nil {
@@ -189,6 +190,18 @@ func TestProductInAShop(t *testing.T) {
 }
 
 // Enough products that PostgreSQL does not read them all, some with the same name.
+// The guard let the request in, and the right goes before it saves.
+func TestRightGoneBeforeSavingInShop(t *testing.T) {
+	s, d := setup(t)
+	sold, not := inShop(t, s, owner, add(t, s, owner, false, named("Made-up Bar"))), add(t, s, owner, false, named("Made-up Soap"))
+	exec(t, d.Owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-products', false)")
+	for what, got := range map[string]string{"put in the shop": keep(s, t, owner, not, 0, nil, nil), "change": keep(s, t, owner, sold, 1, ptr("A-2"), nil), "suspend": suspend(s, t, owner, sold, 1, true, "สมมติ")} {
+		if got != "forbidden" {
+			t.Errorf("PRD-01/S15 %s: %s", what, got)
+		}
+	}
+}
+
 func TestManyProducts(t *testing.T) {
 	s, d := setup(t)
 	exec(t, d.Owner, many)

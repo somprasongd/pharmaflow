@@ -28,6 +28,9 @@ func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in cat
 		return problem.Wrong(wrong...)
 	}
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
+			return err
+		}
 		now, err := s.lockInShop(ctx, tx, who.Shop, id)
 		if err != nil {
 			return err
@@ -56,6 +59,9 @@ func (s *Service) suspend(ctx context.Context, who db.Actor, id int64, in catalo
 		return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผล ไม่เกิน 200 ตัวอักษร"})
 	}
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
+			return err
+		}
 		now, err := s.lockInShop(ctx, tx, who.Shop, id)
 		if err != nil {
 			return err

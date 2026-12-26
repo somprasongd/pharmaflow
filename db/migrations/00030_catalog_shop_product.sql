@@ -20,12 +20,13 @@ create table catalog.shop_product (
 
 -- Why a shop cannot sell a product, empty when it can. The only place with this rule. suspended is that of
 -- catalog.shop_product, and null without a row there.
-create function catalog.cannot_sell(kind text, legal_class text, was_drug boolean, checked_at timestamptz, suspended boolean) returns text[]
+create function catalog.cannot_sell(kind text, legal_class text, was_drug boolean, named_like_drug boolean, checked_at timestamptz, suspended boolean) returns text[]
   language sql immutable parallel safe
   return array_remove(array[
     case when kind is null then 'kind_unknown' end,
     case when kind = 'drug' and legal_class is null then 'legal_class_unknown' end,
     case when (kind is not distinct from 'drug' or was_drug) and checked_at is null then 'not_confirmed' end,
+    case when named_like_drug then 'named_like_drug' end,
     case when suspended is null then 'not_in_shop' when suspended then 'suspended' end], null);
 
 -- Products are read far more often than changed, so an index is never left to be put in order later.
@@ -44,7 +45,7 @@ create function catalog.find_products(words text[]) returns setof bigint
       union select i.product_id from catalog.product_ingredient i where i.organization_id = org.organization() and lower(i.substance_name) like word.pattern) f
   group by f.id having count(*) = cardinality(words)
 $$;
-grant execute on function catalog.cannot_sell(text, text, boolean, timestamptz, boolean), catalog.find_products(text[]) to pharmaflow_app;
+grant execute on function catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean), catalog.find_products(text[]) to pharmaflow_app;
 
 create trigger trace after insert or update or delete on catalog.shop_product for each row
   execute function platform.trace('product_id', 'storage_place', 'reorder_point', 'suspended');
@@ -56,6 +57,6 @@ create policy change on catalog.shop_product for update using (shop_id = org.sho
 grant select, insert, update (storage_place, reorder_point, suspended, suspended_reason, version, updated_at, updated_by) on catalog.shop_product to pharmaflow_app;
 
 -- +goose Down
-drop function catalog.find_products(text[]), catalog.cannot_sell(text, text, boolean, timestamptz, boolean);
+drop function catalog.find_products(text[]), catalog.cannot_sell(text, text, boolean, boolean, timestamptz, boolean);
 drop index catalog.product_ingredient_names, catalog.product_names;
 drop table catalog.shop_product;

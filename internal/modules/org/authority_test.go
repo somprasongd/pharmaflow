@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -111,15 +112,17 @@ func TestNobodyGivesWhatTheyDoNotHave(t *testing.T) {
 }
 
 // meanwhile runs do while another connection holds sql open, waits until PostgreSQL makes it wait, and then saves sql.
-func meanwhile(t *testing.T, owner *pgxpool.Pool, sql string, do func() error) error {
+func meanwhile(t testing.TB, owner *pgxpool.Pool, sql string, do func() error) error {
 	t.Helper()
-	tx, err := owner.Begin(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
+	defer cancel()
+	tx, err := owner.Begin(ctx)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a connection for %s: %v", sql, err)
 	}
-	defer func() { _ = tx.Rollback(t.Context()) }()
-	if _, err := tx.Exec(t.Context(), sql); err != nil {
-		t.Fatal(err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- do() }()
@@ -128,8 +131,8 @@ func meanwhile(t *testing.T, owner *pgxpool.Pool, sql string, do func() error) e
 			break // it did not wait, and what it answers says whether that is wrong
 		}
 	}
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("saving %s: %v", sql, err)
 	}
 	return soon.From(t, "the end of what waited for the other connection", ended)
 }

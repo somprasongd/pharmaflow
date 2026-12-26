@@ -585,7 +585,7 @@ paths:
       x-permission: edit-products
       summary: Save a product as the form shows it
       description: >-
-        Every change but one of the Thai name, manufacturer or base unit takes back what a pharmacist confirmed, and a drug
+        Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug
         cannot be sold until one confirms it again
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -1199,6 +1199,6 @@ components:
           items: { $ref: "#/components/schemas/CannotSell" }
     CannotSell:
       type: string
-      enum: [kind_unknown, legal_class_unknown, not_confirmed, suspended, not_in_shop]
-      x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, Suspended, NotInShop]
-      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. suspended and not_in_shop: only in this shop"
+      enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug, suspended, not_in_shop]
+      x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug, Suspended, NotInShop]
+      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"

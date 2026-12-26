@@ -1,7 +1,7 @@
 -- +goose Up
 -- The products of the shops: shared by the whole group (docs/design/13 section 3). Here only what a shop types itself;
 -- barcodes, prices, pictures, categories and what a branch sells come with the jobs that need them.
--- Null means not known, everywhere.
+-- Null means not known, but for per_amount and per_unit: the strength is then in one of the base unit.
 create table catalog.product (
   id                   bigint generated always as identity primary key,
   organization_id      bigint not null default org.organization() references org.organization,
@@ -14,6 +14,7 @@ create table catalog.product (
   kind_by              bigint references org.staff,
   kind_at              timestamptz,
   was_drug             boolean not null default false, -- somebody made something else of a drug, and no pharmacist has looked: it cannot be sold
+  named_like_drug      boolean not null default false, -- not a drug, they say, but a drug in the central data has its name, and no pharmacist has looked: it cannot be sold
   legal_class          text references drugref.legal_class, -- of a drug. Null: not known, and it cannot be sold
   -- The pharmacist who confirmed the kind, the legal class and what is in it, all as they are now. A change of one of
   -- them takes it back. Null: nobody has. Such a drug cannot be sold, and anything else waits for the pharmacist to look.
@@ -43,6 +44,7 @@ create table catalog.product (
   constraint product_checked_by_one check (num_nonnulls(checked_by, checked_at) in (0, 2)),
   constraint product_checked_what check (checked_at is null or kind is not null and (kind <> 'drug' or legal_class is not null)),
   constraint product_was_drug check (not was_drug or checked_at is null and kind is distinct from 'drug'),
+  constraint product_named_like_drug check (not named_like_drug or checked_at is null and kind is not null and kind <> 'drug'),
   constraint product_drug_has_ingredient check (not (kind is not distinct from 'drug' and has_ingredient is false)), -- it would skip every check for allergy and interactions
   constraint product_complete check (not ingredients_complete or has_ingredient is true)
 );
@@ -86,7 +88,7 @@ create table catalog.product_unit (
 create unique index product_one_base_unit on catalog.product_unit (product_id) where is_base;
 
 create trigger trace after insert or update or delete on catalog.product for each row
-  execute function platform.trace('item_id', 'item_revision_id', 'seen_release_id', 'kind', 'kind_by', 'kind_at', 'was_drug', 'legal_class', 'checked_by', 'checked_at',
+  execute function platform.trace('item_id', 'item_revision_id', 'seen_release_id', 'kind', 'kind_by', 'kind_at', 'was_drug', 'named_like_drug', 'legal_class', 'checked_by', 'checked_at',
     'trade_name', 'name_th', 'generic_name', 'strength_text', 'dosage_form', 'route', 'is_kit', 'has_ingredient', 'ingredients_complete', 'manufacturer', 'registration_no');
 create trigger trace after insert or update or delete on catalog.product_ingredient for each row
   execute function platform.trace('product_id', 'position', 'ingredient_id', 'substance_name', 'strength', 'strength_unit', 'per_amount', 'per_unit');
