@@ -70,7 +70,7 @@ test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
   assert.ok(!broken.ok && /undefined: nothing/.test(broken.text), broken.text)
 })
 
-test('gate/S52 a Go package without a file for this machine is left out and named', (t) => {
+test('gate/S53 a Go package without a file for this machine is left out and named', (t) => {
   const r = repo(t)
   copyTools(r.root)
   r.write('go.mod', 'module shop\n\ngo 1.27\n')
