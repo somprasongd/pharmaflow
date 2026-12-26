@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FieldProblem, ProductPrice, ProductPriceSet, UnitPrices } from '@/api/api.gen.schemas'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { formatDateTime } from '@/ui/dates'
+import { formatDateTime, wrongYear } from '@/ui/dates'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf, satangOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
@@ -102,7 +102,7 @@ export function PriceForm({ seen, which, before, onSend, onCancel }: PriceFormPr
         <RadioField label="เริ่มใช้" options={[['now', 'ทันที'], ['later', 'ตั้งล่วงหน้า']]} value={begin} onChange={setBegin} />
         {begin === 'later' && (
           <div className="grid items-start gap-3 sm:grid-cols-2">
-            <TextField label="วันที่เริ่มใช้" type="date" value={day} onChange={setDay} hint={begins && begins !== UNKNOWN ? `เริ่ม ${begins} เวลาไทย` : 'เวลาไทย'} error={errorOf(wrong, 'startsAt')} />
+            <TextField label="วันที่เริ่มใช้" type="date" value={day} onChange={setDay} hint={wrongYear(day) ?? (begins && begins !== UNKNOWN ? `เริ่ม ${begins} เวลาไทย` : 'เวลาไทย')} error={errorOf(wrong, 'startsAt')} />
             <TextField label="เวลาที่เริ่มใช้" type="time" value={time} onChange={setTime} />
           </div>
         )}

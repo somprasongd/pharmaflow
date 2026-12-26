@@ -10,11 +10,13 @@ import { formatExpiry } from '@/ui/dates'
 import { Empty } from '@/ui/empty'
 import { FileButton } from '@/ui/file-button'
 import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
-import { Notice } from '@/ui/notice'
+import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { List, Part } from '@/ui/part'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { Tabs } from '@/ui/tabs'
+import { UNKNOWN } from '@/ui/unknown'
 
 const themes = ['mangosteen', 'butterfly', 'cinnamon', 'contrast', 'graphite', 'lotus', 'navy', 'pandan', 'ruby', 'sea', 'sky'].map((theme): [string, string] => [theme, theme])
 const units: [string, string][] = [['strip', 'แผง'], ['box', 'กล่อง'], ['bottle', 'ขวด']]
@@ -133,6 +135,14 @@ export function Samples() {
         <Notice kind="warn" title="ใกล้หมดอายุ">ข้อความสมมติ</Notice>
         <Notice kind="unknown" title="ตรวจไม่ได้">ข้อความสมมติ ไม่มีข้อมูลตัวยา</Notice>
         <Notice kind="warn" title="มีปุ่มในกล่อง" quiet actions={<Button variant="outline" size="sm">ดู Lot</Button>}>ข้อความสมมติ</Notice>
+        <Part title="สถานะและรายละเอียดตัวอย่าง">
+          <div className="flex flex-wrap gap-2">
+            <StatusBadge kind="done">ใช้ได้ (สมมติ)</StatusBadge>
+            <StatusBadge kind="warn">หมดอายุ (สมมติ)</StatusBadge>
+            <StatusBadge kind="unknown">ไม่ทราบวันหมดอายุ (สมมติ)</StatusBadge>
+          </div>
+          <List rows={[['ชื่อ', 'สมมติ ค้าส่งยา'], ['โทร', UNKNOWN]]} />
+        </Part>
         <Empty icon={Printer} action={<Button variant="outline">ตั้งค่าเครื่องพิมพ์</Button>}>ยังไม่มีเครื่องพิมพ์</Empty>
         <DataTable label="Lot ตัวอย่าง" columns={columns} rows={items} rowKey={(item) => item.id} selected={selected} onSelect={setSelected} />
         <DataTable label="ตารางกว้าง" columns={wide} rows={items} rowKey={(item) => item.id} />

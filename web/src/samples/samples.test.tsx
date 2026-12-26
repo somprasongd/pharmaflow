@@ -5,7 +5,7 @@ import { Button, IconButton } from '@/ui/button'
 import { DataTable } from '@/ui/data-table'
 import { Empty } from '@/ui/empty'
 import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
-import { Notice } from '@/ui/notice'
+import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { click, mount, press } from '@/ui/testing'
 import { Samples } from './samples'
@@ -64,6 +64,7 @@ const looks: Look[] = [
   ...all<ComponentProps<typeof Notice>['kind']>({ block: true, warn: true, unknown: true }).map((kind) => look(Notice, kind, (props) => props.kind === kind)),
   look(Notice, 'with a button', (props) => !!props.actions),
   look(Notice, 'quiet', (props) => !!props.quiet),
+  ...all<ComponentProps<typeof StatusBadge>['kind']>({ done: true, warn: true, unknown: true }).map((kind) => look(StatusBadge, kind, (props) => props.kind === kind)),
   look(Page, 'with a title', (props) => !!props.title),
   look(Empty, 'with a button', (props) => !!props.action),
   look(Empty, 'with its own icon', (props) => !!props.icon),

@@ -155,7 +155,7 @@ test('PRD-08/S19 members, some together, and what is there already', async () =>
   expect(sent.at(-1)?.body).toEqual({ version: 93, readAt, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: null, isTotal: false })
 })
 
-test('PRD-08/S20 a price for later begins at the time in Thailand that was read back, and can be taken back', async () => {
+test('PRD-08/S20 ui/S17 a price for later begins at the time in Thailand that was read back, and can be taken back', async () => {
   await open()
   await push('เปลี่ยนราคาปลีก: แผง')
   expect([field(baht).value, top().includes('ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา')]).toEqual(['120.50', true])
@@ -166,6 +166,8 @@ test('PRD-08/S20 a price for later begins at the time in Thailand that was read 
     await push('บันทึกราคา')
     expect([sent, errorAt('วันที่เริ่มใช้')]).toEqual([[], 'เลือกทั้งวันและเวลา'])
   }
+  await choose(field('วันที่เริ่มใช้'), '2570-01-01')
+  expect([top().includes('ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570'), top().includes('3113')]).toEqual([true, false])
   await choose(field('วันที่เริ่มใช้'), '2027-01-01')
   expect(top()).toContain('เริ่ม 1 ม.ค. 2570 09:30 เวลาไทย')
   await push('บันทึกราคา')

@@ -1,7 +1,7 @@
 import type { Supplier, SupplierAdded, SupplierDetails } from '@/api/api.gen.schemas'
 import { addSupplier, addSupplierLicense, changeCreditDays, changeSupplier } from '@/api/purchase'
 import { countOf, inTime } from '@/ui/answers'
-import { formatDate } from '@/ui/dates'
+import { formatDate, wrongYear } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
 import { UNKNOWN } from '@/ui/unknown'
 import { EditForm, type Draft } from './edit-form'
@@ -87,7 +87,7 @@ export function AddLicense({ seen, ...rest }: OfOne) {
           <>
             <p className="text-md text-muted-foreground">ต่ออายุแล้วให้เพิ่มเป็นใบใหม่ ใบเก่ายังดูได้</p>
             <TextField label={licenseNames.licenseNo} hint="พิมพ์ตามที่เขียนในใบ" autoComplete="off" value={draft.licenseNo} onChange={(licenseNo) => put({ licenseNo })} error={errorOf('licenseNo')} />
-            <TextField label={licenseNames.expiresOn} type="date" value={draft.expiresOn} onChange={(expiresOn) => put({ expiresOn })} hint={day === UNKNOWN ? 'เว้นว่างถ้าไม่ทราบ แต่จะขึ้นงานค้างจนกว่าจะใส่วัน' : `ใช้ได้ถึงวันที่ ${day}`} error={errorOf('expiresOn')} />
+            <TextField label={licenseNames.expiresOn} type="date" value={draft.expiresOn} onChange={(expiresOn) => put({ expiresOn })} hint={wrongYear(draft.expiresOn) ?? (day === UNKNOWN ? 'เว้นว่างถ้าไม่ทราบ แต่จะขึ้นงานค้างจนกว่าจะใส่วัน' : `ใช้ได้ถึงวันที่ ${day}`)} error={errorOf('expiresOn')} />
           </>
         )
       }}

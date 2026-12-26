@@ -4,7 +4,7 @@ import type { Problem, RightInfo, Staff, StaffInput, StaffRole } from '@/api/api
 import { addStaff, changeStaff, deactivateStaff, getListStaffQueryKey, reactivateStaff } from '@/api/org'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { formatDate } from '@/ui/dates'
+import { formatDate, wrongYear } from '@/ui/dates'
 import { FieldError } from '@/ui/field'
 import { CheckboxField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
@@ -123,8 +123,7 @@ function WhenIdle({ onClick, ...rest }: Omit<ComponentProps<typeof Button>, 'onC
 /** The browser shows the day in its own way, with a year that a Thai reader may take for another one. */
 function dayHint(held: StaffRole) {
   if (!held.validUntil) return 'เว้นว่างคือไม่มีกำหนด'
-  if (held.validUntil > '2400') return 'ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570'
-  return `${hasEnded(held) ? 'หมดเขตแล้ว' : 'ทำได้ถึงสิ้นวัน'} ${formatDate(held.validUntil)}`
+  return wrongYear(held.validUntil) ?? `${hasEnded(held) ? 'หมดเขตแล้ว' : 'ทำได้ถึงสิ้นวัน'} ${formatDate(held.validUntil)}`
 }
 
 /** Of the roles that were taken away in this dialog, for when they are given back. */

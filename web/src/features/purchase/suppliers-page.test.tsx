@@ -355,7 +355,7 @@ test.each<[string, string, string, Partial<Supplier>, string]>([
   expect(dialogs()).toHaveLength(2)
 })
 
-test('BUY-03/S29 a licence is added, also without a day, and retired after a question', async () => {
+test('BUY-03/S29 ui/S17 a licence is added, also without a day, and retired after a question', async () => {
   await open()
   await openRow()
   await push('เพิ่มใบอนุญาต')
@@ -372,6 +372,9 @@ test('BUY-03/S29 a licence is added, also without a day, and retired after a que
   suppliers = [made(1)]
   await push('เพิ่มใบอนุญาต')
   await choose(field('เลขใบอนุญาต'), 'MADE-UP 10')
+  await choose(field('วันหมดอายุ'), '2570-12-31')
+  expect(top()).toContain('ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570')
+  expect(top()).not.toContain('3113')
   await choose(field('วันหมดอายุ'), '2027-12-31')
   expect(top()).toContain('ใช้ได้ถึงวันที่ 31 ธ.ค. 2570')
   await push('เพิ่มใบอนุญาต')
