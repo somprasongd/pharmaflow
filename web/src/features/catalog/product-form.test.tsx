@@ -270,3 +270,34 @@ test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not
   await push(add)
   expect([sent.length, text().includes('ยังไม่ได้บันทึก สิทธิ์'), field('ชื่ออังกฤษ').value]).toEqual([0, true, 'Sommut'])
 })
+
+const fact = (name: string) => [...document.querySelectorAll('dt')].find((each) => each.textContent === name)?.nextElementSibling?.textContent
+
+test('PRD-03/S30 what was just added is not called "not a drug" while the server has not said so', async () => {
+  await open()
+  await push('เพิ่มสินค้า')
+  await type('ชื่ออังกฤษ', 'Sommut Food')
+  await type('ชนิด', 'food')
+  await type('หน่วยฐาน', 'ซอง')
+  // It was added, but nothing about it can be loaded.
+  replies = [{ status: 201, body: { id: 1 } }]
+  await push('เพิ่มสินค้า')
+  expect([text().includes('โหลดรายละเอียดไม่ได้'), fact('ชนิด'), fact('ประเภทตามกฎหมาย')]).toEqual([true, 'อาหารและเครื่องดื่ม', 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา'])
+})
+
+test('PRD-03/S21 what was saved but cannot be loaded again does not keep the old confirmation', async () => {
+  product = made()
+  await open()
+  await click(find('tbody button'))
+  await settle()
+  expect([text().includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่'), fact('การยืนยันของเภสัชกร')]).toEqual([false, 'ยืนยันเมื่อ 24 ธ.ค. 2569 14:05 โดย สมมติ เภสัช'])
+  await push('แก้ข้อมูลสินค้า')
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  product = undefined
+  replies = [{ status: 204 }]
+  await push('บันทึก')
+  expect([dialogs(), text().includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่'), fact('การยืนยันของเภสัชกร')]).toEqual([1, true, 'ไม่ทราบ'])
+  product = made({ tradeName: 'Sommut 2' }, { version: 4, checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] })
+  await push('โหลดค่าตอนนี้')
+  expect([text().includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่'), fact('การยืนยันของเภสัชกร')]).toEqual([false, 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู'])
+})

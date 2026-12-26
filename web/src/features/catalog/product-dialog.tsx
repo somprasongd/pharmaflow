@@ -130,7 +130,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, begunWith = '', focusAf
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
-          <Facts row={row} isCurrent={isCurrent} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'} />
+          <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (
@@ -158,14 +158,14 @@ export function ProductDialog({ row, isCurrent, mayEdit, begunWith = '', focusAf
 }
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ row, isCurrent, loading, product, missing }: { row: ProductToSell; isCurrent: boolean; loading?: string; product?: Product; missing: string }) {
+function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: Product; missing: string }) {
   const { details, shop, checkedAt, checkedBy, needsPharmacist } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
   const isInShop = product ? !!shop : !row.cannotSellBecause.includes('not_in_shop')
   return (
     <>
-      {loading ? <p>{loading}</p> : product || isCurrent ? <SellStatus product={product ?? row} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้</Notice>}
+      {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
       <List rows={[
         ['ชื่ออังกฤษ', now.tradeName],
         ['ชื่อไทย', now.nameTh || UNKNOWN],
@@ -173,7 +173,7 @@ function Facts({ row, isCurrent, loading, product, missing }: { row: ProductToSe
         ['ความแรงตามกล่อง', now.strengthText || UNKNOWN],
         ['ชนิด', kindOf(now)],
         ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
-        ['การยืนยันของเภสัชกร', product ? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : 'ยังไม่ยืนยัน') : missing],
+        ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : 'ยังไม่ยืนยัน')) : missing],
         ['หน่วยฐาน', now.baseUnit],
         ['ผู้ผลิต', only(details?.manufacturer)],
         ['เลขทะเบียน', only(details?.registrationNo)],
