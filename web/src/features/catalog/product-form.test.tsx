@@ -44,7 +44,7 @@ beforeEach(() => {
       const typed = JSON.parse(body) as ProductAdd & ProductChange
       sent.push({ path, body: typed })
       if (!reply) {
-        product = made(typed.details, { version: 4, checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'], ...(!product && { shop: null }) })
+        product = made(typed.details, { version: 4, ...(typed.confirm ? { checkedAt: '2026-12-26T14:05:00Z', checkedBy: 'สมมติ คนใหม่' } : { checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] }), ...(!product && { shop: null }) })
         reply = path === '/api/products' ? { status: 201, body: { id: 1 } } : { status: 204 }
       }
     }
@@ -54,12 +54,12 @@ beforeEach(() => {
 })
 
 const settle = (time = 30) => act(async () => { await new Promise((done) => setTimeout(done, time)) })
-async function open(mayEdit = true) {
+async function open(mayEdit = true, mayClassify = false) {
   const client = new QueryClient()
-  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={false} /></QueryClientProvider>
+  const page = (may: boolean, classify = mayClassify) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={classify} /></QueryClientProvider>
   const show = await mount(page(mayEdit))
   await settle()
-  return async (may: boolean) => { await show(page(may)); await settle() }
+  return async (may: boolean, classify?: boolean) => { await show(page(may, classify)); await settle() }
 }
 const text = () => document.body.textContent
 const dialogs = () => document.querySelectorAll('[role=dialog]').length
@@ -87,12 +87,13 @@ async function pickIngredient(name: string) {
   await push(name)
 }
 const [add, save, leave, change] = ['เพิ่มสินค้า', 'บันทึกสินค้า', 'ไม่บันทึก', 'แก้ข้อมูลสินค้า']
-async function openChange(rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}) {
+async function openChange(rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}, mayClassify = false) {
   product = made(details, rest)
-  await open()
+  const show = await open(true, mayClassify)
   await click(find('tbody button'))
   await settle()
   await push(change)
+  return show
 }
 const mustConfirm = 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่'
 
@@ -180,11 +181,68 @@ test('PRD-03/S25 a drug that nobody confirmed still waits for a pharmacist witho
   expect([text().includes('ขายไม่ได้จนกว่าจะระบุชนิด'), text().includes('และเภสัชกรยืนยัน')]).toEqual([true, false])
 })
 
-test('PRD-03/S26 saving the form confirms nothing', async () => {
+test('PRD-03/S26 who may not classify drugs confirms nothing by saving', async () => {
   await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true })
   await type('ผู้ผลิต', 'โรงงานสมมติ')
+  expect(text()).not.toContain('ถือว่าคุณยืนยัน')
   await push(save)
   expect(sent.map(({ body }) => body.confirm)).toEqual([false])
+})
+
+const confirming = 'บันทึกแล้วถือว่าคุณยืนยันชนิด ประเภทยา และตัวยา'
+
+test('PRD-03/S26 a pharmacist who saves confirms, and sees what before that', async () => {
+  await openChange({}, { legalClass: 'dangerous' }, true)
+  // Nothing to confirm: somebody did, and nothing is changed.
+  expect(text()).not.toContain('ถือว่าคุณยืนยัน')
+  await type('ความแรง', '6')
+  const above = [...document.querySelectorAll('form p')].map((each) => each.textContent)
+  expect([text().includes(confirming), text().includes(mustConfirm)]).toEqual([true, false])
+  expect(above).toEqual(expect.arrayContaining(['ชนิด: ยา · ยาอันตราย', 'ตัวยา: ครบแล้ว, Made-up A 6 mg ต่อ 1 เม็ด']))
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([true])
+  expect([dialogs(), text().includes('บันทึกแล้ว · ยืนยันแล้ว โดย สมมติ คนใหม่ เมื่อ 26 ธ.ค. 2569 21:05')]).toEqual([1, true])
+})
+
+test('PRD-03/S26 without a kind or a legal class a pharmacist saves without confirming, and it says why', async () => {
+  await open(true, true)
+  await push(add)
+  await type('ชื่ออังกฤษ', 'Sommut')
+  expect(text()).toContain('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุชนิด')
+  await type('ชนิด', 'drug')
+  expect([text().includes('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุประเภทยา'), text().includes(confirming)]).toEqual([true, false])
+  await push(add)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([false])
+})
+
+test('PRD-03/S26 what a pharmacist adds is confirmed, also when it is not a drug', async () => {
+  await open(true, true)
+  await push(add)
+  await type('ชื่ออังกฤษ', 'Sommut Food')
+  await type('ชนิด', 'food')
+  expect(text()).toContain(confirming)
+  replies = [{ status: 201, body: { id: 1 } }]
+  await push(add)
+  // It cannot be loaded, but it is known that a pharmacist confirmed it.
+  expect([sent[0]?.body.confirm, fact('ประเภทตามกฎหมาย')]).toEqual([true, 'ไม่ใช่ยา'])
+})
+
+test('PRD-03/S26 a pharmacist sees that it has the name of a drug, or was one, before saying that it is not', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, canSell: false, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null }, true)
+  expect([text().includes('ชนิด: อาหารและเครื่องดื่ม · ไม่ใช่ยา'), text().includes('ชื่อตรงกับยาในฐานกลาง'), text().includes('เคยเป็นยา')]).toEqual([true, true, false])
+  await type('ชนิด', 'drug')
+  expect(text()).not.toContain('ชื่อตรงกับยาในฐานกลาง')
+})
+
+test('PRD-03/S26 when the right to classify goes, nothing is confirmed, and it can be saved without that', async () => {
+  const show = await openChange({}, {}, true)
+  await type('ความแรง', '6')
+  replies = [refused(403, 'pharmacist_only', 'ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ')]
+  await push(save)
+  expect([text().includes('ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ'), text().includes(confirming), text().includes(mustConfirm), field('ความแรง').value]).toEqual([true, false, true, '6'])
+  await show(true, false)
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([true, false])
 })
 
 test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')], ['503', refused(503, 'busy', 'ระบบไม่ว่าง')]])('PRD-03/S27 after %s it may be there already, so it is looked for before it is added again', async (_, reply) => {

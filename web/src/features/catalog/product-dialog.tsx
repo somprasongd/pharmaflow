@@ -175,7 +175,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
-        {editing && <ProductForm product={editing} mayEdit={!isReader} onCancel={() => { setEditing(undefined); void look() }} onSaved={() => { setEditing(undefined); setDone('บันทึกแล้ว'); void look() }} />}
+        {editing && <ProductForm product={editing} mayEdit={!isReader} mayClassify={mayConfirm} onCancel={() => { setEditing(undefined); void look() }} onSaved={(_id, _details, isConfirmed) => { setEditing(undefined); setDone('บันทึกแล้ว'); void look().then((now) => { if (now && isConfirmed) setDone(`บันทึกแล้ว · ${confirmedWords(now)}`) }) }} />}
         {asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
         {asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
         {asking?.form === 'confirm' && <ConfirmProduct seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), 'ยืนยันแล้ว', undefined, 'ยืนยัน')} />}

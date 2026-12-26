@@ -81,11 +81,11 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(''); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <ProductForm mayEdit={mayEdit} onCancel={() => setIsAdding(false)} onSaved={(id, details) => {
+      {isAdding && <ProductForm mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setIsAdding(false)} onSaved={(id, details, isConfirmed) => {
         setIsAdding(false)
         setAdded('เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย')
-        // Until the server says more. It is not in the list of this shop yet, and nobody confirmed it: a name like a drug is not known here.
-        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'] })
+        // Until the server says more. It is not in the list of this shop yet, and when nobody confirmed it, a name like a drug is not known here.
+        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', ...(isConfirmed ? [] : ['not_confirmed' as const])] })
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
       {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}

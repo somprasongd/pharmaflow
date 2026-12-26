@@ -4,14 +4,15 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { missingFrom } from './product-draft'
 import { Ingredients, List, Part } from './product-facts'
 import { nameIn, useChoices } from './queries'
 import { kindOf, legalClassOf, whyNot } from './words'
 
-/** What has to be filled in before a pharmacist can say that it is right. */
-export function missingOf({ details: { kind, legalClass } }: Product) {
-  if (!kind) return 'ใส่ชนิดก่อนยืนยัน'
-  return kind === 'drug' && !legalClass ? 'ใส่ประเภทยาก่อนยืนยัน' : undefined
+/** The words on the button that stands there instead. */
+export function missingOf({ details }: Product) {
+  const missing = missingFrom(details)
+  return missing && `ใส่${missing}ก่อนยืนยัน`
 }
 
 /** The server does not say whether it was ever confirmed before. */

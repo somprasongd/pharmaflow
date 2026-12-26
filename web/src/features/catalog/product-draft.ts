@@ -26,11 +26,12 @@ export const isChanged = (d: ProductDetails, from: ProductDetails) => !same(clea
 type Part = { label: string; of: (d: ProductDetails) => Partial<ProductDetails>; inWords: (d: ProductDetails, choices?: ProductChoices) => string }
 const text = (key: 'tradeName' | 'nameTh' | 'genericName' | 'strengthText' | 'manufacturer' | 'registrationNo' | 'baseUnit', label: string): Part =>
   ({ label, of: (d) => ({ [key]: d[key] }), inWords: (d) => d[key] || UNKNOWN })
+const kindPart: Part = { label: 'ชนิดและประเภทตามกฎหมาย', of: ({ kind, legalClass }) => ({ kind, legalClass }), inWords: (d) => (d.kind === 'drug' ? `ยา · ${legalClassOf(d, [])}` : kindOf(d)) }
+const ingredientsPart: Part = { label: 'ตัวยา', of: ({ ingredientsKnown, ingredients }) => ({ ingredientsKnown, ingredients }), inWords: (d) => [known[d.ingredientsKnown], ...d.ingredients.map((each) => `${each.name} ${strengthOf(each, d.baseUnit)}`)].join(', ') }
 const parts: Part[] = [
-  text('tradeName', 'ชื่ออังกฤษ'), text('nameTh', 'ชื่อไทย'),
-  { label: 'ชนิดและประเภทตามกฎหมาย', of: ({ kind, legalClass }) => ({ kind, legalClass }), inWords: (d) => (d.kind === 'drug' ? `ยา · ${legalClassOf(d, [])}` : kindOf(d)) },
+  text('tradeName', 'ชื่ออังกฤษ'), text('nameTh', 'ชื่อไทย'), kindPart,
   text('baseUnit', 'หน่วยฐาน'),
-  { label: 'ตัวยา', of: ({ ingredientsKnown, ingredients }) => ({ ingredientsKnown, ingredients }), inWords: (d) => [known[d.ingredientsKnown], ...d.ingredients.map((each) => `${each.name} ${strengthOf(each, d.baseUnit)}`)].join(', ') },
+  ingredientsPart,
   text('genericName', 'ชื่อสามัญ'), text('strengthText', 'ความแรงตามกล่อง'),
   { label: 'รูปแบบยา', of: ({ dosageForm }) => ({ dosageForm }), inWords: (d, choices) => nameIn(choices?.dosageForms, d.dosageForm) },
   { label: 'ทางให้ยา', of: ({ route }) => ({ route }), inWords: (d, choices) => nameIn(choices?.routes, d.route) },
@@ -62,4 +63,18 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
   if (isAgain) return { title: 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่', text: until ? `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until}` : 'ระหว่างนั้นยังขายได้ เว้นแต่ชื่อตรงกับยา' }
   return until ? { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' } : undefined
+}
+
+/** What has to be filled in before a pharmacist can say that it is right. */
+export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => (!kind ? 'ชนิด' : kind === 'drug' && !legalClass ? 'ประเภทยา' : undefined)
+/** What a pharmacist confirms by saving, as it will be saved. */
+export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
+  const d = clean(typed)
+  const isDrug = d.kind === 'drug'
+  return [
+    `ชนิด: ${kindPart.inWords(d)}${isDrug ? '' : ' · ไม่ใช่ยา'}`,
+    `ตัวยา: ${ingredientsPart.inWords(d)}`,
+    ...(!isDrug && seen?.cannotSellBecause.includes('named_like_drug') ? ['ชื่อตรงกับยาในฐานกลาง ดูให้แน่ว่าไม่ใช่ยา'] : []),
+    ...(!isDrug && (seen?.details.kind === 'drug' || seen?.cannotSellBecause.includes('not_confirmed')) ? ['เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'] : []),
+  ]
 }
