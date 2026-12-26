@@ -215,7 +215,7 @@ test('PRD-03/S25 with another name something that had the name of a drug may be 
   await push(leave)
   await push('ทิ้งที่พิมพ์ไว้')
   await push('ปิด')
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut 3')
   await type('ชนิด', 'food')
   expect(says()).toEqual([false, true])
