@@ -232,6 +232,8 @@ insert into catalog.product_price (product_unit_id, price_type, min_qty, price_s
 values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price_satang), sqlc.arg(is_total), sqlc.arg(is_cancelled), sqlc.arg(starts_at), sqlc.arg(by)::bigint);
 
 -- name: PricedUnits :many
--- Those of these units that were in use at a time, and what kind of product each is of.
-select u.id, p.kind from catalog.product_unit u join catalog.product p on p.id = u.product_id
+-- Those of these units that were in use at a time, and whether each is priced as a drug: also while it may be one, because
+-- its kind is not known or it still waits for a pharmacist.
+select u.id, (p.kind = 'drug' or catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false)
+  && array['kind_unknown', 'not_confirmed', 'named_like_drug'])::boolean as as_drug from catalog.product_unit u join catalog.product p on p.id = u.product_id
 where u.id = any (sqlc.arg(units)::bigint[]) and (u.retired_at is null or u.retired_at > sqlc.arg(at)::timestamptz);

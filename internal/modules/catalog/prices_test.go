@@ -280,6 +280,42 @@ func TestPricesOfDrugs(t *testing.T) {
 	}
 }
 
+func TestPricesWhileItMayBeADrug(t *testing.T) {
+	s, d := setup(t)
+	for name, how := range map[string]func(*details){
+		"was a drug":        func(d *details) { d.Kind, d.LegalClass = ptr("food"), nil },
+		"named like a drug": nil,
+	} {
+		made := drug()
+		if how == nil {
+			made = named("Made-up Product A")
+		}
+		id := add(t, s, owner, false, made)
+		all, err := s.productPrices(t.Context(), owner, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := all.Units[0].Id
+		must(t, s, owner, id, unit, retail, 1, 1000)
+		must(t, s, owner, id, unit, retail, 3, 800)
+		must(t, s, owner, id, unit, member, 1, 500)
+		if how != nil {
+			if got := change(t, s, owner, id, false, how); got != "<nil>" {
+				t.Fatal(got)
+			}
+		}
+		if got := costs(t, s, owner, unit, 3, true, clock(t, d)); got != "3000 retail" {
+			t.Errorf("PRD-08/S17 %s, and no pharmacist has looked: %s %s", name, got, state(read(t, s, owner, id)))
+		}
+		if got := change(t, s, pharmacist, id, true, func(*details) {}); got != "<nil>" {
+			t.Fatal(got)
+		}
+		if got := costs(t, s, owner, unit, 3, true, clock(t, d)); got != "1500 member" {
+			t.Errorf("PRD-08/S17 %s, and a pharmacist said it is none: %s", name, got)
+		}
+	}
+}
+
 func TestPriceOfSomeTogether(t *testing.T) {
 	s, d := setup(t)
 	id, _, unit := strip(t, s, "Made-up Strip")
@@ -434,5 +470,11 @@ func TestRenameUnitWithPrices(t *testing.T) {
 		func() error { return s.changeProduct(t.Context(), owner, id, now.version, false, now.details) })
 	if said(got) != "unit_in_use" {
 		t.Errorf("PRD-08/S16 another device sets a price at the same time: %s", said(got))
+	}
+	old := wantedPrice{version: unitPrices(t, s, branch, id, box).Version, kind: retail, minQty: 1, satang: ptrTo(9000)}
+	got = meanwhile(t, d.Owner, fmt.Sprintf("select 1 from catalog.product where id = %d for no key update; insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) select shop_id, product_unit_id, price_type, min_qty, 12000, now(), created_by from catalog.product_price limit 1", id),
+		func() error { return s.savePrice(t.Context(), branch, id, box, old) })
+	if said(got) != "changed" {
+		t.Errorf("PRD-08/S16 two devices set the price at the same time: %s", said(got))
 	}
 }

@@ -259,8 +259,7 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 		if of < 0 {
 			continue
 		}
-		asDrug := inUse[of].Kind == nil || *inUse[of].Kind == drugKind // one whose kind is not known counts as a drug
-		out[i] = now.cheapest(l, isMember && !asDrug, bulk || !asDrug)
+		out[i] = now.cheapest(l, isMember && !inUse[of].AsDrug, bulk || !inUse[of].AsDrug)
 	}
 	return out, nil
 }

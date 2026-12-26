@@ -786,7 +786,8 @@ func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error 
 }
 
 const pricedUnits = `-- name: PricedUnits :many
-select u.id, p.kind from catalog.product_unit u join catalog.product p on p.id = u.product_id
+select u.id, (p.kind = 'drug' or catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false)
+  && array['kind_unknown', 'not_confirmed', 'named_like_drug'])::boolean as as_drug from catalog.product_unit u join catalog.product p on p.id = u.product_id
 where u.id = any ($1::bigint[]) and (u.retired_at is null or u.retired_at > $2::timestamptz)
 `
 
@@ -796,11 +797,12 @@ type PricedUnitsParams struct {
 }
 
 type PricedUnitsRow struct {
-	ID   int64
-	Kind *string
+	ID     int64
+	AsDrug bool
 }
 
-// Those of these units that were in use at a time, and what kind of product each is of.
+// Those of these units that were in use at a time, and whether each is priced as a drug: also while it may be one, because
+// its kind is not known or it still waits for a pharmacist.
 func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]PricedUnitsRow, error) {
 	rows, err := q.db.Query(ctx, pricedUnits, arg.Units, arg.At)
 	if err != nil {
@@ -810,7 +812,7 @@ func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]Pri
 	var items []PricedUnitsRow
 	for rows.Next() {
 		var i PricedUnitsRow
-		if err := rows.Scan(&i.ID, &i.Kind); err != nil {
+		if err := rows.Scan(&i.ID, &i.AsDrug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
