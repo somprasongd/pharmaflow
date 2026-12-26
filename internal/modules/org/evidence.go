@@ -12,8 +12,13 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
+// Every page of a long letter fits. A shop that needs more writes down another answer.
+const filesOfAnswer = 20
+
 var (
 	errNotSeen    = problem.New(problem.Conflict, "changed", "มีคนแนบไฟล์หรือบันทึกคำตอบใหม่ไปก่อน หรือครั้งก่อนของคุณบันทึกแล้ว โหลดใหม่แล้วดูก่อน")
+	errAnswerFull = problem.New(problem.Conflict, "answer_full", fmt.Sprintf("คำตอบนี้มีไฟล์ครบ %d ไฟล์แล้ว ถ้ายังต้องแนบ ให้บันทึกคำตอบใหม่แล้วแนบกับคำตอบนั้น", filesOfAnswer))
+	errFirst      = problem.Wrong(problem.Field{Name: "reason", Message: "ไฟล์แรกของคำตอบไม่ต้องบอกเหตุผล"})
 	errWhyAnother = problem.Wrong(problem.Field{Name: "reason", Message: "เลือกว่าแนบไฟล์เพิ่มเพราะอะไร"})
 )
 
@@ -87,7 +92,11 @@ func (to Attachment) fits(about orgdb.AnswerToAttachRow) error {
 	switch {
 	case !about.IsLast || about.File != to.After:
 		return errNotSeen
-	case (to.After != 0) != orgapi.UnconfirmedFileReason(to.Reason).Valid():
+	case about.Files >= filesOfAnswer:
+		return errAnswerFull
+	case to.After == 0 && to.Reason != "":
+		return errFirst
+	case to.After != 0 && !orgapi.UnconfirmedFileReason(to.Reason).Valid():
 		return errWhyAnother
 	}
 	return nil

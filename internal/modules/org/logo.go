@@ -12,8 +12,8 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-// How many files of one kind, such as logos, somebody and everybody in a shop may send in 24 hours. Nobody needs more to find a
-// logo that looks right. Each may have 10 MB and stays for 30 days at least. The weekly job takes no more than 100 files at a time, so a
+// How many files of one kind, logos or letters behind an answer, somebody and everybody in a shop may send in 24 hours. Nobody
+// needs more to find a logo that looks right, or for the pages of a letter. Each may have 10 MB and stays for 30 days at least. The weekly job takes no more than 100 files at a time, so a
 // shop that sends 40 every day fills the storage faster than the job empties it.
 const filesOfPerson, filesOfShop = 20, 40
 

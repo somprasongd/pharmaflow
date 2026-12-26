@@ -103,6 +103,51 @@ func TestWhatConfirmsATopic(t *testing.T) {
 	}
 }
 
+// Before the file came in, everything was as the page showed it.
+func TestAnotherAnswerOrFileWhileOneComesIn(t *testing.T) {
+	l, who := withLogos(t), at(1, boss)
+	const saved = "select concat_ws(' ', answer_id, file_id, reason) from org.shop_option_file order by id"
+	first := l.told(t, who, can, "สมมติ 1/2569")
+	for _, reason := range []string{"because", "more"} {
+		if got := l.attach(t, who, first, 0, reason, letter()); got != "invalid reason" || l.stored(t) != 0 {
+			t.Errorf("SYS-09/S43 the first file because %q: %s", reason, got)
+		}
+	}
+	var second int64
+	if got := l.attach(t, who, first, 0, "", &slowly{func() { second = l.told(t, who, can, "สมมติ 2/2569") }, letter()}); got != "changed" || rows(t, l.owner, saved) != "" {
+		t.Errorf("SYS-09/S43 another answer while the file came in: %s, %s", got, rows(t, l.owner, saved))
+	}
+	other := func() {
+		if got := l.attach(t, who, second, 0, "", picture(t, 1)); got != "<nil>" {
+			t.Error(got)
+		}
+	}
+	if got := l.attach(t, who, second, 0, "", &slowly{other, letter()}); got != "changed" {
+		t.Errorf("SYS-09/S43 the first file of somebody else while this one came in: %s", got)
+	}
+	before := rows(t, l.owner, saved)
+	seen := topicNow(t, l.Service, who, DrugItemDiscount).Answers[0].Files[0].Id
+	other = func() {
+		if got := l.attach(t, who, second, seen, "more", picture(t, 2)); got != "<nil>" {
+			t.Error(got)
+		}
+	}
+	if got := l.attach(t, who, second, seen, "wrong_file", &slowly{other, letter()}); got != "changed" {
+		t.Errorf("SYS-09/S43 another file while this one came in: %s", got)
+	}
+	now := topicNow(t, l.Service, who, DrugItemDiscount).Answers[0].Files
+	if want := fmt.Sprintf("%s\n%d %d more", before, second, now[0].Id); rows(t, l.owner, saved) != want || len(now) != 2 {
+		t.Errorf("SYS-09/S43 got\n%s\nwant\n%s", rows(t, l.owner, saved), want)
+	}
+	exec(t, l.owner, `with more as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
+		select organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size from platform.file_object, generate_series(3, 20) where id = (select max(id) from platform.file_object) returning id)
+		insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by) select 1, (select max(id) from org.shop_option_answer), id, 'more', 1 from more order by id`)
+	exec(t, l.owner, "delete from platform.audit_log") // not the pause of a day
+	if got := l.attach(t, who, second, topicNow(t, l.Service, who, DrugItemDiscount).Answers[0].Files[0].Id, "more", letter()); got != "answer_full" {
+		t.Errorf("SYS-09/S43 the twenty-first file of an answer: %s", got)
+	}
+}
+
 func TestWhoAttachesAndOpens(t *testing.T) {
 	l := withLogos(t)
 	mine, theirs := l.told(t, at(1, boss), can, "สมมติ 1/2569"), l.told(t, at(2, both), can, "สมมติ 1/2569")
@@ -183,20 +228,29 @@ func TestWhoseScreenThePINWasEnteredOn(t *testing.T) {
 	s, owner, token := shopWithAccounts(t)
 	hasPIN(t, owner, goodPIN, boss, pharm)
 	pages := []string{}
+	page := func() {
+		pages = append(pages, rows(t, owner, "select concat_ws(' ', staff_id, action, entity, entity_id) from platform.audit_log where change = 'event' order by id"))
+		exec(t, owner, "delete from platform.audit_log")
+	}
 	for _, holder := range []int64{boss, pharm} {
 		if err := s.unlock(t.Context(), device(t, s, token), holder, goodPIN); err != nil {
 			t.Fatal(err)
 		}
-		exec(t, owner, "delete from org.shop_option; delete from platform.audit_log")
+		exec(t, owner, "delete from org.shop_option_answer; delete from org.shop_option; delete from platform.audit_log")
 		exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'manage-shop', true) on conflict do nothing")
 		for range 2 { // the second time because the first answer was lost
 			if err := s.openTopic(t.Context(), device(t, s, token), SellTramadol, because, 0, &approver{pharm, goodPIN}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		pages = append(pages, rows(t, owner, "select concat_ws(' ', staff_id, action, entity, entity_id) from platform.audit_log where change = 'event' order by id"))
+		page()
+		if err := s.answerTopic(t.Context(), device(t, s, token), SellTramadol, answer(can), nil, nil, 1, &approver{pharm, goodPIN}); err != nil {
+			t.Fatal(err)
+		}
+		page()
 	}
-	if want := []string{"2 " + onScreenOf + " org.staff 1", ""}; !slices.Equal(pages, want) {
+	onAnother := "2 " + onScreenOf + " org.staff 1"
+	if want := []string{onAnother, onAnother, "", ""}; !slices.Equal(pages, want) {
 		t.Errorf("SYS-09/S44 got %q, want %q", pages, want)
 	}
 }

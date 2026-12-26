@@ -317,9 +317,10 @@ select f.answer_id, f.file_id, coalesce(f.reason, '')::text as reason, f.created
 from org.shop_option_file f join org.staff p on p.id = f.created_by where f.shop_id = org.shop() order by f.id desc;
 
 -- name: AnswerToAttach :one
--- No row: this shop has no such answer. File: the last one that it has, 0 for none. After LockShop when one is to be added.
+-- No row: this shop has no such answer. File: the last one that it has, 0 for none. Files: how many. After LockShop when one is to be added.
 select o.key, coalesce(not exists (select from org.shop_option_answer n where n.shop_id = a.shop_id and n.option_id = a.option_id and n.id > a.id), false)::boolean as is_last,
-  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file
+  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file,
+  (select count(*) from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id) as files
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id
 where a.shop_id = org.shop() and a.id = sqlc.arg(id)::bigint;
 
