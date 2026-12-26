@@ -84,7 +84,7 @@ func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit in
 			}
 			return step{barcodeConfirmed, func() error {
 				return q.ConfirmBarcode(ctx, catalogdb.ConfirmBarcodeParams{ID: there.ID, By: who.Staff})
-			}}, nil
+			}, false}, nil
 		}
 		return step{barcodeAdded, func() error {
 			id, err := q.AddBarcode(ctx, catalogdb.AddBarcodeParams{Unit: unit, Barcode: code, By: who.Staff})
@@ -96,7 +96,7 @@ func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit in
 			}
 			added = catalogapi.ProductBarcodeAdded{Id: id, Barcode: code}
 			return err
-		}}, nil
+		}, false}, nil
 	})
 	return added, at, err
 }
@@ -115,7 +115,7 @@ func (s *Service) removeBarcode(ctx context.Context, who db.Actor, product, barc
 		}
 		return step{barcodeRemoved, func() error {
 			return q.RemoveBarcodes(ctx, catalogdb.RemoveBarcodesParams{ID: &barcode, By: who.Staff})
-		}}, nil
+		}, false}, nil
 	})
 }
 

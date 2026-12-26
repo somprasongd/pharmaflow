@@ -112,6 +112,7 @@ func (all units) hasName(name string, but int64) bool {
 type step struct {
 	action string
 	save   func() error
+	holds  bool // it says how many a unit holds. A pharmacist confirms that with a drug
 }
 
 // changeUnits locks a product and lets plan look at its units in use. version is the one that the person saw: when it is
@@ -120,6 +121,10 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
+		}
+		notPharmacist := org.LockRights(ctx, tx, org.Classify)
+		if notPharmacist != nil && !errors.Is(notPharmacist, org.ErrForbidden) {
+			return notPharmacist
 		}
 		q := catalogdb.New(tx)
 		if err := q.LockProduct(ctx, product); err != nil {
@@ -151,7 +156,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 		if err := next.save(); err != nil {
 			return err
 		}
-		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, By: who.Staff})
+		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, CheckAgain: next.holds && notPharmacist != nil, By: who.Staff})
 	})
 }
 
@@ -192,7 +197,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 			return step{unitAdded, func() (err error) {
 				id, err = q.AddUnit(ctx, add)
 				return err
-			}}, nil
+			}, true}, nil
 		}
 		return step{unitChanged, func() (err error) {
 			if id = unit; now.Factor == in.Factor {
@@ -206,7 +211,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 				return err
 			}
 			return q.MoveBarcodes(ctx, catalogdb.MoveBarcodesParams{OldUnit: unit, NewUnit: id, By: who.Staff})
-		}}, nil
+		}, now.Factor != in.Factor}, nil
 	})
 	return id, err
 }
@@ -227,7 +232,7 @@ func (s *Service) retireUnit(ctx context.Context, who db.Actor, product, unit in
 				return err
 			}
 			return q.RetireUnit(ctx, catalogdb.RetireUnitParams{ID: unit, By: who.Staff})
-		}}, nil
+		}, false}, nil
 	})
 }
 

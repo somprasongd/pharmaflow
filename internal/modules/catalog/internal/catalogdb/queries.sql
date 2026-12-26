@@ -120,8 +120,12 @@ on conflict (shop_id, product_id) do nothing;
 select p.version from catalog.product p where p.id = sqlc.arg(id);
 
 -- name: NextVersion :exec
--- Of a product whose units or barcodes change, so a form that somebody has open does not save over it.
-update catalog.product p set version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where p.id = sqlc.arg(id);
+-- Of a product whose units or barcodes change, so a form that somebody has open does not save over it. check_again: what a
+-- pharmacist confirmed of a drug does not hold any more, but it is sold as before.
+update catalog.product p set
+  checked_by = case when not (sqlc.arg(check_again)::boolean and p.kind is not distinct from 'drug') then p.checked_by end,
+  checked_at = case when not (sqlc.arg(check_again)::boolean and p.kind is not distinct from 'drug') then p.checked_at end,
+  version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListUnits :many
 select u.id, u.name, u.factor, u.is_base, u.replaces_id from catalog.product_unit u

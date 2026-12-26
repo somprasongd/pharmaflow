@@ -132,6 +132,51 @@ func TestUnitsOfAProduct(t *testing.T) {
 	}
 }
 
+func TestUnitsOfACheckedDrug(t *testing.T) {
+	s, d := setup(t)
+	const checked, unchecked = "[] false", "[] true" // it can be sold both ways
+	id := inShop(t, s, owner, add(t, s, pharmacist, true, drug()))
+	try := func(what, got, want string) {
+		t.Helper()
+		if now := state(read(t, s, owner, id)); got != "<nil>" || now != want {
+			t.Errorf("PRD-04/S12 %s: %s, and it is %s, want %s", what, got, now, want)
+		}
+	}
+	again := func() {
+		t.Helper()
+		try("confirmed", change(t, s, pharmacist, id, true, func(*details) {}), checked)
+	}
+	unit, got := saveUnit(t, s, pharmacist, id, 0, "แผง", 10)
+	try("a pharmacist adds one", got, checked)
+	unit, got = saveUnit(t, s, pharmacist, id, unit, "แผง", 12)
+	try("a pharmacist changes the factor", got, checked)
+	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
+	try("another name", got, checked)
+	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
+	try("sent again", got, checked)
+	scan(t, s, id, unit, "2000000000039")
+	try("a barcode", "<nil>", checked)
+
+	unit, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 14)
+	try("somebody else changes the factor", got, unchecked)
+	if got := rows(t, d.Owner, "select concat(staff_id, ' ', action, ' ', before ->> 'checked_by', ' ', after -> 'checked_by') from platform.audit_log where entity = 'catalog.product' order by id desc limit 1"); got != "1 product.unit_changed 2 null" {
+		t.Errorf("PRD-04/S12 the entry is %s", got)
+	}
+	again()
+	_, got = saveUnit(t, s, owner, id, 0, "ลัง", 1000)
+	try("somebody else adds one", got, unchecked)
+	again()
+	try("not used any more", retire(t, s, owner, id, unit), checked)
+	exec(t, d.Owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'classify-drugs', false)")
+	_, got = saveUnit(t, s, pharmacist, id, 0, "ห่อ", 5)
+	try("the right of the pharmacist is gone", got, unchecked)
+
+	exec(t, d.Owner, "delete from org.staff_permission")
+	id = inShop(t, s, owner, add(t, s, pharmacist, true, named("Made-up Bar")))
+	_, got = saveUnit(t, s, owner, id, 0, "ห่อ", 5)
+	try("no drug", got, checked)
+}
+
 func TestBaseUnitHasAnotherName(t *testing.T) {
 	s, _ := setup(t)
 	id, base, unit := strip(t, s, "Made-up Strip")

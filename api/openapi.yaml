@@ -840,7 +840,8 @@ paths:
       summary: Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
       description: >-
         Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold
-        with them until somebody scans each on a pack again
+        with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked then,
+        and sold as before. So it is after adding a unit
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/Unit"

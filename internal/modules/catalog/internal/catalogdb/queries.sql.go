@@ -574,17 +574,22 @@ func (q *Queries) MoveBarcodes(ctx context.Context, arg MoveBarcodesParams) erro
 }
 
 const nextVersion = `-- name: NextVersion :exec
-update catalog.product p set version = p.version + 1, updated_at = now(), updated_by = $1::bigint where p.id = $2
+update catalog.product p set
+  checked_by = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_by end,
+  checked_at = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_at end,
+  version = p.version + 1, updated_at = now(), updated_by = $2::bigint where p.id = $3
 `
 
 type NextVersionParams struct {
-	By int64
-	ID int64
+	CheckAgain bool
+	By         int64
+	ID         int64
 }
 
-// Of a product whose units or barcodes change, so a form that somebody has open does not save over it.
+// Of a product whose units or barcodes change, so a form that somebody has open does not save over it. check_again: what a
+// pharmacist confirmed of a drug does not hold any more, but it is sold as before.
 func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error {
-	_, err := q.db.Exec(ctx, nextVersion, arg.By, arg.ID)
+	_, err := q.db.Exec(ctx, nextVersion, arg.CheckAgain, arg.By, arg.ID)
 	return err
 }
 
