@@ -40,8 +40,18 @@ argument-hint: "[เลข issue]"
 - ทดสอบทุกกรณีที่ scenario ระบุ รวมทุกตัวที่คั่นด้วย "หรือ" และ "·" ตัวอย่างเดียวไม่พอ
 - มีล็อกหรือสองเครื่องทำพร้อมกัน: ใส่จุดที่ถอดล็อกใน make prove หนึ่งจุด การทดสอบต้องไม่ผ่าน
 - เพิ่มคำขอใน api/openapi.yaml ที่ใครก็เรียกได้ หรือใช้แค่เครื่องหรือคนที่เข้าใช้แล้ว: ลงรายการพร้อมเหตุผลใน internal/server/exceptions_test.go ที่ TestWhatIsOpen อ่าน
+- แก้ api/openapi.yaml: ค้นทุกการทดสอบที่ใช้คำขอนั้น รวม internal/server แล้วรันตัวที่เจอ
+- แก้ Go: รัน lint เฉพาะแพ็กเกจที่แก้ ทั้ง windows และ linux ด้วยคำสั่งข้างล่าง
+- เพิ่ม migration: รัน go test ./internal/platform/jobs/schema -run TestMakeTheTables ซึ่งลองถอยกลับด้วย
+- เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรันใน web/ ด้วย npx vitest run src/samples src/ui
 - เลขสมมติ 13 หลัก เช่น บาร์โค้ด ขึ้นต้นด้วย 0 หรือ 9 ขึ้นต้นด้วย 1–8 อาจตรงสูตรเลขประจำตัวประชาชนและด่านไม่ผ่าน
 - ก่อน commit ทุกครั้ง รันคำสั่งตรวจของที่ห้ามเผยแพร่ข้างล่าง ไม่รอถึงด่าน เพราะด่านอ่านทุก commit แก้ทีหลังต้องรวม commit ใหม่
+```
+
+lint ของ Go เฉพาะแพ็กเกจที่แก้ ใช้ตัวเดียวกับด่าน (รันที่ราก worktree เปลี่ยน `./internal/modules/report` เป็นแพ็กเกจที่แก้ ใส่ได้หลายตัว)
+
+```
+node --input-type=module -e "import { lintGo, systems } from './tools/steps.mjs'; for (const system of systems) await lintGo(process.cwd(), system, ...process.argv.slice(1)); console.log('lint ผ่าน')" ./internal/modules/report
 ```
 
 ตรวจของที่ห้ามเผยแพร่ในไฟล์ที่ยังไม่ commit และ commit ที่มี เทียบกับ `origin/main` (ตัวเดียวกับด่านแรกของ `make verify` รันที่ราก worktree)
