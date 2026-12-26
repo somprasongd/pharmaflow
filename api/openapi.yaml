@@ -1269,6 +1269,120 @@ paths:
           description: Retired, also when it was already
         default:
           $ref: "#/components/responses/Problem"
+  /api/goods-receipts:
+    get:
+      tags: [purchase]
+      operationId: listGoodsReceipts
+      x-permission: receive-goods
+      summary: The receipts of this shop, the newest first. No money, and nothing that was discarded
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/GoodsReceiptStatus" }, description: "Without it: both" }
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: "next of the answer before, with the same status" }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [purchase]
+      operationId: startGoodsReceipt
+      x-permission: receive-goods
+      summary: Begin a draft. Nothing comes into stock
+      description: >-
+        Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each draft }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptStart" }
+      responses:
+        "200":
+          description: The draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptStarted" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}:
+    get:
+      tags: [purchase]
+      operationId: getGoodsReceipt
+      x-permission: receive-goods
+      summary: One receipt
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The receipt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceipt" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/change:
+    post:
+      tags: [purchase]
+      operationId: changeGoodsReceipt
+      x-permission: receive-goods
+      summary: Save a whole draft in place of what it was
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptChange" }
+      responses:
+        "204":
+          description: "Saved, or nothing to save. 409 changed when somebody saved after it was read, and 409 receipt_confirmed when it is no draft any more"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/discard:
+    post:
+      tags: [purchase]
+      operationId: discardGoodsReceipt
+      x-permission: receive-goods
+      summary: Throw a draft away
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptVersion" }
+      responses:
+        "204":
+          description: "Gone, also when it was already"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/confirm:
+    post:
+      tags: [purchase]
+      operationId: confirmGoodsReceipt
+      x-permission: receive-goods
+      summary: Take the goods of a draft into stock. Nothing in it changes after that
+      description: >-
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptVersion" }
+      responses:
+        "200":
+          description: It is confirmed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptConfirmed" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -2367,6 +2481,116 @@ components:
       enum: [incomplete, expired]
       x-enum-varnames: [FilterIncomplete, FilterExpired]
       description: "incomplete: missing or expiry_unknown"
+    GoodsReceiptStatus:
+      type: string
+      enum: [draft, confirmed]
+      x-enum-varnames: [ReceiptDraft, ReceiptConfirmed]
+    TaxMode:
+      type: string
+      enum: [unknown, none, included, added]
+      x-enum-varnames: [TaxUnknown, TaxNone, TaxIncluded, TaxAdded]
+      description: "none: the bill has no VAT. included: its amounts are with VAT. added: they are without, and the VAT is added at the end"
+    GoodsReceiptDetails:
+      type: object
+      description: "Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown"
+      required: [supplierId, billNo, receivedOn, dueOn, taxMode, vatRate, billDiscount, lines]
+      properties:
+        supplierId: { type: [integer, "null"], format: int64 }
+        billNo: { type: [string, "null"], description: "Of the supplier, up to 100 characters" }
+        receivedOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        dueOn: { type: [string, "null"], description: "Such as 2026-12-31: when the shop has to pay" }
+        taxMode: { $ref: "#/components/schemas/TaxMode" }
+        vatRate: { type: [integer, "null"], format: int32, description: "Of the bill, in hundredths of a percent: 700 is 7%. Null: the rate of the shop, when that is registered and has one. Always null when taxMode is none" }
+        billDiscount: { type: [integer, "null"], format: int64, description: "For the whole bill. The lines share it by their value" }
+        lines:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/GoodsReceiptLine" }
+    GoodsReceiptLine:
+      type: object
+      description: One lot of one product. Another lot of it is another line
+      required: [productId, unitId, qty, freeQty, lineTotal, lineDiscount, lotNo, madeOn, expiresOn]
+      properties:
+        productId: { type: integer, format: int64 }
+        unitId: { type: [integer, "null"], format: int64, description: "Of the product: what qty and freeQty count" }
+        qty: { type: [integer, "null"], format: int32, description: "Bought, without what came free" }
+        freeQty: { type: [integer, "null"], format: int32 }
+        lineTotal: { type: [integer, "null"], format: int64, description: "For all of qty as the bill says, before lineDiscount" }
+        lineDiscount: { type: [integer, "null"], format: int64 }
+        lotNo: { type: [string, "null"], description: Up to 50 characters }
+        madeOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it may be used" }
+    GoodsReceiptStart:
+      type: object
+      required: [details]
+      properties:
+        details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
+    GoodsReceiptStarted:
+      type: object
+      required: [id, isNew]
+      properties:
+        id: { type: integer, format: int64 }
+        isNew: { type: boolean, description: "false: it was there, and nothing that was sent is saved" }
+    GoodsReceiptChange:
+      type: object
+      required: [version, details]
+      properties:
+        version: { type: integer, format: int32, description: Of GoodsReceipt }
+        details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
+    GoodsReceiptVersion:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int32, description: Of GoodsReceipt }
+    GoodsReceipt:
+      type: object
+      required: [id, version, status, receiptNo, details, isMoneyHidden, warnings]
+      properties:
+        id: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        status: { $ref: "#/components/schemas/GoodsReceiptStatus" }
+        receiptNo: { type: [string, "null"], description: "Such as RC-2569-12-A-000001. Null: a draft" }
+        details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
+        isMoneyHidden: { type: boolean, description: "true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
+        costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
+        warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
+    GoodsReceiptWarnings:
+      type: object
+      description: What to look at, as it is now. None of it stops anything
+      required: [license, isSupplierRetired, sameBill]
+      properties:
+        license:
+          description: "Of the supplier. Anything but valid is a warning. Null: no supplier yet"
+          oneOf: [{ $ref: "#/components/schemas/LicenseStatus" }, { type: "null" }]
+        isSupplierRetired: { type: boolean }
+        sameBill:
+          oneOf: [{ $ref: "#/components/schemas/GoodsReceiptInList" }, { type: "null" }]
+          description: "Another receipt that this shop confirmed, with the same bill number of the same supplier"
+    GoodsReceiptConfirmed:
+      type: object
+      required: [receiptNo, isAgain, warnings]
+      properties:
+        receiptNo: { type: string }
+        isAgain: { type: boolean, description: "true: it was confirmed before, and this request changed nothing" }
+        warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
+    GoodsReceiptPage:
+      type: object
+      required: [receipts]
+      properties:
+        receipts:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptInList" }
+        next: { type: integer, format: int64, description: "before of the next page. Not there: this was the last" }
+    GoodsReceiptInList:
+      type: object
+      required: [id, status, receiptNo, supplierName, billNo, receivedOn]
+      properties:
+        id: { type: integer, format: int64 }
+        status: { $ref: "#/components/schemas/GoodsReceiptStatus" }
+        receiptNo: { type: [string, "null"] }
+        supplierName: { type: [string, "null"] }
+        billNo: { type: [string, "null"] }
+        receivedOn: { type: [string, "null"] }
     SupplierPage:
       type: object
       required: [suppliers]

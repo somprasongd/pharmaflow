@@ -39,7 +39,7 @@
 - **shop_room** (ต่อสาขา): width_cm, depth_cm, height_cm · **shop_fixture**: shop_id, code (ไม่ซ้ำในสาขา), name, kind, shelf_count, แล้วขนาดกับตำแหน่งที่ว่างได้จนกว่าจะวาดผัง: x_cm, y_cm, width_cm, depth_cm, height_cm, base_cm, rotation
 
 ## สต็อก
-**สร้างแล้วสามตารางแรก** (migration 00041) ฝั่งเซิร์ฟเวอร์รับล็อต ตัดแบบใกล้หมดอายุก่อน คืน ยกเลิก กัก และอ่านล็อตของสินค้าได้ ยังไม่มีบิล ใบรับ หรือหน้าจอที่เรียกใช้ · จำนวนเป็นจำนวนเต็มของหน่วยฐานเสมอ
+**สร้างแล้วสามตารางแรก** (migration 00041) ฝั่งเซิร์ฟเวอร์รับล็อต ตัดแบบใกล้หมดอายุก่อน คืน ยกเลิก กัก และอ่านล็อตของสินค้าได้ ใบรับที่ยืนยันแล้วเป็นงานแรกที่เรียกใช้ ยังไม่มีบิลหรือหน้าจอ · สินค้าที่เคยมีล็อตในสาขาใดของเครือเปลี่ยนชื่อหน่วยฐานไม่ได้ (`stock.has_moved`) · จำนวนเป็นจำนวนเต็มของหน่วยฐานเสมอ
 
 - **lot** (หนึ่งแถวต่อการรับหนึ่งบรรทัด เลขล็อตเดียวกันรับสองครั้งเป็นสองแถว เพราะ ขย.10/11 แยกแผ่นตามการรับ): product_id, lot_no, mfg_date, exp_date (วันสุดท้ายที่ใช้ได้ · null = ไม่ทราบ ตัดเป็นลำดับสุดท้าย · ปีตั้งแต่ 2400 ขึ้นไปถูกปฏิเสธ เพราะดูเหมือนปี พ.ศ.), unit_cost (สตางค์ต่อหน่วยฐาน ทศนิยม 6 ตำแหน่ง คิดจากทุนทั้งบรรทัด ÷ จำนวนรวมของแถม · null = ไม่ทราบ) · ยังไม่มี supplier_id, receipt_line_id และ note มากับงานรับเข้า ระหว่างนี้หาบรรทัดที่รับได้จาก ref ของความเคลื่อนไหวชนิด receive · โปรแกรมยังแก้ช่องใดของล็อตไม่ได้ (STK-11 และ BUY-05 เป็นงานที่เปิด)
 - **stock_balance**: lot_id, status (ขายได้/กัก/รอทำลาย), qty (≥ 0) · โปรแกรมอ่านได้อย่างเดียว trigger `stock.apply_movement` เขียนให้จากความเคลื่อนไหวแต่ละแถว
@@ -52,8 +52,8 @@
 ## ซื้อ
 - **supplier** (ของเครือ): name, name_key (ชื่อที่ตัดช่องว่างและตัวพิมพ์ ฐานข้อมูลคิดเอง ห้ามซ้ำในเครือ), tax_id, phone, contact, address, credit_days (0 = จ่ายทันที ว่าง = ไม่ทราบ), fda_partner_type, fda_partner_code (ตามที่ระบบ อย. แสดง), retired_at/by · **supplier_license** (หลายใบต่อผู้ขาย ต่ออายุคือใบใหม่): license_no (ตามที่พิมพ์), expires_on (วันสุดท้ายที่ใช้ได้ ว่าง = ไม่ทราบ และไม่นับว่าใช้ได้), retired_at/by · **supplier_change**: ชื่อ เลขภาษี โทร ผู้ติดต่อ และที่อยู่เดิมก่อนแก้ เพราะร่องรอยไม่ลงค่าที่อาจเป็นของคน (กติกา 15) · **สร้างแล้ว** (migration 00043, [scenario](../../test/scenarios/BUY-03.md)) ยกเว้นไฟล์ใบอนุญาต
 - **purchase_request**, **purchase_order** + lines: status, reason, needed_by, approved_by, pharmacist_signed_by/at (ทรามาดอล และยาในประกาศ 15 ก.ค. 2558 ทุกตัว), fda_approval_ref (ซื้อเกินเพดาน)
-- **goods_receipt**: supplier_id, bill_no, received_date, tax_mode, vat_rate, bill_discount, due_date, status, void_reason, pharmacist_signed_by/at และ fda_approval_ref (ระยะ 1 บันทึกที่นี่ เพราะใบสั่งซื้ออยู่ระยะ 2)
-- **goods_receipt_line**: product, unit, qty, free_qty, line_total, line_discount, unit_cost_net, new_retail_price, lot_no, mfg, exp, anomaly_confirmed_by
+- **goods_receipt** (สร้างแล้วใน migration 00045 เฉพาะร่าง ทิ้งร่าง และยืนยัน): status (draft/discarded/confirmed), request_key (กุญแจของคำขอที่เริ่มร่าง ห้ามซ้ำในสาขา), supplier_id, bill_no, received_date, due_date, tax_mode (none/included/added · null = ไม่ทราบ), vat_rate (หนึ่งในร้อยของร้อยละ), vat_registered (ร้านจด VAT หรือไม่ตอนยืนยัน), bill_discount, receipt_no (`RC-2569-12-A-000001` ฐานข้อมูลประกอบจาก period, device_code และ running_no ตอนยืนยัน), confirmed_at/by, version · ช่องที่ไม่รู้เป็น null · พ้นจากร่างแล้วฐานข้อมูลไม่ให้แก้หรือลบ ทั้งหัวใบและบรรทัด · ยังไม่สร้าง: void_reason, pharmacist_signed_by/at และ fda_approval_ref (ระยะ 1 บันทึกที่นี่ เพราะใบสั่งซื้ออยู่ระยะ 2)
+- **goods_receipt_line** (หนึ่งบรรทัดต่อหนึ่งล็อต): position, product_id, unit_id พร้อมสำเนา unit_name, unit_factor และ base_unit ตอนบันทึกร่าง (ชื่อหรือตัวคูณเปลี่ยนไปแล้ว ยืนยันไม่ได้จนกว่าจะบันทึกใหม่), qty, free_qty, line_total, line_discount, cost_net (สตางค์ของทั้งบรรทัดรวมของแถม ใส่ตอนยืนยัน · null = ไม่ทราบ · ทุนต่อหน่วยอยู่ที่ `stock.lot.unit_cost`), lot_no, mfg_date, exp_date · ยังไม่สร้าง: new_retail_price, anomaly_confirmed_by
 - **supplier_payment**, **supplier_payment_drawer**: shift_id, amount · **supplier_return** + lines: type (refund/exchange), destination, cause
 
 ## ลูกค้า
@@ -93,7 +93,7 @@
 - **expense**, **recurring_expense**, **balance_entry**: type, category, name, amount, as_of · `expense` มี paid_at (ว่าง = ค้างจ่าย) และ payroll_run_id (มีแล้วแก้มือไม่ได้ และดูวันจ่ายจาก `payroll_payment`) · หมวดค่าแรงมี period_start, period_end · ใส่ผิดแก้ด้วยรายการกลับยอด: เพิ่มแถวที่มี reverses_id แล้วฐานข้อมูลใส่ reversed_by_id ให้แถวเดิมเอง (กติกา 14)
 - **alert_rule**, **alert_event**
 - **audit_log** (มีแล้ว · กติกา 15): organization_id, legal_entity_id?, shop_id? (ว่างทั้งสอง = เรื่องของทั้งเครือ ว่างเฉพาะ shop_id = เรื่องของนิติบุคคล), staff_id หรือ job (ชื่องานของระบบ), device_id (null = ไม่ทราบ), action, reason, change (เพิ่ม แก้ ลบ หรือเรื่องที่ไม่เปลี่ยนแถว), entity (ชื่อตารางพร้อม schema) และ entity_id (ว่างทั้งคู่ = ไม่เกี่ยวกับแถวใด), before และ after, other_columns (ชื่อช่องอื่นที่เปลี่ยน ไม่มีค่า), write_id (เลขเดียวกันทุกแถวที่มาจากการบันทึกครั้งเดียวกัน null = เขียนก่อนมีเลข), transaction_id (ของ PostgreSQL ใช้หาเลขเท่านั้น), created_at (เวลาที่เซิร์ฟเวอร์เริ่มธุรกรรม **ไม่ใช่เวลาที่ทำบนเครื่องที่ออฟไลน์** เวลานั้นให้งานซิงก์ออกแบบ)
-- **idempotency_key**: shop_id, key, operation, request_sha256, result_id, created_at · กันงานออนไลน์ที่สร้างเอกสารถูกบันทึกซ้ำ
+- **idempotency_key**: shop_id, key, operation, request_sha256, result_id, created_at · กันงานออนไลน์ที่สร้างเอกสารถูกบันทึกซ้ำ · ยังไม่สร้าง ใบรับเก็บกุญแจในแถวของตัวเอง (`goods_receipt.request_key`)
 
 ## การจ้างและค่าแรง
 ตาม [ADR 0029](../adr/0029-small-shop-payroll.md) · ยังไม่มีโค้ด · ทุกตารางในหัวข้อนี้ที่เป็นของ `payroll` มี `legal_entity_id` ยกเว้น `payroll_rule` และอ้างกันด้วยคีย์ที่มี `legal_entity_id` อยู่ด้วย · อ้างสาขาด้วย (legal_entity_id, shop_id) จึงลงเวลาหรือต้นทุนให้สาขาของบริษัทอื่นไม่ได้

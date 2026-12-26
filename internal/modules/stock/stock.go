@@ -119,3 +119,9 @@ func each(refs []string, least int32) error {
 	}
 	return nil
 }
+
+// HasMoved reports whether anything of a product was ever in stock, in any shop of the group. Its base unit keeps its name
+// from then on: every lot is counted in it.
+func HasMoved(ctx context.Context, r db.Reader, product int64) (bool, error) {
+	return stockdb.New(r).HasMoved(ctx, product)
+}

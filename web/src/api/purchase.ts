@@ -25,6 +25,14 @@ import type {
 
 import type {
   CreditDaysChange,
+  GoodsReceipt,
+  GoodsReceiptChange,
+  GoodsReceiptConfirmed,
+  GoodsReceiptPage,
+  GoodsReceiptStart,
+  GoodsReceiptStarted,
+  GoodsReceiptVersion,
+  ListGoodsReceiptsParams,
   ListSuppliersParams,
   Nothing,
   ProblemResponse,
@@ -1039,4 +1047,664 @@ export const useRetireSupplierLicense = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getRetireSupplierLicenseMutationOptions(options), queryClient);
+    }
+    export type listGoodsReceiptsResponse200 = {
+  data: GoodsReceiptPage
+  status: 200
+}
+
+export type listGoodsReceiptsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listGoodsReceiptsResponseSuccess = (listGoodsReceiptsResponse200) & {
+  headers: Headers;
+};
+export type listGoodsReceiptsResponseError = (listGoodsReceiptsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listGoodsReceiptsResponse = (listGoodsReceiptsResponseSuccess | listGoodsReceiptsResponseError)
+
+export const getListGoodsReceiptsUrl = (params?: ListGoodsReceiptsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/goods-receipts?${stringifiedParams}` : `/api/goods-receipts`
+}
+
+/**
+ * @summary The receipts of this shop, the newest first. No money, and nothing that was discarded
+ */
+export const listGoodsReceipts = async (params?: ListGoodsReceiptsParams, options?: RequestInit): Promise<listGoodsReceiptsResponse> => {
+
+  const res = await fetch(getListGoodsReceiptsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listGoodsReceiptsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listGoodsReceiptsResponse
+}
+
+
+
+
+
+export const getListGoodsReceiptsQueryKey = (params?: ListGoodsReceiptsParams,) => {
+    const queryKey = [
+    `/api/goods-receipts`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, ProblemResponse>;
+    }
+
+
+export const getListGoodsReceiptsQueryOptions = <TData = Awaited<ReturnType<typeof listGoodsReceipts>>, TError = ProblemResponse>(params?: ListGoodsReceiptsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListGoodsReceiptsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listGoodsReceipts>>> = ({ signal }) => listGoodsReceipts(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> }
+}
+
+export type ListGoodsReceiptsQueryResult = NonNullable<Awaited<ReturnType<typeof listGoodsReceipts>>>
+export type ListGoodsReceiptsQueryError = ProblemResponse
+
+
+/** @summary The receipts of this shop, the newest first. No money, and nothing that was discarded */
+export function useListGoodsReceipts<TData = Awaited<ReturnType<typeof listGoodsReceipts>>, TError = ProblemResponse>(
+ params: undefined |  ListGoodsReceiptsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listGoodsReceipts>>,
+          TError,
+          Awaited<ReturnType<typeof listGoodsReceipts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> }
+/** @summary The receipts of this shop, the newest first. No money, and nothing that was discarded */
+export function useListGoodsReceipts<TData = Awaited<ReturnType<typeof listGoodsReceipts>>, TError = ProblemResponse>(
+ params?: ListGoodsReceiptsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listGoodsReceipts>>,
+          TError,
+          Awaited<ReturnType<typeof listGoodsReceipts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> }
+/** @summary The receipts of this shop, the newest first. No money, and nothing that was discarded */
+export function useListGoodsReceipts<TData = Awaited<ReturnType<typeof listGoodsReceipts>>, TError = ProblemResponse>(
+ params?: ListGoodsReceiptsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> }
+/** @summary The receipts of this shop, the newest first. No money, and nothing that was discarded */
+export function useListGoodsReceipts<TData = Awaited<ReturnType<typeof listGoodsReceipts>>, TError = ProblemResponse>(
+ params?: ListGoodsReceiptsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoodsReceipts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> } {
+
+  const queryOptions = getListGoodsReceiptsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listGoodsReceipts>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type startGoodsReceiptResponse200 = {
+  data: GoodsReceiptStarted
+  status: 200
+}
+
+export type startGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type startGoodsReceiptResponseSuccess = (startGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type startGoodsReceiptResponseError = (startGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type startGoodsReceiptResponse = (startGoodsReceiptResponseSuccess | startGoodsReceiptResponseError)
+
+export const getStartGoodsReceiptUrl = () => {
+
+
+
+
+  return `/api/goods-receipts`
+}
+
+/**
+ * Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+ * @summary Begin a draft. Nothing comes into stock
+ */
+export const startGoodsReceipt = async (goodsReceiptStart: GoodsReceiptStart, options?: RequestInit): Promise<startGoodsReceiptResponse> => {
+
+  const res = await fetch(getStartGoodsReceiptUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptStart)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startGoodsReceiptResponse
+}
+
+
+
+
+
+export const getStartGoodsReceiptMutationKey = () => ['startGoodsReceipt'] as const;
+
+export const getStartGoodsReceiptMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startGoodsReceipt>>, TError,StartGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof startGoodsReceipt>>, TError,StartGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getStartGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startGoodsReceipt>>, StartGoodsReceiptMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startGoodsReceipt(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof startGoodsReceipt>>>
+    export type StartGoodsReceiptMutationBody = GoodsReceiptStart
+    export type StartGoodsReceiptMutationError = ProblemResponse
+    export type StartGoodsReceiptMutationVariables = {data: GoodsReceiptStart}
+
+    /**
+ * Send the same Idempotency-Key again when no answer came: that gives the draft that is there, and saves nothing
+ * @summary Begin a draft. Nothing comes into stock
+ */
+export const useStartGoodsReceipt = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startGoodsReceipt>>, TError,StartGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startGoodsReceipt>>,
+        TError,
+        StartGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type getGoodsReceiptResponse200 = {
+  data: GoodsReceipt
+  status: 200
+}
+
+export type getGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getGoodsReceiptResponseSuccess = (getGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type getGoodsReceiptResponseError = (getGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type getGoodsReceiptResponse = (getGoodsReceiptResponseSuccess | getGoodsReceiptResponseError)
+
+export const getGetGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}`
+}
+
+/**
+ * @summary One receipt
+ */
+export const getGoodsReceipt = async (id: number, options?: RequestInit): Promise<getGoodsReceiptResponse> => {
+
+  const res = await fetch(getGetGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getGoodsReceiptResponse
+}
+
+
+
+
+
+export const getGetGoodsReceiptQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/goods-receipts/${id}`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, ProblemResponse>;
+    }
+
+
+export const getGetGoodsReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getGoodsReceipt>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGoodsReceiptQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGoodsReceipt>>> = ({ signal }) => getGoodsReceipt(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> }
+}
+
+export type GetGoodsReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getGoodsReceipt>>>
+export type GetGoodsReceiptQueryError = ProblemResponse
+
+
+/** @summary One receipt */
+export function useGetGoodsReceipt<TData = Awaited<ReturnType<typeof getGoodsReceipt>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoodsReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getGoodsReceipt>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> }
+/** @summary One receipt */
+export function useGetGoodsReceipt<TData = Awaited<ReturnType<typeof getGoodsReceipt>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoodsReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getGoodsReceipt>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> }
+/** @summary One receipt */
+export function useGetGoodsReceipt<TData = Awaited<ReturnType<typeof getGoodsReceipt>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> }
+/** @summary One receipt */
+export function useGetGoodsReceipt<TData = Awaited<ReturnType<typeof getGoodsReceipt>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoodsReceipt>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> } {
+
+  const queryOptions = getGetGoodsReceiptQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGoodsReceipt>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type changeGoodsReceiptResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeGoodsReceiptResponseSuccess = (changeGoodsReceiptResponse204) & {
+  headers: Headers;
+};
+export type changeGoodsReceiptResponseError = (changeGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeGoodsReceiptResponse = (changeGoodsReceiptResponseSuccess | changeGoodsReceiptResponseError)
+
+export const getChangeGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/change`
+}
+
+/**
+ * @summary Save a whole draft in place of what it was
+ */
+export const changeGoodsReceipt = async (id: number,
+    goodsReceiptChange: GoodsReceiptChange, options?: RequestInit): Promise<changeGoodsReceiptResponse> => {
+
+  const res = await fetch(getChangeGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeGoodsReceiptResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeGoodsReceiptResponse
+}
+
+
+
+
+
+export const getChangeGoodsReceiptMutationKey = () => ['changeGoodsReceipt'] as const;
+
+export const getChangeGoodsReceiptMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeGoodsReceipt>>, TError,ChangeGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeGoodsReceipt>>, TError,ChangeGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getChangeGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeGoodsReceipt>>, ChangeGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  changeGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof changeGoodsReceipt>>>
+    export type ChangeGoodsReceiptMutationBody = GoodsReceiptChange
+    export type ChangeGoodsReceiptMutationError = ProblemResponse
+    export type ChangeGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptChange}
+
+    /** @summary Save a whole draft in place of what it was */
+export const useChangeGoodsReceipt = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeGoodsReceipt>>, TError,ChangeGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeGoodsReceipt>>,
+        TError,
+        ChangeGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type discardGoodsReceiptResponse204 = {
+  data: void
+  status: 204
+}
+
+export type discardGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type discardGoodsReceiptResponseSuccess = (discardGoodsReceiptResponse204) & {
+  headers: Headers;
+};
+export type discardGoodsReceiptResponseError = (discardGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type discardGoodsReceiptResponse = (discardGoodsReceiptResponseSuccess | discardGoodsReceiptResponseError)
+
+export const getDiscardGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/discard`
+}
+
+/**
+ * @summary Throw a draft away
+ */
+export const discardGoodsReceipt = async (id: number,
+    goodsReceiptVersion: GoodsReceiptVersion, options?: RequestInit): Promise<discardGoodsReceiptResponse> => {
+
+  const res = await fetch(getDiscardGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptVersion)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: discardGoodsReceiptResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as discardGoodsReceiptResponse
+}
+
+
+
+
+
+export const getDiscardGoodsReceiptMutationKey = () => ['discardGoodsReceipt'] as const;
+
+export const getDiscardGoodsReceiptMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardGoodsReceipt>>, TError,DiscardGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof discardGoodsReceipt>>, TError,DiscardGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getDiscardGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof discardGoodsReceipt>>, DiscardGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  discardGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DiscardGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof discardGoodsReceipt>>>
+    export type DiscardGoodsReceiptMutationBody = GoodsReceiptVersion
+    export type DiscardGoodsReceiptMutationError = ProblemResponse
+    export type DiscardGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptVersion}
+
+    /** @summary Throw a draft away */
+export const useDiscardGoodsReceipt = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardGoodsReceipt>>, TError,DiscardGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof discardGoodsReceipt>>,
+        TError,
+        DiscardGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDiscardGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type confirmGoodsReceiptResponse200 = {
+  data: GoodsReceiptConfirmed
+  status: 200
+}
+
+export type confirmGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type confirmGoodsReceiptResponseSuccess = (confirmGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type confirmGoodsReceiptResponseError = (confirmGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type confirmGoodsReceiptResponse = (confirmGoodsReceiptResponseSuccess | confirmGoodsReceiptResponseError)
+
+export const getConfirmGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/confirm`
+}
+
+/**
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+ * @summary Take the goods of a draft into stock. Nothing in it changes after that
+ */
+export const confirmGoodsReceipt = async (id: number,
+    goodsReceiptVersion: GoodsReceiptVersion, options?: RequestInit): Promise<confirmGoodsReceiptResponse> => {
+
+  const res = await fetch(getConfirmGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptVersion)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: confirmGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as confirmGoodsReceiptResponse
+}
+
+
+
+
+
+export const getConfirmGoodsReceiptMutationKey = () => ['confirmGoodsReceipt'] as const;
+
+export const getConfirmGoodsReceiptMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmGoodsReceipt>>, TError,ConfirmGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmGoodsReceipt>>, TError,ConfirmGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getConfirmGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmGoodsReceipt>>, ConfirmGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof confirmGoodsReceipt>>>
+    export type ConfirmGoodsReceiptMutationBody = GoodsReceiptVersion
+    export type ConfirmGoodsReceiptMutationError = ProblemResponse
+    export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptVersion}
+
+    /**
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty
+ * @summary Take the goods of a draft into stock. Nothing in it changes after that
+ */
+export const useConfirmGoodsReceipt = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmGoodsReceipt>>, TError,ConfirmGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmGoodsReceipt>>,
+        TError,
+        ConfirmGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmGoodsReceiptMutationOptions(options), queryClient);
     }

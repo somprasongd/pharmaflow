@@ -254,3 +254,26 @@ func unitName(item drugref.Item, u drugref.ItemUnit) string {
 	}
 	return u.Name
 }
+
+// Unit is one unit of a product, as a document that counts in it needs it.
+type Unit struct {
+	ID, Product int64
+	Name        string
+	Factor      int32
+	Base        string // what the base unit is called: Factor of it are in this one
+	IsRetired   bool
+}
+
+// KeepUnits gives every unit of these products, also those that are retired. A product that is not of the group has none.
+// Nobody renames a base unit until the transaction ends, so who counts in one and who renames it come one after the other.
+func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) (all []Unit, err error) {
+	q := catalogdb.New(tx)
+	if err := q.KeepProducts(ctx, products); err != nil {
+		return nil, err
+	}
+	rows, err := q.ListUnitsOf(ctx, products)
+	for _, u := range rows {
+		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired})
+	}
+	return all, err
+}

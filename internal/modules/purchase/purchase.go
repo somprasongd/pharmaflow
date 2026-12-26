@@ -1,5 +1,6 @@
-// Package purchase looks after who the shops buy from. The whole group shares the suppliers and their licences. Receiving
-// goods, orders and what the shop owes come later.
+// Package purchase looks after who the shops buy from and what each shop received. The whole group shares the suppliers and
+// their licences. A receipt belongs to one shop: a draft until somebody confirms it, and then its goods are in stock and it
+// never changes. Orders and what the shop owes come later.
 //
 // What nobody knows is null here and "ไม่ทราบ" on the screen. A licence without its last day is such a thing: it never counts
 // as one that holds. What is wrong with a licence is a warning and stops nothing (docs/design/02 section 4).
@@ -10,13 +11,17 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db    *db.DB
+	stock *stock.Service
+}
 
-func New(d *db.DB) *Service { return &Service{d} }
+func New(d *db.DB, s *stock.Service) *Service { return &Service{d, s} }
 
 const (
 	supplierAdded   = "supplier.added"
@@ -26,6 +31,11 @@ const (
 	supplierResumed = "supplier.resumed"
 	licenseAdded    = "supplier.license_added"
 	licenseRetired  = "supplier.license_retired"
+
+	receiptStarted   = "goods_receipt.started"
+	receiptChanged   = "goods_receipt.changed"
+	receiptDiscarded = "goods_receipt.discarded"
+	receiptConfirmed = "goods_receipt.confirmed"
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
@@ -37,6 +47,11 @@ var Sentences = map[string]string{
 	supplierResumed: "กลับมาใช้ผู้ขาย",
 	licenseAdded:    "เพิ่มใบอนุญาตของผู้ขาย",
 	licenseRetired:  "เลิกใช้ใบอนุญาตของผู้ขาย",
+
+	receiptStarted:   "เริ่มร่างใบรับ",
+	receiptChanged:   "แก้ร่างใบรับ",
+	receiptDiscarded: "ทิ้งร่างใบรับ",
+	receiptConfirmed: "ยืนยันใบรับ",
 }
 
 // LicenseStatus is what is known about the licences of a supplier on the Thai day of today.

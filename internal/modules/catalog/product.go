@@ -34,6 +34,7 @@ var (
 	errChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
 	errUnitInUse  = problem.New(problem.Conflict, "unit_in_use", "แก้ชื่อหน่วยไม่ได้ เพราะมีสาขาตั้งจุดสั่งซื้อเป็นหน่วยนี้ไว้ ให้ทุกสาขาล้างจุดสั่งซื้อของสินค้านี้ก่อน")
 	errUnitPriced = problem.New(problem.Conflict, "unit_in_use", "แก้ชื่อหน่วยไม่ได้ เพราะมีสาขาตั้งราคาขายของสินค้านี้ไว้ ให้ทุกสาขาเลิกใช้ราคาทุกหน่วยของสินค้านี้ก่อน รวมราคาที่ตั้งไว้ล่วงหน้า")
+	errUnitMoved  = problem.New(problem.Conflict, "unit_in_use", "แก้ชื่อหน่วยไม่ได้ เพราะสินค้านี้เคยรับเข้าสต็อกแล้ว จำนวนเดิมนับเป็นหน่วยนี้")
 	errNoProduct  = problem.New(problem.NotFound, "not_found", "ไม่พบสินค้านี้")
 )
 
@@ -223,6 +224,10 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			} else if priced {
 				return errUnitPriced
+			} else if moved, err := s.moved(ctx, tx, id); err != nil {
+				return err
+			} else if moved {
+				return errUnitMoved
 			} else if err := mayRenameBase(ctx, q, id, d.BaseUnit); err != nil {
 				return err
 			}

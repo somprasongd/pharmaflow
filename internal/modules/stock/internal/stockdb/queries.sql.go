@@ -106,6 +106,17 @@ func (q *Queries) Balances(ctx context.Context, arg BalancesParams) ([]BalancesR
 	return items, nil
 }
 
+const hasMoved = `-- name: HasMoved :one
+select stock.has_moved($1)::boolean
+`
+
+func (q *Queries) HasMoved(ctx context.Context, product int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasMoved, product)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listLots = `-- name: ListLots :many
 select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,
   coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost, b.sellable, b.quarantined, b.to_destroy

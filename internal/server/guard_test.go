@@ -66,6 +66,7 @@ func (g *goods) Register(r fiber.Router) {
 type client struct {
 	app *fiber.App
 	who org.Session // a device that is signed in; none when Shop is 0
+	key string      // the Idempotency-Key, when it is not empty
 }
 
 func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool) {
@@ -76,7 +77,7 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 	}
 	staff := org.New(db.New(d.App))
 	if modules == nil {
-		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)), purchase.New(db.New(d.App))}
+		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)), purchase.New(db.New(d.App), stock.New(db.New(d.App)))}
 	}
 	c := &client{}
 	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)
@@ -106,6 +107,9 @@ func (c *client) sendAs(t *testing.T, target *client, method, path, kind, body s
 	}
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
+	}
+	if target.key != "" {
+		req.Header.Set("Idempotency-Key", target.key)
 	}
 	res, err := c.app.Test(req, fiber.TestConfig{Timeout: time.Minute, FailOnTimeout: true})
 	if err != nil {

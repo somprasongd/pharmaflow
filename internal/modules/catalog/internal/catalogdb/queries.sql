@@ -53,8 +53,7 @@ insert into catalog.product_unit (product_id, name, factor, is_base, created_by,
 values (sqlc.arg(product), sqlc.arg(name), 1, true, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
 
 -- name: RenameBaseUnit :exec
--- Only while nothing is counted in it: see HasReorderPoint and HasPrice. The job that adds stock must also stop this once there is
--- any (PRD-04).
+-- Only while nothing is counted in it: see HasReorderPoint, HasPrice and what New is told about stock.
 update catalog.product_unit u set name = sqlc.arg(name), updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where u.product_id = sqlc.arg(product) and u.is_base and u.name <> sqlc.arg(name);
 
@@ -237,3 +236,12 @@ values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price
 select u.id, (p.kind = 'drug' or catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false)
   && array['kind_unknown', 'not_confirmed', 'named_like_drug'])::boolean as as_drug from catalog.product_unit u join catalog.product p on p.id = u.product_id
 where u.id = any (sqlc.arg(units)::bigint[]) and (u.retired_at is null or u.retired_at > sqlc.arg(at)::timestamptz);
+
+-- name: KeepProducts :exec
+-- Until the transaction ends nobody changes these, and so nobody renames their base unit: who does takes LockProduct first.
+select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
+
+-- name: ListUnitsOf :many
+-- Also those that are retired.
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, (u.retired_at is not null)::boolean as is_retired
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any (sqlc.arg(products)::bigint[]);

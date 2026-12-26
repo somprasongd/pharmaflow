@@ -6,11 +6,31 @@ package purchaseapi
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for GoodsReceiptStatus.
+const (
+	ReceiptConfirmed GoodsReceiptStatus = "confirmed"
+	ReceiptDraft     GoodsReceiptStatus = "draft"
+)
+
+// Valid indicates whether the value is a known member of the GoodsReceiptStatus enum.
+func (e GoodsReceiptStatus) Valid() bool {
+	switch e {
+	case ReceiptConfirmed:
+		return true
+	case ReceiptDraft:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for LicenseFilter.
 const (
@@ -54,6 +74,30 @@ func (e LicenseStatus) Valid() bool {
 	}
 }
 
+// Defines values for TaxMode.
+const (
+	TaxAdded    TaxMode = "added"
+	TaxIncluded TaxMode = "included"
+	TaxNone     TaxMode = "none"
+	TaxUnknown  TaxMode = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the TaxMode enum.
+func (e TaxMode) Valid() bool {
+	switch e {
+	case TaxAdded:
+		return true
+	case TaxIncluded:
+		return true
+	case TaxNone:
+		return true
+	case TaxUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // CreditDaysChange defines model for CreditDaysChange.
 type CreditDaysChange struct {
 	// CreditDays 0 to 365. 0: paid at once. Null: not known
@@ -70,6 +114,144 @@ type FieldProblem struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// GoodsReceipt defines model for GoodsReceipt.
+type GoodsReceipt struct {
+	// Costs Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs
+	Costs *[]*int64 `json:"costs,omitempty"`
+
+	// Details Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
+	Details GoodsReceiptDetails `json:"details"`
+	Id      int64               `json:"id"`
+
+	// IsMoneyHidden true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last
+	IsMoneyHidden bool `json:"isMoneyHidden"`
+
+	// ReceiptNo Such as RC-2569-12-A-000001. Null: a draft
+	ReceiptNo *string            `json:"receiptNo"`
+	Status    GoodsReceiptStatus `json:"status"`
+	Version   int32              `json:"version"`
+
+	// Warnings What to look at, as it is now. None of it stops anything
+	Warnings GoodsReceiptWarnings `json:"warnings"`
+}
+
+// GoodsReceiptChange defines model for GoodsReceiptChange.
+type GoodsReceiptChange struct {
+	// Details Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
+	Details GoodsReceiptDetails `json:"details"`
+
+	// Version Of GoodsReceipt
+	Version int32 `json:"version"`
+}
+
+// GoodsReceiptConfirmed defines model for GoodsReceiptConfirmed.
+type GoodsReceiptConfirmed struct {
+	// IsAgain true: it was confirmed before, and this request changed nothing
+	IsAgain   bool   `json:"isAgain"`
+	ReceiptNo string `json:"receiptNo"`
+
+	// Warnings What to look at, as it is now. None of it stops anything
+	Warnings GoodsReceiptWarnings `json:"warnings"`
+}
+
+// GoodsReceiptDetails Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
+type GoodsReceiptDetails struct {
+	// BillDiscount For the whole bill. The lines share it by their value
+	BillDiscount *int64 `json:"billDiscount"`
+
+	// BillNo Of the supplier, up to 100 characters
+	BillNo *string `json:"billNo"`
+
+	// DueOn Such as 2026-12-31: when the shop has to pay
+	DueOn *string            `json:"dueOn"`
+	Lines []GoodsReceiptLine `json:"lines"`
+
+	// ReceivedOn Such as 2026-12-31
+	ReceivedOn *string `json:"receivedOn"`
+	SupplierId *int64  `json:"supplierId"`
+
+	// TaxMode none: the bill has no VAT. included: its amounts are with VAT. added: they are without, and the VAT is added at the end
+	TaxMode TaxMode `json:"taxMode"`
+
+	// VatRate Of the bill, in hundredths of a percent: 700 is 7%. Null: the rate of the shop, when that is registered and has one. Always null when taxMode is none
+	VatRate *int32 `json:"vatRate"`
+}
+
+// GoodsReceiptInList defines model for GoodsReceiptInList.
+type GoodsReceiptInList struct {
+	BillNo       *string            `json:"billNo"`
+	Id           int64              `json:"id"`
+	ReceiptNo    *string            `json:"receiptNo"`
+	ReceivedOn   *string            `json:"receivedOn"`
+	Status       GoodsReceiptStatus `json:"status"`
+	SupplierName *string            `json:"supplierName"`
+}
+
+// GoodsReceiptLine One lot of one product. Another lot of it is another line
+type GoodsReceiptLine struct {
+	// ExpiresOn Such as 2026-12-31: the last day on which it may be used
+	ExpiresOn    *string `json:"expiresOn"`
+	FreeQty      *int32  `json:"freeQty"`
+	LineDiscount *int64  `json:"lineDiscount"`
+
+	// LineTotal For all of qty as the bill says, before lineDiscount
+	LineTotal *int64 `json:"lineTotal"`
+
+	// LotNo Up to 50 characters
+	LotNo *string `json:"lotNo"`
+
+	// MadeOn Such as 2026-12-31
+	MadeOn    *string `json:"madeOn"`
+	ProductId int64   `json:"productId"`
+
+	// Qty Bought, without what came free
+	Qty *int32 `json:"qty"`
+
+	// UnitId Of the product: what qty and freeQty count
+	UnitId *int64 `json:"unitId"`
+}
+
+// GoodsReceiptPage defines model for GoodsReceiptPage.
+type GoodsReceiptPage struct {
+	// Next before of the next page. Not there: this was the last
+	Next     *int64               `json:"next,omitempty"`
+	Receipts []GoodsReceiptInList `json:"receipts"`
+}
+
+// GoodsReceiptStart defines model for GoodsReceiptStart.
+type GoodsReceiptStart struct {
+	// Details Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
+	Details GoodsReceiptDetails `json:"details"`
+}
+
+// GoodsReceiptStarted defines model for GoodsReceiptStarted.
+type GoodsReceiptStarted struct {
+	Id int64 `json:"id"`
+
+	// IsNew false: it was there, and nothing that was sent is saved
+	IsNew bool `json:"isNew"`
+}
+
+// GoodsReceiptStatus defines model for GoodsReceiptStatus.
+type GoodsReceiptStatus string
+
+// GoodsReceiptVersion defines model for GoodsReceiptVersion.
+type GoodsReceiptVersion struct {
+	// Version Of GoodsReceipt
+	Version int32 `json:"version"`
+}
+
+// GoodsReceiptWarnings What to look at, as it is now. None of it stops anything
+type GoodsReceiptWarnings struct {
+	IsSupplierRetired bool `json:"isSupplierRetired"`
+
+	// License Of the supplier. Anything but valid is a warning. Null: no supplier yet
+	License *LicenseStatus `json:"license"`
+
+	// SameBill Another receipt that this shop confirmed, with the same bill number of the same supplier
+	SameBill *GoodsReceiptInList `json:"sameBill"`
 }
 
 // LicenseFilter incomplete: missing or expiry_unknown
@@ -222,8 +404,26 @@ type SupplierPage struct {
 	Suppliers []SupplierInList `json:"suppliers"`
 }
 
+// TaxMode none: the bill has no VAT. included: its amounts are with VAT. added: they are without, and the VAT is added at the end
+type TaxMode string
+
 // Id defines model for Id.
 type Id = int64
+
+// ListGoodsReceiptsParams defines parameters for ListGoodsReceipts.
+type ListGoodsReceiptsParams struct {
+	// Status Without it: both
+	Status *GoodsReceiptStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Before next of the answer before, with the same status
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// StartGoodsReceiptParams defines parameters for StartGoodsReceipt.
+type StartGoodsReceiptParams struct {
+	// IdempotencyKey A new one for each draft
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
 
 // ListSuppliersParams defines parameters for ListSuppliers.
 type ListSuppliersParams struct {
@@ -239,6 +439,18 @@ type ListSuppliersParams struct {
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
+
+// StartGoodsReceiptJSONRequestBody defines body for StartGoodsReceipt for application/json ContentType.
+type StartGoodsReceiptJSONRequestBody = GoodsReceiptStart
+
+// ChangeGoodsReceiptJSONRequestBody defines body for ChangeGoodsReceipt for application/json ContentType.
+type ChangeGoodsReceiptJSONRequestBody = GoodsReceiptChange
+
+// ConfirmGoodsReceiptJSONRequestBody defines body for ConfirmGoodsReceipt for application/json ContentType.
+type ConfirmGoodsReceiptJSONRequestBody = GoodsReceiptVersion
+
+// DiscardGoodsReceiptJSONRequestBody defines body for DiscardGoodsReceipt for application/json ContentType.
+type DiscardGoodsReceiptJSONRequestBody = GoodsReceiptVersion
 
 // AddSupplierJSONRequestBody defines body for AddSupplier for application/json ContentType.
 type AddSupplierJSONRequestBody = SupplierAdd
@@ -263,6 +475,24 @@ type RetireSupplierJSONRequestBody = Nothing
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListGoodsReceipts The receipts of this shop, the newest first. No money, and nothing that was discarded
+	// (GET /api/goods-receipts)
+	ListGoodsReceipts(c fiber.Ctx, params ListGoodsReceiptsParams) error
+	// StartGoodsReceipt Begin a draft. Nothing comes into stock
+	// (POST /api/goods-receipts)
+	StartGoodsReceipt(c fiber.Ctx, params StartGoodsReceiptParams) error
+	// GetGoodsReceipt One receipt
+	// (GET /api/goods-receipts/{id})
+	GetGoodsReceipt(c fiber.Ctx, id Id) error
+	// ChangeGoodsReceipt Save a whole draft in place of what it was
+	// (POST /api/goods-receipts/{id}/change)
+	ChangeGoodsReceipt(c fiber.Ctx, id Id) error
+	// ConfirmGoodsReceipt Take the goods of a draft into stock. Nothing in it changes after that
+	// (POST /api/goods-receipts/{id}/confirm)
+	ConfirmGoodsReceipt(c fiber.Ctx, id Id) error
+	// DiscardGoodsReceipt Throw a draft away
+	// (POST /api/goods-receipts/{id}/discard)
+	DiscardGoodsReceipt(c fiber.Ctx, id Id) error
 	// ListSuppliers The suppliers of the group, by name. For who receives goods or pays suppliers
 	// (GET /api/suppliers)
 	ListSuppliers(c fiber.Ctx, params ListSuppliersParams) error
@@ -300,6 +530,211 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListGoodsReceipts operation middleware
+func (siw *ServerInterfaceWrapper) ListGoodsReceipts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGoodsReceiptsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", query, &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter status: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListGoodsReceipts(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// StartGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) StartGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartGoodsReceiptParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.StartGoodsReceipt(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) GetGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) ChangeGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ConfirmGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ConfirmGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// DiscardGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) DiscardGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.DiscardGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListSuppliers operation middleware
 func (siw *ServerInterfaceWrapper) ListSuppliers(c fiber.Ctx) error {
@@ -629,9 +1064,197 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/suppliers/:id/licenses/:license/retire", wrapper.RetireSupplierLicense)
 
+	router.Get(options.BaseURL+"/api/goods-receipts", wrapper.ListGoodsReceipts)
+
+	router.Post(options.BaseURL+"/api/goods-receipts", wrapper.StartGoodsReceipt)
+
+	router.Get(options.BaseURL+"/api/goods-receipts/:id", wrapper.GetGoodsReceipt)
+
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/change", wrapper.ChangeGoodsReceipt)
+
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/discard", wrapper.DiscardGoodsReceipt)
+
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/confirm", wrapper.ConfirmGoodsReceipt)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ListGoodsReceiptsRequestObject struct {
+	Params ListGoodsReceiptsParams
+}
+
+type ListGoodsReceiptsResponseObject interface {
+	VisitListGoodsReceiptsResponse(ctx fiber.Ctx) error
+}
+
+type ListGoodsReceipts200JSONResponse GoodsReceiptPage
+
+func (response ListGoodsReceipts200JSONResponse) VisitListGoodsReceiptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListGoodsReceiptsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListGoodsReceiptsdefaultJSONResponse) VisitListGoodsReceiptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type StartGoodsReceiptRequestObject struct {
+	Params StartGoodsReceiptParams
+	Body   *StartGoodsReceiptJSONRequestBody
+}
+
+type StartGoodsReceiptResponseObject interface {
+	VisitStartGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type StartGoodsReceipt200JSONResponse GoodsReceiptStarted
+
+func (response StartGoodsReceipt200JSONResponse) VisitStartGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type StartGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartGoodsReceiptdefaultJSONResponse) VisitStartGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetGoodsReceiptRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetGoodsReceiptResponseObject interface {
+	VisitGetGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type GetGoodsReceipt200JSONResponse GoodsReceipt
+
+func (response GetGoodsReceipt200JSONResponse) VisitGetGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetGoodsReceiptdefaultJSONResponse) VisitGetGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeGoodsReceiptRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ChangeGoodsReceiptJSONRequestBody
+}
+
+type ChangeGoodsReceiptResponseObject interface {
+	VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type ChangeGoodsReceipt204Response struct {
+}
+
+func (response ChangeGoodsReceipt204Response) VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeGoodsReceiptdefaultJSONResponse) VisitChangeGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ConfirmGoodsReceiptRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ConfirmGoodsReceiptJSONRequestBody
+}
+
+type ConfirmGoodsReceiptResponseObject interface {
+	VisitConfirmGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type ConfirmGoodsReceipt200JSONResponse GoodsReceiptConfirmed
+
+func (response ConfirmGoodsReceipt200JSONResponse) VisitConfirmGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ConfirmGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmGoodsReceiptdefaultJSONResponse) VisitConfirmGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type DiscardGoodsReceiptRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DiscardGoodsReceiptJSONRequestBody
+}
+
+type DiscardGoodsReceiptResponseObject interface {
+	VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type DiscardGoodsReceipt204Response struct {
+}
+
+func (response DiscardGoodsReceipt204Response) VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type DiscardGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DiscardGoodsReceiptdefaultJSONResponse) VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListSuppliersRequestObject struct {
 	Params ListSuppliersParams
@@ -898,6 +1521,24 @@ func (response RetireSupplierdefaultJSONResponse) VisitRetireSupplierResponse(ct
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListGoodsReceipts The receipts of this shop, the newest first. No money, and nothing that was discarded
+	// (GET /api/goods-receipts)
+	ListGoodsReceipts(ctx context.Context, request ListGoodsReceiptsRequestObject) (ListGoodsReceiptsResponseObject, error)
+	// StartGoodsReceipt Begin a draft. Nothing comes into stock
+	// (POST /api/goods-receipts)
+	StartGoodsReceipt(ctx context.Context, request StartGoodsReceiptRequestObject) (StartGoodsReceiptResponseObject, error)
+	// GetGoodsReceipt One receipt
+	// (GET /api/goods-receipts/{id})
+	GetGoodsReceipt(ctx context.Context, request GetGoodsReceiptRequestObject) (GetGoodsReceiptResponseObject, error)
+	// ChangeGoodsReceipt Save a whole draft in place of what it was
+	// (POST /api/goods-receipts/{id}/change)
+	ChangeGoodsReceipt(ctx context.Context, request ChangeGoodsReceiptRequestObject) (ChangeGoodsReceiptResponseObject, error)
+	// ConfirmGoodsReceipt Take the goods of a draft into stock. Nothing in it changes after that
+	// (POST /api/goods-receipts/{id}/confirm)
+	ConfirmGoodsReceipt(ctx context.Context, request ConfirmGoodsReceiptRequestObject) (ConfirmGoodsReceiptResponseObject, error)
+	// DiscardGoodsReceipt Throw a draft away
+	// (POST /api/goods-receipts/{id}/discard)
+	DiscardGoodsReceipt(ctx context.Context, request DiscardGoodsReceiptRequestObject) (DiscardGoodsReceiptResponseObject, error)
 	// ListSuppliers The suppliers of the group, by name. For who receives goods or pays suppliers
 	// (GET /api/suppliers)
 	ListSuppliers(ctx context.Context, request ListSuppliersRequestObject) (ListSuppliersResponseObject, error)
@@ -947,6 +1588,224 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListGoodsReceipts operation middleware
+func (sh *strictHandler) ListGoodsReceipts(ctx fiber.Ctx, params ListGoodsReceiptsParams) error {
+	var request ListGoodsReceiptsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListGoodsReceipts(ctx.Context(), request.(ListGoodsReceiptsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGoodsReceipts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListGoodsReceiptsResponseObject); ok {
+		if err := validResponse.VisitListGoodsReceiptsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// StartGoodsReceipt operation middleware
+func (sh *strictHandler) StartGoodsReceipt(ctx fiber.Ctx, params StartGoodsReceiptParams) error {
+	var request StartGoodsReceiptRequestObject
+
+	request.Params = params
+
+	var body StartGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.StartGoodsReceipt(ctx.Context(), request.(StartGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(StartGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitStartGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetGoodsReceipt operation middleware
+func (sh *strictHandler) GetGoodsReceipt(ctx fiber.Ctx, id Id) error {
+	var request GetGoodsReceiptRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetGoodsReceipt(ctx.Context(), request.(GetGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitGetGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeGoodsReceipt operation middleware
+func (sh *strictHandler) ChangeGoodsReceipt(ctx fiber.Ctx, id Id) error {
+	var request ChangeGoodsReceiptRequestObject
+
+	request.Id = id
+
+	var body ChangeGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeGoodsReceipt(ctx.Context(), request.(ChangeGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitChangeGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ConfirmGoodsReceipt operation middleware
+func (sh *strictHandler) ConfirmGoodsReceipt(ctx fiber.Ctx, id Id) error {
+	var request ConfirmGoodsReceiptRequestObject
+
+	request.Id = id
+
+	var body ConfirmGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ConfirmGoodsReceipt(ctx.Context(), request.(ConfirmGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ConfirmGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitConfirmGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DiscardGoodsReceipt operation middleware
+func (sh *strictHandler) DiscardGoodsReceipt(ctx fiber.Ctx, id Id) error {
+	var request DiscardGoodsReceiptRequestObject
+
+	request.Id = id
+
+	var body DiscardGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.DiscardGoodsReceipt(ctx.Context(), request.(DiscardGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DiscardGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitDiscardGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListSuppliers operation middleware
 func (sh *strictHandler) ListSuppliers(ctx fiber.Ctx, params ListSuppliersParams) error {

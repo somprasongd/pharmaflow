@@ -205,3 +205,15 @@ func Detail(typed *string, most int) (clean *string, ok bool) {
 	}
 	return &s, readable(s, most)
 }
+
+// VAT is what the legal entity of the shop said about VAT. Nil: not known. A rate is there only when it is registered.
+type VAT struct {
+	Registered *bool
+	Rate       *int32 // hundredths of a percent: 700 is 7%
+}
+
+// VATOf is for a module that works out what goods cost or what a customer pays.
+func VATOf(ctx context.Context, r db.Reader) (VAT, error) {
+	row, err := orgdb.New(r).ReadLegalEntity(ctx)
+	return VAT{row.VatRegistered, row.VatRate}, err
+}

@@ -404,6 +404,16 @@ func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
 	return column_1, err
 }
 
+const keepProducts = `-- name: KeepProducts :exec
+select p.id from catalog.product p where p.id = any ($1::bigint[]) order by p.id for share
+`
+
+// Until the transaction ends nobody changes these, and so nobody renames their base unit: who does takes LockProduct first.
+func (q *Queries) KeepProducts(ctx context.Context, products []int64) error {
+	_, err := q.db.Exec(ctx, keepProducts, products)
+	return err
+}
+
 const lastPrices = `-- name: LastPrices :many
 select p.product_unit_id, max(p.id)::bigint as id from catalog.product_price p
 where p.shop_id = $1::bigint and p.product_unit_id = any ($2::bigint[]) group by p.product_unit_id
@@ -733,6 +743,48 @@ func (q *Queries) ListUnits(ctx context.Context, product int64) ([]ListUnitsRow,
 	return items, nil
 }
 
+const listUnitsOf = `-- name: ListUnitsOf :many
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, (u.retired_at is not null)::boolean as is_retired
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any ($1::bigint[])
+`
+
+type ListUnitsOfRow struct {
+	ID        int64
+	ProductID int64
+	Name      string
+	Factor    int32
+	BaseUnit  string
+	IsRetired bool
+}
+
+// Also those that are retired.
+func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnitsOfRow, error) {
+	rows, err := q.db.Query(ctx, listUnitsOf, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnitsOfRow
+	for rows.Next() {
+		var i ListUnitsOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.Name,
+			&i.Factor,
+			&i.BaseUnit,
+			&i.IsRetired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProduct = `-- name: LockProduct :exec
 select p.id from catalog.product p where p.id = $1 for no key update
 `
@@ -1017,8 +1069,7 @@ type RenameBaseUnitParams struct {
 	Product int64
 }
 
-// Only while nothing is counted in it: see HasReorderPoint and HasPrice. The job that adds stock must also stop this once there is
-// any (PRD-04).
+// Only while nothing is counted in it: see HasReorderPoint, HasPrice and what New is told about stock.
 func (q *Queries) RenameBaseUnit(ctx context.Context, arg RenameBaseUnitParams) error {
 	_, err := q.db.Exec(ctx, renameBaseUnit, arg.Name, arg.By, arg.Product)
 	return err

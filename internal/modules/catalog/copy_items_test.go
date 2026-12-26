@@ -509,7 +509,7 @@ func TestCentralSearchIsFast(t *testing.T) {
 	d := dbtest.NewWithCentralData(t)
 	exec(t, d.Owner, people)
 	exec(t, d.Owner, "analyze") // as in a shop after a while: how PostgreSQL searches depends on what it knows of the tables
-	s := New(db.New(d.App), drugref.New())
+	s := New(db.New(d.App), drugref.New(), nothingMoved)
 	const typed, most = "tab 500", 3
 	for try := 1; ; try++ { // the machine may be busy with something else, so one of three is enough
 		begin := time.Now()

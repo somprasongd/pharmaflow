@@ -132,3 +132,13 @@ func mayAdd(ctx context.Context, q *orgdb.Queries, owner int64) error {
 	}
 	return problem.New(problem.Conflict, "devices_used", fmt.Sprintf("บัญชีนี้ตั้งเครื่องใหม่ครบ %d เครื่องใน 24 ชั่วโมงแล้ว ตั้งเพิ่มได้ในอีกราว %d ชั่วโมง หรือเลือกเครื่องเดิม", mostDevices, day.Hours))
 }
+
+// DeviceCode is the code of the device that asked, for the number of a document that it makes. A code is never used again,
+// so neither is such a number.
+func DeviceCode(ctx context.Context, r db.Reader) (string, error) {
+	row, err := orgdb.New(r).ReadDevice(ctx, r.Actor().Device)
+	if db.NoRow(err) { // revoked after the guard let it in
+		return "", errSignedOut
+	}
+	return row.Code, err
+}

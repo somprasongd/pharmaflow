@@ -399,3 +399,32 @@ func TestSaleWaitsForReceipt(t *testing.T) {
 	}
 	equal(t, "STK-02/S8", soon.From(t, "the sale", answer), "[{sale.sale_line:1 1 5}]")
 }
+
+func TestHasMoved(t *testing.T) {
+	s, pool := setup(t)
+	if _, err := pool.Exec(t.Context(), `drop index org.organization_only_one; insert into org.organization (name) values ('other group'); insert into org.legal_entity (organization_id, name) values (2, 'c');
+		insert into org.shop (legal_entity_id, name) values (3, 'three'); insert into org.staff (organization_id, name) values (2, 'สมมติ คนนอก'); insert into org.staff_shop (shop_id, staff_id, role) values (3, 3, 'owner')`); err != nil {
+		t.Fatal(err)
+	}
+	s.stocked(t, in(1, 1, 5, nil))
+	s.take(t, owner, out(1, 1, 5)) // all of it is gone
+	for _, one := range []struct {
+		scenario string
+		who      db.Actor
+		product  int64
+		want     bool
+	}{
+		{"BUY-01/S17 this shop", owner, 1, true},
+		{"BUY-01/S17 another shop of the group", branch, 1, true},
+		{"BUY-01/S17 never", owner, 2, false},
+		{"BUY-01/S17 another group learns nothing", db.Actor{Shop: 3, Staff: 3}, 1, false},
+	} {
+		if err := s.db.Read(t.Context(), one.who, func(ctx context.Context, r db.Reader) error {
+			got, err := HasMoved(ctx, r, one.product)
+			equal(t, one.scenario, fmt.Sprint(got), fmt.Sprint(one.want))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
