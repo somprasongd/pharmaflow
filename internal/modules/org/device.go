@@ -91,19 +91,19 @@ func (s *Service) revokeDevice(ctx context.Context, at Session, token string, id
 	if err != nil {
 		return nil, err
 	}
-	err = s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner.staff, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
 		now, may, err := lockDevice(ctx, tx, id, at.Staff)
 		if err != nil {
 			return err
-		} else if may.owner == "" {
-			return ErrForbidden
+		} else if err := owner.holds(ctx, tx, may); err != nil {
+			return err
 		}
 		if _, err := readAuthority(ctx, q, at.Staff); err != nil { // who unlocked the device that asks
 			return err
 		}
 		if !now.RevokedAt.Valid {
-			if day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner, But: id, Most: mostDevices}); err != nil {
+			if day, err := q.DevicesOfDay(ctx, orgdb.DevicesOfDayParams{Owner: owner.staff, But: id, Most: mostDevices}); err != nil {
 				return err
 			} else if day.Made >= mostDevices && !day.Others {
 				return problem.New(problem.Conflict, "last_device", fmt.Sprintf("สาขานี้เหลือเครื่องนี้เครื่องเดียว และบัญชีนี้ตั้งเครื่องใหม่ครบ %d เครื่องใน 24 ชั่วโมงแล้ว เพิกถอนได้ในอีกราว %d ชั่วโมง ระหว่างนี้ให้ออกจากบัญชีร้านแทน", mostDevices, day.Hours))
@@ -111,10 +111,10 @@ func (s *Service) revokeDevice(ctx context.Context, at Session, token string, id
 			if err := audit.Do(ctx, tx, deviceRevoked, reason); err != nil {
 				return err
 			}
-			if err := endSession(ctx, tx, owner, id, 0); err != nil {
+			if err := endSession(ctx, tx, owner.staff, id, 0); err != nil {
 				return err
 			}
-			if err := q.RevokeDevice(ctx, orgdb.RevokeDeviceParams{Device: id, By: owner, Reason: reason}); err != nil {
+			if err := q.RevokeDevice(ctx, orgdb.RevokeDeviceParams{Device: id, By: owner.staff, Reason: reason}); err != nil {
 				return err
 			}
 		}

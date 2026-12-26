@@ -165,8 +165,8 @@ var hidden = map[string]string{
 	"org.staff_shop.needs_licence":       "PostgreSQL makes it from the role",
 	"org.staff_permission.needs_licence": "PostgreSQL makes it from the right",
 
-	"org.account.login":             "lets someone in, together with the password. The server may not change it yet",
-	"org.account.password_hash":     "lets someone in. The server may not change it yet",
+	"org.account.login":             "lets someone in, together with the password. The server may not change it",
+	"org.account.password_hash":     "lets someone in. An entry says that it changed, and nothing keeps the old one",
 	"org.device.revoked_by":         "the row keeps it, and an entry says who as well. It changes once",
 	"org.device.revoked_reason":     "the row keeps it, and an entry has it as the reason. It changes once",
 	"org.device_session.token_hash": "lets someone in. The server may not change it",

@@ -34,6 +34,7 @@ var Sentences = map[string]string{
 	pinCodeIssued:    "ออกรหัสตั้ง PIN",
 	pinSet:           "ตั้งหรือเปลี่ยน PIN ของตัวเอง",
 	pauseLifted:      "ปลดพักหลังใส่ PIN ผิดหลายครั้ง",
+	accountChanged:   "เปลี่ยนรหัสผ่านของบัญชีเจ้าของ",
 	shopChanged:      "แก้ข้อมูลร้าน",
 	licenceChanged:   "แก้เลขใบอนุญาตหรือเวลาทำการตามใบอนุญาตของร้าน",
 	entityChanged:    "แก้ข้อมูลนิติบุคคล ซึ่งใช้ร่วมกันทุกสาขา",
@@ -60,6 +61,7 @@ const (
 	pinCodeIssued    = "pin.code_issued"
 	pinSet           = "pin.set"
 	pauseLifted      = "pin.pause_lifted"
+	accountChanged   = "account.password_changed"
 	shopChanged      = "details.shop_changed"
 	licenceChanged   = "details.licence_changed"
 	entityChanged    = "details.entity_changed"

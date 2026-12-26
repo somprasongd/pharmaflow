@@ -380,6 +380,14 @@ export interface OwnerAccount {
   password: string;
 }
 
+export interface PasswordChange {
+  login: string;
+  /** The one from before */
+  password: string;
+  /** 15 to 200 characters, not easy to guess, and not the one from before */
+  newPassword: string;
+}
+
 export interface DeviceSignIn {
   login: string;
   password: string;
