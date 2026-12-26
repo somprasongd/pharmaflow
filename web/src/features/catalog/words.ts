@@ -1,5 +1,7 @@
-import type { CannotSell, Problem, ProductIngredient, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import type { CannotSell, ProductIngredient, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
 import { UNKNOWN } from '@/ui/unknown'
+
+export { countOf, inTime, loaded, problemOf, resultOf } from '@/ui/answers'
 
 type Options<Value extends string = string> = [value: Value, text: string][]
 
@@ -57,35 +59,9 @@ export function strengthOf({ strength, strengthUnit, perAmount, perUnit }: Produ
 /** กล่อง = 1,000 เม็ด. */
 export const unitWords = ({ name, factor, isBase }: Pick<ProductUnit, 'name' | 'factor' | 'isBase'>, baseUnit: string) => (isBase ? `${name} (หน่วยฐาน)` : `${name} = ${factor.toLocaleString('en-US')} ${baseUnit}`)
 
-/** Null: left empty, so nobody knows. Undefined: not a number that can be kept. */
-export function countOf(typed: string): number | null | undefined {
-  const text = typed.trim().replace(/[๐-๙]/g, (digit) => `${digit.charCodeAt(0) - 0x0e50}`)
-  return text ? (/^\d{1,9}$/.test(text) ? Number(text) : undefined) : null
-}
-
-/** After it nobody knows whether the server did it. */
-export const inTime = () => AbortSignal.timeout(10_000)
-
-/** A refusal is an error here, with what the server said as the cause, so what was loaded before outlives it. */
-export async function loaded<Answer extends { status: number; data: unknown }>(asked: Promise<Answer>): Promise<Extract<Answer, { status: 200 }>['data']> {
-  // What the browser says when nothing answers is in English.
-  const answer = await asked.catch(() => undefined)
-  if (answer?.status !== 200) {
-    const problem = (answer?.data ?? {}) as Partial<Problem>
-    throw new Error(problem.message || 'ติดต่อเซิร์ฟเวอร์ไม่ได้', { cause: problem })
-  }
-  return answer.data
-}
-/** What came of something that was sent. isUnsure: nobody knows whether the server did it. */
-export function resultOf(answer?: { status: number; data: unknown }) {
-  const problem = (answer?.data ?? {}) as Partial<Problem>
-  const isDone = !!answer && answer.status < 300
-  return { isDone, isUnsure: !isDone && (!answer || answer.status >= 500 || !problem.message), problem }
-}
 /** The server takes 10 words and 100 characters. Fewer words find more. */
 export function searchFor(name: string) {
   const all = name.trim().split(/\s+/).slice(0, 10)
   while (all.length > 1 && all.join(' ').length > 100) all.pop()
   return all.join(' ').slice(0, 100)
 }
-export const problemOf = (error: Error | null) => (error?.cause ?? {}) as Partial<Problem>
