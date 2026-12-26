@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/ops"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -71,7 +73,7 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 	}
 	staff := org.New(db.New(d.App))
 	if modules == nil {
-		modules = []module{staff, ops.New("1.2.3", d.App)}
+		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New())}
 	}
 	c := &client{}
 	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)

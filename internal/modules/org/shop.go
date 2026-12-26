@@ -175,15 +175,22 @@ func (w *wrongDetails) name(s *string) {
 	}
 }
 
-// text makes nil of a field with nothing in it, or only a dash: nobody knows, or somebody took it out.
 func (w *wrongDetails) text(field string, s **string, most int) {
-	if *s == nil {
-		return
-	}
-	clean := plain(**s)
-	if *s = &clean; strings.Trim(clean, "-–— ") == "" {
-		*s = nil
-	} else if !readable(clean, most) {
+	clean, ok := Detail(*s, most)
+	if *s = clean; !ok {
 		w.add(field, fmt.Sprintf("ใส่ข้อความที่มีตัวอักษรหรือตัวเลข ไม่เกิน %d ตัวอักษร หรือเว้นว่างถ้าไม่ทราบ", most))
 	}
+}
+
+// Detail cleans one line that a person typed. It makes nil of nothing, or only a dash: nobody knows, or somebody took it
+// out. Not ok: longer than most, or there is nothing to read in it.
+func Detail(typed *string, most int) (clean *string, ok bool) {
+	if typed == nil {
+		return nil, true
+	}
+	s := plain(*typed)
+	if strings.Trim(s, "-–— ") == "" {
+		return nil, true
+	}
+	return &s, readable(s, most)
 }

@@ -18,6 +18,9 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
+// removeNewest makes the database forget its newest migration, and says which. The one before it can have any lower number.
+const removeNewest = "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version) returning version_id::text"
+
 func TestMigrateFromEmpty(t *testing.T) {
 	ctx, d := t.Context(), dbtest.Empty(t)
 	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
@@ -29,11 +32,11 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err := db.Check(ctx, d.App); err != nil {
 		t.Fatalf("after migrate: %v", err)
 	}
-	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)")
+	removed := list(t, d.Owner, removeNewest)[0]
 	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
 		t.Fatalf("db/S13 one migration is missing: got %v, want ErrBehind", err)
 	}
-	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version")
+	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) values ("+removed+", true)")
 	exec(t, d.Owner, "revoke all on goose_db_version from pharmaflow_app") // as before 00002
 	if err := db.Check(ctx, d.App); !errors.Is(err, db.ErrBehind) {
 		t.Fatalf("db/S13 only the first migration: got %v, want ErrBehind", err)
@@ -132,6 +135,11 @@ var (
 		27: `with logo as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
 				select e.organization_id, e.id, s.id, 'logo', repeat('d', 64), 'image/png', 1 from org.shop s join org.legal_entity e on e.id = s.legal_entity_id where s.id = 1 returning id)
 			update org.shop set logo_file_id = logo.id from logo where org.shop.id = 1;`,
+		28: `insert into catalog.product (organization_id, item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text,
+				dosage_form, route, has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
+				select 1, r.item_id, r.id, r.release_id, 'drug', 1, now(), (select min(code) from drugref.legal_class where code <> 'unknown'), 1, now(), 'x', 'x', 'x', '1 mg', 'x', 'oral', true, true, 'x', 'X 1', 1, 1 from drugref.item_revision r limit 1;
+			insert into catalog.product_ingredient (organization_id, product_id, position, ingredient_id, substance_name, strength, strength_unit, per_amount, per_unit, created_by) select 1, id, 1, 1, 'x', 1, 'x', 5, 'x', 1 from catalog.product;
+			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, created_by, updated_by) select 1, id, 'x', 1, true, 1, 1 from catalog.product;`,
 	}
 )
 
@@ -559,7 +567,7 @@ func TestCopyIsClosedAgain(t *testing.T) {
 	if _, err := d.Owner.Exec(ctx, "select platform.close_database()"); err == nil || !strings.Contains(err.Error(), "own the database") {
 		t.Errorf("SYS-06/S12 closed by an account that does not own the database: %v", err)
 	}
-	exec(t, d.Owner, "delete from goose_db_version where version_id = (select max(version_id) from goose_db_version)") // so that something is missing, which must stay so
+	removed := list(t, d.Owner, removeNewest)[0] // so that something is missing, which must stay so
 	before := list(t, d.Owner, applied)
 	fix := "revoke temporary on database " + name + " from public, pharmaflow_app"
 	if n, err := db.Migrate(ctx, d.Owner); !errors.Is(err, db.ErrNotDatabaseOwner) || n != 0 || !strings.Contains(err.Error(), admin+" ") || !strings.HasSuffix(err.Error(), fix) {
@@ -568,7 +576,7 @@ func TestCopyIsClosedAgain(t *testing.T) {
 	if after := list(t, d.Owner, applied); !slices.Equal(before, after) {
 		t.Errorf("SYS-06/S12 before %v, after %v", before, after)
 	}
-	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version")
+	exec(t, d.Owner, "insert into goose_db_version (version_id, is_applied) values ("+removed+", true)")
 	exec(t, dbtest.As(t, name, admin), fix)
 	if _, err := db.Migrate(ctx, d.Owner); err != nil {
 		t.Errorf("SYS-06/S12 after the command in the message: %v", err)
@@ -705,7 +713,7 @@ func TestRestoredWithoutRowSecurity(t *testing.T) {
 	t.Run("db/S20 everywhere", func(t *testing.T) {
 		d := dbtest.New(t)
 		exec(t, d.Owner, unguarded)
-		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " org.account")
+		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " catalog.product") // the first by name
 	})
 	d := dbtest.New(t)
 	for _, c := range []struct{ name, sql, table string }{
