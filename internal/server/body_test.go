@@ -238,7 +238,7 @@ func TestSmallRequestGetsSmallAnswer(t *testing.T) {
 		if want == http.StatusCreated {
 			text += strings.Repeat(" ", size-len(text))
 		} else {
-			text = "" // the server answers when it knows the size, and does not wait for the rest
+			text = strings.Repeat(" ", 8<<10) // the server answers when it has this and knows the size, and does not wait for the rest
 		}
 		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", listener.Addr().String())
 		if err != nil {

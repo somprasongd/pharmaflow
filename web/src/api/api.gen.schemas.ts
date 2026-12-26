@@ -284,6 +284,8 @@ export interface ShopPrinted {
      * @nullable
      */
   vatRate: number | null;
+  /** Only when the shop has a logo. The picture is at /api/files/logo/{id} */
+  logoId?: number;
 }
 
 /**
@@ -366,6 +368,11 @@ export interface ShopForms {
 export interface Shop {
   printed: ShopPrinted;
   forms?: ShopForms;
+}
+
+export interface LogoSeen {
+  /** The one that the page shows */
+  logoId: number;
 }
 
 export interface OwnerAccount {
@@ -793,6 +800,11 @@ export interface ProductPage {
  * The request failed
  */
 export type ProblemResponse = Problem;
+
+export type ChangeShopLogoParams = {
+  /** The logoId that the page shows, or 0 when there is none */
+  replaces: number;
+};
 
 export type ListTraceParams = {
   /** From this moment on */

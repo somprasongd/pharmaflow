@@ -403,7 +403,7 @@ func TestEveryChangeHasABody(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, o := range all {
-		if o.method != http.MethodGet && o.body == nil {
+		if o.method != http.MethodGet && o.body == nil && o.file == nil {
 			t.Errorf("SYS-03/S37 %s %s has no body in openapi.yaml: give it the schema Nothing", o.method, o.path)
 		}
 	}
