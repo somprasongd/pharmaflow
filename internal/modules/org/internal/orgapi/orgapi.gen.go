@@ -181,6 +181,48 @@ func (e UnconfirmedAnswerKind) Valid() bool {
 	}
 }
 
+// Defines values for UnconfirmedFileReason.
+const (
+	Incomplete UnconfirmedFileReason = "incomplete"
+	More       UnconfirmedFileReason = "more"
+	WrongFile  UnconfirmedFileReason = "wrong_file"
+)
+
+// Valid indicates whether the value is a known member of the UnconfirmedFileReason enum.
+func (e UnconfirmedFileReason) Valid() bool {
+	switch e {
+	case Incomplete:
+		return true
+	case More:
+		return true
+	case WrongFile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnconfirmedTopicMissing.
+const (
+	Answer   UnconfirmedTopicMissing = "answer"
+	File     UnconfirmedTopicMissing = "file"
+	LetterNo UnconfirmedTopicMissing = "letterNo"
+)
+
+// Valid indicates whether the value is a known member of the UnconfirmedTopicMissing enum.
+func (e UnconfirmedTopicMissing) Valid() bool {
+	switch e {
+	case Answer:
+		return true
+	case File:
+		return true
+	case LetterNo:
+		return true
+	default:
+		return false
+	}
+}
+
 // AfterRevoke defines model for AfterRevoke.
 type AfterRevoke struct {
 	// ChangePin Whoever typed their PIN on this device has to change it
@@ -743,6 +785,10 @@ type UnconfirmedAnswered struct {
 	// Condition Only of a conditional answer
 	Condition *string `json:"condition"`
 
+	// Files The last one first. None is ever taken away
+	Files []UnconfirmedFile `json:"files"`
+	Id    int64             `json:"id"`
+
 	// LetterNo The number of the letter. Null: not known
 	LetterNo *string   `json:"letterNo"`
 	Message  string    `json:"message"`
@@ -754,6 +800,21 @@ type UnconfirmedAnswered struct {
 type UnconfirmedClose struct {
 	Key string `json:"key"`
 }
+
+// UnconfirmedFile defines model for UnconfirmedFile.
+type UnconfirmedFile struct {
+	AttachedAt time.Time `json:"attachedAt"`
+	AttachedBy string    `json:"attachedBy"`
+
+	// Id At /api/files/authority_answer/{id}
+	Id int64 `json:"id"`
+
+	// Reason Why there is another one. Null: the first
+	Reason *UnconfirmedFileReason `json:"reason"`
+}
+
+// UnconfirmedFileReason The one before is a wrong file, it is not whole or cannot be read, or this is one more page
+type UnconfirmedFileReason string
 
 // UnconfirmedOpen defines model for UnconfirmedOpen.
 type UnconfirmedOpen struct {
@@ -791,7 +852,7 @@ type UnconfirmedTopic struct {
 	// Careful The warning, in four parts: what to be careful about
 	Careful string `json:"careful"`
 
-	// IsConfirmed The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters
+	// IsConfirmed The last answer is that it may be done, perhaps under a condition, and nothing is missing of it. It says that there is a letter, and never that something is legal
 	IsConfirmed bool `json:"isConfirmed"`
 	IsOpen      bool `json:"isOpen"`
 
@@ -803,6 +864,9 @@ type UnconfirmedTopic struct {
 
 	// LastChange Who opened or closed it last. Null: nobody ever did
 	LastChange *UnconfirmedSwitch `json:"lastChange"`
+
+	// Missing What the last answer still needs. Empty when that is only that it may not be done
+	Missing []UnconfirmedTopicMissing `json:"missing"`
 
 	// NeedsPharmacist Opening it and writing down an answer take the PIN of a pharmacist
 	NeedsPharmacist bool                `json:"needsPharmacist"`
@@ -818,6 +882,9 @@ type UnconfirmedTopic struct {
 	// WhileClosed What the program does while it is closed
 	WhileClosed string `json:"whileClosed"`
 }
+
+// UnconfirmedTopicMissing defines model for UnconfirmedTopic.Missing.
+type UnconfirmedTopicMissing string
 
 // Unlock defines model for Unlock.
 type Unlock struct {

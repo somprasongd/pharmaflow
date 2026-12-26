@@ -12,10 +12,10 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-// How many logos somebody, and everybody in a shop, may send in 24 hours. Nobody needs more to find one that looks
-// right. Each may have 10 MB and stays for 30 days at least. The weekly job takes no more than 100 files at a time, so a
+// How many files of one kind, logos or letters behind an answer, somebody and everybody in a shop may send in 24 hours. Nobody
+// needs more to find a logo that looks right, or for the pages of a letter. Each may have 10 MB and stays for 30 days at least. The weekly job takes no more than 100 files at a time, so a
 // shop that sends 40 every day fills the storage faster than the job empties it.
-const logosOfPerson, logosOfShop = 20, 40
+const filesOfPerson, filesOfShop = 20, 40
 
 var errLogoChanged = problem.New(problem.Conflict, "logo_changed", "โลโก้ไม่ใช่รูปที่เห็นอยู่แล้ว อาจมีคนเปลี่ยนไปก่อน หรือครั้งก่อนของคุณบันทึกแล้ว โหลดใหม่แล้วดูโลโก้ตอนนี้")
 
@@ -42,7 +42,7 @@ func (s *Service) ChangeLogo(ctx context.Context, who db.Actor, shelf *files.She
 		} else if now != seen {
 			return errLogoChanged
 		}
-		return roomForLogos(ctx, r, 1)
+		return roomFor(ctx, r, files.Logo, 1, tooManyLogos)
 	})
 	if err != nil {
 		return err
@@ -56,7 +56,7 @@ func (s *Service) ChangeLogo(ctx context.Context, who db.Actor, shelf *files.She
 			if now != seen {
 				return errLogoChanged
 			}
-			if err := roomForLogos(ctx, tx, 0); err != nil { // this one is counted already
+			if err := roomFor(ctx, tx, files.Logo, 0, tooManyLogos); err != nil { // this one is counted already
 				return err
 			}
 			return saveLogo(ctx, tx, now, file)
@@ -104,16 +104,16 @@ func saveLogo(ctx context.Context, tx *db.Tx, old, file int64) error {
 	return files.Drop(ctx, tx, old)
 }
 
-// roomForLogos refuses when there would be too many with so many more.
-func roomForLogos(ctx context.Context, r db.Reader, more int64) error {
-	mine, shop, err := files.Added(ctx, r, files.Logo)
+// roomFor refuses when there would be too many files of the kind with so many more.
+func roomFor(ctx context.Context, r db.Reader, kind files.Kind, more int64, tooMany func(whose string, most int, n files.Count) error) error {
+	mine, shop, err := files.Added(ctx, r, kind)
 	switch {
 	case err != nil:
 		return err
-	case shop.Files+more > logosOfShop:
-		return tooManyLogos("สาขานี้", logosOfShop, shop)
-	case mine.Files+more > logosOfPerson:
-		return tooManyLogos("คุณ", logosOfPerson, mine)
+	case shop.Files+more > filesOfShop:
+		return tooMany("สาขานี้", filesOfShop, shop)
+	case mine.Files+more > filesOfPerson:
+		return tooMany("คุณ", filesOfPerson, mine)
 	}
 	return nil
 }

@@ -130,7 +130,7 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 }
 
 func (h handlers) ListUnconfirmed(ctx context.Context, _ orgapi.ListUnconfirmedRequestObject) (orgapi.ListUnconfirmedResponseObject, error) {
-	all, answers, err := h.s.topics(ctx, CallerOf(ctx).Actor)
+	all, answers, attached, err := h.s.topics(ctx, CallerOf(ctx).Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -142,16 +142,23 @@ func (h handlers) ListUnconfirmed(ctx context.Context, _ orgapi.ListUnconfirmedR
 		if now.SwitchedAt.Valid {
 			one.LastChange = &orgapi.UnconfirmedSwitch{By: now.SwitchedBy, At: now.SwitchedAt.Time, Reason: orNil(now.Reason)}
 		}
-		if now.Answer != "" { // IsConfirmed stays false: no letter can be attached yet
+		if now.Answer != "" {
 			last := orgapi.UnconfirmedAnswerKind(now.Answer)
 			one.LastAnswer = &last
 		}
 		for _, a := range answers {
 			if a.Key == now.Key {
-				one.Answers = append(one.Answers, orgapi.UnconfirmedAnswered{Answer: orgapi.UnconfirmedAnswerKind(a.Answer), Condition: orNil(a.Condition), LetterNo: orNil(a.LetterNo),
+				with := []orgapi.UnconfirmedFile{}
+				for _, f := range attached {
+					if f.AnswerID == a.ID {
+						with = append(with, orgapi.UnconfirmedFile{Id: f.FileID, Reason: (*orgapi.UnconfirmedFileReason)(orNil(f.Reason)), AttachedBy: f.AttachedBy, AttachedAt: f.CreatedAt.Time})
+					}
+				}
+				one.Answers = append(one.Answers, orgapi.UnconfirmedAnswered{Id: a.ID, Files: with, Answer: orgapi.UnconfirmedAnswerKind(a.Answer), Condition: orNil(a.Condition), LetterNo: orNil(a.LetterNo),
 					AnsweredBy: a.AnsweredBy, AnsweredOn: a.AnsweredOn, Message: a.Message, SavedBy: a.SavedBy, SavedAt: a.CreatedAt.Time})
 			}
 		}
+		one.IsConfirmed, one.Missing = confirms(one.Answers)
 		out = append(out, one)
 	}
 	return out, nil

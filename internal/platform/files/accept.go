@@ -53,7 +53,7 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 	}
 	mime, clean := pictureOf(content)
 	if mime == "" {
-		if !bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-")) {
+		if !isPDF(content) {
 			return nil, "", ErrType
 		}
 		mime, clean = "application/pdf", wholePDF
@@ -70,6 +70,10 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 
 // blank is what some programs leave before and after a PDF.
 const blank = "\x00\t\n\f\r "
+
+func isPDF(content []byte) bool {
+	return bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-"))
+}
 
 func wholePDF(in []byte) ([]byte, error) {
 	written := bytes.TrimRight(in, blank)

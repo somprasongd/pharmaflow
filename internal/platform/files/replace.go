@@ -14,22 +14,37 @@ import (
 // ErrPicture is for what is shown in a page, where a PDF cannot be.
 var ErrPicture = errors.New("รับเฉพาะรูป JPEG, PNG และ WebP")
 
+// ErrLetter is for what an office sends or somebody scans.
+var ErrLetter = errors.New("รับเฉพาะไฟล์ PDF และรูป JPEG กับ PNG")
+
 // Picture looks at the first bytes of what is sent, and gives all of it to Add when they are of a picture.
 func Picture(from io.Reader) (io.Reader, error) {
-	start := make([]byte, 12)
+	return begins(from, ErrPicture, func(start []byte) bool { mime, _ := pictureOf(start); return mime != "" })
+}
+
+// Letter is Picture for a PDF, a JPEG or a PNG.
+func Letter(from io.Reader) (io.Reader, error) {
+	return begins(from, ErrLetter, func(start []byte) bool {
+		mime, _ := pictureOf(start)
+		return mime == "image/jpeg" || mime == "image/png" || isPDF(start)
+	})
+}
+
+func begins(from io.Reader, refusal error, fits func(start []byte) bool) (io.Reader, error) {
+	start := make([]byte, 1024)
 	n, err := io.ReadFull(from, start)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, err
 	}
-	if mime, _ := pictureOf(start[:n]); mime == "" {
-		return nil, ErrPicture
+	if !fits(start[:n]) {
+		return nil, refusal
 	}
 	return io.MultiReader(bytes.NewReader(start[:n]), from), nil
 }
 
-// Refused is why Picture or Add does not accept the content, or nil for any other error. Its text is for people.
+// Refused is why Picture, Letter or Add does not accept the content, or nil for any other error. Its text is for people.
 func Refused(err error) error {
-	for _, why := range []error{ErrPicture, ErrSize, ErrPixels, ErrType, ErrBroken, ErrMoving} {
+	for _, why := range []error{ErrPicture, ErrLetter, ErrSize, ErrPixels, ErrType, ErrBroken, ErrMoving} {
 		if errors.Is(err, why) {
 			return why
 		}
