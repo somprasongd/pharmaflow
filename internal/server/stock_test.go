@@ -14,7 +14,7 @@ const madeUpLots = `insert into catalog.product (organization_id, trade_name) va
 		(1, 1, null, null, null, null, '2026-01-01Z'), (1, 1, 'MADE-UP-2', '2026-01-01', '2099-12-31', 33.333333, '2026-01-01Z'),
 		(1, 1, 'MADE-UP-3', null, '2020-12-31', 1250, '2026-01-01Z'), (1, 1, 'MADE-UP-4', null, '2099-01-01', 0, '2026-01-01Z'), (2, 1, 'MADE-UP-5', null, null, 7777, '2026-01-01Z');
 	insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values
-		(1, 1, 'sellable', 1, 'receive', 'purchase.made_up:1', null), (1, 2, 'sellable', 20, 'receive', 'purchase.made_up:2', null), (1, 2, 'quarantined', 5, 'return', 'sale.made_up:1', 'x'),
+		(1, 1, 'sellable', 1, 'receive', 'purchase.made_up:1', null), (1, 2, 'sellable', 20, 'receive', 'purchase.made_up:2', null), (1, 2, 'quarantined', 5, 'return', 'sale.made_up:1', 'x'), (1, 2, 'to_destroy', 2, 'adjust', 'stock.made_up:1', 'x'),
 		(1, 3, 'sellable', 300, 'receive', 'purchase.made_up:3', null), (1, 4, 'sellable', 4, 'receive', 'purchase.made_up:4', null), (1, 4, 'sellable', -4, 'sale', 'sale.made_up:2', null),
 		(2, 5, 'sellable', 5000, 'receive', 'purchase.made_up:5', null)`
 
@@ -26,7 +26,7 @@ func TestLotsThroughHTTP(t *testing.T) {
 	// The whole answer, once with and once without what a cost adds to it.
 	const all = `{"canTake":21,"lots":[` +
 		`{COST"1250"},"expiresOn":"2020-12-31","id":3,"isExpired":true,"lotNo":"MADE-UP-3","madeOn":null,"quarantined":0,"receivedAt":"2026-01-01T00:00:00Z","sellable":300,"toDestroy":0},` +
-		`{COST"33.333333"},"expiresOn":"2099-12-31","id":2,"isExpired":false,"lotNo":"MADE-UP-2","madeOn":"2026-01-01","quarantined":5,"receivedAt":"2026-01-01T00:00:00Z","sellable":20,"toDestroy":0},` +
+		`{COST"33.333333"},"expiresOn":"2099-12-31","id":2,"isExpired":false,"lotNo":"MADE-UP-2","madeOn":"2026-01-01","quarantined":5,"receivedAt":"2026-01-01T00:00:00Z","sellable":20,"toDestroy":2},` +
 		`{COSTnull},"expiresOn":null,"id":1,"isExpired":false,"lotNo":null,"madeOn":null,"quarantined":0,"receivedAt":"2026-01-01T00:00:00Z","sellable":1,"toDestroy":0}]}`
 	seen := strings.ReplaceAll(all, "COST", `"cost":{"perUnit":`)
 	hidden := strings.NewReplacer(`COST"1250"},`, "", `COST"33.333333"},`, "", `COSTnull},`, "").Replace(all)

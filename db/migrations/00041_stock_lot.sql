@@ -16,7 +16,10 @@ create table stock.lot (
   updated_at timestamptz not null default now(),
   updated_by bigint references org.staff,
   primary key (shop_id, id),
-  constraint lot_made_before_it_expires check (mfg_date <= exp_date)
+  constraint lot_made_before_it_expires check (mfg_date <= exp_date),
+  -- 2569 is a Buddhist year that nobody converted: such a lot would never expire
+  constraint lot_made_in_christian_year check (mfg_date < '2400-01-01'),
+  constraint lot_expires_in_christian_year check (exp_date < '2400-01-01')
 );
 create index on stock.lot (shop_id, product_id);
 

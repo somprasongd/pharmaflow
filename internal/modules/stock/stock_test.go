@@ -16,6 +16,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
@@ -74,7 +75,7 @@ func day(t *testing.T, pool *pgxpool.Pool, from int) *string {
 	return new(rows(t, pool, fmt.Sprintf("select (org.today() + %d)::text", from)))
 }
 
-func (s *Service) receive(t *testing.T, who db.Actor, all ...Receipt) (lots []int64, err error) {
+func (s *Service) receive(t *testing.T, who db.Actor, all ...Receipt) (lots []Received, err error) {
 	t.Helper()
 	err = s.db.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) (err error) {
 		lots, err = s.Receive(ctx, tx, all)
@@ -138,7 +139,7 @@ func TestReceive(t *testing.T) {
 	again := twice
 	again.Ref, again.Cost = "purchase.goods_receipt_line:2", nil
 	lots, err := s.receive(t, owner, twice, again, once)
-	if err != nil || fmt.Sprint(lots) != "[1 2 3]" {
+	if err != nil || fmt.Sprint(lots) != "[{1 false} {2 false} {3 false}]" {
 		t.Fatalf("STK-01/S1 %v %v", lots, err)
 	}
 	equal(t, "STK-01/S1", has(t, pool), "1 sellable 3, 2 sellable 3, 3 sellable 7")
@@ -173,6 +174,38 @@ func TestTakeWhatExpiresFirst(t *testing.T) {
 		}
 	}
 	equal(t, "STK-01/S5", has(t, pool), "4 sellable 5, 6 sellable 4")
+}
+
+func TestTakeOnlyWhatIsForSale(t *testing.T) {
+	s, pool := setup(t)
+	s.stocked(t, in(1, 1, 5, nil), in(2, 1, 5, nil))
+	if _, err := pool.Exec(t.Context(), `insert into stock.stock_movement (shop_id, lot_id, status, type, ref, reason, qty_delta) values (1, 1, 'to_destroy', 'adjust', 'stock.made_up:1', 'x', 3),
+		(1, 2, 'sellable', 'adjust', 'stock.made_up:2', 'x', -5), (1, 2, 'to_destroy', 'adjust', 'stock.made_up:2', 'x', 5)`); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "STK-01/S4 to destroy", s.take(t, owner, out(1, 1, 6)), "short [{sale.sale_line:1 1}]")
+	equal(t, "STK-01/S4 to destroy", s.take(t, owner, out(1, 1, 5)), "[{sale.sale_line:1 1 5}]")
+	equal(t, "STK-01/S4 to destroy", has(t, pool), "1 to_destroy 3, 2 to_destroy 5")
+}
+
+func TestBuddhistYear(t *testing.T) {
+	s, pool := setup(t)
+	expires, both := in(2, 1, 1, new("2569-12-31")), in(3, 1, 1, new("2569-12-31"))
+	both.Made = new("2400-01-01")
+	_, err := s.receive(t, owner, in(1, 1, 1, nil), expires, both)
+	const why = " ดูเหมือนปี พ.ศ. ต้องเป็นปี ค.ศ."
+	if p, ok := errors.AsType[*problem.Problem](err); !ok || fmt.Sprint(p.Fields) != "[{1.expires"+why+"} {2.made"+why+"} {2.expires"+why+"}]" {
+		t.Errorf("STK-01/S10 %#v", err)
+	}
+	equal(t, "STK-01/S10 nothing of the request", moves(t, pool), "0")
+	if _, err := s.receive(t, owner, in(1, 1, 1, new("2569"))); err == nil {
+		t.Error("STK-01/S10 a year is no day, and it is not refused")
+	}
+	s.stocked(t, in(4, 1, 1, new("2399-12-31")))
+	for column, want := range map[string]string{"mfg_date": "23514 lot_made_in_christian_year", "exp_date": "23514 lot_expires_in_christian_year"} {
+		_, err := pool.Exec(t.Context(), "insert into stock.lot (shop_id, product_id, "+column+") values (1, 1, '2400-01-01')")
+		equal(t, "STK-01/S10 "+column, said(err), want)
+	}
 }
 
 func TestMove(t *testing.T) {
@@ -224,8 +257,13 @@ func TestSentAgain(t *testing.T) {
 	equal(t, "STK-02/S5", s.move(t, owner, back...)+s.move(t, owner, apart), "<nil><nil>")
 	before, n := has(t, pool), moves(t, pool)
 
-	lots, err := s.receive(t, owner, receipt)
-	equal(t, "STK-02/S5 received", fmt.Sprint(lots, err), "[1] <nil>")
+	corrected := receipt
+	corrected.LotNo, corrected.Made, corrected.Expires, corrected.Cost = new("OTHER"), new("2026-01-01"), new("2099-01-01"), new(int64(5))
+	for _, again := range []Receipt{receipt, corrected} {
+		lots, err := s.receive(t, owner, again)
+		equal(t, "STK-02/S5 received", fmt.Sprint(lots, err), "[{1 true}] <nil>")
+	}
+	equal(t, "STK-02/S5 the lot is as it was", rows(t, pool, "select num_nonnulls(lot_no, mfg_date, exp_date, unit_cost)::text from stock.lot where id = 1"), "0")
 	equal(t, "STK-02/S5 taken, when it would not be enough now", s.take(t, owner, out(1, 1, 12)), first)
 	slices.Reverse(back)
 	equal(t, "STK-02/S5 returned", s.move(t, owner, back...), "<nil>")
@@ -233,7 +271,7 @@ func TestSentAgain(t *testing.T) {
 
 	other, less := receipt, apart
 	other.Qty, less.Qty = 9, 8
-	_, err = s.receive(t, owner, other)
+	_, err := s.receive(t, owner, other)
 	equal(t, "STK-02/S5 another receipt", said(err), said(ErrOtherContent))
 	_, err = s.receive(t, owner, in(1, 2, 10, nil))
 	equal(t, "STK-02/S5 a receipt of another product", said(err), said(ErrOtherContent))
