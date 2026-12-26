@@ -358,6 +358,18 @@ func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopies
 	return items, nil
 }
 
+const hasPrice = `-- name: HasPrice :one
+select catalog.has_price($1)::boolean
+`
+
+// Now or later, in any shop of the group. Lock the product first, as who sets one does.
+func (q *Queries) HasPrice(ctx context.Context, product int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPrice, product)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasProduct = `-- name: HasProduct :one
 select exists (select from catalog.product p where p.id = $1)
 `
@@ -1003,7 +1015,7 @@ type RenameBaseUnitParams struct {
 	Product int64
 }
 
-// Only while nothing is counted in it: see HasReorderPoint. The job that adds stock must also stop this once there is
+// Only while nothing is counted in it: see HasReorderPoint and HasPrice. The job that adds stock must also stop this once there is
 // any (PRD-04).
 func (q *Queries) RenameBaseUnit(ctx context.Context, arg RenameBaseUnitParams) error {
 	_, err := q.db.Exec(ctx, renameBaseUnit, arg.Name, arg.By, arg.Product)

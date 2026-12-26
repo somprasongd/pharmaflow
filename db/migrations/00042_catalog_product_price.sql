@@ -23,6 +23,22 @@ create table catalog.product_price (
 create index on catalog.product_price (shop_id, product_unit_id, price_type, min_qty, starts_at, id);
 create index on catalog.product_price (product_unit_id);
 
+-- Whether any shop of the group of this transaction has a price for a unit in use of this product, or one set for later,
+-- so its base unit keeps its name. It runs as the owner, because a shop does not see the rows of the others. So it says
+-- itself which group, and not which shop. By the clock, as savePrice: the transaction may have waited for a lock.
+create function catalog.has_price(product bigint) returns boolean
+  language sql security definer set search_path = '' as $$
+  with x as (
+    select distinct on (p.shop_id, p.product_unit_id, p.price_type, p.min_qty, p.starts_at) p.*
+    from catalog.product_price p join catalog.product_unit u on u.id = p.product_unit_id join catalog.product c on c.id = u.product_id
+    where c.id = has_price.product and c.organization_id = org.organization() and u.retired_at is null
+    order by p.shop_id, p.product_unit_id, p.price_type, p.min_qty, p.starts_at, p.id desc)
+  select exists (select from x where x.price_satang is not null and not exists (select from x n
+    where (n.shop_id, n.product_unit_id, n.price_type, n.min_qty) = (x.shop_id, x.product_unit_id, x.price_type, x.min_qty)
+      and not n.is_cancelled and n.starts_at > x.starts_at and n.starts_at <= clock_timestamp()))
+$$;
+grant execute on function catalog.has_price(bigint) to pharmaflow_app;
+
 create trigger trace after insert or update or delete on catalog.product_price for each row
   execute function platform.trace('product_unit_id', 'price_type', 'min_qty', 'price_satang', 'is_total', 'is_cancelled', 'starts_at');
 
@@ -33,4 +49,5 @@ create policy add on catalog.product_price for insert with check (shop_id = org.
 grant select, insert (shop_id, product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by) on catalog.product_price to pharmaflow_app;
 
 -- +goose Down
+drop function catalog.has_price(bigint);
 drop table catalog.product_price;

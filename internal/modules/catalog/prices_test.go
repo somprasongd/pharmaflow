@@ -387,3 +387,52 @@ func TestDatabaseKeepsPrices(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameUnitWithPrices(t *testing.T) {
+	s, d := setup(t)
+	id := add(t, s, owner, false, named("Made-up Bar"))
+	box, _ := saveUnit(t, s, owner, id, 0, "ลัง", 12)
+	rename := func(what, to, want string) {
+		t.Helper()
+		if got := change(t, s, owner, id, false, func(d *details) { d.BaseUnit = to }); got != want {
+			t.Errorf("PRD-08/S16 %s: got %s, want %s", what, got, want)
+		}
+	}
+	rename("nobody has a price", "ซอง", "<nil>")
+	must(t, s, branch, id, box, retail, 1, 10000)
+	before := read(t, s, owner, id)
+	rename("the other shop has one of a box", "กล่อง", "unit_in_use")
+	if after := read(t, s, owner, id); after.version != before.version || after.details.BaseUnit != "ซอง" {
+		t.Errorf("PRD-08/S16 refused, but it is %+v", after)
+	}
+	if got := change(t, s, owner, id, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }); got != "<nil>" {
+		t.Errorf("PRD-08/S16 something else: %s", got)
+	}
+	for who, want := range map[db.Actor]bool{owner: true, stranger: false} {
+		if err := db.New(d.App).Read(t.Context(), who, func(ctx context.Context, r db.Reader) error {
+			var has bool
+			if err := r.QueryRow(ctx, "select catalog.has_price($1)", id).Scan(&has); err != nil || has != want {
+				t.Errorf("PRD-08/S16 shop %d is told %v: %v", who.Shop, has, err)
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	tomorrow := clock(t, d).Add(24 * time.Hour)
+	must(t, s, branch, id, box, retail, 1, 0)
+	must(t, s, branch, id, box, retail, 1, 11000, tomorrow)
+	rename("one is set for tomorrow", "กล่อง", "unit_in_use")
+	if got := cancel(t, s, branch, id, box, retail, 1, tomorrow); got != "<nil>" {
+		t.Fatal(got)
+	}
+	rename("stopped and cancelled", "กล่อง", "<nil>")
+
+	now := read(t, s, owner, id)
+	now.details.BaseUnit = "แผง"
+	got := meanwhile(t, d.Owner, fmt.Sprintf("select 1 from catalog.product where id = %d for no key update; insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) select shop_id, product_unit_id, price_type, min_qty, 10000, now(), created_by from catalog.product_price limit 1", id),
+		func() error { return s.changeProduct(t.Context(), owner, id, now.version, false, now.details) })
+	if said(got) != "unit_in_use" {
+		t.Errorf("PRD-08/S16 another device sets a price at the same time: %s", said(got))
+	}
+}
