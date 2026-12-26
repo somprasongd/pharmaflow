@@ -399,13 +399,13 @@ test('SYS-09/S46 the file chosen last is the one that is sent, even when the pic
   stored = [topic('price', { ...answered(), missing: ['file'] })]
   await open()
   await push(toAdd)
-  let opened!: () => void
-  vi.stubGlobal('createImageBitmap', () => new Promise((done) => { opened = () => done({ close: () => {} }) }))
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', () => new Promise((done) => { finish = () => done({ close: () => {} }) }))
   await pick(new File(['x'], 'before.png', { type: 'image/png' }))
   await push('แนบไฟล์')
   expect(dialog()!.textContent).toContain('เลือกไฟล์ก่อน')
   await pick(first)
-  opened()
+  finish()
   await settle()
   expect(dialog()!.textContent).toMatch(/สมมติ\.pdf/)
   expect(dialog()!.textContent).not.toMatch(/before\.png|เลือกไฟล์ก่อน/)
