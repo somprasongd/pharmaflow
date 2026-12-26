@@ -70,6 +70,26 @@ test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
   assert.ok(!broken.ok && /undefined: nothing/.test(broken.text), broken.text)
 })
 
+test('gate/S52 a Go package without a file for this machine is left out and named', (t) => {
+  const r = repo(t)
+  copyTools(r.root)
+  r.write('go.mod', 'module shop\n\ngo 1.27\n')
+  r.write('good/a_test.go', go('func TestGood(t *testing.T) {}'))
+  const file = `a_${process.platform === 'win32' ? 'linux' : 'windows'}.go`
+  r.write(`other/${file}`, 'package a\n')
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere' }
+  delete env.NODE_TEST_CONTEXT
+  const run = (...packages) => { const { status, stdout, stderr } = spawnSync(process.execPath, ['tools/test.mjs', 'nobody', ...packages], { cwd: r.root, encoding: 'utf8', env }); return { ok: status === 0, text: stdout + stderr } }
+  const left = `ข้าม แพ็กเกจ shop/other ที่เครื่องนี้ไม่มีไฟล์ให้รัน: ${file}\n`
+  const both = run('./good', './other')
+  assert.ok(both.ok && /^ok\s+shop\/good\s/m.test(both.text) && both.text.includes(left), both.text)
+  const only = run('./other')
+  assert.ok(only.ok && only.text === left, only.text)
+  // Wrong code and a folder that is gone are no reason to leave a package out.
+  r.write('other/b.go', 'package a\n\nfunc (\n')
+  for (const packages of [['./good', './other'], ['./good', './gone']]) assert.ok(!run(...packages).ok, packages[1])
+})
+
 // Runs the step that make check has for one test of the tools.
 async function step(r, text) {
   r.write('tools/a.test.mjs', "import { describe, test } from 'node:test'\n" + text)

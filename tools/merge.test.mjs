@@ -124,6 +124,16 @@ test('merge/S6 push, one PR with the evidence, merge', async (t) => {
   await assert.rejects(lost.merge(), /main ยังไม่มี/)
 })
 
+test('merge/S10 what did not run is not among what passed', async (t) => {
+  const w = work(t, 'docs/a.md')
+  await w.verify()
+  await w.merge()
+  const [, ran] = /^- ด่านที่ผ่าน: (.+)$/m.exec(w.sent())
+  assert.match(ran, /scenarios/)
+  assert.ok(!ran.includes('ไม่ได้รัน'), ran)
+  assert.match(w.sent(), /^- ไม่ได้รัน: การทดสอบ · งานนี้ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: Go และ เว็บ$/m)
+})
+
 test('merge/S6 the PR of a stranger with the same branch name', async (t) => {
   const w = await ready(t)
   const { list } = w.github

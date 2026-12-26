@@ -132,14 +132,16 @@ function pullRequest(root) {
 }
 
 function describe({ body }, work, receipt) {
+  // These steps only say which tests this change does not need, and why.
+  const left = receipt.gates.filter((g) => g.name.endsWith('ที่ไม่ได้รัน'))
   return `${body}
 
 ## หลักฐานจาก \`make merge\`
 
 - โค้ดที่ตรวจ (tree): \`${work.tree}\`
 - ความเสี่ยง: ${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[work.risk]}
-- ด่านที่ผ่าน: ${receipt.gates.map((g) => g.name).join(', ')}
-- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (รีวิวที่ tree ${work.before.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ซึ่งไม่ได้แก้อะไรที่เกี่ยวกับงานนี้)` : ''}` : 'ไม่ต้องมี'}
+- ด่านที่ผ่าน: ${receipt.gates.filter((g) => !left.includes(g)).map((g) => g.name).join(', ')}
+${left.map((g) => `- ไม่ได้รัน: ${g.name.replace('ที่ไม่ได้รัน', '')} · ${g.note.replace(/^ไม่ได้รัน /, '')}\n`).join('')}- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (รีวิวที่ tree ${work.before.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ซึ่งไม่ได้แก้อะไรที่เกี่ยวกับงานนี้)` : ''}` : 'ไม่ต้องมี'}
 ${work.weakened.length ? `\nอาจลดด่าน เจ้าของอนุญาตแล้ว\n${list(work.weakened)}\n` : ''}`
 }
 
