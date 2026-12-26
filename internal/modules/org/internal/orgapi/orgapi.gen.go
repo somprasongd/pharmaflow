@@ -843,9 +843,6 @@ type ListTraceParams struct {
 	// About Only saves that changed this kind of thing. Each comes with all its rows
 	About *TraceKind `form:"about,omitempty" json:"about,omitempty"`
 
-	// Unchecked true: only what no pharmacist has checked as it is now, the strictest legal class first
-	Unchecked *bool `form:"unchecked,omitempty" json:"unchecked,omitempty"`
-
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
@@ -1667,13 +1664,6 @@ func (siw *ServerInterfaceWrapper) ListTrace(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "about", query, &params.About, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter about: %w", err).Error())
-	}
-
-	// ------------- Optional query parameter "unchecked" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "unchecked", query, &params.Unchecked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unchecked: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------

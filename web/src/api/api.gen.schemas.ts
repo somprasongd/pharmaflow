@@ -1083,8 +1083,6 @@ export type ListTraceParams = {
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
-  /** true: only what no pharmacist has checked as it is now, the strictest legal class first */
-  unchecked?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
