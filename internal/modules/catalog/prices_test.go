@@ -10,6 +10,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const (
@@ -68,6 +69,15 @@ func costs(t *testing.T, s *Service, who db.Actor, unit int64, quantity int32, i
 	return got
 }
 
+// clock is that of the database, which says when a price begins. It is not quite the one of this computer.
+func clock(t *testing.T, d dbtest.DB) (now time.Time) {
+	t.Helper()
+	if err := d.Owner.QueryRow(t.Context(), "select clock_timestamp()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	return now
+}
+
 func shownPrices(all []catalogapi.ProductPrice) string {
 	out := []string{}
 	for _, p := range all {
@@ -94,14 +104,18 @@ func TestPricesOfAShop(t *testing.T) {
 	if p := u.Now[0]; p.SetBy == nil || *p.SetBy != "สมมติ เภสัช" || p.SetAt.Before(began.Add(-time.Minute)) {
 		t.Errorf("PRD-08/S1 set by %v at %v", p.SetBy, p.SetAt)
 	}
-	if got := shownPrices(unitPrices(t, s, branch, id, unit).Now) + costs(t, s, branch, unit, 1, true, time.Now()); got != "unknown" {
+	if got := shownPrices(unitPrices(t, s, branch, id, unit).Now) + costs(t, s, branch, unit, 1, true, clock(t, d)); got != "unknown" {
 		t.Errorf("PRD-08/S1 another shop has %s", got)
+	}
+	must(t, s, branch, id, unit, retail, 1, 9_000)
+	if theirs, ours := costs(t, s, branch, unit, 1, false, clock(t, d)), costs(t, s, owner, unit, 1, false, clock(t, d)); theirs != "9000 retail" || ours != "12000 retail" {
+		t.Errorf("PRD-08/S1 with a price in both shops: there %s, here %s", theirs, ours)
 	}
 	if got := shownPrices(unitPrices(t, s, owner, id, base).Now); got != "" {
 		t.Errorf("PRD-08/S1 another unit has %s", got)
 	}
 
-	now := time.Now()
+	now := clock(t, d)
 	for _, one := range []struct {
 		scenario string
 		quantity int32
@@ -116,17 +130,17 @@ func TestPricesOfAShop(t *testing.T) {
 		}
 	}
 	must(t, s, owner, id, unit, member, 1, 12_000)
-	if got := costs(t, s, owner, unit, 1, true, time.Now()); got != "12000 retail" {
+	if got := costs(t, s, owner, unit, 1, true, clock(t, d)); got != "12000 retail" {
 		t.Errorf("PRD-08/S6 as much as retail: %s", got)
 	}
 	must(t, s, owner, id, unit, retail, 1, 13_000)
 	must(t, s, owner, id, unit, member, 1, 0)
-	if was, is := costs(t, s, owner, unit, 1, true, now), costs(t, s, owner, unit, 1, true, time.Now()); was != "11500 member" || is != "13000 retail" {
+	if was, is := costs(t, s, owner, unit, 1, true, now), costs(t, s, owner, unit, 1, true, clock(t, d)); was != "11500 member" || is != "13000 retail" {
 		t.Errorf("PRD-08/S5 it was %s and is %s", was, is)
 	}
 	must(t, s, owner, id, unit, retail, 1, 0)
 	must(t, s, owner, id, base, member, 1, 500)
-	if got := costs(t, s, owner, unit, 9, true, time.Now()) + ", " + costs(t, s, owner, base, 1, false, time.Now()) + ", " + costs(t, s, owner, 9999, 1, false, time.Now()); got != "unknown, unknown, unknown" {
+	if got := costs(t, s, owner, unit, 9, true, clock(t, d)) + ", " + costs(t, s, owner, base, 1, false, clock(t, d)) + ", " + costs(t, s, owner, 9999, 1, false, clock(t, d)); got != "unknown, unknown, unknown" {
 		t.Errorf("PRD-08/S7 without a price that holds: %s", got)
 	}
 
@@ -252,7 +266,7 @@ func TestPricesOfDrugs(t *testing.T) {
 		}
 		try := func(when, want string, who db.Actor) {
 			t.Helper()
-			if got := costs(t, s, who, unit, 3, true, time.Now()); got != want {
+			if got := costs(t, s, who, unit, 3, true, clock(t, d)); got != want {
 				t.Errorf("PRD-08/S8 %s, %s: %s, want %s", name, when, got, want)
 			}
 		}
@@ -267,21 +281,21 @@ func TestPricesOfDrugs(t *testing.T) {
 }
 
 func TestPriceOfSomeTogether(t *testing.T) {
-	s, _ := setup(t)
+	s, d := setup(t)
 	id, _, unit := strip(t, s, "Made-up Strip")
 	must(t, s, owner, id, unit, retail, 1, 4000)
 	if got := said(s.savePrice(t.Context(), owner, id, unit, wantedPrice{version: unitPrices(t, s, owner, id, unit).Version, kind: retail, minQty: 3, satang: ptrTo(10_000), isTotal: true})); got != "<nil>" {
 		t.Fatal(got)
 	}
 	for quantity, want := range map[int32]string{2: "8000 retail", 3: "10000 quantity", 4: "13333 quantity", 5: "16667 quantity", 6: "20000 quantity"} {
-		if got := costs(t, s, owner, unit, quantity, false, time.Now()); got != want {
+		if got := costs(t, s, owner, unit, quantity, false, clock(t, d)); got != want {
 			t.Errorf("PRD-08/S9 %d: %s, want %s", quantity, got, want)
 		}
 	}
 }
 
 func TestPriceStaysWithItsUnit(t *testing.T) {
-	s, _ := setup(t)
+	s, d := setup(t)
 	id, _, unit := strip(t, s, "Made-up Strip")
 	other, _, _ := strip(t, s, "Made-up Other")
 	scan(t, s, id, unit, "2000000000039")
@@ -300,12 +314,12 @@ func TestPriceStaysWithItsUnit(t *testing.T) {
 	if got := asked(); got == nil || *got != 1000 {
 		t.Errorf("PRD-08/S15 scanned: %v", got)
 	}
-	sold := time.Now()
+	sold := clock(t, d)
 	twelve, got := saveUnit(t, s, owner, id, unit, "แผง", 12)
 	if u := unitPrices(t, s, owner, id, twelve); got != "<nil>" || u.Factor != 12 || u.Version != 0 || len(u.Now) != 0 || asked() != nil {
 		t.Errorf("PRD-08/S10 the new unit: %s %+v", got, u)
 	}
-	if was, is := costs(t, s, owner, unit, 1, false, sold), costs(t, s, owner, unit, 1, false, time.Now()); was != "1000 retail" || is != "unknown" {
+	if was, is := costs(t, s, owner, unit, 1, false, sold), costs(t, s, owner, unit, 1, false, clock(t, d)); was != "1000 retail" || is != "unknown" {
 		t.Errorf("PRD-08/S10 PRD-08/S7 the old unit cost %s and costs %s", was, is)
 	}
 	if all, err := s.priceChanges(t.Context(), owner, id, nil); err != nil || len(all.Changes) != 2 || !all.Changes[0].IsRetired || all.Changes[0].Factor != 10 {
@@ -324,7 +338,7 @@ func TestWhoSetsPrices(t *testing.T) {
 	in := wantedPrice{version: unitPrices(t, s, owner, id, unit).Version, kind: retail, minQty: 1, satang: ptrTo(1)}
 	_, prices := s.productPrices(t.Context(), stranger, id)
 	_, changes := s.priceChanges(t.Context(), stranger, id, nil)
-	if got := strings.Join([]string{said(s.savePrice(t.Context(), stranger, id, unit, in)), said(prices), said(changes), costs(t, s, stranger, unit, 1, false, time.Now())}, " "); got != "not_found not_found not_found unknown" {
+	if got := strings.Join([]string{said(s.savePrice(t.Context(), stranger, id, unit, in)), said(prices), said(changes), costs(t, s, stranger, unit, 1, false, clock(t, d))}, " "); got != "not_found not_found not_found unknown" {
 		t.Errorf("PRD-08/S11 another group: %s", got)
 	}
 	exec(t, d.Owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-prices', false)") // edit-products stays

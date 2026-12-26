@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"reflect"
 	"slices"
@@ -70,16 +71,11 @@ func (all prices) at(t time.Time) (now prices) {
 // with is what there will be when p, of the same unit, is added.
 func (all prices) with(p catalogdb.PricesFromRow) prices {
 	next := slices.DeleteFunc(slices.Clone(all), func(o catalogdb.PricesFromRow) bool { return samePrice(o, p) && o.StartsAt.Time.Equal(p.StartsAt.Time) })
-	end := len(next)
-	for i, o := range next {
-		if samePrice(o, p) && o.StartsAt.Time.After(p.StartsAt.Time) {
-			end = i
-			break
-		} else if samePrice(o, p) {
-			end = i + 1
-		}
-	}
-	return slices.Insert(next, end, p)
+	next = append(next, p)
+	slices.SortFunc(next, func(a, b catalogdb.PricesFromRow) int {
+		return cmp.Or(cmp.Compare(a.PriceType, b.PriceType), cmp.Compare(a.MinQty, b.MinQty), a.StartsAt.Time.Compare(b.StartsAt.Time))
+	})
+	return next
 }
 
 // tooManySteps: at some time from t on there would be more prices by quantity than a unit may have.
@@ -237,8 +233,9 @@ const (
 
 // pricesOf says what each line costs in the shop of the transaction at a time: the least of what the buyer may have
 // (docs/design/02-flows-rules.md section 2). It is the only place with this rule, and a sale asks nothing else. nil: the
-// price is not known, which is not 0. Whether a drug may have a price by quantity is what the shop says now, not at that
-// time. No topic lets members pay less for a drug, so they do not.
+// price is not known, which is not 0. Prices begin by the clock of the database, so for now ask catalogdb.Clock. Whether a
+// drug may have a price by quantity is what the shop says now, not at that time. No topic lets members pay less for a drug,
+// so they do not.
 func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMember bool, lines []soldLine) ([]*linePrice, error) {
 	q, when, ids := catalogdb.New(r), pgtype.Timestamptz{Time: at, Valid: true}, make([]int64, len(lines))
 	for i, l := range lines {
