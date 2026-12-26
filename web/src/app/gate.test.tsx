@@ -593,6 +593,8 @@ test('SYS-05/S21 a device that revokes itself: the names stay whatever the serve
   await comesBack()
   expect(dialog()).toContain('สมมติ สอง')
   // The only device of the shop (SYS-05/S20).
+  expect(dialog()).toMatch(/เข้าใช้ร้านที่เครื่องนี้ใหม่ก่อน แล้วให้แต่ละคนปลดล็อก กดชื่อ/)
+  expect(dialog()).not.toContain('เครื่องอื่นของร้าน')
   expect(dialog()).toMatch(/เปลี่ยนรหัสผ่าน โดยเข้าใช้ร้านที่เครื่องนี้ใหม่ แล้วไปที่หน้า “ร้าน เครื่อง และระบบ”/)
   expect([document.querySelector('[role=dialog] a'), JSON.stringify({ ...localStorage, ...sessionStorage }).includes('สมมติ')]).toEqual([null, false])
   // Closed while the server does not answer: what it said before counts.

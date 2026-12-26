@@ -12,6 +12,9 @@ import (
 
 const nextPhrase = "ประโยคใหม่ที่สมมติขึ้นมา"
 
+// changed is what the page of the trace shows of a new password.
+const changed = `{"device":"หน้าร้าน","did":[{"reason":null,"sentence":"เปลี่ยนรหัสผ่านของบัญชีเจ้าของ"}],"isSystem":false,"moreRows":0,"rows":[{"change":"event","fields":[],"kind":"staff","label":"พนักงาน","name":"สมมติ เจ้าของ"}],"who":"สมมติ เจ้าของ"}`
+
 func TestChangePassword(t *testing.T) {
 	s, owner, a, b := twoDevices(t)
 	exec(t, owner, `insert into org.account (organization_id, staff_id, login, password_hash) select 1, 8, 'owner-8', password_hash from org.account where staff_id = 1;
@@ -80,9 +83,8 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("SYS-03/S73 the new password: %v", err)
 	}
 
-	const want = `{"device":"หน้าร้าน","did":[{"reason":null,"sentence":"เปลี่ยนรหัสผ่านของบัญชีเจ้าของ"}],"isSystem":false,"moreRows":0,"rows":[{"change":"event","fields":[],"kind":"staff","label":"พนักงาน","name":"สมมติ เจ้าของ"}],"who":"สมมติ เจ้าของ"}`
-	if got := traceOf(t, s, at(1, boss), orgapi.ListTraceParams{}); got != want {
-		t.Errorf("SYS-03/S76 got\n%s\nwant\n%s", got, want)
+	if got := traceOf(t, s, at(1, boss), orgapi.ListTraceParams{}); got != changed {
+		t.Errorf("SYS-03/S76 got\n%s\nwant\n%s", got, changed)
 	}
 	if all := rows(t, owner, "select l::text from platform.audit_log l"); !strings.Contains(all, "password_hash") || strings.Contains(all, "argon2") || strings.Contains(all, phrase) || strings.Contains(all, nextPhrase) {
 		t.Errorf("SYS-03/S76 the audit log: %s", all)
@@ -104,12 +106,17 @@ func TestCodesOfTheOldPassword(t *testing.T) {
 		}
 		return made
 	}
+	exec(t, owner, "delete from platform.audit_log")
 	made := code(phrase)
 	if err := s.changePassword(t.Context(), on, a, "owner-1", phrase, nextPhrase); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.setPINWithCode(t.Context(), on, helper, made, nextPIN); said(err) != "wrong_code" {
 		t.Errorf("SYS-03/S75 a code that the old password made: %v", err)
+	}
+	// Making a code changes nothing of the shop, so the page has only the password.
+	if got := traceOf(t, s, at(1, boss), orgapi.ListTraceParams{}); got != changed {
+		t.Errorf("SYS-03/S76 with a code that was not used: got\n%s\nwant\n%s", got, changed)
 	}
 
 	// The change is saved while somebody uses the code.
@@ -125,6 +132,13 @@ func TestCodesOfTheOldPassword(t *testing.T) {
 	}
 	if err := s.setPINWithCode(t.Context(), on, helper, made, nextPIN); err != nil {
 		t.Errorf("SYS-03/S75 a code of another owner: %v", err)
+	}
+	// The same for using one.
+	if got := traceOf(t, s, at(1, boss), orgapi.ListTraceParams{}); got != changed+"\n"+changed {
+		t.Errorf("SYS-03/S76 the codes that were made and used: got\n%s", got)
+	}
+	if all := rows(t, owner, "select l::text from platform.audit_log l"); !strings.Contains(all, "org.pin_code") || !strings.Contains(all, "org.staff_pin") || strings.Contains(all, "argon2") || strings.Contains(all, made) {
+		t.Errorf("SYS-03/S76 the audit log: %s", all)
 	}
 }
 

@@ -259,6 +259,7 @@ test('SYS-05/S20 this device, and the shop has another one: the password is chan
   await fillIn('เครื่องหาย')
   replies['/api/devices/1/revoke'] = people
   await push('เพิกถอนเครื่อง A')
+  expect(dialog()).toContain('ให้แต่ละคนปลดล็อกเครื่องอื่นของร้าน กดชื่อ')
   expect(dialog()).toContain('เปลี่ยนรหัสผ่าน โดยใช้เครื่องอื่นของร้าน แล้วไปที่หน้า')
 })
 
