@@ -48,7 +48,7 @@ const neverLoaded = [
   'https://react.dev/errors/',
   'https://base-ui.com/production-error',
 ]
-/** Every text in the code. An address can only be in one, and a name such as wS that the build made up is not. */
+/** Every text in the code. A name such as wS, which the build made up, is not one, and a comment loads nothing. */
 function textsOf(node: unknown): string[] {
   if (typeof node !== 'object' || node === null) return []
   if (Array.isArray(node)) return node.flatMap(textsOf)
@@ -57,7 +57,9 @@ function textsOf(node: unknown): string[] {
   if (type === 'TemplateElement') return [(value as { cooked?: string | null; raw: string }).cooked ?? (value as { raw: string }).raw]
   return Object.values(node).flatMap(textsOf)
 }
-const outside = (code: string) => textsOf(parseAst(code)).flatMap((text) => text.match(/\b(?:https?|wss?):[^\s"'`\\)]*|(?<=^|["'`=(\s])\/\/(?:[\w[]|$)[^\s"'`\\)]*/gi) ?? [])
+// The one comment that browsers follow tells their developer tools where the source is.
+const sources = /\/[/*][#@]\s*source(?:Mapping)?URL=(\S+)/g
+const outside = (code: string) => [...textsOf(parseAst(code)), ...[...code.matchAll(sources)].map(([, address = '']) => address)].flatMap((text) => text.match(/\b(?:https?|wss?):[^\s"'`\\)]*|(?<=^|["'`=(\s])\/\/(?:[\w[]|$)[^\s"'`\\)]*/gi) ?? [])
 
 test('ui/S12 the scripts that shops get, with those of the libraries, name no address on the internet', () => {
   const scripts = output.filter((file) => /\.[cm]?js$/.test(file.fileName)).map(textOf)
@@ -66,7 +68,7 @@ test('ui/S12 the scripts that shops get, with those of the libraries, name no ad
 })
 
 test('ui/S12 every way that a script names an address on the internet is found', () => {
-  const ways = ['s.src="https://a.example/x.js"', "import('http://a.example/x.js')", 'new WebSocket(`wss://a.example`)', '"ws://"+host', '"HTTPS:"+rest', 's.src="//a.example/x.js"', 's.src=`//${host}/x.js`', '`//a.example/${name}`', '"<script src=//a.example/x.js>"', '"url(//a.example/x.woff2)"']
+  const ways = ['s.src="https://a.example/x.js"', "import('http://a.example/x.js')", 'new WebSocket(`wss://a.example`)', '"ws://"+host', '"HTTPS:"+rest', 's.src="//a.example/x.js"', 's.src=`//${host}/x.js`', '`//a.example/${name}`', '"<script src=//a.example/x.js>"', '"url(//a.example/x.woff2)"', 'x()\n//# sourceMappingURL=https://a.example/x.js.map']
   expect(ways.filter((way) => outside(way).length === 0)).toEqual([])
   expect(['"/assets/x.js"', '`/api/${id}`', 'a.replace(/\\//g,"")', 'x = a ? wS : b', 'x = { ws: 1 }'].flatMap(outside)).toEqual([])
 })

@@ -170,7 +170,7 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
       missing={(): Record<string, string> => (reason.trim() ? {} : { reason: 'ใส่เหตุผล' })}
       request={(pharmacist, options) => openUnconfirmed({ key, version, reason, pharmacist }, options)}
       about={<><Warning topic={topic} /><p>ถ้าปิดไว้: {whileClosed}</p></>}
-      decided={`เหตุผลที่เปิด: ${reason}`}
+      decided={[`เหตุผลที่เปิด: ${reason}`]}
     >
       {(wrong) => <TextField label="เหตุผลที่เปิด" autoComplete="off" hint="เก็บไว้พร้อมชื่อและเวลา ห้ามใส่ข้อมูลลูกค้า" value={reason} onChange={setReason} error={wrong.reason} />}
     </Decide>
@@ -213,7 +213,12 @@ function AnswerTopic({ topic, onReload, onEnd, onCancel, onClose }: AskProps & {
     <Decide topic={topic} title={`บันทึกคำตอบ: ${topic.title}`} confirm="บันทึกคำตอบ" startAtTop={!!problem} onReload={onReload} onResult={onResult} onCancel={onCancel} missing={missing}
       request={(pharmacist, options) => answerUnconfirmed({ key: topic.key, version: seen.version, answer: answer as UnconfirmedAnswerKind, condition: answer === 'conditional' ? condition : null, letterNo: letterNo.trim() || null, answeredBy, answeredOn, message, pharmacist }, options)}
       about={<p>ยังแนบหลักฐานไม่ได้ เรื่องนี้จึงยังขึ้นว่า “ยังไม่ยืนยัน” แม้บันทึกคำตอบแล้ว</p>}
-      decided={`คำตอบที่ได้: ${textIn(answers, answer)} · ใครตอบ: ${answeredBy} · ${formatDate(answeredOn)}`}
+      decided={[
+        `คำตอบที่ได้: ${textIn(answers, answer)}`,
+        ...(answer === 'conditional' ? [`เงื่อนไข: ${condition}`] : []),
+        `ใครตอบ: ${answeredBy} · วันที่ได้คำตอบ: ${formatDate(answeredOn)} · เลขที่หนังสือ: ${letterNo.trim() || UNKNOWN}`,
+        `ข้อความของคำตอบ: ${message}`,
+      ]}
     >
       {(wrong) => (
         <>
@@ -236,8 +241,8 @@ type DecideProps = Omit<AskProps, 'onEnd'> & {
   startAtTop?: boolean
   /** What to read before it, also for the pharmacist. */
   about: ReactNode
-  /** What was filled in, for the pharmacist. */
-  decided: string
+  /** Everything that was filled in: it is saved in the name of the pharmacist. */
+  decided: string[]
   /** What is not filled in, by the name of the field. */
   missing: () => Record<string, string>
   request: (pharmacist: Unlock | undefined, options: RequestInit) => Promise<{ status: number; data: unknown }>
@@ -291,7 +296,7 @@ function Decide({ topic, title, confirm, startAtTop, about, decided, missing, re
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
           {about}
-          <p className="wrap-anywhere">{decided}</p>
+          <div className="wrap-anywhere">{decided.map((line) => <p key={line}>{line}</p>)}</div>
           <div ref={pad}><PinPad label={`PIN 6 หลักของ ${pharmacist.name}`} attempt={attempt} onFull={sendPin} /></div>
         </div>
         <DialogFooter><Button variant="outline" busy={attempt.busy} onClick={() => setAtPin(false)}>ย้อนกลับ</Button></DialogFooter>

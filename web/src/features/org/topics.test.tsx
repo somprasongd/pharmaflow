@@ -79,8 +79,8 @@ async function fill(label: string, value: string) {
   await choose(find<HTMLInputElement>(`[id="${found!.htmlFor}"]`), value)
 }
 async function type(pin: string) { for (const digit of pin) await push(digit) }
-async function fillAnswer(answer: string) {
-  await push('บันทึกคำตอบ สมมติ price')
+async function fillAnswer(answer: string, topicTitle = 'สมมติ price') {
+  await push(`บันทึกคำตอบ ${topicTitle}`)
   for (const [label, value] of [['คำตอบที่ได้', answer], ['ใครตอบ', 'สมมติ คนตอบ'], ['วันที่ได้คำตอบ', '2026-01-30'], ['ข้อความของคำตอบ', 'สมมติ ใหม่']] as const) await fill(label, value)
 }
 async function askPharmacist() {
@@ -198,6 +198,15 @@ test('SYS-09/S37 an answer with its condition, the day in Thai, and that it conf
   await push('บันทึกคำตอบ')
   expect(sent).toEqual([[toAnswer, { key: 'price', version: 0, answer: 'conditional', condition: 'สมมติ เงื่อนไข', letterNo: null, answeredBy: 'สมมติ คนตอบ', answeredOn: '2026-01-30', message: 'สมมติ ใหม่' }]])
   expect([dialog(), document.activeElement?.textContent]).toEqual([null, 'บันทึกคำตอบแล้ว'])
+})
+
+test('SYS-09/S37 a pharmacist sees everything that is saved in their name before the PIN', async () => {
+  await open()
+  await fillAnswer('conditional', 'สมมติ drug')
+  await fill('เงื่อนไข', 'สมมติ เงื่อนไข')
+  await fill('เภสัชกรที่จะใส่ PIN', '2')
+  await push('ให้เภสัชกรใส่ PIN')
+  for (const words of ['PIN 6 หลักของ สมมติ เภสัช', 'มีเงื่อนไข', 'เงื่อนไข: สมมติ เงื่อนไข', 'สมมติ คนตอบ', '30 ม.ค. 2569', 'เลขที่หนังสือ: ไม่ทราบ', 'ข้อความของคำตอบ: สมมติ ใหม่']) expect(dialog()!.textContent).toContain(words)
 })
 
 test('SYS-09/S37 an older answer that it may not be done was not saved: it is still open, with a button to close', async () => {
