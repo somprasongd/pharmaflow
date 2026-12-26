@@ -21,7 +21,7 @@ const madeUpItems = `
 	insert into drugref.item_barcode (barcode, item_id, is_confirmed, source) select '2000000000039', id, false, 'สมมติ' from drugref.item where code = 'ITM-T2';`
 
 func TestItemsRefuseMistakes(t *testing.T) {
-	d := dbtest.New(t)
+	d := dbtest.NewWithCentralData(t)
 	exec := func(sql string) error { _, err := d.Owner.Exec(t.Context(), sql); return err }
 	if err := exec(madeUpItems); err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestItemsRefuseMistakes(t *testing.T) {
 }
 
 func TestItemFormula(t *testing.T) {
-	d := dbtest.New(t)
+	d := dbtest.NewWithCentralData(t)
 	exec := func(sql string) {
 		t.Helper()
 		if _, err := d.Owner.Exec(t.Context(), sql); err != nil {
@@ -111,7 +111,7 @@ const newGroups = `with m (said, names) as (values ('อินซูลิน', 
 		'Lactobacillus acidophilus', 'Fish oil', 'Brinzolamide', 'Travoprost', 'Tafluprost', 'Sulodexide', 'Artemether', 'Pemirolast', 'Pirenoxine', 'Liraglutide', 'Petrolatum', 'Nepafenac', 'Diquafosol', 'Coenzyme q10', 'Omega-3-acid ethyl esters'])) `
 
 func TestFirstItems(t *testing.T) {
-	d := dbtest.New(t)
+	d := dbtest.NewWithCentralData(t)
 	for table, want := range map[string]int64{
 		"drug_registration": 11098, "registration_ingredient": 16650, "registration_atc": 9338, "ingredient where code > 'ING-00798'": 58, "ingredient_alias": 989, "dosage_form_alias": 153,
 		"item where level = 'product'": 11101, "item where level = 'generic'": 1197, "item_revision": 12298, "item_change": 12298, "item_unit": 0, "item_barcode": 0,

@@ -51,7 +51,7 @@ func TestServerOnlyReadsCentralData(t *testing.T) {
 }
 
 func TestFirstCentralData(t *testing.T) {
-	d := dbtest.New(t)
+	d := dbtest.NewWithCentralData(t)
 	for table, want := range map[string]int64{
 		"release where version = 1": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient where code <= 'ING-00798'": 798,
 		"content": 2588, "content_revision": 2588, "content_change": 2588, "revision_document": 1622 + 3277 + 4445,
@@ -251,7 +251,7 @@ func topicsOfLabels(said, topics string) string {
 }
 
 func TestCentralDataRefusesMistakes(t *testing.T) {
-	d := dbtest.New(t)
+	d := dbtest.NewWithCentralData(t)
 	exec := func(sql string) error { _, err := d.Owner.Exec(t.Context(), sql); return err }
 	const revision = "(select revision_id from drugref.%s order by revision_id limit 1)"
 	label, phrase := fmt.Sprintf(revision, "label"), "(select revision_id from drugref.phrase where text_th = 'วันละ {n} ครั้ง')"
