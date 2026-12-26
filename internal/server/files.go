@@ -23,6 +23,8 @@ var mayOpen = map[files.Kind][]org.Right{
 	// Health data that is not a purchase: docs/design/03-screens-permissions.md section 3. The owner has the second one, and
 	// every opening leaves an entry. A prescription belongs to a bill, which is not there yet: it will ask for that too.
 	files.Prescription: {org.ViewHealth, org.OpenHealth},
+	// Who sees the topics with their answers. Each file belongs to one, and the shelf gives only those of the shop.
+	files.Answer: {org.ManageShop},
 }
 
 var (
