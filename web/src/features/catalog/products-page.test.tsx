@@ -26,7 +26,7 @@ const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิท�
 const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null, ...rest })
 function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
   return {
-    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, shop: inShop(), ...rest,
+    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, shop: inShop(), ...rest,
     details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
   }
 }
@@ -38,7 +38,7 @@ function answer(url: URL, body?: Record<string, unknown>): Reply {
   const product = products.find((each) => `${each.id}` === id)
   if (!product) {
     const after = Number(url.searchParams.get('page') ?? 0)
-    const some = products.filter((each) => each.details.tradeName.includes(url.searchParams.get('q') ?? '') && (!url.searchParams.get('status') || !each.shop))
+    const some = products.filter((each) => each.details.tradeName.includes(url.searchParams.get('q') ?? '') && (!url.searchParams.get('status') || !each.shop) && (!url.searchParams.get('unchecked') || !each.checkedAt))
     const rest = some.filter((each) => each.id > after)
     return { status: 200, body: { products: rest.slice(0, pageSize).map(rowOf), ...(rest.length > pageSize && { next: `${rest[pageSize - 1]?.id}` }) } }
   }
@@ -82,7 +82,7 @@ const settle = (time = 30) => act(async () => { await new Promise((done) => setT
 const afterPause = async () => { await settle(300); await settle() }
 async function open(mayEdit = true) {
   const client = new QueryClient()
-  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} /></QueryClientProvider>
+  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={false} /></QueryClientProvider>
   const show = await mount(page(mayEdit))
   await settle()
   return { client, show: async (may: boolean) => { await show(page(may)); await settle() }, leave: () => show(null) }
@@ -157,9 +157,48 @@ test('PRD-01/S19 what cannot be sold says so with every reason, also one that th
   await open()
   const said = [...document.querySelectorAll('tbody tr')].map((each) => each.lastElementChild?.lastElementChild?.textContent)
   expect(said).toEqual([
-    'ขายได้', 'ขายไม่ได้ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด', 'ขายไม่ได้ยังไม่ระบุประเภทยาตามกฎหมายรอเภสัชกรยืนยัน', 'ขายไม่ได้ชื่อตรงกับยา ต้องให้เภสัชกรยืนยัน',
+    'ขายได้', 'ขายไม่ได้ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด', 'ขายไม่ได้ยังไม่ระบุประเภทยาตามกฎหมายรอเภสัชกรยืนยัน', 'ขายไม่ได้ชื่อหรือเลขทะเบียนตรงกับยา ต้องให้เภสัชกรยืนยัน',
     'ขายไม่ได้ระงับขายในสาขานี้', 'ขายไม่ได้สาขานี้ยังไม่ได้เปิดขาย', 'ขายไม่ได้มีเหตุผลที่หน้านี้ไม่รู้จัก', 'ขายไม่ได้ไม่ทราบเหตุผล', 'ขายไม่ได้ระงับขายในสาขานี้',
   ])
+})
+
+const unchecked = { checkedAt: null, checkedBy: null }
+
+test('PRD-01/S34 what no pharmacist checked says so, apart from whether it can be sold', async () => {
+  products = [made(1), made(2, unchecked), made(3, { ...unchecked, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] })]
+  await open()
+  const said = [...document.querySelectorAll('tbody tr')].map((each) => each.lastElementChild?.lastElementChild)
+  expect(said.map((each) => each?.textContent)).toEqual(['ขายได้', 'ขายได้ยังไม่ตรวจ', 'ขายไม่ได้รอเภสัชกรยืนยันยังไม่ตรวจ'])
+  await openProduct('Sommut 2')
+  expect([dialog()?.textContent.includes('ขายได้ยังไม่ตรวจ'), facts()['การยืนยันของเภสัชกร']]).toEqual([true, 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย'])
+  expect(text()).not.toMatch(/ปลอดภัย|ถูกต้อง/)
+  // What may be old says neither.
+  replies['/api/products/2/shop'] = ['no answer']
+  await push(edit)
+  await push('บันทึก')
+  expect([text().includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่'), dialog()?.textContent.includes('ยังไม่ตรวจ')]).toEqual([true, false])
+})
+
+test('PRD-01/S34 the condition of the registration is shown only when there is one', async () => {
+  products = [made(1), made(2, { conditionText: 'เงื่อนไขสมมติ' })]
+  await open()
+  await openProduct()
+  expect(text()).not.toContain('เงื่อนไขของทะเบียน')
+  await push('ปิด')
+  await openProduct('Sommut 2')
+  expect(dialog()?.textContent).toContain('เงื่อนไขของทะเบียน ดูให้แน่ว่าร้านนี้ขายได้เงื่อนไขสมมติ')
+})
+
+test('PRD-01/S35 only what is not checked is asked of the server with the other filters, and stays in its order', async () => {
+  products = [made(3, unchecked), made(1), made(2, unchecked)]
+  await open()
+  await choose(field('ชนิด'), 'drug')
+  await click(find('label input'))
+  await settle()
+  expect([searches().at(-1), rows()]).toEqual(['kind=drug&unchecked=true', ['Sommut 3', 'Sommut 2']])
+  await click(find('label input'))
+  await settle()
+  expect([searches().filter((each) => each === 'kind=drug').length > 0, rows().length]).toEqual([true, 3])
 })
 
 test('PRD-01/S20 the details say what is not known, and when ingredients cannot be checked', async () => {
@@ -190,6 +229,8 @@ test('PRD-01/S21 without the right there is what the list says and no button to 
   await openProduct()
   expect([buttons(dialog()), asked.some((path) => /products\/1/.test(path))]).toEqual([['ปิด', 'ปิด'], false])
   expect(facts()).toMatchObject({ ชื่ออังกฤษ: 'Sommut 1', ผู้ผลิต: 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' })
+  expect(document.body.textContent).toContain('เงื่อนไขของทะเบียน: เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้')
+  expect(document.body.textContent).toContain('ไม่ทราบว่าทะเบียนยากับฉลากร่างบอกประเภทยาตรงกันหรือไม่: เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้')
   expect(text()).toContain(cannotCheck)
   await leave()
 

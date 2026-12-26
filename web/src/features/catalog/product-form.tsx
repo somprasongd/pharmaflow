@@ -9,28 +9,34 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { IngredientPicker } from './ingredient-picker'
-import { clean, emptyDetails, isChanged, merge, warningOf } from './product-draft'
+import { clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, warningOf } from './product-draft'
 import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
 import { useChoices } from './queries'
+import { useMayConfirm } from './use-may-confirm'
 import { inTime, loaded, resultOf, searchFor } from './words'
 
 type ProductFormProps = {
   /** As it was when the form opened. Nothing: add one. */
   product?: Product
+  /** Of a new one: what somebody searched for before that. */
+  start?: Partial<ProductDetails>
   /** It may go while the form is open. What was typed stays to be seen. */
   mayEdit: boolean
-  /** The number of the product, and what was sent. */
-  onSaved: (id: number, details: ProductDetails) => void
+  /** Then saving also confirms the kind, the legal class and the ingredients (decided by the owner, 26 Dec 2026). */
+  mayClassify: boolean
+  /** The number of the product, what was sent, and whether that was sent as confirmed. Only the server says whether it is. */
+  onSaved: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onCancel: () => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
-type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean }
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean }
 
-export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductFormProps) {
+export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
   const client = useQueryClient()
   const choices = useChoices()
   const [seen, setSeen] = useState(product)
-  const [draft, setDraft] = useState(product?.details ?? emptyDetails)
+  const [blank] = useState({ ...emptyDetails, ...start })
+  const [draft, setDraft] = useState(product?.details ?? blank)
   const [errors, setErrors] = useState<Errors>({})
   const [message, setMessage] = useState<Message>()
   const [busy, setBusy] = useState(false)
@@ -43,8 +49,18 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
   const sentName = useRef('')
   const form = useRef<HTMLFormElement>(null)
   const said = useRef<HTMLDivElement>(null)
-  const isDirty = isChanged(draft, seen?.details ?? emptyDetails)
-  const warning = warningOf(draft, seen)
+  const isDirty = isChanged(draft, seen?.details ?? blank)
+  const [mayStillConfirm, refuse] = useMayConfirm(mayClassify)
+  const mayConfirm = mayEdit && mayStillConfirm
+  /** The form said that saving confirms. When that changes, somebody reads it before anything is sent. */
+  const [wasOffered, setWasOffered] = useState(false)
+  if (mayConfirm && !wasOffered) {
+    setWasOffered(true)
+    if (message?.noRight) setMessage(undefined)
+  }
+  const missing = missingFrom(draft)
+  const confirm = mayConfirm && !missing
+  const warning = confirm ? undefined : warningOf(draft, seen)
   const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
   const cannotSend = !mayEdit || !!message?.mustLook
 
@@ -72,18 +88,24 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
     }
   }
 
+  function notConfirming(why: string) {
+    setWasOffered(false)
+    setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก', lines: [why, 'กดบันทึกอีกครั้งได้ แต่จะไม่ถือว่าคุณยืนยัน'], noRight: true })
+  }
+
   /** Sends once, and never by itself again. */
   const save = () => run(async () => {
     if (cannotSend) return
+    if (wasOffered && !mayConfirm && !missing) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
     const details = clean(draft)
     setErrors({})
     setMessage(undefined)
     sentName.current = details.tradeName
     setIsUnsure(true)
-    // Saving never confirms: that is another press, by who may.
-    const answer = await (seen ? changeProduct(seen.id, { version: seen.version, confirm: false, details }, { signal: inTime() }) : addProduct({ confirm: false, details }, { signal: inTime() })).catch(() => undefined)
+    // Just what the form said above the button.
+    const answer = await (seen ? changeProduct(seen.id, { version: seen.version, confirm, details }, { signal: inTime() }) : addProduct({ confirm, details }, { signal: inTime() })).catch(() => undefined)
     const { isDone, isUnsure: isUnknown, problem } = resultOf(answer)
-    if (answer && isDone) return onSaved(seen?.id ?? (answer.data as { id: number }).id, details)
+    if (answer && isDone) return onSaved(seen?.id ?? (answer.data as { id: number }).id, details, confirm)
     // A refusal says nothing about what was sent before it.
     setIsUnsure(isUnsure || isUnknown)
     if (isUnknown) {
@@ -93,6 +115,10 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
         : { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ ค้นชื่อนี้ดูก่อน จึงจะเพิ่มได้อีก จะได้ไม่มีสินค้าซ้ำ'], mustLook: true })
     }
     if (problem.code === 'changed') return setMessage({ kind: 'block', title: 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาเทียบก่อน'], mustLook: true })
+    if (problem.code === 'pharmacist_only') {
+      refuse()
+      return notConfirming(problem.message ?? '')
+    }
     const wrong: Errors = problem.code === 'unit_in_use' ? { baseUnit: problem.message ?? '' } : Object.fromEntries((problem.fields ?? []).map(({ field, message: text }) => [field.replace(/^details\./, ''), text]))
     setErrors(wrong)
     const others = Object.entries(wrong).filter(([name]) => !hasField(name)).map(([, text]) => text)
@@ -107,7 +133,7 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
         setSeen(now)
         setIsUnsure(false)
         setDraft(merged)
-        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines })
+        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) || (confirm && !now.checkedAt) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines })
       }
       const q = searchFor(sentName.current)
       // Also what this shop does not sell yet: a new product is there.
@@ -146,7 +172,9 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
                 <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
               </Notice>
             )}
-            {warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
+            {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
+            {mayConfirm && missing && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุ${missing}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
+            {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
             {message && (
               <div ref={said} tabIndex={-1} className="rounded-md">
                 <Notice kind={message.kind} title={message.title} actions={message.mustLook && <Button variant="outline" busy={busy} onClick={() => void look()}>{seen ? 'โหลดค่าตอนนี้' : 'ค้นชื่อนี้ดูก่อน'}</Button>}>

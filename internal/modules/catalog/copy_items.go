@@ -74,7 +74,7 @@ func (s *Service) centralItems(ctx context.Context, who db.Actor, p catalogapi.F
 		for _, i := range items {
 			d := detailsOf(i, nil)
 			one := catalogapi.CentralItem{Id: i.ID, Kind: i.Kind, TradeName: i.TradeName, NameTh: i.NameTh, GenericName: i.GenericName, StrengthText: i.StrengthText, DosageForm: i.DosageForm,
-				Route: i.Route, Manufacturer: i.Manufacturer, RegistrationNo: i.RegistrationNo, LegalClass: i.LegalClass, ConditionText: i.Condition, IngredientsKnown: d.IngredientsKnown, BaseUnit: orNil(d.BaseUnit)}
+				Route: i.Route, Manufacturer: i.Manufacturer, RegistrationNo: i.RegistrationNo, LegalClass: i.LegalClass, RegisteredClass: i.RegisteredClass, LabelClass: i.LabelClass, ClassSources: classSources(i), ConditionText: i.Condition, IngredientsKnown: d.IngredientsKnown, BaseUnit: orNil(d.BaseUnit)}
 			if id, there := copies[i.ID]; there {
 				one.ProductId = &id
 			}
@@ -201,6 +201,7 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 		return catalogapi.CopyRefused, 0, nil
 	}
 	noClass := isDrug(typed) && typed.LegalClass == nil
+	notRegistered := isDrug(typed) && item.RegisteredClass == nil // a draft of a label alone is not enough to sell it
 	confirm = confirm && !noClass
 	d, ids, wrong, err := s.clean(ctx, tx, typed, confirm, *name) // the name may be in Thai
 	if err != nil {
@@ -224,7 +225,7 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 		return "", 0, err
 	}
 	confirm = confirm && !likeDrug // nobody has seen that yet
-	id, err := insertProduct(ctx, q, who, item, d, ids, standing{checked: confirm, likeDrug: likeDrug, waits: !confirm && (noClass || item.Condition != nil)})
+	id, err := insertProduct(ctx, q, who, item, d, ids, standing{checked: confirm, likeDrug: likeDrug, waits: !confirm && (notRegistered || item.Condition != nil)})
 	if db.NoRow(err) { // somebody else was first, and has saved it now
 		id, err = there()
 		return catalogapi.CopyAlreadyThere, id, err
@@ -246,6 +247,21 @@ func findCopies(ctx context.Context, q *catalogdb.Queries, items []int64) (map[i
 		copies[row.ItemID] = row.ID
 	}
 	return copies, err
+}
+
+// classSources says what the two sources of the legal class of an item know.
+func classSources(i drugref.Item) catalogapi.ClassSources {
+	switch {
+	case i.RegisteredClass == nil && i.LabelClass == nil:
+		return catalogapi.ClassUnknown
+	case i.LabelClass == nil:
+		return catalogapi.ClassOnlyRegistration
+	case i.RegisteredClass == nil:
+		return catalogapi.ClassOnlyLabel
+	case *i.RegisteredClass == *i.LabelClass:
+		return catalogapi.ClassAgrees
+	}
+	return catalogapi.ClassDiffers
 }
 
 func baseUnitOf(i drugref.Item) string {

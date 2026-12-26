@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +20,8 @@ const (
 )
 
 // products reads one page of the list of this shop. Everybody who unlocked the device may see it, so it gives nothing
-// that only who edits products needs. page is the number of the last product before it.
+// that only who edits products needs. page is the number of the last product before it,
+// and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
 	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
 	var wrong []problem.Field
@@ -41,9 +43,15 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	}
 	noPage := problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"}
 	if p.Page != nil {
-		after, err := strconv.ParseInt(*p.Page, 10, 64)
+		id, place, hasPlace := strings.Cut(*p.Page, ".")
+		after, err := strconv.ParseInt(id, 10, 64)
 		if ask.After = &after; err != nil {
 			wrong = append(wrong, noPage)
+		} else if hasPlace {
+			n, err := strconv.ParseInt(place, 10, 32)
+			if ask.AfterPlace = new(int32(n)); err != nil {
+				wrong = append(wrong, noPage)
+			}
 		}
 	}
 	if len(wrong) > 0 {
@@ -75,7 +83,10 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	}
 	if len(rows) > productsOnPage {
 		rows = rows[:productsOnPage]
-		out.Next = new(strconv.FormatInt(rows[productsOnPage-1].ID, 10))
+		last := rows[productsOnPage-1]
+		if out.Next = new(strconv.FormatInt(last.ID, 10)); ask.Unchecked {
+			out.Next = new(fmt.Sprintf("%d.%d", last.ID, last.Place))
+		}
 	}
 	out.Products = []catalogapi.ProductToSell{}
 	for _, row := range rows {

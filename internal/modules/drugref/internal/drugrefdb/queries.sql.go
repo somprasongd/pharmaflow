@@ -255,9 +255,18 @@ func (q *Queries) ReadCondition(ctx context.Context, id int64) (*string, error) 
 }
 
 const readItems = `-- name: ReadItems :many
+with renamed as materialized (select t.revision_id, drugref.main_formula(t.formula) as formula from drugref.label_target t
+  where regexp_split_to_array(t.formula, '[|:+]') && (select array_agg(g.code) from drugref.ingredient g where g.merged_into_id is not null))
 select i.id, i.kind, i.status, r.id as revision_id, (select max(n.id) from drugref.release n)::bigint as release_id, coalesce(r.trade_name, '')::text as trade_name, r.name_th, r.generic_name, r.strength_text,
-  r.dosage_form, r.route, r.is_kit, r.has_ingredient, r.ingredients_complete, r.manufacturer, r.registration_no, g.legal_class, g.condition_text
+  r.dosage_form, r.route, r.is_kit, r.has_ingredient, r.ingredients_complete, r.manufacturer, r.registration_no, g.condition_text,
+  c.code as registered_class, coalesce(l.code, '')::text as label_class, coalesce(l.rank > c.rank, false)::boolean as label_is_stricter
 from drugref.item i join drugref.item_revision r on r.id = i.current_revision_id left join drugref.drug_registration g on g.id = i.registration_id
+  left join drugref.legal_class c on c.code = g.legal_class and c.code <> 'unknown' -- "look at the registration" is no class
+  left join lateral (select k.code, k.rank from drugref.item_formula f
+    join lateral (select t.revision_id from drugref.label_target t where t.formula = f.formula union all select renamed.revision_id from renamed where renamed.formula = f.formula) t on true
+    join drugref.content o on o.current_revision_id = t.revision_id and o.withdrawn_at is null
+    join drugref.label b on b.revision_id = t.revision_id join drugref.legal_class k on k.code = b.legal_class and k.code <> 'unknown'
+    where f.item_revision_id = r.id and i.kind = 'drug' order by k.rank desc, k.code limit 1) l on true
 where i.id = any ($1::bigint[]) and i.level = 'product'
 `
 
@@ -278,11 +287,14 @@ type ReadItemsRow struct {
 	IngredientsComplete bool
 	Manufacturer        *string
 	RegistrationNo      *string
-	LegalClass          *string
 	ConditionText       *string
+	RegisteredClass     *string
+	LabelClass          string
+	LabelIsStricter     bool
 }
 
-// As they are now. release: the newest, so nothing that changed before counts as new for a copy.
+// As they are now. label_class: the strictest that the drafts of the labels for this formula and strength say, empty when none does. release: the newest, so nothing that changed before counts as new for a copy.
+// renamed: the labels that still name an ingredient that was merged into another. The formula of an item has the main ones.
 func (q *Queries) ReadItems(ctx context.Context, ids []int64) ([]ReadItemsRow, error) {
 	rows, err := q.db.Query(ctx, readItems, ids)
 	if err != nil {
@@ -309,8 +321,10 @@ func (q *Queries) ReadItems(ctx context.Context, ids []int64) ([]ReadItemsRow, e
 			&i.IngredientsComplete,
 			&i.Manufacturer,
 			&i.RegistrationNo,
-			&i.LegalClass,
 			&i.ConditionText,
+			&i.RegisteredClass,
+			&i.LabelClass,
+			&i.LabelIsStricter,
 		); err != nil {
 			return nil, err
 		}

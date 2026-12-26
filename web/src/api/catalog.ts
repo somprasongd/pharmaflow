@@ -1851,7 +1851,7 @@ export const getCopyCentralItemsUrl = () => {
 }
 
 /**
- * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const copyCentralItems = async (centralItemsCopy: CentralItemsCopy, options?: RequestInit): Promise<copyCentralItemsResponse> => {
@@ -1911,7 +1911,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CopyCentralItemsMutationVariables = {data: CentralItemsCopy}
 
     /**
- * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const useCopyCentralItems = <TError = ProblemResponse,

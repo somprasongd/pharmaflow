@@ -12,11 +12,13 @@ let product: Product | undefined
 let replies: (Reply | Promise<Reply>)[]
 let sent: { path: string; body: ProductAdd & ProductChange }[]
 let asked: string[]
+/** The server finds the name or the registration number of a drug, so a confirmation that comes with a save does not count. */
+let isLikeDrug: boolean
 
 const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
 const one = { code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }
 const drug: ProductDetails = { ...nothing, kind: 'drug', legalClass: 'made-up-class', tradeName: 'Sommut', baseUnit: 'เม็ด', dosageForm: 'made-up-form', ingredientsKnown: 'complete', ingredients: [one] }
-const made = (details: Partial<ProductDetails> = {}, rest: Partial<Product> = {}): Product => ({ id: 1, version: 3, details: { ...drug, ...details }, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null }, ...rest })
+const made = (details: Partial<ProductDetails> = {}, rest: Partial<Product> = {}): Product => ({ id: 1, version: 3, details: { ...drug, ...details }, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null }, ...rest })
 const refused = (status: number, code: string, message: string, fields?: { field: string; message: string }[]): Reply => ({ status, body: { code, message, fields } })
 const register = [{ code: 'ING-90001', name: 'Made-up A', nameTh: null, foundAs: null }, { code: 'ING-90002', name: 'Made-up B', nameTh: 'สมมติ บี', foundAs: 'made-up salt' }]
 
@@ -28,7 +30,7 @@ function answer(url: URL): Reply {
   if (url.pathname === '/api/ingredients') return { status: 200, body: { ingredients: register, hasMore: false } }
   if (url.pathname !== '/api/products') return product ? { status: 200, body: product } : refused(404, 'not_found', 'ไม่พบสินค้านี้')
   const isHere = product && !!product.shop === !url.searchParams.get('status')
-  return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause }] : [] } }
+  return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] : [] } }
 }
 
 beforeEach(() => {
@@ -36,6 +38,7 @@ beforeEach(() => {
   replies = []
   sent = []
   asked = []
+  isLikeDrug = false
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
     if (method !== 'POST') asked.push(path)
@@ -44,7 +47,7 @@ beforeEach(() => {
       const typed = JSON.parse(body) as ProductAdd & ProductChange
       sent.push({ path, body: typed })
       if (!reply) {
-        product = made(typed.details, { version: 4, checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'], ...(!product && { shop: null }) })
+        product = made(typed.details, { version: 4, ...(typed.confirm && isLikeDrug ? { checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['named_like_drug'] } : typed.confirm ? { checkedAt: '2026-12-26T14:05:00Z', checkedBy: 'สมมติ คนใหม่' } : { checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] }), ...(!product && { shop: null }) })
         reply = path === '/api/products' ? { status: 201, body: { id: 1 } } : { status: 204 }
       }
     }
@@ -54,12 +57,12 @@ beforeEach(() => {
 })
 
 const settle = (time = 30) => act(async () => { await new Promise((done) => setTimeout(done, time)) })
-async function open(mayEdit = true) {
+async function open(mayEdit = true, mayClassify = false) {
   const client = new QueryClient()
-  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} /></QueryClientProvider>
+  const page = (may: boolean, classify = mayClassify) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} mayClassify={classify} /></QueryClientProvider>
   const show = await mount(page(mayEdit))
   await settle()
-  return async (may: boolean) => { await show(page(may)); await settle() }
+  return async (may: boolean, classify?: boolean) => { await show(page(may, classify)); await settle() }
 }
 const text = () => document.body.textContent
 const dialogs = () => document.querySelectorAll('[role=dialog]').length
@@ -87,18 +90,21 @@ async function pickIngredient(name: string) {
   await push(name)
 }
 const [add, save, leave, change] = ['เพิ่มสินค้า', 'บันทึกสินค้า', 'ไม่บันทึก', 'แก้ข้อมูลสินค้า']
-async function openChange(rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}) {
+/** The form is behind the search of the central data. */
+const begin = async () => { await push(add); await push('พิมพ์เอง') }
+async function openChange(rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}, mayClassify = false) {
   product = made(details, rest)
-  await open()
+  const show = await open(true, mayClassify)
   await click(find('tbody button'))
   await settle()
   await push(change)
+  return show
 }
 const mustConfirm = 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่'
 
 test('PRD-03/S22 the form starts with nothing chosen, and what is left empty is not known', async () => {
   await open()
-  await push(add)
+  await begin()
   expect(['ชนิด', 'หน่วยฐาน', 'ชื่ออังกฤษ'].map((label) => field(label).value)).toEqual(['', '', ''])
   expect(field('ชนิด').querySelector('option')?.textContent).toBe('ไม่ทราบ')
   expect([labels().some((each) => each.startsWith('ประเภทตามกฎหมาย')), radios(), find<HTMLDetailsElement>('form details').open]).toEqual([false, ['ครบแล้ว', 'รู้ไม่ครบ', 'ไม่ทราบ*', 'ไม่มีตัวยา'], false])
@@ -150,18 +156,81 @@ test('PRD-03/S24 what is wrong stands at its field, also in the part that is fol
   expect([errorAt('หน่วยฐาน'), errorAt('ชื่ออังกฤษ')]).toEqual(['แก้ชื่อหน่วยไม่ได้', undefined])
 })
 
-test('PRD-03/S25 it says before saving that a pharmacist has to confirm again', async () => {
-  await openChange()
-  expect(text()).not.toContain(mustConfirm)
-  await type('ผู้ผลิต', 'โรงงานสมมติ')
-  expect(text()).not.toContain(mustConfirm)
-  for (const [label, value, old] of [['ชื่ออังกฤษ', 'Sommut 2', 'Sommut'], ['ความแรง', '6', '5'], ['หน่วยฐาน', 'แคปซูล', 'เม็ด'], ['ประเภทตามกฎหมาย', '', 'made-up-class'], ['ชนิด', 'other', 'drug']] as const) {
+test.each<[string, Partial<Product>, string]>([
+  ['checked', {}, mustConfirm],
+  ['not checked, but sold', { checkedAt: null, checkedBy: null }, 'บันทึกแล้วต้องให้เภสัชกรยืนยัน'],
+])('PRD-03/S25 it says before saving what stops the sale of a drug: %s', async (_, rest, title) => {
+  await openChange(rest)
+  const stops = () => [text().includes(title), text().includes('ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า'), text().includes('แก้กลับทีหลังไม่พอ')]
+  expect(stops()).toEqual([false, false, false])
+  for (const [label, value, old] of [['ความแรง', '6', '5'], ['ข้อความความแรงบนกล่อง', '6 made up', ''], ['หน่วยฐาน', 'แคปซูล', 'เม็ด'], ['ประเภทตามกฎหมาย', '', 'made-up-class'], ['ชนิด', 'other', 'drug']] as const) {
     await type(label, value)
-    expect([label, text().includes(mustConfirm), text().includes('ขายไม่ได้จนกว่า')]).toEqual([label, true, true])
+    expect([label, ...stops()]).toEqual([label, true, true, true])
     await type(label, old)
-    expect([label, text().includes(mustConfirm)]).toEqual([label, false])
+    expect([label, ...stops()]).toEqual([label, false, false, false])
   }
+  await pick('รู้ไม่ครบ')
+  expect(stops()).toEqual([true, true, true])
   expect(sent).toEqual([])
+})
+
+const uncheckedAgain = 'บันทึกแล้วจะกลับไปขึ้นว่า “ยังไม่ตรวจ”'
+
+test('PRD-03/S25 another field does not stop the sale, but it is not checked any more', async () => {
+  await openChange()
+  await type('ผู้ผลิต', 'โรงงานสมมติ')
+  expect(text()).not.toContain(uncheckedAgain)
+  for (const [label, value, old] of [['ชื่ออังกฤษ', 'Sommut 2', 'Sommut'], ['ชื่อไทย', 'สมมติ', ''], ['ชื่อสามัญ', 'made up', ''], ['เลขทะเบียน', '1A 0/00', ''], ['รูปแบบยา', '', 'made-up-form'], ['ทางให้ยา', 'oral', '']] as const) {
+    await type(label, value)
+    expect([label, text().includes(uncheckedAgain), text().includes('การแก้นี้ไม่ทำให้หยุดขาย'), text().includes('ขายไม่ได้จนกว่า')]).toEqual([label, true, true, false])
+    await type(label, old)
+    expect([label, text().includes(uncheckedAgain)]).toEqual([label, false])
+  }
+})
+
+test('PRD-03/S25 one that is not checked and can be sold stays so with another name', async () => {
+  await openChange({ checkedAt: null, checkedBy: null })
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect([text().includes(uncheckedAgain), text().includes(mustConfirm), text().includes('ขายไม่ได้จนกว่า')]).toEqual([false, false, false])
+})
+
+test('PRD-03/S25 of what is no drug it says that a name or number of a drug still stops the sale', async () => {
+  await openChange({}, { kind: 'food', legalClass: null })
+  await type('ชนิด', 'cosmetic')
+  expect([text().includes(uncheckedAgain), text().includes('เว้นแต่ชื่อหรือเลขทะเบียนตรงกับยา')]).toEqual([true, true])
+  await type('ชนิด', 'drug')
+  expect([text().includes(uncheckedAgain), text().includes(mustConfirm)]).toEqual([false, true])
+})
+
+test('PRD-03/S25 with another name something that had the name of a drug may be sold again', async () => {
+  const [stays, depends] = ['สินค้านี้ขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน']
+  const says = () => [text().includes(stays), text().includes(depends)]
+  const like = { checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false }
+  await openChange({ ...like, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null })
+  expect(says()).toEqual([true, false])
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect(says()).toEqual([false, true])
+  await type('ชนิด', 'drug')
+  expect([says()[1], text().includes('เภสัชกรยืนยัน')]).toEqual([false, true])
+  await push(leave)
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  await begin()
+  await type('ชื่ออังกฤษ', 'Sommut 3')
+  await type('ชนิด', 'food')
+  expect(says()).toEqual([false, true])
+})
+
+test('PRD-03/S25 what was a drug waits for a pharmacist with any name', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['named_like_drug', 'not_confirmed'] }, { kind: 'food', legalClass: null })
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect(text()).toContain('สินค้านี้ขายไม่ได้จนกว่าเภสัชกรจะยืนยัน')
+})
+
+test('PRD-03/S26 a pharmacist sees the condition of the registration before saving confirms it', async () => {
+  await openChange({ conditionText: 'เงื่อนไขสมมติ' }, { legalClass: 'dangerous' }, true)
+  await type('ความแรง', '6')
+  expect([...document.querySelectorAll('form p')].map((each) => each.textContent)).toContain('เงื่อนไขของทะเบียน: เงื่อนไขสมมติ')
 })
 
 test('PRD-03/S25 a drug that nobody confirmed says that it cannot be sold yet', async () => {
@@ -176,20 +245,146 @@ test('PRD-03/S25 a drug that nobody confirmed still waits for a pharmacist witho
   await push(leave)
   await push('ทิ้งที่พิมพ์ไว้')
   await push('ปิด')
-  await push(add)
+  await begin()
   expect([text().includes('ขายไม่ได้จนกว่าจะระบุชนิด'), text().includes('และเภสัชกรยืนยัน')]).toEqual([true, false])
 })
 
-test('PRD-03/S26 saving the form confirms nothing', async () => {
+test('PRD-03/S26 who may not classify drugs confirms nothing by saving', async () => {
   await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true })
   await type('ผู้ผลิต', 'โรงงานสมมติ')
+  expect(text()).not.toContain('ถือว่าคุณยืนยัน')
   await push(save)
   expect(sent.map(({ body }) => body.confirm)).toEqual([false])
 })
 
+const confirming = 'บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต'
+
+test('PRD-03/S26 a pharmacist who saves confirms, and sees what before that', async () => {
+  await openChange({}, { legalClass: 'dangerous' }, true)
+  // Nothing to confirm: somebody did, and nothing is changed.
+  expect(text()).not.toContain('ถือว่าคุณยืนยัน')
+  await type('ความแรง', '6')
+  const above = [...document.querySelectorAll('form p')].map((each) => each.textContent)
+  expect([text().includes(confirming), text().includes(mustConfirm)]).toEqual([true, false])
+  expect(above).toEqual(expect.arrayContaining(['ชนิด: ยา · ประเภทยา: ยาอันตราย', 'ตัวยา: ครบแล้ว, Made-up A 6 mg ต่อ 1 เม็ด', 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']))
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([true])
+  expect([dialogs(), text().includes('ยังไม่ได้ยืนยัน'), text().includes('บันทึกแล้ว · ยืนยันแล้ว โดย สมมติ คนใหม่ เมื่อ 26 ธ.ค. 2569 21:05')]).toEqual([1, false, true])
+})
+
+test('PRD-03/S26 without a kind or a legal class a pharmacist saves without confirming, and it says why', async () => {
+  await open(true, true)
+  await begin()
+  await type('ชื่ออังกฤษ', 'Sommut')
+  expect(text()).toContain('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุชนิด')
+  await type('ชนิด', 'drug')
+  expect([text().includes('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุประเภทยา'), text().includes(confirming)]).toEqual([true, false])
+  await push(add)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([false])
+})
+
+test('PRD-03/S26 what a pharmacist adds is sent as confirmed, and only the server says whether it is', async () => {
+  await open(true, true)
+  await begin()
+  await type('ชื่ออังกฤษ', 'Sommut Food')
+  await type('ชนิด', 'food')
+  expect(text()).toContain(confirming)
+  replies = [{ status: 201, body: { id: 1 } }]
+  await push(add)
+  // It cannot be loaded, and its name may be that of a drug.
+  expect([sent[0]?.body.confirm, fact('ประเภทตามกฎหมาย'), text().includes('เพิ่มแล้ว'), text().includes('ยังไม่ทราบว่ายืนยันแล้วหรือไม่'), text().includes('ยืนยันแล้ว โดย')]).toEqual([true, 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา', true, true, false])
+})
+
+test('PRD-03/S26 a pharmacist sees that it has the name of a drug, or was one, before saying that it is not', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, canSell: false, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null }, true)
+  const [likeDrug, mayBeLike, wasDrug] = ['ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง', 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะยังไม่ถือว่ายืนยัน', 'เคยเป็นยา']
+  const said = () => [likeDrug, mayBeLike, wasDrug].filter((words) => text().includes(words))
+  expect([text().includes('ชนิด: อาหารและเครื่องดื่ม · ประเภทยา: ไม่ใช่ยา'), said()]).toEqual([true, [likeDrug]])
+  // Only the server knows about another name.
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect(said()).toEqual([mayBeLike])
+  await type('ชื่ออังกฤษ', 'Sommut')
+  await type('ชนิด', 'drug')
+  expect(said()).toEqual([])
+})
+
+test('PRD-03/S26 a pharmacist sees that it was a drug, also when it is one until this is saved', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, canSell: false, cannotSellBecause: ['not_confirmed'] }, { kind: 'food', legalClass: null }, true)
+  expect(text()).toContain('เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น')
+  await push(leave)
+  await push('ปิด')
+  await openChange({}, {}, true)
+  expect(text()).not.toContain('เคยเป็นยา')
+  await type('ชนิด', 'food')
+  expect(text()).toContain('เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น')
+})
+
+test('PRD-03/S26 a kind that this page does not know is not called "not a drug"', async () => {
+  await openChange({ checkedAt: null, checkedBy: null }, { kind: 'newer', legalClass: null }, true)
+  expect([text().includes('ชนิด: newer · ประเภทยา: ไม่ทราบ'), text().includes('ประเภทยา: ไม่ใช่ยา')]).toEqual([true, false])
+})
+
+test.each(['add', 'change'])('PRD-03/S35 after an %s that has the name of a drug it says that nothing is confirmed, and a second look confirms', async (how) => {
+  if (how === 'add') {
+    await open(true, true)
+    await begin()
+    await type('หน่วยฐาน', 'ซอง')
+    await type('ชนิด', 'food')
+  } else await openChange({}, { kind: 'food', legalClass: null }, true)
+  await type('ชื่ออังกฤษ', 'Sommut Like')
+  isLikeDrug = true
+  await push(how === 'add' ? add : save)
+  expect([sent.map(({ body }) => body.confirm), dialogs(), text().includes('ยืนยันแล้ว โดย')]).toEqual([[true], 1, false])
+  expect([text().includes(how === 'add' ? 'เพิ่มแล้ว' : 'บันทึกแล้ว'), text().includes('ยังไม่ได้ยืนยัน เพราะชื่อหรือเลขทะเบียนตรงกับยา')]).toEqual([true, true])
+  isLikeDrug = false
+  await push('ยืนยันชนิดและประเภทยา')
+  expect(text()).toContain('ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง')
+  await push('ยืนยันตามที่เห็น')
+  expect([sent.length, text().includes('ยืนยันแล้ว โดย สมมติ คนใหม่'), text().includes('ยังไม่ได้ยืนยัน เพราะ')]).toEqual([2, true, false])
+})
+
+test('PRD-03/S26 a pharmacist who takes the class of a confirmed drug away sees that no shop can sell it', async () => {
+  await openChange({}, {}, true)
+  await type('ประเภทตามกฎหมาย', '')
+  expect([text().includes('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุประเภทยา'), text().includes('ทุกสาขาขายไม่ได้จนกว่าจะระบุประเภทยาและเภสัชกรยืนยัน')]).toEqual([true, true])
+})
+
+test('PRD-03/S26 when the right to classify goes before the press, nothing is saved until it is pressed again', async () => {
+  const show = await openChange({}, {}, true)
+  await type('ความแรง', '6')
+  await show(true, false)
+  await push(save)
+  expect([sent, text().includes('ยังไม่ได้บันทึก'), text().includes('สิทธิ์จัดประเภทยาของคุณถูกถอน'), field('ความแรง').value]).toEqual([[], true, true, '6'])
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([false])
+})
+
+test('PRD-03/S26 who gets the right back can confirm again without opening it anew', async () => {
+  const show = await openChange({}, {}, true)
+  await type('ความแรง', '6')
+  replies = [refused(403, 'pharmacist_only', 'ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ')]
+  await push(save)
+  await show(true, false)
+  await show(true, true)
+  expect([text().includes(confirming), text().includes('จะไม่ถือว่าคุณยืนยัน')]).toEqual([true, false])
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([true, true])
+})
+
+test('PRD-03/S26 when the right to classify goes, nothing is confirmed, and it can be saved without that', async () => {
+  const show = await openChange({}, {}, true)
+  await type('ความแรง', '6')
+  replies = [refused(403, 'pharmacist_only', 'ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ')]
+  await push(save)
+  expect([text().includes('ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ'), text().includes(confirming), text().includes(mustConfirm), field('ความแรง').value]).toEqual([true, false, true, '6'])
+  await show(true, false)
+  await push(save)
+  expect(sent.map(({ body }) => body.confirm)).toEqual([true, false])
+})
+
 test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')], ['503', refused(503, 'busy', 'ระบบไม่ว่าง')]])('PRD-03/S27 after %s it may be there already, so it is looked for before it is added again', async (_, reply) => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   replies = [reply]
   await push(add)
@@ -208,7 +403,7 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
 
 test('PRD-03/S27 after no answer, closing the form does not say that nothing was added', async () => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   replies = ['no answer']
   await push(add)
@@ -232,7 +427,7 @@ test('PRD-03/S27 after no answer, closing the form does not say that nothing was
 
 test('PRD-03/S27 a second press while it is sent does nothing', async () => {
   await open()
-  await push(add)
+  await begin()
   await act(async () => { button(add).click(); button(add).click() })
   await settle()
   expect(sent).toHaveLength(1)
@@ -284,7 +479,7 @@ test('PRD-03/S29 it asks before what was typed is thrown away', async () => {
 
 test('PRD-03/S30 who may add opens what they added, and others have no button', async () => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   await push(add)
   expect([dialogs(), text().includes('เพิ่มแล้ว'), names().includes('เปิดขายในสาขานี้')]).toEqual([1, true, true])
@@ -300,7 +495,7 @@ test('PRD-03/S30 without the right there is no button to add or change', async (
 
 test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not sent', async () => {
   const show = await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   await show(false)
   await push(add)
@@ -309,7 +504,7 @@ test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not
 
 test('PRD-03/S30 when the right goes while it is sent, it says what came of it', async () => {
   const show = await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   let release: ((reply: Reply) => void) | undefined
   const held = () => { replies = [new Promise((done) => { release = done })] }
@@ -343,7 +538,7 @@ const fact = (name: string) => [...document.querySelectorAll('dt')].find((each) 
 
 test('PRD-03/S30 what was just added is not called "not a drug" while the server has not said so', async () => {
   await open()
-  await push('เพิ่มสินค้า')
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut Food')
   await type('ชนิด', 'food')
   await type('หน่วยฐาน', 'ซอง')

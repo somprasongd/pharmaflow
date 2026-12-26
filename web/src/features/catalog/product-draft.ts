@@ -1,7 +1,7 @@
 import type { Product, ProductChoices, ProductDetails, ProductIngredient } from '@/api/api.gen.schemas'
 import { UNKNOWN } from '@/ui/unknown'
 import { nameIn } from './queries'
-import { kindOf, legalClassOf, strengthOf } from './words'
+import { bothClasses, kindOf, legalClassOf, strengthOf } from './words'
 
 export const emptyDetails: ProductDetails = {
   kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false,
@@ -26,11 +26,12 @@ export const isChanged = (d: ProductDetails, from: ProductDetails) => !same(clea
 type Part = { label: string; of: (d: ProductDetails) => Partial<ProductDetails>; inWords: (d: ProductDetails, choices?: ProductChoices) => string }
 const text = (key: 'tradeName' | 'nameTh' | 'genericName' | 'strengthText' | 'manufacturer' | 'registrationNo' | 'baseUnit', label: string): Part =>
   ({ label, of: (d) => ({ [key]: d[key] }), inWords: (d) => d[key] || UNKNOWN })
+const kindPart: Part = { label: 'ชนิดและประเภทตามกฎหมาย', of: ({ kind, legalClass }) => ({ kind, legalClass }), inWords: (d) => (d.kind === 'drug' ? `ยา · ${legalClassOf(d, [])}` : kindOf(d)) }
+const ingredientsPart: Part = { label: 'ตัวยา', of: ({ ingredientsKnown, ingredients }) => ({ ingredientsKnown, ingredients }), inWords: (d) => [known[d.ingredientsKnown], ...d.ingredients.map((each) => `${each.name} ${strengthOf(each, d.baseUnit)}`)].join(', ') }
 const parts: Part[] = [
-  text('tradeName', 'ชื่ออังกฤษ'), text('nameTh', 'ชื่อไทย'),
-  { label: 'ชนิดและประเภทตามกฎหมาย', of: ({ kind, legalClass }) => ({ kind, legalClass }), inWords: (d) => (d.kind === 'drug' ? `ยา · ${legalClassOf(d, [])}` : kindOf(d)) },
+  text('tradeName', 'ชื่ออังกฤษ'), text('nameTh', 'ชื่อไทย'), kindPart,
   text('baseUnit', 'หน่วยฐาน'),
-  { label: 'ตัวยา', of: ({ ingredientsKnown, ingredients }) => ({ ingredientsKnown, ingredients }), inWords: (d) => [known[d.ingredientsKnown], ...d.ingredients.map((each) => `${each.name} ${strengthOf(each, d.baseUnit)}`)].join(', ') },
+  ingredientsPart,
   text('genericName', 'ชื่อสามัญ'), text('strengthText', 'ความแรงตามกล่อง'),
   { label: 'รูปแบบยา', of: ({ dosageForm }) => ({ dosageForm }), inWords: (d, choices) => nameIn(choices?.dosageForms, d.dosageForm) },
   { label: 'ทางให้ยา', of: ({ route }) => ({ route }), inWords: (d, choices) => nameIn(choices?.routes, d.route) },
@@ -51,15 +52,43 @@ export function merge(typed: ProductDetails, before: ProductDetails, now: Produc
   return { merged, lines }
 }
 
-/** What saving does to the sale. Said before it is saved. The server decides again. */
+/** Of a drug only a confirmation ends the wait after one of these was changed, not the old value (docs/adr/0038). */
+const gated = ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit }: ProductDetails) => ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit })
+
+/** What the server compares with the drugs of the central data. */
+const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
+
+/** What saving without confirming does to the sale. Said before it is saved. The server decides again. */
 export function warningOf(typed: ProductDetails, seen?: Product): { title: string; text: string } | undefined {
   const d = clean(typed)
-  // Everything but the manufacturer is what a pharmacist confirmed.
-  const isAgain = !!seen?.checkedAt && isChanged({ ...typed, manufacturer: null }, { ...seen.details, manufacturer: null })
-  if (seen?.checkedAt && !isAgain) return undefined
-  // Also what was a drug until now, and what has the name of one.
-  const waits = [d.kind, seen?.details.kind].includes('drug') || !!seen?.cannotSellBecause.some((code) => code === 'not_confirmed' || code === 'named_like_drug')
+  const old = seen && clean(seen.details)
+  const isDrug = d.kind === 'drug' || old?.kind === 'drug'
+  const stops = !!old && !seen.needsPharmacist && isDrug && !same(gated(d), gated(old))
+  // Whether something else has the name of a drug is found out again with every save. That alone is no wait for a pharmacist.
+  const isNamedAnew = !!d.kind && !isDrug && !seen?.cannotSellBecause.includes('not_confirmed') && !(old && same(called(d), called(old)))
+  const waits = stops || (!isNamedAnew && (seen ? seen.needsPharmacist : isDrug))
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
-  if (isAgain) return { title: 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่', text: until ? `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until}` : 'ระหว่างนั้นยังขายได้ เว้นแต่ชื่อตรงกับยา' }
-  return until ? { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' } : undefined
+  if (stops) return { title: `บันทึกแล้วต้องให้เภสัชกรยืนยัน${seen.checkedAt ? 'ใหม่' : ''}`, text: `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until} แก้กลับทีหลังไม่พอ` }
+  if (until) return { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' }
+  if (isNamedAnew && !seen?.checkedAt) return { title: 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'โปรแกรมเทียบให้ตอนบันทึก' }
+  // Everything but the manufacturer is what a pharmacist confirmed.
+  if (!old || !seen.checkedAt || same({ ...d, manufacturer: null }, { ...old, manufacturer: null })) return undefined
+  return { title: 'บันทึกแล้วจะกลับไปขึ้นว่า “ยังไม่ตรวจ”', text: `การแก้นี้ไม่ทำให้หยุดขาย${isDrug ? '' : ' เว้นแต่ชื่อหรือเลขทะเบียนตรงกับยา'}` }
+}
+
+/** What has to be filled in before a pharmacist can say that it is right. */
+export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => (!kind ? 'ชนิด' : kind === 'drug' && !legalClass ? 'ประเภทยา' : undefined)
+/** What a pharmacist confirms by saving, as it will be saved. What to be careful with is first: a long list of ingredients may have to be scrolled. */
+export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
+  const d = clean(typed)
+  const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (seen?.classConflict) lines.unshift(`ประเภทยาไม่ตรงกัน ${bothClasses(seen.classConflict.registration, seen.classConflict.label)}`)
+  if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)
+  if (d.kind === 'drug') return lines
+  const isSame = !!seen && same(called(d), called(clean(seen.details)))
+  if (seen?.details.kind === 'drug' || seen?.cannotSellBecause.includes('not_confirmed')) lines.unshift('เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น')
+  // Of another name only the server knows, and then this save does not count as a confirmation.
+  if (isSame && seen.cannotSellBecause.includes('named_like_drug')) lines.unshift('ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง ดูให้แน่ว่าไม่ใช่ยา')
+  else if (!isSame || !seen.checkedAt) lines.unshift('ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะยังไม่ถือว่ายืนยัน ต้องดูแล้วกดยืนยันอีกครั้ง')
+  return lines
 }

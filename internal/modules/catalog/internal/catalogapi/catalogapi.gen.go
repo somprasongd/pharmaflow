@@ -43,6 +43,33 @@ func (e CannotSell) Valid() bool {
 	}
 }
 
+// Defines values for ClassSources.
+const (
+	ClassAgrees           ClassSources = "agrees"
+	ClassDiffers          ClassSources = "differs"
+	ClassOnlyLabel        ClassSources = "only_label"
+	ClassOnlyRegistration ClassSources = "only_registration"
+	ClassUnknown          ClassSources = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ClassSources enum.
+func (e ClassSources) Valid() bool {
+	switch e {
+	case ClassAgrees:
+		return true
+	case ClassDiffers:
+		return true
+	case ClassOnlyLabel:
+		return true
+	case ClassOnlyRegistration:
+		return true
+	case ClassUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CopyResult.
 const (
 	CopyAdded           CopyResult = "added"
@@ -165,6 +192,9 @@ type CentralItem struct {
 	// BaseUnit Null: somebody has to say it to copy this
 	BaseUnit *string `json:"baseUnit"`
 
+	// ClassSources What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
+	ClassSources ClassSources `json:"classSources"`
+
 	// ConditionText Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy
 	ConditionText *string `json:"conditionText"`
 	DosageForm    *string `json:"dosageForm"`
@@ -177,16 +207,22 @@ type CentralItem struct {
 	// Kind As in ProductDetails
 	Kind string `json:"kind"`
 
-	// LegalClass A draft that no pharmacist has checked
+	// LabelClass What the draft of the label for this formula and strength says
+	LabelClass *string `json:"labelClass"`
+
+	// LegalClass What a copy gets: the stricter of the next two. A draft that no pharmacist has checked
 	LegalClass   *string `json:"legalClass"`
 	Manufacturer *string `json:"manufacturer"`
 	NameTh       *string `json:"nameTh"`
 
 	// ProductId The product of the group that is a copy of this already. Null: there is none
-	ProductId      *int64  `json:"productId"`
-	RegistrationNo *string `json:"registrationNo"`
-	Route          *string `json:"route"`
-	StrengthText   *string `json:"strengthText"`
+	ProductId *int64 `json:"productId"`
+
+	// RegisteredClass What the registration says
+	RegisteredClass *string `json:"registeredClass"`
+	RegistrationNo  *string `json:"registrationNo"`
+	Route           *string `json:"route"`
+	StrengthText    *string `json:"strengthText"`
 
 	// TradeName In Thai when the registration has no English one
 	TradeName string `json:"tradeName"`
@@ -232,6 +268,18 @@ type CentralItemsCopy struct {
 	// SellHere true: this shop has all of them from now on, also those that the group had already
 	SellHere bool `json:"sellHere"`
 }
+
+// ClassConflict defines model for ClassConflict.
+type ClassConflict struct {
+	// Label The one that the draft of the label says
+	Label string `json:"label"`
+
+	// Registration The legal class that the registration says
+	Registration string `json:"registration"`
+}
+
+// ClassSources What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
+type ClassSources string
 
 // CopyResult base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself
 type CopyResult string
@@ -299,6 +347,9 @@ type Product struct {
 
 	// CheckedBy The name of who confirmed it, as it is now. Null: nobody has
 	CheckedBy *string `json:"checkedBy"`
+
+	// ClassConflict Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since
+	ClassConflict *ClassConflict `json:"classConflict"`
 
 	// ConditionText Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy
 	ConditionText *string `json:"conditionText"`
@@ -585,7 +636,7 @@ type ListProductsParams struct {
 	// Status Without it: all that this shop has, also what is suspended
 	Status *ProductStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Unchecked true: only what no pharmacist has checked as it is now, the strictest legal class first
+	// Unchecked true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first
 	Unchecked *bool `form:"unchecked,omitempty" json:"unchecked,omitempty"`
 
 	// Page next of the answer before, with the same filters
