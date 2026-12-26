@@ -70,7 +70,7 @@ beforeEach(() => {
     if (typed) meanwhile?.()
     const reply = replies[url.pathname]?.shift() ?? answer(url, typed)
     const text = reply === 'no answer' || reply.body === undefined ? null : JSON.stringify(reply.body)
-    await late[url.searchParams.get('q') ?? '']
+    if (method !== 'POST') await late[url.searchParams.get('q') ?? '']
     if (signal?.aborted) throw signal.reason
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(text, { status: reply.status })
@@ -355,17 +355,23 @@ test('PRD-01/S21 a form that is open when the right goes says that nothing was s
   expect([text().includes('ยังไม่ได้บันทึก คุณไม่มีสิทธิ์ทำรายการนี้'), text().includes('ที่คุณพิมพ์ ที่เก็บ: B-1')]).toEqual([true, true])
 })
 
-test('PRD-01/S21 what is on its way when the right goes still says what came of it', async () => {
+test.for(['is sent', 'is loaded again'])('PRD-01/S21 what is on its way when the right goes still says what came of it: it %s', async (moment) => {
   const page = await open()
   await openProduct()
   await push(suspend)
   await choose(field('เหตุผล'), 'เหตุผลสมมติ')
   let release: (() => void) | undefined
+  let load: (() => void) | undefined
   hold = new Promise((done) => { release = done })
   await push(suspend)
-  await page.show(false)
+  late[''] = new Promise((done) => { load = done }) // so the screen is drawn between the two answers
+  if (moment === 'is sent') await page.show(false)
   expect(text()).not.toContain('ยังไม่ได้บันทึก')
   release?.()
+  await settle()
+  if (moment !== 'is sent') await page.show(false)
+  expect(text()).not.toContain('ยังไม่ได้บันทึก')
+  load?.()
   await settle()
   expect([document.querySelectorAll('[role=dialog]').length, text().includes('ระงับขายแล้ว'), text().includes('ยังไม่ได้บันทึก')]).toEqual([1, true, false])
 })

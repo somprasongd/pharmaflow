@@ -71,17 +71,21 @@ export function ProductDialog({ row, isCurrent, mayEdit, focusAfter, onClose: le
   async function send(request: Promise<{ status: number; data: unknown }>, what: string, typed: string): Promise<FieldProblem[] | undefined> {
     setIsSending(true)
     const answer = await request.catch(() => undefined)
-    setIsSending(false)
     const problem = (answer?.data ?? {}) as Partial<Problem>
     const isDone = !!answer && answer.status < 300
     const isUnsure = !isDone && (!answer || answer.status >= 500 || !problem.message)
-    if (!isDone && !isUnsure && problem.fields?.length) return problem.fields
+    if (!isDone && !isUnsure && problem.fields?.length) {
+      setIsSending(false)
+      return problem.fields
+    }
     if (isUnsure) {
       setMustLook(true)
       if (!isGone.current) void lookAtList()
     } else await look()
     if (isDone) setDone(what)
     else setOutcome({ isUnsure, typed, title: isUnsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : problem.code === 'changed' ? 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก' : `ยังไม่ได้บันทึก ${problem.message}` })
+    // Together: a form that is still open with nothing on its way would say that nothing was saved.
+    setIsSending(false)
     setAsking(undefined)
   }
 
