@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseDiff, weakened } from './guard.mjs'
 import { repo } from './gate-repo.mjs'
-import { impact, importsOf } from './impact.mjs'
+import { goPackages, impact, importsOf, namedInGo, readGoPackages } from './impact.mjs'
 import { forbiddenFiles, licensedOrPersonal, namePattern } from './publish.mjs'
 import { root } from './run.mjs'
 import { checkScenarios } from './scenarios.mjs'
@@ -45,6 +45,43 @@ test('gate/S2 a module reaches its own screen, the screens on its API, and its c
   const r = of('internal/modules/stock/lots.go')
   assert.deepEqual(r.screens, { all: ['purchase', 'stock'], smoke: ['sale'] })
   assert.equal(r.full, false)
+})
+
+const goCode = new Map(Object.entries({
+  db: [[], ['internal/platform/db'], []],
+  'internal/platform/db': [['db'], [], []],
+  'internal/platform/db/dbtest': [['internal/platform/db'], [], ['./']],
+  'internal/modules/stock': [['internal/platform/db'], ['internal/platform/db/dbtest'], ['docs/rights.md', 'test/cases']],
+  'internal/modules/sale': [['internal/modules/stock'], [], []],
+  'internal/modules/report': [[], ['internal/platform/db/dbtest'], []],
+  'internal/modules/plain': [[], [], []],
+  'internal/server': [['internal/modules/sale', 'internal/modules/plain'], [], []],
+}).map(([dir, [code, tests, names]]) => [dir, { code: new Set(code), tests: new Set(tests), names: new Set(names) }]))
+const goOf = (...files) => goPackages(files, goCode).toString().replaceAll('internal/', '').replaceAll('modules/', '')
+
+test('gate/S51 only the Go packages that a change can reach are tested', () => {
+  assert.equal(goOf('internal/modules/plain/a.go'), 'plain,server')
+  assert.equal(goOf('internal/modules/stock/lots.go'), 'sale,stock,server', 'callers of callers')
+  assert.equal(goOf('internal/modules/stock/lots_test.go'), 'stock', 'nobody calls a test')
+  assert.equal(goOf('internal/modules/stock/internal/stockdb/queries.sql', 'internal/modules/plain/testdata/a.json'), 'plain,sale,stock,server')
+  assert.equal(goOf('internal/platform/db/dbtest/new.go'), 'report,stock,platform/db/dbtest', 'whoever uses it in a test, and not their callers')
+  assert.equal(goOf('db/migrations/00012_stock_a.sql'), 'db,report,sale,stock,platform/db,platform/db/dbtest,server', 'every package with a database')
+  assert.equal(goOf('docs/rights.md'), 'stock', 'a document that a test names')
+  assert.equal(goOf('test/cases/a.json'), 'stock', 'a file in a folder that a test names')
+  assert.equal(goOf('docs/a.md', 'web/src/a.tsx', 'tools/run.mjs', 'CLAUDE.md', '.golangci.yml', 'tools/boundaries/boundaries.go'), '')
+  for (const file of ['go.mod', 'compose.yaml', 'Makefile', 'something/new.txt', 'internal/gone/a.go']) assert.equal(goOf(file, 'docs/a.md'), 'all', file)
+})
+
+test('gate/S51 the packages are read from the code of this repo, for both systems and with the files that tests name', (t) => {
+  const r = repo(t)
+  r.write('internal/a/a.go', 'package a\n')
+  r.write('internal/b/b_windows.go', 'package b\n\nimport _ "github.com/somprasongd/pharmaflow/internal/a"\n')
+  r.write('internal/b/b_linux.go', 'package b\n')
+  r.write('internal/b/b_test.go', 'package b_test\n\nimport _ "github.com/somprasongd/pharmaflow/internal/c"\n\nconst document = "../../docs/a.md"\n')
+  r.write('internal/c/c.go', 'package c\n')
+  const packages = readGoPackages(r.root)
+  assert.deepEqual([['internal/a/a.go'], ['internal/c/c.go'], ['docs/a.md'], ['docs/b.md']].map((f) => goPackages(f, packages)), [['internal/a', 'internal/b'], ['internal/b', 'internal/c'], ['internal/b'], []])
+  assert.deepEqual(['docs/a.md', 'docs/b.md'].map(namedInGo(packages)), [true, false])
 })
 
 test('gate/S2 a migration belongs to the module in its name', () => {

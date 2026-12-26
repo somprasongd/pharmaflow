@@ -7,12 +7,12 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { saysGenerated } from './claimed.mjs'
 import { parseDiff, weakened } from './guard.mjs'
-import { impact, isGenerated, readGoImports, readWebImports } from './impact.mjs'
+import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackages, readWebImports } from './impact.mjs'
 import { govulncheck } from './pinned.mjs'
 import { publishable } from './publish.mjs'
 import { git, refuse, Refused, root as here, run } from './run.mjs'
-import { checks, memory, reads, today, untouched } from './steps.mjs'
-import { unstable, webTests } from './web-tests.mjs'
+import { checks, memory, reads, seenByWeb, today, untouched } from './steps.mjs'
+import { isWebTest, unstable, webTests } from './web-tests.mjs'
 
 // The Git tree of the files as they are now, committed or not. The real index is left alone.
 export function treeOf(root) {
@@ -236,6 +236,9 @@ export function gatesFor(root, change, needs, remember, does = real) {
   const dist = (f) => /(^|\/)dist\//.test(f)
   const all = does.checks(root)
   const left = untouched(all, change.changed)
+  const goTests = needs.go ?? []
+  const texts = remember.files.filter((f) => isWebTest(f) && existsSync(join(root, f))).map((f) => readFileSync(join(root, f), 'utf8'))
+  const webSees = change.changed.some((f) => seenByWeb(f) || texts.some((text) => text.includes(f)))
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
     [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
@@ -246,9 +249,10 @@ export function gatesFor(root, change, needs, remember, does = real) {
       left.length > 0 && { name: 'การทดสอบของเครื่องมือที่ไม่ได้รัน', run: () => `ไม่ได้รัน ${left.length} ไฟล์ เพราะงานนี้ไม่ได้แก้ไฟล์ที่การทดสอบเหล่านี้อ่าน: ${left.map((c) => c.name).join(', ')}` },
     ].filter(Boolean),
     [
-      !needs.docsOnly && step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
-      // Also after a change in documents alone, and again after a change in any file: a web test may read it.
-      step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
+      goTests.length > 0 && step('การทดสอบ Go', (f) => reads.go(f) || needs.goNames?.(f), () => does.goTests(root, remember.key('name of the Go results', () => false), needs.go), needs.go),
+      // Again after a change in any file: a web test may read it.
+      webSees && step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
+      (!goTests.length || !webSees) && { name: 'การทดสอบที่ไม่ได้รัน', run: () => `งานนี้ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: ${[!goTests.length && 'Go', !webSees && 'เว็บ'].filter(Boolean).join(' และ ')}` },
       !needs.docsOnly && step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
     ].filter(Boolean),
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
@@ -261,11 +265,11 @@ const real = {
   webTests,
   vulnerabilities,
   generate: (root) => run(root, process.execPath, ['tools/gen.mjs']),
-  goTests: async (root, name) => {
-    const lines = (await run(root, process.execPath, ['tools/test.mjs', name])).split(/\r?\n/)
+  goTests: async (root, name, some) => {
+    const lines = (await run(root, process.execPath, ['tools/test.mjs', name, ...(some === 'all' ? [] : some.map((p) => `./${p}`))])).split(/\r?\n/)
     const packages = lines.filter((l) => /^ok\s/.test(l))
     const kept = packages.filter((l) => l.endsWith('(cached)')).length
-    return [`รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`, ...lines.filter((l) => l.startsWith('ข้าม '))].join('\n')
+    return [`${some === 'all' ? 'ทุกแพ็กเกจ' : `เฉพาะที่งานนี้กระทบ: ${some.join(', ')}`}`, `รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`, ...lines.filter((l) => l.startsWith('ข้าม '))].join('\n')
   },
   build: async (root) => { await run(root, 'make', ['build']) },
 }
@@ -298,6 +302,9 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   }
   const imports = { goImports: readGoImports(root), webImports: readWebImports(root) }
   const needs = (does?.impact ?? impact)(change.changed, imports)
+  const packages = readGoPackages(root)
+  needs.go = goPackages(change.changed, packages)
+  needs.goNames = namedInGo(packages)
   needs.generate ||= change.changed.some((f) => !f.startsWith('spikes/') && saysGenerated(root, f))
   const diff = git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])
   const old = await judgedByMain(root, change, diff, imports)
