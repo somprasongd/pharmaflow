@@ -127,7 +127,7 @@ export function Shell({ groups, path, person, tasks, children }: ShellProps) {
         {groups.flatMap((group) => group.pages).filter((page) => page.path in bottomPages).map((page) => (
           <PageLink key={page.path} page={page} current={path} text={bottomPages[page.path]} className={`relative ${bottomItem}`}>
             {page.path === '/tasks' && (tasks === null || !!tasks) && (
-              <span className="absolute top-0.5 left-1/2 ml-1.5 min-w-5 rounded-full bg-action px-1 text-center text-xs text-action-foreground tabular-nums">
+              <span className="absolute top-0.5 left-1/2 ml-2 min-w-5 rounded-full bg-action px-1 text-center text-xs text-action-foreground tabular-nums">
                 {tasks === null ? <><span aria-hidden>?</span><span className="sr-only"> ไม่ทราบจำนวน</span></> : <>{tasks}<span className="sr-only"> เรื่อง</span></>}
               </span>
             )}
