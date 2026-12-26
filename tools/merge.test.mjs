@@ -30,6 +30,11 @@ test('merge/S2 every reviewer has to be done with this code', async (t) => {
   await stopped(w, /:\nsecurity-reviewer: ยังไม่มีผล/)
   w.reviewed('สรุป: ต้องแก้ 2 · จดไว้ 0\n', ['security-reviewer'])
   await stopped(w, /security-reviewer: ยังมีข้อที่ต้องแก้ 2 ข้อ/)
+  // The number that the reviewer gives is not that of the findings in the report.
+  w.reviewed(`ต้องแก้ 1: a.go:1 ผิด\n**ต้องแก้ 2:** b.go:2 ผิด\n${passed}`, ['security-reviewer'])
+  await stopped(w, /security-reviewer: จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ 0 ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" 2 บรรทัด ใน /)
+  w.reviewed('ต้องแก้ 1: a.go:1 ผิด\nสรุป: ต้องแก้ 2 · จดไว้ 0\n', ['security-reviewer'])
+  await stopped(w, /ยังมีข้อที่ต้องแก้ 2 ข้อ · จำนวนไม่ตรงกัน .* 1 บรรทัด ใน /)
   w.reviewed()
   w.write('internal/modules/sale/sale.go', 'package sale\n\nconst A = 1\n')
   w.commit('one more line')
@@ -74,6 +79,10 @@ test('merge/S13 what GitHub found last in main is told and stops nothing', async
   const say = (...runs) => resultOfMain(() => JSON.stringify(runs))
   assert.match(say(run(8, 'success'), run(7, 'failure')), /ผ่าน: PR #8 https:\/\/github\.test\/runs\/8$/)
   assert.match(say(run(9, '', 'in_progress'), run(8, 'cancelled'), run(7, 'failure'), run(6, 'success')), /^เตือน: .*ไม่ผ่าน \(failure\): PR #7 https:\/\/github\.test\/runs\/7 · มีผลใหม่กว่าที่ยังรันอยู่/)
+  for (const nothing of ['cancelled', 'skipped', 'neutral', 'stale']) {
+    assert.match(say(run(8, nothing), run(7, 'failure')), /^เตือน: .*PR #7 /, nothing)
+    assert.match(say(run(8, nothing)), /^ไม่ทราบผลตรวจของ main/, nothing)
+  }
   assert.match(say(run(8, 'timed_out')), /ไม่ผ่าน/)
   assert.match(say({ ...run(8, 'failure'), displayTitle: 'Fix main' }), /"Fix main" https/)
   for (const text of [say(), say(run(9, '', 'queued')), resultOfMain(() => 'no'), resultOfMain(() => { throw new Error('away') })]) assert.match(text, /^ไม่ทราบผลตรวจของ main/)

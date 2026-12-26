@@ -25,8 +25,10 @@ function repositories(folder, top = folder) {
   return all.filter((f) => f.isDirectory() && f.name !== '.git').flatMap((f) => repositories(join(folder, f.name), top))
 }
 
+/** For what is only told: GitHub answers in this time, or nobody can tell. */
+export const soon = { timeout: 15_000 }
 /** The boxes of an issue on GitHub, or undefined when nobody can tell. */
-export const boxesOf = (gh, issue) => quietly(() => boxesIn(JSON.parse(gh(['issue', 'view', issue, '--json', 'body'])).body))
+export const boxesOf = (gh, issue) => quietly(() => boxesIn(JSON.parse(gh(['issue', 'view', issue, '--json', 'body'], soon)).body))
 
 /** The boxes that are still open, from the issues that the text of the PR names. Has to be read before the folder goes. */
 function open(folder, gh) {

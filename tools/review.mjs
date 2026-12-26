@@ -35,7 +35,11 @@ export function openIn(report) {
 }
 
 const linesOf = (text) => text.split(/\r\n|[\n\r\u2028\u2029]/)
-const plain = (text) => text.replace(/\p{C}/gu, ' ').trim()
+/** On one line, and without what a terminal takes for an order. */
+export const plain = (text) => text.replace(/\p{C}/gu, ' ').trim()
+
+/** How many lines of a report start a finding that is open. */
+export const pointLines = (report) => linesOf(report ?? '').filter((l) => /^[\s*_#-]*ต้องแก้ \d+:/.test(l)).length
 
 /** The findings that a report leaves open, or undefined unless there are as many as its last line says. */
 export function pointsIn(report) {
@@ -85,8 +89,8 @@ const names = (text) => text.split('\0').filter(Boolean)
 /**
  * The last version of this branch that every reviewer of this job wrote and closed a whole report about: only what came
  * after it is new to them. A version that one of them missed does not count. why: there is none, so all of it has to be read.
- * reports: the newest of each reviewer that can be read. replaced: the newest one is about a version that is not in the
- * branch any more.
+ * reports: of each reviewer the newest one that is closed, and the drafts after it. replaced: the same, about versions
+ * that are not in the branch any more.
  */
 function lastRound(root, main, { base, tree }, now) {
   const rounds = git(root, ['log', '--first-parent', '--format=%H %T', `${base}..HEAD`]).split('\n').filter(Boolean).map((line) => {
@@ -98,16 +102,17 @@ function lastRound(root, main, { base, tree }, now) {
   const all = [...now, ...rounds.flatMap((round) => round.reports.map((r) => r.who))]
   const inBranch = new Set(rounds.flatMap((round) => round.reports.map((r) => r.file)))
   const replaced = newestReports(root, { base, tree }).filter(({ file }) => !inBranch.has(file))
-  const newest = new Map()
+  const newest = []
   let why
   for (const { reports, ...round } of rounds) {
     const closed = []
     for (const { who, file } of reports) {
       const report = readFileSync(join(root, file), 'utf8')
       const points = pointsIn(report)
-      if (closedBy(report, who)) closed.push(who)
+      const isClosed = closedBy(report, who)
+      if (isClosed) closed.push(who)
       if (!points) why ??= `อ่านข้อที่ต้องแก้ใน ${file} ไม่ได้`
-      if (!newest.has(who)) newest.set(who, { who, file, points })
+      if (!newest.some((r) => r.who === who && r.isClosed)) newest.push({ who, file, points, isClosed })
     }
     if (!all.every((who) => closed.includes(who))) continue
     if (why) break
@@ -116,19 +121,26 @@ function lastRound(root, main, { base, tree }, now) {
     if (why) break
     // A picture of main that the job took out is in neither version, so it only differs from the two joined.
     const changed = [round.tree, joined.tree].filter(Boolean).flatMap((from) => names(git(root, ['diff', '--name-only', '--no-renames', '-z', from, tree])))
-    return { tree: round.tree, reports: [...newest.values()], replaced, pictures: [...new Set(changed.filter(isPicture))].sort(), ...(joined.tree && { main: joined }) }
+    return { tree: round.tree, reports: newest, replaced, pictures: [...new Set(changed.filter(isPicture))].sort(), ...(joined.tree && { main: joined }) }
   }
-  return { why: why ?? 'ไม่มีผลของโค้ดชุดก่อนที่ผู้รีวิวเขียนและตรวจทานครบทุกคน', reports: [...newest.values()].filter((r) => r.points), replaced }
+  return { why: why ?? 'ไม่มีผลของโค้ดชุดก่อนที่ผู้รีวิวเขียนและตรวจทานครบทุกคน', reports: newest.filter((r) => r.points), replaced }
 }
 
-// The report that each reviewer wrote last, whatever version it is about. None when that is this version or a job that main has:
-// what was open before is closed by then.
+// The report that each reviewer closed last, whatever version it is about, and the drafts after it. Not what is older than a
+// closed report about this version or than a job that main has: what was open before is closed by then.
 function newestReports(root, { base, tree }) {
   const inMain = new Set(git(root, ['log', '--format=%T', base]).split('\n'))
   const files = readdirSync(join(root, '.verify')).filter((f) => /^[0-9a-f]{40}\.[0-9a-f]{12}\./.test(f))
   return reviewers.high.flatMap((who) => {
-    const [last] = files.filter((f) => f.endsWith(`.${who}.md`)).map((f) => `.verify/${f}`).sort((a, b) => statSync(join(root, b)).mtimeMs - statSync(join(root, a)).mtimeMs)
-    return last && last !== reportOf({ tree, base }, who) && !inMain.has(last.slice('.verify/'.length).slice(0, 40)) ? [{ who, file: last, points: pointsIn(readFileSync(join(root, last), 'utf8')) }] : []
+    const mine = files.filter((f) => f.endsWith(`.${who}.md`)).map((f) => `.verify/${f}`).sort((a, b) => statSync(join(root, b)).mtimeMs - statSync(join(root, a)).mtimeMs)
+    const found = []
+    for (const file of mine) {
+      if (inMain.has(file.slice('.verify/'.length).slice(0, 40))) break
+      const report = readFileSync(join(root, file), 'utf8')
+      if (file !== reportOf({ tree, base }, who)) found.push({ who, file, points: pointsIn(report) })
+      if (closedBy(report, who)) break
+    }
+    return found
   })
 }
 
@@ -233,7 +245,7 @@ ${claimsHead}
 ${r.claims.map((c) => `> ${c}`).join('\n') || 'ไม่ได้บอกไว้ ให้ถือว่างานนี้บอกว่าทำเสร็จทุกข้อ'}
 
 ${r.last?.tree ? laterRound(r, diff) : ''}${r.last ? otherPoints(r) : ''}${r.reviewers.length ? `## ผลรีวิว
-เขียนรายงานทั้งหมดลงไฟล์ของตัวเองด้านล่าง เป็นไฟล์เดียวที่ผู้รีวิวเขียนได้
+เขียนรายงานทั้งหมดลงไฟล์ของตัวเองด้านล่าง เป็นไฟล์เดียวที่ผู้รีวิวเขียนได้ ตัวช่วยที่ผู้รีวิวเปิดห้ามเขียนไฟล์นี้ ให้ส่งสิ่งที่พบกลับอย่างเดียว
 ปิดด้วยบรรทัด \`สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>\` นับเฉพาะข้อที่ยังไม่ปิด
 แล้วผู้รีวิวที่ได้รับใบสั่งนี้ใส่บรรทัดปิดท้ายของตัวเองต่อจากบรรทัดสรุป เป็นบรรทัดสุดท้ายของไฟล์ ใส่เมื่ออ่านไฟล์ผลทั้งไฟล์และตรวจทานทุกข้อกับโค้ดแล้ว ตัวช่วยที่ผู้รีวิวเปิดและผู้เขียนห้ามใส่ \`make merge\` ไม่รับไฟล์ที่ไม่มีบรรทัดนี้ แก้ไฟล์หลังใส่แล้วให้ตรวจทานใหม่
 ข้อที่ต้องแก้และยังไม่ปิดทุกข้อ ขึ้นต้นบรรทัดด้วย \`ต้องแก้ <เลข>: \` ตามด้วยไฟล์:บรรทัดและผลเสียในบรรทัดเดียว รายละเอียดเขียนต่อข้างล่างได้ ใบสั่งรอบถัดไปคัดจากบรรทัดนี้ ถ้าจำนวนไม่ตรงกับบรรทัดสรุปจะต้องตรวจทั้งงานใหม่

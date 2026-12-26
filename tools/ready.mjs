@@ -16,7 +16,7 @@ const quietly = (run) => { try { return run() } catch { return undefined } }
 // The installer of GitHub's command does not always put it on the path.
 export function github(root) {
   const program = ['gh', 'C:/Program Files/GitHub CLI/gh.exe'].find((p) => quietly(() => execFileSync(p, ['--version'], { stdio: 'ignore' }) ?? true))
-  return (args) => execFileSync(program ?? refuse('ไม่พบคำสั่ง gh ให้ลง GitHub CLI แล้วรัน gh auth login'), args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  return (args, more) => execFileSync(program ?? refuse('ไม่พบคำสั่ง gh ให้ลง GitHub CLI แล้วรัน gh auth login'), args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...more })
 }
 
 function readyToMerge(root) {

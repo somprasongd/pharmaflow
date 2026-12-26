@@ -1,7 +1,7 @@
 // Tests of make review. See test/scenarios/briefing.md.
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -316,6 +316,30 @@ test('briefing/S17 only a report that its reviewer has closed is a whole one', (
     assert.ok(text.includes(`.${who}.md\n  บรรทัดปิดท้าย: \`ตรวจทานแล้ว: ${who}\``), who)
   }
   assert.match(text, /ตัวช่วยที่ผู้รีวิวเปิดและผู้เขียนห้ามใส่/)
+})
+
+test('briefing/S17 a draft does not hide what its reviewer closed before', (t) => {
+  const old = '> security-reviewer: sale.go:3 ยอดผิด'
+  const r = rounds(t)
+  r.next({ [sale]: lines('// one') })
+  r.reported(both[0])
+  r.reported(both[1], ['sale.go:3 ยอดผิด'])
+  r.next({ [sale]: lines('// one', '// two') })
+  r.reported(both[0])
+  r.reported(both[1], ['sale.go:4 ร่าง'], 1, '')
+  r.next({ [sale]: lines('// three') })
+  const later = brief(r.order())
+  assert.ok(later.includes('## รอบถัดไป') && later.includes(old) && later.includes('> security-reviewer: sale.go:4 ร่าง'), later)
+  // A draft about this version does not close anything either, and a closed report does.
+  r.git('reset', '--quiet', '--soft', 'main')
+  r.commit('all in one')
+  const file = reportOf(r.change(), both[1])
+  r.reported(both[1], [], 0, '')
+  utimesSync(join(r.root, file), new Date(Date.now() + 5000), new Date(Date.now() + 5000))
+  assert.ok(brief(r.order()).includes(old))
+  r.reported(both[1])
+  utimesSync(join(r.root, file), new Date(Date.now() + 5000), new Date(Date.now() + 5000))
+  assert.ok(!brief(r.order()).includes(old))
 })
 
 test('briefing/S13 the open points of the others stay when one report cannot be read', (t) => {
