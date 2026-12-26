@@ -1010,6 +1010,49 @@ export interface ProductPage {
 }
 
 /**
+ * Only there for who may see costs (view-cost)
+ */
+export interface LotCost {
+  /**
+     * Satang for one of the base unit as text, up to 6 decimals, such as 33.333333. Null: not known, which is not 0
+     * @nullable
+     */
+  perUnit: string | null;
+}
+
+/**
+ * Quantities are in the base unit. Null: not known
+ */
+export interface ProductLot {
+  id: number;
+  /** @nullable */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  madeOn: string | null;
+  /**
+     * Such as 2026-12-31: the last day on which it may be used
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** By the Thai day of today. Nobody may sell it, whatever sellable says. false also when expiresOn is null */
+  isExpired: boolean;
+  receivedAt: string;
+  sellable: number;
+  quarantined: number;
+  toDestroy: number;
+  cost?: LotCost;
+}
+
+export interface ProductLots {
+  /** How many can be sold, in the base unit: not what has expired or is kept apart */
+  canTake: number;
+  lots: ProductLot[];
+}
+
+/**
  * What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
  */
 export type ClassSources = typeof ClassSources[keyof typeof ClassSources];

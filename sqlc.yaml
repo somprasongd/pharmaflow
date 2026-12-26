@@ -67,3 +67,13 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/stock/internal/stockdb/queries.sql
+    gen:
+      go:
+        package: stockdb
+        out: internal/modules/stock/internal/stockdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true

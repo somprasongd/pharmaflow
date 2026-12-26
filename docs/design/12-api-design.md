@@ -29,8 +29,8 @@
 
 ```go
 // stock.go: สิ่งที่ส่วนอื่นเรียกได้
-func (s *Service) Take(ctx context.Context, tx *db.Tx, lines []TakeLine) ([]Taken, error)          // งานเขียน
-func (s *Service) OnHand(ctx context.Context, r db.Reader, products []int64) (map[int64]Qty, error) // งานอ่าน
+func (s *Service) Take(ctx context.Context, tx *db.Tx, sales []Sale) ([]Taken, error)               // งานเขียน สร้างแล้ว
+func (s *Service) OnHand(ctx context.Context, r db.Reader, products []int64) (map[int64]Qty, error) // งานอ่าน ตัวอย่าง ยังไม่ได้สร้าง
 ```
 
 - เปิด method เมื่อมีส่วนอื่นเรียกจริงเท่านั้น งานที่ใช้ในส่วนตัวเองใช้ชื่อตัวเล็ก

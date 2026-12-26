@@ -1,0 +1,52 @@
+-- name: LockProducts :exec
+-- One turn at a time for each product in this shop, until the transaction ends. Lots alone are not enough: a product that
+-- has run out has none to lock. The products come in the order of their numbers, so that two never wait for each other.
+select pg_advisory_xact_lock(hashtextextended('stock.product ' || sqlc.arg(shop)::bigint || ' ' || p.id, 0)) from unnest(sqlc.arg(products)::bigint[]) p (id);
+
+-- name: MovedBefore :many
+-- What these lines of documents have moved already, in the order in which it was written.
+select m.ref, m.type, m.lot_id, m.status, m.qty_delta, l.product_id
+from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) order by m.id;
+
+-- name: AddLot :one
+-- line_cost is for all of qty. Six decimals of a satang give it back exactly for up to a million.
+insert into stock.lot (product_id, lot_no, mfg_date, exp_date, unit_cost, created_by, updated_by)
+values (sqlc.arg(product), sqlc.narg(lot_no), sqlc.narg(made)::text::date, sqlc.narg(expires)::text::date, round(sqlc.narg(line_cost)::bigint::numeric / sqlc.arg(qty)::integer, 6), sqlc.narg(by), sqlc.narg(by))
+returning id;
+
+-- name: AddMovement :exec
+insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, reason, created_by)
+values (sqlc.arg(lot), sqlc.arg(status), sqlc.arg(delta), sqlc.arg(type), sqlc.arg(ref), sqlc.narg(reason), sqlc.narg(by));
+
+-- name: LotsToTake :many
+-- What can be taken of these products, the first to expire first. Lock the products first. The lots are locked too, in the
+-- order of their numbers, because somebody may be changing a date.
+with locked as materialized (
+  select l.id, l.product_id, l.exp_date, b.qty
+  from stock.lot l join stock.stock_balance b on b.shop_id = l.shop_id and b.lot_id = l.id and b.status = 'sellable' and b.qty > 0
+  where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and not stock.is_expired(l.exp_date)
+  order by l.id for no key update of l)
+select k.id, k.product_id, k.qty from locked k order by k.exp_date nulls last, k.id;
+
+-- name: ProductsOfLots :many
+-- A lot never becomes one of another product, so this may be read before the lock.
+select l.id, l.product_id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
+
+-- name: LockLots :exec
+select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) order by l.id for no key update;
+
+-- name: Balances :many
+select b.lot_id, b.status, b.qty from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.lot_id = any (sqlc.arg(lots)::bigint[]);
+
+-- name: ListLots :many
+-- The lots of a product in this shop with something left, in the order in which they are taken. An empty text: not
+-- known.
+select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,
+  coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost, b.sellable, b.quarantined, b.to_destroy
+from stock.lot l cross join lateral (
+  select coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
+    coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
+where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
+order by l.exp_date nulls last, l.id;

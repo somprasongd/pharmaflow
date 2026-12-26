@@ -1,0 +1,121 @@
+// Package stock looks after the lots of each shop, how many of each there are, and every movement that made it so. A
+// module that sells or receives calls it with its own transaction (ADR 0027). Bills and receipts belong to those
+// modules, and so do the rights of who works. Backorders, counts, disposals and transfers come later.
+//
+// Every quantity is in the base unit of the product. What nobody knows is null, also a cost, and never 0. The database
+// itself keeps the balances the sum of the movements, and never below 0.
+package stock
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+type Service struct{ db *db.DB }
+
+func New(d *db.DB) *Service { return &Service{d} }
+
+// Status is what may be done with a part of a lot.
+type Status string
+
+const (
+	Sellable    Status = "sellable"
+	Quarantined Status = "quarantined" // kept apart: returned and not looked at, damaged or recalled
+	ToDestroy   Status = "to_destroy"
+)
+
+// Type is why something moves. The database knows more of them: those of jobs that come later.
+type Type string
+
+const (
+	received      Type = "receive"
+	sold          Type = "sale"
+	Return        Type = "return"         // a customer brought it back
+	Void          Type = "void"           // the document that moved it does not hold any more
+	QuarantineIn  Type = "quarantine_in"  // from Sellable to Quarantined
+	QuarantineOut Type = "quarantine_out" // from Quarantined to Sellable
+)
+
+// ErrOtherContent refuses a line of a document that has moved something else already.
+var ErrOtherContent = errors.New("stock: this line of a document has moved something else already")
+
+var errQuantity = errors.New("stock: a quantity is above 0")
+
+// ErrNoLot is also for a lot of another shop.
+var ErrNoLot = problem.New(problem.NotFound, "lot_not_found", "ไม่พบล็อตนี้ในสาขานี้")
+
+// ShortError says that there is not enough. Nothing at all was moved, and the caller may go on with its transaction, such
+// as with fewer.
+type ShortError struct{ Lines []Short }
+
+// Short is how many a line of a document lacks.
+type Short struct {
+	Ref     string
+	Missing int32
+}
+
+func (e *ShortError) Error() string {
+	return fmt.Sprintf("stock: not enough for %d lines of the document", len(e.Lines))
+}
+
+// moved is one row of stock.stock_movement: how many a line of a document put into a part of a lot, or took out of it.
+type moved struct {
+	lot    int64
+	status Status
+	delta  int32
+}
+
+// line is what one line of a document has moved before.
+type line struct {
+	ref string
+	as  Type
+}
+
+// begin makes others who move these products in this shop wait, and then reads what the same lines of documents have
+// moved already. So a request that comes twice, even at the same moment, moves nothing twice.
+func begin(ctx context.Context, tx *db.Tx, products []int64, refs []string) (map[line][]stockdb.MovedBeforeRow, error) {
+	q, shop := stockdb.New(tx), tx.Actor().Shop
+	if err := q.LockProducts(ctx, stockdb.LockProductsParams{Shop: shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))}); err != nil {
+		return nil, err
+	}
+	rows, err := q.MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: shop, Refs: refs})
+	before := map[line][]stockdb.MovedBeforeRow{}
+	for _, row := range rows {
+		before[line{row.Ref, Type(row.Type)}] = append(before[line{row.Ref, Type(row.Type)}], row)
+	}
+	return before, err
+}
+
+func write(ctx context.Context, tx *db.Tx, l line, reason *string, all []moved) error {
+	for _, m := range all {
+		if err := stockdb.New(tx).AddMovement(ctx, stockdb.AddMovementParams{Lot: m.lot, Status: string(m.status), Delta: m.delta, Type: string(l.as), Ref: l.ref, Reason: reason, By: by(tx)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// by is nil for a job of the system.
+func by(tx *db.Tx) *int64 {
+	if staff := tx.Actor().Staff; staff > 0 {
+		return &staff
+	}
+	return nil
+}
+
+// each checks what the calling module must never send: no quantity, or one line of a document twice.
+func each(refs []string, least int32) error {
+	slices.Sort(refs)
+	if n := len(refs); len(slices.Compact(refs)) != n {
+		return errors.New("stock: a line of a document comes twice")
+	} else if least <= 0 {
+		return errQuantity
+	}
+	return nil
+}

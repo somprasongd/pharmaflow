@@ -148,6 +148,8 @@ var (
 				select e.organization_id, e.id, s.id, 'authority_answer', repeat('e', 64), 'application/pdf', 1 from org.shop s join org.legal_entity e on e.id = s.legal_entity_id where s.id = 1 returning id)
 			insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by) select 1, a.id, letter.id, 'more', 1 from letter, org.shop_option_answer a;`,
 		39: `update catalog.product set class_by_registration = 'general', class_by_label = 'dangerous' where checked_at is null and kind = 'drug';`,
+		41: `insert into stock.lot (shop_id, product_id, lot_no, mfg_date, exp_date, unit_cost, created_by, updated_by) select 1, min(id), 'made up', '2026-01-01', '2099-12-31', 33.333333, 1, 1 from catalog.product;
+			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_by) select 1, id, 'sellable', 5, 'receive', 'purchase.made_up:1', 'made up', 1 from stock.lot;`,
 	}
 )
 
