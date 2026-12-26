@@ -156,6 +156,7 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 	q := &Queue{here: map[int64]Kind{}}
 	workers, known := river.NewWorkers(), map[Kind]bool{}
 	var regular []*river.PeriodicJob
+	every := map[string]time.Duration{}
 	for _, one := range list {
 		if !log.IsJob(string(one.Kind)) || known[one.Kind] || one.Do == nil || one.Limit < 0 || one.Every < 0 {
 			return nil, ErrJob
@@ -163,6 +164,7 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 		known[one.Kind] = true
 		river.AddWorkerArgs(workers, args{kind: one.Kind}, &worker{one: one, queue: q})
 		if one.Every > 0 {
+			every[string(one.Kind)] = one.Every
 			regular = append(regular, river.NewPeriodicJob(river.PeriodicInterval(one.Every),
 				func() (river.JobArgs, *river.InsertOpts) { return args{kind: one.Kind}, &unfinished }, &river.PeriodicJobOpts{RunOnStart: true}))
 		}
@@ -206,7 +208,7 @@ func Start(ctx context.Context, pool *pgxpool.Pool, list ...Work) (*Queue, error
 	q.stopped = client.Stopped()
 	go func() {
 		for ctx.Err() == nil {
-			if err := ended(ctx, client); err != nil && ctx.Err() == nil {
+			if err := errors.Join(ended(ctx, client), late(ctx, client, every)); err != nil && ctx.Err() == nil {
 				log.Error(ctx, "the jobs that ended without success cannot be read", log.Err(err))
 			}
 			select {
@@ -298,6 +300,28 @@ func ended(ctx context.Context, client *river.Client[pgx.Tx]) error {
 	}
 }
 
+// late begins the regular jobs that wait for a time further away than their interval. Such a time comes from a clock that
+// was ahead, and until then the job would keep new ones out.
+func late(ctx context.Context, client *river.Client[pgx.Tx], every map[string]time.Duration) error {
+	if len(every) == 0 {
+		return nil
+	}
+	which := river.NewJobListParams().First(100).Kinds(slices.Collect(maps.Keys(every))...).
+		States(rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateScheduled)
+	found, err := client.JobList(ctx, which)
+	if err != nil {
+		return err
+	}
+	for _, job := range found.Jobs {
+		if time.Until(job.ScheduledAt) > every[job.Kind]+look {
+			if _, err := client.JobRetry(ctx, job.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type worker struct {
 	river.WorkerDefaults[args]
 	one   Work
@@ -311,6 +335,15 @@ func (w *worker) Timeout(job *river.Job[args]) time.Duration {
 		return -1
 	}
 	return w.one.Limit
+}
+
+// NextRetry lets a regular job that fails wait no longer than its interval. After many failures River would wait days.
+func (w *worker) NextRetry(job *river.Job[args]) time.Time {
+	next := (&river.DefaultClientRetryPolicy{}).NextRetry(job.JobRow)
+	if last := time.Now().Add(w.one.Every); w.one.Every > 0 && next.After(last) {
+		return last
+	}
+	return next
 }
 
 func (w *worker) Work(ctx context.Context, job *river.Job[args]) error {

@@ -658,3 +658,30 @@ func TestRegular(t *testing.T) {
 		t.Error("jobs/S18 it does not begin at the start, but a day later")
 	}
 }
+
+func TestRegularWaitsNoLongerThanItsInterval(t *testing.T) {
+	d := shops(t)
+	ran := make(chan bool, 100)
+	work := jobs.Work{Kind: "file.check", Every: time.Hour, Do: func(context.Context, db.Actor, int64) error { ran <- true; return errors.New("made up") }}
+	stop := start(t, d.App, work)
+	wait(t, ran)
+	stop()
+	for _, state := range []string{"available", "retryable", "scheduled"} {
+		exec1(t, d.Owner, "update platform.river_job set state = '"+state+"', scheduled_at = now() + interval '1 year', finalized_at = null, attempt = 20,"+
+			` errors = array_fill('{"at": "2026-01-01T00:00:00Z", "attempt": 1, "error": "made up", "trace": ""}'::jsonb, array[20])`)
+		stop := start(t, d.App, work)
+		select {
+		case <-ran:
+		case <-time.After(30 * time.Second):
+			t.Errorf("jobs/S19 a job that is %s in a year does not begin", state)
+		}
+		got := ""
+		for end := time.Now().Add(20 * time.Second); got != "retryable" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			got = ask(t, d.Owner, "select state from platform.river_job")
+		}
+		if late := ask(t, d.Owner, "select scheduled_at > now() + interval '1 hour' from platform.river_job"); got != "retryable" || late != "false" {
+			t.Errorf("jobs/S19 it failed for the 21st time and is %s, more than an hour from now: %s", got, late)
+		}
+		stop()
+	}
+}

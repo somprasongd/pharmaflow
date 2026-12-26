@@ -31,16 +31,23 @@ with last as (
     and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
-  epoch = case when this.restored then gen_random_uuid() else this.epoch end,
-  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null,
+  epoch = case when this.restored then gen_random_uuid() else this.epoch end, marker = case when not this.restored then this.marker end,
+  started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
+  alone = case when not this.fresh then this.alone end,
   after_id = case when this.fresh then 0 else this.after_id end,
   rows_checked = case when this.fresh then 0 else this.rows_checked end,
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
   unreadable = case when this.fresh then 0 else this.unreadable end
 from this
-returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.after_id,
+returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.marker, c.after_id,
   c.rows_checked::bigint as rows_checked, c.missing::bigint as missing, c.damaged::bigint as damaged,
   c.unreadable::bigint as unreadable;
+
+-- name: NewMarker :one
+-- Another number in every round, or two copies of one database would take each other's for their own. No row: another
+-- program went on with the comparison.
+update platform.file_check set written = pg_current_xact_id(), marker = gen_random_uuid(), alone = coalesce(alone, true) and sqlc.arg(alone)::boolean
+where turn = sqlc.arg(turn)::bigint returning marker;
 
 -- name: SaveCheck :execrows
 -- For so many seconds nobody else may go on. Finished says that this was the last of it. No row: another program went on with it.
@@ -56,3 +63,28 @@ select platform.note_files(sqlc.arg(names)::text[], sqlc.arg(modified)::timestam
 
 -- name: FilesToCheck :many
 select f.id::bigint as id, f.storage_key::text as storage_key from platform.files_to_check(sqlc.arg(after)::bigint) f;
+
+-- name: ForgetFiles :exec
+select platform.forget_files(sqlc.arg(seen)::timestamptz);
+
+-- name: BeginRemoval :one
+-- No row: the last comparison is not finished, its files were removed, or another program does it. Two hours are more
+-- than one part takes and the claims it leaves when the program is killed. After them the next one can go on.
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
+where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
+  and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
+returning started_at::timestamptz as started_at, marker, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose;
+
+-- name: FilesToRemove :many
+select f.storage_key::text as storage_key from platform.files_to_remove() f;
+
+-- name: FileRemoved :exec
+select platform.file_removed(sqlc.arg(claim)::bigint);
+
+-- name: SaveRemoval :one
+-- For so many seconds nobody goes on with it. No row: the next comparison began meanwhile, or a backup was
+-- restored, and that must stay visible.
+update platform.file_check set written = pg_current_xact_id(), busy_until = now() + sqlc.arg(seconds)::bigint * interval '1 second',
+  removal_ended_at = case when sqlc.arg(ended)::boolean then now() end, alone = alone and sqlc.arg(alone)::boolean
+where started_at = sqlc.arg(started_at)::timestamptz and (written::text::numeric % 4294967296)::text = xmin::text
+returning removed::bigint as removed;

@@ -34,10 +34,13 @@ var (
 	ErrBusy = errors.New("files: too many files are open or being stored")
 )
 
-const fileOpened = "file.opened"
+const (
+	fileOpened  = "file.opened"
+	fileRemoved = "file.removed" // platform.file_removed writes it
+)
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์"}
+var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์", fileRemoved: "ลบไฟล์ที่ไม่มีแถวใดใช้แล้ว"}
 
 // MostOpen is how many files are in memory at once, from before one is read until it was sent. Reading and decrypting
 // one of 10 MB takes up to some 35 MB for a moment, so all of them stay below about 140 MB.
@@ -76,8 +79,7 @@ func NewShelf(d *db.DB, s *Store) *Shelf {
 // The name is claimed first, then the file is stored, then the row takes the place of the claim. Nobody removes a file
 // with a claim or a row (docs/design/08-tech-stack.md section 11). When something fails, the file stays without a row,
 // and that does no harm: nobody can open it, because Open begins with the row, and nothing can read a prescription,
-// because its key was only here. After any error the caller sends the file again. Compare notes what stays, and nothing
-// removes it yet.
+// because its key was only here. After any error the caller sends the file again. Compare removes what stays.
 func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, action, reason string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	secret, known := sealed[kind]
 	if !known {
@@ -150,7 +152,8 @@ func (s *Shelf) keep(ctx context.Context, file ready, secret bool) error {
 
 // remove takes a file away that no row of any shop or group has, that nobody is adding, and that was without a row long
 // enough (platform.claim_removal), and says whether it did. After an error the file may still go later. Until that is
-// over, for an hour, nobody can add the same content. Nothing calls it yet.
+// over, for an hour, nobody can add the same content. Removed with an error: the file is gone and the database did not
+// count it. Its mark stays, so a try after that hour does.
 func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err error) {
 	until := time.Now().Add(s.going) // from before the claim
 	ctx, stop := context.WithDeadline(ctx, until)
@@ -169,8 +172,16 @@ func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err erro
 	}
 	ending, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // also when the caller is gone
 	defer stop()
-	if failed := s.unscoped(ending, func(ctx context.Context, q *filesdb.Queries) error { return q.EndRemoval(ctx, claim) }); failed != nil {
+	if failed := s.unscoped(ending, func(ctx context.Context, q *filesdb.Queries) error {
+		if err != nil {
+			return q.EndRemoval(ctx, claim)
+		}
+		return q.FileRemoved(ctx, claim)
+	}); failed != nil {
 		log.Warn(ctx, "the claim of a removal that is over could not be given up, so this content cannot be stored for an hour", log.Err(failed))
+		if err == nil {
+			return true, failed
+		}
 	}
 	return err == nil, err
 }
