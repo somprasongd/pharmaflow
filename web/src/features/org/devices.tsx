@@ -12,6 +12,7 @@ import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime } from './attempt'
 import { OwnerDialog } from './owner-dialog'
+import { passwordHash } from './owner-password'
 import { failureOf, loaded, type Failure } from './shop-form'
 
 /**
@@ -203,6 +204,9 @@ function Revoke({ about, device, onReload, onBusy, onDone, onCancel }: RevokePro
 /** The server also drops what cannot be seen, so only the letters and digits tell whether two reasons are the same. */
 const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}]/gu, '')
 
+/** The dialog stays: what it lists is shown once. */
+const newWindow = (href: string, text: string) => <a href={href} target="_blank" className="text-link underline underline-offset-3">{text} (เปิดหน้าต่างใหม่)</a>
+
 type AfterRevokeProps = Omit<After, 'about'> & { /** What the list says by now. */ now?: Device['revoked']; onClose: () => void }
 
 /** Only its button closes it: the names are nowhere in the browser, and asking again takes the password. */
@@ -222,10 +226,10 @@ function AfterRevoke({ device, people, reason, now, onClose }: AfterRevokeProps)
             <>
               <DialogDescription><strong>{people.length} คนนี้ต้องเปลี่ยน PIN</strong> เพราะเคยใส่ PIN ที่เครื่องนี้ จดไว้ก่อนปิด รายชื่อนี้ไม่บอกว่าใครเปลี่ยนแล้ว</DialogDescription>
               <ul className="list-disc pl-6 font-semibold wrap-anywhere">{people.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
-              <p>ให้แต่ละคนปลดล็อกเครื่องอื่นของร้าน กดชื่อตัวเองมุมบน แล้วเลือก “เปลี่ยน PIN” · คนที่ลืม PIN เดิม ให้เจ้าของออกรหัสตั้ง PIN ที่{device.isThis ? 'หน้าพนักงาน' : <a href="/settings/staff" target="_blank" className="text-link underline underline-offset-3">หน้าพนักงาน (เปิดหน้าต่างใหม่)</a>} · คนที่เลิกทำสาขานี้แล้ว เปลี่ยนที่สาขาที่ยังทำอยู่</p>
+              <p>ให้แต่ละคนปลดล็อกเครื่องอื่นของร้าน กดชื่อตัวเองมุมบน แล้วเลือก “เปลี่ยน PIN” · คนที่ลืม PIN เดิม ให้เจ้าของออกรหัสตั้ง PIN ที่{device.isThis ? 'หน้าพนักงาน' : newWindow('/settings/staff', 'หน้าพนักงาน')} · คนที่เลิกทำสาขานี้แล้ว เปลี่ยนที่สาขาที่ยังทำอยู่</p>
             </>
           )}
-          {people && <p><strong className="block">รหัสผ่านของเจ้าของ</strong>ถ้าเจ้าของคนใดเคยพิมพ์รหัสผ่านที่เครื่องนี้ ควรเปลี่ยน แต่โปรแกรมรุ่นนี้ยังเปลี่ยนรหัสผ่านของเจ้าของไม่ได้ ถ้าใช้รหัสเดียวกันที่อื่น ให้เปลี่ยนที่นั่นก่อน</p>}
+          {people && <p><strong className="block">รหัสผ่านของเจ้าของ</strong>ถ้าเจ้าของคนใดเคยพิมพ์รหัสผ่านที่เครื่องนี้ ให้เจ้าของคนนั้นเปลี่ยนรหัสผ่าน{device.isThis ? 'ที่เครื่องอื่นของร้าน หน้า “ร้าน เครื่อง และระบบ” หมวดเครื่องขาย' : <>ที่{newWindow(`/settings/shop${passwordHash}`, 'รหัสผ่านของเจ้าของ')}</>} · ถ้าใช้รหัสเดียวกันที่อื่น ให้เปลี่ยนที่นั่นด้วย</p>}
         </div>
         <DialogFooter><Button onClick={onClose}>{!people ? 'ไปหน้าเข้าใช้ร้าน' : people.length ? 'จดแล้ว ปิดรายชื่อ' : 'ปิด'}</Button></DialogFooter>
       </DialogContent>

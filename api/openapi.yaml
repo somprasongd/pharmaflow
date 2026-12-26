@@ -438,6 +438,25 @@ paths:
           description: Changed
         default:
           $ref: "#/components/responses/Problem"
+  /api/account/password:
+    post:
+      tags: [org]
+      operationId: changeOwnerPassword
+      x-permission: manage-shop
+      summary: Change the password of the account of an owner of this shop
+      description: >-
+        The owner proves who they are with the old password, as for revoking a device. 403 wrong_login counts as a wrong try, and 429 password_paused.
+        422 for a new password that cannot be used: then the old one was not looked at. Devices that are signed in stay so.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204":
+          description: Changed. The old password opens nothing any more
+        default:
+          $ref: "#/components/responses/Problem"
   /api/staff/{id}/pin:
     post:
       tags: [org]
@@ -790,6 +809,13 @@ components:
       properties:
         login: { type: string }
         password: { type: string }
+    PasswordChange:
+      type: object
+      required: [login, password, newPassword]
+      properties:
+        login: { type: string }
+        password: { type: string, description: The one from before }
+        newPassword: { type: string, description: "15 to 200 characters, not easy to guess, and not the one from before" }
     DeviceSignIn:
       type: object
       required: [login, password, shopId, deviceId, newDevice, takeOver]

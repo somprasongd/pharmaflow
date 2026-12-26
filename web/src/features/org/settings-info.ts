@@ -26,7 +26,7 @@ export const lockTimes = [
 ]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'entity' | 'theme' | 'lock' | 'devices' | 'mode' | 'trace'
+export type SettingId = 'shop' | 'entity' | 'theme' | 'lock' | 'devices' | 'password' | 'mode' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -35,6 +35,7 @@ const words: Record<SettingId, string> = {
   theme: `สีของร้าน ธีม theme color เขียว ฟ้า น้ำเงิน ม่วง ชมพู แดง ส้ม ทอง เหลือง น้ำตาล ดำ ${themes.map(({ name }) => name).join(' ')}`,
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   devices: 'เครื่องขาย ทะเบียนเครื่อง ชื่อเครื่อง แก้ชื่อ เพิกถอน เครื่องหาย ถูกขโมย เลิกใช้ เพิ่มเครื่อง คอมพิวเตอร์ แท็บเล็ต device tablet revoke',
+  password: 'รหัสผ่านของเจ้าของ เปลี่ยนรหัสผ่าน บัญชีร้าน ชื่อเข้าใช้ password account login',
   mode: 'โหมดสี สว่าง มืด ตามเครื่อง กลางคืน ถนอมสายตา หน้าจอ dark light mode',
   trace: 'ร่องรอยการใช้งาน ประวัติการแก้ ใครแก้ ใครทำ เมื่อไร ค่าเดิม ก่อนแก้ หลังแก้ ย้อนหลัง audit log history',
 }

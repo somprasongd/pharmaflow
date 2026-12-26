@@ -115,6 +115,17 @@ test.each([['ถูกขโมย', 'เครื่องขาย', 'เค�
   expect([texts('[role=tab]').length, phone().value]).toEqual([5, '000 พิมพ์ค้าง'])
 })
 
+test('SYS-03/S77 SYS-05/S20 the password of the owner is with the devices, and an address opens it there', async () => {
+  history.replaceState(null, '', '#owner-password')
+  try {
+    await open()
+    expect(texts('h2')).toEqual(['เครื่องขาย', 'รหัสผ่านของเจ้าของ'])
+    expect(texts('section').at(-1)).toContain('เครื่องที่เข้าใช้ร้านอยู่ไม่หลุด')
+    await search('password')
+    expect(texts('h2')).toEqual(['รหัสผ่านของเจ้าของ'])
+  } finally { history.replaceState(null, '', location.pathname) }
+})
+
 test('SYS-09/S15 nothing is found: it says so', async () => {
   await open()
   await search('โลโก้')

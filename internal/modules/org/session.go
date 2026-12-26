@@ -75,7 +75,7 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 	if err != nil {
 		return "", nil, err
 	}
-	shops, err := s.ownedShops(ctx, owner, before.id)
+	shops, err := s.ownedShops(ctx, owner.staff, before.id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -91,21 +91,21 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 	if len(shops) > 1 || f.device == nil && f.name == nil {
 		return "", shops, nil
 	}
-	who := db.Actor{Shop: shops[0].id, Staff: owner}
+	who := db.Actor{Shop: shops[0].id, Staff: owner.staff}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		q := orgdb.New(tx)
 		if err := q.LockDevices(ctx); err != nil {
 			return err
 		}
-		if may, err := lockAuthority(ctx, tx); err != nil { // the password was right a moment ago
+		if may, err := lockAuthority(ctx, tx); err != nil {
 			return err
-		} else if may.owner == "" {
-			return ErrForbidden
+		} else if err := owner.holds(ctx, tx, may); err != nil {
+			return err
 		}
 		if err := audit.Do(ctx, tx, deviceSignedIn, ""); err != nil {
 			return err
 		}
-		device, err := chooseDevice(ctx, q, f, owner, before.id)
+		device, err := chooseDevice(ctx, q, f, owner.staff, before.id)
 		if err != nil {
 			return err
 		}
@@ -113,11 +113,11 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 		if before.Shop == who.Shop { // this browser stops being the other device
 			left = before.id
 		}
-		if err := endSession(ctx, tx, owner, device, left); err != nil {
+		if err := endSession(ctx, tx, owner.staff, device, left); err != nil {
 			return err
 		}
 		token = newToken()
-		return q.AddSession(ctx, orgdb.AddSessionParams{Device: device, Staff: owner, TokenHash: digest(token)})
+		return q.AddSession(ctx, orgdb.AddSessionParams{Device: device, Staff: owner.staff, TokenHash: digest(token)})
 	})
 	if err != nil {
 		return "", nil, err
@@ -130,7 +130,7 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 			if err := audit.Do(ctx, tx, deviceSignedOut, ""); err != nil {
 				return err
 			}
-			return endSession(ctx, tx, owner, 0, before.id)
+			return endSession(ctx, tx, owner.staff, 0, before.id)
 		}); err != nil {
 			return "", nil, err
 		}
@@ -144,16 +144,16 @@ func (s *Service) signOut(ctx context.Context, at Session, token, login, passwor
 	if err != nil {
 		return err
 	}
-	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
+	return s.db.Write(ctx, db.Actor{Shop: at.Shop, Staff: owner.staff, Device: at.Device}, func(ctx context.Context, tx *db.Tx) error {
 		if may, err := lockAuthority(ctx, tx); err != nil {
 			return err
-		} else if may.owner == "" {
-			return ErrForbidden
+		} else if err := owner.holds(ctx, tx, may); err != nil {
+			return err
 		}
 		if err := audit.Do(ctx, tx, deviceSignedOut, ""); err != nil {
 			return err
 		}
-		return endSession(ctx, tx, owner, 0, at.id)
+		return endSession(ctx, tx, owner.staff, 0, at.id)
 	})
 }
 

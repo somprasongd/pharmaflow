@@ -27,6 +27,7 @@ const (
 	login, phrase = "made-up.owner", "ประโยคสมมติสำหรับทดสอบ"
 	firstPIN      = "271604"
 	secondPIN     = "830592"
+	secondPhrase  = "ประโยคใหม่ที่สมมติขึ้นมา"
 )
 
 // browser keeps the cookie that the program gave, as a real one does.
@@ -161,6 +162,18 @@ func TestFromFirstShopToWork(t *testing.T) {
 		t.Errorf("SYS-09/S2 %d %s", status, text)
 	}
 	b.must(t, 204, "POST", "/api/me/pin", fmt.Sprintf(`{"pin":%q,"newPin":%q}`, firstPIN, secondPIN))
+	// To another password and back, with what the log and the tables may not have.
+	password := func(old, next string) string {
+		return fmt.Sprintf(`{"login":%q,"password":%q,"newPassword":%q}`, login, old, next)
+	}
+	if status, text := b.send(t, "POST", "/api/account/password", password(phrase, "สั้น")); status != 422 || !strings.Contains(text, `"field":"newPassword"`) {
+		t.Errorf("SYS-03/S74 a short one: %d %s", status, text)
+	}
+	b.must(t, 204, "POST", "/api/account/password", password(phrase, secondPhrase))
+	if status, text := b.send(t, "POST", "/api/account/password", password(phrase, secondPhrase+"x")); status != 403 || !strings.Contains(text, `"code":"wrong_login"`) {
+		t.Errorf("SYS-03/S73 the old one: %d %s", status, text)
+	}
+	b.must(t, 204, "POST", "/api/account/password", password(secondPhrase, phrase))
 	b.must(t, 204, "POST", "/api/device/active", "{}")
 	b.must(t, 204, "POST", "/api/device/lock", "{}")
 	if status, text := b.send(t, "GET", "/api/staff", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
@@ -195,7 +208,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 		t.Errorf("SYS-03/S16 a wrong PIN that cannot be saved: %d %s", status, text)
 	}
 	closeLog()
-	secrets := []string{phrase, made.Code, firstPIN, secondPIN, "999999", c.Value, second.cookie.Value, "สมมติ เจ้าของ", login}
+	secrets := []string{phrase, secondPhrase, made.Code, firstPIN, secondPIN, "999999", c.Value, second.cookie.Value, "สมมติ เจ้าของ", login}
 	files, _ := fs.Glob(os.DirFS(dir), "*")
 	written := ""
 	for _, name := range files {
@@ -265,9 +278,9 @@ func TestDevicesOfTheShop(t *testing.T) {
 	rename, revoke := `{"version":1,"name":"ชั้นสอง"}`, `{"reason":"หาย",`+account+`}`
 	refused := func(status int, code string) {
 		t.Helper()
-		for _, one := range [][3]string{{"GET", "/api/devices", ""}, {"POST", "/api/devices/1/rename", rename}, {"POST", "/api/devices/1/revoke", revoke}} {
+		for _, one := range [][3]string{{"GET", "/api/devices", ""}, {"POST", "/api/devices/1/rename", rename}, {"POST", "/api/devices/1/revoke", revoke}, {"POST", "/api/account/password", `{"newPassword":"` + secondPhrase + `",` + account + `}`}} {
 			if got, text := helper.send(t, one[0], one[1], one[2]); got != status || !strings.Contains(text, `"code":"`+code+`"`) {
-				t.Errorf("SYS-05/S2 %s %s: %d %s", one[0], one[1], got, text)
+				t.Errorf("SYS-05/S2 SYS-03/S73 %s %s: %d %s", one[0], one[1], got, text)
 			}
 		}
 	}
