@@ -141,7 +141,7 @@ test('PRD-03/S32 the condition of the registration is seen before it is confirme
   product = { ...waiting({}, 'not_confirmed'), conditionText: 'เงื่อนไขสมมติ' }
   await open()
   await push(ask)
-  expect(dialogs().at(-1)?.textContent).toContain('เงื่อนไขของทะเบียน: เงื่อนไขสมมติ')
+  expect(dialogs().at(-1)?.textContent).toContain('เงื่อนไขของทะเบียน ดูให้แน่ว่าร้านนี้ขายได้เงื่อนไขสมมติ')
 })
 
 test('PRD-01/S35 one that is confirmed leaves the list of what is not checked, and the keyboard is not lost', async () => {

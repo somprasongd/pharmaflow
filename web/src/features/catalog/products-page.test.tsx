@@ -186,7 +186,7 @@ test('PRD-01/S34 the condition of the registration is shown only when there is o
   expect(text()).not.toContain('เงื่อนไขของทะเบียน')
   await push('ปิด')
   await openProduct('Sommut 2')
-  expect(dialog()?.textContent).toContain('เงื่อนไขของทะเบียน: เงื่อนไขสมมติ')
+  expect(dialog()?.textContent).toContain('เงื่อนไขของทะเบียน ดูให้แน่ว่าร้านนี้ขายได้เงื่อนไขสมมติ')
 })
 
 test('PRD-01/S35 only what is not checked is asked of the server with the other filters, and stays in its order', async () => {
