@@ -1370,7 +1370,7 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs learn what the checks in atConfirm found, once for each product of a draft
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -1393,7 +1393,7 @@ paths:
       x-permission: receive-goods
       summary: Say that everything unusual in one line of a draft, or in the total of its bill, is right
       description: >-
-        It holds until something that was compared changes. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
+        It holds until anything changes that a check of the line compares: the product, its quantity, unit or money, also by the discount of the bill, or what it is compared with. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2588,22 +2588,21 @@ components:
         cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came
         before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a
         satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the
-        bill. changed: the numbers of the product are not those that were checked, and are not checked again
+        bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
     GoodsReceiptChecked:
       type: object
       required: [seen, unusual, unchecked, atConfirm]
       properties:
         seen: { type: string, description: "Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt" }
-        unusual: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnusual" }, description: "Of a confirmed receipt: what somebody accepted" }
-        unchecked: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them" }
-        atConfirm: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed" }
+        unusual: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnusual" }, description: "Of a confirmed receipt: what was unusual, and who accepted it. Without the right to see costs nothing there says that cost or price was" }
+        unchecked: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that cannot be told, because something is not known. Never show them as passed. A confirmed receipt keeps only that of the cost, for who may see costs" }
+        atConfirm: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptCheck" }, description: "Those that the caller gets no result of now, because they may not see costs: cost comes when they confirm their draft. Say so, and never show them as passed. Empty for a confirmed receipt" }
         compared: { $ref: "#/components/schemas/GoodsReceiptCompared" }
     GoodsReceiptUnusual:
       type: object
-      required: [check, isHeld, acceptedBy, acceptedAt]
+      required: [check, acceptedBy, acceptedAt]
       properties:
         check: { $ref: "#/components/schemas/GoodsReceiptCheck" }
-        isHeld: { type: boolean, description: "true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it" }
         acceptedBy: { type: [string, "null"], description: "The name. Null: nobody yet" }
         acceptedAt: { type: [string, "null"], format: date-time }
     GoodsReceiptCompared:

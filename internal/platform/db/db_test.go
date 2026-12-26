@@ -166,9 +166,9 @@ var (
 				select 1, r.id, 1, u.product_id, u.id, u.name, u.factor, 'made up', 1, 1, 10800, 0, 10000, 'made up', '2026-01-01', '2099-12-31', 1, 1 from purchase.goods_receipt r, (select * from catalog.product_unit order by id limit 1) u;
 			update purchase.goods_receipt set status = 'confirmed', vat_registered = true, device_code = 'A', period = '2569-01', running_no = 1, confirmed_at = now(), confirmed_by = 1;`,
 		47: `insert into purchase.goods_receipt (shop_id, request_key, bill_total, created_by, updated_by) values (1, gen_random_uuid(), 10800, 1, 1);
-			insert into purchase.goods_receipt_line (shop_id, receipt_id, position, product_id, unit_price, created_by, updated_by) select 1, r.id, 1, (select min(id) from catalog.product), 10800, 1, 1 from purchase.goods_receipt r where r.status = 'draft';
+			insert into purchase.goods_receipt_line (shop_id, receipt_id, position, product_id, unit_price, is_cost_unusual, created_by, updated_by) select 1, r.id, 1, (select min(id) from catalog.product), 10800, true, 1, 1 from purchase.goods_receipt r where r.status = 'draft';
 			insert into purchase.goods_receipt_accepted (shop_id, receipt_id, line_id, kind, seen, created_by) select 1, receipt_id, id, 'cost', 'made up', 1 from purchase.goods_receipt_line where unit_price is not null;
-			insert into purchase.goods_receipt_told (shop_id, receipt_id, product_id, kinds, seen, created_by) select 1, receipt_id, product_id, 'cost', 'made up', 1 from purchase.goods_receipt_line where unit_price is not null;`,
+			insert into purchase.goods_receipt_told (shop_id, receipt_id, product_id, unit_costs, created_by) select 1, receipt_id, product_id, '108/1', 1 from purchase.goods_receipt_line where unit_price is not null;`,
 	}
 )
 

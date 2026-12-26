@@ -1,6 +1,7 @@
 package purchase
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -8,12 +9,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
 // helper receives goods and may not see costs. Supplier 2 is another one.
@@ -165,6 +168,10 @@ func TestChecksOfLines(t *testing.T) {
 
 	s.came(t, till, billOf(free(tablets(100, 0))))
 	says("BUY-02/S8 what was free is not the time before", "", tablets(100, 19999))
+	says("BUY-02/S8 the one before it is", "cost", tablets(100, 20000))
+	s.came(t, till, billOf(tablets(100, 10000), free(tablets(100, 0))))
+	says("BUY-02/S8 free next to what was bought", "", tablets(100, 19999))
+	says("BUY-02/S8 free next to what was bought", "cost", tablets(100, 20000))
 	s.came(t, till, billOf(boxes(10, 30000)))
 	says("BUY-02/S4 both came", "", boxes(10, 30000))
 	says("BUY-02/S1 against the last one", "cost", tablets(100, 10000))
@@ -172,6 +179,10 @@ func TestChecksOfLines(t *testing.T) {
 	twelve := boxes(10, 36000)
 	twelve.UnitId, twelve.UnitFactor = new(int64(5)), new(int32(12))
 	says("BUY-02/S4 in place of one that came", "", twelve)
+
+	s.came(t, till, billOf(tablets(100, 0)))
+	says("BUY-02/S8 for nothing twice", "", tablets(100, 0))
+	says("BUY-02/S8 for something after nothing", "cost", tablets(100, 1))
 
 	d := billOf(tablets(100, 30000))
 	d.SupplierId, d.BillDiscount = new(int64(2)), nil
@@ -260,11 +271,11 @@ func TestAcceptUnusual(t *testing.T) {
 	screen = s.receipt(t, id).Checks
 	equal(t, "BUY-02/S10 seen again", s.accept(t, till.Actor, id, version, 0, screen)+now(), "cost+")
 	asks(t, pool, 1, "3000")
-	equal(t, "BUY-02/S10 a price", now(), "cost+ price|price")
+	equal(t, "BUY-02/S10 a price", now(), "cost price|price")
 	screen = s.receipt(t, id).Checks
 	s.accept(t, till.Actor, id, version, 0, screen)
 	asks(t, pool, 1, "3001")
-	equal(t, "BUY-02/S10 another price", now(), "cost+ price|price")
+	equal(t, "BUY-02/S10 another price", now(), "cost price|price")
 	equal(t, "BUY-02/S10 the screen is old", s.accept(t, till.Actor, id, version, 0, screen), "changed")
 	screen = s.receipt(t, id).Checks
 	s.accept(t, till.Actor, id, version, 0, screen)
@@ -277,6 +288,7 @@ func TestAcceptUnusual(t *testing.T) {
 	save()
 	equal(t, "BUY-02/S11 a line that was away", now(), "cost+ price+|price")
 	asks(t, pool, 1, "null")
+	equal(t, "BUY-02/S10 no price, as when it was accepted", now(), "cost+")
 	equal(t, "BUY-02/S9 all is accepted", strings.HasPrefix(s.confirm(t, till, id, version), "RC-"), true)
 	one := s.receipt(t, id).Checks
 	equal(t, "BUY-02/S9 only what held stays", odd(one)+" "+*one.Lines[0].Unusual[0].AcceptedBy, "cost+ สมมติ เจ้าของ")
@@ -316,13 +328,144 @@ func TestTwoOfOneProductAtOnce(t *testing.T) {
 	equal(t, "BUY-02/S12 one came in", rows(t, pool, "select count(*)::text from stock.lot"), 2)
 }
 
+// TestAcceptedAsItIs changes one thing after another in a line with a wrong amount, and in what its cost comes from.
+func TestAcceptedAsItIs(t *testing.T) {
+	s, pool := checking(t)
+	run(t, pool, "insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 2, 'กล่อง', 1, false)")
+	line := func() purchaseapi.GoodsReceiptDetails {
+		l := tablets(10, 6000)
+		l.UnitPrice = new(int64(500))
+		return billOf(l, productTwo(1, 10000))
+	}
+	for what, change := range map[string]func(d *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine){
+		"product": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.ProductId, l.UnitId, l.UnitName, l.BaseUnit = 2, new(int64(4)), new("ชิ้น"), new("ชิ้น")
+		},
+		"unit": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.UnitId, l.UnitName, l.UnitFactor = new(int64(2)), new("กล่อง"), new(int32(10))
+		},
+		"qty": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.Qty, l.UnitPrice = new(int32(5)), new(int64(1000))
+		},
+		"free": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) { l.FreeQty = new(int32(1)) },
+		"unit price": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.UnitPrice = new(int64(501))
+		},
+		"total": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.LineTotal = new(int64(6001))
+		},
+		"discount": func(_ *purchaseapi.GoodsReceiptDetails, l *purchaseapi.GoodsReceiptLine) {
+			l.LineDiscount = new(int64(1))
+		},
+		"bill discount": func(d *purchaseapi.GoodsReceiptDetails, _ *purchaseapi.GoodsReceiptLine) {
+			d.BillDiscount = new(int64(100))
+		},
+	} {
+		d := line()
+		one := s.begin(t, till.Actor, d)
+		equal(t, "BUY-02/S10", s.accept(t, till.Actor, one.Id, 1, 0, one.State.Checks)+odd(s.receipt(t, one.Id).Checks), "amount+")
+		change(&d, &d.Lines[0])
+		state, err := s.changeReceipt(t.Context(), till.Actor, one.Id, 1, d)
+		equal(t, "BUY-02/S10 another "+what, fmt.Sprint(odd(state.Checks), err), "amount<nil>")
+	}
+
+	s.came(t, till, billOf(tablets(100, 10000)))
+	many := s.begin(t, till.Actor, billOf(tablets(5000, 500000)))
+	s.accept(t, till.Actor, many.Id, 1, 0, many.State.Checks)
+	s.came(t, till, billOf(free(tablets(200, 0))))
+	equal(t, "BUY-02/S10 another receipt has most", odd(s.receipt(t, many.Id).Checks), "quantity")
+}
+
+func TestLastIsLastInStock(t *testing.T) {
+	s, pool := checking(t)
+	s.came(t, till, billOf(tablets(100, 10000)))
+	slow := billOf(tablets(100, 15000))
+	slow.SupplierId = new(int64(2))
+	one, two := s.begin(t, till.Actor, slow), s.begin(t, helper, billOf(tablets(100, 10000)))
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := tx.Exec(t.Context(), "select from purchase.supplier where id = 2 for update"); err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan string, 1)
+	go func() { answer <- s.confirm(t, till, one.Id, 1) }()
+	const waits = "select count(*)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()"
+	for end := time.Now().Add(20 * time.Second); rows(t, pool, waits) == "0"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it does not wait")
+		}
+	}
+	equal(t, "BUY-02/S12 the quick one", strings.HasPrefix(s.confirm(t, assistant, two.Id, 1), "RC-"), true)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BUY-02/S12 the slow one", strings.HasPrefix(soon.From(t, "the slow one", answer), "RC-"), true)
+	equal(t, "BUY-02/S12 against the slow one", odd(s.begin(t, till.Actor, billOf(tablets(100, 25000))).State.Checks), "")
+}
+
+// productTwo is some of product 2.
+func productTwo(qty int32, satang int64) purchaseapi.GoodsReceiptLine {
+	l := tablets(qty, satang)
+	l.ProductId, l.UnitId, l.UnitName, l.BaseUnit = 2, new(int64(4)), new("ชิ้น"), new("ชิ้น")
+	return l
+}
+
+// goingOn is a draft that somebody goes on with.
+type goingOn struct {
+	s       *Service
+	id      int64
+	version int32
+}
+
+func (d *goingOn) save(t *testing.T, who receiver, lines ...purchaseapi.GoodsReceiptLine) string {
+	t.Helper()
+	state, err := d.s.changeReceipt(t.Context(), who.Actor, d.id, d.version, billOf(lines...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.version = state.Version
+	return odd(state.Checks)
+}
+
+func (d *goingOn) read(t *testing.T, who receiver) purchaseapi.GoodsReceiptChecks {
+	t.Helper()
+	one, err := d.s.goodsReceipt(t.Context(), who, d.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return one.Checks
+}
+
+func (d *goingOn) accept(t *testing.T, who receiver, line int32) string {
+	t.Helper()
+	return d.s.accept(t, who.Actor, d.id, d.version, line, d.read(t, who))
+}
+
+// confirm gives what the refusal says of the lines, or nothing.
+func (d *goingOn) confirm(t *testing.T, who receiver) string {
+	t.Helper()
+	_, err := d.s.confirmReceipt(t.Context(), who.Actor, d.id, purchaseapi.GoodsReceiptConfirm{Version: d.version})
+	if p, ok := errors.AsType[*problem.Problem](err); ok && p.Code == "unusual" {
+		said := strings.TrimPrefix(p.Message, "มีข้อผิดปกติที่ยังไม่มีใครยืนยัน: ")
+		return said[:strings.Index(said, " แก้ให้ถูก")]
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return ""
+}
+
+var assistant = receiver{helper, false}
+
+// tomorrow makes every answer a day older, also of confirmed receipts, which nobody else can change.
+const tomorrow = "alter table purchase.goods_receipt_told disable trigger keep_receipt_told; update purchase.goods_receipt_told set created_at = created_at - interval '24 hours'; alter table purchase.goods_receipt_told enable trigger keep_receipt_told"
+
 func TestWhoMayNotSeeCosts(t *testing.T) {
 	s, pool := checking(t)
 	s.came(t, till, billOf(tablets(100, 10000)))
-	d := billOf(tablets(100, 30000))
-	high := s.begin(t, helper, d)
-	d.Lines[0].LineTotal = new(int64(3000))
-	low := s.begin(t, helper, d)
+	asks(t, pool, 1, "1000")
 	text := func(v any) string {
 		all, err := json.Marshal(v)
 		if err != nil {
@@ -330,116 +473,142 @@ func TestWhoMayNotSeeCosts(t *testing.T) {
 		}
 		return string(all)
 	}
-	equal(t, "BUY-02/S13 up or down", text(high.State), text(low.State))
-	d.Lines[0].LineTotal = new(int64(10000))
-	equal(t, "BUY-02/S13 as when it is fine", text(s.begin(t, helper, d).State), text(low.State))
-	d.Lines[0].LineTotal = new(int64(3000))
-	equal(t, "BUY-02/S13 what they get", odd(low.State.Checks)+fmt.Sprint(low.State.Checks.Lines[0].AtConfirm)+blind(low.State.Checks), "[cost price quantity][amount] [total]")
-	equal(t, "BUY-02/S13 who may gets it at once", odd(s.receipt(t, low.Id).Checks), "cost")
+	start := func(satang int64) purchaseapi.GoodsReceiptStarted {
+		return s.begin(t, helper, billOf(tablets(100, satang)))
+	}
+	high, low := start(30000), start(4000)
+	equal(t, "BUY-02/S13 up or down", odd(high.State.Checks), "")
+	equal(t, "BUY-02/S13 fine or not", text(high.State), text(start(19999).State))
+	equal(t, "BUY-02/S13 what they get", odd(low.State.Checks)+fmt.Sprint(low.State.Checks.Lines[0].AtConfirm)+blind(low.State.Checks), "price[cost][amount] [total]")
+	many := s.begin(t, helper, billOf(tablets(1000, 150000), productTwo(1, 100))).State.Checks
+	equal(t, "BUY-02/S13 the quantity at once", odd(many)+fmt.Sprint(many.Lines[1].AtConfirm, many.Lines[1].Unchecked), "quantity[cost] [price quantity unit amount]")
+	equal(t, "BUY-02/S13 who may gets it at once", odd(s.receipt(t, high.Id).Checks), "cost")
+
+	asks(t, pool, 1, "null")
 	refusal := func(id int64) string {
 		_, err := s.confirmReceipt(t.Context(), helper, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
 		p, _ := errors.AsType[*problem.Problem](err)
 		return text(p)
 	}
-	equal(t, "BUY-02/S13 the refusal", refusal(high.Id), refusal(low.Id))
-	mine, err := s.goodsReceipt(t.Context(), receiver{helper, false}, low.Id)
+	up := refusal(high.Id)
+	run(t, pool, tomorrow)
+	equal(t, "BUY-02/S13 the refusal", up, refusal(low.Id))
+	mine, err := s.goodsReceipt(t.Context(), assistant, low.Id)
 	if err != nil || strings.Contains(text(mine), "compared") || strings.Contains(text(mine), "10000") {
 		t.Errorf("BUY-02/S13 %v %s", err, text(mine))
 	}
-	seen := s.receipt(t, low.Id).Checks.Lines[0].Compared
-	equal(t, "BUY-02/S13 who may", text(seen), `{"lastCost":10000,"lastQty":100,"mostQty":100,"priceFactor":null,"priceSatang":null}`)
-
+	equal(t, "BUY-02/S13 who may", text(s.receipt(t, low.Id).Checks.Lines[0].Compared), `{"lastCost":10000,"lastQty":100,"mostQty":100,"priceFactor":null,"priceSatang":null}`)
 	equal(t, "BUY-02/S13 their own", s.accept(t, helper, low.Id, 1, 0, mine.Checks)+odd(mine.Checks), "cost")
-	if log := rows(t, pool, "select concat_ws(' ', action, reason, before, after, other_columns) from platform.audit_log where action in ('goods_receipt.accepted', 'goods_receipt.told_unusual') order by id"); !strings.Contains(log, `"kind": "cost"`) || strings.Count(log, `"kinds": "cost"`) != 2 || regexp.MustCompile("10000|3000").MatchString(log) {
+	equal(t, "BUY-02/S13 it goes on", strings.HasPrefix(s.confirm(t, assistant, low.Id, 1), "RC-"), true)
+	done := goingOn{s, low.Id, 1}
+	equal(t, "BUY-02/S13 confirmed", odd(done.read(t, assistant))+blind(done.read(t, assistant))+odd(done.read(t, till)), "[] []cost+")
+	if log := rows(t, pool, "select concat_ws(' ', action, reason, before, after - 'confirmed_at', other_columns) from platform.audit_log where action in ('goods_receipt.accepted', 'goods_receipt.told_cost', 'goods_receipt.confirmed')"); !strings.Contains(log, `"kind": "cost"`) || !strings.Contains(log, "is_cost_unusual") || regexp.MustCompile(`10000|30000|4000|300/|40/|is_cost_unusual"`).MatchString(log) {
 		t.Errorf("BUY-02/S13 the log: %s", log)
 	}
-	equal(t, "BUY-02/S13 it goes on", strings.HasPrefix(s.confirm(t, receiver{helper, false}, low.Id, 1), "RC-"), true)
-	of := s.begin(t, till.Actor, d)
-	equal(t, "BUY-02/S13 of another", s.accept(t, helper, of.Id, 1, 0, of.State.Checks), "receipt_of_other")
+
+	// They know 40 satang for a tablet now, and not what others typed.
+	asks(t, pool, 1, "2")
+	for _, satang := range []int64{4000, 9000} {
+		of := goingOn{s, s.begin(t, till.Actor, billOf(tablets(100, satang))).Id, 1}
+		equal(t, "BUY-02/S13 of another", odd(of.read(t, assistant))+fmt.Sprint(of.read(t, assistant).Lines[0].AtConfirm), "[cost price]")
+		equal(t, "BUY-02/S13 of another", of.accept(t, assistant, 0), "receipt_of_other")
+		of.accept(t, till, 0)
+		equal(t, "BUY-02/S13 of another, confirmed", of.confirm(t, till)+odd(of.read(t, assistant))+blind(of.read(t, assistant)), "[] []")
+	}
 }
 
-func TestOneAnswerForEachProduct(t *testing.T) {
+func TestOneAnswerADay(t *testing.T) {
 	s, pool := checking(t)
-	b := func(satang int64) purchaseapi.GoodsReceiptLine {
-		l := tablets(100, satang)
-		l.ProductId, l.UnitId, l.UnitName, l.BaseUnit = 2, new(int64(4)), new("ชิ้น"), new("ชิ้น")
-		return l
+	s.came(t, till, billOf(tablets(100, 10000), productTwo(100, 10000)))
+	start := func(lines ...purchaseapi.GoodsReceiptLine) *goingOn {
+		return &goingOn{s, s.begin(t, helper, billOf(lines...)).Id, 1}
 	}
-	s.came(t, till, billOf(tablets(100, 10000), b(10000)))
-	me := receiver{helper, false}
-	type draft struct {
-		id      int64
-		version int32
-	}
-	start := func(lines ...purchaseapi.GoodsReceiptLine) *draft {
-		return &draft{s.begin(t, helper, billOf(lines...)).Id, 1}
-	}
-	save := func(who receiver, d *draft, lines ...purchaseapi.GoodsReceiptLine) string {
-		t.Helper()
-		state, err := s.changeReceipt(t.Context(), who.Actor, d.id, d.version, billOf(lines...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		d.version = state.Version
-		return odd(state.Checks)
-	}
-	reads := func(who receiver, d *draft) purchaseapi.GoodsReceiptChecks {
-		t.Helper()
-		one, err := s.goodsReceipt(t.Context(), who, d.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return one.Checks
-	}
-	tries := func(d *draft) string {
-		t.Helper()
-		_, err := s.confirmReceipt(t.Context(), helper, d.id, purchaseapi.GoodsReceiptConfirm{Version: d.version})
-		if p, ok := errors.AsType[*problem.Problem](err); ok {
-			return p.Message
-		}
-		return fmt.Sprint(err)
-	}
+	const cost, changed = "(ทุนเทียบครั้งก่อน)", "(ตัวเลขต่างจากที่ตรวจไปแล้ว)"
 
 	one := start(tablets(100, 30000))
-	first := tries(one)
-	equal(t, "BUY-02/S16 the name", strings.Contains(first, "บรรทัด 1 (ทุนเทียบครั้งก่อน)"), true)
-	for _, satang := range []int64{10000, 19999, 20000, 1} {
-		equal(t, fmt.Sprint("BUY-02/S16 then ", satang), save(me, one, tablets(100, satang))+" "+tries(one), "cost "+first)
+	equal(t, "BUY-02/S16 the first time", one.confirm(t, assistant), "บรรทัด 1 "+cost)
+	equal(t, "BUY-02/S16 and nothing came in", rows(t, pool, "select count(*)::text from stock.lot"), 2)
+	equal(t, "BUY-02/S16 the same again", odd(one.read(t, assistant))+one.confirm(t, assistant), "costบรรทัด 1 "+cost)
+	for _, satang := range []int64{10000, 19999, 20000, 1} { // fine, and not
+		equal(t, fmt.Sprint("BUY-02/S16 then ", satang), one.save(t, assistant, tablets(100, satang))+one.confirm(t, assistant), "changedบรรทัด 1 "+changed)
+		equal(t, fmt.Sprint("BUY-02/S16 in another draft ", satang), start(tablets(100, satang)).confirm(t, assistant), "บรรทัด 1 "+changed)
 	}
-	save(me, one)
-	equal(t, "BUY-02/S16 away and back", save(me, one, tablets(100, 10000))+" "+tries(one), "cost "+first)
-	equal(t, "BUY-02/S16 accepted", s.accept(t, helper, one.id, one.version, 0, reads(me, one))+odd(reads(me, one)), "cost+")
-	equal(t, "BUY-02/S16 another amount after that", save(me, one, tablets(100, 10001))+" "+tries(one), "cost "+first)
-	equal(t, "BUY-02/S16 who may sees that it is held", fmt.Sprint(reads(till, one).Lines[0].Unusual[0].IsHeld), "true")
-	equal(t, "BUY-02/S16 who may accepts it", s.accept(t, till.Actor, one.id, one.version, 0, reads(till, one)), "")
-	equal(t, "BUY-02/S16 it goes on", tries(one), "<nil>")
+	equal(t, "BUY-02/S16 as many for as much each", one.save(t, assistant, tablets(200, 60000)), "cost")
+	one.save(t, assistant, tablets(100, 30000), tablets(100, 10000))
+	equal(t, "BUY-02/S16 next to another lot", odd(one.read(t, assistant)), "changed|changed")
+	one.save(t, assistant)
+	equal(t, "BUY-02/S16 away and back", one.save(t, assistant, tablets(100, 10000)), "changed")
+	equal(t, "BUY-02/S16 accepted", one.accept(t, assistant, 0)+odd(one.read(t, assistant)), "changed+")
+	equal(t, "BUY-02/S16 and another one", one.save(t, assistant, tablets(100, 90000)), "changed")
+	equal(t, "BUY-02/S16 who may sees what it is", odd(one.read(t, till)), "cost")
+	equal(t, "BUY-02/S16 who may accepts it", one.accept(t, till, 0)+one.confirm(t, assistant), "")
+	run(t, pool, tomorrow)
 
-	many := start(tablets(100, 10001), tablets(100, 90000), tablets(100, 10002))
-	tries(many)
-	equal(t, "BUY-02/S16 every line alike", odd(reads(me, many)), "cost|cost|cost")
+	many := start(tablets(100, 20000), tablets(100, 90000), tablets(100, 100000)) // the last time was 900.00
+	equal(t, "BUY-02/S16 all lines of one product alike", many.confirm(t, assistant), "บรรทัด 1 "+cost+" · บรรทัด 2 "+cost+" · บรรทัด 3 "+cost)
+	equal(t, "BUY-02/S16 one of them alone", many.save(t, assistant, tablets(100, 90000)), "changed")
+	run(t, pool, tomorrow)
 
-	wrong := tablets(100, 30000)
+	wrong := tablets(100, 900)
 	wrong.UnitPrice = new(int64(1))
 	other := start(wrong)
-	said := tries(other)
-	equal(t, "BUY-02/S16 only what they know", strings.Contains(said, "จำนวนคูณราคา") && !strings.Contains(said, "ทุน"), true)
-	equal(t, "BUY-02/S16 nothing was told", rows(t, pool, fmt.Sprint("select count(*)::text from purchase.goods_receipt_told where receipt_id = ", other.id)), 0)
+	equal(t, "BUY-02/S16 what they know first", other.confirm(t, assistant), "บรรทัด 1 (จำนวนคูณราคาไม่ตรงยอดบรรทัด)")
+	equal(t, "BUY-02/S16 no answer yet", fmt.Sprint(other.read(t, assistant).Lines[0].AtConfirm), "[cost]")
 
-	two := start(tablets(100, 10000), b(90000))
-	stop := tries(two)
-	equal(t, "BUY-02/S16 the other product", strings.Contains(stop, "บรรทัด 2 (ทุนเทียบครั้งก่อน)") && !strings.Contains(stop, "บรรทัด 1"), true)
-	for _, satang := range []int64{19999, 20001} { // fine, and not
-		equal(t, fmt.Sprint("BUY-02/S16 not checked again ", satang), save(me, two, tablets(100, satang), b(90000))+fmt.Sprint(strings.Contains(tries(two), "บรรทัด 1 (แก้ตัวเลขหลังตรวจแล้ว)")), "changed|costtrue")
+	two := start(tablets(100, 90000), productTwo(100, 90000))
+	equal(t, "BUY-02/S16 the other product", two.confirm(t, assistant), "บรรทัด 2 "+cost)
+	equal(t, "BUY-02/S16 nobody changed it", fmt.Sprint(len(two.read(t, assistant).Lines[0].Unusual), odd(two.read(t, assistant))), "0cost")
+	equal(t, "BUY-02/S16 it was fine, and is not checked again", two.save(t, assistant, tablets(100, 90001), productTwo(100, 90000)), "changed|cost")
+	two.save(t, assistant, tablets(100, 90000), productTwo(100, 90000))
+	s.came(t, till, billOf(tablets(100, 100000)))
+	equal(t, "BUY-02/S16 nobody changed it, and another receipt came", fmt.Sprint(len(two.read(t, assistant).Lines[0].Unusual), odd(two.read(t, assistant))), "0cost")
+	s.came(t, till, billOf(tablets(100, 200000)))
+	equal(t, "BUY-02/S16 it is not fine any more", two.confirm(t, assistant), "บรรทัด 1 "+cost+" · บรรทัด 2 "+cost)
+	equal(t, "BUY-02/S16 both lines", two.accept(t, assistant, 0)+two.accept(t, assistant, 1)+two.confirm(t, assistant), "")
+
+	const log = "select concat_ws(' ', staff_id, after) from platform.audit_log where action in ('goods_receipt.told_cost', 'goods_receipt.confirmed') and after ? 'product_id' and not after ? 'position'"
+	for _, want := range []string{fmt.Sprintf(`3 {"product_id": 1, "receipt_id": %d}`, one.id), fmt.Sprintf(`3 {"product_id": 1, "receipt_id": %d}`, two.id), fmt.Sprintf(`3 {"product_id": 2, "receipt_id": %d}`, two.id)} {
+		if got := rows(t, pool, log); strings.Count(got, want) != 1 {
+			t.Errorf("BUY-02/S16 the log: %s, want %s", got, want)
+		}
 	}
-	equal(t, "BUY-02/S16 as it was", save(me, two, tablets(100, 10000), b(90000))+fmt.Sprint(len(reads(me, two).Lines[0].Unusual)), "cost0")
-	equal(t, "BUY-02/S16 the line", s.accept(t, helper, two.id, two.version, 1, reads(me, two)), "")
-	equal(t, "BUY-02/S16 nothing else to do", tries(two), "<nil>")
+}
 
-	last := start(tablets(100, 90000))
-	tries(last)
-	equal(t, "BUY-02/S16 who may saves it", save(till, last, tablets(100, 10000)), "")
-	const log = "select concat_ws(' ', staff_id, after) from platform.audit_log where action = 'goods_receipt.told_unusual' order by id"
-	if got := rows(t, pool, log); !strings.Contains(got, fmt.Sprintf(`3 {"kinds": "cost", "product_id": 1, "receipt_id": %d}`, one.id)) || !strings.Contains(got, fmt.Sprintf(`3 {"kinds": "", "product_id": 1, "receipt_id": %d}`, two.id)) || strings.Count(got, "kinds") != 5 {
-		t.Errorf("BUY-02/S16 the log: %s", got)
+// TestNothingUnusualUnseen goes the two ways that let something unusual in before, in one draft and in a new one.
+func TestNothingUnusualUnseen(t *testing.T) {
+	for _, isNew := range []bool{false, true} {
+		s, pool := checking(t)
+		s.came(t, till, billOf(tablets(100, 10000)))
+		next := func(d *goingOn, lines ...purchaseapi.GoodsReceiptLine) (*goingOn, string) {
+			if isNew {
+				begun := s.begin(t, helper, billOf(lines...))
+				return &goingOn{s, begun.Id, 1}, odd(begun.State.Checks)
+			}
+			return d, d.save(t, assistant, lines...)
+		}
+		stopped := func(d *goingOn, what, want string) {
+			t.Helper()
+			equal(t, fmt.Sprint("BUY-02/S17 ", what, isNew), d.confirm(t, assistant), "บรรทัด 1 ("+want+")")
+		}
+
+		first := &goingOn{s, s.begin(t, helper, billOf(tablets(100, 30000))).Id, 1}
+		stopped(first, "the cost", "ทุนเทียบครั้งก่อน")
+		first, says := next(first, tablets(90000, 9000000))
+		equal(t, "BUY-02/S17 then the quantity", says, "quantity changed")
+		stopped(first, "then the quantity", "จำนวนเทียบที่เคยรับ, ตัวเลขต่างจากที่ตรวจไปแล้ว")
+		run(t, pool, tomorrow)
+
+		second := &goingOn{s, s.begin(t, helper, billOf(tablets(1000, 100000))).Id, 1}
+		stopped(second, "the quantity", "จำนวนเทียบที่เคยรับ")
+		equal(t, "BUY-02/S17 accepted", second.accept(t, assistant, 0), "")
+		second, says = next(second, tablets(1000, 10000000))
+		equal(t, "BUY-02/S17 then the amount", says, "quantity")
+		stopped(second, "then the amount", "จำนวนเทียบที่เคยรับ")
+		second.accept(t, assistant, 0)
+		stopped(second, "and the cost", "ทุนเทียบครั้งก่อน")
+		equal(t, "BUY-02/S17 nothing came in", rows(t, pool, "select count(*)::text from stock.lot"), 1)
+		second.save(t, assistant, tablets(1000, 20000000))
+		equal(t, "BUY-02/S17 as it is now", second.accept(t, assistant, 0)+second.confirm(t, assistant), "")
+		equal(t, "BUY-02/S17 it stays in the receipt", odd(second.read(t, till))+"/"+odd(second.read(t, assistant)), "cost+ quantity+ changed+/quantity+ changed+")
 	}
 }

@@ -5,7 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"maps"
+	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -26,12 +27,8 @@ var checkNames = map[purchaseapi.GoodsReceiptCheck]string{
 	purchaseapi.CheckUnit:     "หน่วยไม่เคยรับ",
 	purchaseapi.CheckAmount:   "จำนวนคูณราคาไม่ตรงยอดบรรทัด",
 	purchaseapi.CheckTotal:    "ผลรวมไม่ตรงยอดท้ายบิล",
-	purchaseapi.CheckChanged:  "แก้ตัวเลขหลังตรวจแล้ว",
+	purchaseapi.CheckChanged:  "ตัวเลขต่างจากที่ตรวจไปแล้ว",
 }
-
-// fromBefore are the checks against what came before. Who may not see costs gets no result of them until they confirm, and
-// then one for each product of a draft.
-var fromBefore = []purchaseapi.GoodsReceiptCheck{purchaseapi.CheckCost, purchaseapi.CheckPrice, purchaseapi.CheckQuantity}
 
 var errOtherBasis = problem.New(problem.Conflict, errChanged.Code, "สิ่งที่ใช้ตรวจเปลี่ยนไปหลังจากเปิดหน้านี้ โหลดใหม่ ตรวจอีกครั้ง แล้วค่อยยืนยันบรรทัด")
 
@@ -56,53 +53,53 @@ func basisOf(ctx context.Context, r db.Reader, products []int64, units []catalog
 	return b, err
 }
 
-// unusual is a check that found something. seen is all that it compared: who accepts it accepts that, and nothing else.
-type unusual struct {
-	kind   purchaseapi.GoodsReceiptCheck
-	seen   string
-	isHeld bool // it was told before, and may not be so any more
-}
-
 // checked is what the checks say about one line, or about the total of a bill.
 type checked struct {
-	unusual   []unusual
+	unusual   []purchaseapi.GoodsReceiptCheck
 	unchecked []purchaseapi.GoodsReceiptCheck
 	atConfirm []purchaseapi.GoodsReceiptCheck
-	seen      map[purchaseapi.GoodsReceiptCheck]string // what each check compared, whatever it found
-	rows      []int64                                  // what is not in the draft, for the token
-	token     string                                   // tells one state of what is not in the draft from another. It gives away no number
+	seen      string  // all that any of them compared: who accepts something unusual accepts it with that, and nothing else
+	unitCost  string  // as satang/base units. Empty: not known
+	rows      []int64 // what is not in the draft, for the token
+	token     string  // tells one state of what is not in the draft from another. It gives away no number
 	compared  purchaseapi.GoodsReceiptCompared
 }
 
 // add takes what a check says. Not known is not the same as fine.
-func (c *checked) add(kind purchaseapi.GoodsReceiptCheck, isKnown, isUnusual bool, seen ...any) {
-	if c.seen == nil {
-		c.seen = map[purchaseapi.GoodsReceiptCheck]string{}
-	}
-	c.seen[kind] = fmt.Sprint(seen...)
+func (c *checked) add(kind purchaseapi.GoodsReceiptCheck, isKnown, isUnusual bool) {
 	if !isKnown {
 		c.unchecked = append(c.unchecked, kind)
 	} else if isUnusual {
-		c.unusual = append(c.unusual, unusual{kind, c.seen[kind], false})
+		c.unusual = append(c.unusual, kind)
 	}
 }
 
-// seal makes the token from the numbers of rows, which never change once they are there, and the VAT of the shop. The person
-// may have no right to see costs, and could find a short number behind a hash by trying, so no amount goes in, and nothing
-// is in unusual that they may not know.
+// hide takes a check out, whatever it says.
+func (c *checked) hide(kinds ...purchaseapi.GoodsReceiptCheck) {
+	isHidden := func(kind purchaseapi.GoodsReceiptCheck) bool { return slices.Contains(kinds, kind) }
+	c.unusual, c.unchecked = slices.DeleteFunc(slices.Clone(c.unusual), isHidden), slices.DeleteFunc(slices.Clone(c.unchecked), isHidden)
+}
+
+// seal makes the token from the numbers of rows, which never change once they are there, and the VAT of the shop. No amount
+// goes in, and nothing is in unusual that the person may not know.
 func (c *checked) seal(vat org.VAT) {
-	text := fmt.Sprint(c.rows)
-	if vat.Registered != nil {
-		text += fmt.Sprint(*vat.Registered)
-	}
-	if vat.Rate != nil {
-		text += fmt.Sprint(" ", *vat.Rate)
-	}
-	for _, u := range c.unusual {
-		text += " " + string(u.kind)
-	}
-	sum := sha256.Sum256([]byte(text))
+	sum := sha256.Sum256([]byte(text(c.rows, vat.Registered, vat.Rate, c.unusual)))
 	c.token = hex.EncodeToString(sum[:16])
+}
+
+// text is all of these in a row, with a ? for what is not known.
+func text(all ...any) string {
+	out := []string{}
+	for _, one := range all {
+		if v := reflect.ValueOf(one); v.Kind() != reflect.Pointer {
+			out = append(out, fmt.Sprint(one))
+		} else if v.IsNil() {
+			out = append(out, "?")
+		} else {
+			out = append(out, fmt.Sprint(v.Elem()))
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // inBase is how many of the base unit came with a line, with what was free.
@@ -123,51 +120,41 @@ func (b basis) checksOf(d purchaseapi.GoodsReceiptDetails) (bill checked, lines 
 	bill.unchecked = []purchaseapi.GoodsReceiptCheck{}
 	sum, known := totalOf(d, b.vat)
 	known = known && d.BillTotal != nil
-	bill.add(purchaseapi.CheckTotal, known, known && differ(sum, *d.BillTotal, int64(len(d.Lines))), sum, " ", orUnknown(d.BillTotal))
+	bill.add(purchaseapi.CheckTotal, known, known && differ(sum, *d.BillTotal, int64(len(d.Lines))))
+	bill.seen = text(sum, d.BillTotal)
 	return bill, lines
 }
 
 // differ allows for what a supplier rounds.
 func differ(a, b, most int64) bool { return max(a-b, b-a) > most }
 
-// orUnknown is for the text of what was compared.
-func orUnknown(n *int64) any {
-	if n == nil {
-		return "?"
-	}
-	return *n
-}
-
 func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceiptLine, cost *int64) checked {
-	c, last := checked{unchecked: []purchaseapi.GoodsReceiptCheck{}, rows: make([]int64, 3)}, purchasedb.ReceivedBeforeRow{}
+	c, last, price := checked{unchecked: []purchaseapi.GoodsReceiptCheck{}, rows: make([]int64, 3)}, purchasedb.ReceivedBeforeRow{}, b.priceOf(l)
 	if i := slices.IndexFunc(b.before, func(p purchasedb.ReceivedBeforeRow) bool { return p.ProductID == l.ProductId }); i >= 0 {
 		last = b.before[i]
 		c.rows[0], c.rows[1], c.compared.MostQty = last.LastID, last.MostID, &last.MostQty
 	}
-	qty, isCounted := inBase(l)
-	// What only came free has no cost to compare. More than a lot may hold cannot be confirmed anyway.
-	hasCost := isCounted && qty > 0 && qty <= mostInStock && cost != nil && (*l.Qty > 0 || *cost > 0)
-
-	isKnown := hasCost && last.LastQty > 0 && last.IsCostKnown
-	if last.LastQty > 0 && last.IsCostKnown {
-		c.compared.LastCost, c.compared.LastQty = &last.LastCost, &last.LastQty
-	}
-	now, then := int64(0), int64(0)
-	if isKnown {
-		now, then = *cost*last.LastQty, last.LastCost*qty
-	}
-	c.add(purchaseapi.CheckCost, isKnown, now != then && (now >= b.times.Cost*then || then >= b.times.Cost*now), l.ProductId, " ", orUnknown(cost), " ", qty, " ", last.LastID)
-
-	price := b.priceOf(l)
 	if price != nil {
 		c.rows[2], c.compared.PriceSatang, c.compared.PriceFactor = price.ID, &price.Satang, &price.Unit.Factor
 	}
-	isKnown = hasCost && price != nil
-	asks, pays := int64(0), int64(0)
-	if isKnown {
-		asks, pays = price.Satang*qty, *cost*int64(price.Unit.Factor)
+	isBefore := last.LastQty > 0 && last.IsCostKnown
+	if isBefore {
+		c.compared.LastCost, c.compared.LastQty = &last.LastCost, &last.LastQty
 	}
-	c.add(purchaseapi.CheckPrice, isKnown, asks >= b.times.Markup*pays || pays >= b.times.Loss*asks, l.ProductId, " ", orUnknown(cost), " ", qty, " ", c.rows[2])
+	qty, isCounted := inBase(l)
+	// What only came free has no cost to compare. More than a lot may hold cannot be confirmed anyway.
+	hasCost := isCounted && qty > 0 && qty <= mostInStock && cost != nil && (*l.Qty > 0 || *cost > 0)
+	now, then, asks, pays := int64(0), int64(0), int64(0), int64(0)
+	if hasCost {
+		both := new(big.Int).GCD(nil, nil, big.NewInt(*cost), big.NewInt(qty)).Int64()
+		c.unitCost = fmt.Sprintf("%d/%d", *cost/both, qty/both)
+		now, then = *cost*last.LastQty, last.LastCost*qty
+		if price != nil {
+			asks, pays = price.Satang*qty, *cost*int64(price.Unit.Factor)
+		}
+	}
+	c.add(purchaseapi.CheckCost, hasCost && isBefore, now != then && (now >= b.times.Cost*then || then >= b.times.Cost*now))
+	c.add(purchaseapi.CheckPrice, hasCost && price != nil, asks >= b.times.Markup*pays || pays >= b.times.Loss*asks)
 
 	all := int64(0) // of this product, in all of its lots
 	for _, o := range d.Lines {
@@ -176,15 +163,17 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 			all, isCounted = all+n, isCounted && ok
 		}
 	}
-	c.add(purchaseapi.CheckQuantity, isCounted && last.MostID != 0, all >= b.times.Quantity*last.MostQty, l.ProductId, " ", all, " ", last.MostID)
-	c.add(purchaseapi.CheckUnit, l.UnitId != nil && last.MostID != 0, !b.cameIn(l.UnitId, last.Units), l.ProductId, " ", orUnknown(l.UnitId))
+	c.add(purchaseapi.CheckQuantity, isCounted && last.MostID != 0, all >= b.times.Quantity*last.MostQty)
+	c.add(purchaseapi.CheckUnit, l.UnitId != nil && last.MostID != 0, !b.cameIn(l.UnitId, last.Units))
 
 	amount, bought := int64(0), int64(0)
-	if isKnown = l.LineTotal != nil && l.Qty != nil && (l.UnitPrice != nil || *l.Qty == 0); isKnown && *l.Qty > 0 {
+	isKnown := l.LineTotal != nil && l.Qty != nil && (l.UnitPrice != nil || *l.Qty == 0)
+	if isKnown && *l.Qty > 0 {
 		bought = int64(*l.Qty)
 		amount = bought * *l.UnitPrice
 	}
-	c.add(purchaseapi.CheckAmount, isKnown, isKnown && differ(amount, *l.LineTotal, (bought+1)/2), amount, " ", orUnknown(l.LineTotal))
+	c.add(purchaseapi.CheckAmount, isKnown, isKnown && differ(amount, *l.LineTotal, (bought+1)/2))
+	c.seen = text(l.ProductId, l.UnitId, l.Qty, l.FreeQty, l.UnitPrice, l.LineTotal, l.LineDiscount, cost, all, c.rows)
 	return c
 }
 
@@ -231,14 +220,14 @@ func totalOf(d purchaseapi.GoodsReceiptDetails, vat org.VAT) (sum int64, known b
 	return sum, true
 }
 
-// review is what the checks of a receipt say, who accepted what, and what was told to who may not see costs.
+// review is what the checks of a receipt say, and who accepted what.
 type review struct {
 	receipt
 	vat      org.VAT // only of a draft
 	bill     checked
 	lines    []checked
 	accepted []purchasedb.ListAcceptedRow
-	told     []purchasedb.ListToldRow
+	told     map[int64]string // the unit costs of a product of which this person got to know whether they are unusual
 }
 
 func reviewOf(ctx context.Context, r db.Reader, one receipt, units []catalog.Unit) (out review, err error) {
@@ -246,29 +235,37 @@ func reviewOf(ctx context.Context, r db.Reader, one receipt, units []catalog.Uni
 	if out.accepted, err = purchasedb.New(r).ListAccepted(ctx, purchasedb.ListAcceptedParams{Shop: r.Actor().Shop, Receipt: one.ID}); err != nil {
 		return out, err
 	}
-	if !one.isDraft() { // all that is left was accepted, and held when somebody confirmed it
-		of := func(line *int64) (c checked) {
-			c.unchecked = []purchaseapi.GoodsReceiptCheck{}
-			for _, a := range out.accepted {
-				if same(a.LineID, line) {
-					c.unusual = append(c.unusual, unusual{purchaseapi.GoodsReceiptCheck(a.Kind), a.Seen, false})
-				}
-			}
-			return c
-		}
-		out.bill = of(nil)
+	if !one.isDraft() {
+		out.bill.unchecked = []purchaseapi.GoodsReceiptCheck{}
 		for _, l := range one.lines {
-			out.lines = append(out.lines, of(&l.ID))
+			c := checked{unchecked: []purchaseapi.GoodsReceiptCheck{}}
+			c.add(purchaseapi.CheckCost, l.IsCostUnusual != nil, l.IsCostUnusual != nil && *l.IsCostUnusual)
+			out.lines = append(out.lines, c)
+		}
+		for _, a := range out.accepted { // the cost is above, whatever somebody accepted
+			c, kind := &out.bill, purchaseapi.GoodsReceiptCheck(a.Kind)
+			if a.LineID != nil {
+				c = &out.lines[slices.IndexFunc(one.lines, func(l purchasedb.ListReceiptLinesRow) bool { return l.ID == *a.LineID })]
+			}
+			if kind != purchaseapi.CheckCost {
+				c.unusual = append(c.unusual, kind)
+			}
 		}
 		return out, nil
 	}
-	if out.told, err = purchasedb.New(r).ListTold(ctx, purchasedb.ListToldParams{Shop: r.Actor().Shop, Receipt: one.ID}); err != nil {
+	products := productsOf(one.details)
+	told, err := purchasedb.New(r).ListTold(ctx, purchasedb.ListToldParams{Shop: r.Actor().Shop, Staff: r.Actor().Staff, Products: products})
+	if err != nil {
 		return out, err
+	}
+	out.told = map[int64]string{}
+	for _, t := range told {
+		out.told[t.ProductID] = t.UnitCosts
 	}
 	if out.vat, err = org.VATOf(ctx, r); err != nil {
 		return out, err
 	}
-	b, err := basisOf(ctx, r, productsOf(one.details), units, out.vat)
+	b, err := basisOf(ctx, r, products, units, out.vat)
 	if err != nil {
 		return out, err
 	}
@@ -276,81 +273,67 @@ func reviewOf(ctx context.Context, r db.Reader, one receipt, units []catalog.Uni
 	return out, nil
 }
 
-// productState is all that the checks of a product from before compared, in every line of it.
-func (v review) productState(product int64) string {
+// costOf is what the check of the cost says about a product in all of its lines together, and of which unit costs.
+func (v review) costOf(product int64) (c checked, unitCosts string) {
 	all := []string{}
-	for i, l := range v.receipt.lines {
-		if l.ProductID == product {
-			all = append(all, compared(v.lines[i]))
+	for i, one := range v.lines {
+		if v.receipt.lines[i].ProductID != product || one.unitCost == "" {
+			continue
 		}
+		all = append(all, one.unitCost)
+		c.add(purchaseapi.CheckCost, !slices.Contains(one.unchecked, purchaseapi.CheckCost), slices.Contains(one.unusual, purchaseapi.CheckCost))
 	}
-	return strings.Join(all, "; ")
+	slices.Sort(all)
+	c.unusual, c.unchecked = slices.Compact(c.unusual), slices.Compact(c.unchecked)
+	return c, strings.Join(slices.Compact(all), " ")
 }
 
-func compared(c checked) string {
-	all := []string{}
-	for _, kind := range fromBefore {
-		all = append(all, c.seen[kind])
-	}
-	return strings.Join(all, ", ")
-}
-
-// held is what has to be accepted in each line of a product because of what was told about it, whatever its numbers are now.
-func (v review) held(product int64) (kinds []purchaseapi.GoodsReceiptCheck) {
-	i := slices.IndexFunc(v.told, func(t purchasedb.ListToldRow) bool { return t.ProductID == product })
-	if i < 0 {
-		return nil
-	}
-	for _, kind := range strings.Fields(v.told[i].Kinds) {
-		kinds = append(kinds, purchaseapi.GoodsReceiptCheck(kind))
-	}
-	if len(kinds) == 0 && v.told[i].Seen != v.productState(product) {
-		kinds = append(kinds, purchaseapi.CheckChanged)
-	}
-	return kinds
-}
-
-// seenBy is the review of a draft as somebody may know it. Who may not see costs gets of fromBefore only what was told.
+// seenBy is the review as somebody may know it. Whether a cost is unusual says something about the last one. Who may not see
+// costs gets to know it when they confirm, for the unit costs of that moment. With others they have to accept the line, and
+// get no result. Of money that they may not see they get to know nothing.
 func (v review) seenBy(who receiver) review {
-	if !v.isDraft() {
-		return v
-	}
-	isHidden := func(kind purchaseapi.GoodsReceiptCheck) bool {
-		return !who.seesCost && slices.Contains(fromBefore, kind)
-	}
-	live := v.lines
-	v.lines = slices.Clone(live)
+	live := v
+	v.lines = slices.Clone(v.lines)
 	for i := range v.lines {
-		c := &v.lines[i]
-		c.unusual = slices.DeleteFunc(slices.Clone(c.unusual), func(u unusual) bool { return isHidden(u.kind) })
-		c.unchecked = slices.DeleteFunc(slices.Clone(c.unchecked), isHidden)
-		held := review{receipt: v.receipt, lines: live, told: v.told}.held(v.receipt.lines[i].ProductID)
-		for _, kind := range held {
-			seen := c.seen[kind]
-			if kind == purchaseapi.CheckChanged {
-				seen = compared(*c)
+		c, product := &v.lines[i], v.receipt.lines[i].ProductID
+		if !v.showsMoney(who) {
+			c.hide(purchaseapi.CheckCost, purchaseapi.CheckPrice)
+			if v.isDraft() {
+				c.atConfirm = []purchaseapi.GoodsReceiptCheck{purchaseapi.CheckCost, purchaseapi.CheckPrice}
 			}
-			if !slices.ContainsFunc(c.unusual, func(u unusual) bool { return u.kind == kind }) {
-				c.unusual = append(c.unusual, unusual{kind, seen, true})
+		} else if !who.seesCost && c.unitCost != "" {
+			c.hide(purchaseapi.CheckCost)
+			cost, unitCosts := live.costOf(product)
+			if told, ok := v.told[product]; !ok {
+				c.atConfirm = []purchaseapi.GoodsReceiptCheck{purchaseapi.CheckCost}
+			} else if told != unitCosts {
+				c.unusual = append(c.unusual, purchaseapi.CheckChanged)
+			} else {
+				c.unusual, c.unchecked = append(c.unusual, cost.unusual...), append(c.unchecked, cost.unchecked...)
 			}
 		}
-		for _, kind := range fromBefore {
-			if isHidden(kind) && !slices.Contains(held, kind) {
-				c.atConfirm = append(c.atConfirm, kind)
-			}
+		if v.isDraft() {
+			c.seal(v.vat)
 		}
-		c.seal(v.vat)
 	}
-	v.bill.seal(v.vat)
+	if v.isDraft() {
+		v.bill.seal(v.vat)
+	}
 	return v
 }
 
-func same(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
-
-// yes is who accepted something unusual as it is now. Nil: nobody.
-func (v review) yes(line *int64, u unusual) *purchasedb.ListAcceptedRow {
+// yes is who accepted something unusual in a line, or in the total without one, with all as it is now. Nil: nobody. Who
+// accepted the cost accepted that it changed. A confirmed receipt has the cost as it was, also when who accepted the line
+// got to know only that it changed.
+func (v review) yes(line *int64, kind purchaseapi.GoodsReceiptCheck, c checked) *purchasedb.ListAcceptedRow {
+	other := kind
+	if v.isDraft() && kind == purchaseapi.CheckChanged {
+		other = purchaseapi.CheckCost
+	} else if !v.isDraft() && kind == purchaseapi.CheckCost {
+		other = purchaseapi.CheckChanged
+	}
 	i := slices.IndexFunc(v.accepted, func(a purchasedb.ListAcceptedRow) bool {
-		return same(a.LineID, line) && a.Kind == string(u.kind) && a.Seen == u.seen
+		return reflect.DeepEqual(a.LineID, line) && (a.Kind == string(kind) || a.Kind == string(other)) && (a.Seen == c.seen || !v.isDraft())
 	})
 	if i < 0 {
 		return nil
@@ -358,16 +341,14 @@ func (v review) yes(line *int64, u unusual) *purchasedb.ListAcceptedRow {
 	return &v.accepted[i]
 }
 
-// open is what nobody accepted of a line, and held are the rows about the rest.
-func (v review) open(line *int64, c checked) (open []unusual, held []int64) {
-	for _, u := range c.unusual {
-		if yes := v.yes(line, u); yes != nil {
-			held = append(held, yes.ID)
-		} else {
-			open = append(open, u)
+// open is what nobody accepted of a line.
+func (v review) open(line *int64, c checked) (open []purchaseapi.GoodsReceiptCheck) {
+	for _, kind := range c.unusual {
+		if v.yes(line, kind, c) == nil {
+			open = append(open, kind)
 		}
 	}
-	return open, held
+	return open
 }
 
 // shown is what a screen gets. The numbers are only for who may see costs.
@@ -378,9 +359,9 @@ func (v review) shown(ctx context.Context, r db.Reader, who receiver) (out purch
 		if who.seesCost && line != nil && v.isDraft() {
 			one.Compared = &c.compared
 		}
-		for _, u := range c.unusual {
-			says := purchaseapi.GoodsReceiptUnusual{Check: u.kind, IsHeld: u.isHeld}
-			if yes := v.yes(line, u); yes != nil {
+		for _, kind := range c.unusual {
+			says := purchaseapi.GoodsReceiptUnusual{Check: kind}
+			if yes := v.yes(line, kind, c); yes != nil {
 				name, err := org.NameOf(ctx, r, yes.CreatedBy)
 				if err != nil {
 					return one, err
@@ -403,64 +384,58 @@ func (v review) shown(ctx context.Context, r db.Reader, who receiver) (out purch
 	return out, nil
 }
 
-// tell writes down what the checks from before say about each product that nobody was told about, when they found something
-// that nobody accepted. A product has one answer, whatever its lines are. What was fine is written down too: its numbers are not checked again after that.
-func (v review) tell(ctx context.Context, tx *db.Tx) (told []purchasedb.ListToldRow, err error) {
-	found := map[int64][]string{}
-	isFound := false
-	for i, c := range v.lines {
-		l := &v.receipt.lines[i]
-		if slices.ContainsFunc(v.told, func(t purchasedb.ListToldRow) bool { return t.ProductID == l.ProductID }) {
-			continue
-		}
-		kinds := append([]string{}, found[l.ProductID]...)
-		open, _ := v.open(&l.ID, c)
-		for _, u := range open {
-			if slices.Contains(fromBefore, u.kind) && !slices.Contains(kinds, string(u.kind)) {
-				kinds, isFound = append(kinds, string(u.kind)), true
+// settle refuses a receipt with something unusual that nobody accepted. Else the caller goes on to confirm it, and only what
+// was accepted as it is now stays. Who may not see costs gets to know about the costs when nothing else is open. That is
+// written down whatever the answer is, so the transaction has to be committed also after a refusal.
+func (v review) settle(ctx context.Context, tx *db.Tx, who receiver) (refusal, err error) {
+	q, tells := purchasedb.New(tx), []purchasedb.TellParams{}
+	if refusal = v.seenBy(who).refusal(); refusal == nil && !who.seesCost {
+		for _, product := range productsOf(v.details) {
+			c, unitCosts := v.costOf(product)
+			if _, ok := v.told[product]; !ok && unitCosts != "" && len(c.unchecked) == 0 {
+				v.told[product] = unitCosts
+				tells = append(tells, purchasedb.TellParams{Receipt: v.ID, Product: product, UnitCosts: unitCosts, By: who.Staff})
 			}
 		}
-		found[l.ProductID] = kinds
+		refusal = v.seenBy(who).refusal()
 	}
-	if !isFound {
-		return v.told, nil
+	action := receiptConfirmed
+	if refusal != nil {
+		action = receiptTold
 	}
-	if err := audit.Do(ctx, tx, receiptTold, ""); err != nil {
-		return nil, err
-	}
-	q := purchasedb.New(tx)
-	for _, product := range slices.Sorted(maps.Keys(found)) {
-		if err := q.Tell(ctx, purchasedb.TellParams{Receipt: v.ID, Product: product, Kinds: strings.Join(found[product], " "), Seen: v.productState(product), By: tx.Actor().Staff}); err != nil {
+	if refusal == nil || len(tells) > 0 {
+		if err := audit.Do(ctx, tx, action, ""); err != nil {
 			return nil, err
 		}
 	}
-	return q.ListTold(ctx, purchasedb.ListToldParams{Shop: tx.Actor().Shop, Receipt: v.ID})
-}
-
-// settle refuses a receipt with something unusual that nobody accepted, or gives the rows that say who accepted the rest.
-// What it tells must stay when it refuses, so the transaction has to be committed then. Who may not see costs gets what they
-// know already first, and the checks from before when nothing else is open.
-func (v review) settle(ctx context.Context, tx *db.Tx, who receiver) (held []int64, refusal, err error) {
-	held, refusal = v.seenBy(who).refusal()
-	if refusal == nil && !who.seesCost {
-		if v.told, err = v.tell(ctx, tx); err != nil {
-			return nil, nil, err
+	for _, tell := range tells {
+		if err := q.Tell(ctx, tell); err != nil {
+			return nil, err
 		}
-		held, refusal = v.seenBy(who).refusal()
 	}
-	live, _ := v.refusal() // also what somebody who may see costs accepted, and nobody else knows of
-	return append(append([]int64{}, held...), live...), refusal, nil
+	if refusal != nil {
+		return refusal, nil
+	}
+	holds := []int64{}
+	for _, a := range v.accepted {
+		c := v.bill
+		if a.LineID != nil {
+			c = v.lines[slices.IndexFunc(v.receipt.lines, func(l purchasedb.ListReceiptLinesRow) bool { return l.ID == *a.LineID })]
+		}
+		if a.Seen == c.seen {
+			holds = append(holds, a.ID)
+		}
+	}
+	return nil, q.DropAccepted(ctx, purchasedb.DropAcceptedParams{Shop: who.Shop, Receipt: v.ID, But: holds})
 }
 
-// refusal names each line with something that nobody accepted, or is nil. held are the rows about what somebody did.
-func (v review) refusal() (held []int64, refusal error) {
+// refusal names each line with something that nobody accepted, or is nil.
+func (v review) refusal() error {
 	wrong := []string{}
 	name := func(where string, line *int64, c checked) {
-		open, yes := v.open(line, c)
-		held = append(held, yes...)
 		names := []string{}
-		for _, u := range open {
-			names = append(names, checkNames[u.kind])
+		for _, kind := range v.open(line, c) {
+			names = append(names, checkNames[kind])
 		}
 		if len(names) > 0 {
 			wrong = append(wrong, where+" ("+strings.Join(names, ", ")+")")
@@ -470,10 +445,10 @@ func (v review) refusal() (held []int64, refusal error) {
 		name(fmt.Sprintf("บรรทัด %d", i+1), &v.receipt.lines[i].ID, c)
 	}
 	name("ท้ายบิล", nil, v.bill)
-	if len(wrong) > 0 {
-		refusal = problem.New(problem.Conflict, "unusual", "มีข้อผิดปกติที่ยังไม่มีใครยืนยัน: "+strings.Join(wrong, " · ")+" แก้ให้ถูก หรือตรวจกับบิลแล้วยืนยันบรรทัดนั้น")
+	if len(wrong) == 0 {
+		return nil
 	}
-	return held, refusal
+	return problem.New(problem.Conflict, "unusual", "มีข้อผิดปกติที่ยังไม่มีใครยืนยัน: "+strings.Join(wrong, " · ")+" แก้ให้ถูก หรือตรวจกับบิลแล้วยืนยันบรรทัดนั้น")
 }
 
 // acceptLine says that all that is unusual in a line, or in the total without one, is right as the person saw it.
@@ -508,12 +483,12 @@ func (s *Service) acceptLine(ctx context.Context, who db.Actor, id int64, in pur
 		if in.Seen != c.token {
 			return errOtherBasis
 		}
-		if open, _ := v.open(line, c); len(open) > 0 { // else it is sent again
+		if open := v.open(line, c); len(open) > 0 { // else it is sent again
 			if err := audit.Do(ctx, tx, receiptAccepted, ""); err != nil {
 				return err
 			}
-			for _, u := range open {
-				if err := purchasedb.New(tx).Accept(ctx, purchasedb.AcceptParams{Receipt: id, Line: line, Kind: string(u.kind), Seen: u.seen, By: who.Staff}); err != nil {
+			for _, kind := range open {
+				if err := purchasedb.New(tx).Accept(ctx, purchasedb.AcceptParams{Receipt: id, Line: line, Kind: string(kind), Seen: c.seen, By: who.Staff}); err != nil {
 					return err
 				}
 			}

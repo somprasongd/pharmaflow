@@ -40,6 +40,9 @@ func at(shop, staff int64, key string) *client {
 	return c
 }
 
+// checksOfState are looked at in TestReceiptChecksThroughHTTP.
+var checksOfState = regexp.MustCompile(`"state":\{"checks":.*?,"unitChanges"`)
+
 func TestReceiptsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
@@ -67,7 +70,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 	}{
 		{"BUY-01/S1 without a key", at(1, helper, ""), "POST", list, begin, 400, "", false},
 		{"BUY-01/S1 with something else", at(1, helper, "x"), "POST", list, begin, 400, "", false},
-		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
+		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
 		{"BUY-01/S1 again", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":false,"state"`, false},
 		{"BUY-01/S15 their own draft", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":false`, true},
 		{"BUY-01/S15 the owner sees the cost", at(1, boss, ""), "GET", one, "", 200, `"costs":[43199878]`, true},
@@ -95,7 +98,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},
 	} {
 		status, body := c.send(t, step.who, step.method, step.path, step.body)
-		if status != step.status || !strings.Contains(body, step.want) || money.MatchString(body) != step.money {
+		if status != step.status || !strings.Contains(checksOfState.ReplaceAllString(body, `"state":{"unitChanges"`), step.want) || money.MatchString(body) != step.money {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
 		if step.who.who.Staff == helper && strings.Contains(body, `"costs"`) {
@@ -135,7 +138,7 @@ func TestReceiptChecksThroughHTTP(t *testing.T) {
 		}
 		return text
 	}
-	says("BUY-02/S5", at(1, boss, firstKey), "POST", "/api/goods-receipts", `{"details":`+bill+`}`, 200, `{"acceptedAt":null,"acceptedBy":null,"check":"amount","isHeld":false}`, false)
+	says("BUY-02/S5", at(1, boss, firstKey), "POST", "/api/goods-receipts", `{"details":`+bill+`}`, 200, `{"acceptedAt":null,"acceptedBy":null,"check":"amount"}`, false)
 	says("BUY-02/S13 the draft of another", at(1, helper, ""), "GET", one, "", 200, `"check":"total"`, false)
 	text := says("BUY-02/S13 who may", at(1, boss, ""), "GET", one, "", 200, `"compared"`, true)
 	seen := token.FindAllStringSubmatch(text, -1) // the bill, and then the line

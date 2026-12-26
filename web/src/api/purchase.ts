@@ -1637,7 +1637,7 @@ export const getConfirmGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs learn what the checks in atConfirm found, once for each product of a draft
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const confirmGoodsReceipt = async (id: number,
@@ -1698,7 +1698,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptConfirm}
 
     /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs learn what the checks in atConfirm found, once for each product of a draft
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const useConfirmGoodsReceipt = <TError = ProblemResponse,
@@ -1739,7 +1739,7 @@ export const getAcceptGoodsReceiptLineUrl = (id: number,) => {
 }
 
 /**
- * It holds until something that was compared changes. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
+ * It holds until anything changes that a check of the line compares: the product, its quantity, unit or money, also by the discount of the bill, or what it is compared with. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
  * @summary Say that everything unusual in one line of a draft, or in the total of its bill, is right
  */
 export const acceptGoodsReceiptLine = async (id: number,
@@ -1800,7 +1800,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type AcceptGoodsReceiptLineMutationVariables = {id: number;data: GoodsReceiptAccept}
 
     /**
- * It holds until something that was compared changes. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
+ * It holds until anything changes that a check of the line compares: the product, its quantity, unit or money, also by the discount of the bill, or what it is compared with. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
  * @summary Say that everything unusual in one line of a draft, or in the total of its bill, is right
  */
 export const useAcceptGoodsReceiptLine = <TError = ProblemResponse,

@@ -1716,7 +1716,7 @@ export interface GoodsReceiptUnitChange {
 }
 
 /**
- * cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
+ * cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
  */
 export type GoodsReceiptCheck = typeof GoodsReceiptCheck[keyof typeof GoodsReceiptCheck];
 
@@ -1733,8 +1733,6 @@ export const GoodsReceiptCheck = {
 
 export interface GoodsReceiptUnusual {
   check: GoodsReceiptCheck;
-  /** true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it */
-  isHeld: boolean;
   /**
      * The name. Null: nobody yet
      * @nullable
@@ -1775,11 +1773,11 @@ export interface GoodsReceiptCompared {
 export interface GoodsReceiptChecked {
   /** Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt */
   seen: string;
-  /** Of a confirmed receipt: what somebody accepted */
+  /** Of a confirmed receipt: what was unusual, and who accepted it. Without the right to see costs nothing there says that cost or price was */
   unusual: GoodsReceiptUnusual[];
-  /** Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them */
+  /** Those that cannot be told, because something is not known. Never show them as passed. A confirmed receipt keeps only that of the cost, for who may see costs */
   unchecked: GoodsReceiptCheck[];
-  /** Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed */
+  /** Those that the caller gets no result of now, because they may not see costs: cost comes when they confirm their draft. Say so, and never show them as passed. Empty for a confirmed receipt */
   atConfirm: GoodsReceiptCheck[];
   compared?: GoodsReceiptCompared;
 }

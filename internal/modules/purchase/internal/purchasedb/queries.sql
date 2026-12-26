@@ -90,7 +90,7 @@ from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id 
 select exists (select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status = 'discarded');
 
 -- name: ListReceiptLines :many
-select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.lot_no,
+select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
   coalesce(to_char(l.mfg_date, 'YYYY-MM-DD'), '')::text as made_on, coalesce(to_char(l.exp_date, 'YYYY-MM-DD'), '')::text as expires_on
 from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = sqlc.arg(receipt) order by l.position;
 
@@ -115,15 +115,16 @@ delete from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigi
 update purchase.goods_receipt r set status = 'discarded', updated_at = now(), updated_by = sqlc.arg(by)::bigint where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
 -- name: SaveCost :exec
-update purchase.goods_receipt_line l set cost_net = sqlc.narg(cost)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
+update purchase.goods_receipt_line l set cost_net = sqlc.narg(cost)::bigint, is_cost_unusual = sqlc.narg(is_cost_unusual)::boolean, updated_at = now(), updated_by = sqlc.arg(by)::bigint where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
 
 -- name: ConfirmReceipt :one
 -- The next number of this device: org.LockRights lets one command of a device go on at a time, and the table refuses a
 -- number twice. The month is the one of the Thai day of today. The version stays: it is of what was confirmed.
+-- confirmed_at is the moment after stock.Lock, not when the transaction began: ReceivedBefore needs the order of the stock.
 with this as (select purchase.period_now()::text as period)
 update purchase.goods_receipt r set status = 'confirmed', vat_registered = sqlc.narg(vat_registered), vat_rate = sqlc.narg(vat_rate), device_code = sqlc.arg(device)::text, period = this.period,
   running_no = (select coalesce(max(o.running_no), 0) + 1 from purchase.goods_receipt o where o.shop_id = r.shop_id and o.device_code = sqlc.arg(device)::text and o.period = this.period),
-  confirmed_at = now(), confirmed_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+  confirmed_at = clock_timestamp(), confirmed_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) returning r.receipt_no::text;
 
 -- name: ListReceipts :many
@@ -168,11 +169,10 @@ insert into purchase.goods_receipt_accepted (receipt_id, line_id, kind, seen, cr
 delete from purchase.goods_receipt_accepted a where a.shop_id = sqlc.arg(shop)::bigint and a.receipt_id = sqlc.arg(receipt) and a.id <> all (sqlc.arg(but)::bigint[]);
 
 -- name: ListTold :many
-select t.product_id, t.kinds, t.seen from purchase.goods_receipt_told t where t.shop_id = sqlc.arg(shop)::bigint and t.receipt_id = sqlc.arg(receipt);
+-- What this person got to know about the costs of these products in the last 24 hours, in any draft.
+select t.product_id, t.unit_costs from purchase.goods_receipt_told t
+where t.shop_id = sqlc.arg(shop)::bigint and t.created_by = sqlc.arg(staff)::bigint and t.product_id = any (sqlc.arg(products)::bigint[]) and t.created_at > now() - interval '24 hours'
+order by t.id;
 
 -- name: Tell :exec
-insert into purchase.goods_receipt_told (receipt_id, product_id, kinds, seen, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(kinds), sqlc.arg(seen), sqlc.arg(by)::bigint);
-
--- name: ForgetTold :exec
--- When somebody who may see costs saves the draft.
-delete from purchase.goods_receipt_told t where t.shop_id = sqlc.arg(shop)::bigint and t.receipt_id = sqlc.arg(receipt);
+insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit_costs), sqlc.arg(by)::bigint);

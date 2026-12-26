@@ -198,12 +198,12 @@ type GoodsReceiptChange struct {
 	Version int32 `json:"version"`
 }
 
-// GoodsReceiptCheck cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
+// GoodsReceiptCheck cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
 type GoodsReceiptCheck string
 
 // GoodsReceiptChecked defines model for GoodsReceiptChecked.
 type GoodsReceiptChecked struct {
-	// AtConfirm Those that are only made when somebody confirms the draft, because the caller may not see costs. Say so, and never show them as passed
+	// AtConfirm Those that the caller gets no result of now, because they may not see costs: cost comes when they confirm their draft. Say so, and never show them as passed. Empty for a confirmed receipt
 	AtConfirm []GoodsReceiptCheck `json:"atConfirm"`
 
 	// Compared The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs
@@ -212,10 +212,10 @@ type GoodsReceiptChecked struct {
 	// Seen Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt
 	Seen string `json:"seen"`
 
-	// Unchecked Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them
+	// Unchecked Those that cannot be told, because something is not known. Never show them as passed. A confirmed receipt keeps only that of the cost, for who may see costs
 	Unchecked []GoodsReceiptCheck `json:"unchecked"`
 
-	// Unusual Of a confirmed receipt: what somebody accepted
+	// Unusual Of a confirmed receipt: what was unusual, and who accepted it. Without the right to see costs nothing there says that cost or price was
 	Unusual []GoodsReceiptUnusual `json:"unusual"`
 }
 
@@ -400,11 +400,8 @@ type GoodsReceiptUnusual struct {
 	// AcceptedBy The name. Null: nobody yet
 	AcceptedBy *string `json:"acceptedBy"`
 
-	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the numbers of the product are not those that were checked, and are not checked again
+	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
 	Check GoodsReceiptCheck `json:"check"`
-
-	// IsHeld true: from when somebody who may not see costs tried to confirm it. It stays when the numbers change, until somebody accepts it
-	IsHeld bool `json:"isHeld"`
 }
 
 // GoodsReceiptVersion defines model for GoodsReceiptVersion.

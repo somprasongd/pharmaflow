@@ -314,11 +314,6 @@ func (s *Service) changeReceipt(ctx context.Context, who db.Actor, id int64, ver
 			if err := save(ctx, tx, id, d, wrong); err != nil {
 				return err
 			}
-			if me.seesCost {
-				if err := purchasedb.New(tx).ForgetTold(ctx, purchasedb.ForgetToldParams{Shop: who.Shop, Receipt: id}); err != nil {
-					return err
-				}
-			}
 			if now, err = readReceipt(ctx, tx, id); err != nil {
 				return err
 			}
@@ -435,20 +430,18 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err != nil {
 			return err
 		}
-		var held []int64 // nothing that a person can cause may refuse after settle: put it before
-		if held, refusal, err = checks.settle(ctx, tx, me); err != nil || refusal != nil {
-			return err
-		}
-		if err := audit.Do(ctx, tx, receiptConfirmed, ""); err != nil {
-			return err
-		}
-		if err := q.DropAccepted(ctx, purchasedb.DropAcceptedParams{Shop: who.Shop, Receipt: id, But: held}); err != nil {
+		// Nothing that a person can cause may refuse after this: put it before.
+		if refusal, err = checks.settle(ctx, tx, me); err != nil || refusal != nil {
 			return err
 		}
 		goods := []stock.Receipt{}
 		for i, cost := range costsOf(now.details, checks.vat) {
 			l := now.lines[i]
-			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, By: who.Staff}); err != nil {
+			var isUnusual *bool
+			if c := checks.lines[i]; !slices.Contains(c.unchecked, purchaseapi.CheckCost) {
+				isUnusual = new(slices.Contains(c.unusual, purchaseapi.CheckCost))
+			}
+			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, IsCostUnusual: isUnusual, By: who.Staff}); err != nil {
 				return err
 			}
 			goods = append(goods, stock.Receipt{Ref: fmt.Sprintf("purchase.goods_receipt_line:%d", l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
