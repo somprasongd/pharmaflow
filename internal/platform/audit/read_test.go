@@ -171,6 +171,29 @@ func TestPagesAndFilters(t *testing.T) {
 	wants(t, "SYS-06/S32 a thing", told(t, d, one, show, audit.Question{Tables: []string{"stock.item"}, Until: at(10)}), "insert stock.quiet 50, insert stock.item 50", "insert stock.quiet 25, insert stock.item 25")
 }
 
+// More saves of exactly one moment than a page holds: the time alone does not say where the next page begins.
+func TestPagesOfOneMoment(t *testing.T) {
+	d, pools := setup(t)
+	exec(t, pools.Owner, `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, action, change, entity, entity_id, created_at, write_id)
+		select 1, 1, 1, 7, 'quiet.added', 'insert', 'stock.quiet', i, '2026-12-01 00:00+00', 1000 + i from generate_series(1, 70) i`)
+	var ids []int64
+	var sizes []int
+	for page := ""; len(sizes) == 0 || page != ""; {
+		all, next, err := read(t, d, one, show, audit.Question{Page: page})
+		if err != nil || len(sizes) > 3 {
+			t.Fatal(err, sizes)
+		}
+		for _, s := range all {
+			ids = append(ids, s.Entries[0].ID)
+		}
+		page, sizes = next, append(sizes, len(all))
+	}
+	slices.Sort(ids)
+	if !slices.Equal(sizes, []int{30, 30, 10}) || len(slices.Compact(ids)) != 70 {
+		t.Errorf("SYS-06/S31 pages of %v, saves %v", sizes, ids)
+	}
+}
+
 func TestManyEntries(t *testing.T) {
 	d, pools := setup(t)
 	// Six in ten are of shop 1, and four of those by person 8. Each save has two rows.

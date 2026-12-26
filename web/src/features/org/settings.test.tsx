@@ -12,6 +12,7 @@ let stored: Record<string, { value: string; version: number }>
 let mayManage: boolean
 let replies: Record<string, Reply>
 let sent: unknown[]
+let asked: string[]
 /** Just before the server answers. */
 let does: Record<string, () => void>
 const refused = (status: number, code: string, message: string): Reply => ({ status, body: { code, message } })
@@ -19,6 +20,8 @@ const setting = (key: string) => ({ key, isSet: stored[key]!.version > 0, ...sto
 const answers: Record<string, () => unknown> = {
   '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others].map(setting) }) }),
   '/api/devices': () => [],
+  '/api/rights': () => [],
+  '/api/trace': () => ({ saves: [] }),
   // Made up.
   '/api/shop': () => ({
     printed: { name: 'ร้านสมมติ' },
@@ -31,8 +34,10 @@ beforeEach(() => {
   mayManage = true
   replies = {}
   sent = []
+  asked = []
   does = {}
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
+    asked.push(path)
     if (method === 'POST') sent.push([path, JSON.parse(String(body))])
     does[path]?.()
     const reply = replies[path] ?? (method === 'GET' ? { status: 200, body: answers[path]!() } : { status: 204 })
@@ -63,7 +68,7 @@ const phone = () => [...document.querySelectorAll('input')].find(({ value }) => 
 
 test('SYS-09/S14 three sections, each saying what it counts for and what the default is, and typed text stays', async () => {
   await open()
-  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้'])
+  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้', 'ร่องรอยการใช้งาน'])
   expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'สีของร้าน'])
   expect(texts('section').at(-1)).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect(texts('[role=radio][aria-checked=true]').at(-1)).toContain('มังคุดค่าเริ่มต้น')
@@ -87,7 +92,7 @@ test('SYS-09/S14 settings that do not load: the reason, and the details of the s
   expect(isSeen(phone())).toBe(true)
   replies = {}
   await push('ลองใหม่')
-  expect(texts('[role=tab]')).toHaveLength(4)
+  expect(texts('[role=tab]')).toHaveLength(5)
   // One warning, also in the section of this device.
   await push('เครื่องนี้')
   replies['/api/settings'] = 'no answer'
@@ -101,13 +106,13 @@ test('SYS-09/S14 the themes are those of the design system', () => {
   expect(themes).toEqual([...tokens!.matchAll(/\{ id: '(.+?)', name: '(.+?)', use: '(.+?)'/g)].map(([, id, name, use]) => ({ id, name, use })))
 })
 
-test.each([['ถูกขโมย', 'เครื่องขาย', 'เครื่องขาย'], ['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
+test.each([['ถูกขโมย', 'เครื่องขาย', 'เครื่องขาย'], ['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน'], ['ประวัติ', 'ร่องรอยการใช้งาน', 'ร่องรอยการใช้งาน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
   await open()
   await choose(phone(), '000 พิมพ์ค้าง')
   await search(typed)
   expect([texts('h2'), texts('[role=tab]')]).toEqual([[heading], [tab]])
   await search('')
-  expect([texts('[role=tab]').length, phone().value]).toEqual([4, '000 พิมพ์ค้าง'])
+  expect([texts('[role=tab]').length, phone().value]).toEqual([5, '000 พิมพ์ค้าง'])
 })
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
@@ -146,6 +151,19 @@ test('SYS-09/S19 the right is taken away: nothing of the shop is left, and the r
   await push('บันทึก')
   expect(texts('[role=tab]')).toEqual(['เครื่องนี้'])
   expect(texts('[role=alert]').join()).toContain('ไม่มีสิทธิ์จัดการร้านแล้ว')
+})
+
+test('SYS-06/S37 SYS-06/S43 only who may manage the shop has the trace, and it is not asked for before it is opened', async () => {
+  await open()
+  expect(asked).not.toContain('/api/trace')
+  await push('ร่องรอยการใช้งาน')
+  expect(asked).toContain('/api/trace')
+  expect(texts('section').join()).toContain('ยังไม่มีรายการ')
+  mayManage = false
+  asked = []
+  await act(async () => { await client.refetchQueries({ queryKey: ['/api/settings'] }) })
+  await settle()
+  expect([texts('[role=tab]'), asked]).toEqual([['เครื่องนี้'], ['/api/settings']])
 })
 
 test.each([['เปลี่ยนเป็น 3 นาที', '3', true], ['ใช้ 5 นาที ต่อ', '5', false]])('SYS-09/S21 somebody else was first: what it is now, and %s', async (choice, value, sends) => {
