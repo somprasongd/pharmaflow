@@ -1013,6 +1013,22 @@ paths:
           description: Saved, or nothing to save. 404 not_in_shop when this shop does not sell it
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/lots:
+    get:
+      tags: [stock]
+      operationId: listLots
+      x-permission: person
+      summary: The lots of a product in this shop that have something left, in the order in which they are taken
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Every such lot. None when the shop has nothing of it, also when there is no such product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductLots" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -1825,6 +1841,35 @@ components:
           type: array
           items: { $ref: "#/components/schemas/CannotSell" }
         isChecked: { type: boolean, description: "false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it" }
+    ProductLots:
+      type: object
+      required: [canTake, lots]
+      properties:
+        canTake: { type: integer, format: int64, description: "How many can be sold, in the base unit: not what has expired or is kept apart" }
+        lots:
+          type: array
+          items: { $ref: "#/components/schemas/ProductLot" }
+    ProductLot:
+      type: object
+      description: "Quantities are in the base unit. Null: not known"
+      required: [id, lotNo, madeOn, expiresOn, isExpired, receivedAt, sellable, quarantined, toDestroy]
+      properties:
+        id: { type: integer, format: int64 }
+        lotNo: { type: [string, "null"] }
+        madeOn: { type: [string, "null"], description: "Such as 2026-12-31" }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it may be used" }
+        isExpired: { type: boolean, description: "By the Thai day of today. Nobody may sell it, whatever sellable says. false also when expiresOn is null" }
+        receivedAt: { type: string, format: date-time }
+        sellable: { type: integer, format: int32 }
+        quarantined: { type: integer, format: int32 }
+        toDestroy: { type: integer, format: int32 }
+        cost: { $ref: "#/components/schemas/LotCost" }
+    LotCost:
+      type: object
+      description: "Only there for who may see costs (view-cost)"
+      required: [perUnit]
+      properties:
+        perUnit: { type: [string, "null"], description: "Satang for one of the base unit as text, up to 6 decimals, such as 33.333333. Null: not known, which is not 0" }
     CentralItemPage:
       type: object
       required: [items]

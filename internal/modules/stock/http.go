@@ -1,0 +1,51 @@
+package stock
+
+import (
+	"context"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+type handlers struct{ s *Service }
+
+// Register adds this module's API to the server.
+func (s *Service) Register(r fiber.Router) {
+	stockapi.RegisterHandlers(r, stockapi.NewStrictHandler(handlers{s}, nil))
+}
+
+func (h handlers) ListLots(ctx context.Context, r stockapi.ListLotsRequestObject) (stockapi.ListLotsResponseObject, error) {
+	who := org.CallerOf(ctx)
+	var rows []stockdb.ListLotsRow
+	if err := h.s.db.Read(ctx, who.Actor, func(ctx context.Context, read db.Reader) (err error) {
+		rows, err = stockdb.New(read).ListLots(ctx, stockdb.ListLotsParams{Shop: who.Shop, Product: r.Id})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := stockapi.ProductLots{Lots: []stockapi.ProductLot{}}
+	for _, row := range rows {
+		if !row.IsExpired {
+			out.CanTake += int64(row.Sellable)
+		}
+		lot := stockapi.ProductLot{Id: row.ID, LotNo: row.LotNo, MadeOn: known(row.Made), ExpiresOn: known(row.Expires), IsExpired: row.IsExpired, ReceivedAt: row.CreatedAt.Time,
+			Sellable: row.Sellable, Quarantined: row.Quarantined, ToDestroy: row.ToDestroy}
+		if who.May(org.ViewCost) {
+			lot.Cost = &stockapi.LotCost{PerUnit: known(row.UnitCost)}
+		}
+		out.Lots = append(out.Lots, lot)
+	}
+	return stockapi.ListLots200JSONResponse(out), nil
+}
+
+// known is nil for an empty text of the database.
+func known(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return &text
+}

@@ -39,9 +39,11 @@
 - **shop_room** (ต่อสาขา): width_cm, depth_cm, height_cm · **shop_fixture**: shop_id, code (ไม่ซ้ำในสาขา), name, kind, shelf_count, แล้วขนาดกับตำแหน่งที่ว่างได้จนกว่าจะวาดผัง: x_cm, y_cm, width_cm, depth_cm, height_cm, base_cm, rotation
 
 ## สต็อก
-- **lot** (หนึ่งแถวต่อการรับหนึ่งบรรทัด เลขล็อตเดียวกันรับสองครั้งเป็นสองแถว เพราะ ขย.10/11 แยกแผ่นตามการรับ): product_id, lot_no, mfg_date, exp_date, unit_cost (null = ไม่ทราบ), supplier_id, receipt_line_id, note
-- **stock_balance**: lot_id, status (ขายได้/กัก/รอทำลาย), qty (≥ 0)
-- **stock_movement** (เพิ่มอย่างเดียว ห้ามแก้): lot_id, status, qty_delta, type (receive, sale, return, void, adjust, count, quarantine_in/out, destroy, supplier_return, transfer_in/out), ref, reason
+**สร้างแล้วสามตารางแรก** (migration 00041) ฝั่งเซิร์ฟเวอร์รับล็อต ตัดแบบใกล้หมดอายุก่อน คืน ยกเลิก กัก และอ่านล็อตของสินค้าได้ ยังไม่มีบิล ใบรับ หรือหน้าจอที่เรียกใช้ · จำนวนเป็นจำนวนเต็มของหน่วยฐานเสมอ
+
+- **lot** (หนึ่งแถวต่อการรับหนึ่งบรรทัด เลขล็อตเดียวกันรับสองครั้งเป็นสองแถว เพราะ ขย.10/11 แยกแผ่นตามการรับ): product_id, lot_no, mfg_date, exp_date (วันสุดท้ายที่ใช้ได้ · null = ไม่ทราบ ตัดเป็นลำดับสุดท้าย · ปีตั้งแต่ 2400 ขึ้นไปถูกปฏิเสธ เพราะดูเหมือนปี พ.ศ.), unit_cost (สตางค์ต่อหน่วยฐาน ทศนิยม 6 ตำแหน่ง คิดจากทุนทั้งบรรทัด ÷ จำนวนรวมของแถม · null = ไม่ทราบ) · ยังไม่มี supplier_id, receipt_line_id และ note มากับงานรับเข้า ระหว่างนี้หาบรรทัดที่รับได้จาก ref ของความเคลื่อนไหวชนิด receive · โปรแกรมยังแก้ช่องใดของล็อตไม่ได้ (STK-11 และ BUY-05 เป็นงานที่เปิด)
+- **stock_balance**: lot_id, status (ขายได้/กัก/รอทำลาย), qty (≥ 0) · โปรแกรมอ่านได้อย่างเดียว trigger `stock.apply_movement` เขียนให้จากความเคลื่อนไหวแต่ละแถว
+- **stock_movement** (เพิ่มอย่างเดียว ห้ามแก้): lot_id, status, qty_delta, type (receive, sale, return, void, adjust, count, quarantine_in/out, destroy, supplier_return, transfer_in/out), ref (บรรทัดของเอกสาร เช่น `sale.sale_line:17`), reason (ต้องมีเมื่อคืน ยกเลิก ปรับ หรือกัก) · ref และชนิดเดียวกันทำกับส่วนเดียวกันของล็อตได้ครั้งเดียว ผู้เรียกจึงต้องใช้ ref เดิมเมื่อส่งซ้ำ · กักหรือเลิกกักหนึ่งครั้งเป็นสองแถว
 - **recall_case**: lot, เหตุผล, ผู้ซื้อที่ติดต่อแล้ว
 - **backorder** (ค้างรับเข้า): sale_line_id, qty_open, reason, resolved_lot_id
 - **stock_count** + **stock_count_line**: scope, mode, lot_id?, system_qty, counted_qty (null = ไม่นับ), counted_by
@@ -117,7 +119,7 @@
 
 ## กติกาที่ต้องบังคับในฐานข้อมูลหรือเซิร์ฟเวอร์
 0. ตรวจ `organization_id`, `legal_entity_id` และ `shop_id` ทุกคำขอ พนักงานเข้าถึงได้เฉพาะสาขาที่มีสิทธิ์ และเปิดสิทธิ์รายแถวของ PostgreSQL เป็นด่านที่สอง โปรแกรมต้องใช้บัญชีที่ไม่ใช่เจ้าของตาราง เพราะ PostgreSQL ข้ามสิทธิ์รายแถวให้เจ้าของ · foreign key ระหว่างตารางของสาขามี `shop_id` ด้วย เพราะ foreign key ไม่ผ่านสิทธิ์รายแถว · เอกสารที่อ้างลูกค้ามี `legal_entity_id` และอ้าง `customer_access` ไม่ใช่ `customer` ตรง ๆ ฐานข้อมูลจึงปฏิเสธบิลที่อ้างลูกค้าของนิติบุคคลอื่น
-1. ผลรวม `stock_movement` ต่อล็อตและสถานะ = `stock_balance.qty` และไม่ติดลบ
+1. ผลรวม `stock_movement` ต่อล็อตและสถานะ = `stock_balance.qty` และไม่ติดลบ · **สร้างแล้ว** ฐานข้อมูลบังคับเอง ([scenario](../../test/scenarios/STK-02.md))
 2. ขาย/รับ/คืนทำในธุรกรรมเดียว ล็อกต่อสินค้าต่อร้านก่อน (เรียงตามเลขสินค้า) เพราะตอนของหมดไม่มีแถวล็อตให้ล็อก แล้วล็อกแถวล็อตด้วย `SELECT … FOR UPDATE` เรียงตาม id เสมอเพื่อกันล็อกไขว้ และมี idempotency key กันบันทึกซ้ำ
 3. เลขเอกสารไม่ซ้ำและไม่ใช้ใหม่ มีรหัสเครื่องในเลข เครื่องออกเลขของตัวเองได้ เซิร์ฟเวอร์ตรวจ unique (shop, device, prefix, period, no) และขึ้นงานค้างเมื่อ `device_seq` หรือเลขบิลของเครื่องขาดช่วง
 4. `unit_cost` null ต้องไหลไปเป็น "ไม่ทราบต้นทุน" ห้ามแทนด้วย 0

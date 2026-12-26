@@ -17,6 +17,8 @@ var notInTrace = map[string]string{
 	"catalog.product_barcode":    "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.shop_product":       "the page has no kind for products yet. No save has it together with a row of another table. The job with the page of products adds it (#27)",
 
+	"stock.lot": "it has the cost, which only who may see costs gets. Nothing changes a lot yet: the job that does (STK-11) decides what the page shows to whom",
+
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",
 
 	"org.shop.logo_file_id":              "a number. Every save with it also has a row of platform.file_object, so the page does not get it yet",

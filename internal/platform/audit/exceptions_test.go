@@ -15,6 +15,10 @@ var untraced = map[string]string{
 	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
+	"stock.lot: insert":                          "the row itself says who and when, and the document that it came with does too. Every later change leaves an entry (STK-02/S2)",
+	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
+	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
+
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
 	"platform.file_loose: insert update delete": "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
 	"platform.file_claim: insert update delete": "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",
@@ -170,6 +174,12 @@ var shown = map[string]string{
 	"catalog.shop_product.storage_place": "a cabinet and shelf",
 	"catalog.shop_product.reorder_point": "how many",
 	"catalog.shop_product.suspended":     "about the product",
+
+	"stock.lot.product_id": "a number",
+	"stock.lot.lot_no":     "the number on a pack, not about a person",
+	"stock.lot.mfg_date":   "the date on a pack",
+	"stock.lot.exp_date":   "the date on a pack",
+	"stock.lot.unit_cost":  "what the shop paid for one. The page of the trace does not show it (notInTrace of the package org)",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one

@@ -617,7 +617,7 @@ func TestStructureLeavesTracesInPartitions(t *testing.T) {
 		show := func(table, column string) string {
 			return "create trigger more after update on " + table + " for each row execute function platform.trace('" + column + "');"
 		}
-		want := append(inOrder(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id") // not again for each partition
+		want := slices.Sorted(slices.Values(append(inOrder(t, d.Owner, named), "stock.lost.shop_id", "stock.lost_1.id"))) // not again for each partition
 		exec(t, d.Owner, parts+show("stock.lost", "shop_id")+strings.Replace(show("stock.lost_1", "id"), "more", "own", 1))
 		found := list(t, d.Owner, named)
 		slices.Sort(found) // PostgreSQL has its own order for a dot

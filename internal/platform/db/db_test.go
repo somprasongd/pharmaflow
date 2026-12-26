@@ -152,6 +152,8 @@ var (
 			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, replaces_id, created_by, updated_by) select 1, product_id, 'y', 12, false, id, 1, 1 from old;
 			insert into catalog.product_barcode (organization_id, product_unit_id, barcode, item_barcode_id, confirmed_by, confirmed_at, removed_by, removed_at, created_by, updated_by)
 				select 1, u.id, '2000000000039', b.id, 1, now(), 1, now(), 1, 1 from catalog.product_unit u, drugref.item_barcode b;`,
+		41: `insert into stock.lot (shop_id, product_id, lot_no, mfg_date, exp_date, unit_cost, created_by, updated_by) select 1, min(id), 'made up', '2026-01-01', '2099-12-31', 33.333333, 1, 1 from catalog.product;
+			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_by) select 1, id, 'sellable', 5, 'receive', 'purchase.made_up:1', 'made up', 1 from stock.lot;`,
 	}
 )
 
