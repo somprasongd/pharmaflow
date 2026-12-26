@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
-import { CannotCheck, Condition, Ingredients, List, Part } from './product-facts'
+import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
 import { SellStatus } from './sell-status'
@@ -202,6 +202,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: Prod
     <>
       {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
       <Condition text={conditionText} />
+      <ProductConflict of={product?.classConflict} />
       <List rows={[
         ['ชื่ออังกฤษ', now.tradeName],
         ['ชื่อไทย', now.nameTh || UNKNOWN],

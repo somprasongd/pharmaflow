@@ -250,6 +250,99 @@ func TestCopyAndConfirm(t *testing.T) {
 	changeAll(t, s, there[0], "[] true")
 }
 
+// Each has its own strength, so its own label. A has two of them, and that of G was withdrawn.
+const madeUpClasses = `
+	insert into drugref.drug_registration (registration_no, trade_name, legal_class, status, has_detail, release_id)
+		select 'CLASS ' || v.code, 'Made-up', v.class, 'active', false, 1 from (values ('A', 'general'), ('B', 'special'), ('C', 'unknown'), ('D', 'dangerous'), ('E', 'unknown'), ('F', 'dangerous'), ('G', 'general')) v (code, class);
+	insert into drugref.item (code, kind, level, registration_id, variant) select registration_no, 'drug', 'product', id, 1 from drugref.drug_registration where registration_no like 'CLASS _';
+	insert into drugref.item_revision (item_id, level, no, release_id, trade_name, dosage_form, route, has_ingredient, ingredients_complete)
+		select id, 'product', 1, 1, 'Classed ' || right(code, 1), 'tablet', 'oral', true, true from drugref.item where code like 'CLASS _';
+	update drugref.item i set current_revision_id = r.id from drugref.item_revision r where r.item_id = i.id and i.code like 'CLASS _';
+	insert into drugref.item_ingredient (item_revision_id, position, ingredient_id, strength, strength_unit)
+		select i.current_revision_id, 1, g.id, ascii(right(i.code, 1)), 'mg' from drugref.item i, drugref.ingredient g where i.code like 'CLASS _' and g.code = 'MADE-UP-1';
+	create temp table draft (code text, item text, class text);
+	insert into draft values ('L1', 'A', 'general'), ('L2', 'A', 'dangerous'), ('L3', 'B', 'dangerous'), ('L4', 'C', 'dangerous'), ('L5', 'D', 'unknown'), ('L6', 'F', 'dangerous'), ('L7', 'G', 'special');
+	insert into drugref.content (code, kind, withdrawn_at, withdrawn_reason) select code, 'label', case when item = 'G' then now() end, case when item = 'G' then 'x' end from draft;
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'label', 1, 'x' from drugref.content where code in (select code from draft);
+	update drugref.content c set current_revision_id = r.id from drugref.content_revision r where r.content_id = c.id and c.code in (select code from draft);
+	insert into drugref.label (revision_id, name_th, form_th, strength_th, audience, has_unsourced, dose_source, legal_class) select c.current_revision_id, 'x', 'x', 'x', 'any', false, 'prescriber', d.class from draft d join drugref.content c using (code);
+	insert into drugref.label_target (revision_id, formula) select c.current_revision_id, 'tablet|oral|MADE-UP-1:' || ascii(d.item) || 'mg' from draft d join drugref.content c using (code);
+	drop table draft`
+
+func TestTwoSourcesOfTheClass(t *testing.T) {
+	s, d, item := setupItems(t)
+	exec(t, d.Owner, madeUpClasses)
+	or := func(s *string) string {
+		if s == nil {
+			return "-"
+		}
+		return *s
+	}
+	page, err := s.centralItems(t.Context(), owner, catalogapi.FindCentralItemsParams{Q: "classed"})
+	if err != nil {
+		t.Fatal(said(err))
+	}
+	seen := []string{}
+	for _, i := range page.Items {
+		seen = append(seen, strings.Join([]string{strings.TrimPrefix(i.TradeName, "Classed "), or(i.RegisteredClass), or(i.LabelClass), string(i.ClassSources), or(i.LegalClass)}, " "))
+	}
+	if got, want := strings.Join(seen, "\n"), `A general dangerous differs dangerous
+B special dangerous differs special
+C - dangerous only_label dangerous
+D dangerous - only_registration dangerous
+E - - unknown -
+F dangerous dangerous agrees dangerous
+G general - only_registration general`; got != want {
+		t.Errorf("PRD-02/S22 got\n%s\nwant\n%s", got, want)
+	}
+
+	conflict := func(who db.Actor, id int64) string {
+		if c := read(t, s, who, id).conflict; c != nil {
+			return c.Registration + "/" + c.Label
+		}
+		return "-"
+	}
+	unit := ptr("เม็ด")
+	_, ids := copied(t, s, owner, true, unit, item("CLASS A"), item("CLASS B"), item("CLASS C"), item("CLASS D"), item("CLASS E"), item("CLASS F"))
+	for n, want := range []string{"[] true dangerous general/dangerous", "[] true special special/dangerous", "[not_confirmed] true dangerous -", "[] true dangerous -",
+		"[legal_class_unknown not_confirmed] true - -", "[] true dangerous -"} {
+		p := read(t, s, owner, ids[n])
+		if got := state(p) + " " + or(p.details.LegalClass) + " " + conflict(owner, ids[n]); got != want {
+			t.Errorf("PRD-02/S23 PRD-02/S24 number %d is %s, want %s", n, got, want)
+		}
+	}
+	unchecked := true
+	if got := found(t, s, owner, catalogapi.ListProductsParams{Unchecked: &unchecked}); got != "Classed B, Classed A, Classed C, Classed D, Classed F, Classed E" {
+		t.Errorf("PRD-01/S33 got %s", got)
+	}
+
+	for _, step := range []struct {
+		who     db.Actor
+		confirm bool
+		how     func(*details)
+		want    string
+	}{
+		{owner, false, func(d *details) { d.LegalClass = ptr("general") }, "general/dangerous"},
+		{pharmacist, false, func(d *details) { d.NameTh = ptr("ยาสมมติใหม่") }, "general/dangerous"},
+		{pharmacist, true, func(*details) {}, "-"},
+		{owner, false, func(d *details) { d.NameTh = ptr("ยาสมมติ") }, "-"},
+	} {
+		if got := change(t, s, step.who, ids[0], step.confirm, step.how); got != "<nil>" || conflict(owner, ids[0]) != step.want {
+			t.Errorf("PRD-02/S24 got %s %s, want %s", got, conflict(owner, ids[0]), step.want)
+		}
+	}
+
+	exec(t, d.Owner, "update drugref.content set withdrawn_at = null, withdrawn_reason = null where code = 'L7'") // now G differs too
+	got, theirs := copied(t, s, stranger, false, unit, item("CLASS G"))
+	if p := read(t, s, stranger, theirs[0]); got != "added" || *p.details.LegalClass != "special" || conflict(stranger, theirs[0]) != "general/special" {
+		t.Errorf("PRD-02/S23 PRD-02/S24 %s %s %s", got, *p.details.LegalClass, conflict(stranger, theirs[0]))
+	}
+	got, mine := copiedAs(t, s, pharmacist, true, false, unit, item("CLASS G"))
+	if p := read(t, s, owner, mine[0]); got != "added" || *p.details.LegalClass != "special" || p.checkedAt == nil || conflict(owner, mine[0]) != "-" {
+		t.Errorf("PRD-02/S24 confirmed with the copy: %s %s %s", got, *p.details.LegalClass, conflict(owner, mine[0]))
+	}
+}
+
 func TestCopyAgain(t *testing.T) {
 	s, d, item := setupItems(t)
 	id := item("PART")

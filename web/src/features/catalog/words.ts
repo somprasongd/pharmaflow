@@ -28,6 +28,9 @@ export function legalClassOf({ kind, legalClass }: Pick<ProductToSell, 'kind' | 
   return cannotSellBecause.some((code) => code === 'named_like_drug' || code === 'not_confirmed') ? 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา' : 'ไม่ใช่ยา'
 }
 
+/** What each of the two sources says about the legal class. Which one is right is for a pharmacist to say. */
+export const bothClasses = (registration: string | null, label: string | null) => `ทะเบียนยา: ${textIn(legalClasses, registration)} · ฉลากร่าง: ${textIn(legalClasses, label)}`
+
 export type Reason = { text: string; /** Something about the product is not known. */ isUnknown?: true }
 const reasons: Record<CannotSell, Reason> = {
   kind_unknown: { text: 'ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด', isUnknown: true },

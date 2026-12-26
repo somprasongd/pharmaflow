@@ -21,7 +21,7 @@ const details: ProductDetails = {
   ingredients: [{ code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }], manufacturer: null, registrationNo: '1A 0/00', baseUnit: 'เม็ด',
 }
 const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Product => ({
-  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null,
+  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null,
   shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
 })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
@@ -142,6 +142,18 @@ test('PRD-03/S32 the condition of the registration is seen before it is confirme
   await open()
   await push(ask)
   expect(dialogs().at(-1)?.textContent).toContain('เงื่อนไขของทะเบียน ดูให้แน่ว่าร้านนี้ขายได้เงื่อนไขสมมติ')
+})
+
+test('PRD-02/S31 both legal classes are seen in the details, and before it is confirmed with the button or by saving', async () => {
+  product = { ...waiting(), classConflict: { registration: 'general', label: 'dangerous' } }
+  const both = 'ทะเบียนยา: ไม่เข้าข่ายยาอันตรายหรือยาควบคุมพิเศษ · ฉลากร่าง: ยาอันตราย'
+  await open()
+  expect(dialogs().at(-1)?.textContent).toContain(both)
+  await push(ask)
+  expect([dialogs().at(-1)?.textContent.includes(both), text().includes('ถูกต้อง')]).toEqual([true, false])
+  await push('ยังไม่ยืนยัน')
+  await push('แก้ข้อมูลสินค้า')
+  expect(dialogs().at(-1)?.textContent).toContain(both)
 })
 
 test('PRD-01/S35 one that is confirmed leaves the list of what is not checked, and the keyboard is not lost', async () => {

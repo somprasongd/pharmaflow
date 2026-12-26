@@ -16,12 +16,13 @@ let hold: Promise<void> | undefined
 
 const made = (id: number, rest: Partial<CentralItem> = {}): CentralItem => ({
   id, kind: 'drug', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: '5 made', dosageForm: 'made-tablet', route: null, manufacturer: null, registrationNo: null,
-  legalClass: 'dangerous', conditionText: null, ingredientsKnown: 'complete', baseUnit: null, productId: null, ...rest,
+  legalClass: 'dangerous', registeredClass: 'dangerous', labelClass: 'dangerous', classSources: 'agrees', conditionText: null, ingredientsKnown: 'complete', baseUnit: null, productId: null, ...rest,
 })
 const product = (id: number) => ({
-  id, version: 1, canSell: false, cannotSellBecause: ['not_in_shop'], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, shop: null,
+  id, version: 1, canSell: false, cannotSellBecause: ['not_in_shop'], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, shop: null,
   details: { kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut of the shop', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' },
 })
+const noClass = { legalClass: null, registeredClass: null, labelClass: null, classSources: 'unknown' } as const
 const refused = (status: number, code: string, message: string, fields?: object[]): Reply => ({ status, body: { code, message, fields } })
 
 function answer(url: URL, body?: CentralItemsCopy): Reply {
@@ -86,7 +87,7 @@ const copy = 'คัดลอก '
 const says = (...lines: string[]) => lines.map((line) => text().includes(line))
 const row = (id: number, result: CopyResult | 'something_new', productId: number | null) => ({ id, result, productId })
 
-test('PRD-02/S22 what is not in the central data is typed instead, with what was searched for', async () => {
+test('PRD-02/S25 what is not in the central data is typed instead, with what was searched for', async () => {
   await open()
   await search('Nothing made up')
   expect(text()).toContain('ไม่พบในฐานกลาง')
@@ -106,8 +107,8 @@ test('PRD-02/S22 what is not in the central data is typed instead, with what was
   expect(text()).toContain('ไม่พบในฐานกลาง')
 })
 
-test('PRD-02/S23 what matters is seen before it is copied, and what the shop has opens instead', async () => {
-  items = [made(1, { legalClass: null, ingredientsKnown: 'partial', conditionText: 'เงื่อนไขสมมติ' }), made(2, { productId: 77 })]
+test('PRD-02/S26 what matters is seen before it is copied, and what the shop has opens instead', async () => {
+  items = [made(1, { ...noClass, ingredientsKnown: 'partial', conditionText: 'เงื่อนไขสมมติ' }), made(2, { productId: 77 })]
   await open()
   await search('Sommut')
   const [first, second] = [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
@@ -117,7 +118,7 @@ test('PRD-02/S23 what matters is seen before it is copied, and what the shop has
   expect(dialog()?.textContent).toContain('Sommut of the shop')
 })
 
-test('PRD-02/S24 what was taken stays with another search, and leaving asks first', async () => {
+test('PRD-02/S27 what was taken stays with another search, and leaving asks first', async () => {
   await open()
   await search('Sommut 1')
   await tick('Sommut 1 ')
@@ -134,7 +135,7 @@ test('PRD-02/S24 what was taken stays with another search, and leaving asks firs
   expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
-test('PRD-02/S24 no more than 50 at once, and it says why', async () => {
+test('PRD-02/S27 no more than 50 at once, and it says why', async () => {
   items = Array.from({ length: 51 }, (_, at) => made(at + 1))
   await open()
   await search('Sommut')
@@ -143,7 +144,7 @@ test('PRD-02/S24 no more than 50 at once, and it says why', async () => {
   expect([text().includes('เลือกครบ 50 รายการแล้ว'), labelOf('Sommut 51 ')?.querySelector('[role=checkbox]')?.getAttribute('aria-disabled'), button('ต่อไป').textContent]).toEqual([true, 'true', 'ต่อไป เลือกไว้ 50'])
 })
 
-test('PRD-02/S25 a person says every unit, one by one or for many, and what was typed is not replaced', async () => {
+test('PRD-02/S28 a person says every unit, one by one or for many, and what was typed is not replaced', async () => {
   await take([1, 2, 3])
   expect([1, 2, 3].map((id) => unitOf(id).value)).toEqual(['', '', ''])
   await choose(unitOf(1), 'แคปซูล')
@@ -158,7 +159,7 @@ test('PRD-02/S25 a person says every unit, one by one or for many, and what was 
   expect(sent).toEqual([{ items: [{ id: 1, baseUnit: 'แคปซูล' }, { id: 2, baseUnit: 'ขวด' }, { id: 3, baseUnit: 'เม็ด' }], sellHere: true, confirm: false }])
 })
 
-test('PRD-02/S25 a unit of the central data is used, and one that the server refuses is said at its field', async () => {
+test('PRD-02/S28 a unit of the central data is used, and one that the server refuses is said at its field', async () => {
   items = [made(1, { baseUnit: 'ซอง' }), made(2)]
   await take([1, 2])
   expect([labelOf('หน่วยฐานของ Sommut 1 '), text().includes('หน่วยฐาน: ซอง')]).toEqual([undefined, true])
@@ -168,18 +169,18 @@ test('PRD-02/S25 a unit of the central data is used, and one that the server ref
   expect([sent[0]?.items[0], unitOf(2).getAttribute('aria-invalid'), text().includes('หน่วยนี้ผิดสมมติ')]).toEqual([{ id: 1, baseUnit: 'ซอง' }, 'true', true])
 })
 
-test('PRD-02/S26 before it is copied it says how many can be sold and why others wait, and nobody confirms by default', async () => {
-  items = [made(1), made(2, { legalClass: null }), made(3, { conditionText: 'เงื่อนไขสมมติ' })]
+test('PRD-02/S29 before it is copied it says how many can be sold and why others wait, and nobody confirms by default', async () => {
+  items = [made(1), made(2, { ...noClass }), made(3, { conditionText: 'เงื่อนไขสมมติ' })]
   await take([1, 2, 3], true)
-  const [noClass, condition] = ['1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ฐานกลางไม่บอกประเภทยา', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ทะเบียนมีเงื่อนไข']
-  expect([isTicked('ยืนยันทั้งชุด'), ...says('1 ตัวขายได้ทันที พร้อมป้าย “ยังไม่ตรวจ”', noClass, condition)]).toEqual(['false', true, true, true])
+  const [without, condition] = ['1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ฐานกลางไม่บอกประเภทยา', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ทะเบียนมีเงื่อนไข']
+  expect([isTicked('ยืนยันทั้งชุด'), ...says('1 ตัวขายได้ทันที พร้อมป้าย “ยังไม่ตรวจ”', without, condition)]).toEqual(['false', true, true, true])
   await tick('เปิดขายในสาขานี้')
   expect(says('1 ตัวขายได้เมื่อเปิดขายในสาขา', 'ขายได้ทันที')).toEqual([true, false])
   await tick('ยืนยันทั้งชุด')
-  expect(says('2 ตัวขายได้เมื่อเปิดขายในสาขา และลงชื่อคุณว่ายืนยันแล้ว', noClass, condition, 'ลงชื่อคุณทุกตัว')).toEqual([true, true, false, true])
+  expect(says('2 ตัวขายได้เมื่อเปิดขายในสาขา และลงชื่อคุณว่ายืนยันแล้ว', without, condition, 'ลงชื่อคุณทุกตัว')).toEqual([true, true, false, true])
 })
 
-test('PRD-02/S26 who may not classify drugs cannot confirm, and when that right goes nothing is sent as confirmed', async () => {
+test('PRD-02/S29 who may not classify drugs cannot confirm, and when that right goes nothing is sent as confirmed', async () => {
   items = [made(1, { baseUnit: 'ซอง' })]
   const show = await take([1], true)
   await tick('ยืนยันทั้งชุด')
@@ -196,8 +197,8 @@ test('PRD-02/S26 who may not classify drugs cannot confirm, and when that right 
   expect(sent.map(({ confirm }) => confirm)).toEqual([true, false])
 })
 
-test('PRD-02/S27 it says what came of each, sends once, and opens what is there', async () => {
-  items = [1, 2, 3, 4].map((id) => made(id, { baseUnit: 'ซอง', ...(id === 1 && { legalClass: null }) }))
+test('PRD-02/S30 it says what came of each, sends once, and opens what is there', async () => {
+  items = [1, 2, 3, 4].map((id) => made(id, { baseUnit: 'ซอง', ...(id === 1 && { ...noClass }) }))
   await take([1, 2, 3, 4])
   replies = [{ status: 200, body: { items: [row(1, 'added', 101), row(2, 'already_there', 102), row(3, 'discontinued', null), row(4, 'something_new', null)] } }]
   await act(async () => { button(copy).click(); button(copy).click() })
@@ -209,7 +210,7 @@ test('PRD-02/S27 it says what came of each, sends once, and opens what is there'
   expect(dialog()?.textContent).toContain('Sommut of the shop')
 })
 
-test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')]])('PRD-02/S27 after %s nobody knows, and only a person sends it again', async (_, reply) => {
+test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')]])('PRD-02/S30 after %s nobody knows, and only a person sends it again', async (_, reply) => {
   items = [made(1, { baseUnit: 'ซอง' })]
   await take([1])
   replies = [reply, { status: 200, body: { items: [{ id: 1, result: 'already_there', productId: 101 }] } }]
@@ -218,4 +219,23 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
   expect([sent.length, text().includes('ไม่ทราบว่าคัดลอกแล้วหรือยัง'), text().includes('จะไม่ถูกเพิ่มซ้ำ'), text().includes('ยังไม่ได้คัดลอก')]).toEqual([1, true, true, false])
   await push(copy)
   expect([sent.length, text().includes('อาจเพิ่มไปตั้งแต่ครั้งก่อน')]).toEqual([2, true])
+})
+
+test('PRD-02/S31 what the two sources of the legal class say is seen before it is copied', async () => {
+  items = [
+    made(1, { baseUnit: 'ซอง', registeredClass: 'general', legalClass: 'special', labelClass: 'special', classSources: 'differs' }),
+    made(2, { baseUnit: 'ซอง', registeredClass: null, classSources: 'only_label' }), made(3, { baseUnit: 'ซอง', labelClass: null, classSources: 'only_registration' }),
+  ]
+  await open()
+  await search('Sommut')
+  const said = () => [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
+  const differs = 'ทะเบียนยา: ไม่เข้าข่ายยาอันตรายหรือยาควบคุมพิเศษ · ฉลากร่าง: ยาควบคุมพิเศษ'
+  const both = [differs, 'จะลงค่าที่เข้มกว่า: ยาควบคุมพิเศษ']
+  for (const words of both) expect(said()[0]).toContain(words)
+  expect(said()[1]).toContain('ประเภทยา: ยาอันตราย (รู้จากฉลากร่างอย่างเดียว ต้องรอเภสัชกรยืนยัน)')
+  expect(said()[2]).not.toContain('ฉลากร่าง')
+  for (const id of [1, 2, 3]) await tick(`Sommut ${id} `)
+  await push('ต่อไป')
+  for (const words of both) expect(said().join()).toContain(words)
+  expect(says('2 ตัวขายได้ทันที', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: รู้ประเภทยาจากฉลากร่างอย่างเดียว', 'ปลอดภัย', 'ถูกต้อง')).toEqual([true, true, false, false])
 })

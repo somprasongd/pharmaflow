@@ -10,14 +10,15 @@ export const nameOf = ({ tradeName, strengthText }: CentralItem) => [tradeName, 
 /** What to look at before it is copied. What the central data does not know is written out. */
 export const factsOf = (item: CentralItem, form: string) => [
   item.nameTh, item.genericName, `รูปแบบ: ${form}`, `ผู้ผลิต: ${item.manufacturer || UNKNOWN}`,
-  item.kind === 'drug' ? `ประเภทยา: ${legalClassOf(item, [])}` : `ชนิด: ${kindOf(item)}`,
+  item.kind === 'drug' ? `ประเภทยา: ${legalClassOf(item, [])}${item.classSources === 'only_label' ? ' (รู้จากฉลากร่างอย่างเดียว ต้องรอเภสัชกรยืนยัน)' : ''}` : `ชนิด: ${kindOf(item)}`,
   `รู้ตัวยาแค่ไหน: ${known[item.ingredientsKnown]}`, `เลขทะเบียน: ${item.registrationNo || UNKNOWN}`,
 ].filter(Boolean).join(' · ')
 
 /** Why it cannot be sold before a pharmacist confirms it. The server decides by the same rule (docs/adr/0038). */
-export function waitsFor({ kind, legalClass, conditionText }: CentralItem, confirm: boolean) {
+export function waitsFor({ kind, legalClass, classSources, conditionText }: CentralItem, confirm: boolean) {
   if (kind === 'drug' && !legalClass) return 'ฐานกลางไม่บอกประเภทยา ต้องใส่ประเภทก่อน'
-  return conditionText && !confirm ? 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด' : undefined
+  if (confirm) return undefined
+  return classSources === 'only_label' ? 'รู้ประเภทยาจากฉลากร่างอย่างเดียว' : conditionText ? 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด' : undefined
 }
 
 /** What copying them does, before it is done. */

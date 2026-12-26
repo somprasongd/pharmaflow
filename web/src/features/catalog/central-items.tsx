@@ -11,12 +11,12 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { factsOf, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, waitsFor } from './central-copy'
 import { ProductDialog } from './product-dialog'
-import { Condition } from './product-facts'
+import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
 import { nameIn, useChoices, usePaused } from './queries'
 import { useFocusKept } from './use-focus-kept'
 import { useMayConfirm } from './use-may-confirm'
-import { inTime, loaded, problemOf, resultOf } from './words'
+import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
 type CentralItemsProps = {
   mayEdit: boolean
@@ -164,7 +164,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
     }
   })
   const lookButton = (id: number, item: CentralItem) => <div><Button variant="outline" busy={busy} onClick={() => void look(id)}>เปิดดูสินค้า<span className="sr-only"> {nameOf(item)}</span></Button></div>
-  const shown = (item: CentralItem) => <><p className="text-sm wrap-anywhere text-muted-foreground">{factsOf(item, formOf(item))}</p><Condition text={item.conditionText} /></>
+  const shown = (item: CentralItem) => <><p className="text-sm wrap-anywhere text-muted-foreground">{factsOf(item, formOf(item))}</p><Condition text={item.conditionText} />{item.classSources === 'differs' && <ClassConflict registration={item.registeredClass} label={item.labelClass}>จะลงค่าที่เข้มกว่า: {legalClassOf(item, [])}</ClassConflict>}</>
 
   const close = () => { if (!running.current) { if (picked.length > 0 || isUnsure) setIsLeaving(true); else onClose() } }
   const counts = (result: 'added' | 'already_there') => copied?.rows.filter((each) => each.result === result).length ?? 0
