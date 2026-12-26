@@ -18,8 +18,8 @@ import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
-/** Everybody who sees the menu may look. mayEdit and mayClassify only decide which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; mayEdit: boolean; mayClassify: boolean }) {
+/** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
+export function ProductsPage({ title, mayEdit, mayClassify, mayPrice }: { title: string; mayEdit: boolean; mayClassify: boolean; mayPrice?: boolean }) {
   const [typed, setTyped] = useState('')
   const q = usePaused(typed)
   const [kind, setKind] = useState('')
@@ -98,7 +98,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }

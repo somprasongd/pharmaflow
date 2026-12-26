@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
-import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductsQueryKey, saveProductInShop, suspendProduct } from '@/api/catalog'
+import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, saveProductInShop, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -12,6 +12,7 @@ import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './co
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
+import { PricesPart } from './product-prices'
 import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
 import { loadProduct, type ProductSeen } from './queries'
 import { SellStatus } from './sell-status'
@@ -27,6 +28,8 @@ type ProductDialogProps = {
   mayEdit: boolean
   /** May say that the kind, the legal class and the ingredients are right. The server also asks for mayEdit. */
   mayClassify: boolean
+  /** May see and set the prices of this shop. Not everybody who may edit products does. */
+  mayPrice?: boolean
   /** What was done just before it opened. */
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
@@ -42,7 +45,7 @@ type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice = false, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(row.id), 'dialog'],
@@ -92,6 +95,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
   async function look() {
     if (isGone.current) return undefined
     void lookAtList()
+    void client.invalidateQueries({ queryKey: getListProductPricesQueryKey(row.id) }) // a unit may have another name, and a drug other rules
     setIsLooking(true)
     const { isSuccess, data: now } = await refetch()
     setIsLooking(false)
@@ -203,6 +207,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
           <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
+          <PricesPart productId={row.id} mayPrice={mayPrice} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (

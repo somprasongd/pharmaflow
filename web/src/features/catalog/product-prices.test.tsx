@@ -1,0 +1,232 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { PriceChange, ProductPrice, UnitPrices } from '@/api/api.gen.schemas'
+import { choose, click, described, find, mount } from '@/ui/testing'
+import { ProductsPage } from './products-page'
+
+// Every product, price and person here is made up.
+type Reply = { status: number; body?: unknown } | 'no answer'
+let prices: { usesMember: boolean; usesQuantity: boolean; units: UnitPrices[] }
+/** What the server says to this path instead, once each. */
+let replies: Record<string, Reply[]>
+let sent: { path: string; body: Record<string, unknown> }[]
+let asked: string[]
+
+const price = (id: number, minQty: number, priceSatang: number | null, rest: Partial<ProductPrice> = {}): ProductPrice =>
+  ({ id, priceType: 'retail', minQty, priceSatang, isTotal: false, startsAt: '2026-12-24T07:05:00Z', setAt: '2026-12-24T07:05:00Z', setBy: 'สมมติ เจ้าของ', ...rest })
+const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
+const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
+const [list, base, strip] = ['/api/products/1/prices', '/api/products/1/units/10/prices', '/api/products/1/units/11/prices']
+const row = { id: 1, tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, kind: 'food', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }
+const later = price(94, 1, 13_000, { startsAt: '2027-01-31T17:00:00.123456Z', setBy: null })
+
+beforeEach(() => {
+  prices = { usesMember: true, usesQuantity: true, units: [
+    { id: 10, name: 'เม็ด', factor: 1, isBase: true, version: 0, now: [], later: [] },
+    { id: 11, name: 'แผง', factor: 10, isBase: false, version: 93, now: [price(91, 1, 12_050), price(92, 1, 11_000, { priceType: 'member' }), price(93, 3, 30_000, { isTotal: true })], later: [later] },
+  ] }
+  replies = {}
+  sent = []
+  asked = []
+  vi.stubGlobal('fetch', async (path: string, { body }: RequestInit) => {
+    const url = new URL(path, 'http://shop.test')
+    if (typeof body === 'string') sent.push({ path, body: JSON.parse(body) as Record<string, unknown> })
+    else asked.push(path)
+    const reply = replies[url.pathname]?.shift() ?? (typeof body === 'string' ? { status: 204 } : url.pathname === list ? { status: 200, body: prices } : { status: 200, body: { products: [row] } })
+    if (reply === 'no answer') throw new TypeError('Failed to fetch')
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
+  })
+})
+
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
+/** Without the right to edit products: that is another one. */
+const screen = (client: QueryClient, mayPrice: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={false} mayClassify={false} mayPrice={mayPrice} /></QueryClientProvider>
+async function open(mayPrice = true) {
+  const client = new QueryClient()
+  const show = await mount(screen(client, mayPrice))
+  await settle()
+  await click(find('tbody button'))
+  await settle()
+  return (may: boolean) => show(screen(client, may))
+}
+const dialogs = () => [...document.querySelectorAll('[role=dialog]')]
+const top = () => dialogs().at(-1)?.textContent ?? ''
+const nameOf = (each: Element) => each.getAttribute('aria-label') ?? each.textContent
+const names = () => [...document.querySelectorAll('[role=dialog] button')].map(nameOf)
+function button(name: string) {
+  const one = [...document.querySelectorAll('button')].findLast((each) => nameOf(each) === name)
+  if (!one) throw new Error(`no button ${name} in ${names().join()}`)
+  return one
+}
+const push = async (name: string) => { button(name).focus(); await click(button(name)); await settle() }
+function field(label: string) {
+  const own = [...document.querySelectorAll('label')].findLast((each) => each.textContent.startsWith(label))
+  return find<HTMLInputElement>(`[id="${own?.htmlFor}"]`)
+}
+const errorAt = (label: string) => (field(label).getAttribute('aria-invalid') ? described(field(label))[0] : undefined)
+async function pick(choice: string) {
+  const one = [...document.querySelectorAll<HTMLElement>('[role=radio]')].findLast((each) => (each.closest('label') ?? each).textContent === choice)
+  if (!one) throw new Error(`no choice ${choice}`)
+  await click(one)
+}
+const cards = () => [...document.querySelectorAll('[aria-label="ราคาของแต่ละหน่วย"] > li')].map((each) => each.textContent)
+const [baht, quantity] = ['ราคา (บาท)', 'ซื้อตั้งแต่กี่แผง']
+
+test('PRD-08/S18 every unit has its prices of now, and apart from them what is set for later. None is not 0', async () => {
+  await open()
+  const [ofBase, ofStrip] = cards()
+  expect(ofBase).toMatch(/^เม็ด \(หน่วยฐาน\)ราคาปลีก: ยังไม่ได้ตั้ง.*ราคาสมาชิก: ยังไม่ได้ตั้ง/)
+  expect(ofBase).not.toMatch(/0\.00|ล่วงหน้า/)
+  for (const words of ['แผง = 10 เม็ด', 'ราคาปลีก: แผงละ 120.50 บาทตั้งโดย สมมติ เจ้าของ เมื่อ 24 ธ.ค. 2569 14:05', 'ราคาสมาชิก: แผงละ 110.00 บาท', 'ราคาซื้อตั้งแต่ 3 แผง: 3 แผง รวม 300.00 บาท']) expect(ofStrip).toContain(words)
+  expect(find('[aria-label="ราคาที่ตั้งล่วงหน้า: แผง"]').textContent).toContain('ราคาปลีก ตั้งแต่ 1 ก.พ. 2570 00:00: แผงละ 130.00 บาทตั้งโดย ไม่ทราบ')
+})
+
+test('PRD-08/S18 who may not price sees nothing and asks nothing', async () => {
+  await open(false)
+  expect([dialogs().length, top().includes('ราคา'), asked.some((path) => path.includes('prices'))]).toEqual([1, false, false])
+})
+
+test('PRD-08/S18 the right goes while a form is open: it closes, and that is said', async () => {
+  const show = await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  await show(false)
+  await settle()
+  expect([dialogs().length, cards(), names().some((name) => name?.includes('ราคา')), top().includes('สิทธิ์แก้ราคาขายของคุณถูกถอนแล้ว')]).toEqual([1, [], false, true])
+})
+
+test('PRD-08/S18 the server says first that the right is gone', async () => {
+  replies[list] = [refused(403, 'forbidden', 'ไม่มีสิทธิ์')]
+  await open()
+  expect([cards(), top().includes('สิทธิ์แก้ราคาขายของคุณถูกถอนแล้ว')]).toEqual([[], true])
+})
+
+test('PRD-08/S19 a price goes out in whole satang with what the person saw, and what is wrong stands at its field', async () => {
+  await open()
+  await push('ตั้งราคาปลีก: เม็ด')
+  for (const typed of ['', 'ฟรี', '-1', '1.234']) {
+    await choose(field(baht), typed)
+    await push('บันทึกราคา')
+    expect([sent, errorAt(baht)]).toEqual([[], expect.stringContaining('ใส่ราคาเป็นบาท')])
+  }
+  replies[base] = [refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'priceSatang', message: 'ใส่ราคามากกว่า 0' }] })]
+  await choose(field(baht), '0')
+  await push('บันทึกราคา')
+  expect([errorAt(baht), field(baht).value]).toEqual(['ใส่ราคามากกว่า 0', '0'])
+  await choose(field(baht), '๑,๒๕๐.๑๕')
+  await push('บันทึกราคา')
+  expect(sent.at(-1)).toEqual({ path: base, body: { version: 0, unit: 'เม็ด', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, priceSatang: 125_015, isTotal: false } })
+  expect([dialogs().length, cards()[0]]).toEqual([1, expect.stringContaining('บันทึกราคาปลีก: เม็ดละ 1,250.15 บาท แล้ว')])
+})
+
+test('PRD-08/S19 members, some together, and what is there already', async () => {
+  await open()
+  await push('ตั้งราคาสมาชิก: เม็ด')
+  await choose(field(baht), '1.15')
+  await push('บันทึกราคา')
+  expect(sent.at(-1)?.body).toMatchObject({ priceType: 'member', minQty: 1, priceSatang: 115 })
+  await push('เพิ่มราคาตามจำนวน: แผง')
+  await choose(field(baht), '100')
+  for (const typed of ['', '1', '2.5']) {
+    await choose(field(quantity), typed)
+    await push('บันทึกราคา')
+    expect([sent.length, errorAt(quantity)]).toEqual([1, expect.stringContaining('ตั้งแต่ 2')])
+  }
+  await choose(field(quantity), '3')
+  expect(top()).toContain('ราคาซื้อตั้งแต่ 3 แผงตอนนี้: 3 แผง รวม 300.00 บาท')
+  await pick('3 แผงรวมกัน')
+  expect(top()).toContain('3 แผง รวม 100.00 บาท ซื้อมากกว่านี้คิดเฉลี่ยในอัตราเดียวกัน')
+  await push('บันทึกราคา')
+  expect(sent.at(-1)).toEqual({ path: strip, body: { version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: 10_000, isTotal: true } })
+  await push('เปลี่ยนราคาซื้อตั้งแต่ 3 แผง: แผง')
+  expect([field(baht).value, top().includes('ซื้อตั้งแต่กี่')]).toEqual(['300.00', false])
+  await push('ไม่บันทึก')
+  await push('เลิกใช้ราคาซื้อตั้งแต่ 3 แผง: แผง')
+  await push('เลิกใช้ราคานี้')
+  expect(sent.at(-1)?.body).toEqual({ version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: null, isTotal: false })
+})
+
+test('PRD-08/S20 a price for later begins at the time in Thailand that was read back, and can be taken back', async () => {
+  await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  expect([field(baht).value, top().includes('ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา')]).toEqual(['120.50', true])
+  await pick('ตั้งล่วงหน้า')
+  for (const [day, time] of [['', ''], ['2027-01-01', ''], ['', '09:30']] as const) {
+    await choose(field('วันที่เริ่มใช้'), day)
+    await choose(field('เวลาที่เริ่มใช้'), time)
+    await push('บันทึกราคา')
+    expect([sent, errorAt('วันที่เริ่มใช้')]).toEqual([[], 'เลือกทั้งวันและเวลา'])
+  }
+  await choose(field('วันที่เริ่มใช้'), '2027-01-01')
+  expect(top()).toContain('เริ่ม 1 ม.ค. 2570 09:30 เวลาไทย')
+  await push('บันทึกราคา')
+  expect(new Date(`${sent[0]?.body.startsAt as string}`).toISOString()).toBe('2027-01-01T02:30:00.000Z')
+  await push('เลิกใช้ราคาปลีก: แผง')
+  expect(top()).toContain('ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา')
+  await push('ยังไม่เลิกใช้')
+  await push('ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
+  await push('ยกเลิกราคาล่วงหน้า')
+  expect(sent.at(-1)).toEqual({ path: `${strip}/cancel`, body: { version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, startsAt: later.startsAt } })
+})
+
+test.each<[boolean, boolean, string | undefined, number]>([[true, true, undefined, 0], [false, false, 'ตอนนี้ขายด้วยราคาปลีกอย่างเดียว', 2], [false, true, 'ร้านเปิดให้ราคาตามจำนวนใช้กับยาแล้ว แต่ราคาสมาชิกยังไม่ถูกใช้', 1]])('PRD-08/S21 members %s and quantity %s, as the server says it', async (usesMember, usesQuantity, words, unused) => {
+  prices = { ...prices, usesMember, usesQuantity }
+  await open()
+  expect(top().includes('ยังรอเภสัชกรยืนยันว่าไม่ใช่ยา')).toBe(!!words)
+  if (words) expect(top()).toContain(words)
+  expect(cards()[1]?.split('ยังไม่ถูกใช้ตอนขาย').length).toBe(unused + 1)
+})
+
+test('PRD-08/S22 PRD-08/S23 somebody was first: the form keeps what was typed, shows what is new, and waits', async () => {
+  await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  await choose(field(baht), '125')
+  prices = { ...prices, units: prices.units.map((each) => (each.id === 11 ? { ...each, name: 'กล่อง', version: 99, now: [price(99, 1, 9900, { setBy: 'สมมติ คนอื่น' })] } : each)) }
+  replies[strip] = [changed]
+  await push('บันทึกราคา')
+  expect([sent.length, dialogs().length, field(baht).value]).toEqual([1, 2, '125'])
+  for (const words of ['มีคนแก้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', 'จาก “แผง = 10 เม็ด” เป็น “กล่อง = 10 เม็ด”', 'กล่องละ 99.00 บาท โดย สมมติ คนอื่น']) expect(top()).toContain(words)
+  await push('บันทึกราคาที่พิมพ์แทน')
+  expect([sent.length, sent[1]?.body, dialogs().length]).toEqual([2, expect.objectContaining({ version: 99, unit: 'กล่อง', priceSatang: 12_500 }), 1])
+})
+
+test.each<[string, () => void]>([['the unit is gone', () => { prices = { ...prices, units: prices.units.slice(0, 1) } }], ['nothing new can be loaded', () => { replies[list] = ['no answer'] }]])('PRD-08/S22 somebody was first and %s: the form closes and what was typed is still there', async (_, then) => {
+  await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  await choose(field(baht), '125')
+  replies[strip] = [changed]
+  then()
+  await push('บันทึกราคา')
+  expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณพิมพ์ ราคาปลีก: แผงละ 125.00 บาท')]).toEqual([1, 1, true, true])
+})
+
+test.each<[string, Reply]>([['no answer', 'no answer'], ['a broken server', { status: 500 }]])('PRD-08/S24 after %s nobody knows, and nothing more is sent before looking', async (_, reply) => {
+  await open()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  await choose(field(baht), '125')
+  replies[strip] = [reply]
+  await push('บันทึกราคา')
+  expect([dialogs().length, top().includes('ไม่ทราบว่าบันทึกราคาแล้วหรือยัง'), top().includes('แผงละ 125.00 บาท'), top().includes(' แล้วราคา')]).toEqual([1, true, true, false])
+  await push('เปลี่ยนราคาปลีก: แผง')
+  expect([dialogs().length, sent.length]).toEqual([1, 1])
+  await push('โหลดราคาตอนนี้')
+  expect([top().includes('ไม่ทราบว่าบันทึก'), document.activeElement?.textContent]).toEqual([false, expect.stringContaining('ดูก่อนว่าครั้งก่อนบันทึกแล้วหรือยัง')])
+  await push('เปลี่ยนราคาปลีก: แผง')
+  expect(dialogs().length).toBe(2)
+})
+
+test('PRD-08/S25 the history says who did what and when, page by page, and when it is not all', async () => {
+  const of = (each: ProductPrice, rest: Partial<PriceChange> = {}): PriceChange => ({ price: each, unitId: 11, unit: 'แผง', factor: 10, isRetired: false, isCancelled: false, ...rest })
+  const history = `${list}/history`
+  replies[history] = [{ status: 200, body: { changes: [of(price(95, 1, null, { startsAt: later.startsAt }), { isCancelled: true }), of(price(94, 3, null))], next: 94 } }, refused(500, 'internal', 'ระบบผิดพลาด'), { status: 200, body: { changes: [of(price(91, 1, 12_050, { setBy: null }), { isRetired: true })] } }]
+  await open()
+  expect(asked.some((path) => path.startsWith(history))).toBe(false)
+  await push('ดูประวัติราคา')
+  for (const words of ['ยกเลิกราคาปลีก ที่ตั้งล่วงหน้าไว้ให้เริ่ม 1 ก.พ. 2570 00:00', 'เลิกใช้ราคาซื้อตั้งแต่ 3 แผง', 'หน่วย แผง = 10 เม็ด', 'โดย สมมติ เจ้าของ เมื่อ 24 ธ.ค. 2569 14:05', 'ชื่อหน่วยเป็นชื่อที่ใช้อยู่ตอนนี้']) expect(top()).toContain(words)
+  await push('ดูเพิ่ม')
+  expect(top()).toContain('ที่เห็นยังไม่ครบ')
+  await push('ลองใหม่')
+  expect(asked.filter((path) => path.startsWith(history))).toEqual([history, `${history}?before=94`, `${history}?before=94`])
+  for (const words of ['ตั้งราคาปลีก: แผงละ 120.50 บาท', 'เลิกใช้หน่วยนี้แล้ว', 'โดย ไม่ทราบ', 'ไม่มีรายการเก่ากว่านี้']) expect(top()).toContain(words)
+})
