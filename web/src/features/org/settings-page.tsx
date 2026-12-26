@@ -12,6 +12,7 @@ import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Saving } from '@/ui/saving'
 import { Tabs } from '@/ui/tabs'
 import { inTime } from './attempt'
+import { Devices } from './devices'
 import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { card, NoRight, ShopForms } from './shop-page'
@@ -32,7 +33,7 @@ export function SettingsPage({ title }: { title: string }) {
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), mode: !!settings }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, mode: !!settings }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const theme = storedOf('theme')
@@ -60,6 +61,9 @@ export function SettingsPage({ title }: { title: string }) {
           )
         })}
       </Card>
+    ) },
+    { id: 'devices', title: 'เครื่องขาย', holds: ['devices'], content: (
+      <Card title="เครื่องขาย" isHidden={!shows('devices')} about="ทุกเครื่องของสาขานี้ เครื่องหาย ถูกขโมย หรือเลิกใช้แล้ว ให้เพิกถอน · เพิ่มเครื่องโดยเปิดโปรแกรมที่เครื่องใหม่แล้วเข้าใช้ร้าน"><Devices /></Card>
     ) },
     { id: 'device', title: 'เครื่องนี้', holds: ['mode'], content: (
       <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
@@ -152,6 +156,9 @@ function SettingForm({ name, now, nameOf, save, onReload, read, children }: Sett
   const unsure = useRef<number>(undefined)
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
+  /** What the page has by the time an answer comes. */
+  const latest = useRef(now)
+  useEffect(() => { latest.current = now })
   useEffect(() => { if (failure) message.current?.focus() }, [failure])
 
   function choose(value?: string) {
@@ -164,22 +171,35 @@ function SettingForm({ name, now, nameOf, save, onReload, read, children }: Sett
   async function submit({ value, version }: Stored = mine ?? now) {
     if (running.current) return
     running.current = true
-    const sent = { value, version }
-    setMine(sent)
+    setMine({ value, version })
     setBusy(true)
     setFailure(undefined)
     setDone('')
-    const answer = await save(sent).catch(() => undefined)
+    const send = () => save({ value, version }).catch(() => undefined)
+    let answer = await send()
+    if (answer?.status === 409 && version === now.version) {
+      // The colour mode and the name of the device have one version. The value on the screen is still there: nobody else changed it.
+      const all = await onReload()
+      const again = all && read(all)
+      if (again && again.value === now.value && again.version !== version) {
+        version = again.version
+        setMine({ value, version })
+        answer = await send()
+      }
+    }
     const problem = answer?.data as Partial<Problem> | undefined
     const isLost = !(answer && answer.status < 300) && !problem?.message
     const failed = answer && answer.status < 300 ? undefined : failureOf([], problem, unsure.current === version)
     // Without the right, the settings of the shop go with the new answer.
     const all = !failed || failed.isOld || isLost || answer?.status === 403 ? await onReload() : undefined
     const fresh = all && read(all)
-    if (isLost || (!failed && !fresh)) unsure.current = version
+    // The server also takes a value that it has already, whatever the version. So this one may not be what was sent.
+    const shown = latest.current.version
+    if (isLost) unsure.current = version
+    else if (!failed && !fresh) unsure.current = shown
     if (failed && !(isLost && fresh?.value === value)) setFailure(failed)
     else {
-      setMine(fresh ? undefined : { ...sent, isSaved: true })
+      setMine(fresh ? undefined : { value, version: shown, isSaved: true })
       setDone('บันทึกแล้ว')
       said.current?.focus()
     }

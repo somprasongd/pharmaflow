@@ -12,10 +12,13 @@ let stored: Record<string, { value: string; version: number }>
 let mayManage: boolean
 let replies: Record<string, Reply>
 let sent: unknown[]
+/** Just before the server answers. */
+let does: Record<string, () => void>
 const refused = (status: number, code: string, message: string): Reply => ({ status, body: { code, message } })
 const setting = (key: string) => ({ key, isSet: stored[key]!.version > 0, ...stored[key] })
 const answers: Record<string, () => unknown> = {
   '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others].map(setting) }) }),
+  '/api/devices': () => [],
   // Made up.
   '/api/shop': () => ({
     printed: { name: 'ร้านสมมติ' },
@@ -28,8 +31,10 @@ beforeEach(() => {
   mayManage = true
   replies = {}
   sent = []
+  does = {}
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     if (method === 'POST') sent.push([path, JSON.parse(String(body))])
+    does[path]?.()
     const reply = replies[path] ?? (method === 'GET' ? { status: 200, body: answers[path]!() } : { status: 204 })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -58,7 +63,7 @@ const phone = () => [...document.querySelectorAll('input')].find(({ value }) => 
 
 test('SYS-09/S14 three sections, each saying what it counts for and what the default is, and typed text stays', async () => {
   await open()
-  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องนี้'])
+  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้'])
   expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'สีของร้าน'])
   expect(texts('section').at(-1)).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect(texts('[role=radio][aria-checked=true]').at(-1)).toContain('มังคุดค่าเริ่มต้น')
@@ -82,7 +87,7 @@ test('SYS-09/S14 settings that do not load: the reason, and the details of the s
   expect(isSeen(phone())).toBe(true)
   replies = {}
   await push('ลองใหม่')
-  expect(texts('[role=tab]')).toHaveLength(3)
+  expect(texts('[role=tab]')).toHaveLength(4)
   // One warning, also in the section of this device.
   await push('เครื่องนี้')
   replies['/api/settings'] = 'no answer'
@@ -96,13 +101,13 @@ test('SYS-09/S14 the themes are those of the design system', () => {
   expect(themes).toEqual([...tokens!.matchAll(/\{ id: '(.+?)', name: '(.+?)', use: '(.+?)'/g)].map(([, id, name, use]) => ({ id, name, use })))
 })
 
-test.each([['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
+test.each([['ถูกขโมย', 'เครื่องขาย', 'เครื่องขาย'], ['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
   await open()
   await choose(phone(), '000 พิมพ์ค้าง')
   await search(typed)
   expect([texts('h2'), texts('[role=tab]')]).toEqual([[heading], [tab]])
   await search('')
-  expect([texts('[role=tab]').length, phone().value]).toEqual([3, '000 พิมพ์ค้าง'])
+  expect([texts('[role=tab]').length, phone().value]).toEqual([4, '000 พิมพ์ค้าง'])
 })
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
@@ -231,4 +236,40 @@ test('SYS-09/S22 saved, but the new value came later: the next save is of the ne
   await choose(list(0), '2')
   await push('บันทึก')
   expect(sent).toEqual([time(0, '5'), time(1, '2')])
+})
+
+test('SYS-05/S17 the device got another name since: its colour mode is still the one on the screen, and is saved at once', async () => {
+  await open()
+  await push('เครื่องนี้')
+  await push('มืด')
+  replies['/api/device/color-mode'] = refused(409, 'changed', 'มีคนแก้ไปก่อน')
+  stored.mode = { value: 'light', version: 3 }
+  await push('บันทึก')
+  // Refused twice: another name in between. Not sent a third time by itself.
+  expect(sent).toEqual([0, 3].map((version) => ['/api/device/color-mode', { version, value: 'dark' }]))
+  expect(texts('[role=alert]').join()).toContain('ยังไม่ได้บันทึก')
+  does['/api/device/color-mode'] = () => { if (sent.length === 4) { delete replies['/api/device/color-mode']; stored.mode = { value: 'dark', version: 5 } } }
+  stored.mode = { value: 'light', version: 4 }
+  await push('บันทึก')
+  expect([sent.length, texts('[role=alert]')]).toEqual([4, []])
+  expect(texts('[role=status]').join()).toContain('บันทึกแล้ว')
+})
+
+test('SYS-09/S24 what was saved stands beside the word saved, also when the page had an older value of another device', async () => {
+  await open()
+  await push('การขาย')
+  await choose(list(0), '5')
+  stored[pharmacists] = { value: '3', version: 1 }
+  await act(async () => { await client.refetchQueries() })
+  await settle()
+  // Another device saves the same 5, so the server takes ours whatever its version.
+  replies['/api/settings'] = 'no answer'
+  await push('บันทึก')
+  expect(texts('[role=status]').join()).toContain('บันทึกแล้ว')
+  expect(list(0).value).toBe('5')
+  // Anything newer counts again.
+  stored[pharmacists] = { value: '4', version: 3 }
+  replies = {}
+  await push('ลองใหม่')
+  expect(list(0).value).toBe('4')
 })

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
+import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
@@ -48,6 +49,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const isMine = useRef(false)
   /** The newest thing that the server said, in words that leave no doubt. */
   const known = useRef<At>(undefined)
+  /** Somebody reads what would go with the sign-in screen. The server refuses everything else by then. */
+  const isHeld = useRef(false)
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
@@ -56,9 +59,14 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     if (mine !== asked.current) return
     if (to.at !== 'no-answer') known.current = to
     if (to.at === 'open') wear(to.me)
+    if (to.at === 'sign-in' && isHeld.current) return
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
   }, [])
   const askAgain = useCallback(() => ask(true), [ask])
+  const hold = useCallback((on: boolean) => {
+    isHeld.current = on
+    if (!on) void ask(false)
+  }, [ask])
 
   /** The server ends an unlock only when a request reaches it, so the page always sends this when it locks. */
   const sendLock = useCallback(async () => {
@@ -177,7 +185,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   function content() {
     if (state.at === 'open') return (
       <Open me={state.me} onIdle={lock}>
-        {children(state.me, lock)}
+        <HoldSignIn value={hold}>{children(state.me, lock)}</HoldSignIn>
         {state.isPinLost && (
           <ConfirmDialog title={`${state.me.name} ใช้เครื่องนี้อยู่`} description="PIN ที่ใส่เมื่อครู่ไม่ได้คำตอบจากเซิร์ฟเวอร์ คุณจึงยังไม่ได้เข้าใช้ งานที่ทำต่อที่จอนี้จะเป็นของคนที่ใช้อยู่" confirm="สลับคน" cancel={`ใช้ต่อในชื่อ ${state.me.name}`} onConfirm={lock} onCancel={() => setState((now) => ({ ...now, isPinLost: false }))} />
         )}
