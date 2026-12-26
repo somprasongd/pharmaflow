@@ -69,7 +69,7 @@ const phone = () => [...document.querySelectorAll('input')].find(({ value }) => 
 test('SYS-09/S14 three sections, each saying what it counts for and what the default is, and typed text stays', async () => {
   await open()
   expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้', 'ร่องรอยการใช้งาน'])
-  expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'สีของร้าน'])
+  expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'โลโก้ของร้าน', 'สีของร้าน'])
   expect(texts('section').at(-1)).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect(texts('[role=radio][aria-checked=true]').at(-1)).toContain('มังคุดค่าเริ่มต้น')
   await choose(phone(), '000 พิมพ์ค้าง')
@@ -117,7 +117,7 @@ test.each([['ถูกขโมย', 'เครื่องขาย', 'เค�
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
   await open()
-  await search('โลโก้')
+  await search('แต้มสะสม')
   expect(texts('h2')).toEqual([])
   // Not the tax of เสียภาษี.
   await search('สี')
