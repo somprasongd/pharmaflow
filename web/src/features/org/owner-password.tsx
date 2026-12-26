@@ -19,8 +19,8 @@ export function OwnerPassword() {
   const end = (how: typeof result) => { setResult(how); setOpen(false) }
   return (
     <div ref={place} className="flex flex-col items-start gap-3">
-      <p role="status" className="text-md empty:absolute">{result === 'changed' && 'เปลี่ยนรหัสผ่านแล้ว ครั้งต่อไปใช้รหัสใหม่'}</p>
-      {result === 'lost' && <Notice kind="unknown" title="ไม่ได้คำตอบจากเซิร์ฟเวอร์ จึงไม่ทราบว่าเปลี่ยนรหัสผ่านแล้วหรือยัง">ครั้งต่อไปที่เข้าใช้ร้านหรือต้องใส่รหัสผ่าน ให้ลองรหัสใหม่ก่อน ถ้าไม่ผ่านจึงใช้รหัสเดิม</Notice>}
+      <p role="status" className="text-md empty:absolute">{result === 'changed' && 'เปลี่ยนรหัสผ่านแล้ว ครั้งต่อไปใช้รหัสใหม่ · รหัสตั้ง PIN ที่บัญชีนี้ออกไว้และยังไม่ได้ใช้ ใช้ไม่ได้แล้ว'}</p>
+      {result === 'lost' && <Notice kind="unknown" title="เซิร์ฟเวอร์ไม่ได้บอกผล จึงไม่ทราบว่าเปลี่ยนรหัสผ่านแล้วหรือยัง">ครั้งต่อไปที่เข้าใช้ร้านหรือต้องใส่รหัสผ่าน ให้ลองรหัสใหม่ก่อน ถ้าไม่ผ่านจึงใช้รหัสเดิม</Notice>}
       <Button variant="outline" onClick={() => { setResult(undefined); setOpen(true) }}>เปลี่ยนรหัสผ่าน</Button>
       {isOpen && <ChangePassword onEnd={end} onCancel={() => setOpen(false)} />}
     </div>
@@ -38,6 +38,8 @@ function ChangePassword({ onEnd, onCancel }: { onEnd: (how: 'changed' | 'lost') 
     await send(async () => {
       const answer = await changeOwnerPassword({ ...account, newPassword: next.password }, inTime())
       if (answer.status < 300) onEnd('changed')
+      // It may have been saved before something broke. Busy is said before anything is done.
+      else if (answer.status >= 500 && answer.data?.code !== 'busy') onEnd('lost')
       // The same code for both: the server does not say which.
       else if (answer.data?.code === 'forbidden') answer.data.message = 'บัญชีนี้ไม่ใช่เจ้าของสาขานี้ หรือคนที่ปลดล็อกอยู่ไม่มีสิทธิ์จัดการร้านแล้ว'
       return answer

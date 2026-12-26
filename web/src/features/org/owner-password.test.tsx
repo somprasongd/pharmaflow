@@ -42,7 +42,7 @@ test('SYS-03/S77 it is sent once, the dialog closes, and the page says so and ke
   await submit()
   await settle()
   expect(sent).toEqual([['/api/account/password', { login, password, newPassword }]])
-  expect([dialog(), find('[role=status]').textContent]).toEqual([undefined, 'เปลี่ยนรหัสผ่านแล้ว ครั้งต่อไปใช้รหัสใหม่'])
+  expect([dialog(), find('[role=status]').textContent]).toEqual([undefined, 'เปลี่ยนรหัสผ่านแล้ว ครั้งต่อไปใช้รหัสใหม่ · รหัสตั้ง PIN ที่บัญชีนี้ออกไว้และยังไม่ได้ใช้ ใช้ไม่ได้แล้ว'])
   expect(JSON.stringify([{ ...localStorage, ...sessionStorage }, document.body.innerHTML])).not.toContain('made')
 })
 
@@ -56,6 +56,7 @@ test('SYS-03/S77 the new one is not the same twice: said beside the field, and n
 test.each<[string, Reply, string]>([
   ['a wrong password', refused(403, 'wrong_login', 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง'), 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง'],
   ['a pause', refused(429, 'password_paused', 'ใส่ผิดหลายครั้ง', { retryAfterSeconds: 300 }), 'ลองใหม่ได้ในอีก 5:00 นาที'],
+  ['a busy server', refused(503, 'busy', 'มีคนเข้าใช้พร้อมกันมาก'), 'มีคนเข้าใช้พร้อมกันมาก'],
   ['not an owner', refused(403, 'forbidden', 'ให้เจ้าของร้านเปิดสิทธิ์'), 'บัญชีนี้ไม่ใช่เจ้าของสาขานี้'],
   ['one that is easy', refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'newPassword', message: 'รหัสผ่านนี้เดาง่าย' }] }), 'รหัสผ่านนี้เดาง่าย'],
 ])('SYS-03/S77 %s: why, and what was typed stays', async (what, answer, words) => {
@@ -71,9 +72,13 @@ test.each<[string, Reply, string]>([
   expect(sent).toHaveLength(what === 'a pause' ? 1 : 2)
 })
 
-test('SYS-03/S78 no answer: not known, try the new one first, and nothing is sent again', async () => {
+test.each<[string, Reply]>([
+  ['no answer', 'no answer'],
+  ['a server that broke', refused(500, 'internal', 'ระบบขัดข้อง')],
+  ['a database that went away', refused(503, 'database_unavailable', 'ฐานข้อมูลไม่ตอบ')],
+])('SYS-03/S78 %s: not known, try the new one first, and nothing is sent again', async (_, answer) => {
   await fillIn()
-  reply = 'no answer'
+  reply = answer
   await submit()
   await settle()
   expect(dialog()).toBeUndefined()

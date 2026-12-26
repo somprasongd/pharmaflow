@@ -592,6 +592,8 @@ test('SYS-05/S21 a device that revokes itself: the names stay whatever the serve
   await revokeThis({ status: 200, body: { changePin: [{ id: 2, name: 'สมมติ สอง' }] } })
   await comesBack()
   expect(dialog()).toContain('สมมติ สอง')
+  // The only device of the shop (SYS-05/S20).
+  expect(dialog()).toMatch(/เปลี่ยนรหัสผ่าน โดยเข้าใช้ร้านที่เครื่องนี้ใหม่ แล้วไปที่หน้า “ร้าน เครื่อง และระบบ”/)
   expect([document.querySelector('[role=dialog] a'), JSON.stringify({ ...localStorage, ...sessionStorage }).includes('สมมติ')]).toEqual([null, false])
   // Closed while the server does not answer: what it said before counts.
   replies['/api/me'] = 'no answer'

@@ -87,7 +87,7 @@ export function Devices() {
           onCancel={close}
         />
       )}
-      {open?.about === 'after' && <AfterRevoke {...open} now={data?.find(({ id }) => id === open.device.id)?.revoked} onClose={close} />}
+      {open?.about === 'after' && <AfterRevoke {...open} now={data?.find(({ id }) => id === open.device.id)?.revoked} isOnly={!data?.some((each) => each.id !== open.device.id && !each.revoked)} onClose={close} />}
     </>
   )
 }
@@ -207,10 +207,10 @@ const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{M}\p
 /** The dialog stays: what it lists is shown once. */
 const newWindow = (href: string, text: string) => <a href={href} target="_blank" className="text-link underline underline-offset-3">{text} (เปิดหน้าต่างใหม่)</a>
 
-type AfterRevokeProps = Omit<After, 'about'> & { /** What the list says by now. */ now?: Device['revoked']; onClose: () => void }
+type AfterRevokeProps = Omit<After, 'about'> & { /** What the list says by now. */ now?: Device['revoked']; /** The shop has no other device. */ isOnly: boolean; onClose: () => void }
 
 /** Only its button closes it: the names are nowhere in the browser, and asking again takes the password. */
-function AfterRevoke({ device, people, reason, now, onClose }: AfterRevokeProps) {
+function AfterRevoke({ device, people, reason, now, isOnly, onClose }: AfterRevokeProps) {
   const isOther = !!now?.reason && !!reason && letters(now.reason) !== letters(reason)
   return (
     <Dialog key="after" open>
@@ -229,7 +229,7 @@ function AfterRevoke({ device, people, reason, now, onClose }: AfterRevokeProps)
               <p>ให้แต่ละคนปลดล็อกเครื่องอื่นของร้าน กดชื่อตัวเองมุมบน แล้วเลือก “เปลี่ยน PIN” · คนที่ลืม PIN เดิม ให้เจ้าของออกรหัสตั้ง PIN ที่{device.isThis ? 'หน้าพนักงาน' : newWindow('/settings/staff', 'หน้าพนักงาน')} · คนที่เลิกทำสาขานี้แล้ว เปลี่ยนที่สาขาที่ยังทำอยู่</p>
             </>
           )}
-          {people && <p><strong className="block">รหัสผ่านของเจ้าของ</strong>ถ้าเจ้าของคนใดเคยพิมพ์รหัสผ่านที่เครื่องนี้ ให้เจ้าของคนนั้นเปลี่ยนรหัสผ่าน{device.isThis ? 'ที่เครื่องอื่นของร้าน หน้า “ร้าน เครื่อง และระบบ” หมวดเครื่องขาย' : <>ที่{newWindow(`/settings/shop${passwordHash}`, 'รหัสผ่านของเจ้าของ')}</>} · ถ้าใช้รหัสเดียวกันที่อื่น ให้เปลี่ยนที่นั่นด้วย</p>}
+          {people && <p><strong className="block">รหัสผ่านของเจ้าของ</strong>ถ้าเจ้าของคนใดเคยพิมพ์รหัสผ่านที่เครื่องนี้ ให้เจ้าของคนนั้นเปลี่ยนรหัสผ่าน{device.isThis ? ` โดย${isOnly ? 'เข้าใช้ร้านที่เครื่องนี้ใหม่' : 'ใช้เครื่องอื่นของร้าน'} แล้วไปที่หน้า “ร้าน เครื่อง และระบบ” หมวดเครื่องขาย` : <>ที่{newWindow(`/settings/shop${passwordHash}`, 'รหัสผ่านของเจ้าของ')}</>} · ถ้าใช้รหัสเดียวกันที่อื่น ให้เปลี่ยนที่นั่นด้วย</p>}
         </div>
         <DialogFooter><Button onClick={onClose}>{!people ? 'ไปหน้าเข้าใช้ร้าน' : people.length ? 'จดแล้ว ปิดรายชื่อ' : 'ปิด'}</Button></DialogFooter>
       </DialogContent>

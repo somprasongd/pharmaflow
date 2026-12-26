@@ -82,7 +82,7 @@ func (p proof) holds(ctx context.Context, tx *db.Tx, may authority) error {
 
 // changePassword gives an owner a new password. Like revokeDevice it takes the account, at a device where somebody works
 // who may manage the shop. Whatever was proved with the old password and is not saved yet fails (proof.holds). A device
-// that is signed in goes on: its session belongs to the device.
+// that is signed in goes on: its session belongs to the device. A code for a PIN that this owner made ends.
 func (s *Service) changePassword(ctx context.Context, at Session, token, login, old, password string) error {
 	password = norm.NFC.String(password)
 	why := weakPassword(loginOf(login), password)
@@ -113,6 +113,13 @@ func (s *Service) changePassword(ctx context.Context, at Session, token, login, 
 		q := orgdb.New(tx)
 		if _, err := readAuthority(ctx, q, at.Staff); err != nil { // who unlocked the device that asks
 			return err
+		}
+		if now, err := q.SessionOf(ctx, digest(token)); db.NoRow(err) {
+			return errSignedOut
+		} else if err != nil {
+			return err
+		} else if now.UnlockID != at.unlock {
+			return ErrLocked
 		}
 		if err := audit.Do(ctx, tx, accountChanged, ""); err != nil {
 			return err

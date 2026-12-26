@@ -253,6 +253,15 @@ test('SYS-05/S20 somebody else was first: who, when, and that their reason stays
   expect(dialog()).toMatch(/มีคนเพิกถอนเครื่องนี้ไปก่อนแล้ว.*สมมติ เจ้าของ · เหตุผล: เครื่องหาย/)
 })
 
+test('SYS-05/S20 this device, and the shop has another one: the password is changed there', async () => {
+  await open()
+  await push('เพิกถอน เครื่อง A · หน้าร้าน')
+  await fillIn('เครื่องหาย')
+  replies['/api/devices/1/revoke'] = people
+  await push('เพิกถอนเครื่อง A')
+  expect(dialog()).toContain('เปลี่ยนรหัสผ่าน โดยใช้เครื่องอื่นของร้าน แล้วไปที่หน้า')
+})
+
 test('SYS-05/S22 the names of a device that was revoked before, with the account of an owner', async () => {
   await open()
   await push('ดูคนที่ต้องเปลี่ยน PIN เครื่อง C · เครื่องเก่า')

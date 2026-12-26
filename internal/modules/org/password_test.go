@@ -87,6 +87,45 @@ func TestChangePassword(t *testing.T) {
 	if all := rows(t, owner, "select l::text from platform.audit_log l"); !strings.Contains(all, "password_hash") || strings.Contains(all, "argon2") || strings.Contains(all, phrase) || strings.Contains(all, nextPhrase) {
 		t.Errorf("SYS-03/S76 the audit log: %s", all)
 	}
+
+	exec(t, owner, "update org.staff_unlock set locked_at = now(), locked_why = 'locked' where locked_at is null")
+	if err := s.changePassword(t.Context(), on, a, "owner-1", nextPhrase, phrase); said(err) != "locked" {
+		t.Errorf("SYS-03/S73 the screen is locked: %v", err)
+	}
+}
+
+func TestCodesOfTheOldPassword(t *testing.T) {
+	s, owner, a, _ := twoDevices(t)
+	on := device(t, s, a)
+	code := func(password string) string {
+		made, err := s.issueCode(t.Context(), on, a, helper, "owner-1", password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	made := code(phrase)
+	if err := s.changePassword(t.Context(), on, a, "owner-1", phrase, nextPhrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setPINWithCode(t.Context(), on, helper, made, nextPIN); said(err) != "wrong_code" {
+		t.Errorf("SYS-03/S75 a code that the old password made: %v", err)
+	}
+
+	// The change is saved while somebody uses the code.
+	made = code(nextPhrase)
+	if err := meanwhile(t, owner, "update org.pin_code set valid_until = now() where staff_id = 3", func() error { return s.setPINWithCode(t.Context(), on, helper, made, nextPIN) }); said(err) != "wrong_code" {
+		t.Errorf("SYS-03/S75 a code in use: %v", err)
+	}
+
+	made = code(nextPhrase)
+	exec(t, owner, "update org.pin_code set created_by = 8 where valid_until > now()")
+	if err := s.changePassword(t.Context(), on, a, "owner-1", nextPhrase, phrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setPINWithCode(t.Context(), on, helper, made, nextPIN); err != nil {
+		t.Errorf("SYS-03/S75 a code of another owner: %v", err)
+	}
 }
 
 // Each is held up between the right password and its change, and meanwhile the password becomes another one.
