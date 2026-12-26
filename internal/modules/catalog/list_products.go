@@ -21,7 +21,7 @@ const (
 // products reads one page of the list of this shop. Everybody who unlocked the device may see it, so it gives nothing
 // that only who edits products needs. page is the number of the last product before it.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Kind: p.Kind, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
 	var wrong []problem.Field
 	if typed, ok := org.Detail(p.Q, 100); !ok || typed == nil && p.Q != nil && strings.TrimSpace(*p.Q) != "" { // only a dash
 		wrong = append(wrong, problem.Field{Name: "q", Message: "พิมพ์คำค้นที่มีตัวอักษรหรือตัวเลข ไม่เกิน 100 ตัวอักษร"})
@@ -52,6 +52,9 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	var rows []catalogdb.ListProductsRow
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := catalogdb.New(r)
+		if ask.Strictest, err = s.drugs.ListLegalClasses(ctx, r); err != nil {
+			return err
+		}
 		if ask.After != nil {
 			if there, err := q.HasProduct(ctx, *ask.After); err != nil {
 				return err
@@ -72,7 +75,7 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	for _, row := range rows {
 		out.Products = append(out.Products, catalogapi.ProductToSell{Id: row.ID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName,
 			StrengthText: row.StrengthText, Kind: row.Kind, LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace,
-			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell)})
+			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked})
 	}
 	return out, nil
 }

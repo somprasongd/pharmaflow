@@ -3,7 +3,8 @@
 // types them itself or copies them from the central data. Barcodes, prices and categories come later.
 //
 // What nobody knows is null here and "ไม่ทราบ" on the screen. A product whose kind or legal class is not known, and a drug
-// that no pharmacist has confirmed, cannot be sold.
+// that waits for a pharmacist, cannot be sold. A copy of a drug of the central data can, and is shown as not checked until a
+// pharmacist confirms it (ADR 0038).
 package catalog
 
 import (

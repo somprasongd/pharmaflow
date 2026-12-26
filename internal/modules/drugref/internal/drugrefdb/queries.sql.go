@@ -235,6 +235,42 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 	return items, nil
 }
 
+const listLegalClasses = `-- name: ListLegalClasses :many
+select c.code from drugref.legal_class c order by c.rank desc, c.code
+`
+
+// The strictest first.
+func (q *Queries) ListLegalClasses(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLegalClasses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readCondition = `-- name: ReadCondition :one
+select g.condition_text from drugref.item i left join drugref.drug_registration g on g.id = i.registration_id where i.id = $1
+`
+
+func (q *Queries) ReadCondition(ctx context.Context, id int64) (*string, error) {
+	row := q.db.QueryRow(ctx, readCondition, id)
+	var condition_text *string
+	err := row.Scan(&condition_text)
+	return condition_text, err
+}
+
 const readItems = `-- name: ReadItems :many
 select i.id, i.kind, i.status, r.id as revision_id, (select max(n.id) from drugref.release n)::bigint as release_id, coalesce(r.trade_name, '')::text as trade_name, r.name_th, r.generic_name, r.strength_text,
   r.dosage_form, r.route, r.is_kit, r.has_ingredient, r.ingredients_complete, r.manufacturer, r.registration_no, g.legal_class, g.condition_text

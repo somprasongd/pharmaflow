@@ -64,11 +64,16 @@ func central(t *testing.T, s *Service, who db.Actor, typed string) string {
 // copied says what happened to each: the result, and whether there is a product.
 func copied(t *testing.T, s *Service, who db.Actor, sellHere bool, unit *string, ids ...int64) (string, []int64) {
 	t.Helper()
+	return copiedAs(t, s, who, false, sellHere, unit, ids...)
+}
+
+func copiedAs(t *testing.T, s *Service, who db.Actor, confirm, sellHere bool, unit *string, ids ...int64) (string, []int64) {
+	t.Helper()
 	asked, all, products := []catalogapi.CentralItemToCopy{}, []string{}, []int64{}
 	for _, id := range ids {
 		asked = append(asked, catalogapi.CentralItemToCopy{Id: id, BaseUnit: unit})
 	}
-	done, err := s.copyItems(t.Context(), who, asked, sellHere)
+	done, err := s.copyItems(t.Context(), who, catalogapi.CentralItemsCopy{Items: asked, SellHere: sellHere, Confirm: confirm})
 	if err != nil {
 		return said(err), nil
 	}
@@ -164,7 +169,7 @@ func TestCopyCentralItems(t *testing.T) {
 
 	p := read(t, s, owner, ids[1])
 	in := p.details
-	if state(p) != "[not_confirmed] true" || *in.LegalClass != "dangerous" || in.TradeName != "ยาสมมติ ก" || *in.NameTh != "ยาสมมติ ก" || *in.GenericName != "Made-up A" || *in.StrengthText != "1 mg" || *in.DosageForm != "tablet" ||
+	if state(p) != "[] true" || p.needsPharmacist() || p.condition != nil || *in.LegalClass != "dangerous" || in.TradeName != "ยาสมมติ ก" || *in.NameTh != "ยาสมมติ ก" || *in.GenericName != "Made-up A" || *in.StrengthText != "1 mg" || *in.DosageForm != "tablet" ||
 		*in.Route != "oral" || *in.Manufacturer != "ผู้ผลิตสมมติ" || *in.RegistrationNo != "สมมติ 1" || in.BaseUnit != "เม็ด" || in.IngredientsKnown != catalogapi.IngredientsComplete ||
 		len(in.Ingredients) != 1 || *in.Ingredients[0].Code != "MADE-UP-1" || *in.Ingredients[0].Strength != "1" || *in.Ingredients[0].StrengthUnit != "mg" || in.Ingredients[0].PerAmount != nil {
 		t.Errorf("PRD-02/S7 PRD-02/S8 PRD-02/S13 got %s %+v", state(p), in)
@@ -180,8 +185,8 @@ func TestCopyCentralItems(t *testing.T) {
 	if p := read(t, s, owner, ids[2]).details; p.IngredientsKnown != catalogapi.IngredientsPartial || p.Ingredients[0].Strength != nil || p.Manufacturer != nil {
 		t.Errorf("PRD-02/S7 PRD-02/S9 what is not known: %+v", p)
 	}
-	if got := change(t, s, pharmacist, ids[1], true, func(*details) {}); got != "<nil>" || state(read(t, s, owner, ids[1])) != "[] false" {
-		t.Errorf("PRD-02/S8 a pharmacist confirms a copy: %s", got)
+	if got := rows(t, d.Owner, "select count(*)::text from catalog.product where checked_by is not null or checked_at is not null"); got != "0" {
+		t.Errorf("PRD-02/S8 %s copies say that somebody confirmed them", got)
 	}
 
 	// The unit that a person says, only for the one without.
@@ -195,8 +200,9 @@ func TestCopyCentralItems(t *testing.T) {
 	if got != "added already_there" || read(t, s, owner, ids[1]).details.BaseUnit != "เม็ด" {
 		t.Fatalf("PRD-02/S12 got %s", got)
 	}
-	if p := read(t, s, owner, more[0]); state(p) != "[legal_class_unknown not_confirmed not_in_shop] true" || p.details.BaseUnit != "ขวด" || p.details.IngredientsKnown != catalogapi.IngredientsUnknown || *p.details.NameTh != "น้ำยาสมมติ" {
-		t.Errorf("PRD-02/S8 PRD-02/S9 PRD-02/S13 got %s %+v", state(p), p.details)
+	if p := read(t, s, owner, more[0]); state(p) != "[legal_class_unknown not_confirmed not_in_shop] true" || p.details.BaseUnit != "ขวด" || p.details.IngredientsKnown != catalogapi.IngredientsUnknown || *p.details.NameTh != "น้ำยาสมมติ" ||
+		p.condition == nil || *p.condition != "เฉพาะโรงพยาบาลสมมติ" {
+		t.Errorf("PRD-02/S8 PRD-02/S9 PRD-02/S13 PRD-02/S21 got %s %+v", state(p), p.details)
 	}
 
 	if got, theirs := copied(t, s, stranger, false, ptr("ขวด"), drugItem); got != "added" || read(t, s, stranger, theirs[0]).details.BaseUnit != "เม็ด" {
@@ -212,6 +218,36 @@ func TestCopyCentralItems(t *testing.T) {
 	if got, _ := copied(t, s, owner, false, nil, item("MANY-1")); got != "forbidden" {
 		t.Errorf("PRD-02/S14 the right is gone: %s", got)
 	}
+}
+
+func TestCopyAndConfirm(t *testing.T) {
+	s, d, item := setupItems(t)
+	exec(t, d.Owner, `insert into drugref.drug_registration (registration_no, trade_name, legal_class, status, condition_text, has_detail, release_id) values ('MU 8', 'Made-up', 'special', 'active', 'เฉพาะสถานพยาบาลสมมติ', false, 1);
+		update drugref.item set registration_id = (select id from drugref.drug_registration where registration_no = 'MU 8'), variant = right(code, 1)::int where code in ('MANY-1', 'MANY-2')`)
+	unit := ptr("เม็ด")
+	_, there := copied(t, s, pharmacist, true, unit, item("MADE-UP-ITEM-2"), item("MANY-1"))
+	if p := read(t, s, owner, there[1]); state(p) != "[not_confirmed] true" || p.condition == nil || *p.condition != "เฉพาะสถานพยาบาลสมมติ" || *p.details.LegalClass != "special" {
+		t.Errorf("PRD-02/S21 sold only in some places: %s %+v", state(p), p)
+	}
+	got, ids := copiedAs(t, s, pharmacist, true, true, unit, item("PART"), item("NAM"), item("MANY-2"), item("MADE-UP-ITEM-3"), item("MADE-UP-ITEM-2"))
+	if got != "added added added added already_there" {
+		t.Fatal("PRD-02/S20", got)
+	}
+	for n, want := range []string{"[] false", "[legal_class_unknown not_confirmed] true", "[] false", "[] false", "[] true"} {
+		if got := state(read(t, s, owner, ids[n])); got != want {
+			t.Errorf("PRD-02/S20 PRD-02/S8 number %d is %s, want %s", n, got, want)
+		}
+	}
+	if got := rows(t, d.Owner, "select distinct checked_by || ' ' || (checked_at is not null) from catalog.product where checked_by is not null"); got != "2 true" {
+		t.Errorf("PRD-02/S20 confirmed by %s", got)
+	}
+	if got, _ := copiedAs(t, s, owner, true, true, unit, item("MANY-3")); got != "forbidden" {
+		t.Errorf("PRD-02/S20 somebody else confirms: %s", got)
+	}
+	if got := rows(t, d.Owner, "select count(*)::text from catalog.product"); got != "6" {
+		t.Errorf("PRD-02/S20 %s products, want 6", got)
+	}
+	changeAll(t, s, there[0], "[] true")
 }
 
 func TestCopyAgain(t *testing.T) {

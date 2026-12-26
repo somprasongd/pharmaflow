@@ -472,7 +472,7 @@ export const getChangeProductUrl = (id: number,) => {
 }
 
 /**
- * Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug cannot be sold until one confirms it again
+ * Without confirm, a change of the kind, legal class, ingredients, strength or base unit of a drug stops its sale until a pharmacist confirms it. Any other change but one of the manufacturer leaves it as it is sold, but nobody has checked it any more
  * @summary Save a product as the form shows it
  */
 export const changeProduct = async (id: number,
@@ -533,7 +533,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChangeProductMutationVariables = {id: number;data: ProductChange}
 
     /**
- * Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug cannot be sold until one confirms it again
+ * Without confirm, a change of the kind, legal class, ingredients, strength or base unit of a drug stops its sale until a pharmacist confirms it. Any other change but one of the manufacturer leaves it as it is sold, but nobody has checked it any more
  * @summary Save a product as the form shows it
  */
 export const useChangeProduct = <TError = ProblemResponse,
@@ -806,7 +806,7 @@ export const getCopyCentralItemsUrl = () => {
 }
 
 /**
- * A drug cannot be sold until a pharmacist confirms it. Sending this again changes nothing and gives the same products
+ * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const copyCentralItems = async (centralItemsCopy: CentralItemsCopy, options?: RequestInit): Promise<copyCentralItemsResponse> => {
@@ -866,7 +866,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CopyCentralItemsMutationVariables = {data: CentralItemsCopy}
 
     /**
- * A drug cannot be sold until a pharmacist confirms it. Sending this again changes nothing and gives the same products
+ * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const useCopyCentralItems = <TError = ProblemResponse,

@@ -3,10 +3,10 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
-select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
-  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
@@ -16,10 +16,10 @@ from catalog.product_ingredient i where i.product_id = sqlc.arg(product) order b
 
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already.
-insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
-  sqlc.arg(named_like_drug), sqlc.narg(legal_class), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
+  sqlc.arg(named_like_drug), sqlc.arg(needs_pharmacist), sqlc.narg(legal_class), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
   sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(route), sqlc.arg(is_kit),
   sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (organization_id, item_id) do nothing returning id;
@@ -30,7 +30,7 @@ update catalog.product p set
   kind = sqlc.narg(kind)::text,
   kind_by = case when p.kind is not distinct from sqlc.narg(kind)::text then p.kind_by when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end,
   kind_at = case when p.kind is not distinct from sqlc.narg(kind)::text then p.kind_at when sqlc.narg(kind)::text is not null then now() end,
-  was_drug = sqlc.arg(was_drug), named_like_drug = sqlc.arg(named_like_drug), legal_class = sqlc.narg(legal_class),
+  was_drug = sqlc.arg(was_drug), named_like_drug = sqlc.arg(named_like_drug), needs_pharmacist = sqlc.arg(needs_pharmacist), legal_class = sqlc.narg(legal_class),
   checked_by = case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint when not sqlc.arg(check_again)::boolean then p.checked_by end,
   checked_at = case when sqlc.arg(checked)::boolean then now() when not sqlc.arg(check_again)::boolean then p.checked_at end,
   trade_name = sqlc.arg(trade_name), name_th = sqlc.narg(name_th), generic_name = sqlc.narg(generic_name), strength_text = sqlc.narg(strength_text),
@@ -66,21 +66,24 @@ select exists (select from catalog.product p where p.id = sqlc.arg(id));
 
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
--- begins with what was typed come first. after: the last product of the page before.
+-- begins with what was typed come first. unchecked: only what no pharmacist has checked, in the order of strictest, the
+-- legal classes. after: the last product of the page before.
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, s.id is not null as in_shop, s.suspended, s.storage_place,
-    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
-    (starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text))) is not true as is_later
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
+    catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
+    (starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text))) is not true as is_later,
+    case when sqlc.arg(unchecked)::boolean then coalesce(array_position(sqlc.arg(strictest)::text[], p.legal_class), cardinality(sqlc.arg(strictest)::text[]) + 1) else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[])))
+  and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and (sqlc.narg(after)::bigint is null or (x.is_later, lower(x.trade_name), x.id) > (select a.is_later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
-order by x.is_later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
+  and (sqlc.narg(after)::bigint is null or (x.place, x.is_later, lower(x.trade_name), x.id) > (select a.place, a.is_later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
+order by x.place, x.is_later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
 
 -- name: SaveInShop :exec
 -- Also begins to sell it here.

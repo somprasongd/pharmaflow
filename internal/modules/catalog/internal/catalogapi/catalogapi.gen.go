@@ -121,7 +121,7 @@ func (e ProductStatus) Valid() bool {
 	}
 }
 
-// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
+// CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
 
 // CentralItem Null: the central data does not know it
@@ -189,7 +189,9 @@ type CentralItemsCopied struct {
 
 // CentralItemsCopy defines model for CentralItemsCopy.
 type CentralItemsCopy struct {
-	Items []CentralItemToCopy `json:"items"`
+	// Confirm true: the pharmacist who sends this confirms all that are added. One without a legal class, or that is not a drug and has the name of one, is added and still waits. 403 pharmacist_only without the right classify-drugs
+	Confirm bool                `json:"confirm"`
+	Items   []CentralItemToCopy `json:"items"`
 
 	// SellHere true: this shop has all of them from now on, also those that the group had already
 	SellHere bool `json:"sellHere"`
@@ -236,14 +238,17 @@ type Product struct {
 	// CannotSellBecause Empty when it can be sold
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 
-	// CheckedAt When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed
+	// CheckedAt When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold
 	CheckedAt *time.Time `json:"checkedAt"`
+
+	// ConditionText Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy
+	ConditionText *string `json:"conditionText"`
 
 	// Details Null: not known
 	Details ProductDetails `json:"details"`
 	Id      int64          `json:"id"`
 
-	// NeedsPharmacist A pharmacist has to look at it, also when it can be sold until then
+	// NeedsPharmacist It cannot be sold until a pharmacist confirms it
 	NeedsPharmacist bool `json:"needsPharmacist"`
 
 	// Shop What this shop does with it. Null when it does not sell it
@@ -267,7 +272,7 @@ type ProductAdded struct {
 
 // ProductChange defines model for ProductChange.
 type ProductChange struct {
-	// Confirm true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs
+	// Confirm true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs. When it is not a drug and only now comes to have the name or registration number of one, it is saved but still waits: read it again, show named_like_drug, and send confirm once more
 	Confirm bool `json:"confirm"`
 
 	// Details Null: not known
@@ -388,12 +393,15 @@ type ProductToSell struct {
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 	GenericName       *string      `json:"genericName"`
 	Id                int64        `json:"id"`
-	Kind              *string      `json:"kind"`
-	LegalClass        *string      `json:"legalClass"`
-	NameTh            *string      `json:"nameTh"`
-	StoragePlace      *string      `json:"storagePlace"`
-	StrengthText      *string      `json:"strengthText"`
-	TradeName         string       `json:"tradeName"`
+
+	// IsChecked false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it
+	IsChecked    bool    `json:"isChecked"`
+	Kind         *string `json:"kind"`
+	LegalClass   *string `json:"legalClass"`
+	NameTh       *string `json:"nameTh"`
+	StoragePlace *string `json:"storagePlace"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
 }
 
 // Id defines model for Id.
@@ -418,6 +426,9 @@ type ListProductsParams struct {
 
 	// Status Without it: all that this shop has, also what is suspended
 	Status *ProductStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Unchecked true: only what no pharmacist has checked as it is now, the strictest legal class first
+	Unchecked *bool `form:"unchecked,omitempty" json:"unchecked,omitempty"`
 
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
@@ -571,6 +582,13 @@ func (siw *ServerInterfaceWrapper) ListProducts(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", query, &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter status: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "unchecked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unchecked", query, &params.Unchecked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unchecked: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------

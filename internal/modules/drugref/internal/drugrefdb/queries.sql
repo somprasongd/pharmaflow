@@ -8,6 +8,13 @@ select 'form'::text as list, f.code from drugref.dosage_form f
 union all select 'unit', u.code from drugref.strength_unit u
 union all select 'class', c.code from drugref.legal_class c;
 
+-- name: ListLegalClasses :many
+-- The strictest first.
+select c.code from drugref.legal_class c order by c.rank desc, c.code;
+
+-- name: ReadCondition :one
+select g.condition_text from drugref.item i left join drugref.drug_registration g on g.id = i.registration_id where i.id = sqlc.arg(id);
+
 -- name: IsDrug :one
 -- Whether one of these is the whole name of a drug or an ingredient, or this is the number of a drug registration,
 -- whatever the capitals and spaces, also when one or both have a strength at the end (drugref.name_keys). It counts, because PostgreSQL would look for a first one without the indexes.

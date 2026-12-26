@@ -49,6 +49,17 @@ func (*Service) ListCodes(ctx context.Context, r db.Reader) (Codes, error) {
 	return all, err
 }
 
+// ListLegalClasses gives the codes of the legal classes, the strictest first.
+func (*Service) ListLegalClasses(ctx context.Context, r db.Reader) ([]string, error) {
+	return drugrefdb.New(r).ListLegalClasses(ctx)
+}
+
+// Condition is where the registration of an item says that it may be sold or used, such as only in hospitals. Nil: it says
+// nothing about that.
+func (*Service) Condition(ctx context.Context, r db.Reader, item int64) (*string, error) {
+	return drugrefdb.New(r).ReadCondition(ctx, item)
+}
+
 // IsDrug says whether one of names is the trade name or generic name of a drug in the central data or the name of an
 // ingredient, or registrationNo is that of a drug. Capitals, spaces and a strength at the end of either do not matter. A
 // vitamin is an ingredient too.

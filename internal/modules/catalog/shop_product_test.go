@@ -358,3 +358,65 @@ const many = `alter table catalog.product disable trigger trace; alter table cat
 	insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from catalog.product;
 	insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product;
 	analyze catalog.product; analyze catalog.product_ingredient; analyze catalog.product_unit; analyze catalog.shop_product`
+
+func TestUncheckedProducts(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, "insert into drugref.legal_class (code, name_th, rank) values ('narcotic', 'ประเภทสมมติ 4', 7)")
+	yes := true
+	of := func(name, class string, confirm bool) {
+		in := drug()
+		if in.TradeName, in.LegalClass = name, &class; class == "" {
+			in.LegalClass = nil
+		}
+		inShop(t, s, owner, add(t, s, pharmacist, confirm, in))
+	}
+	of("A dangerous", "dangerous", false)
+	of("B none", "", false)
+	of("C narcotic", "narcotic", false)
+	of("D special", "special", false)
+	of("E special, checked", "special", true)
+	of("F general", "general", false)
+	inShop(t, s, owner, add(t, s, owner, false, named("A food")))
+	const all = "C narcotic, D special, A dangerous, F general, A food, B none"
+	if got := found(t, s, owner, catalogapi.ListProductsParams{Unchecked: &yes}); got != all {
+		t.Errorf("PRD-01/S33 got %s, want %s", got, all)
+	}
+	only := status(catalogapi.StatusCanSell)
+	only.Unchecked = &yes
+	if got := found(t, s, owner, only); got != "A food" {
+		t.Errorf("PRD-01/S33 those that can be sold: %s", got)
+	}
+	page, err := s.products(t.Context(), owner, catalogapi.ListProductsParams{})
+	if err != nil {
+		t.Fatal(said(err))
+	}
+	for _, one := range page.Products {
+		if one.IsChecked != (one.TradeName == "E special, checked") {
+			t.Errorf("PRD-01/S33 %s is checked: %v", one.TradeName, one.IsChecked)
+		}
+	}
+
+	for n := range 60 {
+		of(fmt.Sprint("Many ", n%7), []string{"dangerous", "special", "general"}[n%3], false)
+	}
+	seen, ask := []int64{}, catalogapi.ListProductsParams{Unchecked: &yes}
+	for {
+		page, err := s.products(t.Context(), owner, ask)
+		if err != nil {
+			t.Fatal(said(err))
+		}
+		for _, one := range page.Products {
+			seen = append(seen, one.Id)
+		}
+		if ask.Page = page.Next; page.Next == nil {
+			break
+		}
+		if got := change(t, s, pharmacist, seen[len(seen)-1], true, func(*details) {}); got != "<nil>" {
+			t.Fatal(got)
+		}
+	}
+	slices.Sort(seen)
+	if n := len(seen); n != 66 || len(slices.Compact(seen)) != 66 {
+		t.Errorf("PRD-01/S33 %d products on all pages, want 66 different ones", n)
+	}
+}

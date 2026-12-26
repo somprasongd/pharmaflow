@@ -797,13 +797,13 @@ export interface ProductAdded {
 export interface ProductChange {
   /** The one that came with the form */
   version: number;
-  /** true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs */
+  /** true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs. When it is not a drug and only now comes to have the name or registration number of one, it is saved but still waits: read it again, show named_like_drug, and send confirm once more */
   confirm: boolean;
   details: ProductDetails;
 }
 
 /**
- * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
+ * not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
  */
 export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
 
@@ -844,13 +844,18 @@ export interface Product {
   canSell: boolean;
   /** Empty when it can be sold */
   cannotSellBecause: CannotSell[];
-  /** A pharmacist has to look at it, also when it can be sold until then */
+  /** It cannot be sold until a pharmacist confirms it */
   needsPharmacist: boolean;
   /**
-     * When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed
+     * When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold
      * @nullable
      */
   checkedAt: string | null;
+  /**
+     * Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy
+     * @nullable
+     */
+  conditionText: string | null;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -909,6 +914,8 @@ export interface ProductToSell {
   storagePlace: string | null;
   canSell: boolean;
   cannotSellBecause: CannotSell[];
+  /** false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it */
+  isChecked: boolean;
 }
 
 export interface ProductPage {
@@ -983,6 +990,8 @@ export interface CentralItemsCopy {
   items: CentralItemToCopy[];
   /** true: this shop has all of them from now on, also those that the group had already */
   sellHere: boolean;
+  /** true: the pharmacist who sends this confirms all that are added. One without a legal class, or that is not a drug and has the name of one, is added and still waits. 403 pharmacist_only without the right classify-drugs */
+  confirm: boolean;
 }
 
 /**
@@ -1033,6 +1042,8 @@ export type ListTraceParams = {
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
+  /** true: only what no pharmacist has checked as it is now, the strictest legal class first */
+  unchecked?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
@@ -1050,6 +1061,8 @@ export type ListProductsParams = {
   kind?: string;
   /** Without it: all that this shop has, also what is suspended */
   status?: ProductStatus;
+  /** true: only what no pharmacist has checked as it is now, the strictest legal class first */
+  unchecked?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30

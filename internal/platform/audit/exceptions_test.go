@@ -119,6 +119,7 @@ var shown = map[string]string{
 	"catalog.product.kind_at":              "when",
 	"catalog.product.was_drug":             "about the product",
 	"catalog.product.named_like_drug":      "about the product",
+	"catalog.product.needs_pharmacist":     "about the product",
 	"catalog.product.legal_class":          "the legal class of the product",
 	"catalog.product.checked_by":           "a number: the pharmacist who confirmed it",
 	"catalog.product.checked_at":           "when",
