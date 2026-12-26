@@ -10,7 +10,7 @@ import (
 
 func TestCentralItemsThroughHTTP(t *testing.T) {
 	c, _ := start(t, api.Spec)
-	const supply = `{"baseUnit":"ชิ้น","conditionText":null,"dosageForm":null,"genericName":null,"id":3,"ingredientsKnown":"none","kind":"medical_supply","legalClass":null,"manufacturer":"ผู้ผลิตสมมติ","nameTh":"ของใช้สมมติ","productId":`
+	const supply = `{"baseUnit":"ชิ้น","classSources":"unknown","conditionText":null,"dosageForm":null,"genericName":null,"id":3,"ingredientsKnown":"none","kind":"medical_supply","labelClass":null,"legalClass":null,"manufacturer":"ผู้ผลิตสมมติ","nameTh":"ของใช้สมมติ","productId":`
 	const find, one = "/api/central-items?q=%E0%B8%82%E0%B8%AD%E0%B8%87%E0%B9%83%E0%B8%8A%E0%B9%89", `{"sellHere": true, "confirm": false, "items": [{"id": 3, "baseUnit": null}]}`
 	for _, one := range []struct {
 		scenario           string

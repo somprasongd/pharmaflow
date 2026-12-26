@@ -26,7 +26,7 @@ const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิท�
 const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null, ...rest })
 function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
   return {
-    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, shop: inShop(), ...rest,
+    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, shop: inShop(), ...rest,
     details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
   }
 }
@@ -229,6 +229,8 @@ test('PRD-01/S21 without the right there is what the list says and no button to 
   await openProduct()
   expect([buttons(dialog()), asked.some((path) => /products\/1/.test(path))]).toEqual([['ปิด', 'ปิด'], false])
   expect(facts()).toMatchObject({ ชื่ออังกฤษ: 'Sommut 1', ผู้ผลิต: 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' })
+  expect(document.body.textContent).toContain('เงื่อนไขของทะเบียน: เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้')
+  expect(document.body.textContent).toContain('ไม่ทราบว่าทะเบียนยากับฉลากร่างบอกประเภทยาตรงกันหรือไม่: เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้')
   expect(text()).toContain(cannotCheck)
   await leave()
 

@@ -1,7 +1,7 @@
 import type { Product, ProductChoices, ProductDetails, ProductIngredient } from '@/api/api.gen.schemas'
 import { UNKNOWN } from '@/ui/unknown'
 import { nameIn } from './queries'
-import { kindOf, legalClassOf, strengthOf } from './words'
+import { bothClasses, kindOf, legalClassOf, strengthOf } from './words'
 
 export const emptyDetails: ProductDetails = {
   kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false,
@@ -82,6 +82,7 @@ export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 
 export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
   const d = clean(typed)
   const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (seen?.classConflict) lines.unshift(`ประเภทยาไม่ตรงกัน ${bothClasses(seen.classConflict.registration, seen.classConflict.label)}`)
   if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)
   if (d.kind === 'drug') return lines
   const isSame = !!seen && same(called(d), called(clean(seen.details)))

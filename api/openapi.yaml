@@ -696,7 +696,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word" }
         - { name: kind, in: query, schema: { type: string }, description: As in ProductDetails }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
-        - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, the strictest legal class first" }
+        - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -834,7 +834,7 @@ paths:
       x-permission: edit-products
       summary: Add products that are copies of central items. Every shop of the group has them
       description: >-
-        A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that
+        A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that
         its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
       requestBody:
         required: true
@@ -1509,7 +1509,7 @@ components:
         hasMore: { type: boolean, description: "There are more than these: type more of the name" }
     Product:
       type: object
-      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, conditionText, shop]
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, conditionText, classConflict, shop]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
@@ -1523,6 +1523,9 @@ components:
         checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold" }
         checkedBy: { type: [string, "null"], description: "The name of who confirmed it, as it is now. Null: nobody has" }
         conditionText: { type: [string, "null"], description: "Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy" }
+        classConflict:
+          description: "Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since"
+          oneOf: [{ $ref: "#/components/schemas/ClassConflict" }, { type: "null" }]
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
@@ -1601,7 +1604,7 @@ components:
     CentralItem:
       type: object
       description: "Null: the central data does not know it"
-      required: [id, kind, tradeName, nameTh, genericName, strengthText, dosageForm, route, manufacturer, registrationNo, legalClass, conditionText, ingredientsKnown, baseUnit, productId]
+      required: [id, kind, tradeName, nameTh, genericName, strengthText, dosageForm, route, manufacturer, registrationNo, legalClass, registeredClass, labelClass, classSources, conditionText, ingredientsKnown, baseUnit, productId]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, description: As in ProductDetails }
@@ -1613,11 +1616,25 @@ components:
         route: { type: [string, "null"] }
         manufacturer: { type: [string, "null"] }
         registrationNo: { type: [string, "null"] }
-        legalClass: { type: [string, "null"], description: A draft that no pharmacist has checked }
+        legalClass: { type: [string, "null"], description: "What a copy gets: the stricter of the next two. A draft that no pharmacist has checked" }
+        registeredClass: { type: [string, "null"], description: What the registration says }
+        labelClass: { type: [string, "null"], description: What the draft of the label for this formula and strength says }
+        classSources: { $ref: "#/components/schemas/ClassSources" }
         conditionText: { type: [string, "null"], description: "Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy" }
         ingredientsKnown: { $ref: "#/components/schemas/IngredientsKnown" }
         baseUnit: { type: [string, "null"], description: "Null: somebody has to say it to copy this" }
         productId: { type: [integer, "null"], format: int64, description: "The product of the group that is a copy of this already. Null: there is none" }
+    ClassSources:
+      type: string
+      enum: [agrees, differs, only_registration, only_label, unknown]
+      x-enum-varnames: [ClassAgrees, ClassDiffers, ClassOnlyRegistration, ClassOnlyLabel, ClassUnknown]
+      description: "What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug"
+    ClassConflict:
+      type: object
+      required: [registration, label]
+      properties:
+        registration: { type: string, description: The legal class that the registration says }
+        label: { type: string, description: The one that the draft of the label says }
     CentralItemsCopy:
       type: object
       required: [items, sellHere, confirm]

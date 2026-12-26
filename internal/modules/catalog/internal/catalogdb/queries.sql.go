@@ -61,12 +61,12 @@ func (q *Queries) AddIngredient(ctx context.Context, arg AddIngredientParams) er
 }
 
 const addProduct = `-- name: AddProduct :one
-insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values ($1, $2, $3, $4::text, case when $4::text is not null then $5::bigint end, case when $4::text is not null then now() end,
-  $6, $7, $8, case when $9::boolean then $5::bigint end, case when $9::boolean then now() end,
-  $10, $11, $12, $13, $14, $15, $16,
-  $17, $18, $19, $20, $5::bigint, $5::bigint)
+  $6, $7, $8, $9, $10, case when $11::boolean then $5::bigint end, case when $11::boolean then now() end,
+  $12, $13, $14, $15, $16, $17, $18,
+  $19, $20, $21, $22, $5::bigint, $5::bigint)
 on conflict (organization_id, item_id) do nothing returning id
 `
 
@@ -79,6 +79,8 @@ type AddProductParams struct {
 	NamedLikeDrug       bool
 	NeedsPharmacist     bool
 	LegalClass          *string
+	ClassByRegistration *string
+	ClassByLabel        *string
 	Checked             bool
 	TradeName           string
 	NameTh              *string
@@ -104,6 +106,8 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 		arg.NamedLikeDrug,
 		arg.NeedsPharmacist,
 		arg.LegalClass,
+		arg.ClassByRegistration,
+		arg.ClassByLabel,
 		arg.Checked,
 		arg.TradeName,
 		arg.NameTh,
@@ -264,30 +268,32 @@ with x as not materialized (
   select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     (starts_with(lower(p.trade_name), lower($1::text)) or starts_with(lower(p.name_th), lower($1::text))) is not true as is_later,
-    case when $2::boolean then coalesce(array_position($3::text[], p.legal_class), cardinality($3::text[]) + 1) else 0 end as place
+    case when $2::boolean then coalesce(array_position($3::text[], p.legal_class), cardinality($3::text[]) + 1)
+      + case when p.class_by_label is null then cardinality($3::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $4::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality($5::text[]) = 0 or x.id in (select catalog.find_products($5::text[])))
   and not ($2::boolean and x.is_checked)
   and ($6::text is null or x.kind = $6::text)
   and case $7::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($8::bigint is null or (x.place, x.is_later, lower(x.trade_name), x.id) > (select a.place, a.is_later, lower(a.trade_name), a.id from x a where a.id = $8::bigint))
-order by x.place, x.is_later, lower(x.trade_name), x.id limit $9::integer
+  and ($8::bigint is null or (x.place, x.is_later, lower(x.trade_name), x.id) > (select coalesce($9::integer, a.place), a.is_later, lower(a.trade_name), a.id from x a where a.id = $8::bigint))
+order by x.place, x.is_later, lower(x.trade_name), x.id limit $10::integer
 `
 
 type ListProductsParams struct {
-	Typed     string
-	Unchecked bool
-	Strictest []string
-	Shop      int64
-	Words     []string
-	Kind      *string
-	Status    string
-	After     *int64
-	Most      int32
+	Typed      string
+	Unchecked  bool
+	Strictest  []string
+	Shop       int64
+	Words      []string
+	Kind       *string
+	Status     string
+	After      *int64
+	AfterPlace *int32
+	Most       int32
 }
 
 type ListProductsRow struct {
@@ -301,12 +307,14 @@ type ListProductsRow struct {
 	StoragePlace *string
 	CannotSell   []string
 	IsChecked    bool
+	Place        int32
 	BaseUnit     string
 }
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
-// begins with what was typed come first. unchecked: only what no pharmacist has checked, in the order of strictest, the
-// legal classes. after: the last product of the page before.
+// begins with what was typed come first. unchecked: only what no pharmacist has checked, first those whose sources differ
+// about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
+// after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
 	rows, err := q.db.Query(ctx, listProducts,
 		arg.Typed,
@@ -317,6 +325,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.Kind,
 		arg.Status,
 		arg.After,
+		arg.AfterPlace,
 		arg.Most,
 	)
 	if err != nil {
@@ -337,6 +346,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.StoragePlace,
 			&i.CannotSell,
 			&i.IsChecked,
+			&i.Place,
 			&i.BaseUnit,
 		); err != nil {
 			return nil, err
@@ -359,7 +369,7 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
@@ -381,6 +391,8 @@ type ReadProductRow struct {
 	LegalClass          *string
 	CheckedAt           pgtype.Timestamptz
 	CheckedBy           *int64
+	ClassByRegistration *string
+	ClassByLabel        *string
 	TradeName           string
 	NameTh              *string
 	GenericName         *string
@@ -415,6 +427,8 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.LegalClass,
 		&i.CheckedAt,
 		&i.CheckedBy,
+		&i.ClassByRegistration,
+		&i.ClassByLabel,
 		&i.TradeName,
 		&i.NameTh,
 		&i.GenericName,
@@ -496,6 +510,7 @@ update catalog.product p set
   kind_by = case when p.kind is not distinct from $1::text then p.kind_by when $1::text is not null then $2::bigint end,
   kind_at = case when p.kind is not distinct from $1::text then p.kind_at when $1::text is not null then now() end,
   was_drug = $3, named_like_drug = $4, needs_pharmacist = $5, legal_class = $6,
+  class_by_registration = case when not $7::boolean then p.class_by_registration end, class_by_label = case when not $7::boolean then p.class_by_label end,
   checked_by = case when $7::boolean then $2::bigint when not $8::boolean then p.checked_by end,
   checked_at = case when $7::boolean then now() when not $8::boolean then p.checked_at end,
   trade_name = $9, name_th = $10, generic_name = $11, strength_text = $12,

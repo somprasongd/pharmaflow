@@ -888,6 +888,13 @@ export const CannotSell = {
   NotInShop: 'not_in_shop',
 } as const;
 
+export interface ClassConflict {
+  /** The legal class that the registration says */
+  registration: string;
+  /** The one that the draft of the label says */
+  label: string;
+}
+
 export interface ProductInShop {
   version: number;
   /**
@@ -932,6 +939,8 @@ export interface Product {
      * @nullable
      */
   conditionText: string | null;
+  /** Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since */
+  classConflict: ClassConflict | null;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -1017,6 +1026,20 @@ export interface ProductPage {
 }
 
 /**
+ * What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
+ */
+export type ClassSources = typeof ClassSources[keyof typeof ClassSources];
+
+
+export const ClassSources = {
+  ClassAgrees: 'agrees',
+  ClassDiffers: 'differs',
+  ClassOnlyRegistration: 'only_registration',
+  ClassOnlyLabel: 'only_label',
+  ClassUnknown: 'unknown',
+} as const;
+
+/**
  * Null: the central data does not know it
  */
 export interface CentralItem {
@@ -1040,10 +1063,21 @@ export interface CentralItem {
   /** @nullable */
   registrationNo: string | null;
   /**
-     * A draft that no pharmacist has checked
+     * What a copy gets: the stricter of the next two. A draft that no pharmacist has checked
      * @nullable
      */
   legalClass: string | null;
+  /**
+     * What the registration says
+     * @nullable
+     */
+  registeredClass: string | null;
+  /**
+     * What the draft of the label for this formula and strength says
+     * @nullable
+     */
+  labelClass: string | null;
+  classSources: ClassSources;
   /**
      * Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy
      * @nullable
@@ -1160,7 +1194,7 @@ export type ListProductsParams = {
   kind?: string;
   /** Without it: all that this shop has, also what is suspended */
   status?: ProductStatus;
-  /** true: only what no pharmacist has checked as it is now, the strictest legal class first */
+  /** true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first */
   unchecked?: boolean;
   /**
    * next of the answer before, with the same filters
