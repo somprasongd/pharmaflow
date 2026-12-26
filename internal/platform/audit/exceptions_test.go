@@ -147,10 +147,22 @@ var shown = map[string]string{
 	"catalog.product_ingredient.per_amount":     "what is in the product",
 	"catalog.product_ingredient.per_unit":       "what is in the product",
 
-	"catalog.product_unit.product_id": "a number",
-	"catalog.product_unit.name":       "the name of a unit",
-	"catalog.product_unit.factor":     "how many of the base unit",
-	"catalog.product_unit.is_base":    "about the unit",
+	"catalog.product_unit.product_id":  "a number",
+	"catalog.product_unit.name":        "the name of a unit",
+	"catalog.product_unit.factor":      "how many of the base unit",
+	"catalog.product_unit.is_base":     "about the unit",
+	"catalog.product_unit.replaces_id": "a number",
+	"catalog.product_unit.retired_at":  "when",
+	"catalog.product_unit.retired_by":  "a number: who stopped using it",
+
+	"catalog.product_barcode.product_unit_id": "a number",
+	"catalog.product_barcode.barcode":         "the number on a product, not about a person",
+	"catalog.product_barcode.in_shop":         "about the barcode",
+	"catalog.product_barcode.item_barcode_id": "a number of the central data",
+	"catalog.product_barcode.confirmed_by":    "a number: who saw it on a pack",
+	"catalog.product_barcode.confirmed_at":    "when",
+	"catalog.product_barcode.removed_by":      "a number: who took it off",
+	"catalog.product_barcode.removed_at":      "when",
 
 	"catalog.shop_product.product_id":    "a number",
 	"catalog.shop_product.storage_place": "a cabinet and shelf",
@@ -196,6 +208,8 @@ var hidden = map[string]string{
 	"org.staff_pin.hint_salt":       "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.hint":            "helps to guess a PIN. The server may not change it",
 	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
+
+	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 

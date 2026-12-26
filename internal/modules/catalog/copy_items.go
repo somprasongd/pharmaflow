@@ -213,6 +213,7 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 		if u.IsBase || baseUnitOf(item) == "" { // without a base unit nobody knows what the others are counted in
 			continue
 		}
+		u.Name = unitName(item, u)
 		if name, ok := org.Detail(&u.Name, 50); !ok || name == nil || *name != u.Name {
 			return catalogapi.CopyRefused, 0, nil
 		}
@@ -231,7 +232,7 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 		return "", 0, err
 	}
 	for _, u := range units {
-		if err := q.AddUnit(ctx, catalogdb.AddUnitParams{Product: id, Name: u.Name, Factor: u.Factor, By: who.Staff}); err != nil {
+		if _, err := q.AddUnit(ctx, catalogdb.AddUnitParams{Product: id, Name: u.Name, Factor: u.Factor, By: who.Staff}); err != nil {
 			return "", 0, err
 		}
 	}

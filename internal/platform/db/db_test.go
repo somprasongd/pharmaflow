@@ -147,6 +147,10 @@ var (
 		36: `with letter as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
 				select e.organization_id, e.id, s.id, 'authority_answer', repeat('e', 64), 'application/pdf', 1 from org.shop s join org.legal_entity e on e.id = s.legal_entity_id where s.id = 1 returning id)
 			insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by) select 1, a.id, letter.id, 'more', 1 from letter, org.shop_option_answer a;`,
+		40: `with old as (insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, retired_at, retired_by, created_by, updated_by) select 1, id, 'y', 10, false, now(), 1, 1, 1 from catalog.product returning id, product_id)
+			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, replaces_id, created_by, updated_by) select 1, product_id, 'y', 12, false, id, 1, 1 from old;
+			insert into catalog.product_barcode (organization_id, product_unit_id, barcode, item_barcode_id, confirmed_by, confirmed_at, removed_by, removed_at, created_by, updated_by)
+				select 1, u.id, '2000000000039', b.id, 1, now(), 1, now(), 1, 1 from catalog.product_unit u, drugref.item_barcode b;`,
 	}
 )
 

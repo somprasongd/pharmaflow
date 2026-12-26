@@ -211,6 +211,8 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			} else if used {
 				return errUnitInUse
+			} else if err := mayRenameBase(ctx, q, id, d.BaseUnit); err != nil {
+				return err
 			}
 		}
 		likeDrug, err := s.namedLikeDrug(ctx, tx, d)
@@ -243,6 +245,11 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			}
 			if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
+				return err
+			}
+		}
+		if d.BaseUnit != now.details.BaseUnit {
+			if err := q.AskAgainForBarcodes(ctx, catalogdb.AskAgainForBarcodesParams{Product: id, By: who.Staff}); err != nil {
 				return err
 			}
 		}

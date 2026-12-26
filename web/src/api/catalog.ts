@@ -24,22 +24,32 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BarcodeFound,
+  BarcodeTaken,
   CentralItemPage,
   CentralItemsCopied,
   CentralItemsCopy,
+  FindBarcodeParams,
   FindCentralItemsParams,
   FindIngredientsParams,
   IngredientsFound,
   ListProductsParams,
+  Problem,
   ProblemResponse,
   Product,
   ProductAdd,
   ProductAdded,
+  ProductBarcodeAdd,
+  ProductBarcodeAdded,
   ProductChange,
   ProductChoices,
   ProductInShopSave,
   ProductPage,
-  ProductSuspend
+  ProductSuspend,
+  ProductUnitSave,
+  ProductUnitSaved,
+  ProductUnits,
+  ProductVersion
 } from './api.gen.schemas';
 
 
@@ -908,7 +918,778 @@ export const useSaveProductInShop = <TError = ProblemResponse,
       > => {
       return useMutation(getSaveProductInShopMutationOptions(options), queryClient);
     }
-    export type findCentralItemsResponse200 = {
+    export type listProductUnitsResponse200 = {
+  data: ProductUnits
+  status: 200
+}
+
+export type listProductUnitsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductUnitsResponseSuccess = (listProductUnitsResponse200) & {
+  headers: Headers;
+};
+export type listProductUnitsResponseError = (listProductUnitsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductUnitsResponse = (listProductUnitsResponseSuccess | listProductUnitsResponseError)
+
+export const getListProductUnitsUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/units`
+}
+
+/**
+ * @summary The units in use of a product, the base unit first, each with its barcodes
+ */
+export const listProductUnits = async (id: number, options?: RequestInit): Promise<listProductUnitsResponse> => {
+
+  const res = await fetch(getListProductUnitsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductUnitsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductUnitsResponse
+}
+
+
+
+
+
+export const getListProductUnitsQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/products/${id}/units`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProductUnits>>, ProblemResponse>;
+    }
+
+
+export const getListProductUnitsQueryOptions = <TData = Awaited<ReturnType<typeof listProductUnits>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductUnitsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductUnits>>> = ({ signal }) => listProductUnits(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> }
+}
+
+export type ListProductUnitsQueryResult = NonNullable<Awaited<ReturnType<typeof listProductUnits>>>
+export type ListProductUnitsQueryError = ProblemResponse
+
+
+/** @summary The units in use of a product, the base unit first, each with its barcodes */
+export function useListProductUnits<TData = Awaited<ReturnType<typeof listProductUnits>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductUnits>>,
+          TError,
+          Awaited<ReturnType<typeof listProductUnits>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> }
+/** @summary The units in use of a product, the base unit first, each with its barcodes */
+export function useListProductUnits<TData = Awaited<ReturnType<typeof listProductUnits>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductUnits>>,
+          TError,
+          Awaited<ReturnType<typeof listProductUnits>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> }
+/** @summary The units in use of a product, the base unit first, each with its barcodes */
+export function useListProductUnits<TData = Awaited<ReturnType<typeof listProductUnits>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> }
+/** @summary The units in use of a product, the base unit first, each with its barcodes */
+export function useListProductUnits<TData = Awaited<ReturnType<typeof listProductUnits>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductUnits>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> } {
+
+  const queryOptions = getListProductUnitsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductUnits>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type addProductUnitResponse200 = {
+  data: ProductUnitSaved
+  status: 200
+}
+
+export type addProductUnitResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type addProductUnitResponseSuccess = (addProductUnitResponse200) & {
+  headers: Headers;
+};
+export type addProductUnitResponseError = (addProductUnitResponseDefault) & {
+  headers: Headers;
+};
+
+export type addProductUnitResponse = (addProductUnitResponseSuccess | addProductUnitResponseError)
+
+export const getAddProductUnitUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/units`
+}
+
+/**
+ * @summary Add a unit that holds some of the base unit
+ */
+export const addProductUnit = async (id: number,
+    productUnitSave: ProductUnitSave, options?: RequestInit): Promise<addProductUnitResponse> => {
+
+  const res = await fetch(getAddProductUnitUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productUnitSave)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: addProductUnitResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as addProductUnitResponse
+}
+
+
+
+
+
+export const getAddProductUnitMutationKey = () => ['addProductUnit'] as const;
+
+export const getAddProductUnitMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addProductUnit>>, TError,AddProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof addProductUnit>>, TError,AddProductUnitMutationVariables, TContext> => {
+
+const mutationKey = getAddProductUnitMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addProductUnit>>, AddProductUnitMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  addProductUnit(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddProductUnitMutationResult = NonNullable<Awaited<ReturnType<typeof addProductUnit>>>
+    export type AddProductUnitMutationBody = ProductUnitSave
+    export type AddProductUnitMutationError = ProblemResponse
+    export type AddProductUnitMutationVariables = {id: number;data: ProductUnitSave}
+
+    /** @summary Add a unit that holds some of the base unit */
+export const useAddProductUnit = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addProductUnit>>, TError,AddProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addProductUnit>>,
+        TError,
+        AddProductUnitMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddProductUnitMutationOptions(options), queryClient);
+    }
+    export type changeProductUnitResponse200 = {
+  data: ProductUnitSaved
+  status: 200
+}
+
+export type changeProductUnitResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type changeProductUnitResponseSuccess = (changeProductUnitResponse200) & {
+  headers: Headers;
+};
+export type changeProductUnitResponseError = (changeProductUnitResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeProductUnitResponse = (changeProductUnitResponseSuccess | changeProductUnitResponseError)
+
+export const getChangeProductUnitUrl = (id: number,
+    unit: number,) => {
+
+
+
+
+  return `/api/products/${id}/units/${unit}/change`
+}
+
+/**
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again
+ * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
+ */
+export const changeProductUnit = async (id: number,
+    unit: number,
+    productUnitSave: ProductUnitSave, options?: RequestInit): Promise<changeProductUnitResponse> => {
+
+  const res = await fetch(getChangeProductUnitUrl(id,unit),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productUnitSave)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeProductUnitResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as changeProductUnitResponse
+}
+
+
+
+
+
+export const getChangeProductUnitMutationKey = () => ['changeProductUnit'] as const;
+
+export const getChangeProductUnitMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeProductUnit>>, TError,ChangeProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeProductUnit>>, TError,ChangeProductUnitMutationVariables, TContext> => {
+
+const mutationKey = getChangeProductUnitMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeProductUnit>>, ChangeProductUnitMutationVariables> = (props) => {
+          const {id,unit,data} = props ?? {};
+
+          return  changeProductUnit(id,unit,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeProductUnitMutationResult = NonNullable<Awaited<ReturnType<typeof changeProductUnit>>>
+    export type ChangeProductUnitMutationBody = ProductUnitSave
+    export type ChangeProductUnitMutationError = ProblemResponse
+    export type ChangeProductUnitMutationVariables = {id: number;unit: number;data: ProductUnitSave}
+
+    /**
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again
+ * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
+ */
+export const useChangeProductUnit = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeProductUnit>>, TError,ChangeProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeProductUnit>>,
+        TError,
+        ChangeProductUnitMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeProductUnitMutationOptions(options), queryClient);
+    }
+    export type retireProductUnitResponse204 = {
+  data: void
+  status: 204
+}
+
+export type retireProductUnitResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type retireProductUnitResponseSuccess = (retireProductUnitResponse204) & {
+  headers: Headers;
+};
+export type retireProductUnitResponseError = (retireProductUnitResponseDefault) & {
+  headers: Headers;
+};
+
+export type retireProductUnitResponse = (retireProductUnitResponseSuccess | retireProductUnitResponseError)
+
+export const getRetireProductUnitUrl = (id: number,
+    unit: number,) => {
+
+
+
+
+  return `/api/products/${id}/units/${unit}/retire`
+}
+
+/**
+ * @summary Stop using a unit, and take its barcodes off. Not the base unit
+ */
+export const retireProductUnit = async (id: number,
+    unit: number,
+    productVersion: ProductVersion, options?: RequestInit): Promise<retireProductUnitResponse> => {
+
+  const res = await fetch(getRetireProductUnitUrl(id,unit),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productVersion)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: retireProductUnitResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as retireProductUnitResponse
+}
+
+
+
+
+
+export const getRetireProductUnitMutationKey = () => ['retireProductUnit'] as const;
+
+export const getRetireProductUnitMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retireProductUnit>>, TError,RetireProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof retireProductUnit>>, TError,RetireProductUnitMutationVariables, TContext> => {
+
+const mutationKey = getRetireProductUnitMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retireProductUnit>>, RetireProductUnitMutationVariables> = (props) => {
+          const {id,unit,data} = props ?? {};
+
+          return  retireProductUnit(id,unit,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetireProductUnitMutationResult = NonNullable<Awaited<ReturnType<typeof retireProductUnit>>>
+    export type RetireProductUnitMutationBody = ProductVersion
+    export type RetireProductUnitMutationError = ProblemResponse
+    export type RetireProductUnitMutationVariables = {id: number;unit: number;data: ProductVersion}
+
+    /** @summary Stop using a unit, and take its barcodes off. Not the base unit */
+export const useRetireProductUnit = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retireProductUnit>>, TError,RetireProductUnitMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retireProductUnit>>,
+        TError,
+        RetireProductUnitMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetireProductUnitMutationOptions(options), queryClient);
+    }
+    export type addProductBarcodeResponse200 = {
+  data: ProductBarcodeAdded
+  status: 200
+}
+
+export type addProductBarcodeResponse409 = {
+  data: BarcodeTaken
+  status: 409
+}
+
+export type addProductBarcodeResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type addProductBarcodeResponseSuccess = (addProductBarcodeResponse200) & {
+  headers: Headers;
+};
+export type addProductBarcodeResponseError = (addProductBarcodeResponse409 | addProductBarcodeResponseDefault) & {
+  headers: Headers;
+};
+
+export type addProductBarcodeResponse = (addProductBarcodeResponseSuccess | addProductBarcodeResponseError)
+
+export const getAddProductBarcodeUrl = (id: number,
+    unit: number,) => {
+
+
+
+
+  return `/api/products/${id}/units/${unit}/barcodes`
+}
+
+/**
+ * @summary Put a barcode on a unit, or confirm the one that is there. Whoever scans or types it says that it is on a pack of this unit
+ */
+export const addProductBarcode = async (id: number,
+    unit: number,
+    productBarcodeAdd: ProductBarcodeAdd, options?: RequestInit): Promise<addProductBarcodeResponse> => {
+
+  const res = await fetch(getAddProductBarcodeUrl(id,unit),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productBarcodeAdd)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: addProductBarcodeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as addProductBarcodeResponse
+}
+
+
+
+
+
+export const getAddProductBarcodeMutationKey = () => ['addProductBarcode'] as const;
+
+export const getAddProductBarcodeMutationOptions = <TError = BarcodeTaken | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addProductBarcode>>, TError,AddProductBarcodeMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof addProductBarcode>>, TError,AddProductBarcodeMutationVariables, TContext> => {
+
+const mutationKey = getAddProductBarcodeMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addProductBarcode>>, AddProductBarcodeMutationVariables> = (props) => {
+          const {id,unit,data} = props ?? {};
+
+          return  addProductBarcode(id,unit,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddProductBarcodeMutationResult = NonNullable<Awaited<ReturnType<typeof addProductBarcode>>>
+    export type AddProductBarcodeMutationBody = ProductBarcodeAdd
+    export type AddProductBarcodeMutationError = BarcodeTaken | ProblemResponse
+    export type AddProductBarcodeMutationVariables = {id: number;unit: number;data: ProductBarcodeAdd}
+
+    /** @summary Put a barcode on a unit, or confirm the one that is there. Whoever scans or types it says that it is on a pack of this unit */
+export const useAddProductBarcode = <TError = BarcodeTaken | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addProductBarcode>>, TError,AddProductBarcodeMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addProductBarcode>>,
+        TError,
+        AddProductBarcodeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddProductBarcodeMutationOptions(options), queryClient);
+    }
+    export type removeProductBarcodeResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeProductBarcodeResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type removeProductBarcodeResponseSuccess = (removeProductBarcodeResponse204) & {
+  headers: Headers;
+};
+export type removeProductBarcodeResponseError = (removeProductBarcodeResponseDefault) & {
+  headers: Headers;
+};
+
+export type removeProductBarcodeResponse = (removeProductBarcodeResponseSuccess | removeProductBarcodeResponseError)
+
+export const getRemoveProductBarcodeUrl = (id: number,
+    barcode: number,) => {
+
+
+
+
+  return `/api/products/${id}/barcodes/${barcode}/remove`
+}
+
+/**
+ * @summary Take a barcode off its unit. Another unit can have the number then
+ * @param barcode The id of ProductBarcode
+ */
+export const removeProductBarcode = async (id: number,
+    barcode: number,
+    productVersion: ProductVersion, options?: RequestInit): Promise<removeProductBarcodeResponse> => {
+
+  const res = await fetch(getRemoveProductBarcodeUrl(id,barcode),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productVersion)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: removeProductBarcodeResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as removeProductBarcodeResponse
+}
+
+
+
+
+
+export const getRemoveProductBarcodeMutationKey = () => ['removeProductBarcode'] as const;
+
+export const getRemoveProductBarcodeMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeProductBarcode>>, TError,RemoveProductBarcodeMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof removeProductBarcode>>, TError,RemoveProductBarcodeMutationVariables, TContext> => {
+
+const mutationKey = getRemoveProductBarcodeMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeProductBarcode>>, RemoveProductBarcodeMutationVariables> = (props) => {
+          const {id,barcode,data} = props ?? {};
+
+          return  removeProductBarcode(id,barcode,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveProductBarcodeMutationResult = NonNullable<Awaited<ReturnType<typeof removeProductBarcode>>>
+    export type RemoveProductBarcodeMutationBody = ProductVersion
+    export type RemoveProductBarcodeMutationError = ProblemResponse
+    export type RemoveProductBarcodeMutationVariables = {id: number;
+/** The id of ProductBarcode */
+barcode: number;data: ProductVersion}
+
+    /** @summary Take a barcode off its unit. Another unit can have the number then */
+export const useRemoveProductBarcode = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeProductBarcode>>, TError,RemoveProductBarcodeMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeProductBarcode>>,
+        TError,
+        RemoveProductBarcodeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveProductBarcodeMutationOptions(options), queryClient);
+    }
+    export type findBarcodeResponse200 = {
+  data: BarcodeFound
+  status: 200
+}
+
+export type findBarcodeResponseDefault = {
+  data: Problem
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type findBarcodeResponseSuccess = (findBarcodeResponse200) & {
+  headers: Headers;
+};
+export type findBarcodeResponseError = (findBarcodeResponseDefault) & {
+  headers: Headers;
+};
+
+export type findBarcodeResponse = (findBarcodeResponseSuccess | findBarcodeResponseError)
+
+export const getFindBarcodeUrl = (params: FindBarcodeParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/barcode?${stringifiedParams}` : `/api/barcode`
+}
+
+/**
+ * @summary What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
+ */
+export const findBarcode = async (params: FindBarcodeParams, options?: RequestInit): Promise<findBarcodeResponse> => {
+
+  const res = await fetch(getFindBarcodeUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: findBarcodeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as findBarcodeResponse
+}
+
+
+
+
+
+export const getFindBarcodeQueryKey = (params?: FindBarcodeParams,) => {
+    const queryKey = [
+    `/api/barcode`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof findBarcode>>, Problem>;
+    }
+
+
+export const getFindBarcodeQueryOptions = <TData = Awaited<ReturnType<typeof findBarcode>>, TError = Problem>(params: FindBarcodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getFindBarcodeQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof findBarcode>>> = ({ signal }) => findBarcode(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> }
+}
+
+export type FindBarcodeQueryResult = NonNullable<Awaited<ReturnType<typeof findBarcode>>>
+export type FindBarcodeQueryError = Problem
+
+
+/** @summary What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products */
+export function useFindBarcode<TData = Awaited<ReturnType<typeof findBarcode>>, TError = Problem>(
+ params: FindBarcodeParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findBarcode>>,
+          TError,
+          Awaited<ReturnType<typeof findBarcode>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> }
+/** @summary What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products */
+export function useFindBarcode<TData = Awaited<ReturnType<typeof findBarcode>>, TError = Problem>(
+ params: FindBarcodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findBarcode>>,
+          TError,
+          Awaited<ReturnType<typeof findBarcode>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> }
+/** @summary What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products */
+export function useFindBarcode<TData = Awaited<ReturnType<typeof findBarcode>>, TError = Problem>(
+ params: FindBarcodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> }
+/** @summary What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products */
+export function useFindBarcode<TData = Awaited<ReturnType<typeof findBarcode>>, TError = Problem>(
+ params: FindBarcodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findBarcode>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> } {
+
+  const queryOptions = getFindBarcodeQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findBarcode>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type findCentralItemsResponse200 = {
   data: CentralItemPage
   status: 200
 }

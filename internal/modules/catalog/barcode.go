@@ -1,0 +1,144 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+var (
+	errTaken     = problem.New(problem.Conflict, "barcode_taken", "บาร์โค้ดนี้ผูกกับหน่วยอื่นอยู่แล้ว ถ้าผูกผิด ให้ถอดออกจากหน่วยนั้นก่อน")
+	errNoBarcode = problem.New(problem.NotFound, "barcode_not_found", "ไม่พบบาร์โค้ดนี้")
+)
+
+func (h handlers) AddProductBarcode(ctx context.Context, r catalogapi.AddProductBarcodeRequestObject) (catalogapi.AddProductBarcodeResponseObject, error) {
+	added, at, err := h.s.addBarcode(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, *r.Body)
+	if errors.Is(err, errTaken) { // a problem never says what somebody typed, such as the name of a product
+		return catalogapi.AddProductBarcode409JSONResponse{Code: errTaken.Code, Message: errTaken.Message, At: at}, nil
+	}
+	return catalogapi.AddProductBarcode200JSONResponse(added), err
+}
+
+func (h handlers) RemoveProductBarcode(ctx context.Context, r catalogapi.RemoveProductBarcodeRequestObject) (catalogapi.RemoveProductBarcodeResponseObject, error) {
+	return catalogapi.RemoveProductBarcode204Response{}, h.s.removeBarcode(ctx, org.CallerOf(ctx).Actor, r.Id, r.Barcode, r.Body.Version)
+}
+
+func (h handlers) FindBarcode(ctx context.Context, r catalogapi.FindBarcodeRequestObject) (catalogapi.FindBarcodeResponseObject, error) {
+	found, err := h.s.findBarcode(ctx, org.CallerOf(ctx).Actor, r.Params.Code)
+	return catalogapi.FindBarcode200JSONResponse(found), err
+}
+
+// digits is a barcode without the spaces that are printed in it. The database knows which numbers are barcodes.
+func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (string, error) {
+	code := strings.Join(strings.Fields(typed), "")
+	ok := !strings.Contains(code, "\x00") // PostgreSQL takes none
+	if ok {
+		var err error
+		if ok, err = q.IsBarcode(ctx, code); err != nil {
+			return "", err
+		}
+	}
+	if !ok {
+		return "", problem.Wrong(problem.Field{Name: field, Message: "เลขบาร์โค้ดไม่ถูกต้อง ต้องเป็นตัวเลข 8, 12, 13 หรือ 14 หลัก ยิงหรือพิมพ์ใหม่"})
+	}
+	return code, nil
+}
+
+// addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where
+// the number is.
+func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit int64, in catalogapi.ProductBarcodeAdd) (added catalogapi.ProductBarcodeAdded, at *catalogapi.BarcodePlace, err error) {
+	err = s.changeUnits(ctx, who, product, in.Version, func(ctx context.Context, q *catalogdb.Queries, all units) (step, error) {
+		at = nil // Write may run again
+		if _, err := all.find(unit); err != nil && !errors.Is(err, errBaseUnit) {
+			return step{}, err
+		}
+		code, err := digits(ctx, q, in.Barcode, "barcode")
+		if err != nil {
+			return step{}, err
+		}
+		// taken refuses the number when it is on another unit. there is empty when nobody has it.
+		taken := func() (there catalogdb.FindBarcodeRow, err error) {
+			there, err = q.FindBarcode(ctx, catalogdb.FindBarcodeParams{Shop: who.Shop, Code: code})
+			if db.NoRow(err) {
+				return there, nil
+			} else if err == nil && there.UnitID != unit {
+				at = &catalogapi.BarcodePlace{ProductId: there.ProductID, TradeName: there.TradeName, Unit: there.Unit}
+				return there, errTaken
+			}
+			return there, err
+		}
+		there, err := taken()
+		if err != nil {
+			return step{}, err
+		} else if there.ID != 0 {
+			added = catalogapi.ProductBarcodeAdded{Id: there.ID, Barcode: there.Barcode}
+			if there.IsConfirmed {
+				return step{}, nil
+			}
+			return step{barcodeConfirmed, func() error {
+				return q.ConfirmBarcode(ctx, catalogdb.ConfirmBarcodeParams{ID: there.ID, By: who.Staff})
+			}}, nil
+		}
+		return step{barcodeAdded, func() error {
+			id, err := q.AddBarcode(ctx, catalogdb.AddBarcodeParams{Unit: unit, Barcode: code, By: who.Staff})
+			if db.NoRow(err) { // somebody else was first, and has saved it now
+				if _, err := taken(); err != nil {
+					return err
+				}
+				return errChanged // and has taken it off again
+			}
+			added = catalogapi.ProductBarcodeAdded{Id: id, Barcode: code}
+			return err
+		}}, nil
+	})
+	return added, at, err
+}
+
+func (s *Service) removeBarcode(ctx context.Context, who db.Actor, product, barcode int64, version int32) error {
+	return s.changeUnits(ctx, who, product, version, func(ctx context.Context, q *catalogdb.Queries, _ units) (step, error) {
+		all, err := q.ListBarcodes(ctx, product)
+		if err != nil {
+			return step{}, err
+		}
+		at := slices.IndexFunc(all, func(b catalogdb.ListBarcodesRow) bool { return b.ID == barcode })
+		if at < 0 {
+			return step{}, errNoBarcode
+		} else if all[at].IsRemoved {
+			return step{}, nil
+		}
+		return step{barcodeRemoved, func() error {
+			return q.RemoveBarcodes(ctx, catalogdb.RemoveBarcodesParams{ID: &barcode, By: who.Staff})
+		}}, nil
+	})
+}
+
+// findBarcode says what a barcode is on. Everybody who unlocked the device may ask, as with products. It never gives
+// something like it instead.
+func (s *Service) findBarcode(ctx context.Context, who db.Actor, typed string) (out catalogapi.BarcodeFound, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		q := catalogdb.New(r)
+		code, err := digits(ctx, q, typed, "code")
+		if err != nil {
+			return err
+		}
+		row, err := q.FindBarcode(ctx, catalogdb.FindBarcodeParams{Shop: who.Shop, Code: code})
+		if db.NoRow(err) {
+			return errNoBarcode
+		} else if err != nil {
+			return err
+		}
+		sells := len(row.CannotSell) == 0
+		out = catalogapi.BarcodeFound{UnitId: row.UnitID, Unit: row.Unit, Factor: row.Factor, IsConfirmed: row.IsConfirmed, CanSell: sells && row.IsConfirmed,
+			Product: catalogapi.ProductToSell{Id: row.ProductID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, Kind: row.Kind,
+				LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace, CanSell: sells, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked}}
+		return nil
+	})
+	return out, err
+}
