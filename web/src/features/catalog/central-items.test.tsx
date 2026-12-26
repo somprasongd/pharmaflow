@@ -84,6 +84,7 @@ async function take(ids: number[], mayClassify = false) {
 }
 const unitOf = (id: number) => field(`หน่วยฐานของ Sommut ${id} `)
 const copy = 'คัดลอก '
+const said = () => [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
 const says = (...lines: string[]) => lines.map((line) => text().includes(line))
 const row = (id: number, result: CopyResult | 'something_new', productId: number | null) => ({ id, result, productId })
 
@@ -111,7 +112,7 @@ test('PRD-02/S26 what matters is seen before it is copied, and what the shop has
   items = [made(1, { ...noClass, ingredientsKnown: 'partial', conditionText: 'เงื่อนไขสมมติ' }), made(2, { productId: 77 })]
   await open()
   await search('Sommut')
-  const [first, second] = [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
+  const [first, second] = said()
   for (const words of ['Sommut 1 5 made', 'รูปแบบ: เม็ดสมมติ', 'ผู้ผลิต: ไม่ทราบ', 'ประเภทยา: ไม่ทราบ', 'รู้ตัวยาแค่ไหน: รู้ไม่ครบ', 'เงื่อนไขสมมติ']) expect(first).toContain(words)
   expect([second?.includes('มีเป็นสินค้าของร้านแล้ว'), labelOf('Sommut 2 '), text().includes('ยังไม่มีเภสัชกรตรวจ'), /ปลอดภัย|ถูกต้อง/.test(text())]).toEqual([true, undefined, true, false])
   await push('เปิดดูสินค้า')
@@ -155,6 +156,7 @@ test('PRD-02/S28 a person says every unit, one by one or for many, and what was 
   await push(copy)
   expect([sent, document.activeElement === unitOf(2), unitOf(2).getAttribute('aria-invalid')]).toEqual([[], true, 'true'])
   await choose(unitOf(2), ' ขวด ')
+  expect(unitOf(2).getAttribute('aria-invalid')).toBeNull()
   await push(copy)
   expect(sent).toEqual([{ items: [{ id: 1, baseUnit: 'แคปซูล' }, { id: 2, baseUnit: 'ขวด' }, { id: 3, baseUnit: 'เม็ด' }], sellHere: true, confirm: false }])
 })
@@ -203,9 +205,8 @@ test('PRD-02/S30 it says what came of each, sends once, and opens what is there'
   replies = [{ status: 200, body: { items: [row(1, 'added', 101), row(2, 'already_there', 102), row(3, 'discontinued', null), row(4, 'something_new', null)] } }]
   await act(async () => { button(copy).click(); button(copy).click() })
   await settle()
-  const said = [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
   expect([sent.length, document.activeElement?.textContent]).toEqual([1, 'เพิ่มแล้ว 1 · มีอยู่แล้ว 1 · ไม่ได้เพิ่ม 2'])
-  for (const [at, words] of ['เพิ่มแล้ว · ต้องรอเภสัชกรยืนยัน', 'มีอยู่แล้ว ไม่ได้เปลี่ยนข้อมูลเดิม', 'ฐานกลางเลิกใช้รายการนี้แล้ว', 'เหตุผลที่หน้านี้ไม่รู้จัก'].entries()) expect(said[at]).toContain(words)
+  for (const [at, words] of ['เพิ่มแล้ว · ต้องรอเภสัชกรยืนยัน', 'มีอยู่แล้ว ไม่ได้เปลี่ยนข้อมูลเดิม', 'ฐานกลางเลิกใช้รายการนี้แล้ว', 'เหตุผลที่หน้านี้ไม่รู้จัก'].entries()) expect(said()[at]).toContain(words)
   await push('เปิดดูสินค้า')
   expect(dialog()?.textContent).toContain('Sommut of the shop')
 })
@@ -228,7 +229,6 @@ test('PRD-02/S31 what the two sources of the legal class say is seen before it i
   ]
   await open()
   await search('Sommut')
-  const said = () => [...(dialog()?.querySelectorAll('li') ?? [])].map((each) => each.textContent)
   const differs = 'ทะเบียนยา: ไม่เข้าข่ายยาอันตรายหรือยาควบคุมพิเศษ · ฉลากร่าง: ยาควบคุมพิเศษ'
   const both = [differs, 'จะลงค่าที่เข้มกว่า: ยาควบคุมพิเศษ']
   for (const words of both) expect(said()[0]).toContain(words)
@@ -238,4 +238,19 @@ test('PRD-02/S31 what the two sources of the legal class say is seen before it i
   await push('ต่อไป')
   for (const words of both) expect(said().join()).toContain(words)
   expect(says('2 ตัวขายได้ทันที', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: รู้ประเภทยาจากฉลากร่างอย่างเดียว', 'ปลอดภัย', 'ถูกต้อง')).toEqual([true, true, false, false])
+})
+
+test('PRD-02/S32 a unit that looks like a package, or not like the form, is warned of and can still be copied', async () => {
+  items = [made(1, { dosageForm: 'tablet_ec' }), made(2, { dosageForm: 'oral_liquid' }), made(3, { dosageForm: null })]
+  await take([1, 2, 3])
+  const warned = () => said().map((each) => /ดูหน่วยอีกครั้ง/.test(each))
+  expect([said()[0]?.includes('รูปแบบยา: tablet_ec'), text().includes('หน่วยเล็กที่สุดที่ขายหรือจ่าย')]).toEqual([true, true])
+  for (const [unit, ...expected] of [['กล่อง', true, true, true], ['แผง', true, true, true], ['ขวด', true, false, false], [' Bottle', true, false, false], ['เม็ด', false, true, false]] as const) {
+    for (const id of [1, 2, 3]) await choose(unitOf(id), '')
+    await choose(field('หน่วยที่จะใส่'), unit)
+    await push('ใส่ให้ 3 ตัว')
+    expect([unit, warned(), text().includes(`${expected.filter(Boolean).length} รายการ หน่วยฐานอาจไม่ใช่หน่วยเล็กที่สุด`)]).toEqual([unit, expected, true])
+  }
+  await push(copy)
+  expect(sent[0]?.items.map(({ baseUnit }) => baseUnit)).toEqual(['เม็ด', 'เม็ด', 'เม็ด'])
 })

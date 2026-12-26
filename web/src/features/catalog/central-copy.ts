@@ -21,6 +21,21 @@ export function waitsFor({ kind, legalClass, classSources, conditionText }: Cent
   return classSources === 'only_label' ? 'รู้ประเภทยาจากฉลากร่างอย่างเดียว' : conditionText ? 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด' : undefined
 }
 
+/** Forms that are counted one by one, as they are called in drugref.dosage_form. */
+const counted = /^(tablet|capsule|vaginal_tablet|suppository|lozenge|sublingual|gum|patch|plaster)/
+const pieces = /เม็ด|แคปซูล|tablet|capsule/i
+/** Holds more than one, whatever the form is. */
+const packages = /กล่อง|ลัง|แพ็ก|แพ็ค|แพค|โหล|แผง|ห่อ|box|pack|strip|blister|carton|dozen/i
+/** The smallest that is sold of a liquid or a cream, but not of a tablet. */
+const containers = /ขวด|หลอด|ซอง|กระปุก|กระป๋อง|bottle|tube|jar|sachet/i
+
+/** Why this may not be the smallest unit. The strength is counted in it, so a box would make it many times wrong. It only warns, and suggests no other. */
+export function doubtOf(unit: string, { dosageForm }: CentralItem, form: string) {
+  const isCounted = counted.test(dosageForm ?? '')
+  if (packages.test(unit) || (isCounted && containers.test(unit))) return `“${unit.trim()}” ดูเป็นภาชนะหรือหลายชิ้นรวมกัน`
+  return dosageForm && !isCounted && pieces.test(unit) ? `“${unit.trim()}” ดูไม่เข้ากับรูปแบบ ${form}` : undefined
+}
+
 /** What copying them does, before it is done. */
 export function outlookOf(items: CentralItem[], confirm: boolean, sellHere: boolean) {
   const reasons = items.map((item) => waitsFor(item, confirm))

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { factsOf, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, waitsFor } from './central-copy'
+import { doubtOf, factsOf, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, waitsFor } from './central-copy'
 import { ProductDialog } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
@@ -27,6 +27,7 @@ type CentralItemsProps = {
 }
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[] }
 type Copied = { sellHere: boolean; confirm: boolean; wasUnsure: boolean; rows: (CentralItemCopied & { item: CentralItem })[] }
+const noUnit = 'ใส่หน่วยเล็กที่สุดที่ขายหรือจ่าย'
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
 /** Adds products: copies of what comes with the program, or else one that somebody types. */
@@ -84,6 +85,8 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
   const formOf = (item: CentralItem) => nameIn(choices?.dosageForms, item.dosageForm)
   const isWithoutUnit = (item: CentralItem) => !item.baseUnit && !units[item.id]?.trim()
   const empty = picked.filter(isWithoutUnit)
+  const doubt = (item: CentralItem) => (item.baseUnit ? undefined : doubtOf(units[item.id] ?? '', item, formOf(item)))
+  const doubtful = picked.filter(doubt).length
   const target = empty.filter(({ dosageForm }) => !many.form || `${dosageForm}` === many.form)
   const forms = [...new Map(empty.map((item) => [`${item.dosageForm}`, formOf(item)])).entries()]
   const toggle = (item: CentralItem, on: boolean) => setPicked((old) => (on ? [...old.filter(({ id }) => id !== item.id), item].slice(0, mostAtOnce) : old.filter(({ id }) => id !== item.id)))
@@ -118,7 +121,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
     if (!mayEdit) return
     if (wantsToConfirm && !mayConfirm) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
     setMessage(undefined)
-    setErrors(Object.fromEntries(empty.map(({ id }) => [id, 'ใส่หน่วยที่เล็กที่สุดที่ขาย'])))
+    setErrors(Object.fromEntries(empty.map(({ id }) => [id, noUnit])))
     if (empty.length > 0) return
     const items = picked.map(({ id, baseUnit }) => ({ id, baseUnit: baseUnit ?? units[id]?.trim() ?? null }))
     const answer = await copyCentralItems({ items, sellHere, confirm: wantsToConfirm }, { signal: inTime() }).catch(() => undefined)
@@ -206,10 +209,10 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
 
             {step === 'check' && (
               <>
-                <Notice kind="warn" title="คัดลอกแล้ว" quiet>{outlookOf(picked, wantsToConfirm && mayConfirm, sellHere).map((line) => <p key={line}>{line}</p>)}</Notice>
+                <Notice kind="warn" title="ถ้ากดคัดลอก" quiet>{outlookOf(picked, wantsToConfirm && mayConfirm, sellHere).map((line) => <p key={line}>{line}</p>)}</Notice>
                 <CheckboxField label="เปิดขายในสาขานี้" checked={sellHere} onChange={setSellHere} />
                 {mayConfirm && <CheckboxField label="ยืนยันทั้งชุดในชื่อฉัน" hint="เลือกเมื่อดูครบทุกตัวแล้วเท่านั้น โปรแกรมจะลงชื่อคุณทุกตัวที่เพิ่มว่ายืนยันชนิด ประเภทยา ตัวยา และทุกช่องยกเว้นผู้ผลิต เว้นแต่ตัวที่ไม่มีประเภทยา · ไม่เลือก แล้วตรวจทีละตัวทีหลังได้" checked={wantsToConfirm} onChange={setWantsToConfirm} />}
-                <p className="border-t border-border pt-4">หน่วยฐานคือหน่วยเล็กสุดที่ขาย เช่น เม็ด ความแรงของยานับต่อหนึ่งหน่วยนี้ ดูจากกล่องก่อนใส่</p>
+                <p className="border-t border-border pt-4">หน่วยฐานคือหน่วยเล็กที่สุดที่ขายหรือจ่าย เช่น เม็ด ไม่ใช่กล่องหรือแผง ความแรงของยานับต่อหนึ่งหน่วยนี้</p>
                 {empty.length > 1 && (
                   <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                     <SelectField label="ใส่หน่วยเดียวกันให้" options={[['', 'ทุกตัวที่ยังว่าง'], ...forms.map(([code, form]): [string, string] => [code, `ที่ยังว่าง รูปแบบ ${form}`])]} value={many.form} onChange={(form) => setMany({ ...many, form })} />
@@ -222,10 +225,11 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
                     <li key={item.id} className="flex flex-col gap-2 border-t border-border pt-4">
                       <p className="font-semibold wrap-anywhere">{nameOf(item)}</p>
                       {shown(item)}
-                      <div className="flex flex-wrap items-end gap-3">
-                        {item.baseUnit ? <p>หน่วยฐาน: {item.baseUnit}</p> : <TextField label={`หน่วยฐานของ ${nameOf(item)}`} autoComplete="off" maxLength={50} value={units[item.id] ?? ''} onChange={(unit) => setUnits({ ...units, [item.id]: unit })} error={errors[item.id]} />}
+                      <div className="flex flex-wrap items-center gap-3">
+                        {item.baseUnit ? <p>หน่วยฐาน: {item.baseUnit}</p> : <TextField label={`หน่วยฐานของ ${nameOf(item)}`} hint={`รูปแบบยา: ${formOf(item)}`} autoComplete="off" maxLength={50} value={units[item.id] ?? ''} onChange={(unit) => setUnits({ ...units, [item.id]: unit })} error={errors[item.id] === noUnit && !isWithoutUnit(item) ? undefined : errors[item.id]} />}
                         <Button variant="outline" busy={busy} onClick={() => remove(item)}>เอาออก<span className="sr-only"> {nameOf(item)}</span></Button>
                       </div>
+                      {doubt(item) && <Notice kind="warn" title={`ดูหน่วยอีกครั้ง ${doubt(item)}`} quiet>ถ้าขายหรือจ่ายหน่วยที่เล็กกว่านี้ได้ ให้แก้ก่อน ความแรงของยาจะนับต่อหนึ่ง{units[item.id]?.trim()}</Notice>}
                     </li>
                   ))}
                 </ul>
@@ -251,6 +255,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
         {/* Above the buttons, so it is seen wherever the list stands. */}
         <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto px-5 not-empty:py-3">
           {!mayEdit && <Notice kind="block" title="สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนแล้ว">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>}
+          {step === 'check' && doubtful > 0 && <Notice kind="warn" title={`${doubtful} รายการ หน่วยฐานอาจไม่ใช่หน่วยเล็กที่สุด`}>ดูตัวที่มีคำเตือนก่อนคัดลอก</Notice>}
           {message && <div ref={saidWrong} tabIndex={-1} className="rounded-md"><Notice kind={message.kind} title={message.title}>{message.lines.map((line) => <p key={line}>{line}</p>)}</Notice></div>}
         </div>
         <DialogFooter>
