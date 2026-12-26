@@ -11,7 +11,8 @@ echo "do \$\$ begin if to_regrole('pharmaflow_app') is null then create role pha
 printf 'drop database if exists spike03;\ncreate database spike03;\n' | sql postgres
 {
   echo 'create table public.goose_db_version ();'
-  # The queue is left out: the program makes its tables, not a file, and nothing here uses it.
-  for f in $(ls ../../db/migrations/*.sql | grep -v -e _queue_ -e _first_data); do sed '/^-- +goose Down/,$d' "$f"; done
+  # The queue is left out: the program makes its tables, not a file, and nothing here uses it. The item tables are left out
+  # because 1-items.sql has the draft of them.
+  for f in $(ls ../../db/migrations/*.sql | grep -v -e _queue_ -e _first_data -e drugref_items); do sed '/^-- +goose Down/,$d' "$f"; done
   cat 1-items.sql 2-content.sql test-helpers.sql test.sql test-result.sql
 } | sql spike03

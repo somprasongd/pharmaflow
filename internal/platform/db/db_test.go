@@ -113,6 +113,21 @@ var (
 			update platform.file_check set epoch = gen_random_uuid(), written = '7', busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;`,
 		21: `insert into org.device (shop_id, code, name, created_by, revoked_at, revoked_by, revoked_reason) select shop_id, 'ZZ', name, 1, now(), 1, 'made up' from org.device where shop_id = 1 limit 1;`,
 		23: `update platform.file_check set written = pg_current_xact_id(), removed = 0, removal_ended_at = now(), alone = true, marker = epoch, missing = 1;`,
+		24: `insert into drugref.ingredient_alias (alias, ingredient_id, kind) values ('x salt', 1, 'salt');
+			insert into drugref.dosage_form_alias (name, dosage_form) values ('x form', 'x');
+			insert into drugref.drug_registration (registration_no, trade_name, name_th, form_text, legal_class, legal_text, status, approved_on, expires_on, holder, manufacturer, country, appearance_th, pack_text, essential_list, condition_text, has_detail, release_id)
+				select 'X 1', 'x', 'x', 'x', (select min(code) from drugref.legal_class), 'x', 'active', '2020-01-01', '2099-12-31', 'x', 'x', 'x', 'x', 'x', 'x', 'x', true, max(id) from drugref.release;
+			insert into drugref.registration_ingredient select id, 1, 1, 'x', '1 mg', '1 mg', '1 tablet', 1 from drugref.drug_registration;
+			insert into drugref.registration_atc select id, 'A01AA01' from drugref.drug_registration;
+			insert into drugref.item (code, kind, level, generic_key) values ('X-1', 'drug', 'generic', 'x');
+			insert into drugref.item (code, kind, level, generic_item_id, registration_id, variant, replaced_by_id) select 'X-2', 'drug', 'product', i.id, r.id, 1, i.id from drugref.item i, drugref.drug_registration r;
+			insert into drugref.item_revision (item_id, level, no, release_id, trade_name, name_th, generic_name, strength_text, dosage_form, route, has_ingredient, manufacturer, registration_no)
+				select i.id, 'product', 1, r.release_id, 'x', 'x', 'x', '1 mg', 'x', 'oral', true, 'x', 'X 1' from drugref.item i join drugref.drug_registration r on r.id = i.registration_id;
+			update drugref.item i set current_revision_id = r.id from drugref.item_revision r where r.item_id = i.id;
+			insert into drugref.item_ingredient select id, 1, 1, 1, 'x', 5, 'x' from drugref.item_revision;
+			insert into drugref.item_unit (item_id, name, factor, is_base, withdrawn_reason) select item_id, 'x', 1, true, 'x' from drugref.item_revision;
+			insert into drugref.item_barcode (barcode, item_id, item_unit_id, is_confirmed, source, withdrawn_reason) select '2000000000039', item_id, id, false, 'x', 'x' from drugref.item_unit;
+			insert into drugref.item_change select item_id, release_id, 'added' from drugref.item_revision;`,
 	}
 )
 

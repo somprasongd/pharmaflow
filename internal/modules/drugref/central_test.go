@@ -53,10 +53,10 @@ func TestServerOnlyReadsCentralData(t *testing.T) {
 func TestFirstCentralData(t *testing.T) {
 	d := dbtest.New(t)
 	for table, want := range map[string]int64{
-		"release": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient": 798,
+		"release where version = 1": 1, "document": 1766, "strength_unit": 13, "unit_name": 27, "dosage_form": 42, "item_category": 37, "ingredient where code <= 'ING-00798'": 798,
 		"content": 2588, "content_revision": 2588, "content_change": 2588, "revision_document": 1622 + 3277 + 4445,
 		"phrase": 72, "language": 11, "phrase_translation": 72 * 11, "label": 985, "label_line": 2636, "label_target": 1646,
-		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5676, "interaction": 316, "interaction_pair": 3063, "interaction_gap": 925,
+		"warning_topic": 46, "warning": 351, "warning_ingredient": 2184, "warning_gap": 5676, "interaction": 316, "interaction_pair": 3063, "interaction_gap where ingredient_id in (select id from drugref.ingredient where code <= 'ING-00798')": 925,
 		"legal_class": 10, "legal_item": 131, "legal_rule": 864, "legal_exception": 25,
 	} {
 		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table)[0]; got != want {
@@ -207,10 +207,15 @@ func TestFirstCentralData(t *testing.T) {
 	}
 
 	// What it must not hold, looked for in every value of every table.
-	if found := all[string](t, d.Owner, "select c.oid::regclass::text from pg_class c where relnamespace = 'drugref'::regnamespace and relkind = 'r' and relname ~ 'item|barcode' and relname not in ('item_category', 'legal_item')"); len(found) != 0 {
-		t.Errorf("OPS-06/S20 a list of items: %v", found)
+	for _, table := range []string{"drug_registration", "item_revision", "item_change"} {
+		if got := all[int64](t, d.Owner, "select count(*) from drugref."+table+" x join drugref.release r on r.id = x.release_id where r.version = 1")[0]; got != 0 {
+			t.Errorf("OPS-06/S20 %s holds %d items", table, got)
+		}
 	}
 	for _, table := range all[string](t, d.Owner, centralTables) {
+		if slices.Contains(itemTables, strings.TrimPrefix(table, "drugref.")) {
+			continue // S34 reads these: a shop can be the maker of a drug
+		}
 		if found := all[string](t, d.Owner, `select x::text from `+table+` x where x::text ~* '(^|[^a-z])tmt([^a-z]|$)|(^|[^0-9])885[0-9]{10}([^0-9]|$)|รายการเดิม|รายการร้าน|รายการของร้าน|ร้าน(?!ยา|ควร)|รายการขาย|per/freq|คีย์|_note|ชีต' limit 1`); len(found) != 0 {
 			t.Errorf("OPS-06/S20 %s holds %s", table, found[0])
 		}

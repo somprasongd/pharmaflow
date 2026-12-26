@@ -7,7 +7,7 @@ useDefault = true
 
 [[rules]]
 id = "tmt-data"
-description = "TMT file name or code. Shops import TMT themselves (ADR 0019)"
+description = "TMT file name or code. PharmaFlow does not use TMT and may not share it"
 regex = '''(?i)TMTRF\d+|(?:^|[^a-z])(?:tmt[a-z_]*|tpu?|gpu?)_?(?:id|code)["'\s:=|,(]{1,6}\d{5,}'''
 keywords = ["tmt", "tp", "gp"]
 
