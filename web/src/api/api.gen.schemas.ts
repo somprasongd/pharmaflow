@@ -1081,6 +1081,8 @@ export interface UnitPrices {
   isBase: boolean;
   /** Of the prices of this unit in this shop. 0: none was ever set */
   version: number;
+  /** When this was so, by the clock of the server. A price that was set for later begins without another version */
+  readAt: string;
   /** What holds now. Without a retail price of minQty 1 the price of this unit is not known */
   now: ProductPrice[];
   /** What is set for later. A priceSatang of null stops the price then */
@@ -1115,6 +1117,8 @@ export interface PriceChangePage {
 export interface ProductPriceSet {
   /** Of UnitPrices */
   version: number;
+  /** Of UnitPrices, as it was there. 409 changed when a price of this unit began after it */
+  readAt: string;
   /** What the person saw the unit called. 409 changed when it has another name now, which may mean something else */
   unit: string;
   /** As unit, for the base unit of the product: the others are counted in it */
@@ -1136,6 +1140,8 @@ export interface ProductPriceSet {
 export interface ProductPriceCancel {
   /** Of UnitPrices */
   version: number;
+  /** As in ProductPriceSet */
+  readAt: string;
   /** As in ProductPriceSet */
   unit: string;
   /** As in ProductPriceSet */

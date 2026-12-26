@@ -36,12 +36,12 @@ func (h handlers) ListPriceChanges(ctx context.Context, r catalogapi.ListPriceCh
 }
 
 func (h handlers) SetProductPrice(ctx context.Context, r catalogapi.SetProductPriceRequestObject) (catalogapi.SetProductPriceResponseObject, error) {
-	return catalogapi.SetProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
+	return catalogapi.SetProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit, r.Body.ReadAt}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
 		satang: r.Body.PriceSatang, isTotal: r.Body.IsTotal, startsAt: r.Body.StartsAt})
 }
 
 func (h handlers) CancelProductPrice(ctx context.Context, r catalogapi.CancelProductPriceRequestObject) (catalogapi.CancelProductPriceResponseObject, error) {
-	return catalogapi.CancelProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
+	return catalogapi.CancelProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit, r.Body.ReadAt}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
 		startsAt: &r.Body.StartsAt, cancel: true})
 }
 
@@ -66,6 +66,13 @@ func (all prices) at(t time.Time) (now prices) {
 		}
 	}
 	return slices.DeleteFunc(now, func(p catalogdb.PricesFromRow) bool { return p.PriceSatang == nil })
+}
+
+// beganSince: after then one of them began, also one that ends a price.
+func (all prices) beganSince(then, now time.Time) bool {
+	return slices.ContainsFunc(all, func(p catalogdb.PricesFromRow) bool {
+		return !p.IsCancelled && p.StartsAt.Time.After(then) && !p.StartsAt.Time.After(now)
+	})
 }
 
 // with is what there will be when p, of the same unit, is added.
@@ -107,7 +114,11 @@ type wantedPrice struct {
 
 // seenUnit is what the person saw the unit and the base unit called. A unit keeps its number and its version when it gets
 // another name, so without this a page from before would set the price of a strip for what is a box now.
-type seenUnit struct{ name, base string }
+// at is when they saw it: what was set for later begins without another version too.
+type seenUnit struct {
+	name, base string
+	at         time.Time
+}
 
 func (seen seenUnit) is(unit int64, inUse []catalogdb.ListUnitsRow) bool {
 	return !slices.ContainsFunc(inUse, func(u catalogdb.ListUnitsRow) bool {
@@ -184,7 +195,7 @@ func (s *Service) savePrice(ctx context.Context, who db.Actor, product, unit int
 			return err
 		}
 		switch t := next.StartsAt.Time; {
-		case versionOf(last, unit) != in.version:
+		case versionOf(last, unit) != in.version, in.seen != nil && all.beganSince(in.seen.at, now.Time):
 			return errChanged
 		case in.startsAt != nil && (!t.After(now.Time) || t.After(now.Time.AddDate(1, 0, 0))):
 			return problem.Wrong(problem.Field{Name: "startsAt", Message: "ใส่เวลาหลังจากตอนนี้ ไม่เกิน 1 ปี"})
@@ -361,7 +372,7 @@ func (s *Service) productPrices(ctx context.Context, who db.Actor, product int64
 		}
 		out.Units = make([]catalogapi.UnitPrices, len(inUse))
 		for i, u := range inUse {
-			one := catalogapi.UnitPrices{Id: u.ID, Name: u.Name, Factor: u.Factor, IsBase: u.IsBase, Version: versionOf(last, u.ID)}
+			one := catalogapi.UnitPrices{Id: u.ID, Name: u.Name, Factor: u.Factor, IsBase: u.IsBase, Version: versionOf(last, u.ID), ReadAt: now.Time}
 			if one.Now, err = shown(u.ID, prices(rows).at(now.Time)); err != nil {
 				return err
 			}

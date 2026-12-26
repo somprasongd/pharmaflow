@@ -23,12 +23,13 @@ const refused = (status: number, code: string, message: string, rest = {}): Repl
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
 const [list, base, strip] = ['/api/products/1/prices', '/api/products/1/units/10/prices', '/api/products/1/units/11/prices']
 const row = { id: 1, tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, kind: 'food', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }
+const readAt = '2026-12-24T08:00:00.123456Z'
 const later = price(94, 1, 13_000, { startsAt: '2027-01-31T17:00:00.123456Z', setBy: null })
 
 beforeEach(() => {
   prices = { usesMember: true, usesQuantity: true, units: [
-    { id: 10, name: 'เม็ด', factor: 1, isBase: true, version: 0, now: [], later: [] },
-    { id: 11, name: 'แผง', factor: 10, isBase: false, version: 93, now: [price(91, 1, 12_050), price(92, 1, 11_000, { priceType: 'member' }), price(93, 3, 30_000, { isTotal: true })], later: [later] },
+    { id: 10, name: 'เม็ด', factor: 1, isBase: true, version: 0, readAt, now: [], later: [] },
+    { id: 11, name: 'แผง', factor: 10, isBase: false, version: 93, readAt, now: [price(91, 1, 12_050), price(92, 1, 11_000, { priceType: 'member' }), price(93, 3, 30_000, { isTotal: true })], later: [later] },
   ] }
   replies = {}
   sent = []
@@ -123,7 +124,7 @@ test('PRD-08/S19 a price goes out in whole satang with what the person saw, and 
   expect([errorAt(baht), field(baht).value]).toEqual(['ใส่ราคามากกว่า 0', '0'])
   await choose(field(baht), '๑,๒๕๐.๑๕')
   await push('บันทึกราคา')
-  expect(sent.at(-1)).toEqual({ path: base, body: { version: 0, unit: 'เม็ด', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, priceSatang: 125_015, isTotal: false } })
+  expect(sent.at(-1)).toEqual({ path: base, body: { version: 0, readAt, unit: 'เม็ด', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, priceSatang: 125_015, isTotal: false } })
   expect([dialogs().length, cards()[0]]).toEqual([1, expect.stringContaining('บันทึกราคาปลีก: เม็ดละ 1,250.15 บาท แล้ว')])
 })
 
@@ -145,13 +146,13 @@ test('PRD-08/S19 members, some together, and what is there already', async () =>
   await pick('3 แผงรวมกัน')
   expect(top()).toContain('3 แผง รวม 100.00 บาท ซื้อมากกว่านี้คิดเฉลี่ยในอัตราเดียวกัน')
   await push('บันทึกราคา')
-  expect(sent.at(-1)).toEqual({ path: strip, body: { version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: 10_000, isTotal: true } })
+  expect(sent.at(-1)).toEqual({ path: strip, body: { version: 93, readAt, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: 10_000, isTotal: true } })
   await push('เปลี่ยนราคาซื้อตั้งแต่ 3 แผง: แผง')
   expect([field(baht).value, top().includes('ซื้อตั้งแต่กี่')]).toEqual(['300.00', false])
   await push('ไม่บันทึก')
   await push('เลิกใช้ราคาซื้อตั้งแต่ 3 แผง: แผง')
   await push('เลิกใช้ราคานี้')
-  expect(sent.at(-1)?.body).toEqual({ version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: null, isTotal: false })
+  expect(sent.at(-1)?.body).toEqual({ version: 93, readAt, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 3, priceSatang: null, isTotal: false })
 })
 
 test('PRD-08/S20 a price for later begins at the time in Thailand that was read back, and can be taken back', async () => {
@@ -174,7 +175,7 @@ test('PRD-08/S20 a price for later begins at the time in Thailand that was read 
   await push('ยังไม่เลิกใช้')
   await push('ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
   await push('ยกเลิกราคาล่วงหน้า')
-  expect(sent.at(-1)).toEqual({ path: `${strip}/cancel`, body: { version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, startsAt: later.startsAt } })
+  expect(sent.at(-1)).toEqual({ path: `${strip}/cancel`, body: { version: 93, readAt, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, startsAt: later.startsAt } })
 })
 
 test.each<[boolean, boolean, string | undefined, number]>([[true, true, undefined, 0], [false, false, 'สินค้านี้ใช้ราคาปลีกอย่างเดียว', 2], [false, true, 'ร้านเปิดให้ราคาตามจำนวนใช้กับยาแล้ว แต่ราคาสมาชิกยังไม่ถูกใช้', 1]])('PRD-08/S21 members %s and quantity %s, as the server says it', async (usesMember, usesQuantity, words, unused) => {
@@ -248,6 +249,85 @@ test('PRD-08/S24 PRD-08/S22 to stop a price or take one back is said the same wa
   await push('ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
   await push('ยกเลิกราคาล่วงหน้า')
   expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณส่งไป: ยกเลิกราคาปลีก')]).toEqual([2, 1, true, true])
+})
+
+/** What the other page did, or the time. Each is of the strip. */
+const become = (rest: Partial<UnitPrices>) => { prices = { ...prices, units: prices.units.map((each) => (each.id === 11 ? { ...each, ...rest } : each)) } }
+const ways: [string, string, string, string][] = [
+  ['to set', 'เปลี่ยนราคาปลีก: แผง', 'บันทึกราคา', strip],
+  ['to stop', 'เลิกใช้ราคาปลีก: แผง', 'เลิกใช้ราคานี้', strip],
+  ['to cancel', 'ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง', 'ยกเลิกราคาล่วงหน้า', `${strip}/cancel`],
+]
+
+test.each(ways)('PRD-08/S23 %s a price of a unit that got another name: both names are said', async (_, first, then, path) => {
+  await open()
+  await push(first)
+  become({ name: 'กล่อง' })
+  replies[path] = [changed]
+  await push(then)
+  expect(sent).toEqual([{ path, body: expect.objectContaining({ version: 93, readAt, unit: 'แผง' }) }])
+  for (const words of ['มีคนแก้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', 'จาก “แผง = 10 เม็ด” เป็น “กล่อง = 10 เม็ด”']) expect(top()).toContain(words)
+})
+
+test('PRD-08/S23 the names are said also when the prices of now came only later', async () => {
+  await open()
+  await push('เลิกใช้ราคาปลีก: แผง')
+  become({ name: 'กล่อง' })
+  replies[strip] = [changed]
+  replies[list] = ['no answer']
+  await push('เลิกใช้ราคานี้')
+  expect([top().includes('มีคนแก้ไปก่อน'), top().includes('“กล่อง')]).toEqual([true, false])
+  await push('โหลดราคาตอนนี้')
+  expect(top()).toContain('จาก “แผง = 10 เม็ด” เป็น “กล่อง = 10 เม็ด”')
+})
+
+test.each(ways)('PRD-08/S26 %s from before a price for later began: that is said, and which one', async (_, first, then, path) => {
+  await open()
+  await push(first)
+  become({ readAt: '2027-02-01T00:00:00Z', now: [later], later: [] })
+  replies[path] = [changed]
+  await push(then)
+  expect(sent.length).toBe(1)
+  expect(top()).not.toContain('มีคนแก้ไปก่อน')
+  for (const words of ['ราคาที่ตั้งล่วงหน้าเริ่มใช้แล้ว ครั้งนี้จึงยังไม่ได้บันทึก', 'ราคาปลีก: แผงละ 130.00 บาท เริ่มใช้แล้วเมื่อ 1 ก.พ. 2570 00:00']) expect(top()).toContain(words)
+})
+
+test('PRD-08/S27 the questions say what will really be', async () => {
+  become({ later: [later, price(95, 1, 12_000, { priceType: 'member', startsAt: later.startsAt }), price(96, 5, 9000, { startsAt: '2027-01-01T02:30:00Z' })] })
+  await open()
+  await push('เลิกใช้ราคาปลีก: แผง')
+  expect([top().includes('หน่วยนี้จะไม่มีราคาปลีกจนกว่าราคาที่ตั้งล่วงหน้าจะเริ่ม'), top().includes('จนกว่าจะตั้งใหม่')]).toEqual([true, false])
+  await push('ยังไม่เลิกใช้')
+  await push('ยกเลิกราคาสมาชิก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
+  expect(top()).toContain('จะไม่เริ่มใช้ ราคาตอนนี้ใช้ต่อ')
+  await push('ไม่ยกเลิก')
+  await push('ยกเลิกราคาซื้อตั้งแต่ 5 แผง ที่จะเริ่ม 1 ม.ค. 2570 09:30: แผง')
+  expect([top().includes('ราคาตอนนี้ใช้ต่อ'), top().includes('ตอนนี้ยังไม่ได้ตั้งราคาซื้อตั้งแต่ 5 แผง')]).toEqual([false, true])
+  await push('ไม่ยกเลิก')
+  await push('เพิ่มราคาตามจำนวน: แผง')
+  await choose(field(quantity), '5')
+  expect(top()).toContain('ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา')
+  await pick('ตั้งล่วงหน้า')
+  await choose(field('วันที่เริ่มใช้'), '2027-01-01')
+  await choose(field('เวลาที่เริ่มใช้'), '09:30')
+  expect([top().includes('ยังเริ่มตามเวลา'), top().includes('ราคาที่ตั้งไว้เวลานี้จะถูกแทน')]).toEqual([false, true])
+})
+
+test('PRD-08/S19 saved, but the prices of now came only with something else that was saved: prices can be set again', async () => {
+  const client = new QueryClient()
+  await mount(screen(client, true))
+  await settle()
+  await click(find('tbody button'))
+  await settle()
+  replies[list] = [{ status: 200, body: prices }, 'no answer']
+  await act(async () => { await client.invalidateQueries({ queryKey: [list] }) })
+  await push('เลิกใช้ราคาปลีก: แผง')
+  await push('เลิกใช้ราคานี้')
+  expect(names()).toContain('โหลดราคาตอนนี้')
+  await act(async () => { await client.invalidateQueries({ queryKey: [list] }) })
+  await settle()
+  await push('เปลี่ยนราคาปลีก: แผง')
+  expect([names().includes('โหลดราคาตอนนี้'), dialogs().length]).toEqual([false, 2])
 })
 
 test('PRD-08/S23 a new name stands with the units and barcodes too, and a form that is open keeps what was typed', async () => {

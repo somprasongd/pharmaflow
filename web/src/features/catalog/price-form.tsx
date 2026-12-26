@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FieldProblem, ProductPriceSet, UnitPrices } from '@/api/api.gen.schemas'
+import type { FieldProblem, ProductPrice, ProductPriceSet, UnitPrices } from '@/api/api.gen.schemas'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { RadioField, TextField } from '@/ui/form-fields'
@@ -13,11 +13,30 @@ import { countOf, unitWords } from './words'
 /** A unit with its prices, and what the base unit was called then. */
 export type SeenUnit = { unit: UnitPrices; baseUnit: string }
 
-/** What is set for later begins also when the price of now is changed or ends. */
-export function StillToCome({ of: { unit }, which }: { of: SeenUnit; which: Which }) {
-  const later = unit.later.filter(same(which))
-  if (later.length === 0) return null
-  return <Notice kind="warn" quiet title="ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา">{later.map((each) => <p key={each.id}>{amountOf(each, unit.name)} ตั้งแต่ {formatDateTime(each.startsAt)}</p>)}</Notice>
+/** What is set for later begins also when the price of now is changed or ends. Of two for one time only the new one does. */
+export function StillToCome({ of: { unit }, which, startsAt }: { of: SeenUnit; which: Which; startsAt?: string }) {
+  const all = unit.later.filter(same(which))
+  const isReplaced = (each: ProductPrice) => !!startsAt && Date.parse(each.startsAt) === Date.parse(startsAt)
+  const list = (title: string, later: ProductPrice[]) => later.length > 0 && <Notice kind="warn" quiet title={title}>{later.map((each) => <p key={each.id}>{amountOf(each, unit.name)} ตั้งแต่ {formatDateTime(each.startsAt)}</p>)}</Notice>
+  return <>{list('ราคาที่ตั้งไว้เวลานี้จะถูกแทน', all.filter(isReplaced))}{list('ราคาที่ตั้งล่วงหน้าไว้ยังเริ่มตามเวลา', all.filter((each) => !isReplaced(each)))}</>
+}
+
+/** What was set for later when the person looked, and began since. Nobody else did anything then. */
+const begunSince = (before: SeenUnit, { unit }: SeenUnit) =>
+  before.unit.version === unit.version ? before.unit.later.filter(({ startsAt }) => Date.parse(startsAt) <= Date.parse(unit.readAt)) : []
+
+export const refusedBecause = (before: SeenUnit, seen?: SeenUnit) =>
+  `${seen && begunSince(before, seen).length > 0 ? 'ราคาที่ตั้งล่วงหน้าเริ่มใช้แล้ว' : 'มีคนแก้ไปก่อน'} ครั้งนี้จึงยังไม่ได้บันทึก`
+
+/** Why the server refused what was sent from before. A new name may mean another unit. */
+export function WhatChanged({ before, seen }: { before: SeenUnit; seen: SeenUnit }) {
+  const [was, is] = [unitWords(before.unit, before.baseUnit), unitWords(seen.unit, seen.baseUnit)]
+  return (
+    <>
+      {was !== is && <p className="wrap-anywhere">หน่วยนี้เปลี่ยนชื่อจาก “{was}” เป็น “{is}” ดูให้แน่ว่ายังเป็นหน่วยที่ต้องการ</p>}
+      {begunSince(before, seen).map((each) => <p key={each.id} className="wrap-anywhere">{nameOf(each, seen.unit.name)}: {amountOf(each, seen.unit.name)} เริ่มใช้แล้วเมื่อ {formatDateTime(each.startsAt)}</p>)}
+    </>
+  )
 }
 
 type PriceFormProps = {
@@ -62,17 +81,16 @@ export function PriceForm({ seen, which, before, onSend, onCancel }: PriceFormPr
     if (begin === 'later' && (!begins || begins === UNKNOWN)) problems.push({ field: 'startsAt', message: 'เลือกทั้งวันและเวลา' })
     setWrong(problems)
     if (problems.length > 0 || satang === null || satang === undefined) return
-    const body = { version: unit.version, unit: unit.name, baseUnit, priceType: which.priceType, minQty, priceSatang: satang, isTotal, ...(startsAt && { startsAt }) }
+    const body = { version: unit.version, readAt: unit.readAt, unit: unit.name, baseUnit, priceType: which.priceType, minQty, priceSatang: satang, isTotal, ...(startsAt && { startsAt }) }
     setWrong((await onSend(body, `${name}: ${amountOf(body, unit.name)}${begins ? ` เริ่ม ${begins}` : ''}`)) ?? [])
   }
 
-  const isRenamed = before && (before.unit.name !== unit.name || before.baseUnit !== baseUnit)
   return (
     <ConfirmDialog title={`${first ? 'เปลี่ยน' : 'ตั้ง'}${which.minQty ? name : 'ราคาตามจำนวน'}: ${unitWords(unit, baseUnit)}`} description="มีผลเฉพาะสาขานี้" confirm={before ? 'บันทึกราคาที่พิมพ์แทน' : 'บันทึกราคา'} cancel="ไม่บันทึก" onConfirm={send} onCancel={onCancel}>
       <Form wrong={wrong} shown={['priceSatang', 'startsAt', ...(which.minQty ? [] : ['minQty'])]}>
         {before && (
-          <Notice kind="block" title="มีคนแก้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก">
-            {isRenamed && <p className="wrap-anywhere">หน่วยนี้เปลี่ยนชื่อจาก “{unitWords(before.unit, before.baseUnit)}” เป็น “{unitWords(unit, baseUnit)}” ดูให้แน่ว่ายังเป็นหน่วยที่ต้องการตั้งราคา</p>}
+          <Notice kind="block" title={refusedBecause(before, seen)}>
+            <WhatChanged before={before} seen={seen} />
             <p>ที่คุณพิมพ์ยังอยู่ ดูราคาตอนนี้ด้านล่างก่อน ถ้ายังต้องการ ให้กดบันทึกอีกครั้ง</p>
           </Notice>
         )}
@@ -88,7 +106,7 @@ export function PriceForm({ seen, which, before, onSend, onCancel }: PriceFormPr
             <TextField label="เวลาที่เริ่มใช้" type="time" value={time} onChange={setTime} />
           </div>
         )}
-        {wanted && <StillToCome of={seen} which={wanted} />}
+        {wanted && <StillToCome of={seen} which={wanted} startsAt={startsAt} />}
       </Form>
     </ConfirmDialog>
   )

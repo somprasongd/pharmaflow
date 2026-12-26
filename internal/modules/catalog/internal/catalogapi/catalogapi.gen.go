@@ -601,6 +601,9 @@ type ProductPriceCancel struct {
 	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
 	PriceType PriceType `json:"priceType"`
 
+	// ReadAt As in ProductPriceSet
+	ReadAt time.Time `json:"readAt"`
+
 	// StartsAt As in ProductPrice
 	StartsAt time.Time `json:"startsAt"`
 
@@ -627,6 +630,9 @@ type ProductPriceSet struct {
 
 	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
 	PriceType PriceType `json:"priceType"`
+
+	// ReadAt Of UnitPrices, as it was there. 409 changed when a price of this unit began after it
+	ReadAt time.Time `json:"readAt"`
 
 	// StartsAt Later than now, within a year. Not there: now
 	StartsAt *time.Time `json:"startsAt,omitempty"`
@@ -737,6 +743,9 @@ type UnitPrices struct {
 
 	// Now What holds now. Without a retail price of minQty 1 the price of this unit is not known
 	Now []ProductPrice `json:"now"`
+
+	// ReadAt When this was so, by the clock of the server. A price that was set for later begins without another version
+	ReadAt time.Time `json:"readAt"`
 
 	// Version Of the prices of this unit in this shop. 0: none was ever set
 	Version int64 `json:"version"`

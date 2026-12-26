@@ -92,7 +92,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice }: { title:
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <CentralItems mayEdit={mayEdit} mayClassify={mayClassify} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
+      {isAdding && <CentralItems mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
         setIsAdding(false)
         setAdded({ text: typedWords, asConfirmed })
         setOpen(justTyped(id, details))

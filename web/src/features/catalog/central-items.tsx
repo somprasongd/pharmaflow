@@ -20,6 +20,7 @@ import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 type CentralItemsProps = {
   mayEdit: boolean
   mayClassify: boolean
+  mayPrice?: boolean
   /** Somebody typed one instead, and nothing here is left to do. As in ProductForm. */
   onAdded: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onClose: () => void
@@ -30,7 +31,7 @@ const noUnit = 'ใส่หน่วยเล็กที่สุดที่�
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
 /** Adds products: copies of what comes with the program, or else one that somebody types. */
-export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: CentralItemsProps) {
+export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose }: CentralItemsProps) {
   const client = useQueryClient()
   const choices = useChoices().data
   const [typed, setTyped] = useState('')
@@ -271,7 +272,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={added} />}
-        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} focusAfter={() => true} onOpen={(row) => setOpened({ row })} onClose={() => setOpened(undefined)} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row) => setOpened({ row })} onClose={() => setOpened(undefined)} />}
         {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>

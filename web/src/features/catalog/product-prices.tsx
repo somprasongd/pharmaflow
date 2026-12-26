@@ -6,7 +6,7 @@ import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
-import { PriceForm, StillToCome, type SeenUnit } from './price-form'
+import { PriceForm, refusedBecause, StillToCome, WhatChanged, type SeenUnit } from './price-form'
 import { PriceHistory } from './price-history'
 import { amountOf, baseOf, nameOf, same, whoAndSince, whoSet, type Which } from './price-words'
 import { Part } from './product-facts'
@@ -15,7 +15,7 @@ import { inTime, loaded, problemOf, resultOf, unitWords } from './words'
 
 type Ask = { form: 'set'; which: Pick<Which, 'priceType'> & { minQty?: number }; before?: SeenUnit } | { form: 'stop' | 'cancel'; price: ProductPrice }
 /** What came of the last thing that was sent. It stands at its unit. Without a title it is done. */
-type Said = { unitId: number; text?: string; title?: string; isUnsure?: boolean; /** What was asked for. */ what?: string }
+type Said = { unitId: number; text?: string; title?: string; isUnsure?: boolean; /** What was asked for. */ what?: string; /** From what, when that is not so any more. */ before?: SeenUnit }
 
 /** The prices of a product in this shop. mayPrice: without it nothing is asked. */
 export function PricesPart({ productId, mayPrice }: { productId: number; mayPrice: boolean }) {
@@ -63,7 +63,7 @@ function Prices({ productId }: { productId: number }) {
   async function look() {
     if (isGone.current) return undefined
     const { isSuccess, data: now } = await refetch()
-    setMustLook(!isSuccess)
+    if (isSuccess) setMustLook(false)
     return isSuccess ? now.units : undefined
   }
 
@@ -74,19 +74,20 @@ function Prices({ productId }: { productId: number }) {
     if (!isDone && !isUnsure && problem.fields?.length && asked.form === 'set') return problem.fields
     // It may be a name, which stands with the units and barcodes too. Asked only for who may see those, and a form that is open keeps what it had.
     if (problem.code === 'changed' && !isGone.current) void client.invalidateQueries({ queryKey: getGetProductQueryKey(productId) }, { cancelRefetch: false })
-    if (problem.code === 'changed' && asked.form === 'set') {
+    // From the first one that was seen: a name can change more than once.
+    const before = problem.code === 'changed' ? ('before' in asked && asked.before) || asked : undefined
+    if (before) {
       const now = await look()
       const unit = now?.find(({ id }) => id === unitId)
-      if (now && unit) {
-        // From the first one that was seen: a name can change more than once.
-        setAsking({ ...asked, unit, baseUnit: baseOf(now), before: asked.before ?? asked })
+      if (now && unit && asked.form === 'set') {
+        setAsking({ ...asked, unit, baseUnit: baseOf(now), before })
         return undefined
       }
     } else if (isUnsure) setMustLook(true)
     else void look()
     setSaid(isDone ? { unitId, text: done } : {
-      unitId, isUnsure, what,
-      title: isUnsure ? 'ไม่ทราบว่าบันทึกราคาแล้วหรือยัง' : problem.code === 'changed' ? 'มีคนแก้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก' : `ยังไม่ได้บันทึก ${problem.fields?.map(({ message }) => message).join(' ') || problem.message}`,
+      unitId, isUnsure, what, before,
+      title: isUnsure ? 'ไม่ทราบว่าบันทึกราคาแล้วหรือยัง' : before ? refusedBecause(before) : `ยังไม่ได้บันทึก ${problem.fields?.map(({ message }) => message).join(' ') || problem.message}`,
     })
     setAsking(undefined)
     return undefined
@@ -101,18 +102,21 @@ function Prices({ productId }: { productId: number }) {
   async function lookAgain() {
     keepFocus()
     if (!(await look())) return
-    setSaid({ unitId: said?.unitId ?? 0, text: said?.isUnsure ? 'นี่คือราคาตอนนี้ ดูก่อนว่าครั้งก่อนบันทึกแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'นี่คือราคาตอนนี้' })
+    // Only now it can be told what changed.
+    setSaid(said?.before ? { ...said, text: 'นี่คือราคาตอนนี้' } : { unitId: said?.unitId ?? 0, text: said?.isUnsure ? 'นี่คือราคาตอนนี้ ดูก่อนว่าครั้งก่อนบันทึกแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'นี่คือราคาตอนนี้' })
   }
 
   const again = <Button variant="outline" busy={isFetching} onClick={() => void lookAgain()}>โหลดราคาตอนนี้</Button>
   const saidAt = units?.find(({ id }) => id === said?.unitId)?.id
   /** Stands at the unit, where the button was pressed. When the unit is not there any more, above all of them. */
-  const answer = (at?: number) => {
-    const here = at === saidAt
+  const answer = (unit?: UnitPrices) => {
+    const here = unit?.id === saidAt
+    const [before, seen] = [said?.before, unit && { unit, baseUnit }]
     return (
       <div ref={here ? place : undefined} className="flex flex-col gap-3 has-[>p:only-child:empty]:absolute">
         {here && said?.title && (
-          <Notice kind={said.isUnsure ? 'unknown' : 'block'} title={said.title} actions={isStale && again}>
+          <Notice kind={said.isUnsure ? 'unknown' : 'block'} title={before ? refusedBecause(before, seen) : said.title} actions={isStale && again}>
+            {before && seen && <WhatChanged before={before} seen={seen} />}
             {said.what && <p className="wrap-anywhere">ที่คุณส่งไป: {said.what}</p>}
             <p>{isStale ? 'ราคาที่เห็นอาจเป็นค่าเก่า โหลดราคาตอนนี้มาดูก่อน จึงจะตั้งต่อได้' : isFetching ? 'กำลังโหลดราคาตอนนี้…' : 'ที่เห็นคือราคาตอนนี้ ดูก่อน ถ้ายังต้องการเปลี่ยน ให้กดใหม่'}</p>
           </Notice>
@@ -136,7 +140,7 @@ function Prices({ productId }: { productId: number }) {
               <p className="font-semibold wrap-anywhere">{unitWords(unit, baseUnit)}</p>
               <PricesNow unit={unit} isUsed={({ priceType, minQty }) => (priceType === 'member' ? data.usesMember : minQty === 1 || data.usesQuantity)} isBusy={isBusy} onAsk={(what) => ask(unit, what)} />
               {unit.later.length > 0 && <PricesLater unit={unit} isBusy={isBusy} onAsk={(what) => ask(unit, what)} />}
-              {answer(unit.id)}
+              {answer(unit)}
             </li>
           ))}
         </ul>
@@ -220,16 +224,17 @@ function EndPrice({ asking, form, price, productId, onSend, onCancel }: EndPrice
   const { unit, baseUnit } = asking
   const { priceType, minQty, startsAt } = price
   const [name, amount] = [nameOf(price, unit.name), amountOf(price, unit.name)]
-  const body = { version: unit.version, unit: unit.name, baseUnit, priceType, minQty }
+  const body = { version: unit.version, readAt: unit.readAt, unit: unit.name, baseUnit, priceType, minQty }
   if (form === 'cancel') {
     const begins = formatDateTime(startsAt)
     return (
-      <ConfirmDialog title={`ยกเลิก${name}ที่ตั้งล่วงหน้า: ${unitWords(unit, baseUnit)}`} description={`${amount} ที่จะเริ่ม ${begins} จะไม่เริ่มใช้ ราคาตอนนี้ใช้ต่อ`} confirm="ยกเลิกราคาล่วงหน้า" cancel="ไม่ยกเลิก" onCancel={onCancel}
+      <ConfirmDialog title={`ยกเลิก${name}ที่ตั้งล่วงหน้า: ${unitWords(unit, baseUnit)}`} description={`${amount} ที่จะเริ่ม ${begins} จะไม่เริ่มใช้ ${unit.now.some(same(price)) ? 'ราคาตอนนี้ใช้ต่อ' : `ตอนนี้ยังไม่ได้ตั้ง${name}`}`} confirm="ยกเลิกราคาล่วงหน้า" cancel="ไม่ยกเลิก" onCancel={onCancel}
         onConfirm={async () => { await onSend(cancelProductPrice(productId, unit.id, { ...body, startsAt }, { signal: inTime() }), `ยกเลิก${name}ที่จะเริ่ม ${begins}`) }} />
     )
   }
+  const until = unit.later.some((each) => same(price)(each) && each.priceSatang !== null) ? 'ราคาที่ตั้งล่วงหน้าจะเริ่ม' : 'จะตั้งใหม่'
   return (
-    <ConfirmDialog title={`เลิกใช้${name}: ${unitWords(unit, baseUnit)}`} description={`${amount} จะเลิกใช้ทันทีในสาขานี้ ประวัติยังอยู่${same(retail)(price) ? ' หน่วยนี้จะไม่มีราคาปลีกจนกว่าจะตั้งใหม่' : ''}`} confirm="เลิกใช้ราคานี้" cancel="ยังไม่เลิกใช้" onCancel={onCancel}
+    <ConfirmDialog title={`เลิกใช้${name}: ${unitWords(unit, baseUnit)}`} description={`${amount} จะเลิกใช้ทันทีในสาขานี้ ประวัติยังอยู่${same(retail)(price) ? ` หน่วยนี้จะไม่มีราคาปลีกจนกว่า${until}` : ''}`} confirm="เลิกใช้ราคานี้" cancel="ยังไม่เลิกใช้" onCancel={onCancel}
       onConfirm={async () => { await onSend(setProductPrice(productId, unit.id, { ...body, priceSatang: null, isTotal: false }, { signal: inTime() }), `เลิกใช้${name}`) }}>
       <StillToCome of={asking} which={price} />
     </ConfirmDialog>
