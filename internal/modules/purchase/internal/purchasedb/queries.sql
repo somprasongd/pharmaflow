@@ -40,10 +40,6 @@ where (s.retired_at is not null) = sqlc.arg(retired)::boolean
   and (sqlc.narg(after)::bigint is null or (lower(s.name), s.id) > (select lower(a.name), a.id from purchase.supplier a where a.id = sqlc.narg(after)::bigint))
 order by lower(s.name), s.id limit sqlc.arg(most)::integer;
 
--- name: CountSuppliers :one
--- Those in use whose licences have one of these statuses.
-select count(*) from purchase.supplier s where s.retired_at is null and purchase.license_status(s.id) = any (sqlc.arg(statuses)::text[]);
-
 -- name: ListLicenses :many
 -- First those in use, then those that last longest.
 select l.id, l.license_no, coalesce(to_char(l.expires_on, 'YYYY-MM-DD'), '')::text as expires_on, coalesce(purchase.is_expired(l.expires_on), false)::boolean as is_expired, (l.retired_at is not null)::boolean as is_retired

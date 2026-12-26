@@ -67,18 +67,6 @@ func (q *Queries) AddSupplier(ctx context.Context, arg AddSupplierParams) (int64
 	return id, err
 }
 
-const countSuppliers = `-- name: CountSuppliers :one
-select count(*) from purchase.supplier s where s.retired_at is null and purchase.license_status(s.id) = any ($1::text[])
-`
-
-// Those in use whose licences have one of these statuses.
-func (q *Queries) CountSuppliers(ctx context.Context, statuses []string) (int64, error) {
-	row := q.db.QueryRow(ctx, countSuppliers, statuses)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const findLicense = `-- name: FindLicense :one
 select l.id from purchase.supplier_license l
 where l.supplier_id = $1 and lower(l.license_no) = lower($2::text) and l.expires_on is not distinct from $3::text::date and l.retired_at is null
