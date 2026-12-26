@@ -65,7 +65,8 @@ export async function press(key: string, options: Key = {}) {
   const target = document.activeElement
   await act(async () => {
     const down = send('keydown', key, clock, options)
-    if (down) whatTheBrowserDoes(key, target, shift)
+    // A letter goes to where the focus is after the page saw the key.
+    if (down) whatTheBrowserDoes(key, key.length === 1 ? document.activeElement : target, shift)
     // A button acts when Space comes up again.
     const up = send('keyup', key, clock, options)
     if (down && up && key === ' ' && target instanceof HTMLButtonElement) target.click()

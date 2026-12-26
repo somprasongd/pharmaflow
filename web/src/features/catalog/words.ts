@@ -1,4 +1,4 @@
-import type { CannotSell, Problem, ProductIngredient, ProductStatus, ProductToSell } from '@/api/api.gen.schemas'
+import type { CannotSell, Problem, ProductIngredient, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
 import { UNKNOWN } from '@/ui/unknown'
 
 type Options<Value extends string = string> = [value: Value, text: string][]
@@ -53,6 +53,9 @@ export function strengthOf({ strength, strengthUnit, perAmount, perUnit }: Produ
   if (strength && !perAmount && strengthUnit?.includes('%')) return `${strength} ${strengthUnit}`
   return strength ? `${strength} ${strengthUnit ?? ''} ต่อ ${perAmount ? `${perAmount} ${perUnit ?? ''}` : `1 ${baseUnit}`}` : `ความแรง${UNKNOWN}`
 }
+
+/** กล่อง = 1,000 เม็ด. */
+export const unitWords = ({ name, factor, isBase }: Pick<ProductUnit, 'name' | 'factor' | 'isBase'>, baseUnit: string) => (isBase ? `${name} (หน่วยฐาน)` : `${name} = ${factor.toLocaleString('en-US')} ${baseUnit}`)
 
 /** Null: left empty, so nobody knows. Undefined: not a number that can be kept. */
 export function countOf(typed: string): number | null | undefined {

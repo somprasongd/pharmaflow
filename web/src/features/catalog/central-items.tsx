@@ -271,7 +271,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={added} />}
-        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} focusAfter={() => true} onClose={() => setOpened(undefined)} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} focusAfter={() => true} onOpen={(row) => setOpened({ row })} onClose={() => setOpened(undefined)} />}
         {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>

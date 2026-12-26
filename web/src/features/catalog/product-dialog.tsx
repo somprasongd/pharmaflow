@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import type { FieldProblem, Product, ProductToSell } from '@/api/api.gen.schemas'
-import { changeProduct, getGetProductQueryKey, getListProductsQueryKey, getProduct, saveProductInShop, suspendProduct } from '@/api/catalog'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { FieldProblem, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductsQueryKey, saveProductInShop, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -12,10 +12,12 @@ import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './co
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
+import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
+import { loadProduct, type ProductSeen } from './queries'
 import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
 import { useMayConfirm } from './use-may-confirm'
-import { inTime, kindOf, legalClassOf, loaded, problemOf, resultOf } from './words'
+import { inTime, kindOf, legalClassOf, problemOf, resultOf, unitWords } from './words'
 
 type ProductDialogProps = {
   /** What the list says, for who may not see more and until the rest is there. */
@@ -29,27 +31,30 @@ type ProductDialogProps = {
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
   focusAfter: () => HTMLElement | true | null
+  /** Shows another product instead. */
+  onOpen: (row: ProductToSell) => void
   onClose: () => void
 }
+type Ask = { form: 'shop' | 'suspend' | 'confirm' } | UnitAsk
 /** What was just done. asConfirmed: it was sent as confirmed, and what is loaded after that says whether it is. */
 export type Done = { text: string; asConfirmed?: boolean }
 type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith, focusAfter, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(row.id), 'dialog'],
-    queryFn: ({ signal }) => loaded(getProduct(row.id, { signal: AbortSignal.any([signal, inTime()]) })),
+    queryFn: ({ signal }) => loadProduct(row.id, AbortSignal.any([signal, inTime()])),
     enabled: mayEdit, // the server gives the rest only to them
     retry: false,
     networkMode: 'always',
     refetchOnWindowFocus: false,
     gcTime: 0, // opened again, it shows nothing of before
   })
-  const [asking, setAsking] = useState<{ form: 'shop' | 'suspend' | 'confirm'; seen: Product }>()
-  const [editing, setEditing] = useState<Product>()
+  const [asking, setAsking] = useState<Ask & { seen: ProductSeen }>()
+  const [editing, setEditing] = useState<ProductSeen>()
   const [outcome, setOutcome] = useState<Outcome>()
   /** Nobody knows what the server has now, so nothing else is changed until it was loaded. */
   const [mustLook, setMustLook] = useState(false)
@@ -70,7 +75,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
   const isConfirming = asking?.form === 'confirm'
   if (asking && !isSending && (isReader || (isConfirming && !mayConfirm))) {
     setAsking(undefined)
-    setOutcome({ isUnsure: false, noRight: true, verb: isConfirming ? 'ยืนยัน' : 'บันทึก', title: `ยังไม่ได้${isConfirming ? 'ยืนยัน' : 'บันทึก'} สิทธิ์${isReader ? 'แก้ทะเบียนสินค้า' : 'จัดประเภทยา'}ของคุณถูกถอนไปก่อน` })
+    setOutcome({ isUnsure: false, noRight: true, verb: isConfirming ? 'ยืนยัน' : 'บันทึก', title: `${asking.form === 'scan' ? 'ยิงต่อไม่ได้' : isConfirming ? 'ยังไม่ได้ยืนยัน' : 'ยังไม่ได้บันทึก'} สิทธิ์${isReader ? 'แก้ทะเบียนสินค้า' : 'จัดประเภทยา'}ของคุณถูกถอนไปก่อน` })
   }
   // The buttons go, also the one that had the focus.
   const isCutOff = isReader || !!outcome?.noRight
@@ -95,7 +100,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
   }
 
   /** Sends once. Whatever comes of it, somebody looks at what there is now before they send anything else. */
-  async function send(request: Promise<{ status: number; data: unknown }>, what: string, typed?: string, verb: Verb = 'บันทึก'): Promise<FieldProblem[] | undefined> {
+  async function send(request: Promise<{ status: number; data: unknown } | undefined>, what: string, typed?: string, verb: Verb = 'บันทึก'): Promise<FieldProblem[] | undefined> {
     setIsSending(true)
     const answer = await request.catch(() => undefined)
     const { isDone, isUnsure, problem } = resultOf(answer)
@@ -116,14 +121,46 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
     setAsking(undefined)
   }
 
-  function ask(form: 'shop' | 'suspend' | 'confirm') {
-    if (!product) return
-    setOutcome(undefined)
-    setDone(undefined)
-    setAsking({ form, seen: product })
+  /** The dialog of the scans stays for the next one, with what is there now. */
+  async function scan(unit: ProductUnit, code: string): Promise<Scanned | undefined> {
+    if (!asking) return undefined
+    setIsSending(true)
+    const answer = await addProductBarcode(row.id, unit.id, { version: asking.seen.version, barcode: code }, { signal: inTime() }).catch(() => undefined)
+    if (answer?.status === 409 && answer.data.at) {
+      setIsSending(false)
+      return { at: answer.data.at }
+    }
+    if (answer?.status !== 200) {
+      const wrong = await send(Promise.resolve(answer), '', `บาร์โค้ด: ${code}`)
+      return wrong && { wrong: wrong.map(({ message }) => message).join(' ') }
+    }
+    const text = `${code} ผูกกับ ${unitWords(unit, asking.seen.details.baseUnit)} และยืนยันแล้ว`
+    const now = await look()
+    const same = now?.units?.find(({ id }) => id === unit.id)
+    setIsSending(false)
+    setAsking(now && same && { form: 'scan', seen: now, unit: same })
+    if (same) return { done: text }
+    setDone({ text })
+    return undefined
   }
 
-  function edit(seen: Product) {
+  async function openOther(code: string, isWanted: () => boolean) {
+    const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
+    if (!isWanted()) return undefined
+    if (answer?.status !== 200) return 'เปิดดูไม่ได้ ลองอีกครั้ง หรือยิงเลขนี้ที่ช่องค้นในหน้ารายการ'
+    onOpen(answer.data.product)
+    return undefined
+  }
+
+  function ask(what: Ask) {
+    if (!product) return
+    keepFocus()
+    setOutcome(undefined)
+    setDone(undefined)
+    setAsking({ ...what, seen: product })
+  }
+
+  function edit(seen: ProductSeen) {
     setOutcome(undefined)
     setDone(undefined)
     setEditing(seen)
@@ -153,6 +190,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
   const isWaiting = !done?.asConfirmed || isLooking || (isFetching && !product)
   const confirmed = isWaiting ? undefined : !isKnown ? 'ยังไม่ทราบว่ายืนยันแล้วหรือไม่' : product.checkedAt && confirmedWords(product)
   const notConfirmed = !isWaiting && isKnown && !product.checkedAt && whyNotConfirmed(product)
+  const unitAsk = asking && isUnitAsk(asking) ? asking : undefined
   const loading = 'กำลังโหลดค่าตอนนี้…'
   return (
     <Dialog open onOpenChange={onClose}>
@@ -162,7 +200,9 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
-          <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'} />
+          <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
+            {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
+          </Facts>
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (
@@ -172,28 +212,32 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
             </Notice>
           )}
           {!outcome && isStale && <Notice kind="warn" title={error?.message ?? 'โหลดค่าตอนนี้ไม่ได้'} actions={again}>{product ? 'ที่เห็นด้านบนอาจเป็นค่าเก่า' : 'โหลดรายละเอียดไม่ได้ เห็นเท่าที่รายการบอก'}</Notice>}
+          {product && !product.units && !isStale && !isFetching && <Notice kind="unknown" title="ไม่ทราบหน่วยและบาร์โค้ดของสินค้านี้" actions={again}>โหลดไม่ได้ หรือมีคนแก้ระหว่างโหลด จึงยังแก้หน่วยและยืนยันไม่ได้</Notice>}
           <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[done?.text, confirmed].filter(Boolean).join(' · ')}</p>
           {notConfirmed && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
         </div>
         <DialogFooter>
           {/* Busy and not gone, so the button that opened a form gets the focus back. */}
-          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask('shop')}>{shop ? 'แก้ที่เก็บและจุดสั่งซื้อ' : 'เปิดขายในสาขานี้'}</Button>}
-          {shop && <Button variant="outline" busy={isBusy} onClick={() => ask('suspend')}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
-          {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} onClick={() => ask('confirm')}>ยืนยันชนิดและประเภทยา</Button>)}
+          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ที่เก็บและจุดสั่งซื้อ' : 'เปิดขายในสาขานี้'}</Button>}
+          {shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
+          {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={product.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
         {editing && <ProductForm product={editing} mayEdit={!isReader} mayClassify={mayConfirm} onCancel={() => { setEditing(undefined); void look() }} onSaved={(_id, _details, asConfirmed) => { setEditing(undefined); setDone({ text: 'บันทึกแล้ว', asConfirmed }); void look() }} />}
         {asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
         {asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
-        {asking?.form === 'confirm' && <ConfirmProduct seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), '', undefined, 'ยืนยัน')} />}
+        {asking?.form === 'confirm' && asking.seen.units && <ConfirmProduct seen={asking.seen} units={asking.seen.units} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), '', undefined, 'ยืนยัน')} />}
+        {unitAsk && <UnitForms asking={unitAsk} mayConfirm={mayConfirm} onSend={send} onScan={scan} onOpenOther={openOther} onCancel={() => setAsking(undefined)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
+const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => what.form !== 'shop' && what.form !== 'suspend' && what.form !== 'confirm'
+
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: Product; missing: string }) {
+function Facts({ row, isCurrent, isOld, loading, product, missing, children }: { row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
   const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
@@ -216,6 +260,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: Prod
         ['เลขทะเบียน', only(details?.registrationNo)],
       ]} />
       <Part title="ตัวยา">{details ? <Ingredients of={details} /> : <><p>{missing}</p><CannotCheck>ไม่มีรายการตัวยาให้ดูที่นี่</CannotCheck></>}</Part>
+      <Part title="หน่วยและบาร์โค้ด">{children || <p>{product ? UNKNOWN : missing}</p>}</Part>
       <Part title="ในสาขานี้">
         {isInShop ? (
           <List rows={[

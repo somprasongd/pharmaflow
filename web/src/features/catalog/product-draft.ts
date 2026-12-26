@@ -1,7 +1,7 @@
-import type { Product, ProductChoices, ProductDetails, ProductIngredient } from '@/api/api.gen.schemas'
+import type { Product, ProductChoices, ProductDetails, ProductIngredient, ProductUnit } from '@/api/api.gen.schemas'
 import { UNKNOWN } from '@/ui/unknown'
-import { nameIn } from './queries'
-import { bothClasses, kindOf, legalClassOf, strengthOf } from './words'
+import { nameIn, type ProductSeen } from './queries'
+import { bothClasses, kindOf, legalClassOf, strengthOf, unitWords } from './words'
 
 export const emptyDetails: ProductDetails = {
   kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false,
@@ -38,6 +38,20 @@ const parts: Part[] = [
   { label: 'ยาชุด', of: ({ isKit }) => ({ isKit }), inWords: (d) => (d.isKit ? 'ใช่' : 'ไม่ใช่') },
   text('manufacturer', 'ผู้ผลิต'), text('registrationNo', 'เลขทะเบียน'),
 ]
+
+const allUnits = (units: ProductUnit[] | undefined, baseUnit: string) => units?.map((each) => unitWords(each.isBase ? { ...each, name: baseUnit } : each, baseUnit)).join(', ') ?? UNKNOWN
+const held = (units: ProductUnit[] | undefined) => units?.map(({ name, factor, isBase }) => (isBase ? '' : `${factor} ${name}`))
+/** They are not in the form, but a pharmacist who saves it confirms them. Another name of the base unit is said with the form. */
+export function unitsChanged(before: ProductSeen, now: ProductSeen): string[] {
+  return same(held(before.units), held(now.units)) ? [] : [`หน่วย เดิม: ${allUnits(before.units, before.details.baseUnit)} · ตอนนี้: ${allUnits(now.units, now.details.baseUnit)}`]
+}
+
+/** Every factor counts the base unit, so with another name of it the server takes back who saw which barcode on a pack. */
+export function barcodesToScan(typed: ProductDetails, seen?: ProductSeen): string | undefined {
+  if (!seen || clean(typed).baseUnit === clean(seen.details).baseUnit) return undefined
+  const count = seen.units?.flatMap(({ barcodes }) => barcodes).length
+  return count === 0 ? undefined : `บาร์โค้ด${count ? `ทั้ง ${count} เลข` : 'ทุกเลข'}ของสินค้านี้ต้องยิงยืนยันใหม่`
+}
 
 /** What somebody typed stays, and everything else is as it is now. lines: what changed meanwhile, and where the form differs from it. */
 export function merge(typed: ProductDetails, before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
@@ -79,9 +93,10 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
 /** What has to be filled in before a pharmacist can say that it is right. */
 export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => (!kind ? 'ชนิด' : kind === 'drug' && !legalClass ? 'ประเภทยา' : undefined)
 /** What a pharmacist confirms by saving, as it will be saved. What to be careful with is first: a long list of ingredients may have to be scrolled. */
-export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
+export function confirmedBySaving(typed: ProductDetails, seen?: ProductSeen) {
   const d = clean(typed)
   const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (seen?.units) lines.splice(1, 0, `หน่วย: ${allUnits(seen.units, d.baseUnit)}`)
   if (seen?.classConflict) lines.unshift(`ประเภทยาไม่ตรงกัน ${bothClasses(seen.classConflict.registration, seen.classConflict.label)}`)
   if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)
   if (d.kind === 'drug') return lines
