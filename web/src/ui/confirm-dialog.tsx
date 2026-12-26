@@ -16,12 +16,14 @@ type ConfirmDialogProps = {
   onConfirm: () => void | Promise<void>
   /** Also called for Esc, the close button and a press outside. Stop rendering the dialog here. */
   onCancel: () => void
+  /** Not at the first field: there is something to read before it. */
+  startAtTop?: boolean
   /** The fields to fill in. */
   children?: ReactNode
 }
 
 /** Open for as long as it is rendered. */
-export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่ทำ', onConfirm, onCancel, children }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่ทำ', onConfirm, onCancel, startAtTop, children }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false)
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
@@ -43,7 +45,7 @@ export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent>
+      <DialogContent startAtTop={startAtTop}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{title}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
