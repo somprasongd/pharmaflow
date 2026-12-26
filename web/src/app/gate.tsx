@@ -16,12 +16,12 @@ import { useActivity } from './use-activity'
 // asking: no answer yet. locking and lock-failed: covered until the server has taken the lock, whatever else it says.
 type At = { at: 'asking' | 'no-answer' | 'sign-in' | 'who' | 'locking' | 'lock-failed' } | { at: 'open'; me: Me }
 /** With another round everything under the gate starts anew: loaded data, dialogs and forms. */
-type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean }
+type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean; /** This device was to be revoked, and no answer came. Over when the server still knows it. */ isRevokeLost?: boolean }
 
 const isSame = (a: Me, b: Me) => a.id === b.id && a.shopId === b.shopId && a.deviceCode === b.deviceCode
 const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' && to.at !== 'open' && to.at !== 'sign-in'): State => {
   if (now.at === 'open' && to.at === 'open' && isSame(now.me, to.me)) return { ...to, round: now.round, isPinLost: isPinLost || now.isPinLost }
-  return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost }
+  return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost, isRevokeLost: now.isRevokeLost && to.at !== 'open' }
 }
 const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
@@ -52,8 +52,6 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const known = useRef<At>(undefined)
   /** Somebody reads what would go with the sign-in screen. The server refuses everything else by then. */
   const isHeld = useRef(false)
-  /** This device was to be revoked, and no answer came. Over when the server still knows it. */
-  const [isRevokeLost, tellLost] = useState(false)
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
@@ -61,10 +59,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     const to = await whereWeAre()
     if (mine !== asked.current) return
     if (to.at !== 'no-answer') known.current = to
-    if (to.at === 'open') {
-      wear(to.me)
-      tellLost(false)
-    }
+    if (to.at === 'open') wear(to.me)
     if (to.at === 'sign-in' && isHeld.current) return
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
   }, [])
@@ -76,7 +71,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     if (known.current?.at === 'sign-in') setState((now) => (isLocking(now) ? now : go(now, { at: 'sign-in' })))
     void ask(false)
   }, [ask])
-  const holding = useMemo(() => ({ hold, tellLost }), [hold])
+  const holding = useMemo(() => ({ hold, tellLost: (isRevokeLost: boolean) => setState((now) => ({ ...now, isRevokeLost })) }), [hold])
 
   /** The server ends an unlock only when a request reaches it, so the page always sends this when it locks. */
   const sendLock = useCallback(async () => {
@@ -207,7 +202,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     switch (state.at) {
       case 'sign-in': return (
         <>
-          {isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
+          {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
           <SignIn onDone={onChange} />
         </>
       )
