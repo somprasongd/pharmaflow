@@ -104,9 +104,10 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, asked []catalogap
 	}
 	slices.Sort(ids) // two who copy the same ones wait for each other in the same order
 	ids = slices.Compact(ids)
-	results := map[int64]catalogapi.CentralItemCopied{}
+	results, there := map[int64]catalogapi.CentralItemCopied{}, []int64{} // there: what the group had already
 	if err := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		clear(results) // Write may run again
+		there = there[:0]
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
 		}
@@ -130,10 +131,12 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, asked []catalogap
 			}
 			if product != 0 {
 				one.ProductId = &product
-				if sellHere {
-					if err := q.SellInShop(ctx, catalogdb.SellInShopParams{Product: product, By: who.Staff}); err != nil {
-						return err
-					}
+			}
+			if one.Result == catalogapi.CopyAlreadyThere {
+				there = append(there, product)
+			} else if product != 0 && sellHere {
+				if err := q.SellInShop(ctx, catalogdb.SellInShopParams{Product: product, By: who.Staff}); err != nil {
+					return err
 				}
 			}
 			results[id] = one
@@ -141,6 +144,24 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, asked []catalogap
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if sellHere && len(there) > 0 { // another transaction, because this is something else in the audit log. Sent again, the rest follows
+		if err := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+			if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
+				return err
+			}
+			if err := audit.Do(ctx, tx, productPutInShop, ""); err != nil {
+				return err
+			}
+			for _, product := range there {
+				if err := catalogdb.New(tx).SellInShop(ctx, catalogdb.SellInShopParams{Product: product, By: who.Staff}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 	for _, one := range asked {
 		done = append(done, results[one.Id])
@@ -179,6 +200,16 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 	} else if len(wrong) > 0 {
 		return catalogapi.CopyRefused, 0, nil
 	}
+	var units []drugref.ItemUnit
+	for _, u := range item.Units {
+		if u.IsBase || baseUnitOf(item) == "" { // without a base unit nobody knows what the others are counted in
+			continue
+		}
+		if name, ok := org.Detail(&u.Name, 50); !ok || name == nil || *name != u.Name {
+			return catalogapi.CopyRefused, 0, nil
+		}
+		units = append(units, u)
+	}
 	likeDrug, err := s.namedLikeDrug(ctx, tx, d)
 	if err != nil {
 		return "", 0, err
@@ -190,11 +221,9 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 	} else if err != nil {
 		return "", 0, err
 	}
-	for _, u := range item.Units {
-		if !u.IsBase && baseUnitOf(item) != "" { // without a base unit nobody knows what the others are counted in
-			if err := q.AddUnit(ctx, catalogdb.AddUnitParams{Product: id, Name: u.Name, Factor: u.Factor, By: who.Staff}); err != nil {
-				return "", 0, err
-			}
+	for _, u := range units {
+		if err := q.AddUnit(ctx, catalogdb.AddUnitParams{Product: id, Name: u.Name, Factor: u.Factor, By: who.Staff}); err != nil {
+			return "", 0, err
 		}
 	}
 	return catalogapi.CopyAdded, id, nil

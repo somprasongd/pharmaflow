@@ -50,12 +50,8 @@ func (*Service) ListCodes(ctx context.Context, r db.Reader) (Codes, error) {
 }
 
 // IsDrug says whether one of names is the trade name or generic name of a drug in the central data or the name of an
-// ingredient, also with a strength behind it, or registrationNo is that of a drug. Capitals and spaces do not matter. A
+// ingredient, or registrationNo is that of a drug. Capitals, spaces and a strength at the end of either do not matter. A
 // vitamin is an ingredient too.
-func (s *Service) IsDrug(ctx context.Context, r db.Reader, registrationNo *string, names ...string) (bool, error) {
-	codes, err := s.ListCodes(ctx, r)
-	if err != nil {
-		return false, err
-	}
-	return drugrefdb.New(r).IsDrug(ctx, drugrefdb.IsDrugParams{RegistrationNo: registrationNo, Names: withoutStrength(names, codes.StrengthUnits)})
+func (*Service) IsDrug(ctx context.Context, r db.Reader, registrationNo *string, names ...string) (bool, error) {
+	return drugrefdb.New(r).IsDrug(ctx, drugrefdb.IsDrugParams{RegistrationNo: registrationNo, Names: names})
 }

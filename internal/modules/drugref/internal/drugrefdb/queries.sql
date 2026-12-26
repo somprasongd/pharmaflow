@@ -10,8 +10,8 @@ union all select 'class', c.code from drugref.legal_class c;
 
 -- name: IsDrug :one
 -- Whether one of these is the whole name of a drug or an ingredient, or this is the number of a drug registration,
--- whatever the capitals and spaces. It counts, because PostgreSQL would look for a first one without the indexes.
-with typed as (select array_agg(drugref.name_key(n)) as names, drugref.registration_key(sqlc.narg(registration_no)::text) as number from unnest(sqlc.arg(names)::text[]) n)
+-- whatever the capitals and spaces, also when one or both have a strength at the end (drugref.name_keys). It counts, because PostgreSQL would look for a first one without the indexes.
+with typed as (select array_agg(k) as names, drugref.registration_key(sqlc.narg(registration_no)::text) as number from unnest(sqlc.arg(names)::text[]) n cross join lateral unnest(drugref.name_keys(n, null, null)) k)
 select (select count(*) from drugref.drug_registration r where drugref.name_keys(r.trade_name, r.name_th, null) && (select t.names from typed t) or drugref.registration_key(r.registration_no) = (select t.number from typed t))
   + (select count(*) from drugref.item_revision v join drugref.item i on i.id = v.item_id where i.kind = 'drug'
     and (drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && (select t.names from typed t) or drugref.registration_key(v.registration_no) = (select t.number from typed t)))
