@@ -153,6 +153,12 @@ test('SYS-09/S19 the right is taken away: nothing of the shop is left, and the r
   expect(texts('[role=alert]').join()).toContain('ไม่มีสิทธิ์จัดการร้านแล้ว')
 })
 
+test('SYS-01/S32 who may not manage the shop has no section with the logo', async () => {
+  mayManage = false
+  await open()
+  expect([texts('[role=tab]'), texts('h2').includes('โลโก้ของร้าน')]).toEqual([['เครื่องนี้'], false])
+})
+
 test('SYS-06/S37 SYS-06/S43 only who may manage the shop has the trace, and it is not asked for before it is opened', async () => {
   await open()
   expect(asked).not.toContain('/api/trace')

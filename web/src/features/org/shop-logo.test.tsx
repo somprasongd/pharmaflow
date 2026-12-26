@@ -16,6 +16,10 @@ let replies: Record<string, Reply>
 let does: Record<string, () => void>
 let sent: { path: string; type?: string; body: unknown }[]
 let hold: Promise<void> | undefined
+/** A picture that is still on its way. */
+let late: Record<string, Promise<void>>
+let asked: string[]
+const nothing = () => {}
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'logo_changed', 'โลโก้ไม่ใช่รูปที่เห็นอยู่แล้ว')
 const stored = () => ({
@@ -30,6 +34,8 @@ beforeEach(() => {
   does = {}
   sent = []
   hold = undefined
+  late = {}
+  asked = []
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
     if ((await blob.slice(0, 6).text()) === 'broken') throw new Error('not a picture')
     return { width: 40, height: 20, close: () => {} }
@@ -40,6 +46,8 @@ beforeEach(() => {
       sent.push({ path: url, type: (headers as Record<string, string>)['Content-Type'], body: typeof body === 'string' ? JSON.parse(body) : body })
       await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener('abort', () => stop(signal.reason)))])
     }
+    asked.push(path)
+    await late[path]
     does[path]?.()
     const reply = replies[path] ?? (method === 'POST' ? { status: 204 } : { status: 200, body: path === '/api/shop' ? stored() : 'picture' })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
@@ -149,8 +157,52 @@ test('SYS-01/S35 a second press sends nothing, and it can be stopped', async () 
     return watched(url, options)
   })
   await push(send)
+  asked = []
   await leave()
-  expect([sent.length, isGone]).toEqual([2, true])
+  await settle()
+  expect([sent.length, isGone, asked]).toEqual([2, true, []])
+})
+
+test('SYS-01/S35 stopping twice keeps the picture, and a moment later it can be dropped', async () => {
+  hold = new Promise(() => {})
+  await open()
+  await pick(picture())
+  await push(send)
+  await push(stop)
+  await push(drop)
+  expect(pictures()).toEqual([now, preview])
+  await act(async () => { await new Promise((ready) => setTimeout(ready, 1000)) })
+  await push(drop)
+  expect(pictures()).toEqual([now])
+})
+
+test.each<[string, () => Promise<void>]>([
+  ['the answer is lost', async () => { replies[toChange] = 'no answer'; does[toChange] = () => { logoId = 8 }; await push(send) }],
+  ['the server failed', async () => { replies[toChange] = refused(503, 'database_unavailable', 'ฐานข้อมูลไม่ตอบ'); does[toChange] = () => { logoId = 8 }; await push(send) }],
+  ['it was stopped', async () => { hold = new Promise(() => {}); await push(send); logoId = 8; await push(stop) }],
+])('SYS-01/S36 the logo is another one and %s: it may be this picture, and nobody says that nothing was done', async (_, goes) => {
+  await open()
+  await pick(picture())
+  await goes()
+  expect(focused()).toMatch(/โลโก้เปลี่ยนแล้ว อาจเป็นรูปที่ส่งครั้งนี้.*ดูโลโก้ตอนนี้/)
+  expect(text()).not.toContain('ยังไม่ได้ทำอะไร')
+  expect(pictures()).toEqual([now, preview])
+})
+
+test.each<[string, Reply]>([['is there', { status: 200, body: 'picture' }], ['cannot be opened', refused(503, 'files_busy', 'มีคนเปิดหรือส่งไฟล์พร้อมกัน')]])('SYS-01/S36 the logo that came first is not replaced before it %s', async (_, reply) => {
+  await open()
+  await pick(picture())
+  let arrive = nothing
+  late['/api/files/logo/9'] = new Promise((ready) => { arrive = ready })
+  replies = { [toChange]: changed, '/api/files/logo/9': reply }
+  does[toChange] = () => { logoId = 9 }
+  await push(send)
+  await push(send)
+  expect([sent.length, text().includes('รอให้โลโก้ตอนนี้ขึ้นก่อน')]).toEqual([1, true])
+  arrive()
+  await settle()
+  await push(send)
+  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7`, `${toChange}?replaces=9`])
 })
 
 test('SYS-01/S36 another logo came first: it is shown, and replaced only after another press', async () => {
@@ -193,6 +245,8 @@ test.each<[string, Reply, string]>([
   ['slow', refused(503, 'upload_slow', 'ได้รับไฟล์ไม่ครบในเวลาที่กำหนด'), 'ได้รับไฟล์ไม่ครบ.*ส่งอีกครั้ง'],
   ['type', refused(415, 'not_this_type', 'ส่งไฟล์ชนิดนี้ที่นี่ไม่ได้'), 'ส่งไฟล์ชนิดนี้ที่นี่ไม่ได้.*เลือกรูปอื่น'],
   ['content', refused(422, 'invalid', 'ข้อมูลไม่ถูกต้อง', { fields: [{ field: 'picture', message: 'รับเฉพาะภาพนิ่ง' }] }), 'รับเฉพาะภาพนิ่ง.*เลือกรูปอื่น'],
+  ['the database', refused(503, 'database_unavailable', 'ฐานข้อมูลไม่ตอบ'), 'ฐานข้อมูลไม่ตอบ.*ไม่ทราบว่าเปลี่ยนแล้วหรือยัง'],
+  ['a mistake of the server', refused(500, 'internal', 'ระบบขัดข้อง'), 'ระบบขัดข้อง.*ไม่ทราบว่าเปลี่ยนแล้วหรือยัง'],
   ['no answer', 'no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้.*ไม่ทราบว่าเปลี่ยนแล้วหรือยัง'],
 ])('SYS-01/S36 refused because of %s: why and what next, and the picture stays', async (_, reply, words) => {
   await open()
@@ -209,9 +263,9 @@ test('SYS-01/S37 it asks before the logo goes, and says why when it could not', 
   await push('ไม่ทำ')
   expect(sent).toEqual([])
   await push(remove)
-  replies[toRemove] = refused(503, 'busy', 'ฐานข้อมูลไม่ว่าง')
+  replies[toRemove] = refused(503, 'database_unavailable', 'ฐานข้อมูลไม่ตอบ')
   await push(confirm)
-  expect(find('[role=dialog]').textContent).toContain('ฐานข้อมูลไม่ว่าง')
+  expect(find('[role=dialog]').textContent).toMatch(/ฐานข้อมูลไม่ตอบ.*ไม่ทราบว่าเอาออกแล้วหรือยัง/)
   replies = {}
   does[toRemove] = () => { logoId = undefined }
   await push(confirm)
