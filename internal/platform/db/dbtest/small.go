@@ -18,7 +18,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs/schema"
 )
 
-// Each file here stands in for the migration of the same name, which may hold nothing but central data (gate/S51).
+// Each file here stands in for the migration of the same name, which may hold nothing but central data (gate/S52).
 // Every other migration runs as it is, so a new one with much data only makes the tests slower until it gets a file here.
 //
 //go:embed small/*.sql

@@ -133,12 +133,12 @@ func otherThanRows(text string) string {
 func TestOnlyDataIsReplaced(t *testing.T) {
 	for _, sql := range []string{"create table a ()", "alter table a add b int", "drop view a", "grant select on a to b", "do $$ begin execute 'x;'; end $$", "/* x */ insert into a values (1)", "select a.change()"} {
 		if otherThanRows("-- +goose Up\n-- isn't code\ninsert into a values ('it''s; create');\n"+sql+";") == "" {
-			t.Errorf("gate/S51 not found: %s", sql)
+			t.Errorf("gate/S52 not found: %s", sql)
 		}
 	}
 	replaced, err := fs.ReadDir(smallFiles, "small")
 	if err != nil || len(replaced) == 0 {
-		t.Fatalf("gate/S51 nothing is replaced: %v", err)
+		t.Fatalf("gate/S52 nothing is replaced: %v", err)
 	}
 	for _, one := range replaced {
 		text, err := files.Migrations.ReadFile("migrations/" + one.Name())
@@ -146,7 +146,7 @@ func TestOnlyDataIsReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 		if other := otherThanRows(string(text)); other != "" {
-			t.Errorf("gate/S51 db/migrations/%s has more than data, so tests would run without it: %s ... Put that in a migration of its own, or remove the file from dbtest/small", one.Name(), other)
+			t.Errorf("gate/S52 db/migrations/%s has more than data, so tests would run without it: %s ... Put that in a migration of its own, or remove the file from dbtest/small", one.Name(), other)
 		}
 	}
 }
