@@ -49,12 +49,14 @@ test('gate/S31 a Go package in which no test ran did not pass', async (t) => {
   r.write('other/a.go', 'package a\n')
   r.write(`other/a_${process.platform === 'win32' ? 'linux' : 'windows'}_test.go`, go('func TestA(t *testing.T) {}'))
   const change = r.change()
-  const step = gatesFor(r.root, change, {}, memory(r.root, change.tree)).flat().find((g) => g.name === 'การทดสอบ Go')
+  const step = gatesFor(r.root, change, { go: 'all' }, memory(r.root, change.tree)).flat().find((g) => g.name === 'การทดสอบ Go')
   const before = { ...process.env }
   Object.assign(process.env, env)
   delete process.env.NODE_TEST_CONTEXT
-  const note = await step.run().finally(() => Object.assign(process.env, before))
-  assert.equal(note.replace(/\d+ แพ็กเกจ/g, 'n แพ็กเกจ').replace(/a_(linux|windows)_/, 'a_x_'), 'รัน n แพ็กเกจ · ใช้ผลเดิม n แพ็กเกจ\nข้าม 1 ข้อใน shop/bad: TestA/b\nข้าม 1 ไฟล์ทดสอบที่เครื่องนี้ไม่รันใน shop/other: a_x_test.go')
+  const one = gatesFor(r.root, change, { go: ['other'] }, memory(r.root, change.tree)).flat().find((g) => g.name === 'การทดสอบ Go')
+  const [note, onlyOne] = await step.run().then(async (all) => [all, await one.run()]).finally(() => Object.assign(process.env, before))
+  assert.ok(/^เฉพาะที่งานนี้กระทบ: other\n/.test(onlyOne) && !/shop\/bad/.test(onlyOne), onlyOne)
+  assert.equal(note.replace(/\d+ แพ็กเกจ/g, 'n แพ็กเกจ').replace(/a_(linux|windows)_/, 'a_x_'), 'ทุกแพ็กเกจ\nรัน n แพ็กเกจ · ใช้ผลเดิม n แพ็กเกจ\nข้าม 1 ข้อใน shop/bad: TestA/b\nข้าม 1 ไฟล์ทดสอบที่เครื่องนี้ไม่รันใน shop/other: a_x_test.go')
 
   r.write('bad/a_test.go', go('func TestA(t *testing.T) { t.Log("why"); t.Error("wrong total") }\nfunc TestB(t *testing.T) { t.Log("nobody reads this") }'))
   const failed = run()

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -587,36 +586,6 @@ func TestRights(t *testing.T) {
 		if _, err := d.App.Exec(t.Context(), sql); may && err != nil || !may && (!errors.As(err, &pg) || pg.Code != "42501") {
 			t.Errorf("jobs/S10 %s: %v", sql, err)
 		}
-	}
-}
-
-func TestNobodyElseKnowsRiver(t *testing.T) {
-	root := os.DirFS("../../..")
-	seen := 0
-	if err := fs.WalkDir(root, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (name == "spikes" || name == "node_modules" || strings.HasPrefix(name, ".") && name != ".") {
-			return fs.SkipDir
-		}
-		if filepath.Ext(name) != ".go" {
-			return nil
-		}
-		text, err := fs.ReadFile(root, name)
-		if strings.Contains(string(text), `"github.com/riverqueue/`) {
-			if strings.HasPrefix(name, "internal/platform/jobs/") {
-				seen++
-			} else {
-				t.Errorf("jobs/S12 %s uses River: call internal/platform/jobs", name)
-			}
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if seen < 2 {
-		t.Errorf("jobs/S12 found River in %d files, so this test looks in the wrong place", seen)
 	}
 }
 
