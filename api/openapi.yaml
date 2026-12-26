@@ -1370,7 +1370,7 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2576,10 +2576,10 @@ components:
         details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
     GoodsReceiptConfirm:
       type: object
-      required: [version, sameBill]
+      required: [version, sameBills]
       properties:
         version: { type: integer, format: int32, description: Of GoodsReceipt }
-        sameBill: { type: [integer, "null"], format: int64, description: "The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none" }
+        sameBills: { type: array, maxItems: 1000, items: { type: integer, format: int64 }, description: "The ids in sameBills of GoodsReceiptWarnings that the person saw" }
     GoodsReceiptVersion:
       type: object
       required: [version]
@@ -2601,15 +2601,13 @@ components:
     GoodsReceiptWarnings:
       type: object
       description: What to look at, as it is now. None of it stops anything once the person has seen it
-      required: [license, isSupplierRetired, sameBill]
+      required: [license, isSupplierRetired, sameBills]
       properties:
         license:
           description: "Of the supplier. Anything but valid is a warning. Null: no supplier yet"
           oneOf: [{ $ref: "#/components/schemas/LicenseStatus" }, { type: "null" }]
         isSupplierRetired: { type: boolean }
-        sameBill:
-          oneOf: [{ $ref: "#/components/schemas/GoodsReceiptInList" }, { type: "null" }]
-          description: "Another receipt that this shop confirmed, with the same bill number of the same supplier"
+        sameBills: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptInList" }, description: "Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first" }
     GoodsReceiptConfirmed:
       type: object
       required: [receiptNo, isAgain, warnings]

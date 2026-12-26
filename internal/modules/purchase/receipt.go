@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -194,6 +195,7 @@ func productsOf(d purchaseapi.GoodsReceiptDetails) []int64 {
 
 // warningsOf is what somebody should look at. It never stops anything.
 func warningsOf(ctx context.Context, r db.Reader, one receipt) (out purchaseapi.GoodsReceiptWarnings, err error) {
+	out.SameBills = []purchaseapi.GoodsReceiptInList{}
 	if one.SupplierID == nil {
 		return out, nil
 	}
@@ -205,9 +207,9 @@ func warningsOf(ctx context.Context, r db.Reader, one receipt) (out purchaseapi.
 	if one.BillNo == nil {
 		return out, nil
 	}
-	same, err := purchasedb.New(r).SameBill(ctx, purchasedb.SameBillParams{Shop: r.Actor().Shop, But: one.ID, Supplier: *one.SupplierID, BillNo: *one.BillNo})
+	same, err := purchasedb.New(r).SameBills(ctx, purchasedb.SameBillsParams{Shop: r.Actor().Shop, But: one.ID, Supplier: *one.SupplierID, BillNo: *one.BillNo})
 	for _, row := range same {
-		out.SameBill = new(inList(purchasedb.ListReceiptsRow{ID: row.ID, Status: row.Status, ReceiptNo: row.ReceiptNo, SupplierName: &row.SupplierName, BillNo: row.BillNo, ReceivedOn: row.ReceivedOn}))
+		out.SameBills = append(out.SameBills, inList(purchasedb.ListReceiptsRow{ID: row.ID, Status: row.Status, ReceiptNo: row.ReceiptNo, SupplierName: &row.SupplierName, BillNo: row.BillNo, ReceivedOn: row.ReceivedOn}))
 	}
 	return out, err
 }
@@ -393,8 +395,14 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if wrong = append(wrong, missing(now, units)...); len(wrong) > 0 {
 			return problem.Wrong(wrong...)
 		}
-		if same := out.Warnings.SameBill; same != nil && (in.SameBill == nil || *in.SameBill != same.Id) {
-			return problem.New(problem.Conflict, "same_bill", "เลขบิลนี้ของผู้ขายรายนี้รับเข้าแล้วในใบ "+*same.ReceiptNo+" ตรวจก่อน ถ้าเป็นคนละบิลให้ยืนยันอีกครั้ง")
+		unseen := []string{}
+		for _, same := range out.Warnings.SameBills {
+			if !slices.Contains(in.SameBills, same.Id) {
+				unseen = append(unseen, *same.ReceiptNo)
+			}
+		}
+		if len(unseen) > 0 {
+			return problem.New(problem.Conflict, "same_bill", "เลขบิลนี้ของผู้ขายรายนี้รับเข้าแล้วในใบ "+strings.Join(unseen, ", ")+" ตรวจก่อน ถ้าเป็นคนละบิลให้ยืนยันอีกครั้ง")
 		}
 		vat, err := org.VATOf(ctx, tx)
 		if err != nil {

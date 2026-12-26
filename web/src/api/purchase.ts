@@ -1636,7 +1636,7 @@ export const getConfirmGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const confirmGoodsReceipt = async (id: number,
@@ -1697,7 +1697,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptConfirm}
 
     /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and sameBill does not say so: nothing came in, read the receipt again and show the warning
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const useConfirmGoodsReceipt = <TError = ProblemResponse,

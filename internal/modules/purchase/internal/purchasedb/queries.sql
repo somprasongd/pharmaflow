@@ -133,9 +133,9 @@ from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = any (sqlc.arg(statuses)::text[]) and (sqlc.narg(before)::bigint is null or r.id < sqlc.narg(before)::bigint)
 order by r.id desc limit sqlc.arg(most)::integer;
 
--- name: SameBill :many
--- The first other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
+-- name: SameBills :many
+-- Every other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and r.id <> sqlc.arg(but) and r.supplier_id = sqlc.arg(supplier)::bigint and purchase.name_key(r.bill_no) = purchase.name_key(sqlc.arg(bill_no)::text)
-order by r.id limit 1;
+order by r.id desc;

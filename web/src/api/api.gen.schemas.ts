@@ -1683,8 +1683,8 @@ export interface GoodsReceiptWarnings {
   /** Of the supplier. Anything but valid is a warning. Null: no supplier yet */
   license: LicenseStatus | null;
   isSupplierRetired: boolean;
-  /** Another receipt that this shop confirmed, with the same bill number of the same supplier */
-  sameBill: GoodsReceiptInList | null;
+  /** Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first */
+  sameBills: GoodsReceiptInList[];
 }
 
 export interface GoodsReceiptUnit {
@@ -1733,10 +1733,10 @@ export interface GoodsReceiptConfirm {
   /** Of GoodsReceipt */
   version: number;
   /**
-     * The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none
-     * @nullable
+     * The ids in sameBills of GoodsReceiptWarnings that the person saw
+     * @maxItems 1000
      */
-  sameBill: number | null;
+  sameBills: number[];
 }
 
 export interface GoodsReceiptVersion {

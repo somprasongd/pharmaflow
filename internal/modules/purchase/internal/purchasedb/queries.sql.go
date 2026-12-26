@@ -614,21 +614,21 @@ func (q *Queries) RetireUndated(ctx context.Context, arg RetireUndatedParams) er
 	return err
 }
 
-const sameBill = `-- name: SameBill :many
+const sameBills = `-- name: SameBills :many
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = $1::bigint and r.status = 'confirmed' and r.id <> $2 and r.supplier_id = $3::bigint and purchase.name_key(r.bill_no) = purchase.name_key($4::text)
-order by r.id limit 1
+order by r.id desc
 `
 
-type SameBillParams struct {
+type SameBillsParams struct {
 	Shop     int64
 	But      int64
 	Supplier int64
 	BillNo   string
 }
 
-type SameBillRow struct {
+type SameBillsRow struct {
 	ID           int64
 	Status       string
 	ReceiptNo    *string
@@ -637,9 +637,9 @@ type SameBillRow struct {
 	ReceivedOn   string
 }
 
-// The first other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
-func (q *Queries) SameBill(ctx context.Context, arg SameBillParams) ([]SameBillRow, error) {
-	rows, err := q.db.Query(ctx, sameBill,
+// Every other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
+func (q *Queries) SameBills(ctx context.Context, arg SameBillsParams) ([]SameBillsRow, error) {
+	rows, err := q.db.Query(ctx, sameBills,
 		arg.Shop,
 		arg.But,
 		arg.Supplier,
@@ -649,9 +649,9 @@ func (q *Queries) SameBill(ctx context.Context, arg SameBillParams) ([]SameBillR
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SameBillRow
+	var items []SameBillsRow
 	for rows.Next() {
-		var i SameBillRow
+		var i SameBillsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Status,

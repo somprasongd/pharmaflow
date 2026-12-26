@@ -151,8 +151,8 @@ type GoodsReceiptChange struct {
 
 // GoodsReceiptConfirm defines model for GoodsReceiptConfirm.
 type GoodsReceiptConfirm struct {
-	// SameBill The id in sameBill of GoodsReceiptWarnings that the person saw. Null: there was none
-	SameBill *int64 `json:"sameBill"`
+	// SameBills The ids in sameBills of GoodsReceiptWarnings that the person saw
+	SameBills []int64 `json:"sameBills"`
 
 	// Version Of GoodsReceipt
 	Version int32 `json:"version"`
@@ -304,8 +304,8 @@ type GoodsReceiptWarnings struct {
 	// License Of the supplier. Anything but valid is a warning. Null: no supplier yet
 	License *LicenseStatus `json:"license"`
 
-	// SameBill Another receipt that this shop confirmed, with the same bill number of the same supplier
-	SameBill *GoodsReceiptInList `json:"sameBill"`
+	// SameBills Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first
+	SameBills []GoodsReceiptInList `json:"sameBills"`
 }
 
 // LicenseFilter incomplete: missing or expiry_unknown

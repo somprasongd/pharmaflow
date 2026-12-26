@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,13 +72,13 @@ func (s *Service) receipt(t *testing.T, id int64) purchaseapi.GoodsReceipt {
 // confirm answers with the number, and with "again" when it was confirmed before, or with the refusal.
 func (s *Service) confirm(t *testing.T, who receiver, id int64, version int32) string {
 	t.Helper()
-	return s.confirmSeen(t, who, id, version, nil)
+	return s.confirmSeen(t, who, id, version)
 }
 
-// confirmSeen says which receipt of the same bill the person saw.
-func (s *Service) confirmSeen(t *testing.T, who receiver, id int64, version int32, same *int64) string {
+// confirmSeen says which receipts of the same bill the person saw.
+func (s *Service) confirmSeen(t *testing.T, who receiver, id int64, version int32, same ...int64) string {
 	t.Helper()
-	done, err := s.confirmReceipt(t.Context(), who.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: version, SameBill: same})
+	done, err := s.confirmReceipt(t.Context(), who.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: version, SameBills: same})
 	if err != nil {
 		return refused(t, err)
 	} else if done.IsAgain {
@@ -228,8 +229,10 @@ func TestWarningsOfReceipt(t *testing.T) {
 	warned := func(id int64) string {
 		w := s.receipt(t, id).Warnings
 		same := "new"
-		if w.SameBill != nil {
-			same = fmt.Sprintf("as %d of %s", w.SameBill.Id, *w.SameBill.ReceivedOn)
+		for i, one := range w.SameBills {
+			if same = fmt.Sprintf("as %d of %s", one.Id, *one.ReceivedOn); i > 0 {
+				t.Errorf("BUY-01/S14 %d is one too many", one.Id)
+			}
 		}
 		return fmt.Sprint(*w.License, " ", w.IsSupplierRetired, " ", same)
 	}
@@ -244,14 +247,14 @@ func TestWarningsOfReceipt(t *testing.T) {
 	d.BillNo = new("MADE-UP 9")
 	equal(t, "BUY-01/S14 of another shop", warned(s.draft(t, 3, d)), "missing false new")
 	// As the owner of the tables, who sees every shop: a transaction of a legal entity would too.
-	found, err := purchasedb.New(pool).SameBill(t.Context(), purchasedb.SameBillParams{Shop: 1, Supplier: 1, BillNo: "MADE-UP 9"})
+	found, err := purchasedb.New(pool).SameBills(t.Context(), purchasedb.SameBillsParams{Shop: 1, Supplier: 1, BillNo: "MADE-UP 9"})
 	equal(t, "BUY-01/S14 the query itself asks for the shop", fmt.Sprint(len(found), err), "0 <nil>")
 	s.licensed(t, pool, 1, "MADE-UP 1", nil)
 	equal(t, "BUY-01/S14 no last day", warned(first), "expiry_unknown false new")
 	run(t, pool, "update purchase.supplier_license set expires_on = '2020-12-31'; update purchase.supplier set retired_at = now(), retired_by = 1")
 	equal(t, "BUY-01/S14 nobody saw it", s.confirm(t, till, next, 1)+rows(t, pool, "select count(*)::text from stock.lot"), "same_bill1")
-	done, err := s.confirmReceipt(t.Context(), till.Actor, next, purchaseapi.GoodsReceiptConfirm{Version: 1, SameBill: &first})
-	equal(t, "BUY-01/S14 it goes on", fmt.Sprint(err, " ", *done.Warnings.License, " ", done.Warnings.IsSupplierRetired, " ", done.Warnings.SameBill.Id), fmt.Sprintf("<nil> expired true %d", first))
+	done, err := s.confirmReceipt(t.Context(), till.Actor, next, purchaseapi.GoodsReceiptConfirm{Version: 1, SameBills: []int64{first}})
+	equal(t, "BUY-01/S14 it goes on", fmt.Sprint(err, " ", *done.Warnings.License, " ", done.Warnings.IsSupplierRetired, " ", done.Warnings.SameBills[0].Id), fmt.Sprintf("<nil> expired true %d", first))
 }
 
 // bothWait runs two at once while hold keeps a lock that both need, and gives their answers in the order of the calls.
@@ -297,6 +300,24 @@ func TestConfirmAtOnce(t *testing.T) {
 
 	got = bothWait(t, pool, "select from org.device_session for update", confirms(till, two), confirms(till, three))
 	equal(t, "BUY-01/S6 one after the other "+got[0]+" "+got[1], rows(t, pool, "select concat(count(*), ' ', count(*) filter (where n = running_no)) from (select running_no, row_number() over (partition by device_code order by running_no) as n from purchase.goods_receipt) x"), "3 3")
+}
+
+func TestThreeOfOneBill(t *testing.T) {
+	s, pool := receiving(t)
+	c, b, a := s.draft(t, 1, bought()), s.draft(t, 2, bought()), s.draft(t, 3, bought()) // the one confirmed last is the oldest draft
+	s.confirm(t, till, a, 1)
+	equal(t, "BUY-01/S14 the second saw the first", strings.HasSuffix(s.confirmSeen(t, till, b, 1, a), "-000002"), true)
+	for _, seen := range [][]int64{nil, {a}, {b}} {
+		_, err := s.confirmReceipt(t.Context(), till.Actor, c, purchaseapi.GoodsReceiptConfirm{Version: 1, SameBills: seen})
+		p, _ := errors.AsType[*problem.Problem](err)
+		equal(t, fmt.Sprint("BUY-01/S14 saw only ", seen), p != nil && p.Code == "same_bill" && strings.Contains(p.Message, "-000001") != slices.Contains(seen, a) && strings.Contains(p.Message, "-000002") != slices.Contains(seen, b), true)
+	}
+	equal(t, "BUY-01/S14 the third did not come in", rows(t, pool, "select count(*)::text from stock.lot"), 2)
+	warned := s.receipt(t, c).Warnings.SameBills
+	equal(t, "BUY-01/S14 it tells both", fmt.Sprint(len(warned), warned[0].Id, warned[1].Id), fmt.Sprint(2, a, b))
+	equal(t, "BUY-01/S14 saw both", strings.HasSuffix(s.confirmSeen(t, till, c, 1, a, b), "-000003"), true)
+	equal(t, "BUY-01/S7 sent again", strings.HasSuffix(s.confirmSeen(t, till, c, 1), "-000003 again"), true)
+	equal(t, "BUY-01/S7 once in stock", rows(t, pool, "select count(*)::text from stock.lot"), 3)
 }
 
 func TestSameBillAtOnce(t *testing.T) {

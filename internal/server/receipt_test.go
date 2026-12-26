@@ -67,7 +67,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 	}{
 		{"BUY-01/S1 without a key", at(1, helper, ""), "POST", list, begin, 400, "", false},
 		{"BUY-01/S1 with something else", at(1, helper, "x"), "POST", list, begin, 400, "", false},
-		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBill":null}},"status":"draft"}`, false},
+		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
 		{"BUY-01/S1 again", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":false,"state"`, false},
 		{"BUY-01/S15 their own draft", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":false`, true},
 		{"BUY-01/S15 the owner sees the cost", at(1, boss, ""), "GET", one, "", 200, `"costs":[43199878]`, true},
@@ -76,17 +76,17 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S15 the draft of another", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":true`, false},
 		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/change", change(2, madeUpBill), 403, `"receipt_of_other"`, false},
 		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/discard", `{"version":2}`, 403, `"receipt_of_other"`, false},
-		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/confirm", `{"version":2,"sameBill":null}`, 403, `"receipt_of_other"`, false},
+		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/confirm", `{"version":2,"sameBills":[]}`, 403, `"receipt_of_other"`, false},
 		{"BUY-01/S15 the list", at(1, helper, ""), "GET", list, "", 200, `{"receipts":[{"billNo":"MADE-UP 2","id":1,"receiptNo":null,"receivedOn":"2026-01-31","status":"draft","supplierName":"สมมติ ค้าส่ง"}]}`, false},
 		{"BUY-01/S16 another shop", at(2, 4, ""), "GET", one, "", 404, `"receipt_not_found"`, false},
 		{"BUY-01/S16 another shop", at(2, 4, ""), "GET", list, "", 200, `{"receipts":[]}`, false},
 		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/change", change(2, madeUpBill), 404, `"receipt_not_found"`, false},
-		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/confirm", `{"version":2,"sameBill":null}`, 404, `"receipt_not_found"`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/confirm", `{"version":2,"sameBills":[]}`, 404, `"receipt_not_found"`, false},
 		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/discard", `{"version":2}`, 404, `"receipt_not_found"`, false},
 
 		{"BUY-01/S15 one of their own", at(1, helper, nextKey), "POST", list, begin, 200, `{"id":3,"isNew":true,"state"`, false},
-		{"BUY-01/S15 they confirm it", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBill":null}`, 200, `"isAgain":false,"receiptNo":"RC-`, false},
-		{"BUY-01/S7 BUY-01/S15 again", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBill":null}`, 200, `"isAgain":true,"receiptNo":"RC-`, false},
+		{"BUY-01/S15 they confirm it", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBills":[]}`, 200, `"isAgain":false,"receiptNo":"RC-`, false},
+		{"BUY-01/S7 BUY-01/S15 again", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBills":[]}`, 200, `"isAgain":true,"receiptNo":"RC-`, false},
 		{"BUY-01/S15 confirmed", at(1, helper, ""), "GET", "/api/goods-receipts/3", "", 200, `"isMoneyHidden":true`, false},
 		{"BUY-01/S15 confirmed, the owner", at(1, boss, ""), "GET", "/api/goods-receipts/3", "", 200, `"costs":[43199878]`, true},
 		{"BUY-01/S15 the lots", at(1, helper, ""), "GET", "/api/products/1/lots", "", 200, `"sellable":100`, false},
@@ -137,9 +137,9 @@ func TestBaseUnitOfReceivedGoods(t *testing.T) {
 	exec(madeUpGoods)
 	says("BUY-01/S18", at(1, boss, firstKey), "/api/goods-receipts", `{"details":`+madeUpBill+`}`, http.StatusOK, "")
 	says("BUY-01/S18 renamed first", c.as(boss), product, rename(1, "เม็ด", "แผง"), http.StatusNoContent, "")
-	says("BUY-01/S18 renamed first", at(1, boss, ""), confirm, `{"version":1,"sameBill":null}`, http.StatusUnprocessableEntity, `"details.lines.0.unitId"`)
+	says("BUY-01/S18 renamed first", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `"details.lines.0.unitId"`)
 	says("BUY-01/S18 saved again", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+madeUpBill+`}`, http.StatusOK, `"now":{"baseUnit":"แผง","unitFactor":10,"unitId":2,"unitName":"กล่อง"},"was":{"baseUnit":"เม็ด"`)
-	says("BUY-01/S18 nobody saw the new name", at(1, boss, ""), confirm, `{"version":1,"sameBill":null}`, http.StatusUnprocessableEntity, `ตอนคีย์หน่วยเป็น กล่อง (10 เม็ด) ตอนนี้เปลี่ยนเป็น กล่อง (10 แผง)`)
+	says("BUY-01/S18 nobody saw the new name", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `ตอนคีย์หน่วยเป็น กล่อง (10 เม็ด) ตอนนี้เปลี่ยนเป็น กล่อง (10 แผง)`)
 	says("BUY-01/S18 seen", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+strings.Replace(madeUpBill, "เม็ด", "แผง", 1)+`}`, http.StatusOK, `"unitChanges":[],"version":2`)
 
 	// The receipt goes first and stops at its line, so that the new name comes in the middle of it. Each request has read who
@@ -173,7 +173,7 @@ func TestBaseUnitOfReceivedGoods(t *testing.T) {
 		status, text := c.send(t, who, "POST", path, body)
 		answers <- fmt.Sprint(path, " ", status, " ", text)
 	}
-	go ask(at(1, boss, ""), confirm, `{"version":2,"sameBill":null}`)
+	go ask(at(1, boss, ""), confirm, `{"version":2,"sameBills":[]}`)
 	waiting(1)
 	go ask(in(2, 4), product, rename(2, "เม็ด", "ขวด")) // from another shop: one person does one thing at a time
 	waiting(2)
