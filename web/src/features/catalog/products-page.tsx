@@ -10,6 +10,7 @@ import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { ProductDialog } from './product-dialog'
 import { SellStatus } from './sell-status'
+import { useFocusKept } from './use-focus-kept'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
 /** Long enough that a word is typed in one go, and too short to be noticed. */
@@ -24,6 +25,7 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
   const [open, setOpen] = useState<ProductToSell>()
   const opener = useRef<Element>(null)
   const said = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(said)
   useEffect(() => {
     const timer = setTimeout(() => setQ(typed.trim()), pause)
     return () => clearTimeout(timer)
@@ -32,7 +34,7 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
   const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
-  const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+  const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListProductsQueryKey(), 'pages', asked],
     queryFn: ({ pageParam, signal }) => loaded(listProducts({ ...asked, ...(pageParam && { page: pageParam }) }, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: '',
@@ -48,14 +50,17 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
   const wrongWords = wrong?.find(({ field }) => field === 'q')?.message
   const isSearching = isPlaceholderData || typed.trim() !== q
 
-  /** The button that was pressed may be gone after that. */
-  async function load(more: boolean) {
+  // After a change the row may not be in the list any more, and what it said when it was opened may be old.
+  const openRow = open && rows?.find(({ id }) => id === open.id)
+  const isCurrent = !!openRow && !isRefetching && (!error || isFetchNextPageError)
+
+  function load(more: boolean) {
+    keepFocus()
     // A page that cannot be opened any more: the list begins anew.
-    const { error: failed, data: now } = await (more && !wrong ? fetchNextPage() : refetch())
-    if (!failed && !(more && now?.pages.at(-1)?.next)) said.current?.focus()
+    void (more && !wrong ? fetchNextPage() : refetch())
   }
   const problem = error && !wrongWords && (
-    <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void load(isFetchNextPageError)}>ลองใหม่</Button>}>
+    <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => load(isFetchNextPageError)}>ลองใหม่</Button>}>
       {isFetchNextPageError ? 'โหลดรายการต่อไปไม่ได้ ที่เห็นอยู่ยังไม่ครบ' : rows ? 'โหลดรายการล่าสุดไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดรายการสินค้าไม่ได้'}
     </Notice>
   )
@@ -74,9 +79,8 @@ export function ProductsPage({ title, mayEdit }: { title: string; mayEdit: boole
       {rows?.length === 0 && !isSearching && !error && <Nothing isFiltered={!!(q || kind || status)} />}
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
-      {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => void load(true)}>ดูเพิ่ม</Button></div>}
-      {/* After a change the row may not be in the list any more. */}
-      {open && <ProductDialog key={open.id} row={open} mayEdit={mayEdit} focusAfter={() => (opener.current?.isConnected ? true : said.current)} onClose={() => setOpen(undefined)} />}
+      {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} focusAfter={() => (opener.current?.isConnected ? true : said.current)} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }
@@ -100,7 +104,7 @@ const columns = column.columns([
       {(nameTh || genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[nameTh, genericName].filter(Boolean).join(' · ')}</span>}
     </span>
   ) }),
-  column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original)}</span>}</> }),
+  column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),
   column.accessor('baseUnit', { header: 'หน่วยฐาน' }),
   column.accessor('storagePlace', { header: () => <span className="inline-block md:min-w-14">ที่เก็บ</span>, cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
   column.display({ id: 'status', header: () => <span className="whitespace-nowrap">สถานะ</span>, cell: ({ row: { original } }) => <SellStatus product={original} className="max-md:justify-end" /> }),

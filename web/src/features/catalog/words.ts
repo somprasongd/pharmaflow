@@ -22,8 +22,11 @@ export const statuses: Options<ProductStatus | ''> = [
 const textIn = (options: Options, code: string | null) => (code ? options.find(([each]) => each === code)?.[1] ?? code : UNKNOWN)
 
 export const kindOf = ({ kind }: Pick<ProductToSell, 'kind'>) => textIn(kinds, kind)
-/** Only a drug has one, so for another kind it is not unknown. */
-export const legalClassOf = ({ kind, legalClass }: Pick<ProductToSell, 'kind' | 'legalClass'>) => (kind && kind !== 'drug' ? 'ไม่ใช่ยา' : textIn(legalClasses, legalClass))
+/** Only a drug has one, so for another kind it is not unknown. But "not a drug" is said only of a kind that this page knows, and not while a pharmacist has to look at it. */
+export function legalClassOf({ kind, legalClass }: Pick<ProductToSell, 'kind' | 'legalClass'>, cannotSellBecause: CannotSell[]) {
+  if (legalClass || kind === 'drug' || !kinds.some(([each]) => each === kind)) return textIn(legalClasses, legalClass)
+  return cannotSellBecause.some((code) => code === 'named_like_drug' || code === 'not_confirmed') ? 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา' : 'ไม่ใช่ยา'
+}
 
 export type Reason = { text: string; /** Something about the product is not known. */ isUnknown?: true }
 const reasons: Record<CannotSell, Reason> = {
@@ -42,8 +45,9 @@ export function whyNot({ canSell, cannotSellBecause }: Pick<ProductToSell, 'canS
   return canSell || why.length > 0 ? why : [{ text: 'ไม่ทราบเหตุผล', isUnknown: true }]
 }
 
-/** 125 mg ต่อ 5 mL, or per one of the base unit. */
+/** 125 mg ต่อ 5 mL, or per one of the base unit. A percentage is no amount in one tube, so it stands alone. */
 export function strengthOf({ strength, strengthUnit, perAmount, perUnit }: ProductIngredient, baseUnit: string) {
+  if (strength && !perAmount && strengthUnit?.includes('%')) return `${strength} ${strengthUnit}`
   return strength ? `${strength} ${strengthUnit ?? ''} ต่อ ${perAmount ? `${perAmount} ${perUnit ?? ''}` : `1 ${baseUnit}`}` : `ความแรง${UNKNOWN}`
 }
 
