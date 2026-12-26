@@ -234,6 +234,7 @@ func TestWhatCanBeSold(t *testing.T) {
 
 	check("PRD-03/S3", add(t, s, owner, false, bare(nil)), "[kind_unknown] true")
 	check("PRD-03/S8", add(t, s, owner, false, bare(ptr("food"))), "[] true")
+	check("PRD-03/S5", add(t, s, owner, false, drug()), "[not_confirmed] true")
 	id := add(t, s, owner, false, bare(ptr("drug")))
 	check("PRD-03/S4", id, "[legal_class_unknown not_confirmed] true")
 	must(change(t, s, owner, id, false, func(d *details) { d.LegalClass = ptr("general") }))
