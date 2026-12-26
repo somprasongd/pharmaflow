@@ -75,7 +75,7 @@ const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|g
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 /** Whether a web test can see a file. The other tools are left out: they have tests of their own. */
-export const seenByWeb = (f) => web(f) || /^api\//.test(f) || f === 'DESIGN.md' || /^tools\/web-(tests|reporter)\.mjs$/.test(f) || (!known(f) && !unread(f) && !runsSteps(f))
+export const seenByWeb = (f) => web(f) || /^api\//.test(f) || /^tools\/(web-tests|web-reporter|run)\.mjs$/.test(f) || (!known(f) && !unread(f) && !runsSteps(f))
 
 /**
  * The tests of the tools that read nothing of what a change has changed. Main passed them with the same files. They

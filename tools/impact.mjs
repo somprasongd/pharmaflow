@@ -1,6 +1,5 @@
 // What a change touches, and so what has to be tested (docs/design/11-ai-sdlc.md section 5).
-// Go picks its own tests through its cache, and the web tests all run every time. This file
-// decides the rest: which gates run, which screens, and how risky the change is.
+// Which gates and which Go tests run, which screens, and how risky the change is. steps.mjs decides about the web tests.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
@@ -72,7 +71,7 @@ export function impact(changed, { goImports, webImports }) {
     full,
     generate: full || changed.some((f) => isSource(f) || isGenerated(f)),
     build: full || code.some(isWeb),
-    // Every web test runs either way.
+    // Only what the gate writes about them: every web test runs, or none (steps.mjs).
     web: full ? 'all' : 'none',
     screens: { all: [...all].sort(), smoke: [...smoke].sort() },
     risk: unknown.length || changed.some(isHighRisk) ? 'high' : code.length ? 'normal' : 'low',
@@ -149,7 +148,12 @@ export function readGoPackages(root) {
   }
   for (const f of globSync('{cmd,internal,db,web}/**/*_test.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))) {
     const dir = posix.dirname(f)
-    for (const [, path] of readFileSync(`${root}/${f}`, 'utf8').matchAll(/["`]((?:\.\.\/)*\.\.(?:\/[^"`]*)?)["`]/g)) found.get(dir)?.names.add(posix.join(dir, path))
+    for (const [, path] of readFileSync(`${root}/${f}`, 'utf8').matchAll(/["`]((?:\.\.\/)*\.\.(?:\/[^"`]*)?)["`]/g)) {
+      const name = posix.join(dir, path).replace(/(.)\/$/, '$1')
+      // Only dots is a wrong name that a test tries out, unless it is the whole repository.
+      // dbtest puts the names of files together, and only of packages that it imports.
+      if (/[^./]/.test(path) || (name === '.' && dir !== 'internal/platform/db/dbtest')) found.get(dir)?.names.add(name)
+    }
   }
   return found
 }
@@ -158,8 +162,6 @@ const isIn = (name, f) => name === f || name === '.' || f.startsWith(`${name.rep
 /** Whether a test in Go names the file, or a folder that it is in. */
 export const namedInGo = (packages) => (f) => [...packages.values()].some(({ names }) => [...names].some((n) => isIn(n, f)))
 
-// Its tests put together the names of files, and only of packages that they import.
-const namesItsOwn = ['internal/platform/db/dbtest']
 
 /**
  * The Go packages whose tests can see the change, or 'all'. A test file is seen by its own package only. Other code is
@@ -169,10 +171,10 @@ export function goPackages(changed, packages) {
   const seen = new Set()
   const code = new Set()
   for (const f of changed) {
-    const readers = [...packages].filter(([dir, { names }]) => !namesItsOwn.includes(dir) && [...names].some((n) => isIn(n, f))).map(([dir]) => dir)
+    const readers = [...packages].filter(([, { names }]) => [...names].some((n) => isIn(n, f))).map(([dir]) => dir)
     readers.forEach((dir) => seen.add(dir))
     // What every Go test is built or run with, whoever else names it.
-    if (/^go\.(mod|sum)$|^tools\/(test|go-results)\.mjs$/.test(f)) return 'all'
+    if (/^go\.(mod|sum)$|^tools\/(test|go-results|run)\.mjs$/.test(f)) return 'all'
     // The tools have tests of their own, and what the web shows is not in a Go test: they serve files of their own.
     if (/^tools\//.test(f) || (isWeb(f) && !f.endsWith('.go'))) continue
     const own = isDoc(f) ? undefined : packageOf(f, packages)
