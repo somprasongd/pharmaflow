@@ -18,6 +18,8 @@ import { inTime, loaded, resultOf, searchFor } from './words'
 type ProductFormProps = {
   /** As it was when the form opened. Nothing: add one. */
   product?: Product
+  /** Of a new one: what somebody searched for before that. */
+  start?: Partial<ProductDetails>
   /** It may go while the form is open. What was typed stays to be seen. */
   mayEdit: boolean
   /** Then saving also confirms the kind, the legal class and the ingredients (decided by the owner, 26 Dec 2026). */
@@ -29,11 +31,12 @@ type ProductFormProps = {
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean }
 
-export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
+export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
   const client = useQueryClient()
   const choices = useChoices()
   const [seen, setSeen] = useState(product)
-  const [draft, setDraft] = useState(product?.details ?? emptyDetails)
+  const [blank] = useState({ ...emptyDetails, ...start })
+  const [draft, setDraft] = useState(product?.details ?? blank)
   const [errors, setErrors] = useState<Errors>({})
   const [message, setMessage] = useState<Message>()
   const [busy, setBusy] = useState(false)
@@ -46,7 +49,7 @@ export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }
   const sentName = useRef('')
   const form = useRef<HTMLFormElement>(null)
   const said = useRef<HTMLDivElement>(null)
-  const isDirty = isChanged(draft, seen?.details ?? emptyDetails)
+  const isDirty = isChanged(draft, seen?.details ?? blank)
   const [mayStillConfirm, refuse] = useMayConfirm(mayClassify)
   const mayConfirm = mayEdit && mayStillConfirm
   /** The form said that saving confirms. When that changes, somebody reads it before anything is sent. */

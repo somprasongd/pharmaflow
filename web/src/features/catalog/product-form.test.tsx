@@ -90,6 +90,8 @@ async function pickIngredient(name: string) {
   await push(name)
 }
 const [add, save, leave, change] = ['เพิ่มสินค้า', 'บันทึกสินค้า', 'ไม่บันทึก', 'แก้ข้อมูลสินค้า']
+/** The form is behind the search of the central data. */
+const begin = async () => { await push(add); await push('พิมพ์เอง') }
 async function openChange(rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}, mayClassify = false) {
   product = made(details, rest)
   const show = await open(true, mayClassify)
@@ -102,7 +104,7 @@ const mustConfirm = 'บันทึกแล้วต้องให้เภ�
 
 test('PRD-03/S22 the form starts with nothing chosen, and what is left empty is not known', async () => {
   await open()
-  await push(add)
+  await begin()
   expect(['ชนิด', 'หน่วยฐาน', 'ชื่ออังกฤษ'].map((label) => field(label).value)).toEqual(['', '', ''])
   expect(field('ชนิด').querySelector('option')?.textContent).toBe('ไม่ทราบ')
   expect([labels().some((each) => each.startsWith('ประเภทตามกฎหมาย')), radios(), find<HTMLDetailsElement>('form details').open]).toEqual([false, ['ครบแล้ว', 'รู้ไม่ครบ', 'ไม่ทราบ*', 'ไม่มีตัวยา'], false])
@@ -218,7 +220,7 @@ test('PRD-03/S25 a drug that nobody confirmed still waits for a pharmacist witho
   await push(leave)
   await push('ทิ้งที่พิมพ์ไว้')
   await push('ปิด')
-  await push(add)
+  await begin()
   expect([text().includes('ขายไม่ได้จนกว่าจะระบุชนิด'), text().includes('และเภสัชกรยืนยัน')]).toEqual([true, false])
 })
 
@@ -247,7 +249,7 @@ test('PRD-03/S26 a pharmacist who saves confirms, and sees what before that', as
 
 test('PRD-03/S26 without a kind or a legal class a pharmacist saves without confirming, and it says why', async () => {
   await open(true, true)
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   expect(text()).toContain('ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุชนิด')
   await type('ชนิด', 'drug')
@@ -258,7 +260,7 @@ test('PRD-03/S26 without a kind or a legal class a pharmacist saves without conf
 
 test('PRD-03/S26 what a pharmacist adds is sent as confirmed, and only the server says whether it is', async () => {
   await open(true, true)
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut Food')
   await type('ชนิด', 'food')
   expect(text()).toContain(confirming)
@@ -300,7 +302,7 @@ test('PRD-03/S26 a kind that this page does not know is not called "not a drug"'
 test.each(['add', 'change'])('PRD-03/S35 after an %s that has the name of a drug it says that nothing is confirmed, and a second look confirms', async (how) => {
   if (how === 'add') {
     await open(true, true)
-    await push(add)
+    await begin()
     await type('หน่วยฐาน', 'ซอง')
     await type('ชนิด', 'food')
   } else await openChange({}, { kind: 'food', legalClass: null }, true)
@@ -357,7 +359,7 @@ test('PRD-03/S26 when the right to classify goes, nothing is confirmed, and it c
 
 test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')], ['503', refused(503, 'busy', 'ระบบไม่ว่าง')]])('PRD-03/S27 after %s it may be there already, so it is looked for before it is added again', async (_, reply) => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   replies = [reply]
   await push(add)
@@ -376,7 +378,7 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
 
 test('PRD-03/S27 after no answer, closing the form does not say that nothing was added', async () => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   replies = ['no answer']
   await push(add)
@@ -400,7 +402,7 @@ test('PRD-03/S27 after no answer, closing the form does not say that nothing was
 
 test('PRD-03/S27 a second press while it is sent does nothing', async () => {
   await open()
-  await push(add)
+  await begin()
   await act(async () => { button(add).click(); button(add).click() })
   await settle()
   expect(sent).toHaveLength(1)
@@ -452,7 +454,7 @@ test('PRD-03/S29 it asks before what was typed is thrown away', async () => {
 
 test('PRD-03/S30 who may add opens what they added, and others have no button', async () => {
   await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   await push(add)
   expect([dialogs(), text().includes('เพิ่มแล้ว'), names().includes('เปิดขายในสาขานี้')]).toEqual([1, true, true])
@@ -468,7 +470,7 @@ test('PRD-03/S30 without the right there is no button to add or change', async (
 
 test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not sent', async () => {
   const show = await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   await show(false)
   await push(add)
@@ -477,7 +479,7 @@ test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not
 
 test('PRD-03/S30 when the right goes while it is sent, it says what came of it', async () => {
   const show = await open()
-  await push(add)
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut')
   let release: ((reply: Reply) => void) | undefined
   const held = () => { replies = [new Promise((done) => { release = done })] }
@@ -511,7 +513,7 @@ const fact = (name: string) => [...document.querySelectorAll('dt')].find((each) 
 
 test('PRD-03/S30 what was just added is not called "not a drug" while the server has not said so', async () => {
   await open()
-  await push('เพิ่มสินค้า')
+  await begin()
   await type('ชื่ออังกฤษ', 'Sommut Food')
   await type('ชนิด', 'food')
   await type('หน่วยฐาน', 'ซอง')

@@ -9,8 +9,8 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { CentralItems } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
-import { ProductForm } from './product-form'
 import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
@@ -83,7 +83,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(undefined); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <ProductForm mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setIsAdding(false)} onSaved={(id, details, asConfirmed) => {
+      {isAdding && <CentralItems mayEdit={mayEdit} mayClassify={mayClassify} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
         setIsAdding(false)
         setAdded({ text: 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย', asConfirmed })
         // Until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here.
