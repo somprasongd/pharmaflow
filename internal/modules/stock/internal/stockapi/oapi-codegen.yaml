@@ -1,0 +1,8 @@
+package: stockapi
+output: internal/modules/stock/internal/stockapi/stockapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [stock]
