@@ -466,6 +466,35 @@ test('PRD-03/S28 after no answer it is loaded first, and says when it was saved 
   expect([sent.length, text().includes('ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว')]).toEqual([1, true])
 })
 
+test.each<[string, () => Promise<void>, () => Promise<void>, Partial<ProductDetails>, string]>([
+  ['a name', () => type('ชื่อไทย', 'ชื่อใหม่'), () => type('ชื่อไทย', 'ชื่อเดิม'), { nameTh: 'ชื่อใหม่' }, 'ชื่อไทย ตอนนี้: ชื่อใหม่ · ที่คุณพิมพ์: ชื่อเดิม'],
+  ['the ingredients', () => type('ความแรง', '10'), () => type('ความแรง', '5'), { ingredients: [{ ...one, strength: '10' }] }, 'ที่คุณพิมพ์: ครบแล้ว, Made-up A 5'],
+])('PRD-03/S37 %s that is as before again after a lost answer is still what somebody typed', async (_, first, back, there, line) => {
+  await openChange({}, { nameTh: 'ชื่อเดิม' })
+  await first()
+  replies = ['no answer']
+  await push(save)
+  await back()
+  product = made({ nameTh: 'ชื่อเดิม', manufacturer: 'โรงงานใหม่', ...there }, { version: 4 })
+  await push('โหลดค่าตอนนี้')
+  expect(text()).toContain(line)
+  expect(text()).not.toContain('ไม่ต้องบันทึกอีก')
+  await push(save)
+  expect(sent[1]?.body).toEqual({ version: 4, confirm: false, details: { ...drug, nameTh: 'ชื่อเดิม', manufacturer: 'โรงงานใหม่' } })
+})
+
+test('PRD-03/S37 it does not go on saying that nothing differs after the next letter', async () => {
+  await openChange()
+  await type('ชื่อไทย', 'สมมติ')
+  replies = ['no answer']
+  await push(save)
+  product = made({ nameTh: 'สมมติ' }, { version: 4 })
+  await push('โหลดค่าตอนนี้')
+  expect(text()).toContain('ไม่ต้องบันทึกอีก')
+  await type('ชื่อไทย', 'สมมติ ใหม่')
+  expect(text()).not.toContain('ไม่ต้องบันทึกอีก')
+})
+
 test('PRD-03/S29 it asks before what was typed is thrown away', async () => {
   await openChange()
   await push(leave)

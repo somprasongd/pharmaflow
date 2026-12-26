@@ -29,7 +29,7 @@ type ProductFormProps = {
   onCancel: () => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
-type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean }
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean; /** Only true until the next change here. */ isSame?: boolean }
 
 export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
   const client = useQueryClient()
@@ -37,6 +37,8 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const [seen, setSeen] = useState(product)
   const [blank] = useState({ ...emptyDetails, ...start })
   const [draft, setDraft] = useState(product?.details ?? blank)
+  /** The fields that somebody changed here, also when that is the old value again. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [errors, setErrors] = useState<Errors>({})
   const [message, setMessage] = useState<Message>()
   const [busy, setBusy] = useState(false)
@@ -132,11 +134,12 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     try {
       if (seen) {
         const now = await loadProduct(seen.id, inTime())
-        const { merged, lines } = merge(draft, seen.details, now.details, choices.data)
+        const { merged, lines } = merge(draft, touched, seen.details, now.details, choices.data)
         setSeen(now)
         setIsUnsure(false)
         setDraft(merged)
-        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) || (confirm && !now.checkedAt) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines: [...unitsChanged(seen, now), ...lines] })
+        const isSame = !isChanged(merged, now.details) && !(confirm && !now.checkedAt)
+        return setMessage({ kind: 'warn', isSame, title: isSame ? 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก' : 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก', lines: [...unitsChanged(seen, now), ...lines] })
       }
       const q = searchFor(sentName.current)
       // Also what this shop does not sell yet: a new product is there.
@@ -151,7 +154,11 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     }
   })
 
-  const put = (part: Partial<ProductDetails>) => setDraft((old) => ({ ...old, ...part }))
+  function put(part: Partial<ProductDetails>) {
+    setTouched((old) => new Set([...old, ...Object.keys(part)]))
+    setMessage((old) => (old?.isSame ? undefined : old))
+    setDraft((old) => ({ ...old, ...part }))
+  }
   // The errors of the other rows would stand at the wrong one.
   const remove = (at: number) => { setErrors({}); put({ ingredients: draft.ingredients.filter((_, each) => each !== at) }) }
   const close = () => { if (!running.current) { if (isDirty || isUnsure) setAsking('leave'); else onCancel() } }

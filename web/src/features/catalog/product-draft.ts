@@ -53,13 +53,13 @@ export function barcodesToScan(typed: ProductDetails, seen?: ProductSeen): strin
   return count === 0 ? undefined : `บาร์โค้ด${count ? `ทั้ง ${count} เลข` : 'ทุกเลข'}ของสินค้านี้ต้องยิงยืนยันใหม่`
 }
 
-/** What somebody typed stays, and everything else is as it is now. lines: what changed meanwhile, and where the form differs from it. */
-export function merge(typed: ProductDetails, before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
+/** What somebody touched stays, also when it is the old value again, and everything else is as it is now. lines: what changed meanwhile, and where the form differs from it. */
+export function merge(typed: ProductDetails, touched: ReadonlySet<string>, before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
   const [mine, old, current] = [clean(typed), clean(before), clean(now)]
   let merged = current
   const lines: string[] = []
   for (const { label, of, inWords } of parts) {
-    const isMine = !same(of(mine), of(old)) && !same(of(mine), of(current))
+    const isMine = Object.keys(of(mine)).some((key) => touched.has(key)) && !same(of(mine), of(current))
     if (isMine) merged = { ...merged, ...of(mine) }
     if (isMine || !same(of(old), of(current))) lines.push(`${label} ตอนนี้: ${inWords(current, choices)}${isMine ? ` · ที่คุณพิมพ์: ${inWords(mine, choices)}` : ''}`)
   }
