@@ -42,8 +42,8 @@ argument-hint: "[เลข issue]"
 - เพิ่มคำขอใน api/openapi.yaml ที่ใครก็เรียกได้ หรือใช้แค่เครื่องหรือคนที่เข้าใช้แล้ว: ลงรายการพร้อมเหตุผลใน internal/server/exceptions_test.go ที่ TestWhatIsOpen อ่าน
 - แก้ api/openapi.yaml: ค้นทุกการทดสอบที่ใช้คำขอนั้น รวม internal/server แล้วรันตัวที่เจอ
 - แก้ Go: รัน lint เฉพาะแพ็กเกจที่แก้ ทั้ง windows และ linux ด้วยคำสั่งข้างล่าง
-- เพิ่ม migration: รัน go test ./internal/platform/jobs/schema -run TestMakeTheTables ซึ่งลองถอยกลับด้วย
-- เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรันใน web/ ด้วย npx vitest run src/samples src/ui
+- เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน go test นั้นตรง ๆ
+- เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรันใน web/ ด้วย npx vitest run --fsModuleCache=false src/samples src/ui
 - เลขสมมติ 13 หลัก เช่น บาร์โค้ด ขึ้นต้นด้วย 0 หรือ 9 ขึ้นต้นด้วย 1–8 อาจตรงสูตรเลขประจำตัวประชาชนและด่านไม่ผ่าน
 - ก่อน commit ทุกครั้ง รันคำสั่งตรวจของที่ห้ามเผยแพร่ข้างล่าง ไม่รอถึงด่าน เพราะด่านอ่านทุก commit แก้ทีหลังต้องรวม commit ใหม่
 ```
