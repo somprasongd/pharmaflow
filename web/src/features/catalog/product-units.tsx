@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { BarcodePlace, FieldProblem, ProductBarcode, ProductUnit } from '@/api/api.gen.schemas'
 import { changeProductUnit, addProductUnit, removeProductBarcode, retireProductUnit } from '@/api/catalog'
@@ -61,12 +61,12 @@ function Barcodes({ of: { barcodes }, isBusy, onRemove }: { of: ProductUnit; isB
 export type Scanned = { done: string } | { wrong: string } | { at: BarcodePlace }
 type UnitFormsProps = {
   asking: UnitAsk & { seen: ProductSeen }
-  /** Then a change of the units does not take back what a pharmacist confirmed. */
+  /** Then a change of the units only takes back what another pharmacist confirmed. */
   mayConfirm: boolean
   onSend: (request: Promise<{ status: number; data: unknown }>, done: string, typed?: string) => Promise<FieldProblem[] | undefined>
   onScan: (unit: ProductUnit, code: string) => Promise<Scanned | undefined>
-  /** Opens the product that has the number. Gives what is wrong when that cannot be done. */
-  onOpenOther: (code: string) => Promise<string | undefined>
+  /** Opens the product that has the number, when that is still wanted by then. Gives what is wrong when it cannot be done. */
+  onOpenOther: (code: string, isWanted: () => boolean) => Promise<string | undefined>
   onCancel: () => void
 }
 
@@ -96,11 +96,11 @@ function UnitForm({ seen, unit, mayConfirm, onSend, onCancel }: Pick<UnitFormsPr
   const [name, setName] = useState(unit?.name ?? '')
   const [typed, setTyped] = useState(`${unit?.factor ?? ''}`)
   const [wrong, setWrong] = useState<FieldProblem[]>([])
-  const { id, version, checkedAt, details: { baseUnit, kind, tradeName } } = seen
+  const { id, version, checkedAt, checkedBy, details: { baseUnit, kind, tradeName } } = seen
   const factor = countOf(typed)
   const isAnother = !!unit && !!factor && factor !== unit.factor
   // The name too: with two names swapped, each says what the other held.
-  const isUnchecked = (!unit || isAnother || name.trim() !== unit.name) && kind === 'drug' && !!checkedAt && !mayConfirm
+  const isUnchecked = (!unit || isAnother || name.trim() !== unit.name) && kind === 'drug' && !!checkedAt
 
   async function send() {
     if (factor === null || factor === undefined) return setWrong([{ field: 'factor', message: 'ใส่จำนวนเต็มตั้งแต่ 2 ไม่ต้องใส่จุลภาค' }])
@@ -121,7 +121,7 @@ function UnitForm({ seen, unit, mayConfirm, onSend, onCancel }: Pick<UnitFormsPr
             {unit.barcodes.length > 0 && <p>บาร์โค้ด {unit.barcodes.length} เลขย้ายตามมา แต่ใช้ขายไม่ได้จนกว่าจะยิงกล่องยืนยันใหม่ทีละเลข</p>}
           </Notice>
         )}
-        {isUnchecked && <Notice kind="warn" title="บันทึกแล้วยานี้จะกลับไปขึ้นว่า “ยังไม่ตรวจ”">เภสัชกรยืนยันตามชื่อหน่วยและตัวคูณเดิมไว้ ต้องให้เภสัชกรดูและยืนยันใหม่ การแก้นี้ไม่ทำให้หยุดขาย</Notice>}
+        {isUnchecked && <Notice kind="warn" title={`${mayConfirm ? 'ถ้าคนที่ยืนยันยานี้ไว้ไม่ใช่คุณ ' : ''}บันทึกแล้วยานี้จะกลับไปขึ้นว่า “ยังไม่ตรวจ”`}>{checkedBy ?? UNKNOWN} ยืนยันไว้ตามชื่อหน่วยและตัวคูณเดิม {mayConfirm ? 'คนอื่นแก้แล้วต้องดูและยืนยันใหม่' : 'ต้องให้เภสัชกรดูและยืนยันใหม่'} การแก้นี้ไม่ทำให้หยุดขาย</Notice>}
       </Form>
     </ConfirmDialog>
   )
@@ -138,15 +138,24 @@ function ScanDialog({ seen, unit, onScan, onOpenOther, onClose }: ScanDialogProp
   /** What is on its way. The state only changes with the next render, which is too late for a second Enter. */
   const sending = useRef<string>(undefined)
   const body = useRef<HTMLDivElement>(null)
+  /** The number whose product somebody waits for. A new scan or a closed dialog ends that. */
+  const opening = useRef<string>(undefined)
+  useEffect(() => () => { opening.current = undefined }, [])
+
+  function toField() {
+    const input = body.current?.querySelector('input')
+    input?.focus()
+    input?.select() // the next scan takes its place
+    return input
+  }
 
   async function bind() {
-    const input = body.current?.querySelector('input')
+    const input = toField()
     if (!input) return
     const code = input.value.trim()
-    input.focus()
-    input.select() // the next scan takes its place
+    opening.current = undefined
     if (sending.current !== undefined) {
-      if (code && code !== sending.current) setError('เลขนี้ยังไม่ได้ผูก เพราะกำลังบันทึกเลขก่อน ยิงอีกครั้ง')
+      if (code && code !== sending.current) setError(`${code}: ยังไม่ได้ผูก เพราะกำลังบันทึกเลขก่อน ยิงอีกครั้ง`)
       return
     }
     setResult(undefined)
@@ -158,15 +167,23 @@ function ScanDialog({ seen, unit, onScan, onOpenOther, onClose }: ScanDialogProp
     sending.current = undefined
     setBusy(false)
     if (!is) return
-    if ('wrong' in is) return setError((later) => later ?? is.wrong)
+    if ('wrong' in is) return setError((later) => (later ? `${code}: ${is.wrong} · ${later}` : is.wrong))
     setResult({ code, is })
     if (input.value.trim() === code) input.value = ''
+  }
+  async function openOther(code: string) {
+    opening.current = code
+    const problem = await onOpenOther(code, () => opening.current === code)
+    if (!problem) return
+    setError(problem)
+    toField()
   }
   const at = result && 'at' in result.is ? result.is.at : undefined
   const close = () => { if (sending.current === undefined) onClose() }
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent>
+      {/* A scan is not lost when the focus is on a button or on nothing: its first key goes to the field, and the rest with it. */}
+      <DialogContent onKeyDown={({ key, target, ctrlKey, metaKey, altKey }) => { if (key.length === 1 && key !== ' ' && !ctrlKey && !metaKey && !altKey && !(target instanceof HTMLInputElement)) toField() }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">กำลังยิงเข้าหน่วย: {words}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
@@ -181,7 +198,7 @@ function ScanDialog({ seen, unit, onScan, onOpenOther, onClose }: ScanDialogProp
           }} />
           <p role="status" className="font-semibold wrap-anywhere empty:absolute">{busy ? 'กำลังบันทึก…' : result && 'done' in result.is && result.is.done}</p>
           {at && result && (
-            <Notice kind="block" title={`ยังไม่ได้ผูก ${result.code} เพราะเลขนี้ใช้อยู่แล้ว`} actions={at.productId !== seen.id && <Button variant="outline" onClick={async () => { const problem = await onOpenOther(result.code); if (problem) setError(problem) }}>เปิดดู {at.tradeName}</Button>}>
+            <Notice kind="block" title={`ยังไม่ได้ผูก ${result.code} เพราะเลขนี้ใช้อยู่แล้ว`} actions={at.productId !== seen.id && <Button variant="outline" onClick={() => void openOther(result.code)}>เปิดดู {at.tradeName}</Button>}>
               <p className="wrap-anywhere">อยู่ที่ {at.productId === seen.id ? `หน่วย ${at.unit} ของสินค้านี้` : `${at.tradeName} หน่วย ${at.unit}`}</p>
               <p>ถ้าผูกผิด ให้ถอดออกจากหน่วยนั้นก่อน</p>
             </Notice>

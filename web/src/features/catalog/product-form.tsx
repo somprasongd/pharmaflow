@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { IngredientPicker } from './ingredient-picker'
-import { clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, warningOf } from './product-draft'
+import { barcodesToScan, clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, unitsChanged, warningOf } from './product-draft'
 import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
 import { loadProduct, useChoices, type ProductSeen } from './queries'
 import { useMayConfirm } from './use-may-confirm'
@@ -63,6 +63,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const cannotConfirm = missing ? `ยังไม่ระบุ${missing}` : seen && !seen.units ? 'ไม่ทราบหน่วยและตัวคูณของสินค้านี้ โหลดไม่ได้' : undefined
   const confirm = mayConfirm && !cannotConfirm
   const warning = confirm ? undefined : warningOf(draft, seen)
+  const toScan = barcodesToScan(draft, seen)
   const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
   const cannotSend = !mayEdit || !!message?.mustLook
 
@@ -135,7 +136,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
         setSeen(now)
         setIsUnsure(false)
         setDraft(merged)
-        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) || (confirm && !now.checkedAt) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines })
+        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) || (confirm && !now.checkedAt) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines: [...unitsChanged(seen, now), ...lines] })
       }
       const q = searchFor(sentName.current)
       // Also what this shop does not sell yet: a new product is there.
@@ -174,6 +175,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
                 <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
               </Notice>
             )}
+            {toScan && <Notice kind="warn" title={toScan}>เพราะเปลี่ยนชื่อหน่วยฐาน ยังขายด้วยเลขเดิมไม่ได้จนกว่าจะยิงที่หน้าสินค้าทีละเลข</Notice>}
             {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
             {mayConfirm && cannotConfirm && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะ${cannotConfirm}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
             {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}

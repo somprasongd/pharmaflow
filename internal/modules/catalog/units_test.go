@@ -152,6 +152,14 @@ func TestUnitsOfACheckedDrug(t *testing.T) {
 	try("a pharmacist changes the factor", got, checked)
 	_, got = saveUnit(t, s, pharmacist, id, unit, "แผงเล็ก", 12)
 	try("a pharmacist changes the name", got, checked)
+	exec(t, d.Owner, "insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ เภสัชอีกคน', 'MADE-UP-5'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'pharmacist')")
+	other := db.Actor{Shop: 1, Staff: 5}
+	_, got = saveUnit(t, s, other, id, unit, "แผงกลาง", 12)
+	try("another pharmacist changes the name", got, unchecked) // who confirmed it never saw that
+	try("and confirms it", change(t, s, other, id, true, func(*details) {}), checked)
+	_, got = saveUnit(t, s, other, id, unit, "แผงเล็ก", 12)
+	try("then changes it", got, checked)
+	again()
 	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
 	try("sent again", got, checked)
 	_, got = saveUnit(t, s, owner, id, unit, "กล่องเล็ก", 12)

@@ -265,6 +265,8 @@ test('PRD-04/S17 every unit and what it holds is seen before the name is put und
   await open()
   await push(ask)
   expect(unitsSeen()).toEqual(['เม็ด (หน่วยฐาน)', 'แผง = 10 เม็ด', 'กล่อง = 100 เม็ด'])
+  const shown = dialogs().at(-1)?.textContent ?? ''
+  expect(shown.indexOf('กล่อง = 100 เม็ด')).toBeLessThan(shown.indexOf('รู้ตัวยาแค่ไหน'))
 })
 
 test('PRD-04/S17 while nobody knows the units, nobody can confirm', async () => {

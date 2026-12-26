@@ -144,8 +144,9 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith,
     return undefined
   }
 
-  async function openOther(code: string) {
+  async function openOther(code: string, isWanted: () => boolean) {
     const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
+    if (!isWanted()) return undefined
     if (answer?.status !== 200) return 'เปิดดูไม่ได้ ลองอีกครั้ง หรือยิงเลขนี้ที่ช่องค้นในหน้ารายการ'
     onOpen(answer.data.product)
     return undefined

@@ -15,6 +15,8 @@ let replies: Record<string, Reply[]>
 let sent: { path: string; body: Record<string, unknown> }[]
 let asked: string[]
 let hold: Promise<void> | undefined
+/** Only the question which product has a barcode waits for this. */
+let holdFound: Promise<void> | undefined
 let found: Reply
 
 const [first, second, third] = ['2000000000046', '2000000000022', '2000000000039']
@@ -58,6 +60,7 @@ beforeEach(() => {
   sent = []
   asked = []
   hold = undefined
+  holdFound = undefined
   found = refused(404, 'barcode_not_found', 'ไม่พบบาร์โค้ดนี้')
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
@@ -65,6 +68,7 @@ beforeEach(() => {
     if (typed) sent.push({ path, body: typed })
     else asked.push(path)
     if (method === 'POST') await hold
+    if (url.pathname === '/api/barcode') await holdFound
     const reply = replies[url.pathname]?.shift() ?? (typed ? save(url.pathname, typed) : answer(url))
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -100,6 +104,7 @@ const listed = () => [...document.querySelectorAll('[aria-label="หน่วย
 const isSelected = (input: HTMLInputElement) => input.selectionStart === 0 && input.selectionEnd === input.value.length
 const [name, factor, code] = ['ชื่อหน่วย', 'เท่ากับกี่เม็ด', 'บาร์โค้ด']
 const uncheck = 'กลับไปขึ้นว่า “ยังไม่ตรวจ”'
+const ifOther = 'ถ้าคนที่ยืนยันยานี้ไว้ไม่ใช่คุณ'
 
 test('PRD-04/S14 every unit is written out with its barcodes and who scanned them', async () => {
   await open()
@@ -165,7 +170,7 @@ test('PRD-04/S15 before a unit goes, the barcodes that go with it are read, and 
 
 test.each<[string, boolean, () => void, boolean]>([
   ['somebody who is no pharmacist', false, () => {}, true],
-  ['a pharmacist', true, () => {}, false],
+  ['a pharmacist, who may not be the one that confirmed it', true, () => {}, true],
   ['a drug that nobody confirmed', false, () => { product = { ...product, checkedAt: null, checkedBy: null } }, false],
   ['something that is no drug', false, () => { product = { ...product, details: { ...product.details, kind: 'food', legalClass: null } } }, false],
 ])('PRD-04/S16 before a unit changes it says what comes of it: %s', async (_, mayClassify, given, isUnchecked) => {
@@ -177,7 +182,7 @@ test.each<[string, boolean, () => void, boolean]>([
   expect([top().includes('หน่วยใหม่แทน'), top().includes(uncheck)]).toEqual([false, isUnchecked])
   await choose(field(name), 'กล่อง')
   await choose(field(factor), '500')
-  expect([top().includes('หน่วยใหม่แทน'), top().includes('บาร์โค้ด 1 เลข'), top().includes(uncheck)]).toEqual([true, true, isUnchecked])
+  expect([top().includes('หน่วยใหม่แทน'), top().includes('บาร์โค้ด 1 เลข'), top().includes(uncheck), top().includes(ifOther), top().includes('สมมติ เภสัช ยืนยันไว้')]).toEqual([true, true, isUnchecked, mayClassify, isUnchecked])
   await push('ไม่บันทึก')
   await push('เพิ่มหน่วย')
   expect([top().includes('หน่วยใหม่แทน'), top().includes(uncheck), sent]).toEqual([false, isUnchecked, []])
@@ -250,6 +255,51 @@ test.each<[string, Reply, string]>([['changed', changed, 'มีคนแก้�
   await push(`ถอด ${first}`)
   await push('ถอดบาร์โค้ด')
   expect([sent.length, dialogs().length, top().includes(words)]).toEqual([2, 1, true])
+})
+
+test('PRD-05/S17 when the first is refused after a second scan, both are said not to be there', async () => {
+  replies['/api/products/1/units/11/barcodes'] = [refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'barcode', message: 'เลขบาร์โค้ดไม่ถูกต้อง' }] })]
+  await open()
+  await push('ยิงบาร์โค้ด: แผง')
+  let release: (() => void) | undefined
+  hold = new Promise((done) => { release = done })
+  await scan(third)
+  await choose(field(code), first)
+  await press('Enter')
+  release?.()
+  await settle()
+  expect([sent.length, errorAt(code)]).toEqual([1, `${third}: เลขบาร์โค้ดไม่ถูกต้อง · ${first}: ยังไม่ได้ผูก เพราะกำลังบันทึกเลขก่อน ยิงอีกครั้ง`])
+})
+
+test('PRD-05/S17 a scan is not lost when the focus is not in the field', async () => {
+  await open()
+  await push('ยิงบาร์โค้ด: แผง')
+  await act(async () => (dialogs().at(-1) as HTMLElement).focus())
+  await scan(third)
+  await settle()
+  button('เสร็จแล้ว').focus()
+  await scan(second)
+  await settle()
+  expect([sent.map(({ body }) => body.barcode), dialogs().length, document.activeElement]).toEqual([[third, second], 2, field(code)])
+})
+
+test.each<[string, () => Promise<void>, number]>([
+  ['the dialog was closed', () => push('เสร็จแล้ว'), 1],
+  ['the next one was scanned', async () => { field(code).focus(); await scan(second) }, 2],
+])('PRD-05/S17 the other product does not open late, after %s', async (_, then, shown) => {
+  replies['/api/products/1/units/11/barcodes'] = [taken({ productId: 2, tradeName: 'Other made up', unit: 'ขวด' })]
+  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canSell: true } }
+  await open()
+  await push('ยิงบาร์โค้ด: แผง')
+  await scan(third)
+  await settle()
+  let release: (() => void) | undefined
+  holdFound = new Promise((done) => { release = done })
+  await push('เปิดดู Other made up')
+  await then()
+  release?.()
+  await settle()
+  expect([dialogs().length, find('[role=dialog] h2').textContent]).toEqual([shown, 'Sommut'])
 })
 
 const look = async (typed: string) => { await choose(field('ค้นด้วย'), typed); await settle(300); await settle(); await settle() }

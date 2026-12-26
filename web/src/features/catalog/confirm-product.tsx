@@ -63,8 +63,8 @@ export function ConfirmProduct({ seen, units, onSend, onCancel }: ConfirmProduct
         ['ชนิด', kindOf(details)],
         ['ประเภทตามกฎหมาย', legalClassOf(details, seen.cannotSellBecause)],
       ]} />
-      <Part title="ตัวยา"><Ingredients of={details} /></Part>
       <Part title="หน่วยและตัวคูณ"><ul className="flex list-disc flex-col gap-1 pl-5">{units.map((each) => <li key={each.id} className="wrap-anywhere">{unitWords(each, details.baseUnit)}</li>)}</ul></Part>
+      <Part title="ตัวยา"><Ingredients of={details} /></Part>
       <List rows={[
         ['ชื่ออังกฤษ', details.tradeName],
         ['ชื่อไทย', details.nameTh || UNKNOWN],

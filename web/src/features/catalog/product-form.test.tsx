@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { Product, ProductAdd, ProductChange, ProductDetails } from '@/api/api.gen.schemas'
+import type { Product, ProductAdd, ProductChange, ProductDetails, ProductUnit } from '@/api/api.gen.schemas'
 import { choose, click, described, find, mount, press } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 
@@ -16,6 +16,7 @@ let asked: string[]
 let isLikeDrug: boolean
 /** Not: they cannot be loaded. */
 let hasUnits: boolean
+let units: ProductUnit[]
 
 const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
 const one = { code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }
@@ -30,7 +31,7 @@ function answer(url: URL): Reply {
     return { status: 200, body: { dosageForms: [{ code: 'made-up-form', nameTh: 'รูปแบบสมมติ' }], routes: [nameless('oral')], legalClasses: [{ code: 'made-up-class', nameTh: 'ประเภทสมมติ' }], strengthUnits: [nameless('mg'), nameless('mL')] } }
   }
   if (url.pathname === '/api/ingredients') return { status: 200, body: { ingredients: register, hasMore: false } }
-  if (url.pathname.endsWith('/units')) return hasUnits ? { status: 200, body: { version: product?.version, units: [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }, { id: 2, name: 'กล่อง', factor: 100, isBase: false, barcodes: [] }] } } : refused(500, 'internal', 'ระบบผิดพลาด')
+  if (url.pathname.endsWith('/units')) return hasUnits ? { status: 200, body: { version: product?.version, units } } : refused(500, 'internal', 'ระบบผิดพลาด')
   if (url.pathname !== '/api/products') return product ? { status: 200, body: product } : refused(404, 'not_found', 'ไม่พบสินค้านี้')
   const isHere = product && !!product.shop === !url.searchParams.get('status')
   return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] : [] } }
@@ -43,6 +44,7 @@ beforeEach(() => {
   asked = []
   isLikeDrug = false
   hasUnits = true
+  units = [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }, { id: 2, name: 'กล่อง', factor: 100, isBase: false, barcodes: [] }]
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
     if (method !== 'POST') asked.push(path)
@@ -572,7 +574,7 @@ test('PRD-03/S21 what was saved but cannot be loaded again does not keep the old
 test('PRD-04/S18 saving confirms the units too, so they are seen above the button', async () => {
   await openChange({}, {}, true)
   await type('ชื่อไทย', 'สมมติ')
-  expect(text()).toContain('หน่วย: เม็ด (หน่วยฐาน), กล่อง = 100 เม็ด')
+  expect(text()).toContain('หน่วย: เม็ด (หน่วยฐาน), กล่อง = 100 เม็ดตัวยา: ')
   await push(save)
   expect(sent[0]?.body.confirm).toBe(true)
 })
@@ -584,4 +586,49 @@ test('PRD-04/S18 without the units it is saved, but not as confirmed', async () 
   expect(text()).toContain('ยังไม่ถือว่าคุณยืนยัน เพราะไม่ทราบหน่วยและตัวคูณ')
   await push(save)
   expect(sent[0]?.body.confirm).toBe(false)
+})
+
+test.each<[string, () => void, string | undefined]>([
+  ['changed', () => { units = [units[0]!, { ...units[1]!, id: 3, factor: 1000 }] }, 'หน่วย เดิม: เม็ด (หน่วยฐาน), กล่อง = 100 เม็ด · ตอนนี้: เม็ด (หน่วยฐาน), กล่อง = 1,000 เม็ด'],
+  ['not known', () => { hasUnits = false }, 'หน่วย เดิม: เม็ด (หน่วยฐาน), กล่อง = 100 เม็ด · ตอนนี้: ไม่ทราบ'],
+  ['the same', () => {}, undefined],
+])('PRD-04/S19 after somebody else saved, it says what the units were and are before a pharmacist confirms: %s', async (_, given, line) => {
+  await openChange({}, {}, true)
+  await type('ชื่อไทย', 'ชื่อของฉัน')
+  replies = [refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')]
+  product = made({}, { version: 8 })
+  given()
+  await push(save)
+  await push('โหลดค่าตอนนี้')
+  const said = [...document.querySelectorAll('form p')].map((each) => each.textContent).filter((each) => each.startsWith('หน่วย เดิม'))
+  expect([said, sent.length]).toEqual([line ? [line] : [], 1])
+  await push(save)
+  expect(sent[1]?.body).toMatchObject({ version: 8, confirm: hasUnits })
+})
+
+const barcode = (id: number) => ({ id, barcode: `made-up ${id}`, confirmedAt: null, confirmedBy: null })
+test.each([['a pharmacist', true], ['somebody else', false]])('PRD-04/S20 before the base unit gets another name, %s reads that every barcode has to be scanned again', async (_, mayClassify) => {
+  units = [{ ...units[0]!, barcodes: [barcode(1)] }, { ...units[1]!, barcodes: [barcode(2)] }]
+  await openChange({}, {}, mayClassify)
+  await type('ชื่อไทย', 'สมมติ')
+  expect(text()).not.toContain('ต้องยิงยืนยันใหม่')
+  await type('หน่วยฐาน', 'แคปซูล')
+  expect(text()).toContain('บาร์โค้ดทั้ง 2 เลขของสินค้านี้ต้องยิงยืนยันใหม่')
+  await type('หน่วยฐาน', ' เม็ด ')
+  expect(text()).not.toContain('ต้องยิงยืนยันใหม่')
+})
+
+test('PRD-04/S20 without barcodes there is nothing to scan again, and barcodes that are not known are not taken for none', async () => {
+  await openChange()
+  await type('หน่วยฐาน', 'แคปซูล')
+  expect(text()).not.toContain('ต้องยิงยืนยันใหม่')
+  await push(leave)
+  await push('ทิ้งที่พิมพ์ไว้')
+  hasUnits = false
+  await push('ปิด')
+  await click(find('tbody button'))
+  await settle()
+  await push(change)
+  await type('หน่วยฐาน', 'แคปซูล')
+  expect(text()).toContain('บาร์โค้ดทุกเลขของสินค้านี้ต้องยิงยืนยันใหม่')
 })
