@@ -37,7 +37,7 @@ func (h handlers) GetProduct(ctx context.Context, r catalogapi.GetProductRequest
 		return nil, err
 	}
 	return catalogapi.GetProduct200JSONResponse{Id: r.Id, Version: p.version, Details: p.details, CanSell: len(p.cannotSell) == 0, CannotSellBecause: p.cannotSell,
-		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, CheckedBy: p.checkedBy, Shop: p.shop}, nil
+		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, CheckedBy: p.checkedBy, ConditionText: p.condition, Shop: p.shop}, nil
 }
 
 func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductRequestObject) (catalogapi.ChangeProductResponseObject, error) {

@@ -18,7 +18,7 @@ let isLikeDrug: boolean
 const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
 const one = { code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }
 const drug: ProductDetails = { ...nothing, kind: 'drug', legalClass: 'made-up-class', tradeName: 'Sommut', baseUnit: 'เม็ด', dosageForm: 'made-up-form', ingredientsKnown: 'complete', ingredients: [one] }
-const made = (details: Partial<ProductDetails> = {}, rest: Partial<Product> = {}): Product => ({ id: 1, version: 3, details: { ...drug, ...details }, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null }, ...rest })
+const made = (details: Partial<ProductDetails> = {}, rest: Partial<Product> = {}): Product => ({ id: 1, version: 3, details: { ...drug, ...details }, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null }, ...rest })
 const refused = (status: number, code: string, message: string, fields?: { field: string; message: string }[]): Reply => ({ status, body: { code, message, fields } })
 const register = [{ code: 'ING-90001', name: 'Made-up A', nameTh: null, foundAs: null }, { code: 'ING-90002', name: 'Made-up B', nameTh: 'สมมติ บี', foundAs: 'made-up salt' }]
 
@@ -30,7 +30,7 @@ function answer(url: URL): Reply {
   if (url.pathname === '/api/ingredients') return { status: 200, body: { ingredients: register, hasMore: false } }
   if (url.pathname !== '/api/products') return product ? { status: 200, body: product } : refused(404, 'not_found', 'ไม่พบสินค้านี้')
   const isHere = product && !!product.shop === !url.searchParams.get('status')
-  return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause }] : [] } }
+  return { status: 200, body: { products: product && isHere ? [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] : [] } }
 }
 
 beforeEach(() => {

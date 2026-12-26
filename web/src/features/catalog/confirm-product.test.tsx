@@ -21,7 +21,7 @@ const details: ProductDetails = {
   ingredients: [{ code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }], manufacturer: null, registrationNo: '1A 0/00', baseUnit: 'เม็ด',
 }
 const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Product => ({
-  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null,
+  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null,
   shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
 })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
@@ -30,7 +30,7 @@ const changed = refused(409, 'changed', 'มีคนแก้ข้อมูล
 function answer(path: string): Reply {
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [{ code: 'made-up-form', nameTh: 'รูปแบบสมมติ' }], routes: [{ code: 'oral', nameTh: null }], legalClasses: [], strengthUnits: [] } }
   if (path === '/api/products/1') return { status: 200, body: product }
-  return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause }] } }
+  return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] } }
 }
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ const push = async (name: string) => { button(name).focus(); await click(button(
 const [ask, confirm, look] = ['ยืนยันชนิดและประเภทยา', 'ยืนยันตามที่เห็น', 'โหลดค่าตอนนี้']
 const facts = () => Object.fromEntries([...(dialogs().at(-1)?.querySelectorAll('dt') ?? [])].map((each) => [each.textContent, each.nextElementSibling?.textContent]))
 
-test('PRD-03/S31 only who may confirm has the button, and others see that it waits for a pharmacist', async () => {
+test('PRD-03/S36 only who may confirm has the button, and others see that it waits for a pharmacist', async () => {
   const show = await open()
   expect(names()).toContain(ask)
   for (const [edit, classify] of [[true, false], [false, true], [false, false]] as const) {
@@ -96,7 +96,7 @@ test('PRD-03/S31 only who may confirm has the button, and others see that it wai
   expect(names()).not.toContain(ask)
 })
 
-test.each<[string, Partial<ProductDetails>, string]>([['kind', { kind: null, legalClass: null }, 'ใส่ชนิดก่อนยืนยัน'], ['legal class', { legalClass: null }, 'ใส่ประเภทยาก่อนยืนยัน']])('PRD-03/S31 without a %s it says what to fill in, and opens the form', async (_, some, first) => {
+test.each<[string, Partial<ProductDetails>, string]>([['kind', { kind: null, legalClass: null }, 'ใส่ชนิดก่อนยืนยัน'], ['legal class', { legalClass: null }, 'ใส่ประเภทยาก่อนยืนยัน']])('PRD-03/S36 without a %s it says what to fill in, and opens the form', async (_, some, first) => {
   product = waiting(some, 'not_confirmed')
   await open()
   expect(names()).not.toContain(ask)
