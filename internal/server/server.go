@@ -50,10 +50,11 @@ type module interface{ Register(fiber.Router) }
 func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fiber.App {
 	at := db.New(pool)
 	staff := org.New(at)
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New()), fileAPI{files.NewShelf(at, store), sending})
+	shelf := files.NewShelf(at, store)
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New()), fileAPI{shelf, sending}, logoAPI{staff, shelf, sending})
 }
 
-// mostBytes is the size of a request. JSON takes far more memory than its text, and the machine of a shop is small.
+// mostBytes is the size of a request that is not a file. JSON takes far more memory than its text, and the machine of a shop is small.
 const mostBytes = 1 << 20
 
 // build puts the server together: staff says what a caller may do, and modules serve the contract. It panics
@@ -65,7 +66,7 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	}
 	fiberlog.SetOutput(log.Library())
 	var f failures
-	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes})
+	app := fiber.New(fiber.Config{AppName: "PharmaFlow", ErrorHandler: f.onError, BodyLimit: mostBytes, StreamRequestBody: true}) // read by onlyJSON, or by who takes a file
 	app.Use(numbered, func(c fiber.Ctx) error { onlyFromHere(c.Set); return c.Next() }, f.caught)
 	// Fiber answers an unknown method before all of these.
 	serve := app.Server().Handler

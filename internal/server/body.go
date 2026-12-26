@@ -21,20 +21,57 @@ import (
 
 const onlyType = "application/json"
 
-var errNotJSON = problem.New(problem.NotJSON, "not_json", "เซิร์ฟเวอร์รับเฉพาะ application/json")
+var (
+	errNotJSON = problem.New(problem.NotJSON, "not_json", "เซิร์ฟเวอร์รับเฉพาะ application/json")
+	errNoFile  = problem.New(problem.NotJSON, "not_this_type", "ส่งไฟล์ชนิดนี้ที่นี่ไม่ได้")
+)
 
 // onlyJSON refuses every other kind of request before anything looks at it. The generated code would also read a form,
-// which another web site can send in the name of the user without the browser asking first.
+// which another web site can send in the name of the user without the browser asking first. It reads what is JSON whole.
 func onlyJSON(c fiber.Ctx) error {
+	if err := whole(c); err != nil {
+		return err
+	}
 	if c.Method() == http.MethodGet || c.Method() == http.MethodHead {
 		if len(c.Request().Body()) == 0 {
-			return c.Next()
+			return nil
 		}
 	}
 	if kind, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType)); err != nil || kind != onlyType {
 		return errNotJSON
 	}
-	return c.Next()
+	return nil
+}
+
+// onlyFile is for an operation that takes a file, and comes after the right was asked for: until then the file stays on
+// the line, so nobody else can fill the memory with one. The browser asks before another web site sends these types.
+// What the file really is, its content says.
+func onlyFile(c fiber.Ctx, types []string) error {
+	if kind, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType)); err != nil || !slices.Contains(types, kind) {
+		return errNoFile
+	}
+	return nil
+}
+
+// whole puts the body of a request into memory, no more than mostBytes. With StreamRequestBody the library does not, and
+// its own Request().Body() would read one without an end.
+func whole(c fiber.Ctx) error {
+	from := c.Request().BodyStream()
+	if from == nil {
+		return nil
+	}
+	if c.Request().Header.ContentLength() > mostBytes { // not one byte more is read
+		return fiber.ErrRequestEntityTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(from, mostBytes+1))
+	if err != nil {
+		return errMalformed
+	}
+	if len(body) > mostBytes {
+		return fiber.ErrRequestEntityTooLarge
+	}
+	c.Request().SetBodyRaw(body)
+	return nil
 }
 
 type mediaType struct {
@@ -46,6 +83,7 @@ type mediaType struct {
 type schema struct {
 	Ref        string             `yaml:"$ref"`
 	Type       kinds              `yaml:"type"`
+	Format     string             `yaml:"format"`
 	Required   []string           `yaml:"required"`
 	Properties map[string]*schema `yaml:"properties"`
 	Items      *schema            `yaml:"items"`

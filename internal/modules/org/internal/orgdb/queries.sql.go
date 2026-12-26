@@ -975,6 +975,18 @@ func (q *Queries) ReadLegalEntity(ctx context.Context) (ReadLegalEntityRow, erro
 	return i, err
 }
 
+const readLogo = `-- name: ReadLogo :one
+select coalesce(h.logo_file_id, 0)::bigint as file from org.shop h where h.id = org.shop()
+`
+
+// 0: none. After LockShop when it will be changed.
+func (q *Queries) ReadLogo(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, readLogo)
+	var file int64
+	err := row.Scan(&file)
+	return file, err
+}
+
 const readRegister = `-- name: ReadRegister :many
 select d.id, d.code, d.name, d.version, d.revoked_at, r.name as revoked_by, d.revoked_reason,
   exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and org.session_lives(s.shop_id, s.id))::boolean as signed_in,
@@ -1230,6 +1242,20 @@ func (q *Queries) SaveLegalEntity(ctx context.Context, arg SaveLegalEntityParams
 		arg.VatRate,
 		arg.By,
 	)
+	return err
+}
+
+const saveLogo = `-- name: SaveLogo :exec
+update org.shop set logo_file_id = nullif($1::bigint, 0), updated_at = now(), updated_by = $2::bigint where id = org.shop()
+`
+
+type SaveLogoParams struct {
+	File int64
+	By   int64
+}
+
+func (q *Queries) SaveLogo(ctx context.Context, arg SaveLogoParams) error {
+	_, err := q.db.Exec(ctx, saveLogo, arg.File, arg.By)
 	return err
 }
 

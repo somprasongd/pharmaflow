@@ -18,8 +18,8 @@ import (
 // mayOpen has the rights that open a kind of file, any one of them. Nobody opens a kind that is not here: who may see it
 // is decided with what it belongs to. That job also asks whether this person may see the row that refers to the file.
 var mayOpen = map[files.Kind][]org.Right{
-	// The documents do not say it, so only who looks after the shop. Printing receipts will need more.
-	files.Logo: {org.ManageShop},
+	// None: everybody who unlocked a device of the shop. It is on what the shop prints for its customers.
+	files.Logo: {},
 	// Health data that is not a purchase: docs/design/03-screens-permissions.md section 3. The owner has the second one, and
 	// every opening leaves an entry. A prescription belongs to a bill, which is not there yet: it will ask for that too.
 	files.Prescription: {org.ViewHealth, org.OpenHealth},
@@ -45,7 +45,8 @@ func (f fileAPI) Register(r fiber.Router) { r.Get("/api/files/:kind/:id", f.get)
 func (f fileAPI) get(c fiber.Ctx) error {
 	who, kind := org.CallerOf(c.Context()), files.Kind(c.Params("kind"))
 	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || !slices.ContainsFunc(mayOpen[kind], who.May) {
+	rights, known := mayOpen[kind]
+	if err != nil || !known || len(rights) > 0 && !slices.ContainsFunc(rights, who.May) {
 		return errNotFound
 	}
 	file, err := f.shelf.Open(c.Context(), who.Actor, kind, id)

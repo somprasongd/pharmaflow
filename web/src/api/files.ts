@@ -5,21 +5,26 @@
  * OpenAPI spec version: 1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
+  ChangeShopLogoParams,
   ProblemResponse
 } from './api.gen.schemas';
 
@@ -33,6 +38,26 @@ export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
 
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -50,7 +75,116 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type getFileResponse200ImageJpeg = {
+export type changeShopLogoResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeShopLogoResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeShopLogoResponseSuccess = (changeShopLogoResponse204) & {
+  headers: Headers;
+};
+export type changeShopLogoResponseError = (changeShopLogoResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeShopLogoResponse = (changeShopLogoResponseSuccess | changeShopLogoResponseError)
+
+export const getChangeShopLogoUrl = (params: ChangeShopLogoParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/shop/logo/change?${stringifiedParams}` : `/api/shop/logo/change`
+}
+
+/**
+ * 422 with the field picture when it is not a whole picture of at most 10 MB. 429 too_many_logos after too many in a day. 503 files_busy, files_unavailable or upload_slow: send it again
+ * @summary Give this shop a logo, in place of the one that the page shows
+ */
+export const changeShopLogo = async (changeShopLogoBody: Blob,
+    params: ChangeShopLogoParams, options?: RequestInit): Promise<changeShopLogoResponse> => {
+
+  const res = await fetch(getChangeShopLogoUrl(params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'image/jpeg' }, options?.headers),
+    body: changeShopLogoBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeShopLogoResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeShopLogoResponse
+}
+
+
+
+
+
+export const getChangeShopLogoMutationKey = () => ['changeShopLogo'] as const;
+
+export const getChangeShopLogoMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeShopLogo>>, TError,ChangeShopLogoMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeShopLogo>>, TError,ChangeShopLogoMutationVariables, TContext> => {
+
+const mutationKey = getChangeShopLogoMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeShopLogo>>, ChangeShopLogoMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  changeShopLogo(data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeShopLogoMutationResult = NonNullable<Awaited<ReturnType<typeof changeShopLogo>>>
+    export type ChangeShopLogoMutationBody = Blob
+    export type ChangeShopLogoMutationError = ProblemResponse
+    export type ChangeShopLogoMutationVariables = {data: Blob;params: ChangeShopLogoParams}
+
+    /**
+ * 422 with the field picture when it is not a whole picture of at most 10 MB. 429 too_many_logos after too many in a day. 503 files_busy, files_unavailable or upload_slow: send it again
+ * @summary Give this shop a logo, in place of the one that the page shows
+ */
+export const useChangeShopLogo = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeShopLogo>>, TError,ChangeShopLogoMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeShopLogo>>,
+        TError,
+        ChangeShopLogoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeShopLogoMutationOptions(options), queryClient);
+    }
+    export type getFileResponse200ImageJpeg = {
   data: Blob
   status: 200
 }

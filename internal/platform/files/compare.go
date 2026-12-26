@@ -117,9 +117,16 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 	if err := note(); err != nil {
 		return err
 	}
-	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) error { return q.ForgetFiles(ctx, c.StartedAt) }); err != nil {
+	var known int64
+	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) {
+		if err = q.ForgetFiles(ctx, c.StartedAt); err == nil {
+			known, err = q.FilesLetGo(ctx)
+		}
+		return err
+	}); err != nil {
 		return err
 	}
+	now.LetGo = pgtype.Int8{Int64: known, Valid: true}
 	now.Files, now.Loose = pgtype.Int8{Int64: files, Valid: true}, pgtype.Int8{Int64: loose, Valid: true}
 	return nil
 }
@@ -285,7 +292,7 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 		case "problems":
 			log.Warn(ctx, "no file without a row is removed, because more than 5 rows, or more than a tenth, have no good file: this may not be the right storage", loose)
 		case "too_many":
-			log.Warn(ctx, "no file without a row is removed, because there are more than 5 and more than a tenth of all files: this may not be the right database or storage", loose)
+			log.Warn(ctx, "no file without a row is removed, because more than 5 of them, and more than a tenth of all files, never had one: this may not be the right database or storage", loose)
 		}
 	}
 	end := filesdb.SaveRemovalParams{StartedAt: last.StartedAt, Ended: true, Alone: true}

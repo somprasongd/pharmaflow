@@ -238,6 +238,13 @@ values (org.organization(), sqlc.arg(staff), nullif(sqlc.arg(code)::bigint, 0), 
 -- name: ReadShop :one
 select h.name, h.address_short, h.tax_address, h.province, h.phone, h.license_no, h.license_hours, h.tax_branch, h.version from org.shop h where h.id = org.shop();
 
+-- name: ReadLogo :one
+-- 0: none. After LockShop when it will be changed.
+select coalesce(h.logo_file_id, 0)::bigint as file from org.shop h where h.id = org.shop();
+
+-- name: SaveLogo :exec
+update org.shop set logo_file_id = nullif(sqlc.arg(file)::bigint, 0), updated_at = now(), updated_by = sqlc.arg(by)::bigint where id = org.shop();
+
 -- name: ReadLegalEntity :one
 select e.kind, e.name, e.tax_id, e.vat_registered, e.vat_rate, e.version from org.legal_entity e where e.id = org.legal_entity();
 
