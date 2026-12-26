@@ -231,7 +231,7 @@ func inList(row purchasedb.ListReceiptsRow) purchaseapi.GoodsReceiptInList {
 }
 
 func (s *Service) goodsReceipts(ctx context.Context, who db.Actor, p purchaseapi.ListGoodsReceiptsParams) (out purchaseapi.GoodsReceiptPage, err error) {
-	ask := purchasedb.ListReceiptsParams{Shop: who.Shop, Statuses: []string{string(purchaseapi.ReceiptDraft), string(purchaseapi.ReceiptConfirmed)}, Before: p.Before, Most: onPage + 1}
+	ask := purchasedb.ListReceiptsParams{Shop: who.Shop, Statuses: []string{string(purchaseapi.ReceiptDraft), string(purchaseapi.ReceiptConfirmed)}, Before: p.Before, LotIncomplete: p.LotIncomplete != nil && *p.LotIncomplete, Most: onPage + 1}
 	if p.Status != nil {
 		if !p.Status.Valid() {
 			return out, problem.Wrong(problem.Field{Name: "status", Message: "ไม่รู้จักตัวกรองนี้"})

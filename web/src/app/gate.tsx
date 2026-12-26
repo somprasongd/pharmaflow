@@ -1,4 +1,3 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
@@ -8,6 +7,7 @@ import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
+import { Round } from '@/ui/round'
 import { changed, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
 import { wear } from './look'
@@ -221,12 +221,6 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       default: return <p role="status">กำลังตรวจการเข้าใช้…</p>
     }
   }
-}
-
-function Round({ children }: { children: ReactNode }) {
-  const [client] = useState(() => new QueryClient())
-  useEffect(() => () => client.clear(), [client])
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 
 function Open({ me, onIdle, children }: { me: Me; onIdle: () => void; children: ReactNode }) {

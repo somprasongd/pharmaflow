@@ -19,9 +19,15 @@ const detailsOf = (draft: DetailsDraft): SupplierDetails => ({
   fdaPartnerType: draft.fdaPartnerType.trim() || null, fdaPartnerCode: draft.fdaPartnerCode.trim() || null,
 })
 
+// The same as in internal/modules/org/text.go, where it says why. DI: what Unicode says to show nothing for.
+const invisible = /[\p{DI}\u2800\uFFF9-\uFFFB]/gu
+const am = /(?:\u0E4D([\u0E48-\u0E4B]*)\u0E32|\u0E33)([\u0E48-\u0E4B]*)/g
+const early = /([\u0E48-\u0E4C]+)([\u0E31\u0E34-\u0E3A\u0E47\u0E4D]+)/g
+const plain = (typed: string) => typed.replace(invisible, '').normalize('NFC').replace(am, (_, inside = '', after = '') => `${inside}${after}\u0E33`).replace(early, '$2$1').replaceAll('\u0E40\u0E40', '\u0E41').trim().replace(/\s+/g, ' ')
+
 /** What was typed, as the server keeps it (Detail and TaxID in internal/modules/org/shop.go). Only to compare: the server decides. */
 export function asKept(name: string, typed: string) {
-  const text = typed.normalize('NFC').trim().replace(/\s+/g, ' ')
+  const text = plain(typed)
   if (name === 'taxId') return withDigits(text.replace(/[ -]/g, ''))
   return /^[-–— ]*$/.test(text) ? '' : text
 }

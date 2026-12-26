@@ -582,7 +582,10 @@ type ListGoodsReceiptsParams struct {
 	// Status Without it: both
 	Status *GoodsReceiptStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Before next of the answer before, with the same status
+	// LotIncomplete true: only with a line that has no lot number or no last day
+	LotIncomplete *bool `form:"lotIncomplete,omitempty" json:"lotIncomplete,omitempty"`
+
+	// Before next of the answer before, with the same filters
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
@@ -724,6 +727,13 @@ func (siw *ServerInterfaceWrapper) ListGoodsReceipts(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", query, &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter status: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "lotIncomplete" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lotIncomplete", query, &params.LotIncomplete, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter lotIncomplete: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "before" -------------

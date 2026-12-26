@@ -132,6 +132,7 @@ from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) retur
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = any (sqlc.arg(statuses)::text[]) and (sqlc.narg(before)::bigint is null or r.id < sqlc.narg(before)::bigint)
+  and (not sqlc.arg(lot_incomplete)::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id and (l.lot_no is null or l.exp_date is null)))
 order by r.id desc limit sqlc.arg(most)::integer;
 
 -- name: SameBills :many
@@ -176,3 +177,8 @@ order by t.id;
 
 -- name: Tell :exec
 insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit_costs), sqlc.arg(by)::bigint);
+
+-- name: CountLotIncomplete :one
+-- Receipts that are confirmed with a line without a lot number or a last day.
+select count(distinct l.receipt_id) from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and (l.lot_no is null or l.exp_date is null);

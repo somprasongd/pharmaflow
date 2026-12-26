@@ -241,6 +241,9 @@ where u.id = any (sqlc.arg(units)::bigint[]) and (u.retired_at is null or u.reti
 -- Until the transaction ends nobody changes these, and so nobody renames their base unit: who does takes LockProduct first.
 select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
 
+-- name: ListNamesOf :many
+select p.id, p.trade_name, p.strength_text from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
+
 -- name: ListUnitsOf :many
 -- Also those that are retired.
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired

@@ -10,6 +10,9 @@ function timeOf(value: string | null) {
   return Date.parse(value)
 }
 
+/** A day that there is, with four digits for the year. */
+export const isDay = (value: string) => value.length === 10 && !Number.isNaN(timeOf(value))
+
 const thai = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', { timeZone: 'Asia/Bangkok', ...options })
   return (value: string | null) => {

@@ -1230,6 +1230,26 @@ export interface ProductPage {
   next?: string;
 }
 
+export interface GoodsReceiptUnit {
+  unitId: number;
+  unitName: string;
+  unitFactor: number;
+  baseUnit: string;
+}
+
+export interface ProductToReceive {
+  id: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  /** The smallest first. As a line of a receipt wants them */
+  units: GoodsReceiptUnit[];
+}
+
+export interface ProductsToReceive {
+  products: ProductToReceive[];
+}
+
 /**
  * Only there for who may see costs (view-cost)
  */
@@ -1697,13 +1717,6 @@ export interface GoodsReceiptWarnings {
   sameBills: GoodsReceiptInList[];
 }
 
-export interface GoodsReceiptUnit {
-  unitId: number;
-  unitName: string;
-  unitFactor: number;
-  baseUnit: string;
-}
-
 /**
  * A line of a draft whose unit is not any more what the screen showed when its quantity was typed. The line is saved as it was typed, and the receipt cannot be confirmed. When the person has seen the new unit and looked at the quantity, send the line with what now says
  */
@@ -1958,6 +1971,14 @@ export type FindIngredientsParams = {
   q: string;
 };
 
+export type ListProductsToReceiveParams = {
+  /**
+   * The ids with a comma between them, such as 1,2. Up to 200
+   * @maxLength 4000
+   */
+  ids: string;
+};
+
 export type ListPriceChangesParams = {
   /** next of the answer before */
   before?: number;
@@ -2004,7 +2025,9 @@ export type ListSuppliersParams = {
 export type ListGoodsReceiptsParams = {
   /** Without it: both */
   status?: GoodsReceiptStatus;
-  /** next of the answer before, with the same status */
+  /** true: only with a line that has no lot number or no last day */
+  lotIncomplete?: boolean;
+  /** next of the answer before, with the same filters */
   before?: number;
 };
 

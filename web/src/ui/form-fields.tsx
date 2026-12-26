@@ -1,4 +1,4 @@
-import { useContext, useId, type ComponentProps, type ReactElement } from 'react'
+import { useContext, useEffect, useId, useRef, type ComponentProps, type ReactElement } from 'react'
 import { Checkbox } from './checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from './field'
 import { Input } from './input'
@@ -65,6 +65,28 @@ export function TextField({ label, hint, error, value, defaultValue, onChange, r
   return (
     <Labelled label={label} hint={hint} error={error}>
       {(own) => <Input {...rest} {...content} {...own} onChange={(event) => onChange?.(event.target.value)} />}
+    </Labelled>
+  )
+}
+
+/** Only a part of a day stands in the field. The browser gives an empty text for that, which is what nobody knows. */
+export const halfDay = '-'
+
+type DateFieldProps = Texts & { autoComplete?: string; value: string; onChange: (value: string) => void }
+
+/** A day such as 2027-08-31, empty, or halfDay. */
+export function DateField({ value, onChange, autoComplete, ...texts }: DateFieldProps) {
+  const saving = useContext(Saving)
+  const input = useRef<HTMLInputElement>(null)
+  const shown = value === halfDay ? '' : value
+  // Emptied from outside, such as with what somebody else saved: a part of a day would stay.
+  useEffect(() => { if (value === '' && input.current?.validity.badInput) input.current.value = '' }, [value])
+  const read = ({ value: typed, validity }: HTMLInputElement) => (validity.badInput ? halfDay : typed)
+  return (
+    <Labelled {...texts}>
+      {/* With max the browser takes no fifth digit for the year. */}
+      {(own) => <Input {...own} ref={input} type="date" max="9999-12-31" autoComplete={autoComplete} value={shown} readOnly={saving} onChange={(event) => onChange(read(event.target))}
+        onBlur={(event) => { const typed = read(event.target); if (typed !== value) onChange(typed) }} />}
     </Labelled>
   )
 }

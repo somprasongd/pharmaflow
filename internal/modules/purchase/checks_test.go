@@ -612,3 +612,27 @@ func TestNothingUnusualUnseen(t *testing.T) {
 		equal(t, "BUY-02/S17 it stays in the receipt", odd(second.read(t, till))+"/"+odd(second.read(t, assistant)), "cost+ quantity+ changed+/quantity+ changed+")
 	}
 }
+
+func TestAcceptedIsNothingElse(t *testing.T) {
+	s, pool := checking(t)
+	s.came(t, till, billOf(tablets(100, 10000)))
+	lots := &goingOn{s, s.begin(t, till.Actor, billOf(tablets(600, 60000), tablets(600, 60000))).Id, 1}
+	equal(t, "BUY-02/S10 one lot", lots.accept(t, till, 0)+odd(lots.read(t, till)), "quantity+|quantity")
+	equal(t, "BUY-02/S10 more of the other lot", lots.save(t, till, tablets(600, 60000), tablets(700, 70000)), "quantity|quantity")
+
+	one := &goingOn{s, s.begin(t, helper, billOf(tablets(100, 30000))).Id, 1}
+	equal(t, "BUY-02/S16 the cost", one.confirm(t, assistant), "บรรทัด 1 (ทุนเทียบครั้งก่อน)")
+	equal(t, "BUY-02/S16 another cost", one.save(t, assistant, tablets(100, 90000)), "changed")
+	equal(t, "BUY-02/S16 accepted that it changed", one.accept(t, assistant, 0)+odd(one.read(t, assistant)), "changed+")
+	equal(t, "BUY-02/S16 and not the cost", odd(one.read(t, till)), "cost")
+
+	run(t, pool, `insert into org.staff (organization_id, name) values (1, 'สมมติ ผู้ช่วยสอง'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'owner');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'view-cost', false)`)
+	second := receiver{db.Actor{Shop: 1, Staff: 4, Device: 2}, false}
+	theirs := &goingOn{s, s.begin(t, second.Actor, billOf(tablets(100, 90000))).Id, 1}
+	equal(t, "BUY-02/S16 nobody told the second one", odd(theirs.read(t, second))+fmt.Sprint(theirs.read(t, second).Lines[0].AtConfirm), "[cost]")
+	equal(t, "BUY-02/S16 the second one asks", theirs.confirm(t, second), "บรรทัด 1 (ทุนเทียบครั้งก่อน)")
+
+	run(t, pool, tomorrow)
+	equal(t, "BUY-02/S16 a day later the cost is open", one.confirm(t, assistant), "บรรทัด 1 (ทุนเทียบครั้งก่อน)")
+}

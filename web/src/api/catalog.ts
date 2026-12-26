@@ -35,6 +35,7 @@ import type {
   IngredientsFound,
   ListPriceChangesParams,
   ListProductsParams,
+  ListProductsToReceiveParams,
   PriceChangePage,
   Problem,
   ProblemResponse,
@@ -54,7 +55,8 @@ import type {
   ProductUnitSave,
   ProductUnitSaved,
   ProductUnits,
-  ProductVersion
+  ProductVersion,
+  ProductsToReceive
 } from './api.gen.schemas';
 
 
@@ -587,6 +589,140 @@ export function useFindIngredients<TData = Awaited<ReturnType<typeof findIngredi
   const queryOptions = getFindIngredientsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findIngredients>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listProductsToReceiveResponse200 = {
+  data: ProductsToReceive
+  status: 200
+}
+
+export type listProductsToReceiveResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductsToReceiveResponseSuccess = (listProductsToReceiveResponse200) & {
+  headers: Headers;
+};
+export type listProductsToReceiveResponseError = (listProductsToReceiveResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductsToReceiveResponse = (listProductsToReceiveResponseSuccess | listProductsToReceiveResponseError)
+
+export const getListProductsToReceiveUrl = (params: ListProductsToReceiveParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products-to-receive?${stringifiedParams}` : `/api/products-to-receive`
+}
+
+/**
+ * @summary The names and the units in use of some products, for who receives goods and may not edit products
+ */
+export const listProductsToReceive = async (params: ListProductsToReceiveParams, options?: RequestInit): Promise<listProductsToReceiveResponse> => {
+
+  const res = await fetch(getListProductsToReceiveUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductsToReceiveResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductsToReceiveResponse
+}
+
+
+
+
+
+export const getListProductsToReceiveQueryKey = (params?: ListProductsToReceiveParams,) => {
+    const queryKey = [
+    `/api/products-to-receive`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProductsToReceive>>, ProblemResponse>;
+    }
+
+
+export const getListProductsToReceiveQueryOptions = <TData = Awaited<ReturnType<typeof listProductsToReceive>>, TError = ProblemResponse>(params: ListProductsToReceiveParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductsToReceiveQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductsToReceive>>> = ({ signal }) => listProductsToReceive(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> }
+}
+
+export type ListProductsToReceiveQueryResult = NonNullable<Awaited<ReturnType<typeof listProductsToReceive>>>
+export type ListProductsToReceiveQueryError = ProblemResponse
+
+
+/** @summary The names and the units in use of some products, for who receives goods and may not edit products */
+export function useListProductsToReceive<TData = Awaited<ReturnType<typeof listProductsToReceive>>, TError = ProblemResponse>(
+ params: ListProductsToReceiveParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductsToReceive>>,
+          TError,
+          Awaited<ReturnType<typeof listProductsToReceive>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> }
+/** @summary The names and the units in use of some products, for who receives goods and may not edit products */
+export function useListProductsToReceive<TData = Awaited<ReturnType<typeof listProductsToReceive>>, TError = ProblemResponse>(
+ params: ListProductsToReceiveParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductsToReceive>>,
+          TError,
+          Awaited<ReturnType<typeof listProductsToReceive>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> }
+/** @summary The names and the units in use of some products, for who receives goods and may not edit products */
+export function useListProductsToReceive<TData = Awaited<ReturnType<typeof listProductsToReceive>>, TError = ProblemResponse>(
+ params: ListProductsToReceiveParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> }
+/** @summary The names and the units in use of some products, for who receives goods and may not edit products */
+export function useListProductsToReceive<TData = Awaited<ReturnType<typeof listProductsToReceive>>, TError = ProblemResponse>(
+ params: ListProductsToReceiveParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductsToReceive>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> } {
+
+  const queryOptions = getListProductsToReceiveQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductsToReceive>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

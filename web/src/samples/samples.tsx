@@ -9,7 +9,7 @@ import { columnsOf, DataTable } from '@/ui/data-table'
 import { formatExpiry } from '@/ui/dates'
 import { Empty } from '@/ui/empty'
 import { FileButton } from '@/ui/file-button'
-import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
+import { CheckboxField, DateField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { List, Part } from '@/ui/part'
@@ -51,6 +51,7 @@ export function Samples() {
   const [theme, setTheme] = useState('mangosteen')
   const [open, setOpen] = useState<Open>()
   const [confirmed, setConfirmed] = useState(0)
+  const [day, setDay] = useState('')
   const [unit, setUnit] = useState<string | null>('box')
   const [unknownUnit, setUnknownUnit] = useState<string | null>(null)
   const [label, setLabel] = useState<boolean | null>(true)
@@ -121,6 +122,7 @@ export function Samples() {
           <TextField label="เลข Lot" hint="ดูที่กล่อง" />
           <TextField label="วันหมดอายุ" defaultValue="13/70" error="เดือนต้องเป็น 01 ถึง 12" />
           <TextField label="ทุนต่อหน่วย" value={null} />
+          <DateField label="วันที่รับ" hint="เว้นว่างถ้าไม่ทราบ" value={day} onChange={setDay} />
           <SelectField label="หน่วย" options={units} value={unit} onChange={setUnit} />
           <SelectField label="หน่วยที่ไม่รู้" options={units} value={unknownUnit} onChange={setUnknownUnit} />
           <CheckboxField label="พิมพ์ฉลากหลังรับเงิน" checked={label} onChange={setLabel} />

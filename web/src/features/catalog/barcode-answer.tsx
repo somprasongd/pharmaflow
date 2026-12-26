@@ -6,9 +6,6 @@ import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
 import { inTime, loaded, problemOf, whyNot } from './words'
 
-/** As long as a barcode is. The server knows whether it is one. */
-export const isLikeBarcode = (typed: string) => /^(\d{8}|\d{12,14})$/.test(typed.replace(/\s/g, ''))
-
 /** The list has nothing with this number. That alone does not say that it is free: the list leaves out what is not confirmed, what this shop does not sell and what the filters hide. */
 export function BarcodeAnswer({ code, mayEdit, onOpen }: { code: string; mayEdit: boolean; onOpen: (row: ProductToSell) => void }) {
   const { data, error, isFetching, refetch } = useQuery({
