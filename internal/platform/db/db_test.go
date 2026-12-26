@@ -160,6 +160,11 @@ var (
 				values (1, 'made up', '0999999999999', 'made up', 'made up', 'made up', 30, 'made up', 'made up', now(), 1, 1, 1);
 			insert into purchase.supplier_license (organization_id, supplier_id, license_no, expires_on, retired_at, retired_by, created_by, updated_by) select 1, id, 'made up', '2099-12-31', now(), 1, 1, 1 from purchase.supplier;
 			insert into purchase.supplier_change (organization_id, supplier_id, name, tax_id, phone, contact, address, created_by) select 1, id, 'made up before', '0999999999999', 'made up', 'made up', 'made up', 1 from purchase.supplier;`,
+		45: `insert into purchase.goods_receipt (shop_id, request_key, supplier_id, bill_no, received_date, due_date, tax_mode, vat_rate, bill_discount, created_by, updated_by)
+				select 1, gen_random_uuid(), min(id), 'made up', '2026-01-01', '2026-01-31', 'included', 700, 100, 1, 1 from purchase.supplier;
+			insert into purchase.goods_receipt_line (shop_id, receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, line_total, line_discount, cost_net, lot_no, mfg_date, exp_date, created_by, updated_by)
+				select 1, r.id, 1, u.product_id, u.id, u.name, u.factor, 'made up', 1, 1, 10800, 0, 10000, 'made up', '2026-01-01', '2099-12-31', 1, 1 from purchase.goods_receipt r, (select * from catalog.product_unit order by id limit 1) u;
+			update purchase.goods_receipt set status = 'confirmed', vat_registered = true, device_code = 'A', period = '2569-01', running_no = 1, confirmed_at = now(), confirmed_by = 1;`,
 	}
 )
 

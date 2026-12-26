@@ -46,8 +46,11 @@ func setup(t *testing.T) (*Service, dbtest.DB) {
 	t.Helper()
 	d := dbtest.New(t)
 	exec(t, d.Owner, people)
-	return New(db.New(d.App), drugref.New()), d
+	return New(db.New(d.App), drugref.New(), nothingMoved), d
 }
+
+// nothingMoved is in place of the module of the stock, which this one may not call: internal/server tests them together.
+func nothingMoved(context.Context, db.Reader, int64) (bool, error) { return false, nil }
 
 func exec(t *testing.T, pool *pgxpool.Pool, sql string) {
 	t.Helper()

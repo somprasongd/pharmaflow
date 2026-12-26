@@ -50,3 +50,6 @@ from stock.lot l cross join lateral (
   from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
 order by l.exp_date nulls last, l.id;
+
+-- name: HasMoved :one
+select stock.has_moved(sqlc.arg(product))::boolean;

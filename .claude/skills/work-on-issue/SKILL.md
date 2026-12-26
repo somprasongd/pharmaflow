@@ -43,6 +43,7 @@ argument-hint: "[เลข issue]"
 - แก้ api/openapi.yaml: ค้นทุกการทดสอบที่ใช้คำขอนั้น รวม internal/server แล้วรันตัวที่เจอ
 - แก้ Go: รัน lint เฉพาะแพ็กเกจที่แก้ ทั้ง windows และ linux ด้วยคำสั่งข้างล่าง
 - เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน go test นั้นตรง ๆ
+- เพิ่มตารางหรือช่องในฐานข้อมูล: รัน `go test ./internal/modules/org -run TestEveryColumnIsDecided` โดยมีฐานข้อมูลแบบเดียวกับข้อบน แล้วตัดสินว่าหน้าร่องรอยแสดงหรือไม่ ใน `traced` (trace.go) หรือ `notInTrace` (exceptions_test.go) พร้อมเหตุผล
 - เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรันใน web/ ด้วย npx vitest run --fsModuleCache=false src/samples src/ui
 - เลขสมมติ 13 หลัก เช่น บาร์โค้ด ขึ้นต้นด้วย 0 หรือ 9 ขึ้นต้นด้วย 1–8 อาจตรงสูตรเลขประจำตัวประชาชนและด่านไม่ผ่าน
 - ก่อน commit ทุกครั้ง รันคำสั่งตรวจของที่ห้ามเผยแพร่ข้างล่าง ไม่รอถึงด่าน เพราะด่านอ่านทุก commit แก้ทีหลังต้องรวม commit ใหม่

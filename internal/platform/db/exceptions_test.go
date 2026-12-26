@@ -67,6 +67,8 @@ var doors = map[string]door{
 		"only yes or no: whether any shop of the group of this transaction has a reorder point for a product. Not which shop, and always no for a product of another group (PRD-01/S16)"},
 	"catalog.has_price(bigint)": {"cea1c2086452b26aeefd098a8b9b8e80837b9c871417f0055640c1c3f23d2c13",
 		"only yes or no: whether any shop of the group of this transaction has a price for a product, now or for later. Not which shop and not how much, and always no for a product of another group (PRD-08/S16)"},
+	"stock.has_moved(bigint)": {"e9a3ef7243c3f56f0bb7c31a5620d4d7e2bbef2a05bee8496bc8e64f22f7b50c",
+		"only yes or no: whether any shop of the group of this transaction ever had a lot of a product. Not which shop and not how many, and always no for a product of another group (BUY-01/S17)"},
 	"org.scope_of(bigint)": {"ba714faaa76302dee042eed892ad1ce37a6426046a0079f7236874f450f63f12",
 		"shows the ids of the legal entity and the group of one shop, to set the scope (db/S1)"},
 	"org.shops_of(bigint)": {"e64203e74732ae4ffbed5d46f97a6a52bcfba5abac99febac604a6d80303987e",

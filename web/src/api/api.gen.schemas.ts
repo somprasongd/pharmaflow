@@ -1546,6 +1546,236 @@ export const LicenseFilter = {
   FilterExpired: 'expired',
 } as const;
 
+export type GoodsReceiptStatus = typeof GoodsReceiptStatus[keyof typeof GoodsReceiptStatus];
+
+
+export const GoodsReceiptStatus = {
+  ReceiptDraft: 'draft',
+  ReceiptConfirmed: 'confirmed',
+} as const;
+
+/**
+ * none: the bill has no VAT. included: its amounts are with VAT. added: they are without, and the VAT is added at the end
+ */
+export type TaxMode = typeof TaxMode[keyof typeof TaxMode];
+
+
+export const TaxMode = {
+  TaxUnknown: 'unknown',
+  TaxNone: 'none',
+  TaxIncluded: 'included',
+  TaxAdded: 'added',
+} as const;
+
+/**
+ * One lot of one product. Another lot of it is another line
+ */
+export interface GoodsReceiptLine {
+  productId: number;
+  /**
+     * Of the product: what qty and freeQty count. unitName, unitFactor and baseUnit say what the screen showed about it when they were typed, and never what it is now: see GoodsReceiptUnitChange. All four are null without a unit
+     * @nullable
+     */
+  unitId: number | null;
+  /**
+     * Such as a box
+     * @nullable
+     */
+  unitName: string | null;
+  /**
+     * How many of baseUnit are in it
+     * @nullable
+     */
+  unitFactor: number | null;
+  /**
+     * Such as a tablet
+     * @nullable
+     */
+  baseUnit: string | null;
+  /**
+     * Bought, without what came free
+     * @nullable
+     */
+  qty: number | null;
+  /** @nullable */
+  freeQty: number | null;
+  /**
+     * For all of qty as the bill says, before lineDiscount
+     * @nullable
+     */
+  lineTotal: number | null;
+  /** @nullable */
+  lineDiscount: number | null;
+  /**
+     * Up to 50 characters
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  madeOn: string | null;
+  /**
+     * Such as 2026-12-31: the last day on which it may be used
+     * @nullable
+     */
+  expiresOn: string | null;
+}
+
+/**
+ * Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
+ */
+export interface GoodsReceiptDetails {
+  /** @nullable */
+  supplierId: number | null;
+  /**
+     * Of the supplier, up to 100 characters
+     * @nullable
+     */
+  billNo: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  receivedOn: string | null;
+  /**
+     * Such as 2026-12-31: when the shop has to pay
+     * @nullable
+     */
+  dueOn: string | null;
+  taxMode: TaxMode;
+  /**
+     * Of the bill, in hundredths of a percent: 700 is 7%. Null: the rate of the shop, when that is registered and has one. Always null when taxMode is none
+     * @nullable
+     */
+  vatRate: number | null;
+  /**
+     * For the whole bill. The lines share it by their value
+     * @nullable
+     */
+  billDiscount: number | null;
+  /** @maxItems 200 */
+  lines: GoodsReceiptLine[];
+}
+
+export interface GoodsReceiptStart {
+  details: GoodsReceiptDetails;
+}
+
+export interface GoodsReceiptInList {
+  id: number;
+  status: GoodsReceiptStatus;
+  /** @nullable */
+  receiptNo: string | null;
+  /** @nullable */
+  supplierName: string | null;
+  /** @nullable */
+  billNo: string | null;
+  /** @nullable */
+  receivedOn: string | null;
+}
+
+/**
+ * What to look at, as it is now. None of it stops anything once the person has seen it
+ */
+export interface GoodsReceiptWarnings {
+  /** Of the supplier. Anything but valid is a warning. Null: no supplier yet */
+  license: LicenseStatus | null;
+  isSupplierRetired: boolean;
+  /** Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first */
+  sameBills: GoodsReceiptInList[];
+}
+
+export interface GoodsReceiptUnit {
+  unitId: number;
+  unitName: string;
+  unitFactor: number;
+  baseUnit: string;
+}
+
+/**
+ * A line of a draft whose unit is not any more what the screen showed when its quantity was typed. The line is saved as it was typed, and the receipt cannot be confirmed. When the person has seen the new unit and looked at the quantity, send the line with what now says
+ */
+export interface GoodsReceiptUnitChange {
+  /** Which of details.lines, from 0 */
+  line: number;
+  was: GoodsReceiptUnit;
+  /** Null: it is not used any more, and another has to be chosen */
+  now: GoodsReceiptUnit | null;
+}
+
+/**
+ * What a screen needs after saving a draft
+ */
+export interface GoodsReceiptState {
+  /** For the next request */
+  version: number;
+  warnings: GoodsReceiptWarnings;
+  unitChanges: GoodsReceiptUnitChange[];
+}
+
+export interface GoodsReceiptStarted {
+  id: number;
+  /** false: it was there, and nothing that was sent is saved */
+  isNew: boolean;
+  status: GoodsReceiptStatus;
+  state: GoodsReceiptState;
+}
+
+export interface GoodsReceiptChange {
+  /** Of GoodsReceipt */
+  version: number;
+  details: GoodsReceiptDetails;
+}
+
+export interface GoodsReceiptConfirm {
+  /** Of GoodsReceipt */
+  version: number;
+  /**
+     * The ids in sameBills of GoodsReceiptWarnings that the person saw
+     * @maxItems 1000
+     */
+  sameBills: number[];
+}
+
+export interface GoodsReceiptVersion {
+  /** Of GoodsReceipt */
+  version: number;
+}
+
+export interface GoodsReceipt {
+  id: number;
+  version: number;
+  status: GoodsReceiptStatus;
+  /**
+     * Such as RC-2569-12-A-000001. Null: a draft
+     * @nullable
+     */
+  receiptNo: string | null;
+  details: GoodsReceiptDetails;
+  /** true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
+  isMoneyHidden: boolean;
+  /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
+  costs?: (number | null)[];
+  warnings: GoodsReceiptWarnings;
+  /** Never of one that is confirmed */
+  unitChanges: GoodsReceiptUnitChange[];
+}
+
+export interface GoodsReceiptConfirmed {
+  receiptNo: string;
+  /** true: it was confirmed before, and this request changed nothing */
+  isAgain: boolean;
+  warnings: GoodsReceiptWarnings;
+}
+
+export interface GoodsReceiptPage {
+  receipts: GoodsReceiptInList[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
+}
+
 /**
  * Null: not known. The tax number is only in Supplier
  */
@@ -1666,5 +1896,12 @@ export type ListSuppliersParams = {
    * @maxLength 30
    */
   page?: string;
+};
+
+export type ListGoodsReceiptsParams = {
+  /** Without it: both */
+  status?: GoodsReceiptStatus;
+  /** next of the answer before, with the same status */
+  before?: number;
 };
 

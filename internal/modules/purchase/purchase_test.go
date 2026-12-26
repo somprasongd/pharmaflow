@@ -16,6 +16,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -40,7 +41,7 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool) {
 	t.Helper()
 	d := dbtest.New(t)
 	run(t, d.Owner, people)
-	return New(db.New(d.App)), d.Owner
+	return New(db.New(d.App), stock.New(db.New(d.App))), d.Owner
 }
 
 func run(t *testing.T, pool *pgxpool.Pool, sql string) {

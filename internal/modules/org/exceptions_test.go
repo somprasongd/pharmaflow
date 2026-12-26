@@ -22,6 +22,9 @@ var notInTrace = map[string]string{
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_change":  "the names, tax numbers, phones and addresses that a supplier had",
 
+	"purchase.goods_receipt":      "the page has no kind for receipts yet, and an entry says that money changed, which only who may see costs may know. No save has it together with a row of another table that the page shows. The job with the page of receipts decides what it shows to whom (#36)",
+	"purchase.goods_receipt_line": "as purchase.goods_receipt, and no save has it without a row of that table",
+
 	"stock.lot": "it has the cost, which only who may see costs gets. Nothing changes a lot yet: the job that does (STK-11) decides what the page shows to whom",
 
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",

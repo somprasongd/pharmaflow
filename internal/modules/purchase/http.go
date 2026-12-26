@@ -72,3 +72,33 @@ func (h handlers) AddSupplierLicense(ctx context.Context, r purchaseapi.AddSuppl
 func (h handlers) RetireSupplierLicense(ctx context.Context, r purchaseapi.RetireSupplierLicenseRequestObject) (purchaseapi.RetireSupplierLicenseResponseObject, error) {
 	return purchaseapi.RetireSupplierLicense204Response{}, h.s.retireLicense(ctx, org.CallerOf(ctx).Actor, r.Id, r.License)
 }
+
+func (h handlers) ListGoodsReceipts(ctx context.Context, r purchaseapi.ListGoodsReceiptsRequestObject) (purchaseapi.ListGoodsReceiptsResponseObject, error) {
+	page, err := h.s.goodsReceipts(ctx, org.CallerOf(ctx).Actor, r.Params)
+	return purchaseapi.ListGoodsReceipts200JSONResponse(page), err
+}
+
+func (h handlers) GetGoodsReceipt(ctx context.Context, r purchaseapi.GetGoodsReceiptRequestObject) (purchaseapi.GetGoodsReceiptResponseObject, error) {
+	who := org.CallerOf(ctx)
+	one, err := h.s.goodsReceipt(ctx, receiver{who.Actor, who.May(org.ViewCost)}, r.Id)
+	return purchaseapi.GetGoodsReceipt200JSONResponse(one), err
+}
+
+func (h handlers) StartGoodsReceipt(ctx context.Context, r purchaseapi.StartGoodsReceiptRequestObject) (purchaseapi.StartGoodsReceiptResponseObject, error) {
+	started, err := h.s.startReceipt(ctx, org.CallerOf(ctx).Actor, r.Params.IdempotencyKey, r.Body.Details)
+	return purchaseapi.StartGoodsReceipt200JSONResponse(started), err
+}
+
+func (h handlers) ChangeGoodsReceipt(ctx context.Context, r purchaseapi.ChangeGoodsReceiptRequestObject) (purchaseapi.ChangeGoodsReceiptResponseObject, error) {
+	state, err := h.s.changeReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.Version, r.Body.Details)
+	return purchaseapi.ChangeGoodsReceipt200JSONResponse(state), err
+}
+
+func (h handlers) DiscardGoodsReceipt(ctx context.Context, r purchaseapi.DiscardGoodsReceiptRequestObject) (purchaseapi.DiscardGoodsReceiptResponseObject, error) {
+	return purchaseapi.DiscardGoodsReceipt204Response{}, h.s.discardReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.Version)
+}
+
+func (h handlers) ConfirmGoodsReceipt(ctx context.Context, r purchaseapi.ConfirmGoodsReceiptRequestObject) (purchaseapi.ConfirmGoodsReceiptResponseObject, error) {
+	done, err := h.s.confirmReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+	return purchaseapi.ConfirmGoodsReceipt200JSONResponse(done), err
+}

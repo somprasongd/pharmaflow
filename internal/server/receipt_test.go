@@ -1,0 +1,191 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
+)
+
+const (
+	seller   = 5 // an assistant who may not receive goods
+	firstKey = "00000000-0000-4000-8000-000000000001"
+	nextKey  = "00000000-0000-4000-8000-000000000002"
+)
+
+// The goods of the receipts here: a made-up product with a box of 10, a supplier, and a signed-in device in each shop.
+const madeUpGoods = `insert into org.staff (organization_id, name) values (1, 'สมมติ ขายอย่างเดียว'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'assistant');
+	insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'receive-goods', false);
+	insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1), (2, 'A', 'หน้าร้าน', 4);
+	insert into org.device_session (shop_id, device_id, staff_id, token_hash) select shop_id, id, created_by, sha256('x') from org.device;
+	insert into purchase.supplier (organization_id, name) values (1, 'สมมติ ค้าส่ง');
+	insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'กล่อง', 10, false)`
+
+const madeUpBill = `{"supplierId":1,"billNo":"MADE-UP 1","receivedOn":"2026-01-31","dueOn":null,"taxMode":"none","vatRate":null,"billDiscount":43219876,
+	"lines":[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","qty":10,"freeQty":0,"lineTotal":98765432,"lineDiscount":12345678,"lotNo":null,"madeOn":null,"expiresOn":null}]}`
+
+// money is what madeUpBill says, and the cost that comes from it.
+var money = regexp.MustCompile("98765432|12345678|43219876|43199878|431.?99878")
+
+// at is somebody at the device of the shop, with the key of one request.
+func at(shop, staff int64, key string) *client {
+	c := in(shop, staff)
+	c.who.Device, c.key = shop, key
+	return c
+}
+
+func TestReceiptsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, body := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, body)
+	}
+	exec(madeUpGoods)
+	const list, one = "/api/goods-receipts", "/api/goods-receipts/1"
+	begin, change := `{"details":`+madeUpBill+`}`, func(version int, bill string) string {
+		return fmt.Sprintf(`{"version":%d,"details":%s}`, version, bill)
+	}
+	for _, step := range []struct {
+		scenario     string
+		who          *client
+		method, path string
+		body         string
+		status       int
+		want         string
+		money        bool
+	}{
+		{"BUY-01/S1 without a key", at(1, helper, ""), "POST", list, begin, 400, "", false},
+		{"BUY-01/S1 with something else", at(1, helper, "x"), "POST", list, begin, 400, "", false},
+		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
+		{"BUY-01/S1 again", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":false,"state"`, false},
+		{"BUY-01/S15 their own draft", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":false`, true},
+		{"BUY-01/S15 the owner sees the cost", at(1, boss, ""), "GET", one, "", 200, `"costs":[43199878]`, true},
+		{"BUY-01/S15 no money when it is wrong", at(1, helper, ""), "POST", one + "/change", change(1, strings.Replace(madeUpBill, `"qty":10`, `"qty":-1`, 1)), 422, `"details.lines.0.qty"`, false},
+		{"BUY-01/S15 the owner saves it", at(1, boss, ""), "POST", one + "/change", change(1, strings.Replace(madeUpBill, "MADE-UP 1", "MADE-UP 2", 1)), 200, `"version":2`, false},
+		{"BUY-01/S15 the draft of another", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":true`, false},
+		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/change", change(2, madeUpBill), 403, `"receipt_of_other"`, false},
+		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/discard", `{"version":2}`, 403, `"receipt_of_other"`, false},
+		{"BUY-01/S15 the draft of another", at(1, helper, ""), "POST", one + "/confirm", `{"version":2,"sameBills":[]}`, 403, `"receipt_of_other"`, false},
+		{"BUY-01/S15 the list", at(1, helper, ""), "GET", list, "", 200, `{"receipts":[{"billNo":"MADE-UP 2","id":1,"receiptNo":null,"receivedOn":"2026-01-31","status":"draft","supplierName":"สมมติ ค้าส่ง"}]}`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "GET", one, "", 404, `"receipt_not_found"`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "GET", list, "", 200, `{"receipts":[]}`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/change", change(2, madeUpBill), 404, `"receipt_not_found"`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/confirm", `{"version":2,"sameBills":[]}`, 404, `"receipt_not_found"`, false},
+		{"BUY-01/S16 another shop", at(2, 4, ""), "POST", one + "/discard", `{"version":2}`, 404, `"receipt_not_found"`, false},
+
+		{"BUY-01/S15 one of their own", at(1, helper, nextKey), "POST", list, begin, 200, `{"id":3,"isNew":true,"state"`, false},
+		{"BUY-01/S15 they confirm it", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBills":[]}`, 200, `"isAgain":false,"receiptNo":"RC-`, false},
+		{"BUY-01/S7 BUY-01/S15 again", at(1, helper, ""), "POST", "/api/goods-receipts/3/confirm", `{"version":1,"sameBills":[]}`, 200, `"isAgain":true,"receiptNo":"RC-`, false},
+		{"BUY-01/S15 confirmed", at(1, helper, ""), "GET", "/api/goods-receipts/3", "", 200, `"isMoneyHidden":true`, false},
+		{"BUY-01/S15 confirmed, the owner", at(1, boss, ""), "GET", "/api/goods-receipts/3", "", 200, `"costs":[43199878]`, true},
+		{"BUY-01/S15 the lots", at(1, helper, ""), "GET", "/api/products/1/lots", "", 200, `"sellable":100`, false},
+		{"BUY-01/S8", at(1, boss, ""), "POST", "/api/goods-receipts/3/discard", `{"version":1}`, 409, `"receipt_confirmed"`, false},
+		{"BUY-01/S1 a filter", at(1, helper, ""), "GET", list + "?status=confirmed", "", 200, `"id":3`, false},
+		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},
+	} {
+		status, body := c.send(t, step.who, step.method, step.path, step.body)
+		if status != step.status || !strings.Contains(body, step.want) || money.MatchString(body) != step.money {
+			t.Errorf("%s: %d %s", step.scenario, status, body)
+		}
+		if step.who.who.Staff == helper && strings.Contains(body, `"costs"`) {
+			t.Errorf("%s: the assistant got costs: %s", step.scenario, body)
+		}
+	}
+	for _, path := range []string{list, one + "/change", one + "/discard", one + "/confirm"} {
+		for who, want := range map[int64]int{seller: http.StatusForbidden, 0: http.StatusUnauthorized} {
+			if status, body := c.send(t, at(1, who, firstKey), "POST", path, "{}"); status != want {
+				t.Errorf("BUY-01/S15 %s as %d: %d %s", path, who, status, body)
+			}
+		}
+	}
+	var log string
+	if err := owner.QueryRow(t.Context(), "select string_agg(concat(reason, before, after, other_columns), ' ') from platform.audit_log").Scan(&log); err != nil || !strings.Contains(log, "MADE-UP 2") || money.MatchString(log) {
+		t.Errorf("BUY-01/S15 the log: %v %s", err, log)
+	}
+}
+
+func TestBaseUnitOfReceivedGoods(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(scenario string, who *client, path, body string, status int, want string) {
+		t.Helper()
+		if got, text := c.send(t, who, "POST", path, body); got != status || !strings.Contains(text, want) {
+			t.Errorf("%s: %d %s, want %d %s", scenario, got, text, status, want)
+		}
+	}
+	rename := func(version int, from, to string) string {
+		return strings.Replace(strings.Replace(madeUpDrug, "{", fmt.Sprintf(`{"version": %d, `, version), 1), from, to, 1)
+	}
+	const product, confirm = "/api/products/1/change", "/api/goods-receipts/1/confirm"
+	says("BUY-01/S18", c.as(boss), "/api/products", madeUpDrug, http.StatusCreated, "")
+	exec(madeUpGoods)
+	says("BUY-01/S18", at(1, boss, firstKey), "/api/goods-receipts", `{"details":`+madeUpBill+`}`, http.StatusOK, "")
+	says("BUY-01/S18 renamed first", c.as(boss), product, rename(1, "เม็ด", "แผง"), http.StatusNoContent, "")
+	says("BUY-01/S18 renamed first", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `"details.lines.0.unitId"`)
+	says("BUY-01/S18 saved again", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+madeUpBill+`}`, http.StatusOK, `"now":{"baseUnit":"แผง","unitFactor":10,"unitId":2,"unitName":"กล่อง"},"was":{"baseUnit":"เม็ด"`)
+	says("BUY-01/S18 nobody saw the new name", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `ตอนคีย์หน่วยเป็น กล่อง (10 เม็ด) ตอนนี้เปลี่ยนเป็น กล่อง (10 แผง)`)
+	says("BUY-01/S18 seen", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+strings.Replace(madeUpBill, "เม็ด", "แผง", 1)+`}`, http.StatusOK, `"unitChanges":[],"version":2`)
+
+	// The receipt goes first and stops at its line, so that the new name comes in the middle of it. Each request has read who
+	// sends it before it waits.
+	hold, err := owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := hold.Exec(t.Context(), "select from purchase.goods_receipt_line for update"); err != nil {
+		t.Fatal(err)
+	}
+	answers := make(chan string, 2)
+	waiting := func(n int) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var now int
+			if err := owner.QueryRow(t.Context(), "select count(distinct l.pid) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()").Scan(&now); err != nil {
+				t.Fatal(err)
+			}
+			if now == n {
+				return
+			}
+			if len(answers) > 0 || time.Now().After(end) {
+				t.Errorf("BUY-01/S18 %d wait, want %d", now, n)
+				return
+			}
+		}
+	}
+	ask := func(who *client, path, body string) {
+		status, text := c.send(t, who, "POST", path, body)
+		answers <- fmt.Sprint(path, " ", status, " ", text)
+	}
+	go ask(at(1, boss, ""), confirm, `{"version":2,"sameBills":[]}`)
+	waiting(1)
+	go ask(in(2, 4), product, rename(2, "เม็ด", "ขวด")) // from another shop: one person does one thing at a time
+	waiting(2)
+	if err := hold.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := soon.From(t, "one", answers) + soon.From(t, "the other", answers)
+	if !strings.Contains(got, confirm+" 200") || !strings.Contains(got, product+" 409") || !strings.Contains(got, `"unit_in_use"`) {
+		t.Errorf("BUY-01/S18 received first: %s", got)
+	}
+
+	exec("insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) select shop_id, lot_id, status, -qty, 'sale', 'sale.made_up:1' from stock.stock_balance")
+	says("BUY-01/S17 all of it is gone", c.as(boss), product, rename(2, "เม็ด", "ขวด"), http.StatusConflict, `"unit_in_use"`)
+	says("BUY-01/S17 something else", c.as(boss), product, strings.Replace(rename(2, "เม็ด", "แผง"), "Made-up Tab", "Made-up Other", 1), http.StatusNoContent, "")
+}
