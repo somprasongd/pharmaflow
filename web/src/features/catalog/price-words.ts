@@ -1,0 +1,26 @@
+import type { PriceType, ProductPrice, UnitPrices } from '@/api/api.gen.schemas'
+import { formatDateTime } from '@/ui/dates'
+import { bahtOf } from '@/ui/money'
+import { UNKNOWN } from '@/ui/unknown'
+
+/** One price of a unit is told from the others by these two. */
+export type Which = { priceType: PriceType; minQty: number }
+export const same = (a: Which) => (b: Which) => a.priceType === b.priceType && a.minQty === b.minQty
+
+export const nameOf = ({ priceType, minQty }: Which, unit: string) => (priceType === 'member' ? 'ราคาสมาชิก' : minQty === 1 ? 'ราคาปลีก' : `ราคาซื้อตั้งแต่ ${minQty.toLocaleString('en-US')} ${unit}`)
+
+/** Without an amount the price ends, which is not 0. */
+export function amountOf({ minQty, priceSatang, isTotal }: Pick<ProductPrice, 'minQty' | 'priceSatang' | 'isTotal'>, unit: string) {
+  if (priceSatang === null) return 'เลิกใช้'
+  return isTotal ? `${minQty.toLocaleString('en-US')} ${unit} รวม ${bahtOf(priceSatang)} บาท` : `${unit}ละ ${bahtOf(priceSatang)} บาท`
+}
+
+export const whoSet = ({ setBy, setAt }: ProductPrice) => `โดย ${setBy ?? UNKNOWN} เมื่อ ${formatDateTime(setAt)}`
+/** Since when it holds too, when that was not at once. */
+export function whoAndSince(price: ProductPrice) {
+  const begins = formatDateTime(price.startsAt)
+  return begins === formatDateTime(price.setAt) ? whoSet(price) : `${whoSet(price)} · มีผลตั้งแต่ ${begins}`
+}
+
+/** Every unit is counted in it. */
+export const baseOf = (units: UnitPrices[]) => units.find(({ isBase }) => isBase)?.name ?? UNKNOWN

@@ -986,7 +986,7 @@ paths:
             schema: { $ref: "#/components/schemas/ProductPriceSet" }
       responses:
         "204":
-          description: Set, or it was already. 409 changed when somebody changed a price of this unit after it was read
+          description: Set, or it was already. 409 changed when after it was read a price of this unit was changed or began, or it or the base unit got another name
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/units/{unit}/prices/cancel:
@@ -1005,7 +1005,7 @@ paths:
             schema: { $ref: "#/components/schemas/ProductPriceCancel" }
       responses:
         "204":
-          description: Taken back, or it was already. 409 changed when somebody changed a price of this unit after it was read
+          description: Taken back, or it was already. 409 changed when after it was read a price of this unit was changed or began, or it or the base unit got another name
         default:
           $ref: "#/components/responses/Problem"
   /api/barcode:
@@ -1857,20 +1857,23 @@ components:
         barcode: { type: string }
     ProductPrices:
       type: object
-      required: [units]
+      required: [usesMember, usesQuantity, units]
       properties:
+        usesMember: { type: boolean, description: "false: this shop sells the product without its prices for members, also when they are set. It is a drug, or it may be one" }
+        usesQuantity: { type: boolean, description: "As usesMember, for the prices by quantity. The shop can open that topic for drugs" }
         units:
           type: array
           items: { $ref: "#/components/schemas/UnitPrices" }
     UnitPrices:
       type: object
-      required: [id, name, factor, isBase, version, now, later]
+      required: [id, name, factor, isBase, version, readAt, now, later]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         factor: { type: integer, format: int32, description: "How many of the base unit it holds. A unit whose factor changed is a new one, without the prices of the old one" }
         isBase: { type: boolean }
         version: { type: integer, format: int64, description: "Of the prices of this unit in this shop. 0: none was ever set" }
+        readAt: { type: string, format: date-time, description: "When this was so, by the clock of the server. A price that was set for later begins without another version" }
         now:
           type: array
           description: What holds now. Without a retail price of minQty 1 the price of this unit is not known
@@ -1916,9 +1919,12 @@ components:
         next: { type: integer, format: int64, description: "before of the next page. Not there: this was the last" }
     ProductPriceSet:
       type: object
-      required: [version, priceType, minQty, priceSatang, isTotal]
+      required: [version, readAt, unit, baseUnit, priceType, minQty, priceSatang, isTotal]
       properties:
         version: { type: integer, format: int64, description: Of UnitPrices }
+        readAt: { type: string, format: date-time, description: "Of UnitPrices, as it was there. 409 changed when a price of this unit began after it" }
+        unit: { type: string, description: "What the person saw the unit called. 409 changed when it has another name now, which may mean something else" }
+        baseUnit: { type: string, description: "As unit, for the base unit of the product: the others are counted in it" }
         priceType: { $ref: "#/components/schemas/PriceType" }
         minQty: { type: integer, format: int32, description: "1, or from 2 to 100000 for a price by quantity. 1 for members" }
         priceSatang: { type: [integer, "null"], format: int64, description: "From 1 to 100000000. Null: stop using this price" }
@@ -1926,9 +1932,12 @@ components:
         startsAt: { type: string, format: date-time, description: "Later than now, within a year. Not there: now" }
     ProductPriceCancel:
       type: object
-      required: [version, priceType, minQty, startsAt]
+      required: [version, readAt, unit, baseUnit, priceType, minQty, startsAt]
       properties:
         version: { type: integer, format: int64, description: Of UnitPrices }
+        readAt: { type: string, format: date-time, description: As in ProductPriceSet }
+        unit: { type: string, description: As in ProductPriceSet }
+        baseUnit: { type: string, description: As in ProductPriceSet }
         priceType: { $ref: "#/components/schemas/PriceType" }
         minQty: { type: integer, format: int32 }
         startsAt: { type: string, format: date-time, description: As in ProductPrice }

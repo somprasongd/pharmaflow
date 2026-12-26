@@ -134,6 +134,16 @@ test('PRD-02/S26 what matters is seen before it is copied, and what the shop has
   expect(dialog()?.textContent).toContain('Sommut of the shop')
 })
 
+test('PRD-08/S18 what opens from here has its prices too, for who may price', async () => {
+  items = [made(2, { productId: 77 })]
+  await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice /></QueryClientProvider>)
+  await settle()
+  await push('เพิ่มสินค้า')
+  await search('Sommut')
+  await push('เปิดดูสินค้า')
+  expect(dialog()?.textContent).toContain('ราคาขายในสาขานี้')
+})
+
 test('PRD-02/S27 what was taken stays with another search, and leaving asks first', async () => {
   await open()
   await search('Sommut 1')

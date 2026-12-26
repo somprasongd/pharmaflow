@@ -147,10 +147,11 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 func TestPricesThroughHTTP(t *testing.T) {
 	c, _ := start(t, api.Spec)
 	later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	readAt := fmt.Sprintf(`"readAt": %q`, time.Now().Add(time.Minute).UTC().Format(time.RFC3339)) // after all that is set here
 	retail := func(version int, satang string) string {
-		return fmt.Sprintf(`{"version": %d, "priceType": "retail", "minQty": 1, "priceSatang": %s, "isTotal": false`, version, satang)
+		return fmt.Sprintf(`{"version": %d, %s, "unit": "เม็ด", "baseUnit": "เม็ด", "priceType": "retail", "minQty": 1, "priceSatang": %s, "isTotal": false`, version, readAt, satang)
 	}
-	cancel := fmt.Sprintf(`{"version": 2, "priceType": "retail", "minQty": 1, "startsAt": %q}`, later)
+	cancel := fmt.Sprintf(`{"version": 2, %s, "unit": "เม็ด", "baseUnit": "เม็ด", "priceType": "retail", "minQty": 1, "startsAt": %q}`, readAt, later)
 	const set = "/api/products/1/units/1/prices"
 	for _, one := range []struct {
 		scenario           string
@@ -169,6 +170,10 @@ func TestPricesThroughHTTP(t *testing.T) {
 		{"PRD-08/S4", boss, "POST", set, retail(1, "null") + fmt.Sprintf(`, "startsAt": %q}`, later), http.StatusNoContent, ""},
 		{"PRD-08/S12", boss, "POST", set, retail(1, "1100") + "}", http.StatusConflict, `"changed"`},
 		{"PRD-08/S4", boss, "GET", "/api/products/1/prices", "", http.StatusOK, `"later":[{"id":2,"isTotal":false,"minQty":1,"priceSatang":null`},
+		{"PRD-08/S23", boss, "POST", set, strings.Replace(retail(2, "1100")+"}", `"unit": "เม็ด"`, `"unit": "แคปซูล"`, 1), http.StatusConflict, `"changed"`},
+		{"PRD-08/S23", boss, "POST", set + "/cancel", strings.Replace(cancel, `"baseUnit": "เม็ด"`, `"baseUnit": "แคปซูล"`, 1), http.StatusConflict, `"changed"`},
+		{"PRD-08/S26", boss, "POST", set, strings.Replace(retail(2, "1100")+"}", readAt, `"readAt": "2026-01-01T00:00:00.123456Z"`, 1), http.StatusConflict, `"changed"`},
+		{"PRD-08/S26", boss, "POST", set + "/cancel", strings.Replace(cancel, readAt, `"readAt": "2026-01-01T00:00:00.123456Z"`, 1), http.StatusConflict, `"changed"`},
 		{"PRD-08/S4", boss, "POST", set + "/cancel", cancel, http.StatusNoContent, ""},
 		{"PRD-08/S5", boss, "GET", "/api/products/1/prices/history?before=3", "", http.StatusOK, `"price":{"id":2,`},
 	} {

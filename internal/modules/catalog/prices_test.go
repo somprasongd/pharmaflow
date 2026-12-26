@@ -478,3 +478,119 @@ func TestRenameUnitWithPrices(t *testing.T) {
 		t.Errorf("PRD-08/S16 two devices set the price at the same time: %s", said(got))
 	}
 }
+
+func TestPageFromBeforeARename(t *testing.T) {
+	s, d := setup(t)
+	id, _, unit := strip(t, s, "Made-up Strip")
+	soon := clock(t, d).Add(time.Hour)
+	must(t, s, owner, id, unit, retail, 1, 1000)
+	must(t, s, owner, id, unit, member, 1, 900, soon)
+	page, kept := unitPrices(t, s, owner, id, unit), rows(t, d.Owner, priceRows)
+	try := func(name, base string) string {
+		in := wantedPrice{version: page.Version, seen: &seenUnit{name, base, page.ReadAt}, kind: retail, minQty: 1}
+		stop, setTo, again, cancelled := in, in, in, in
+		setTo.satang, again.satang = ptrTo(2000), ptrTo(1000)
+		cancelled.kind, cancelled.startsAt, cancelled.cancel = member, &soon, true
+		out := []string{}
+		for _, one := range []wantedPrice{setTo, again, stop, cancelled} {
+			out = append(out, said(s.savePrice(t.Context(), owner, id, unit, one)))
+		}
+		return strings.Join(out, " ")
+	}
+	if _, got := saveUnit(t, s, owner, id, unit, "กล่อง", 10); got != "<nil>" {
+		t.Fatal(got)
+	}
+	const refused = "changed changed changed changed"
+	for _, was := range [][2]string{{"แผง", "เม็ด"}, {"กล่อง", "แคปซูล"}, {"", ""}} {
+		if got := try(was[0], was[1]); got != refused || rows(t, d.Owner, priceRows) != kept {
+			t.Errorf("PRD-08/S23 a page that calls them %q: %s", was, got)
+		}
+	}
+	if got := unitPrices(t, s, owner, id, unit); got.Name != "กล่อง" || got.Version != page.Version {
+		t.Errorf("PRD-08/S23 only the name is new: %+v", got)
+	}
+	if got := try("กล่อง", "เม็ด"); got != "<nil> changed changed changed" { // the first one gave the prices another version
+		t.Errorf("PRD-08/S23 a page of now: %s", got)
+	}
+}
+
+func TestPageFromBeforeAPriceBegan(t *testing.T) {
+	s, d := setup(t)
+	id, base, unit := strip(t, s, "Made-up Strip")
+	soon := clock(t, d).Add(2 * time.Second)
+	must(t, s, owner, id, unit, retail, 1, 12_050)
+	must(t, s, owner, id, unit, retail, 1, 13_000, soon)
+	must(t, s, owner, id, base, retail, 1, 1300)
+	must(t, s, owner, id, base, member, 1, 1200, soon)
+	if got := cancel(t, s, owner, id, base, member, 1, soon); got != "<nil>" {
+		t.Fatal(got)
+	}
+	page, calm := unitPrices(t, s, owner, id, unit), unitPrices(t, s, owner, id, base)
+	if len(page.Later) != 1 {
+		t.Fatal("this computer is too slow: it began already")
+	}
+	for !clock(t, d).After(soon) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	from := func(page catalogapi.UnitPrices, in wantedPrice) string {
+		in.version, in.seen, in.minQty = page.Version, &seenUnit{page.Name, "เม็ด", page.ReadAt}, 1
+		return said(s.savePrice(t.Context(), owner, id, page.Id, in))
+	}
+	kept, tomorrow := rows(t, d.Owner, priceRows), soon.Add(24*time.Hour)
+	for what, in := range map[string]wantedPrice{
+		"stop": {kind: retail}, "change": {kind: retail, satang: ptrTo(12_500)}, "for members": {kind: member, satang: ptrTo(9000)},
+		"for later": {kind: retail, satang: ptrTo(14_000), startsAt: &tomorrow}, "cancel": {kind: retail, startsAt: &soon, cancel: true},
+	} {
+		if got := from(page, in); got != "changed" || rows(t, d.Owner, priceRows) != kept {
+			t.Errorf("PRD-08/S26 %s, from a page of before: %s", what, got)
+		}
+	}
+	if got := costs(t, s, owner, unit, 1, false, clock(t, d)); got != "13000 retail" {
+		t.Errorf("PRD-08/S26 the price that began: %s", got)
+	}
+	// Its answer was lost, and meanwhile the price began.
+	if got := from(page, wantedPrice{kind: retail, satang: ptrTo(13_000), startsAt: &soon}); got != "<nil>" || rows(t, d.Owner, priceRows) != kept {
+		t.Errorf("PRD-08/S26 PRD-08/S12 sent again after it began: %s", got)
+	}
+	if got := from(calm, wantedPrice{kind: retail, satang: ptrTo(1400)}); got != "<nil>" {
+		t.Errorf("PRD-08/S26 what was cancelled does not begin: %s", got)
+	}
+	page = unitPrices(t, s, owner, id, unit)
+	first := from(page, wantedPrice{kind: retail})
+	kept = rows(t, d.Owner, priceRows)
+	if again := from(page, wantedPrice{kind: retail}); first != "<nil>" || again != "<nil>" || rows(t, d.Owner, priceRows) != kept {
+		t.Errorf("PRD-08/S26 PRD-08/S12 from a page of now, and sent again: %s, %s", first, again)
+	}
+}
+
+func TestPageSaysWhichPricesAreUsed(t *testing.T) {
+	s, d := setup(t)
+	medicine, food := add(t, s, owner, false, drug()), add(t, s, owner, false, named("Made-up Bar"))
+	unsure := bare(nil)
+	unsure.TradeName = "Made-up Unknown"
+	unknown := add(t, s, owner, false, unsure)
+	try := func(when string, who db.Actor, product int64, want string) {
+		t.Helper()
+		all, err := s.productPrices(t.Context(), who, product)
+		if err != nil {
+			t.Fatal(said(err))
+		}
+		unit := all.Units[0].Id
+		if len(all.Units[0].Now) == 0 {
+			must(t, s, who, product, unit, retail, 1, 1000)
+			must(t, s, who, product, unit, retail, 3, 800)
+			must(t, s, who, product, unit, member, 1, 900)
+		}
+		at := clock(t, d)
+		// What the page says, and what a line really costs.
+		if got := fmt.Sprint(all.UsesMember, all.UsesQuantity, " ", costs(t, s, who, unit, 1, true, at), " ", costs(t, s, who, unit, 3, false, at)); got != want {
+			t.Errorf("PRD-08/S21 %s: %s, want %s", when, got, want)
+		}
+	}
+	try("a drug", owner, medicine, "false false 1000 retail 3000 retail")
+	try("no kind", owner, unknown, "false false 1000 retail 3000 retail")
+	try("food", owner, food, "true true 900 member 2400 quantity")
+	exec(t, d.Owner, "insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'สมมติ', now(), 1, 1)")
+	try("a drug, opened", owner, medicine, "false true 1000 retail 2400 quantity")
+	try("a drug in another shop", branch, medicine, "false false 1000 retail 3000 retail")
+}
