@@ -36,12 +36,12 @@ func (h handlers) ListPriceChanges(ctx context.Context, r catalogapi.ListPriceCh
 }
 
 func (h handlers) SetProductPrice(ctx context.Context, r catalogapi.SetProductPriceRequestObject) (catalogapi.SetProductPriceResponseObject, error) {
-	return catalogapi.SetProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, kind: r.Body.PriceType, minQty: r.Body.MinQty,
+	return catalogapi.SetProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
 		satang: r.Body.PriceSatang, isTotal: r.Body.IsTotal, startsAt: r.Body.StartsAt})
 }
 
 func (h handlers) CancelProductPrice(ctx context.Context, r catalogapi.CancelProductPriceRequestObject) (catalogapi.CancelProductPriceResponseObject, error) {
-	return catalogapi.CancelProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, kind: r.Body.PriceType, minQty: r.Body.MinQty,
+	return catalogapi.CancelProductPrice204Response{}, h.s.savePrice(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, wantedPrice{version: r.Body.Version, seen: &seenUnit{r.Body.Unit, r.Body.BaseUnit}, kind: r.Body.PriceType, minQty: r.Body.MinQty,
 		startsAt: &r.Body.StartsAt, cancel: true})
 }
 
@@ -92,15 +92,27 @@ func (all prices) tooManySteps(t time.Time) bool {
 }
 
 // wantedPrice is one change of the prices of a unit. version is the one that the person saw. No startsAt: now. No satang:
-// there is no such price from then on. cancel: what was to begin at startsAt does not.
+// there is no such price from then on. cancel: what was to begin at startsAt does not. seen: always there for what a page
+// sends.
 type wantedPrice struct {
 	version  int64
+	seen     *seenUnit
 	kind     catalogapi.PriceType
 	minQty   int32
 	satang   *int64
 	isTotal  bool
 	startsAt *time.Time
 	cancel   bool
+}
+
+// seenUnit is what the person saw the unit and the base unit called. A unit keeps its number and its version when it gets
+// another name, so without this a page from before would set the price of a strip for what is a box now.
+type seenUnit struct{ name, base string }
+
+func (seen seenUnit) is(unit int64, inUse []catalogdb.ListUnitsRow) bool {
+	return !slices.ContainsFunc(inUse, func(u catalogdb.ListUnitsRow) bool {
+		return u.ID == unit && u.Name != seen.name || u.IsBase && u.Name != seen.base
+	})
 }
 
 func (w wantedPrice) wrong() (all []problem.Field) {
@@ -140,6 +152,8 @@ func (s *Service) savePrice(ctx context.Context, who db.Actor, product, unit int
 			return err
 		} else if !slices.ContainsFunc(inUse, func(u catalogdb.ListUnitsRow) bool { return u.ID == unit }) {
 			return errNoUnit
+		} else if in.seen != nil && !in.seen.is(unit, inUse) {
+			return errChanged
 		}
 		now, err := q.Clock(ctx)
 		if err != nil {
@@ -259,9 +273,15 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 		if of < 0 {
 			continue
 		}
-		out[i] = now.cheapest(l, isMember && !inUse[of].AsDrug, bulk || !inUse[of].AsDrug)
+		usesMember, usesQuantity := usedPrices(inUse[of], bulk)
+		out[i] = now.cheapest(l, isMember && usesMember, usesQuantity)
 	}
 	return out, nil
+}
+
+// usedPrices says which prices besides the retail one a unit is sold for. bulk: the shop opened org.DrugBulkPrice.
+func usedPrices(u catalogdb.PricedUnitsRow, bulk bool) (member, quantity bool) {
+	return !u.AsDrug, !u.AsDrug || bulk
 }
 
 // cheapest is nil when the unit has no price that this buyer may have.
@@ -314,6 +334,16 @@ func (s *Service) productPrices(ctx context.Context, who db.Actor, product int64
 		if err != nil {
 			return err
 		}
+		bulk, err := org.IsOpen(ctx, r, org.DrugBulkPrice)
+		if err != nil {
+			return err
+		}
+		priced, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: now})
+		if err != nil {
+			return err
+		}
+		// Its units are all of one product, and never none.
+		out.UsesMember, out.UsesQuantity = usedPrices(priced[0], bulk)
 		later := slices.DeleteFunc(slices.Clone(rows), func(p catalogdb.PricesFromRow) bool { return p.IsCancelled || !p.StartsAt.Time.After(now.Time) })
 		shown := func(unit int64, all prices) ([]catalogapi.ProductPrice, error) {
 			list := []catalogapi.ProductPrice{}

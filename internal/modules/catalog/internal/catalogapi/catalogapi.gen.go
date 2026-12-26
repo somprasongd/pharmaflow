@@ -594,7 +594,9 @@ type ProductPrice struct {
 
 // ProductPriceCancel defines model for ProductPriceCancel.
 type ProductPriceCancel struct {
-	MinQty int32 `json:"minQty"`
+	// BaseUnit As in ProductPriceSet
+	BaseUnit string `json:"baseUnit"`
+	MinQty   int32  `json:"minQty"`
 
 	// PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
 	PriceType PriceType `json:"priceType"`
@@ -602,12 +604,18 @@ type ProductPriceCancel struct {
 	// StartsAt As in ProductPrice
 	StartsAt time.Time `json:"startsAt"`
 
+	// Unit As in ProductPriceSet
+	Unit string `json:"unit"`
+
 	// Version Of UnitPrices
 	Version int64 `json:"version"`
 }
 
 // ProductPriceSet defines model for ProductPriceSet.
 type ProductPriceSet struct {
+	// BaseUnit As unit, for the base unit of the product: the others are counted in it
+	BaseUnit string `json:"baseUnit"`
+
 	// IsTotal As in ProductPrice. Only with a minQty from 2
 	IsTotal bool `json:"isTotal"`
 
@@ -623,6 +631,9 @@ type ProductPriceSet struct {
 	// StartsAt Later than now, within a year. Not there: now
 	StartsAt *time.Time `json:"startsAt,omitempty"`
 
+	// Unit What the person saw the unit called. 409 changed when it has another name now, which may mean something else
+	Unit string `json:"unit"`
+
 	// Version Of UnitPrices
 	Version int64 `json:"version"`
 }
@@ -630,6 +641,12 @@ type ProductPriceSet struct {
 // ProductPrices defines model for ProductPrices.
 type ProductPrices struct {
 	Units []UnitPrices `json:"units"`
+
+	// UsesMember false: this shop sells the product without its prices for members, also when they are set. It is a drug, or it may be one
+	UsesMember bool `json:"usesMember"`
+
+	// UsesQuantity As usesMember, for the prices by quantity. The shop can open that topic for drugs
+	UsesQuantity bool `json:"usesQuantity"`
 }
 
 // ProductStatus A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it

@@ -1088,6 +1088,10 @@ export interface UnitPrices {
 }
 
 export interface ProductPrices {
+  /** false: this shop sells the product without its prices for members, also when they are set. It is a drug, or it may be one */
+  usesMember: boolean;
+  /** As usesMember, for the prices by quantity. The shop can open that topic for drugs */
+  usesQuantity: boolean;
   units: UnitPrices[];
 }
 
@@ -1111,6 +1115,10 @@ export interface PriceChangePage {
 export interface ProductPriceSet {
   /** Of UnitPrices */
   version: number;
+  /** What the person saw the unit called. 409 changed when it has another name now, which may mean something else */
+  unit: string;
+  /** As unit, for the base unit of the product: the others are counted in it */
+  baseUnit: string;
   priceType: PriceType;
   /** 1, or from 2 to 100000 for a price by quantity. 1 for members */
   minQty: number;
@@ -1128,6 +1136,10 @@ export interface ProductPriceSet {
 export interface ProductPriceCancel {
   /** Of UnitPrices */
   version: number;
+  /** As in ProductPriceSet */
+  unit: string;
+  /** As in ProductPriceSet */
+  baseUnit: string;
   priceType: PriceType;
   minQty: number;
   /** As in ProductPrice */
