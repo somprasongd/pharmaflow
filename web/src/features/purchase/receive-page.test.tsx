@@ -130,6 +130,20 @@ function field(label: string, at = 0) {
 }
 const type = (label: string, value: string, at = 0) => choose(field(label, at), value)
 const scanned = async (code: string) => { await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', code); field('ยิง Barcode หรือค้นสินค้าที่มีในร้าน').focus(); await press('Enter'); await settle() }
+let clock = 0
+/** Keys in the field that has the focus, so many milliseconds apart. */
+async function strike(typed: string[], gap: number) {
+  clock = Math.max(clock, performance.now()) + 300
+  for (const key of typed) {
+    const at = (clock += gap)
+    const target = document.activeElement as HTMLInputElement
+    const down = Object.defineProperty(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }), 'timeStamp', { value: at })
+    await act(async () => { target.dispatchEvent(down) })
+    if (key.length === 1 && !down.defaultPrevented) await choose(target, target.value + key)
+  }
+  await settle()
+}
+const gun = (code: string) => strike([...code, 'Enter'], 5)
 const changes = () => sent.filter(({ path }) => path.endsWith('/change'))
 const check = 'ตรวจครั้งสุดท้ายและรับเข้า'
 
@@ -340,4 +354,60 @@ test('BUY-01/S31 a draft that somebody else saved says who goes on with it, and 
   await push('สมมติ ค้าส่ง')
   expect(text()).toContain('คุณทำร่างนี้ต่อไม่ได้')
   expect(document.querySelector('input')).toBeNull()
+})
+
+test.each([['จำนวนซื้อ', '3'], ['แถม', ''], ['ราคาต่อหน่วย', '33.33'], ['ยอดรวมบรรทัด', '100.00'], ['ส่วนลดบรรทัด', '0.00'], ['ส่วนลดท้ายบิล', '0.00'], ['ยอดท้ายบิลผู้ขาย', '']])('BUY-01/S33 the next box is scanned in %s', async (label, was) => {
+  begin(bill({ lines: [line({ qty: 3, freeQty: null, lineTotal: null })] }))
+  await open('?draft=1')
+  await type('ยอดรวมบรรทัด', '100.00')
+  await saved()
+  field(label).focus()
+  await gun('2000000000022')
+  expect(field(label).value).toBe(was)
+  expect(fields('จำนวนซื้อ').map((each) => each.value)).toEqual(['3', ''])
+  expect(document.activeElement).toBe(field('จำนวนซื้อ', 1))
+  await gun('2000000000039')
+  expect(text()).toContain('เลข 2000000000039 ไม่มีในร้าน')
+  await saved()
+  expect(receipts[0]?.details).toMatchObject({ billDiscount: 0, billTotal: null, lines: [{ qty: 3, freeQty: null, unitPrice: 3333, lineTotal: 10000, lineDiscount: 0 }, { ...box, qty: null }] })
+  // What was worked out is still worked out.
+  await type('จำนวนซื้อ', '4')
+  expect(field('ราคาต่อหน่วย').value).toBe('25.00')
+})
+
+test('BUY-01/S33 what a person typed, fast or slow or put in at once, stays', async () => {
+  begin(bill())
+  await open('?draft=1')
+  for (const [label, value, gap] of [['จำนวนซื้อ', '1000000', 5], ['ยอดรวมบรรทัด', '10000000', 5], ['ยอดรวมบรรทัด', '9999999.99', 5], ['จำนวนซื้อ', '120', 200]] as const) {
+    await type(label, '')
+    field(label).focus()
+    await strike([...value, 'Enter'], gap)
+    expect(field(label).value).toBe(value)
+  }
+  await type('ส่วนลดบรรทัด', '1,250.50')
+  field('ส่วนลดบรรทัด').focus()
+  await strike(['Enter'], 5)
+  await saved()
+  expect(receipts[0]?.details.lines).toMatchObject([{ qty: 120, lineTotal: 999999999, lineDiscount: 125050 }])
+  expect(text()).not.toContain('บาร์โค้ด')
+})
+
+test.each([['จำนวนซื้อ', '2000000000022'], ['จำนวนซื้อ', '32000000000022'], ['แถม', '20000009'], ['ส่วนลดบรรทัด', '0.002000000000022'], ['ราคาต่อหน่วย', '00123457']])('BUY-01/S33 a code that came into %s in another way is said and not saved: %s', async (label, value) => {
+  begin(bill())
+  await open('?draft=1')
+  await type(label, value)
+  await saved()
+  expect(text()).toContain('น่าจะเป็นเลขบาร์โค้ด')
+  expect(changes()).toHaveLength(0)
+})
+
+test('BUY-01/S33 a lot number and a bill number may be long, and are only pointed out', async () => {
+  begin(bill())
+  await open('?draft=1')
+  field('Lot').focus()
+  await type('Lot', '')
+  await gun('2000000000022')
+  expect(text()).toContain('ยาวเท่าเลขบาร์โค้ด')
+  await saved()
+  expect(receipts[0]?.details.lines).toMatchObject([{ lotNo: '2000000000022' }])
 })

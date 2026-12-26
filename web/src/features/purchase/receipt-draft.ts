@@ -41,21 +41,25 @@ export const draftOf = (d: GoodsReceiptDetails): ReceiptDraft => ({
   })),
 })
 
+/** Said under a text that may be right all the same. */
+export const codeHint = (typed: string) => (/^\d{12,14}$/.test(typed.trim()) ? 'ยาวเท่าเลขบาร์โค้ด ดูว่าไม่ได้ยิงผิดช่อง' : undefined)
 const words = (typed: string) => asKept('', typed) || null
 
 /** What to send, and what cannot be sent as it was typed. The fields have the names of the server. */
 export function detailsOf(draft: ReceiptDraft): { details: GoodsReceiptDetails; wrong: FieldProblem[] } {
   const wrong: FieldProblem[] = []
-  const read = (as: (typed: string) => number | null | undefined, message: string) => (field: string, typed: string) => {
+  const read = (as: (typed: string) => number | null | undefined, most: number, message: string) => (field: string, typed: string) => {
     const value = as(typed)
-    if (value === undefined) wrong.push({ field: `details.${field}`, message })
+    // The server refuses too much. This says why it may be so much, also when the digits stand after another number.
+    const isCode = /\d{8}$/.test(typed.trim()) && (value === undefined || (value ?? 0) > most || typed.trim().startsWith('0'))
+    if (value === undefined || isCode) wrong.push({ field: `details.${field}`, message: isCode ? 'น่าจะเป็นเลขบาร์โค้ด ลบแล้วใส่ค่าของช่องนี้ และยิงกล่องอีกครั้ง' : message })
     return value ?? null
   }
-  const money = read(satangOf, 'ใส่จำนวนเงิน เช่น 120.50 หรือเว้นว่างถ้าไม่ทราบ')
-  const count = read(countOf, 'ใส่จำนวนเต็ม เช่น 12 หรือเว้นว่างถ้าไม่ทราบ')
+  const money = read(satangOf, 1_000_000_000, 'ใส่จำนวนเงิน เช่น 120.50 หรือเว้นว่างถ้าไม่ทราบ')
+  const count = read(countOf, 1_000_000, 'ใส่จำนวนเต็ม เช่น 12 หรือเว้นว่างถ้าไม่ทราบ')
   const details: GoodsReceiptDetails = {
     supplierId: draft.supplierId, billNo: words(draft.billNo), receivedOn: draft.receivedOn || null, dueOn: draft.dueOn || null, taxMode: draft.taxMode,
-    vatRate: hasVAT(draft.taxMode) ? read(satangOf, 'ใส่อัตราเป็นเปอร์เซ็นต์ เช่น 7 หรือเว้นว่าง')('vatRate', draft.vatRate) : null,
+    vatRate: hasVAT(draft.taxMode) ? read(satangOf, 10_000, 'ใส่อัตราเป็นเปอร์เซ็นต์ เช่น 7 หรือเว้นว่าง')('vatRate', draft.vatRate) : null,
     billDiscount: money('billDiscount', draft.billDiscount), billTotal: money('billTotal', draft.billTotal),
     lines: draft.lines.map((l, i): GoodsReceiptLine => ({
       productId: l.productId, unitId: l.unit?.unitId ?? null, unitName: l.unit?.unitName ?? null, unitFactor: l.unit?.unitFactor ?? null, baseUnit: l.unit?.baseUnit ?? null,

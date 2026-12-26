@@ -17,12 +17,13 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import type { OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
-import { detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
+import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
 import { useProducts, useSupplier } from './receipt-view'
 import { SearchPick } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
+import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
@@ -59,9 +60,16 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
   const errorOf = (field: string) => [...wrong, ...view.wrong].find((each) => each.field === `details.${field}`)?.message
   const own = (name: 'billNo' | 'receivedOn' | 'dueOn' | 'vatRate' | 'billDiscount' | 'billTotal') => ({ label: headNames[name], value: draft[name], onChange: (typed: string) => put({ [name]: typed }), error: errorOf(name), autoComplete: 'off' })
 
+  // Only what the digits went into: a line of the box before may have come meanwhile.
+  function begin() {
+    const was = work.view.draft
+    return () => put({ ...was, lines: work.view.draft.lines.map((line) => was.lines.find(({ key }) => key === line.key) ?? line) })
+  }
+  const stray = useStrayScan(begin)
+
   function add(line: LineDraft) {
     // Somebody may have begun to scan the next one: that must not go into the quantity.
-    setAdded(search.current?.querySelector('input')?.value ? undefined : line.key)
+    setAdded(search.current?.querySelector('input')?.value || stray.isRunning() ? undefined : line.key)
     putLines((lines) => [...lines, line])
   }
   async function scan(code: string) {
@@ -76,6 +84,9 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
     add(lineOf(product.id, { unitId, unitName: unit, unitFactor: factor, baseUnit: product.baseUnit }))
     if (!isConfirmed) setSaid({ kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` })
   }
+
+  // It may have been scanned far from where this is said.
+  useEffect(() => { if (said) search.current?.scrollIntoView({ block: 'nearest' }) }, [said])
 
   const sum = sumOf(details)
   const open = openIn(view)
@@ -107,10 +118,11 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
         </Notice>
       )}
       <Saving value={isOver}>
+        <div className="contents" onKeyDownCapture={(event) => { const code = stray.codeOf(event); if (code && !isOver) void scan(code) }}>
         <section aria-label="หัวใบ" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           <SupplierPick id={draft.supplierId} error={errorOf('supplierId')} dueOn={draft.dueOn} receivedOn={draft.receivedOn} onPick={(supplierId) => put({ supplierId })} onDue={(dueOn) => put({ dueOn })} />
           <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <TextField {...own('billNo')} maxLength={100} hint="ไม่มีเลขให้เว้นว่าง อย่าพิมพ์ 0" />
+            <TextField {...own('billNo')} maxLength={100} hint={codeHint(draft.billNo) ?? 'ไม่มีเลขให้เว้นว่าง อย่าพิมพ์ 0'} />
             <TextField {...own('receivedOn')} type="date" hint={wrongYear(draft.receivedOn) ?? formatDate(draft.receivedOn || null)} />
             <TextField {...own('dueOn')} type="date" hint={wrongYear(draft.dueOn) ?? formatDate(draft.dueOn || null)} />
             <SelectField label={headNames.taxMode} options={taxModes} value={draft.taxMode} onChange={(taxMode) => put({ taxMode: taxMode as TaxMode })} error={errorOf('taxMode')} />
@@ -149,6 +161,7 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
           <Checks checked={seen.checks.bill} what="ยอดท้ายบิล " isWaiting={!isSaved} onAccept={isOver ? undefined : () => void work.accept(null)} />
           <div className="flex flex-wrap items-center gap-2"><Button busy={!isSaved} disabledReason={why} onClick={() => void finish()}>ตรวจครั้งสุดท้ายและรับเข้า</Button></div>
         </section>
+        </div>
       </Saving>
       {asking === 'confirm' && <ConfirmReceipt work={work} view={view} supplier={<SupplierName id={seen.details.supplierId} />} onDone={onConfirmed} onClose={() => setAsking(undefined)} />}
       {asking === 'discard' && <Discard work={work} onDone={onBack} onClose={() => setAsking(undefined)} />}

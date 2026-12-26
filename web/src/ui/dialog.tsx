@@ -41,7 +41,7 @@ export function DialogFooter({ className = '', ...rest }: ComponentProps<'div'>)
 }
 
 /** In milliseconds. A scanner that works as a keyboard is faster between two keys, a person is slower. */
-const quickestPerson = 50
+export const quickestPerson = 50
 
 /**
  * Keeps a barcode scanner from confirming and from changing a choice. Only a key that a person

@@ -7,7 +7,7 @@ import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import type { OpenDraft, View } from './open-draft'
 import { Checks } from './receipt-checks'
-import { typedIn, unitText, type LineDraft } from './receipt-draft'
+import { codeHint, typedIn, unitText, type LineDraft } from './receipt-draft'
 
 type LineProps = {
   line: LineDraft
@@ -57,7 +57,7 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
         <TextField label="ราคาต่อหน่วย" inputMode="decimal" hint={worked('unitPrice', 'ยอด ÷ จำนวน ปัดเศษ')} {...own('unitPrice')} />
         <TextField label="ยอดรวมบรรทัด" inputMode="decimal" hint={worked('lineTotal', 'จำนวน × ราคา')} {...own('lineTotal')} />
         <TextField label="ส่วนลดบรรทัด" inputMode="decimal" {...own('lineDiscount')} />
-        <TextField label="Lot" maxLength={50} {...own('lotNo')} />
+        <TextField label="Lot" maxLength={50} hint={codeHint(line.lotNo)} {...own('lotNo')} />
         <TextField label="วันผลิต" type="date" hint={dayHint(line.madeOn)} {...own('madeOn')} />
         <TextField label="วันหมดอายุ" type="date" hint={dayHint(line.expiresOn)} {...own('expiresOn')} />
       </div>
