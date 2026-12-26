@@ -536,7 +536,7 @@ export interface UnconfirmedSwitch {
   by: string;
   at: string;
   /**
-     * Null: somebody closed it, which needs none
+     * Null: somebody closed it, which needs none. When an answer closed it, the server says so here
      * @nullable
      */
   reason: string | null;
@@ -611,7 +611,7 @@ export interface UnconfirmedClose {
 
 export interface UnconfirmedAnswer {
   key: string;
-  /** The one that came with the topic */
+  /** The one that came with the topic. An older one is good enough to say that it may not be done, unless the last answer says that already */
   version: number;
   answer: UnconfirmedAnswerKind;
   /**
@@ -625,7 +625,7 @@ export interface UnconfirmedAnswer {
      */
   letterNo: string | null;
   answeredBy: string;
-  /** 2026-12-31, not after today */
+  /** 2026-12-31, not after today and not before the day of the last answer */
   answeredOn: string;
   /** What the answer says */
   message: string;

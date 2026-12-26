@@ -963,7 +963,7 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 }
 
 const readAnswers = `-- name: ReadAnswers :many
-select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, p.name as saved_by
+select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
 where a.shop_id = org.shop() and o.key = any ($1::text[]) order by a.id desc
 `
@@ -977,6 +977,7 @@ type ReadAnswersRow struct {
 	AnsweredOn string
 	Message    string
 	CreatedAt  pgtype.Timestamptz
+	SavedByID  int64
 	SavedBy    string
 }
 
@@ -999,6 +1000,7 @@ func (q *Queries) ReadAnswers(ctx context.Context, keys []string) ([]ReadAnswers
 			&i.AnsweredOn,
 			&i.Message,
 			&i.CreatedAt,
+			&i.SavedByID,
 			&i.SavedBy,
 		); err != nil {
 			return nil, err
@@ -1241,20 +1243,21 @@ func (q *Queries) ReadStaff(ctx context.Context, staff int64) (ReadStaffRow, err
 
 const readTopics = `-- name: ReadTopics :many
 select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
-  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(p.name, '')::text as switched_by, org.today()::text as today
+  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(o.switched_by, 0)::bigint as switched_by_id, coalesce(p.name, '')::text as switched_by, org.today()::text as today
 from unnest($1::text[]) with ordinality k (key, nr) left join org.shop_option o on o.shop_id = org.shop() and o.key = k.key
   left join org.staff p on p.id = o.switched_by order by k.nr
 `
 
 type ReadTopicsRow struct {
-	Key        string
-	Enabled    bool
-	Version    int32
-	Answer     string
-	Reason     string
-	SwitchedAt pgtype.Timestamptz
-	SwitchedBy string
-	Today      string
+	Key          string
+	Enabled      bool
+	Version      int32
+	Answer       string
+	Reason       string
+	SwitchedAt   pgtype.Timestamptz
+	SwitchedByID int64
+	SwitchedBy   string
+	Today        string
 }
 
 // Of this shop, also those that nobody touched: closed, version 0 and no answer. After LockShop when it is to change.
@@ -1274,6 +1277,7 @@ func (q *Queries) ReadTopics(ctx context.Context, keys []string) ([]ReadTopicsRo
 			&i.Answer,
 			&i.Reason,
 			&i.SwitchedAt,
+			&i.SwitchedByID,
 			&i.SwitchedBy,
 			&i.Today,
 		); err != nil {

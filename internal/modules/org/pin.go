@@ -38,8 +38,8 @@ func badPIN(field, message string) error {
 // only a claim, and nothing is written in the audit log. The person is locked first, so of requests that arrive
 // together each one sees the count that the one before it left. Done says from their PINs, when typed is wrong, that this
 // was already done: then nobody was wrong. It is nil where that cannot be. A right one counts only while the session of
-// at lasts, so whoever revokes the device hears of every PIN that was right there.
-func (s *Service) try(ctx context.Context, at Session, source, typed string, done func(pins []orgdb.PinsOfRow) bool, then func(ctx context.Context, tx *db.Tx, code int64) error) error {
+// at lasts, so whoever revokes the device hears of every PIN that was right there. Also are others whom then needs locked.
+func (s *Service) try(ctx context.Context, at Session, source, typed string, done func(pins []orgdb.PinsOfRow) bool, then func(ctx context.Context, tx *db.Tx, code int64) error, also ...int64) error {
 	who := at.Actor
 	if who.Staff <= 0 { // what a request can say, and an Actor cannot be
 		return errNoStaff
@@ -53,7 +53,7 @@ func (s *Service) try(ctx context.Context, at Session, source, typed string, don
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		refusal = nil
 		q := orgdb.New(tx)
-		if err := q.LockPeople(ctx, []int64{who.Staff}); err != nil {
+		if err := q.LockPeople(ctx, append(also, who.Staff)); err != nil {
 			return err
 		}
 		if now, err := q.Working(ctx, who.Staff); db.NoRow(err) || err == nil && len(now.Roles) == 0 {

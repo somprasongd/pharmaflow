@@ -697,7 +697,7 @@ type UnconfirmedAnswer struct {
 	Answer     UnconfirmedAnswerKind `json:"answer"`
 	AnsweredBy string                `json:"answeredBy"`
 
-	// AnsweredOn 2026-12-31, not after today
+	// AnsweredOn 2026-12-31, not after today and not before the day of the last answer
 	AnsweredOn string `json:"answeredOn"`
 
 	// Condition Required when the answer is conditional, and null otherwise
@@ -711,7 +711,7 @@ type UnconfirmedAnswer struct {
 	Message    string  `json:"message"`
 	Pharmacist *Unlock `json:"pharmacist,omitempty"`
 
-	// Version The one that came with the topic
+	// Version The one that came with the topic. An older one is good enough to say that it may not be done, unless the last answer says that already
 	Version int32 `json:"version"`
 }
 
@@ -765,7 +765,7 @@ type UnconfirmedSwitch struct {
 	At time.Time `json:"at"`
 	By string    `json:"by"`
 
-	// Reason Null: somebody closed it, which needs none
+	// Reason Null: somebody closed it, which needs none. When an answer closed it, the server says so here
 	Reason *string `json:"reason"`
 }
 

@@ -50,7 +50,7 @@ var topics = []topic{
 		"ส่วนลดเป็นเงินที่ไม่ประกาศ ทำได้หรือไม่ · ไม่พบข้อห้าม และไม่พบหน่วยงานยืนยันว่าทำได้", "สสจ.", advertising},
 	{SellTramadol, true, "ร้านนี้ขายทรามาดอล", "กั้นทุกสูตร",
 		"ต้องแจ้งข้อมูลการขายทุกครั้งผ่าน Track and Trace อย่างน้อยทุก 7 วัน และยืนยัน ขย.13 ในระบบทุก 4 เดือน ภายใน 30 วันหลังจบรอบ · รายการขายต้องมีเลขบัตรประชาชนหรือ Passport · ปิดการขายแล้ว รายการเก่าและของที่เหลือยังต้องแจ้งจนครบ",
-		"ต้องกด ขย.13 ทุกครั้งที่อัปโหลดหรือเฉพาะรอบ 4 เดือน · Zero Report ส่งบ่อยแค่ไหน · รหัสของการปรับยอดจากตรวจนับ · วิธีแก้รายการที่ส่งแล้ว · ราคาที่ต้องใส่ตอนทำลายและคืน · \"ครั้งการรักษา\" ยาวกี่วัน · ต้องเก็บเลขบัตรผู้ซื้อนานเท่าไร และแจ้งผู้ซื้ออย่างไร",
+		"ต้องกด ขย.13 ทุกครั้งที่อัปโหลดหรือเฉพาะรอบ 4 เดือน · Zero Report ส่งบ่อยแค่ไหน · รหัสของการปรับยอดจากตรวจนับ · วิธีแก้รายการที่ส่งแล้ว · ราคาที่ต้องใส่ตอนทำลายและคืน · \"ครั้งการรักษา\" ยาวกี่วัน · ต้องเก็บเลขบัตรผู้ซื้อนานเท่าไร และแจ้งผู้ซื้ออย่างไร · โอนทรามาดอลระหว่างสาขาของผู้รับอนุญาตรายเดียวกันทำได้หรือไม่ และแจ้ง Track and Trace เป็นรายการใด · เพดาน 20 เม็ดอยู่ในข้อย่อยของยาอันตราย ไม่ชัดว่าใช้กับสูตรเดี่ยวตามใบสั่งหรือไม่",
 		"อย. และ สสจ.", []orgapi.UnconfirmedSource{
 			{Name: "หลักเกณฑ์การขายทรามาดอล ลง 15 ก.ย. 2568", Url: "https://drug.fda.moph.go.th/media.php?id=808868153181478912&name=fda15092025.pdf"},
 			{Name: "หลักเกณฑ์การขายทรามาดอล ฉบับที่ 2 ลง 20 ต.ค. 2568", Url: "https://drug.fda.moph.go.th/media.php?id=823366926897127424&name=FDA-tramadol2.pdf"},
@@ -59,6 +59,8 @@ var topics = []topic{
 
 var (
 	errAnsweredNo    = problem.New(problem.Conflict, "answered_no", "คำตอบล่าสุดของเรื่องนี้คือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่ว่าทำได้หรือมีเงื่อนไข")
+	errAlreadyOpen   = problem.New(problem.Conflict, "already_open", "มีคนเปิดเรื่องนี้ไว้แล้ว ถ้าจะเปลี่ยนเหตุผลให้ปิดก่อนแล้วเปิดใหม่")
+	errNewerAnswer   = problem.New(problem.Conflict, "newer_answer", "มีคำตอบที่ใหม่กว่าแล้ว ตรวจวันที่ได้คำตอบ")
 	errNotPharmacist = problem.New(problem.Forbidden, "not_pharmacist", "คนนี้ไม่มีสิทธิ์เปิดเรื่องนี้ ต้องเป็นเภสัชกรของสาขานี้ที่มีเลขใบประกอบวิชาชีพ")
 )
 
@@ -147,7 +149,7 @@ func (s *Service) decide(ctx context.Context, at Session, about topic, by *appro
 			refusal, err = err, nil
 		}
 		return err
-	})
+	}, caller)
 	if err != nil {
 		return err
 	}
@@ -182,10 +184,12 @@ func (s *Service) openTopic(ctx context.Context, at Session, key Topic, reason s
 			return err
 		case now.Answer == cannot:
 			return errAnsweredNo
-		case now.Enabled && now.Reason == reason: // sent again, because the first answer was lost
+		case now.Enabled && now.Reason == reason && now.SwitchedByID == tx.Actor().Staff: // sent again, because the first answer was lost
 			return nil
 		case now.Version != version:
 			return errDetailsChanged
+		case now.Enabled: // who opened it first, when and why stays
+			return errAlreadyOpen
 		}
 		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
 			return err
@@ -266,13 +270,18 @@ func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topi
 		if err != nil {
 			return err
 		}
-		if len(before) > 0 && a == (topicAnswer{before[0].Answer, before[0].Condition, before[0].LetterNo, before[0].AnsweredBy, before[0].AnsweredOn, before[0].Message}) {
+		me := tx.Actor().Staff
+		if len(before) > 0 && before[0].SavedByID == me && a == (topicAnswer{before[0].Answer, before[0].Condition, before[0].LetterNo, before[0].AnsweredBy, before[0].AnsweredOn, before[0].Message}) {
 			return nil // sent again, because the first answer was lost
 		}
-		if now.Version != version {
+		// Like closing, an answer that it may not be done counts from an old page too, unless that is what holds already.
+		if now.Version != version && (a.answer != cannot || now.Answer == cannot) {
 			return errDetailsChanged
 		}
-		me, closes := tx.Actor().Staff, now.Enabled && a.answer == cannot
+		if len(before) > 0 && a.on < before[0].AnsweredOn {
+			return errNewerAnswer
+		}
+		closes := now.Enabled && a.answer == cannot
 		reason := ""
 		if closes {
 			reason = closedByAnswer

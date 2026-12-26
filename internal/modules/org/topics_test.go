@@ -106,6 +106,16 @@ func TestWhoOpensPrices(t *testing.T) {
 			t.Errorf("SYS-09/S26 %s: %v", key, err)
 		}
 	}
+	exec(t, owner, "delete from org.staff_permission where staff_id = 5") // an owner with every right again
+	before := rows(t, owner, savedOptions+", switched_at")
+	for _, id := range []int64{boss, both} {
+		if err := s.openTopic(t.Context(), Session{Actor: on(1, id, 1)}, DrugBulkPrice, "สมมติ อื่น", 1, nil); said(err) != "already_open" {
+			t.Errorf("SYS-09/S26 %d opens what is open: %v", id, err)
+		}
+	}
+	if got := rows(t, owner, savedOptions+", switched_at"); got != before {
+		t.Errorf("SYS-09/S26 who opened it first is gone: %s", got)
+	}
 	if one := topicNow(t, s, who.Actor, DrugBulkPrice); one.LastChange == nil || one.LastChange.By != "สมมติ เจ้าของ" || *one.LastChange.Reason != because || one.LastChange.At.IsZero() {
 		t.Errorf("SYS-09/S26 %+v", one)
 	}
@@ -173,6 +183,13 @@ func TestPharmacistOpensTramadol(t *testing.T) {
 	}
 	later(t, owner, "6 minutes")
 	exec(t, owner, "update org.staff_unlock set active_at = now()")
+	held := at
+	held.Staff = manager
+	if err := meanwhile(t, owner, "select from org.staff where id = 8 for update; delete from org.staff_permission where staff_id = 8 and permission = 'manage-shop'", func() error {
+		return s.openTopic(t.Context(), held, SellTramadol, because, 0, &approver{pharm, goodPIN})
+	}); said(err) != "forbidden" || isOpen(t, s, at.Actor, SellTramadol) {
+		t.Errorf("SYS-09/S27 who holds the device: %v", err)
+	}
 	if got := open(&approver{pharm, goodPIN}); got != "<nil>" || !isOpen(t, s, at.Actor, SellTramadol) {
 		t.Errorf("SYS-09/S27 %s", got)
 	}
@@ -266,8 +283,10 @@ func TestTraceOfTopics(t *testing.T) {
 			t.Errorf("SYS-09/S30 %v", err)
 		}
 	}
-	if err := s.openTopic(t.Context(), second, DrugItemDiscount, "สมมติ อื่น", 0, nil); said(err) != "changed" {
-		t.Errorf("SYS-09/S30 two open it: %v", err)
+	for _, reason := range []string{"สมมติ อื่น", because} {
+		if err := s.openTopic(t.Context(), second, DrugItemDiscount, reason, 0, nil); said(err) != "changed" {
+			t.Errorf("SYS-09/S30 two open it: %v", err)
+		}
 	}
 	if err := s.answerTopic(t.Context(), second, DrugItemDiscount, answer(can), nil, nil, 0, nil); said(err) != "changed" {
 		t.Errorf("SYS-09/S30 an answer from an old page: %v", err)
@@ -295,6 +314,40 @@ func TestTraceOfTopics(t *testing.T) {
 		if Sentences[about.key.action()] == "" || audit.Check(about.key.action(), "") != nil {
 			t.Errorf("SYS-09/S30 no sentence for %s", about.key.action())
 		}
+	}
+}
+
+func TestAnswersInTurn(t *testing.T) {
+	s, owner, _ := shopWithAccounts(t)
+	first, second := Session{Actor: on(1, boss, 1)}, Session{Actor: on(1, both, 1)}
+	save := func(who Session, which, on string, version int32, want string) {
+		t.Helper()
+		a := answer(which)
+		a.on = on
+		if err := s.answerTopic(t.Context(), who, DrugItemDiscount, a, nil, nil, version, nil); said(err) != want {
+			t.Errorf("SYS-09/S28 SYS-09/S30 %s of %s with version %d: %v, want %s", which, on, version, err, want)
+		}
+	}
+	const day, before = "2026-01-31", "2026-01-30"
+	save(first, can, day, 0, "<nil>")
+	save(first, can, day, 0, "<nil>") // the first answer was lost
+	save(second, can, day, 0, "changed")
+	save(second, can, before, 1, "newer_answer")
+	save(second, cannot, before, 1, "newer_answer")
+	if err := s.openTopic(t.Context(), first, DrugItemDiscount, because, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	save(second, cannot, day, 0, "<nil>") // from a page of before it was open
+	if isOpen(t, s, first.Actor, DrugItemDiscount) {
+		t.Error("SYS-09/S30 it stays open")
+	}
+	save(first, cannot, day, 0, "changed") // it holds already
+	if got := rows(t, owner, "select concat_ws(' ', created_by, answer, answered_on) from org.shop_option_answer order by id"); got != "1 can 2026-01-31\n5 cannot 2026-01-31" {
+		t.Errorf("SYS-09/S30 %s", got)
+	}
+	save(first, can, day, topicNow(t, s, first.Actor, DrugItemDiscount).Version, "<nil>")
+	if one := topicNow(t, s, first.Actor, DrugItemDiscount); *one.LastAnswer != can {
+		t.Errorf("SYS-09/S28 of one day the last one counts: %+v", one)
 	}
 }
 

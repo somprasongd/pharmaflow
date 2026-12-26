@@ -6,7 +6,7 @@ create table org.shop_option (
   id          bigint generated always as identity,
   key         text not null constraint shop_option_known check (key in ('drug_item_discount', 'drug_bulk_price', 'drug_bill_discount', 'sell_tramadol')),
   enabled     boolean not null,
-  reason      text check (org.is_detail(reason, 200)), -- why it was opened. Null: closed, which needs no reason
+  reason      text check (org.is_detail(reason, 200)), -- why it was opened, or that an answer closed it. Null: somebody closed it, which needs no reason
   switched_at timestamptz, -- when it was opened or closed the last time, and by whom. Null: never
   switched_by bigint references org.staff,
   answer      text check (answer in ('can', 'conditional', 'cannot')), -- the last one in org.shop_option_answer. Null: there is none

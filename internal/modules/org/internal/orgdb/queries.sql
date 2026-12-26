@@ -279,13 +279,13 @@ on conflict (shop_id, key) do update set value = excluded.value, version = s.ver
 -- name: ReadTopics :many
 -- Of this shop, also those that nobody touched: closed, version 0 and no answer. After LockShop when it is to change.
 select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
-  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(p.name, '')::text as switched_by, org.today()::text as today
+  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(o.switched_by, 0)::bigint as switched_by_id, coalesce(p.name, '')::text as switched_by, org.today()::text as today
 from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.shop_option o on o.shop_id = org.shop() and o.key = k.key
   left join org.staff p on p.id = o.switched_by order by k.nr;
 
 -- name: ReadAnswers :many
 -- The last one first.
-select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, p.name as saved_by
+select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
 where a.shop_id = org.shop() and o.key = any (sqlc.arg(keys)::text[]) order by a.id desc;
 
