@@ -88,13 +88,9 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 		return err
 	}
 	defer leave()
-	if now.Alone.Bool, err = s.alone(ctx, c.Epoch), nil; !now.Alone.Bool {
-		err = s.takeOver(ctx, c.Epoch)
-	}
-	if err != nil {
+	if err := s.sign(ctx, c); err != nil {
 		return err
 	}
-	now.Alone.Valid = true
 	var files, loose int64
 	page := filesdb.NoteFilesParams{Seen: c.StartedAt, Epoch: c.Epoch}
 	note := func() error {
@@ -128,24 +124,49 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 	return nil
 }
 
-// marker is a file in the storage that is not one of a row: list leaves out such a name. It holds the epoch of the database
-// that compared with this storage last. A restored copy gets another epoch before it comes that far, and while two
-// databases go on comparing, each finds the marker of the other one, so neither removes what the other one needs.
+// marker is a file in the storage that is not one of a row: list leaves out such a name. It holds a random number that is
+// new in every round, and the database keeps the one that it wrote last. While two databases go on comparing, also when
+// one is an exact copy of the other, each finds the number of the other one, so neither removes what the other one needs.
 const marker = "compared-by"
 
-func (s *Shelf) alone(ctx context.Context, epoch pgtype.UUID) bool {
+// alone says whether the number in the storage is still the one that this database wrote last.
+func (s *Shelf) alone(ctx context.Context, wrote pgtype.UUID) bool {
 	last, err := s.store.place.open(ctx, marker)
-	return err == nil && epoch.Valid && string(last) == epoch.String()
+	for try := 1; errors.Is(err, ErrUnavailable) && try < 3; try++ {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(s.again):
+		}
+		last, err = s.store.place.open(ctx, marker)
+	}
+	return err == nil && wrote.Valid && string(last) == wrote.String()
 }
 
-// takeOver begins the 30 days of every file anew, and then writes the marker of this database.
-func (s *Shelf) takeOver(ctx context.Context, epoch pgtype.UUID) error {
-	everything := pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true} // no mark was seen then
-	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) error { return q.ForgetFiles(ctx, everything) }); err != nil {
+// sign begins the 30 days of every file anew when this database was not alone, and then writes a new number, first into
+// the database. When only one of the two gets it, they differ: nothing is removed, and the next round begins anew.
+func (s *Shelf) sign(ctx context.Context, c filesdb.BeginCheckRow) error {
+	alone := s.alone(ctx, c.Marker)
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := s.store.place.put(ctx, marker, []byte(epoch.String())); err != nil { // the next comparison finds that out
-		log.Warn(ctx, "the storage did not take the file that says which database uses it", log.Err(err))
+	var number pgtype.UUID
+	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) (err error) {
+		if !alone {
+			everything := pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true} // no mark was seen then
+			if err := q.ForgetFiles(ctx, everything); err != nil {
+				return err
+			}
+		}
+		number, err = q.NewMarker(ctx, filesdb.NewMarkerParams{Alone: alone, Turn: c.Turn})
+		return err
+	}); db.NoRow(err) {
+		return errOvertaken
+	} else if err != nil {
+		return err
+	}
+	if err := s.store.place.put(ctx, marker, []byte(number.String())); err != nil {
+		log.Warn(ctx, "the storage did not take the file that says which database uses it, so no file is removed", log.Err(err))
 	}
 	return nil
 }
@@ -254,11 +275,11 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 	if err != nil {
 		return err
 	}
+	loose := log.Count("withoutRow", last.Loose)
 	if last.Loose > 0 { // finish and Compare told the other reasons
-		loose := log.Count("withoutRow", last.Loose)
 		switch last.KeptBecause {
 		case "other_database":
-			log.Warn(ctx, "no file without a row is removed, because another database compared with this storage before, or that is not known. Every database needs its own storage: look whether a restored copy or an old machine still uses this one. The 30 days begin again", loose)
+			notAlone(ctx, loose)
 		case "no_rows":
 			log.Warn(ctx, "no file without a row is removed, because there is no row at all: this may not be the right database", loose)
 		case "problems":
@@ -273,7 +294,11 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 			end.Ended = false
 			break
 		}
-		if end.Alone = s.alone(ctx, last.Epoch); !end.Alone { // also when the comparison was days ago
+		if end.Alone = s.alone(ctx, last.Marker); !end.Alone { // also when the comparison was days ago
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			notAlone(ctx, loose)
 			break
 		}
 		gone, err := s.remove(ctx, name)
@@ -301,10 +326,14 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 	if db.NoRow(err) {
 		return errOvertaken
 	}
-	if err == nil && len(names) > 0 {
+	if err == nil && removed > 0 && len(names) > 0 {
 		log.Info(ctx, "files that had no row for 30 days were removed from the storage. So many since the last comparison", log.Count("removed", removed))
 	}
 	return err
+}
+
+func notAlone(ctx context.Context, loose log.Attr) {
+	log.Warn(ctx, "no file without a row is removed, because another database compared with this storage before, or that is not known. Every database needs its own storage: look whether a restored copy or an old machine still uses this one. The 30 days begin again", loose)
 }
 
 // unscoped runs one step of the weekly job, which has no shop: it looks at the files of all of them.

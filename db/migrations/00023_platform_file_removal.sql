@@ -3,7 +3,8 @@
 alter table platform.file_check
   add column removed          bigint,      -- files without a row that were removed after this comparison
   add column removal_ended_at timestamptz, -- null: not looked at yet, or it goes on
-  add column alone            boolean,     -- the storage says that this database compared with it last. Null: not known
+  add column marker           uuid,        -- the random number that this database wrote into the storage last
+  add column alone            boolean,     -- and it was still there: nobody else compared since. Null: not known
   -- Why nothing may be removed after this comparison. Null: it may. The limits are in section 11.
   add column kept_because     text generated always as (case
     when outcome is null or finished_at is null and outcome <> 'unreachable' or files is null and outcome <> 'unreachable' then 'not_finished'
@@ -108,4 +109,4 @@ begin
 end $$;
 -- +goose StatementEnd
 drop function platform.removable();
-alter table platform.file_check drop column kept_because, drop column alone, drop column removal_ended_at, drop column removed;
+alter table platform.file_check drop column kept_because, drop column alone, drop column marker, drop column removal_ended_at, drop column removed;

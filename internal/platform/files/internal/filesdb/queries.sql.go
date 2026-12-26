@@ -41,14 +41,14 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 
 const beginCheck = `-- name: BeginCheck :one
 with last as (
-  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.removed, c.removal_ended_at, c.alone, c.kept_because, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
+  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.removed, c.removal_ended_at, c.marker, c.alone, c.kept_because, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
 ), this as (
-  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.removed, l.removal_ended_at, l.alone, l.kept_because, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
+  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.removed, l.removal_ended_at, l.marker, l.alone, l.kept_because, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
   where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
     and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
-  epoch = case when this.restored then gen_random_uuid() else this.epoch end,
+  epoch = case when this.restored then gen_random_uuid() else this.epoch end, marker = case when not this.restored then this.marker end,
   started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
   alone = case when not this.fresh then this.alone end,
   after_id = case when this.fresh then 0 else this.after_id end,
@@ -56,7 +56,7 @@ update platform.file_check c set written = pg_current_xact_id(), turn = this.tur
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
   unreadable = case when this.fresh then 0 else this.unreadable end
 from this
-returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.after_id,
+returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.marker, c.after_id,
   c.rows_checked::bigint as rows_checked, c.missing::bigint as missing, c.damaged::bigint as damaged,
   c.unreadable::bigint as unreadable
 `
@@ -65,6 +65,7 @@ type BeginCheckRow struct {
 	Turn        int64
 	StartedAt   pgtype.Timestamptz
 	Epoch       pgtype.UUID
+	Marker      pgtype.UUID
 	AfterID     int64
 	RowsChecked int64
 	Missing     int64
@@ -83,6 +84,7 @@ func (q *Queries) BeginCheck(ctx context.Context) (BeginCheckRow, error) {
 		&i.Turn,
 		&i.StartedAt,
 		&i.Epoch,
+		&i.Marker,
 		&i.AfterID,
 		&i.RowsChecked,
 		&i.Missing,
@@ -96,12 +98,12 @@ const beginRemoval = `-- name: BeginRemoval :one
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
 where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
   and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
-returning started_at::timestamptz as started_at, epoch, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose
+returning started_at::timestamptz as started_at, marker, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose
 `
 
 type BeginRemovalRow struct {
 	StartedAt   pgtype.Timestamptz
-	Epoch       pgtype.UUID
+	Marker      pgtype.UUID
 	KeptBecause string
 	Loose       int64
 }
@@ -113,7 +115,7 @@ func (q *Queries) BeginRemoval(ctx context.Context) (BeginRemovalRow, error) {
 	var i BeginRemovalRow
 	err := row.Scan(
 		&i.StartedAt,
-		&i.Epoch,
+		&i.Marker,
 		&i.KeptBecause,
 		&i.Loose,
 	)
@@ -224,6 +226,25 @@ func (q *Queries) ForgetFiles(ctx context.Context, seen pgtype.Timestamptz) erro
 	return err
 }
 
+const newMarker = `-- name: NewMarker :one
+update platform.file_check set written = pg_current_xact_id(), marker = gen_random_uuid(), alone = coalesce(alone, true) and $1::boolean
+where turn = $2::bigint returning marker
+`
+
+type NewMarkerParams struct {
+	Alone bool
+	Turn  int64
+}
+
+// Another number in every round, or two copies of one database would take each other's for their own. No row: another
+// program went on with the comparison.
+func (q *Queries) NewMarker(ctx context.Context, arg NewMarkerParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, newMarker, arg.Alone, arg.Turn)
+	var marker pgtype.UUID
+	err := row.Scan(&marker)
+	return marker, err
+}
+
 const noteFiles = `-- name: NoteFiles :one
 select platform.note_files($1::text[], $2::timestamptz[], $3::timestamptz, $4::uuid)::bigint as loose
 `
@@ -274,17 +295,16 @@ func (q *Queries) OpenFile(ctx context.Context, arg OpenFileParams) (OpenFileRow
 const saveCheck = `-- name: SaveCheck :execrows
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
   finished_at = case when $2::boolean then now() end, outcome = $3::text,
-  alone = coalesce(alone, true) and $4::boolean, after_id = $5::bigint, files = $6::bigint, loose = $7::bigint,
-  rows_checked = $8::bigint, missing = $9::bigint, damaged = $10::bigint,
-  unreadable = $11::bigint
-where turn = $12::bigint
+  after_id = $4::bigint, files = $5::bigint, loose = $6::bigint,
+  rows_checked = $7::bigint, missing = $8::bigint, damaged = $9::bigint,
+  unreadable = $10::bigint
+where turn = $11::bigint
 `
 
 type SaveCheckParams struct {
 	Seconds     int64
 	Finished    bool
 	Outcome     pgtype.Text
-	Alone       pgtype.Bool
 	AfterID     int64
 	Files       pgtype.Int8
 	Loose       pgtype.Int8
@@ -301,7 +321,6 @@ func (q *Queries) SaveCheck(ctx context.Context, arg SaveCheckParams) (int64, er
 		arg.Seconds,
 		arg.Finished,
 		arg.Outcome,
-		arg.Alone,
 		arg.AfterID,
 		arg.Files,
 		arg.Loose,

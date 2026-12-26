@@ -112,7 +112,7 @@ var (
 			insert into platform.file_loose values (repeat('c', 64), now(), now(), 1, now(), gen_random_uuid());
 			update platform.file_check set epoch = gen_random_uuid(), written = '7', busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;`,
 		21: `insert into org.device (shop_id, code, name, created_by, revoked_at, revoked_by, revoked_reason) select shop_id, 'ZZ', name, 1, now(), 1, 'made up' from org.device where shop_id = 1 limit 1;`,
-		23: `update platform.file_check set written = pg_current_xact_id(), removed = 0, removal_ended_at = now(), alone = true, missing = 1;`,
+		23: `update platform.file_check set written = pg_current_xact_id(), removed = 0, removal_ended_at = now(), alone = true, marker = epoch, missing = 1;`,
 	}
 )
 

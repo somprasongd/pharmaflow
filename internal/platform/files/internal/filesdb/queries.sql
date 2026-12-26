@@ -31,7 +31,7 @@ with last as (
     and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
-  epoch = case when this.restored then gen_random_uuid() else this.epoch end,
+  epoch = case when this.restored then gen_random_uuid() else this.epoch end, marker = case when not this.restored then this.marker end,
   started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
   alone = case when not this.fresh then this.alone end,
   after_id = case when this.fresh then 0 else this.after_id end,
@@ -39,15 +39,21 @@ update platform.file_check c set written = pg_current_xact_id(), turn = this.tur
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
   unreadable = case when this.fresh then 0 else this.unreadable end
 from this
-returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.after_id,
+returning c.turn, c.started_at::timestamptz as started_at, c.epoch, c.marker, c.after_id,
   c.rows_checked::bigint as rows_checked, c.missing::bigint as missing, c.damaged::bigint as damaged,
   c.unreadable::bigint as unreadable;
+
+-- name: NewMarker :one
+-- Another number in every round, or two copies of one database would take each other's for their own. No row: another
+-- program went on with the comparison.
+update platform.file_check set written = pg_current_xact_id(), marker = gen_random_uuid(), alone = coalesce(alone, true) and sqlc.arg(alone)::boolean
+where turn = sqlc.arg(turn)::bigint returning marker;
 
 -- name: SaveCheck :execrows
 -- For so many seconds nobody else may go on. Finished says that this was the last of it. No row: another program went on with it.
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + sqlc.arg(seconds)::bigint * interval '1 second',
   finished_at = case when sqlc.arg(finished)::boolean then now() end, outcome = sqlc.narg(outcome)::text,
-  alone = coalesce(alone, true) and sqlc.narg(alone)::boolean, after_id = sqlc.arg(after_id)::bigint, files = sqlc.narg(files)::bigint, loose = sqlc.narg(loose)::bigint,
+  after_id = sqlc.arg(after_id)::bigint, files = sqlc.narg(files)::bigint, loose = sqlc.narg(loose)::bigint,
   rows_checked = sqlc.arg(rows_checked)::bigint, missing = sqlc.arg(missing)::bigint, damaged = sqlc.arg(damaged)::bigint,
   unreadable = sqlc.arg(unreadable)::bigint
 where turn = sqlc.arg(turn)::bigint;
@@ -67,7 +73,7 @@ select platform.forget_files(sqlc.arg(seen)::timestamptz);
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
 where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
   and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
-returning started_at::timestamptz as started_at, epoch, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose;
+returning started_at::timestamptz as started_at, marker, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose;
 
 -- name: FilesToRemove :many
 select f.storage_key::text as storage_key from platform.files_to_remove() f;

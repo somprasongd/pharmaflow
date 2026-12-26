@@ -124,7 +124,8 @@ func TestRemovedButNotCounted(t *testing.T) {
 // Two databases that use one storage: a copy that was restored for a trial, or an old machine that is still on.
 func TestTwoDatabasesWithOneStorage(t *testing.T) {
 	const why, week = "select kept_because from platform.file_check", "update platform.file_loose set first_seen = first_seen - interval '10 days'; " + again
-	for _, first := range []int{0, 1} {
+	for n := range 4 {
+		first, copied := n%2, n > 1
 		one, ownerOne := shelf(t)
 		two, ownerTwo := shelf(t)
 		two.store = one.store
@@ -132,10 +133,19 @@ func TestTwoDatabasesWithOneStorage(t *testing.T) {
 		add(t, two, Prescription, pdf)
 		all := []*Shelf{one, two}
 		owners := []*pgxpool.Pool{ownerOne, ownerTwo}
+		if copied { // the whole machine, so both have the same numbers. A row that SQL copied would look restored
+			compare(t, one)
+			run(t, ownerTwo, "update platform.file_check set written = pg_current_xact_id(), epoch = '"+text(t, ownerOne, "select epoch from platform.file_check")+
+				"', marker = '"+text(t, ownerOne, "select marker from platform.file_check")+"'")
+			run(t, ownerOne, week)
+		}
 		for round := range 12 {
-			i := (first + round) % 2
+			i, want := (first+round)%2, "other_database"
+			if copied && round == 0 {
+				want = "" // nobody else compared since the copy was made
+			}
 			compare(t, all[i])
-			if got := text(t, owners[i], why); got != "other_database" || len(listed(t, one.store)) != 2 {
+			if got := text(t, owners[i], why); got != want || len(listed(t, one.store)) != 2 {
 				t.Fatalf("files/S48 round %d: %q, %d files", round, got, len(listed(t, one.store)))
 			}
 			if got := text(t, owners[i], outcome); got != "good t 2 1 1 0 0 0" {
@@ -144,8 +154,13 @@ func TestTwoDatabasesWithOneStorage(t *testing.T) {
 			run(t, owners[i], week)
 		}
 		old(t, owners[first], text(t, owners[1-first], "select storage_key from platform.file_object")) // its removal was put off
-		if err := all[first].clear(t.Context(), time.Now()); err != nil || len(listed(t, one.store)) != 2 || text(t, owners[first], why) != "other_database" {
-			t.Error("files/S48 the other one compared since, and a removal goes on:", err)
+		dir := t.TempDir()
+		done := log.Open(dir)
+		err := all[first].clear(t.Context(), time.Now())
+		done()
+		line, _ := fs.ReadFile(os.DirFS(dir), "pharmaflow-000001.log")
+		if err != nil || len(listed(t, one.store)) != 2 || text(t, owners[first], why) != "other_database" || !strings.Contains(string(line), "another database") {
+			t.Errorf("files/S48 the other one compared since, and a removal goes on: %v, %s", err, line)
 		}
 		run(t, owners[first], week)
 		for round := range 4 { // the other one was turned off
@@ -162,20 +177,29 @@ func TestTwoDatabasesWithOneStorage(t *testing.T) {
 	s, owner := shelf(t)
 	put(t, s.store, pdf)
 	compare(t, s)
-	o := oddly(s)
+	o, fails := oddly(s), 2
+	s.again = time.Millisecond
 	o.reading = func(ctx context.Context, name string) ([]byte, error) {
 		if name == marker {
-			return nil, &trouble{why: errRight}
+			if fails--; fails >= 0 {
+				return nil, &trouble{why: errRight}
+			}
 		}
 		return o.place.open(ctx, name)
 	}
+	add(t, s, Logo, jpegOf(t, 1))
+	run(t, owner, again)
+	compare(t, s)
+	if got := text(t, owner, "select max(times) from platform.file_loose"); got != "2" {
+		t.Error("files/S48 the marker could not be read at first, and the count begins again:", got)
+	}
+	fails = 1000
 	o.storing = func(ctx context.Context, name string, data []byte) error {
 		if name == marker {
 			return &trouble{why: errRight}
 		}
 		return o.place.put(ctx, name, data)
 	}
-	add(t, s, Logo, jpegOf(t, 1))
 	run(t, owner, aged)
 	compare(t, s)
 	if got := text(t, owner, why); got != "other_database" || len(listed(t, s.store)) != 2 || text(t, owner, "select max(times) from platform.file_loose") != "1" {
