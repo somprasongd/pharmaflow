@@ -9,7 +9,7 @@ import { Empty } from '@/ui/empty'
 import { SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
-import { ProductDialog } from './product-dialog'
+import { ProductDialog, type Done } from './product-dialog'
 import { ProductForm } from './product-form'
 import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
@@ -25,7 +25,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
   const [open, setOpen] = useState<ProductToSell>()
   const [isAdding, setIsAdding] = useState(false)
   /** Said in the details that open after that. */
-  const [added, setAdded] = useState('')
+  const [added, setAdded] = useState<Done>()
   const client = useQueryClient()
   const opener = useRef<Element>(null)
   const said = useRef<HTMLParagraphElement>(null)
@@ -78,14 +78,14 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
       </p>
       {!isFetchNextPageError && problem}
       {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status)} />}
-      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(''); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
+      {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(undefined); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <ProductForm mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setIsAdding(false)} onSaved={(id, details, isConfirmed) => {
+      {isAdding && <ProductForm mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setIsAdding(false)} onSaved={(id, details, asConfirmed) => {
         setIsAdding(false)
-        setAdded('เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย')
-        // Until the server says more. It is not in the list of this shop yet, and when nobody confirmed it, a name like a drug is not known here.
-        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', ...(isConfirmed ? [] : ['not_confirmed' as const])] })
+        setAdded({ text: 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย', asConfirmed })
+        // Until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here.
+        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'] })
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
       {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}

@@ -12,6 +12,7 @@ import { IngredientPicker } from './ingredient-picker'
 import { clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, warningOf } from './product-draft'
 import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
 import { useChoices } from './queries'
+import { useMayConfirm } from './use-may-confirm'
 import { inTime, loaded, resultOf, searchFor } from './words'
 
 type ProductFormProps = {
@@ -21,12 +22,12 @@ type ProductFormProps = {
   mayEdit: boolean
   /** Then saving also confirms the kind, the legal class and the ingredients (decided by the owner, 26 Dec 2026). */
   mayClassify: boolean
-  /** The number of the product, what was sent, and whether that was confirmed too. */
-  onSaved: (id: number, details: ProductDetails, isConfirmed: boolean) => void
+  /** The number of the product, what was sent, and whether that was sent as confirmed. Only the server says whether it is. */
+  onSaved: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onCancel: () => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
-type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean }
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean }
 
 export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
   const client = useQueryClient()
@@ -46,9 +47,14 @@ export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }
   const form = useRef<HTMLFormElement>(null)
   const said = useRef<HTMLDivElement>(null)
   const isDirty = isChanged(draft, seen?.details ?? emptyDetails)
-  /** The server just said that this person may not confirm. The rights here come later. */
-  const [isRefused, setIsRefused] = useState(false)
-  const mayConfirm = mayEdit && mayClassify && !isRefused
+  const [mayStillConfirm, refuse] = useMayConfirm(mayClassify)
+  const mayConfirm = mayEdit && mayStillConfirm
+  /** The form said that saving confirms. When that changes, somebody reads it before anything is sent. */
+  const [wasOffered, setWasOffered] = useState(false)
+  if (mayConfirm && !wasOffered) {
+    setWasOffered(true)
+    if (message?.noRight) setMessage(undefined)
+  }
   const missing = missingFrom(draft)
   const confirm = mayConfirm && !missing
   const warning = confirm ? undefined : warningOf(draft, seen)
@@ -79,9 +85,15 @@ export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }
     }
   }
 
+  function notConfirming(why: string) {
+    setWasOffered(false)
+    setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก', lines: [why, 'กดบันทึกอีกครั้งได้ แต่จะไม่ถือว่าคุณยืนยัน'], noRight: true })
+  }
+
   /** Sends once, and never by itself again. */
   const save = () => run(async () => {
     if (cannotSend) return
+    if (wasOffered && !mayConfirm && !missing) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
     const details = clean(draft)
     setErrors({})
     setMessage(undefined)
@@ -101,8 +113,8 @@ export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }
     }
     if (problem.code === 'changed') return setMessage({ kind: 'block', title: 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาเทียบก่อน'], mustLook: true })
     if (problem.code === 'pharmacist_only') {
-      setIsRefused(true)
-      return setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก', lines: [problem.message ?? '', 'กดบันทึกอีกครั้งได้ แต่จะไม่ถือว่าคุณยืนยัน'] })
+      refuse()
+      return notConfirming(problem.message ?? '')
     }
     const wrong: Errors = problem.code === 'unit_in_use' ? { baseUnit: problem.message ?? '' } : Object.fromEntries((problem.fields ?? []).map(({ field, message: text }) => [field.replace(/^details\./, ''), text]))
     setErrors(wrong)
@@ -157,8 +169,8 @@ export function ProductForm({ product, mayEdit, mayClassify, onSaved, onCancel }
                 <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
               </Notice>
             )}
-            {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันชนิด ประเภทยา และตัวยา">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
-            {mayConfirm && missing && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุ${missing}`}>{warning?.title}</Notice>}
+            {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
+            {mayConfirm && missing && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะยังไม่ระบุ${missing}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
             {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
             {message && (
               <div ref={said} tabIndex={-1} className="rounded-md">

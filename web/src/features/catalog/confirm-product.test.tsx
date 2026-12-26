@@ -111,6 +111,7 @@ test('PRD-03/S32 everything that is confirmed is seen first, and what is sent is
   const shown = dialogs().at(-1)?.textContent ?? ''
   for (const words of ['Made-up A · 5 mg ต่อ 1 เม็ด', 'รู้ตัวยาไม่ครบ', 'ถูกแก้หลังยืนยัน']) expect(shown).toContain(words)
   expect(text()).not.toContain('ปลอดภัย')
+  expect(shown).toContain('รู้ตัวยาแค่ไหน: รู้ไม่ครบ')
   // Opening it sends nothing, and Enter has no button to press yet.
   expect([sent, document.activeElement?.getAttribute('role')]).toEqual([[], 'dialog'])
   await act(async () => { button(confirm).click(); button(confirm).click() })
@@ -118,8 +119,15 @@ test('PRD-03/S32 everything that is confirmed is seen first, and what is sent is
   expect(sent).toEqual([{ path: '/api/products/1/change', body: { version: 3, confirm: true, details } }])
 })
 
+test('PRD-03/S32 it says that the list of ingredients was marked as complete, because that is confirmed too', async () => {
+  product = waiting({ ingredientsKnown: 'complete' }, 'not_confirmed')
+  await open()
+  await push(ask)
+  expect([dialogs().at(-1)?.textContent.includes('รู้ตัวยาแค่ไหน: ครบแล้ว'), dialogs().at(-1)?.textContent.includes('ไม่ครบ')]).toEqual([true, false])
+})
+
 test.each<[string, Product, string]>([
-  ['the name of a drug', waiting({ kind: 'food', legalClass: null }, 'named_like_drug'), 'ชื่อตรงกับยา'],
+  ['the name of a drug', waiting({ kind: 'food', legalClass: null }, 'named_like_drug'), 'ชื่อหรือเลขทะเบียนตรงกับยา'],
   ['another kind', waiting({ kind: 'food', legalClass: null }, 'not_confirmed'), 'เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'],
   ['not a drug', waiting({ kind: 'food', legalClass: null }), 'ร้านระบุว่าไม่ใช่ยา'],
 ])('PRD-03/S32 it says why it waits: %s', async (_, one, why) => {
@@ -187,6 +195,9 @@ test('PRD-03/S34 when the right goes it says that nothing was confirmed', async 
   await push(confirm)
   expect([sent.length, names().includes(ask), text().includes('ยังไม่ได้ยืนยัน ยืนยันได้เฉพาะเภสัชกรที่มีเลขใบประกอบ')]).toEqual([1, false, true])
   expect(dialogs()[0]?.contains(document.activeElement)).toBe(true)
+  await show(true, false)
+  await show(true, true)
+  expect(names()).toContain(ask)
 })
 
 test('PRD-03/S34 what the server finds wrong is said', async () => {

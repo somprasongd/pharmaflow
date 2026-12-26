@@ -67,14 +67,17 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
 
 /** What has to be filled in before a pharmacist can say that it is right. */
 export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => (!kind ? 'ชนิด' : kind === 'drug' && !legalClass ? 'ประเภทยา' : undefined)
-/** What a pharmacist confirms by saving, as it will be saved. */
+/** What the server compares with the drugs of the central data. */
+const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
+/** What a pharmacist confirms by saving, as it will be saved. What to be careful with is first: a long list of ingredients may have to be scrolled. */
 export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
   const d = clean(typed)
-  const isDrug = d.kind === 'drug'
-  return [
-    `ชนิด: ${kindPart.inWords(d)}${isDrug ? '' : ' · ไม่ใช่ยา'}`,
-    `ตัวยา: ${ingredientsPart.inWords(d)}`,
-    ...(!isDrug && seen?.cannotSellBecause.includes('named_like_drug') ? ['ชื่อตรงกับยาในฐานกลาง ดูให้แน่ว่าไม่ใช่ยา'] : []),
-    ...(!isDrug && (seen?.details.kind === 'drug' || seen?.cannotSellBecause.includes('not_confirmed')) ? ['เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'] : []),
-  ]
+  const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (d.kind === 'drug') return lines
+  const isSame = !!seen && same(called(d), called(clean(seen.details)))
+  if (seen?.details.kind === 'drug' || seen?.cannotSellBecause.includes('not_confirmed')) lines.unshift('เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น')
+  // Of another name only the server knows, and then this save does not count as a confirmation.
+  if (isSame && seen.cannotSellBecause.includes('named_like_drug')) lines.unshift('ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง ดูให้แน่ว่าไม่ใช่ยา')
+  else if (!isSame || !seen.checkedAt) lines.unshift('ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะยังไม่ถือว่ายืนยัน ต้องดูแล้วกดยืนยันอีกครั้ง')
+  return lines
 }

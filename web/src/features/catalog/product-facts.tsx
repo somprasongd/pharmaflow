@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { ProductDetails } from '@/api/api.gen.schemas'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { known } from './product-draft'
 import { strengthOf } from './words'
 
 export const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="flex flex-col gap-3 border-t border-border pt-4"><h3 className="font-semibold">{title}</h3>{children}</section>
@@ -19,6 +20,8 @@ export function Ingredients({ of: { ingredientsKnown, ingredients, baseUnit } }:
   const why = ingredients.length === 0 ? 'ไม่ทราบตัวยา' : !isFull ? 'รู้ตัวยาไม่ครบ' : ingredients.some(({ code }) => !code) && 'มีตัวยาที่ไม่อยู่ในทะเบียนตัวยา'
   return (
     <>
+      {/* Also when it is complete: that is what somebody said, and a pharmacist confirms it too. */}
+      <p>รู้ตัวยาแค่ไหน: {known[ingredientsKnown]}</p>
       {ingredients.length > 0 && (
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {ingredients.map((each, at) => <li key={at} className="wrap-anywhere">{each.name || UNKNOWN} · {strengthOf(each, baseUnit)}{!each.code && ' · ไม่อยู่ในทะเบียนตัวยา'}</li>)}

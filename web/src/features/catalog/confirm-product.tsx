@@ -20,15 +20,17 @@ function whyOf({ details: { kind }, cannotSellBecause }: Product): string[] {
   const before = 'ยังไม่เคยมีเภสัชกรยืนยัน หรือถูกแก้หลังยืนยันครั้งก่อน'
   if (kind === 'drug') return [before]
   const special = [
-    ...(cannotSellBecause.includes('named_like_drug') ? ['ชื่อตรงกับยาในฐานกลาง'] : []),
+    ...(cannotSellBecause.includes('named_like_drug') ? ['ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง'] : []),
     ...(cannotSellBecause.includes('not_confirmed') ? ['เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'] : []),
   ]
   return special.length > 0 ? special : ['ร้านระบุว่าไม่ใช่ยา', before]
 }
 
-/** After it was confirmed. now: as it was loaded after that, and somebody may have been quicker. */
+/** Sent as confirmed, but now nobody has. The server does not count it when the name or the registration number turns out to be that of a drug. */
+export const whyNotConfirmed = ({ cannotSellBecause }: Product) =>
+  cannotSellBecause.includes('named_like_drug') ? 'ยังไม่ได้ยืนยัน เพราะชื่อหรือเลขทะเบียนตรงกับยา' : 'ยังไม่ได้ยืนยัน เพราะมีคนแก้หลังจากนั้น ต้องยืนยันใหม่'
+/** Who confirmed it, as the server has it. */
 export function confirmedWords(now: Product) {
-  if (!now.checkedAt) return 'ยืนยันไปแล้ว แต่มีคนแก้หลังจากนั้น ต้องยืนยันใหม่'
   const others = whyNot(now).map(({ text }) => text)
   return [`ยืนยันแล้ว โดย ${now.checkedBy ?? UNKNOWN} เมื่อ ${formatDateTime(now.checkedAt)}`, others.length > 0 && `ยังขายไม่ได้: ${others.join(', ')}`].filter(Boolean).join(' · ')
 }

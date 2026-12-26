@@ -8,12 +8,13 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { ConfirmProduct, confirmedWords, missingOf } from './confirm-product'
+import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
 import { CannotCheck, Ingredients, List, Part } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
 import { SellStatus } from './sell-status'
 import { useFocusKept } from './use-focus-kept'
+import { useMayConfirm } from './use-may-confirm'
 import { inTime, kindOf, legalClassOf, loaded, problemOf, resultOf } from './words'
 
 type ProductDialogProps = {
@@ -25,16 +26,18 @@ type ProductDialogProps = {
   /** May say that the kind, the legal class and the ingredients are right. The server also asks for mayEdit. */
   mayClassify: boolean
   /** What was done just before it opened. */
-  begunWith?: string
+  begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
   focusAfter: () => HTMLElement | true | null
   onClose: () => void
 }
+/** What was just done. asConfirmed: it was sent as confirmed, and what is loaded after that says whether it is. */
+export type Done = { text: string; asConfirmed?: boolean }
 type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith = '', focusAfter, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith, focusAfter, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(row.id), 'dialog'],
@@ -54,8 +57,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
   const [isSending, setIsSending] = useState(false)
   /** The server just did something, so what is here is old. */
   const [isLooking, setIsLooking] = useState(false)
-  /** The server just said that this person may not confirm. The rights here come later. */
-  const [isRefused, setIsRefused] = useState(false)
+  const [mayStillConfirm, refuse] = useMayConfirm(mayClassify)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   const isGone = useRef(false)
@@ -64,7 +66,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
   const isReader = !mayEdit || problemOf(error).code === 'forbidden'
   const product = isReader ? undefined : data
   // Without the right a form goes too, but not silently. What is on its way still gets its answer.
-  const mayConfirm = !isReader && mayClassify && !isRefused
+  const mayConfirm = !isReader && mayStillConfirm
   const isConfirming = asking?.form === 'confirm'
   if (asking && !isSending && (isReader || (isConfirming && !mayConfirm))) {
     setAsking(undefined)
@@ -104,10 +106,10 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
     if (isUnsure) {
       setMustLook(true)
       if (!isGone.current) void lookAtList()
-    } else void look().then((now) => { if (now && isDone && verb === 'ยืนยัน') setDone(confirmedWords(now)) })
+    } else void look()
     const noRight = problem.code === 'forbidden' || problem.code === 'pharmacist_only'
-    if (noRight && verb === 'ยืนยัน') setIsRefused(true)
-    if (isDone) setDone(what)
+    if (noRight && verb === 'ยืนยัน') refuse()
+    if (isDone) setDone({ text: what, asConfirmed: verb === 'ยืนยัน' })
     else setOutcome({ isUnsure, typed, verb, noRight, title: isUnsure ? `ไม่ทราบว่า${verb}แล้วหรือยัง` : problem.code === 'changed' ? `มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้${verb}` : `ยังไม่ได้${verb} ${problem.message}` })
     // Together: a form that is still open with nothing on its way would say that nothing was saved.
     setIsSending(false)
@@ -117,13 +119,13 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
   function ask(form: 'shop' | 'suspend' | 'confirm') {
     if (!product) return
     setOutcome(undefined)
-    setDone('')
+    setDone(undefined)
     setAsking({ form, seen: product })
   }
 
   function edit(seen: Product) {
     setOutcome(undefined)
-    setDone('')
+    setDone(undefined)
     setEditing(seen)
   }
 
@@ -131,7 +133,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
     keepFocus()
     if (!(await look())) return
     setOutcome(undefined)
-    setDone(outcome?.isUnsure ? `นี่คือค่าตอนนี้ ดูก่อนว่าครั้งก่อน${outcome.verb}แล้วหรือยัง ถ้ายัง ให้กดใหม่` : 'นี่คือค่าตอนนี้')
+    setDone({ text: outcome?.isUnsure ? `นี่คือค่าตอนนี้ ดูก่อนว่าครั้งก่อน${outcome.verb}แล้วหรือยัง ถ้ายัง ให้กดใหม่` : 'นี่คือค่าตอนนี้' })
     said.current?.focus()
   }
 
@@ -146,6 +148,11 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
   const { shop } = product ?? {}
   const isBusy = isStale || isFetching
   const missing = product && missingOf(product)
+  // Only what was loaded after that says so. That the server took it says nothing.
+  const isKnown = !!product && !isStale
+  const isWaiting = !done?.asConfirmed || isLooking || (isFetching && !product)
+  const confirmed = isWaiting ? undefined : !isKnown ? 'ยังไม่ทราบว่ายืนยันแล้วหรือไม่' : product.checkedAt && confirmedWords(product)
+  const notConfirmed = !isWaiting && isKnown && !product.checkedAt && whyNotConfirmed(product)
   const loading = 'กำลังโหลดค่าตอนนี้…'
   return (
     <Dialog open onOpenChange={onClose}>
@@ -165,7 +172,8 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
             </Notice>
           )}
           {!outcome && isStale && <Notice kind="warn" title={error?.message ?? 'โหลดค่าตอนนี้ไม่ได้'} actions={again}>{product ? 'ที่เห็นด้านบนอาจเป็นค่าเก่า' : 'โหลดรายละเอียดไม่ได้ เห็นเท่าที่รายการบอก'}</Notice>}
-          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{done}</p>
+          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[done?.text, confirmed].filter(Boolean).join(' · ')}</p>
+          {notConfirmed && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
         </div>
         <DialogFooter>
           {/* Busy and not gone, so the button that opened a form gets the focus back. */}
@@ -175,10 +183,10 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, begunWith 
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
-        {editing && <ProductForm product={editing} mayEdit={!isReader} mayClassify={mayConfirm} onCancel={() => { setEditing(undefined); void look() }} onSaved={(_id, _details, isConfirmed) => { setEditing(undefined); setDone('บันทึกแล้ว'); void look().then((now) => { if (now && isConfirmed) setDone(`บันทึกแล้ว · ${confirmedWords(now)}`) }) }} />}
+        {editing && <ProductForm product={editing} mayEdit={!isReader} mayClassify={mayConfirm} onCancel={() => { setEditing(undefined); void look() }} onSaved={(_id, _details, asConfirmed) => { setEditing(undefined); setDone({ text: 'บันทึกแล้ว', asConfirmed }); void look() }} />}
         {asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
         {asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
-        {asking?.form === 'confirm' && <ConfirmProduct seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), 'ยืนยันแล้ว', undefined, 'ยืนยัน')} />}
+        {asking?.form === 'confirm' && <ConfirmProduct seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), '', undefined, 'ยืนยัน')} />}
       </DialogContent>
     </Dialog>
   )
