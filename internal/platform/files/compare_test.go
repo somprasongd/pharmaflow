@@ -65,13 +65,24 @@ func TestWhoseClaimItIs(t *testing.T) {
 			page, err := q.FilesToCheck(ctx, 0)
 			return int64(len(page)), err
 		},
+		"asks which can go": func(ctx context.Context, q *filesdb.Queries) (int64, error) {
+			names, err := q.FilesToRemove(ctx)
+			return int64(len(names)), err
+		},
 	} {
 		run(t, owner, "update platform.file_object set deleted_at = case when "+fmt.Sprint(what == "reads the names of all")+" then null else now() end")
 		if got := in(1, ask); got != 0 || text(t, owner, claims) != "0" {
 			t.Errorf("files/S35 a shop %s: %d", what, got)
 		}
 	}
-	run(t, owner, "update platform.file_object set deleted_at = now()")
+	run(t, owner, "update platform.file_object set deleted_at = now(); insert into platform.file_claim (id, storage_key, removing, until) overriding system value values (5, repeat('a', 64), true, now() + interval '1 hour')")
+	in(1, func(ctx context.Context, q *filesdb.Queries) (int64, error) {
+		return 0, errors.Join(q.FileRemoved(ctx, 5), q.ForgetFiles(ctx, pgtype.Timestamptz{Time: time.Now(), Valid: true}))
+	})
+	if got := text(t, owner, "select (select count(*) from platform.file_loose) + ("+claims+")"); got != "2" {
+		t.Error("files/S35 a shop ends a removal, or forgets a file without a row")
+	}
+	run(t, owner, "delete from platform.file_claim")
 	if got := in(1, func(ctx context.Context, q *filesdb.Queries) (int64, error) {
 		return q.SaveCheck(ctx, filesdb.SaveCheckParams{})
 	}); got != 0 {
@@ -431,8 +442,8 @@ func TestSinceWhenAFileHasNoRow(t *testing.T) {
 	run(t, owner, again)
 	seen("a week later", "2 t")
 	// What pg_restore does: the same values, written by another transaction.
-	run(t, owner, `create table copied as select * from platform.file_check; delete from platform.file_check;
-		insert into platform.file_check select * from copied`)
+	run(t, owner, `create table copied as select only_one, epoch, written, turn, started_at, finished_at, outcome from platform.file_check; delete from platform.file_check;
+		insert into platform.file_check (only_one, epoch, written, turn, started_at, finished_at, outcome) select * from copied`)
 	seen("a backup was restored", "1 f")
 	run(t, owner, again)
 	seen("a week after that", "2 t")

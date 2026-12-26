@@ -30,7 +30,7 @@ func Folder(path string) *Store {
 	if full, err := filepath.Abs(path); err == nil {
 		path = full
 	}
-	return &Store{&folder{path: path, turns: turns{why: errDisk, wait: time.Minute}, sync: (*os.File).Sync, rename: (*os.Root).Rename}}
+	return &Store{place: &folder{path: path, turns: turns{why: errDisk, wait: time.Minute}, sync: (*os.File).Sync, rename: (*os.Root).Rename}, whole: make(chan struct{}, 1)}
 }
 
 // A file has such a name until all of it is on the disk.
