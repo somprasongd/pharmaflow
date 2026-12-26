@@ -3,12 +3,12 @@
 // What must hold is in test/scenarios/merge.md.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { callersIn, openIn, reportOf, review } from './review.mjs'
+import { briefed, callersIn, openIn, reportOf, review } from './review.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
@@ -41,7 +41,17 @@ function standing(root, work, who, before) {
   const bad = reports.find((r) => r.open !== 0)
   if (bad) return { problem: `${bad.open ? `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ` : 'บรรทัดสุดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>"'} ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
-  return good ? { tree: good.tree } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
+  return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
+}
+
+// Whether the reviewer was told that something else is done than the PR says now.
+function toldOther(root, { claims }, report) {
+  const { file, claims: told, at } = briefed(root, report.tree)
+  if (!told) return `ไม่มีใบสั่ง ${file} ที่ผู้รีวิวใช้ ให้รัน make review แล้วให้ผู้รีวิวเขียนผลใหม่`
+  const only = (a, b) => a.filter((c) => !b.includes(c))
+  const [added, gone] = [only(claims, told), only(told, claims)]
+  if (added.length || gone.length) return `ข้อที่บอกว่าเสร็จใน .verify/pr.md ไม่ตรงกับใบสั่ง ${file}${added.length ? `\nมีแต่ใน pr.md:\n${list(added)}` : ''}${gone.length ? `\nมีแต่ในใบสั่ง:\n${list(gone)}` : ''}\nให้แก้ pr.md ให้ตรงกับใบสั่ง หรือรัน make review แล้วให้ผู้รีวิวดูข้อที่เปลี่ยนและเขียนผลใหม่`
+  if (at > statSync(join(root, report.file)).mtime) return `ข้อที่บอกว่าเสร็จในใบสั่ง ${file} เปลี่ยนหลังเขียนผล ให้ผู้รีวิวดูใบสั่งนั้นแล้วเขียนผลใหม่`
 }
 
 // The ways to name a file, or the Go package it is in or embedded in: from the top or from a folder on the
@@ -132,14 +142,17 @@ function pullRequest(root) {
 }
 
 function describe({ body }, work, receipt) {
+  // These steps only say which tests this change does not need, and why.
+  const left = receipt.gates.filter((g) => g.name.endsWith('ที่ไม่ได้รัน'))
+  const skipped = (receipt.gates.find((g) => g.name === 'การทดสอบ Go')?.note ?? '').split('\n').filter((l) => l.startsWith('ข้าม '))
   return `${body}
 
 ## หลักฐานจาก \`make merge\`
 
 - โค้ดที่ตรวจ (tree): \`${work.tree}\`
 - ความเสี่ยง: ${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[work.risk]}
-- ด่านที่ผ่าน: ${receipt.gates.map((g) => g.name).join(', ')}
-- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (รีวิวที่ tree ${work.before.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ซึ่งไม่ได้แก้อะไรที่เกี่ยวกับงานนี้)` : ''}` : 'ไม่ต้องมี'}
+- ด่านที่ผ่าน: ${receipt.gates.filter((g) => !left.includes(g)).map((g) => g.name).join(', ')}
+${left.map((g) => `- ไม่ได้รัน: ${g.name.replace('ที่ไม่ได้รัน', '')} · ${g.note.replace(/^ไม่ได้รัน /, '')}\n`).join('')}${skipped.map((l) => `- การทดสอบ Go: ${l}\n`).join('')}- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (รีวิวที่ tree ${work.before.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ซึ่งไม่ได้แก้อะไรที่เกี่ยวกับงานนี้)` : ''}` : 'ไม่ต้องมี'}
 ${work.weakened.length ? `\nอาจลดด่าน เจ้าของอนุญาตแล้ว\n${list(work.weakened)}\n` : ''}`
 }
 
