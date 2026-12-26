@@ -52,8 +52,14 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	var rows []catalogdb.ListProductsRow
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := catalogdb.New(r)
-		if ask.Strictest, err = s.drugs.ListLegalClasses(ctx, r); err != nil {
-			return err
+		if ask.Strictest = []string{}; ask.Unchecked {
+			lists, err := s.drugs.ListCodes(ctx, r)
+			if err != nil {
+				return err
+			}
+			for _, c := range slices.Backward(lists.LegalClasses) {
+				ask.Strictest = append(ask.Strictest, c.Code)
+			}
 		}
 		if ask.After != nil {
 			if there, err := q.HasProduct(ctx, *ask.After); err != nil {

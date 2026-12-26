@@ -33,6 +33,10 @@ func TestProductsThroughHTTP(t *testing.T) {
 		{"PRD-03/S13", 0, "POST", "/api/products", madeUpDrug, http.StatusUnauthorized, ""},
 		{"PRD-03/S13", helper, "POST", "/api/products", madeUpDrug, http.StatusForbidden, `"forbidden"`},
 		{"PRD-03/S5", boss, "POST", "/api/products", confirmed, http.StatusForbidden, `"pharmacist_only"`},
+		{"PRD-03/S19", helper, "GET", "/api/product-choices", "", http.StatusForbidden, `"forbidden"`},
+		{"PRD-03/S19", boss, "GET", "/api/product-choices", "", http.StatusOK, `{"code":"oral","nameTh":null}`},
+		{"PRD-03/S20", helper, "GET", "/api/ingredients?q=a", "", http.StatusForbidden, `"forbidden"`},
+		{"PRD-03/S20", boss, "GET", "/api/ingredients?q=-", "", http.StatusUnprocessableEntity, `"field":"q"`},
 		{"PRD-03/S14", boss, "GET", "/api/products/1", "", http.StatusNotFound, `"not_found"`},
 		{"PRD-03/S1", boss, "POST", "/api/products", madeUpDrug, http.StatusCreated, `{"id":1}`},
 		{"PRD-01/S8", boss, "POST", "/api/products/1/shop", `{"version": 0, "baseUnit": "เม็ด", "storagePlace": null, "reorderPoint": null}`, http.StatusNoContent, ""},
@@ -42,6 +46,7 @@ func TestProductsThroughHTTP(t *testing.T) {
 		{"PRD-03/S5", boss, "GET", "/api/products/1", "", http.StatusOK, `"canSell":false,"cannotSellBecause":["not_confirmed"],"checkedAt":null`},
 		{"PRD-03/S6", pharm, "POST", "/api/products/1/change", change("1", confirmed), http.StatusNoContent, ""},
 		{"PRD-03/S6", boss, "GET", "/api/products/1", "", http.StatusOK, `"canSell":true,"cannotSellBecause":[],"checkedAt":"2`},
+		{"PRD-03/S21", boss, "GET", "/api/products/1", "", http.StatusOK, `"checkedBy":"สมมติ เภสัช"`},
 		{"PRD-03/S12", boss, "POST", "/api/products/1/change", change("1", strings.Replace(madeUpDrug, "Tab", "Cap", 1)), http.StatusConflict, `"changed"`},
 		{"PRD-03/S2", boss, "POST", "/api/products", strings.Replace(madeUpDrug, "Made-up Tab", "", 1), http.StatusUnprocessableEntity, `"field":"details.tradeName"`},
 	} {
@@ -49,7 +54,7 @@ func TestProductsThroughHTTP(t *testing.T) {
 		if status != one.status || !strings.Contains(body, one.want) {
 			t.Errorf("%s %d %s %s: %d %s", one.scenario, one.staff, one.method, one.path, status, body)
 		}
-		if status == http.StatusOK {
+		if status == http.StatusOK && one.path == "/api/products/1" {
 			var in struct{ Details json.RawMessage }
 			if err := json.Unmarshal([]byte(body), &in); err != nil || !strings.Contains(string(in.Details), `"manufacturer":null`) {
 				t.Errorf("PRD-03/S1 what is not known: %v %s", err, body)

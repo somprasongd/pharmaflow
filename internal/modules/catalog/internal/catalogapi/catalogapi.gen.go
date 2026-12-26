@@ -209,6 +209,26 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// IngredientFound defines model for IngredientFound.
+type IngredientFound struct {
+	// Code The number in the register
+	Code string `json:"code"`
+
+	// FoundAs The other name that was found, such as one of its salts. Null: one of the two above
+	FoundAs *string `json:"foundAs"`
+
+	// Name In English
+	Name   string  `json:"name"`
+	NameTh *string `json:"nameTh"`
+}
+
+// IngredientsFound defines model for IngredientsFound.
+type IngredientsFound struct {
+	// HasMore There are more than these: type more of the name
+	HasMore     bool              `json:"hasMore"`
+	Ingredients []IngredientFound `json:"ingredients"`
+}
+
 // IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
 type IngredientsKnown string
 
@@ -240,6 +260,9 @@ type Product struct {
 
 	// CheckedAt When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold
 	CheckedAt *time.Time `json:"checkedAt"`
+
+	// CheckedBy The name of who confirmed it, as it is now. Null: nobody has
+	CheckedBy *string `json:"checkedBy"`
 
 	// ConditionText Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy
 	ConditionText *string `json:"conditionText"`
@@ -280,6 +303,22 @@ type ProductChange struct {
 
 	// Version The one that came with the form
 	Version int32 `json:"version"`
+}
+
+// ProductChoice defines model for ProductChoice.
+type ProductChoice struct {
+	Code string `json:"code"`
+
+	// NameTh Null: the central data has no Thai name for it
+	NameTh *string `json:"nameTh"`
+}
+
+// ProductChoices defines model for ProductChoices.
+type ProductChoices struct {
+	DosageForms   []ProductChoice `json:"dosageForms"`
+	LegalClasses  []ProductChoice `json:"legalClasses"`
+	Routes        []ProductChoice `json:"routes"`
+	StrengthUnits []ProductChoice `json:"strengthUnits"`
 }
 
 // ProductDetails Null: not known
@@ -416,6 +455,11 @@ type FindCentralItemsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// FindIngredientsParams defines parameters for FindIngredients.
+type FindIngredientsParams struct {
+	Q string `form:"q" json:"q"`
+}
+
 // ListProductsParams defines parameters for ListProducts.
 type ListProductsParams struct {
 	// Q Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word
@@ -457,6 +501,12 @@ type ServerInterface interface {
 	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them
 	// (POST /api/central-items/copy)
 	CopyCentralItems(c fiber.Ctx) error
+	// FindIngredients Ingredients of the central register by a part of any of their names, those that begin with it first
+	// (GET /api/ingredients)
+	FindIngredients(c fiber.Ctx, params FindIngredientsParams) error
+	// ListProductChoices The codes that a product can have, as the central data and the program know them
+	// (GET /api/product-choices)
+	ListProductChoices(c fiber.Ctx) error
 	// ListProducts The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
 	// (GET /api/products)
 	ListProducts(c fiber.Ctx, params ListProductsParams) error
@@ -535,6 +585,61 @@ func (siw *ServerInterfaceWrapper) CopyCentralItems(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.CopyCentralItems(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// FindIngredients operation middleware
+func (siw *ServerInterfaceWrapper) FindIngredients(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FindIngredientsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", query, &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter q: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.FindIngredients(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListProductChoices operation middleware
+func (siw *ServerInterfaceWrapper) ListProductChoices(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProductChoices(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -774,6 +879,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/products", wrapper.AddProduct)
 
+	router.Get(options.BaseURL+"/api/product-choices", wrapper.ListProductChoices)
+
+	router.Get(options.BaseURL+"/api/ingredients", wrapper.FindIngredients)
+
 	router.Get(options.BaseURL+"/api/products/:id", wrapper.GetProduct)
 
 	router.Post(options.BaseURL+"/api/products/:id/change", wrapper.ChangeProduct)
@@ -842,6 +951,63 @@ type CopyCentralItemsdefaultJSONResponse struct {
 }
 
 func (response CopyCentralItemsdefaultJSONResponse) VisitCopyCentralItemsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type FindIngredientsRequestObject struct {
+	Params FindIngredientsParams
+}
+
+type FindIngredientsResponseObject interface {
+	VisitFindIngredientsResponse(ctx fiber.Ctx) error
+}
+
+type FindIngredients200JSONResponse IngredientsFound
+
+func (response FindIngredients200JSONResponse) VisitFindIngredientsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type FindIngredientsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FindIngredientsdefaultJSONResponse) VisitFindIngredientsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListProductChoicesRequestObject struct {
+}
+
+type ListProductChoicesResponseObject interface {
+	VisitListProductChoicesResponse(ctx fiber.Ctx) error
+}
+
+type ListProductChoices200JSONResponse ProductChoices
+
+func (response ListProductChoices200JSONResponse) VisitListProductChoicesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductChoicesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductChoicesdefaultJSONResponse) VisitListProductChoicesResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1030,6 +1196,12 @@ type StrictServerInterface interface {
 	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them
 	// (POST /api/central-items/copy)
 	CopyCentralItems(ctx context.Context, request CopyCentralItemsRequestObject) (CopyCentralItemsResponseObject, error)
+	// FindIngredients Ingredients of the central register by a part of any of their names, those that begin with it first
+	// (GET /api/ingredients)
+	FindIngredients(ctx context.Context, request FindIngredientsRequestObject) (FindIngredientsResponseObject, error)
+	// ListProductChoices The codes that a product can have, as the central data and the program know them
+	// (GET /api/product-choices)
+	ListProductChoices(ctx context.Context, request ListProductChoicesRequestObject) (ListProductChoicesResponseObject, error)
 	// ListProducts The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
 	// (GET /api/products)
 	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
@@ -1129,6 +1301,58 @@ func (sh *strictHandler) CopyCentralItems(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(CopyCentralItemsResponseObject); ok {
 		if err := validResponse.VisitCopyCentralItemsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// FindIngredients operation middleware
+func (sh *strictHandler) FindIngredients(ctx fiber.Ctx, params FindIngredientsParams) error {
+	var request FindIngredientsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.FindIngredients(ctx.Context(), request.(FindIngredientsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindIngredients")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FindIngredientsResponseObject); ok {
+		if err := validResponse.VisitFindIngredientsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListProductChoices operation middleware
+func (sh *strictHandler) ListProductChoices(ctx fiber.Ctx) error {
+	var request ListProductChoicesRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProductChoices(ctx.Context(), request.(ListProductChoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProductChoices")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductChoicesResponseObject); ok {
+		if err := validResponse.VisitListProductChoicesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

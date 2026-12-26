@@ -558,3 +558,82 @@ func TestDatabaseKeepsProductsWhole(t *testing.T) {
 		t.Errorf("PRD-03/S16 it became %s", got)
 	}
 }
+
+func TestChoicesOfTheForm(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, "insert into drugref.dosage_form (code, name_th, route, area) values ('made_up', 'รูปแบบสมมติ', 'oral', 'systemic')")
+	c, err := s.choices(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := func(all []catalogapi.ProductChoice, code string) string {
+		for _, one := range all {
+			if one.Code == code && one.NameTh != nil {
+				return *one.NameTh
+			} else if one.Code == code {
+				return "null"
+			}
+		}
+		return "none"
+	}
+	got := []string{named(c.DosageForms, "made_up"), named(c.LegalClasses, "special"), named(c.LegalClasses, "unknown"), named(c.StrengthUnits, "mg"), named(c.Routes, "oral")}
+	if want := []string{"รูปแบบสมมติ", "ประเภทสมมติ 3", "none", "null", "null"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PRD-03/S19 got %q, want %q", got, want)
+	}
+	if len(c.Routes) != len(routes) {
+		t.Errorf("PRD-03/S19 %d routes, want %d", len(c.Routes), len(routes))
+	}
+}
+
+func TestFindIngredients(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, `update drugref.ingredient set name_th = 'ตัวยาสมมติ เอ' where code = 'ING-90001';
+		insert into drugref.ingredient (code, name_en) values ('ING-90004', 'Zz Made-up Product 5%');
+		insert into drugref.ingredient_alias (alias, ingredient_id, kind) select 'made-up salt of b', i.id, 'salt' from drugref.ingredient i where i.code = 'ING-90002';
+		insert into drugref.ingredient (code, name_en) select 'ING-91' || lpad(n::text, 3, '0'), 'Many of these ' || lpad(n::text, 2, '0') from generate_series(1, 21) n`)
+	for typed, want := range map[string]string{
+		"product a":           "ING-90001 <nil>",
+		" MADE-UP  product b": "ING-90002 <nil>",
+		"สมมติ เอ":            "ING-90001 <nil>",
+		"salt of":             "ING-90002 made-up salt of b",
+		"product c":           "ING-90001 Made-up Product C",
+		"made-up product":     "ING-90001 <nil>, ING-90002 <nil>, ING-90004 <nil>",
+		"5%":                  "ING-90004 <nil>",
+		"product%":            "",
+		"-":                   "invalid q",
+	} {
+		found, err := s.findIngredients(t.Context(), owner, typed)
+		var all []string
+		for _, i := range found.Ingredients {
+			as := "<nil>"
+			if i.FoundAs != nil {
+				as = *i.FoundAs
+			}
+			all = append(all, i.Code+" "+as)
+		}
+		got := strings.Join(all, ", ")
+		if err != nil {
+			got = said(err)
+		}
+		if got != want || found.HasMore {
+			t.Errorf("PRD-03/S20 %q finds %q %v, want %q", typed, got, found.HasMore, want)
+		}
+	}
+	if found, err := s.findIngredients(t.Context(), owner, "many of"); err != nil || len(found.Ingredients) != 20 || !found.HasMore || found.Ingredients[0].Code != "ING-91001" {
+		t.Errorf("PRD-03/S20 many: %d %v %v", len(found.Ingredients), found.HasMore, err)
+	}
+}
+
+func TestWhoConfirmed(t *testing.T) {
+	s, _ := setup(t)
+	id := add(t, s, pharmacist, true, drug())
+	if by := read(t, s, branch, id).checkedBy; by == nil || *by != "สมมติ เภสัช" {
+		t.Errorf("PRD-03/S21 confirmed by %v", by)
+	}
+	if got := change(t, s, owner, id, false, func(d *details) { d.TradeName = "Made-up Other" }); got != "<nil>" {
+		t.Fatal(got)
+	}
+	if by := read(t, s, owner, id).checkedBy; by != nil {
+		t.Errorf("PRD-03/S21 still confirmed by %s", *by)
+	}
+}

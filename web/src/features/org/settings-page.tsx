@@ -19,6 +19,7 @@ import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './set
 import { failureOf, loaded, type Failure } from './shop-form'
 import { ShopLogo } from './shop-logo'
 import { NoRight, ShopForms } from './shop-page'
+import { Topics } from './topics'
 import { Trace } from './trace'
 
 function useSettings() {
@@ -30,12 +31,13 @@ function useSettings() {
 
 const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => each.key === key)
 
-type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'trace'
+type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'topics' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
   { id: 'sale', title: 'การขาย', holds: ['lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
+  { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
   { id: 'trace', title: 'ร่องรอยการใช้งาน', holds: ['trace'] },
 ]
 
@@ -46,7 +48,7 @@ export function SettingsPage({ title }: { title: string }) {
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -86,6 +88,9 @@ export function SettingsPage({ title }: { title: string }) {
     ),
     device: (
       <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
+    ),
+    topics: (
+      <Card title="เรื่องที่ยังไม่มีคนยืนยัน" isHidden={!shows('topics')} about="ใช้กับทุกเครื่องในสาขานี้ ร้านใหม่เริ่มที่ปิดทุกเรื่อง ปิดไว้ก็ใช้งานได้ · ยังแนบหลักฐานของคำตอบไม่ได้ ทุกเรื่องจึงยังขึ้นว่า “ยังไม่ยืนยัน” แม้มีคำตอบแล้ว"><Topics isOpen={current === 'topics'} /></Card>
     ),
     trace: (
       <Card title="ร่องรอยการใช้งาน" isHidden={!shows('trace')} about="ใครแก้อะไรในสาขานี้ เมื่อไร จากอะไรเป็นอะไร ใหม่สุดอยู่บน · แก้และลบไม่ได้"><Trace isOpen={current === 'trace'} /></Card>

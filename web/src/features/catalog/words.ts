@@ -70,4 +70,16 @@ export async function loaded<Answer extends { status: number; data: unknown }>(a
   }
   return answer.data
 }
+/** What came of something that was sent. isUnsure: nobody knows whether the server did it. */
+export function resultOf(answer?: { status: number; data: unknown }) {
+  const problem = (answer?.data ?? {}) as Partial<Problem>
+  const isDone = !!answer && answer.status < 300
+  return { isDone, isUnsure: !isDone && (!answer || answer.status >= 500 || !problem.message), problem }
+}
+/** The server takes 10 words and 100 characters. Fewer words find more. */
+export function searchFor(name: string) {
+  const all = name.trim().split(/\s+/).slice(0, 10)
+  while (all.length > 1 && all.join(' ').length > 100) all.pop()
+  return all.join(' ').slice(0, 100)
+}
 export const problemOf = (error: Error | null) => (error?.cause ?? {}) as Partial<Problem>

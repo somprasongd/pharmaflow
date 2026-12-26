@@ -338,7 +338,7 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
@@ -359,6 +359,7 @@ type ReadProductRow struct {
 	NeedsPharmacist     bool
 	LegalClass          *string
 	CheckedAt           pgtype.Timestamptz
+	CheckedBy           *int64
 	TradeName           string
 	NameTh              *string
 	GenericName         *string
@@ -392,6 +393,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.NeedsPharmacist,
 		&i.LegalClass,
 		&i.CheckedAt,
+		&i.CheckedBy,
 		&i.TradeName,
 		&i.NameTh,
 		&i.GenericName,

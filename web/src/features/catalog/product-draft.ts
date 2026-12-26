@@ -1,0 +1,65 @@
+import type { Product, ProductChoices, ProductDetails, ProductIngredient } from '@/api/api.gen.schemas'
+import { UNKNOWN } from '@/ui/unknown'
+import { nameIn } from './queries'
+import { kindOf, legalClassOf, strengthOf } from './words'
+
+export const emptyDetails: ProductDetails = {
+  kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false,
+  ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '',
+}
+export const known: Record<ProductDetails['ingredientsKnown'], string> = { complete: 'ครบแล้ว', partial: 'รู้ไม่ครบ', unknown: 'ไม่ทราบ', none: 'ไม่มีตัวยา' }
+
+const textOf = (typed: string | null) => typed?.trim() || null
+const cleanIngredient = ({ code, name, strength, strengthUnit, perAmount, perUnit }: ProductIngredient): ProductIngredient =>
+  ({ code, name, strength: textOf(strength), strengthUnit: strengthUnit || null, perAmount: textOf(perAmount), perUnit: perUnit || null })
+
+/** As it is sent: an empty field is not known, and only a drug has a legal class. */
+export const clean = (d: ProductDetails): ProductDetails => ({
+  kind: d.kind || null, legalClass: (d.kind === 'drug' && d.legalClass) || null, tradeName: d.tradeName.trim(), nameTh: textOf(d.nameTh), genericName: textOf(d.genericName),
+  strengthText: textOf(d.strengthText), dosageForm: d.dosageForm || null, route: d.route || null, isKit: d.isKit, ingredientsKnown: d.ingredientsKnown,
+  ingredients: d.ingredients.map(cleanIngredient), manufacturer: textOf(d.manufacturer), registrationNo: textOf(d.registrationNo), baseUnit: d.baseUnit.trim(),
+})
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+export const isChanged = (d: ProductDetails, from: ProductDetails) => !same(clean(d), clean(from))
+
+/** Each is taken or kept as a whole: a list of ingredients means nothing without how much of it is known. */
+type Part = { label: string; of: (d: ProductDetails) => Partial<ProductDetails>; inWords: (d: ProductDetails, choices?: ProductChoices) => string }
+const text = (key: 'tradeName' | 'nameTh' | 'genericName' | 'strengthText' | 'manufacturer' | 'registrationNo' | 'baseUnit', label: string): Part =>
+  ({ label, of: (d) => ({ [key]: d[key] }), inWords: (d) => d[key] || UNKNOWN })
+const parts: Part[] = [
+  text('tradeName', 'ชื่ออังกฤษ'), text('nameTh', 'ชื่อไทย'),
+  { label: 'ชนิดและประเภทตามกฎหมาย', of: ({ kind, legalClass }) => ({ kind, legalClass }), inWords: (d) => (d.kind === 'drug' ? `ยา · ${legalClassOf(d, [])}` : kindOf(d)) },
+  text('baseUnit', 'หน่วยฐาน'),
+  { label: 'ตัวยา', of: ({ ingredientsKnown, ingredients }) => ({ ingredientsKnown, ingredients }), inWords: (d) => [known[d.ingredientsKnown], ...d.ingredients.map((each) => `${each.name} ${strengthOf(each, d.baseUnit)}`)].join(', ') },
+  text('genericName', 'ชื่อสามัญ'), text('strengthText', 'ความแรงตามกล่อง'),
+  { label: 'รูปแบบยา', of: ({ dosageForm }) => ({ dosageForm }), inWords: (d, choices) => nameIn(choices?.dosageForms, d.dosageForm) },
+  { label: 'ทางให้ยา', of: ({ route }) => ({ route }), inWords: (d, choices) => nameIn(choices?.routes, d.route) },
+  { label: 'ยาชุด', of: ({ isKit }) => ({ isKit }), inWords: (d) => (d.isKit ? 'ใช่' : 'ไม่ใช่') },
+  text('manufacturer', 'ผู้ผลิต'), text('registrationNo', 'เลขทะเบียน'),
+]
+
+/** What somebody typed stays, and everything else is as it is now. lines: what changed meanwhile, and where the form differs from it. */
+export function merge(typed: ProductDetails, before: ProductDetails, now: ProductDetails, choices?: ProductChoices) {
+  const [mine, old, current] = [clean(typed), clean(before), clean(now)]
+  let merged = current
+  const lines: string[] = []
+  for (const { label, of, inWords } of parts) {
+    const isMine = !same(of(mine), of(old)) && !same(of(mine), of(current))
+    if (isMine) merged = { ...merged, ...of(mine) }
+    if (isMine || !same(of(old), of(current))) lines.push(`${label} ตอนนี้: ${inWords(current, choices)}${isMine ? ` · ที่คุณพิมพ์: ${inWords(mine, choices)}` : ''}`)
+  }
+  return { merged, lines }
+}
+
+/** What saving does to the sale. Said before it is saved. The server decides again. */
+export function warningOf(typed: ProductDetails, seen?: Product): { title: string; text: string } | undefined {
+  const d = clean(typed)
+  // Everything but the manufacturer is what a pharmacist confirmed.
+  const isAgain = !!seen?.checkedAt && isChanged({ ...typed, manufacturer: null }, { ...seen.details, manufacturer: null })
+  if (seen?.checkedAt && !isAgain) return undefined
+  // Also what was a drug until now, and what has the name of one.
+  const waits = [d.kind, seen?.details.kind].includes('drug') || !!seen?.cannotSellBecause.some((code) => code === 'not_confirmed' || code === 'named_like_drug')
+  const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
+  if (isAgain) return { title: 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่', text: until ? `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until}` : 'ระหว่างนั้นยังขายได้ เว้นแต่ชื่อตรงกับยา' }
+  return until ? { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' } : undefined
+}
