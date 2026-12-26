@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	files "github.com/somprasongd/pharmaflow/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
@@ -69,20 +71,82 @@ func rows(t *testing.T, pool *pgxpool.Pool, sql string) (all []string) {
 }
 
 func TestCopyIsTheSameAsMigrated(t *testing.T) {
-	copied, real := New(t), Empty(t)
+	copied, small, real := NewWithCentralData(t), New(t), Empty(t)
 	migrate(t, real.Owner)
-	got, want := rows(t, copied.Owner, structure), rows(t, real.Owner, structure)
+	want := rows(t, real.Owner, structure)
 	if len(want) < 100 {
 		t.Fatalf("gate/S43 this looks at almost nothing: %v", want)
 	}
+	same(t, "gate/S43", rows(t, copied.Owner, structure), want)
+	centralRow := func(line string) bool {
+		return strings.HasPrefix(line, "rows drugref.") || strings.HasPrefix(line, "next number drugref ")
+	}
+	same(t, "gate/S50", slices.DeleteFunc(rows(t, small.Owner, structure), centralRow), slices.DeleteFunc(want, centralRow))
+}
+
+func same(t *testing.T, scenario string, got, want []string) {
+	t.Helper()
 	for _, line := range got {
 		if !slices.Contains(want, line) {
-			t.Errorf("gate/S43 only in the copy: %s", line)
+			t.Errorf("%s only in the copy: %s", scenario, line)
 		}
 	}
 	for _, line := range want {
 		if !slices.Contains(got, line) {
-			t.Errorf("gate/S43 not in the copy: %s", line)
+			t.Errorf("%s not in the copy: %s", scenario, line)
+		}
+	}
+}
+
+func TestSmallDataIsMadeUp(t *testing.T) {
+	d := New(t)
+	names := rows(t, d.Owner, `select name_en from drugref.ingredient union all select name_th from drugref.ingredient union all select alias from drugref.ingredient_alias
+		union all select trade_name from drugref.drug_registration union all select coalesce(trade_name, generic_name) from drugref.item_revision`)
+	if len(names) < 8 || len(names) > 50 {
+		t.Errorf("gate/S50 the small data has %d names", len(names))
+	}
+	for _, name := range names {
+		if !strings.Contains(name, "สมมติ") && !strings.HasPrefix(strings.ToLower(name), "made-up ") {
+			t.Errorf("gate/S50 %q does not say that it is made up", name)
+		}
+	}
+	// what a shop copies: a drug whose formula is that of its generic, with its units
+	if got := rows(t, d.App, `select concat_ws(' ', i.code, f.formula = g.generic_key, (select string_agg(name || factor, ' ' order by factor) from drugref.item_unit u where u.item_id = i.id))
+		from drugref.item i join drugref.item_formula f on f.item_revision_id = i.current_revision_id join drugref.item g on g.id = i.generic_item_id`); !slices.Equal(got, []string{"MADE-UP-ITEM-2 t เม็ด1 แผง10 กล่อง100"}) {
+		t.Errorf("gate/S50 the product of the small data is %q", got)
+	}
+}
+
+var notCode = regexp.MustCompile(`'[^']*'|"[^"]*"|--[^\n]*`)
+
+// otherThanRows returns the first statement that does not begin as one that only writes rows, or "".
+func otherThanRows(text string) string {
+	up, _, _ := strings.Cut(text, "-- +goose Down")
+	for one := range strings.SplitSeq(notCode.ReplaceAllString(up, ""), ";") {
+		if words := strings.Fields(one); len(words) > 0 && !slices.Contains([]string{"insert", "update", "delete", "with"}, words[0]) {
+			return strings.Join(words[:min(len(words), 6)], " ")
+		}
+	}
+	return ""
+}
+
+func TestOnlyDataIsReplaced(t *testing.T) {
+	for _, sql := range []string{"create table a ()", "alter table a add b int", "drop view a", "grant select on a to b", "do $$ begin execute 'x;'; end $$", "/* x */ insert into a values (1)", "select a.change()"} {
+		if otherThanRows("-- +goose Up\n-- isn't code\ninsert into a values ('it''s; create');\n"+sql+";") == "" {
+			t.Errorf("gate/S51 not found: %s", sql)
+		}
+	}
+	replaced, err := fs.ReadDir(smallFiles, "small")
+	if err != nil || len(replaced) == 0 {
+		t.Fatalf("gate/S51 nothing is replaced: %v", err)
+	}
+	for _, one := range replaced {
+		text, err := files.Migrations.ReadFile("migrations/" + one.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other := otherThanRows(string(text)); other != "" {
+			t.Errorf("gate/S51 db/migrations/%s has more than data, so tests would run without it: %s ... Put that in a migration of its own, or remove the file from dbtest/small", one.Name(), other)
 		}
 	}
 }
@@ -96,7 +160,7 @@ func TestDatabasesAreApart(t *testing.T) {
 	if got := rows(t, Copy(t, one).Owner, "select name from org.organization"); !slices.Equal(got, []string{"made up"}) {
 		t.Errorf("gate/S43 a copy on purpose: %v", got)
 	}
-	if got := rows(t, one.Owner, "select datname::text from pg_database where datallowconn and datname = '"+ready+"'"); len(got) != 0 {
+	if got := rows(t, one.Owner, "select datname::text from pg_database where datallowconn and datname = '"+withSmall.ready+"'"); len(got) != 0 {
 		t.Error("gate/S43 a test can change the template")
 	}
 }
@@ -152,7 +216,7 @@ func TestLeftTemplatesGo(t *testing.T) {
 	for range cap(drops) {
 		<-drops
 	}
-	for _, name := range []string{ready, used, other} {
+	for _, name := range []string{withSmall.ready, used, other} {
 		if there, err := ask(t.Context(), conn, "select datname from pg_database where datname = '"+name+"'"); err != nil || len(there) != 1 {
 			t.Errorf("gate/S45 %s was dropped although it is in use or not ours: %v", name, err)
 		}
