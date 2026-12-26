@@ -110,5 +110,5 @@ const columns = column.columns([
   column.accessor('name', { header: 'ชื่อ', cell: ({ getValue }) => <span className="block wrap-anywhere md:min-w-56">{getValue()}</span> }),
   column.display({ id: 'license', header: 'ใบอนุญาต', cell: ({ row: { original } }) => <span className="inline-flex flex-wrap gap-1.5 max-md:justify-end">{original.isRetired && <Retired />}<LicenseBadge status={original.licenseStatus} /></span> }),
   column.accessor('phone', { header: 'โทร', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
-  column.display({ id: 'credit', header: 'วันเครดิต', cell: ({ row: { original } }) => creditOf(original.creditDays) }),
+  column.accessor('creditDays', { header: 'วันเครดิต', cell: ({ getValue }) => creditOf(getValue()) }),
 ])
