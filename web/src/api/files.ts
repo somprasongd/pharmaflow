@@ -220,7 +220,7 @@ export const getAttachToUnconfirmedUrl = (params: AttachToUnconfirmedParams,) =>
 }
 
 /**
- * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
+ * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given, or has none and one is given. 409 answer_full with 20 files. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
  * @summary Add the letter, or more of it, to the last answer of a topic
  */
 export const attachToUnconfirmed = async (attachToUnconfirmedBody: Blob,
@@ -281,7 +281,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type AttachToUnconfirmedMutationVariables = {data: Blob;params: AttachToUnconfirmedParams}
 
     /**
- * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
+ * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given, or has none and one is given. 409 answer_full with 20 files. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
  * @summary Add the letter, or more of it, to the last answer of a topic
  */
 export const useAttachToUnconfirmed = <TError = ProblemResponse,

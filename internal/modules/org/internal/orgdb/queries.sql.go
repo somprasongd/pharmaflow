@@ -163,7 +163,8 @@ func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (int64, erro
 
 const answerToAttach = `-- name: AnswerToAttach :one
 select o.key, coalesce(not exists (select from org.shop_option_answer n where n.shop_id = a.shop_id and n.option_id = a.option_id and n.id > a.id), false)::boolean as is_last,
-  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file
+  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file,
+  (select count(*) from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id) as files
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id
 where a.shop_id = org.shop() and a.id = $1::bigint
 `
@@ -172,13 +173,19 @@ type AnswerToAttachRow struct {
 	Key    string
 	IsLast bool
 	File   int64
+	Files  int64
 }
 
-// No row: this shop has no such answer. File: the last one that it has, 0 for none. After LockShop when one is to be added.
+// No row: this shop has no such answer. File: the last one that it has, 0 for none. Files: how many. After LockShop when one is to be added.
 func (q *Queries) AnswerToAttach(ctx context.Context, id int64) (AnswerToAttachRow, error) {
 	row := q.db.QueryRow(ctx, answerToAttach, id)
 	var i AnswerToAttachRow
-	err := row.Scan(&i.Key, &i.IsLast, &i.File)
+	err := row.Scan(
+		&i.Key,
+		&i.IsLast,
+		&i.File,
+		&i.Files,
+	)
 	return i, err
 }
 
