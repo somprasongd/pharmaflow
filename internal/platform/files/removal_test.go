@@ -43,9 +43,11 @@ func TestFilesWithoutARowGo(t *testing.T) {
 	for i := range 5 {
 		loose = append(loose, put(t, s.store, jpegOf(t, i+1)).Name)
 	}
-	removed(t, s, owner, "they are new", "0 t f", 6)
+	removed(t, s, owner, "they are new, and so is the storage", "0 t f other_database", 6)
 	o.reading = func(ctx context.Context, name string) ([]byte, error) {
-		run(t, owner, "update platform.file_check set written = pg_current_xact_id(), removed = 97") // as if so many went already
+		if name != marker {
+			run(t, owner, "update platform.file_check set written = pg_current_xact_id(), removed = 97") // as if so many went already
+		}
 		return o.place.open(ctx, name)
 	}
 	run(t, owner, aged)
@@ -93,16 +95,106 @@ func TestFilesWithoutARowGo(t *testing.T) {
 	}
 }
 
+func TestRemovedButNotCounted(t *testing.T) {
+	s, owner := shelf(t)
+	o := oddly(s)
+	name := text(t, owner, "select storage_key from platform.file_object where id = $1", add(t, s, Prescription, pdf))
+	add(t, s, Logo, pdf)
+	run(t, owner, deleted+" where kind = 'prescription'; alter table platform.file_object enable trigger trace")
+	compare(t, s)
+	o.removing = func(ctx context.Context, gone string) error {
+		if gone == name {
+			run(t, owner, "revoke execute on function platform.file_removed(bigint) from pharmaflow_app") // the database refuses once
+		}
+		return o.place.remove(ctx, gone, now)
+	}
+	run(t, owner, aged)
+	removed(t, s, owner, "the database refuses to count it", "0 f f", 1)
+	if got := text(t, owner, "select busy_until > max(until) from platform.file_check, platform.file_claim group by busy_until"); got != "true" {
+		t.Error("files/S42 the next try is before the claim ends, and would find nothing to do")
+	}
+	o.removing = nil
+	run(t, owner, "grant execute on function platform.file_removed(bigint) to pharmaflow_app; update platform.file_claim set until = clock_timestamp(); "+goOn)
+	removed(t, s, owner, "it is counted later", "1 t f", 1)
+	if got := text(t, owner, "select count(*) from platform.audit_log where action = 'file.removed'"); got != "1" {
+		t.Errorf("files/S42 it left %s entries", got)
+	}
+}
+
+// Two databases that use one storage: a copy that was restored for a trial, or an old machine that is still on.
+func TestTwoDatabasesWithOneStorage(t *testing.T) {
+	const why, week = "select kept_because from platform.file_check", "update platform.file_loose set first_seen = first_seen - interval '10 days'; " + again
+	for _, first := range []int{0, 1} {
+		one, ownerOne := shelf(t)
+		two, ownerTwo := shelf(t)
+		two.store = one.store
+		add(t, one, Prescription, pdf)
+		add(t, two, Prescription, pdf)
+		all := []*Shelf{one, two}
+		owners := []*pgxpool.Pool{ownerOne, ownerTwo}
+		for round := range 12 {
+			i := (first + round) % 2
+			compare(t, all[i])
+			if got := text(t, owners[i], why); got != "other_database" || len(listed(t, one.store)) != 2 {
+				t.Fatalf("files/S48 round %d: %q, %d files", round, got, len(listed(t, one.store)))
+			}
+			if got := text(t, owners[i], outcome); got != "good t 2 1 1 0 0 0" {
+				t.Error("files/S48 its own file in the storage counts:", got)
+			}
+			run(t, owners[i], week)
+		}
+		old(t, owners[first], text(t, owners[1-first], "select storage_key from platform.file_object")) // its removal was put off
+		if err := all[first].clear(t.Context(), time.Now()); err != nil || len(listed(t, one.store)) != 2 || text(t, owners[first], why) != "other_database" {
+			t.Error("files/S48 the other one compared since, and a removal goes on:", err)
+		}
+		run(t, owners[first], week)
+		for round := range 4 { // the other one was turned off
+			if len(listed(t, one.store)) != 2 {
+				t.Errorf("files/S48 alone since %d rounds, and a file is gone", round)
+			}
+			compare(t, all[first])
+			run(t, owners[first], week)
+		}
+		if len(listed(t, one.store)) != 1 {
+			t.Error("files/S48 alone for 30 days, nothing goes")
+		}
+	}
+	s, owner := shelf(t)
+	put(t, s.store, pdf)
+	compare(t, s)
+	o := oddly(s)
+	o.reading = func(ctx context.Context, name string) ([]byte, error) {
+		if name == marker {
+			return nil, &trouble{why: errRight}
+		}
+		return o.place.open(ctx, name)
+	}
+	o.storing = func(ctx context.Context, name string, data []byte) error {
+		if name == marker {
+			return &trouble{why: errRight}
+		}
+		return o.place.put(ctx, name, data)
+	}
+	add(t, s, Logo, jpegOf(t, 1))
+	run(t, owner, aged)
+	compare(t, s)
+	if got := text(t, owner, why); got != "other_database" || len(listed(t, s.store)) != 2 || text(t, owner, "select max(times) from platform.file_loose") != "1" {
+		t.Errorf("files/S48 nobody knows which database compared last: %q", got)
+	}
+}
+
 func TestNothingGoesWhenInDoubt(t *testing.T) {
 	s, owner := shelf(t)
 	KnownToLog()
 	name := put(t, s.store, pdf).Name
+	compare(t, s) // from now on the storage knows this database
 	for state, why := range map[string]string{
 		"finished_at = null": "not_finished", "outcome = null": "not_finished", "files = null": "not_finished",
 		"outcome = 'many_missing'": "many_missing", "outcome = 'unreachable', files = null, finished_at = null": "unreachable",
 		"rows_checked = 0": "no_rows",
 		"missing = 2, damaged = 2, unreadable = 2, rows_checked = 100": "problems", "damaged = 1, rows_checked = 9": "problems",
 		"missing = 5, rows_checked = 100": "", "unreadable = 1, rows_checked = 10": "",
+		"alone = false": "other_database", "alone = null": "other_database",
 		"files = 59, loose = 6": "too_many", "files = 60, loose = 6": "", "files = 5, loose = 5": "",
 	} {
 		put(t, s.store, pdf)
@@ -122,10 +214,11 @@ func TestNothingGoesWhenInDoubt(t *testing.T) {
 			t.Errorf("files/S43 %s: it can be claimed all the same, %v", state, err)
 		}
 		line, _ := fs.ReadFile(os.DirFS(dir), "pharmaflow-000001.log") // the comparison itself tells the first three
-		if told := strings.Contains(string(line), "no file without a row is removed"); told != slices.Contains([]string{"no_rows", "problems", "too_many"}, why) {
+		if told := strings.Contains(string(line), "no file without a row is removed"); told != slices.Contains([]string{"other_database", "no_rows", "problems", "too_many"}, why) {
 			t.Errorf("files/S43 %s: the log says %s", state, line)
 		}
 	}
+	put(t, s.store, pdf)
 	old(t, owner, name)
 	run(t, owner, "update platform.file_check set written = '7'") // as pg_restore leaves it
 	if err := s.clear(t.Context(), time.Now()); err != nil || s.store.Verify(t.Context(), name) != nil || text(t, owner, "select written from platform.file_check") != "7" {

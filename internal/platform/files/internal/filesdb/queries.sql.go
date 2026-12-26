@@ -41,15 +41,16 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (int64, error)
 
 const beginCheck = `-- name: BeginCheck :one
 with last as (
-  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.removed, c.removal_ended_at, c.kept_because, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
+  select c.only_one, c.epoch, c.written, c.turn, c.busy_until, c.started_at, c.finished_at, c.outcome, c.after_id, c.files, c.loose, c.rows_checked, c.missing, c.damaged, c.unreadable, c.removed, c.removal_ended_at, c.alone, c.kept_because, c.epoch is null or (c.written::text::numeric % 4294967296)::text is distinct from c.xmin::text as restored from platform.file_check c for update
 ), this as (
-  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.removed, l.removal_ended_at, l.kept_because, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
+  select l.only_one, l.epoch, l.written, l.turn, l.busy_until, l.started_at, l.finished_at, l.outcome, l.after_id, l.files, l.loose, l.rows_checked, l.missing, l.damaged, l.unreadable, l.removed, l.removal_ended_at, l.alone, l.kept_because, l.restored, l.restored or l.started_at is null or l.finished_at is not null as fresh from last l
   where l.restored or (l.busy_until is null or l.busy_until not between now() and now() + interval '1 day')
     and (l.finished_at is null or l.outcome = 'many_missing' or l.started_at not between now() - interval '7 days' and now())
 )
 update platform.file_check c set written = pg_current_xact_id(), turn = this.turn + 1, busy_until = now() + interval '1 hour',
   epoch = case when this.restored then gen_random_uuid() else this.epoch end,
   started_at = case when this.fresh then now() else this.started_at end, finished_at = null, outcome = null, files = null, loose = null, removed = null, removal_ended_at = null,
+  alone = case when not this.fresh then this.alone end,
   after_id = case when this.fresh then 0 else this.after_id end,
   rows_checked = case when this.fresh then 0 else this.rows_checked end,
   missing = case when this.fresh then 0 else this.missing end, damaged = case when this.fresh then 0 else this.damaged end,
@@ -95,11 +96,12 @@ const beginRemoval = `-- name: BeginRemoval :one
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + interval '2 hours', removed = coalesce(removed, 0)
 where finished_at is not null and removal_ended_at is null and (busy_until is null or busy_until not between now() and now() + interval '1 day')
   and (written::text::numeric % 4294967296)::text = xmin::text -- not after a restore
-returning started_at::timestamptz as started_at, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose
+returning started_at::timestamptz as started_at, epoch, coalesce(kept_because, '')::text as kept_because, coalesce(loose, 0)::bigint as loose
 `
 
 type BeginRemovalRow struct {
 	StartedAt   pgtype.Timestamptz
+	Epoch       pgtype.UUID
 	KeptBecause string
 	Loose       int64
 }
@@ -109,7 +111,12 @@ type BeginRemovalRow struct {
 func (q *Queries) BeginRemoval(ctx context.Context) (BeginRemovalRow, error) {
 	row := q.db.QueryRow(ctx, beginRemoval)
 	var i BeginRemovalRow
-	err := row.Scan(&i.StartedAt, &i.KeptBecause, &i.Loose)
+	err := row.Scan(
+		&i.StartedAt,
+		&i.Epoch,
+		&i.KeptBecause,
+		&i.Loose,
+	)
 	return i, err
 }
 
@@ -267,16 +274,17 @@ func (q *Queries) OpenFile(ctx context.Context, arg OpenFileParams) (OpenFileRow
 const saveCheck = `-- name: SaveCheck :execrows
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
   finished_at = case when $2::boolean then now() end, outcome = $3::text,
-  after_id = $4::bigint, files = $5::bigint, loose = $6::bigint,
-  rows_checked = $7::bigint, missing = $8::bigint, damaged = $9::bigint,
-  unreadable = $10::bigint
-where turn = $11::bigint
+  alone = coalesce(alone, true) and $4::boolean, after_id = $5::bigint, files = $6::bigint, loose = $7::bigint,
+  rows_checked = $8::bigint, missing = $9::bigint, damaged = $10::bigint,
+  unreadable = $11::bigint
+where turn = $12::bigint
 `
 
 type SaveCheckParams struct {
 	Seconds     int64
 	Finished    bool
 	Outcome     pgtype.Text
+	Alone       pgtype.Bool
 	AfterID     int64
 	Files       pgtype.Int8
 	Loose       pgtype.Int8
@@ -293,6 +301,7 @@ func (q *Queries) SaveCheck(ctx context.Context, arg SaveCheckParams) (int64, er
 		arg.Seconds,
 		arg.Finished,
 		arg.Outcome,
+		arg.Alone,
 		arg.AfterID,
 		arg.Files,
 		arg.Loose,
@@ -310,20 +319,27 @@ func (q *Queries) SaveCheck(ctx context.Context, arg SaveCheckParams) (int64, er
 
 const saveRemoval = `-- name: SaveRemoval :one
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
-  removal_ended_at = case when $2::boolean then now() end
-where started_at = $3::timestamptz
+  removal_ended_at = case when $2::boolean then now() end, alone = alone and $3::boolean
+where started_at = $4::timestamptz and (written::text::numeric % 4294967296)::text = xmin::text
 returning removed::bigint as removed
 `
 
 type SaveRemovalParams struct {
 	Seconds   int64
 	Ended     bool
+	Alone     bool
 	StartedAt pgtype.Timestamptz
 }
 
-// For so many seconds nobody goes on with it. No row: the next comparison began meanwhile.
+// For so many seconds nobody goes on with it. No row: the next comparison began meanwhile, or a backup was
+// restored, and that must stay visible.
 func (q *Queries) SaveRemoval(ctx context.Context, arg SaveRemovalParams) (int64, error) {
-	row := q.db.QueryRow(ctx, saveRemoval, arg.Seconds, arg.Ended, arg.StartedAt)
+	row := q.db.QueryRow(ctx, saveRemoval,
+		arg.Seconds,
+		arg.Ended,
+		arg.Alone,
+		arg.StartedAt,
+	)
 	var removed int64
 	err := row.Scan(&removed)
 	return removed, err

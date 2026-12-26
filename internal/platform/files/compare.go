@@ -88,6 +88,13 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 		return err
 	}
 	defer leave()
+	if now.Alone.Bool, err = s.alone(ctx, c.Epoch), nil; !now.Alone.Bool {
+		err = s.takeOver(ctx, c.Epoch)
+	}
+	if err != nil {
+		return err
+	}
+	now.Alone.Valid = true
 	var files, loose int64
 	page := filesdb.NoteFilesParams{Seen: c.StartedAt, Epoch: c.Epoch}
 	note := func() error {
@@ -118,6 +125,28 @@ func (s *Shelf) list(ctx context.Context, c filesdb.BeginCheckRow, now *filesdb.
 		return err
 	}
 	now.Files, now.Loose = pgtype.Int8{Int64: files, Valid: true}, pgtype.Int8{Int64: loose, Valid: true}
+	return nil
+}
+
+// marker is a file in the storage that is not one of a row: list leaves out such a name. It holds the epoch of the database
+// that compared with this storage last. A restored copy gets another epoch before it comes that far, and while two
+// databases go on comparing, each finds the marker of the other one, so neither removes what the other one needs.
+const marker = "compared-by"
+
+func (s *Shelf) alone(ctx context.Context, epoch pgtype.UUID) bool {
+	last, err := s.store.place.open(ctx, marker)
+	return err == nil && epoch.Valid && string(last) == epoch.String()
+}
+
+// takeOver begins the 30 days of every file anew, and then writes the marker of this database.
+func (s *Shelf) takeOver(ctx context.Context, epoch pgtype.UUID) error {
+	everything := pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true} // no mark was seen then
+	if err := s.unscoped(ctx, func(ctx context.Context, q *filesdb.Queries) error { return q.ForgetFiles(ctx, everything) }); err != nil {
+		return err
+	}
+	if err := s.store.place.put(ctx, marker, []byte(epoch.String())); err != nil { // the next comparison finds that out
+		log.Warn(ctx, "the storage did not take the file that says which database uses it", log.Err(err))
+	}
 	return nil
 }
 
@@ -228,6 +257,8 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 	if last.Loose > 0 { // finish and Compare told the other reasons
 		loose := log.Count("withoutRow", last.Loose)
 		switch last.KeptBecause {
+		case "other_database":
+			log.Warn(ctx, "no file without a row is removed, because another database compared with this storage before, or that is not known. Every database needs its own storage: look whether a restored copy or an old machine still uses this one. The 30 days begin again", loose)
 		case "no_rows":
 			log.Warn(ctx, "no file without a row is removed, because there is no row at all: this may not be the right database", loose)
 		case "problems":
@@ -236,14 +267,21 @@ func (s *Shelf) clear(ctx context.Context, began time.Time) error {
 			log.Warn(ctx, "no file without a row is removed, because there are more than 5 and more than a tenth of all files: this may not be the right database or storage", loose)
 		}
 	}
-	end := filesdb.SaveRemovalParams{StartedAt: last.StartedAt, Ended: true}
+	end := filesdb.SaveRemovalParams{StartedAt: last.StartedAt, Ended: true, Alone: true}
 	for i, name := range names {
 		if i > 0 && time.Since(began) > s.pause {
 			end.Ended = false
 			break
 		}
-		_, err := s.remove(ctx, name)
+		if end.Alone = s.alone(ctx, last.Epoch); !end.Alone { // also when the comparison was days ago
+			break
+		}
+		gone, err := s.remove(ctx, name)
 		if err == nil {
+			continue
+		}
+		if gone { // and not counted: its claim keeps it from the next try for an hour
+			end.Ended, end.Seconds = false, max(end.Seconds, 2*3600)
 			continue
 		}
 		if ctx.Err() != nil || !errors.Is(err, ErrUnavailable) {

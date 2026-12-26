@@ -152,7 +152,8 @@ func (s *Shelf) keep(ctx context.Context, file ready, secret bool) error {
 
 // remove takes a file away that no row of any shop or group has, that nobody is adding, and that was without a row long
 // enough (platform.claim_removal), and says whether it did. After an error the file may still go later. Until that is
-// over, for an hour, nobody can add the same content.
+// over, for an hour, nobody can add the same content. Removed with an error: the file is gone and the database did not
+// count it. Its mark stays, so a try after that hour does.
 func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err error) {
 	until := time.Now().Add(s.going) // from before the claim
 	ctx, stop := context.WithDeadline(ctx, until)
@@ -176,8 +177,11 @@ func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err erro
 			return q.EndRemoval(ctx, claim)
 		}
 		return q.FileRemoved(ctx, claim)
-	}); failed != nil { // when the file is gone, the next run finds its mark, removes nothing and counts it
+	}); failed != nil {
 		log.Warn(ctx, "the claim of a removal that is over could not be given up, so this content cannot be stored for an hour", log.Err(failed))
+		if err == nil {
+			return true, failed
+		}
 	}
 	return err == nil, err
 }

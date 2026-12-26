@@ -62,7 +62,7 @@ func now() error { return nil }
 // old makes a file one that has had no row for long enough, after a comparison that allows to remove it.
 func old(t *testing.T, owner *pgxpool.Pool, name string) {
 	t.Helper()
-	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = gen_random_uuid(), started_at = now(), busy_until = null,
+	run(t, owner, `update platform.file_check set written = pg_current_xact_id(), epoch = coalesce(epoch, gen_random_uuid()), alone = true, started_at = now(), busy_until = null,
 			finished_at = now(), removal_ended_at = null, outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;
 		insert into platform.file_loose select '`+name+`', now(), now() - interval '30 days', 4, started_at, epoch from platform.file_check
 			on conflict (storage_key) do update set first_seen = excluded.first_seen, times = 4, seen = excluded.seen, epoch = excluded.epoch`)

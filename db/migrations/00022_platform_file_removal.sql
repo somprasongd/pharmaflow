@@ -3,10 +3,12 @@
 alter table platform.file_check
   add column removed          bigint,      -- files without a row that were removed after this comparison
   add column removal_ended_at timestamptz, -- null: not looked at yet, or it goes on
+  add column alone            boolean,     -- the storage says that this database compared with it last. Null: not known
   -- Why nothing may be removed after this comparison. Null: it may. The limits are in section 11.
   add column kept_because     text generated always as (case
     when outcome is null or finished_at is null and outcome <> 'unreachable' or files is null and outcome <> 'unreachable' then 'not_finished'
     when outcome in ('many_missing', 'unreachable') then outcome
+    when alone is not true then 'other_database'
     when rows_checked = 0 then 'no_rows'
     when missing + damaged + unreadable > 5 or (missing + damaged + unreadable) * 10 > rows_checked then 'problems'
     when loose > 5 and loose * 10 > files then 'too_many'
@@ -78,7 +80,8 @@ begin
 end $$;
 -- +goose StatementEnd
 
--- Forgets the marks of files that a complete list no longer had. Seen is the start of that comparison.
+-- Forgets the marks of files that a complete list no longer had. Seen is the start of that comparison, or a time before
+-- all of them to begin every count anew.
 create function platform.forget_files(seen timestamptz) returns void language sql security definer set search_path = '' as $$
   delete from platform.file_loose l where l.seen <> $1 and org.shop() is null $$;
 grant execute on function platform.files_to_remove(), platform.file_removed(bigint), platform.forget_files(timestamptz) to pharmaflow_app;
@@ -105,4 +108,4 @@ begin
 end $$;
 -- +goose StatementEnd
 drop function platform.removable();
-alter table platform.file_check drop column kept_because, drop column removal_ended_at, drop column removed;
+alter table platform.file_check drop column kept_because, drop column alone, drop column removal_ended_at, drop column removed;

@@ -108,7 +108,7 @@ var doors = map[string]door{
 	"platform.files_to_remove()": {"f926264326f7255282c93342b871dd146f53f7e453f0f7d173e10f64b3a2d3df",
 		"shows the weekly job the names of the files that may go now, which no row of any shop has, and nothing in the scope of a shop (files/S35, S42, S43)"},
 	"platform.forget_files(timestamp with time zone)": {"fa46ff32e06bf62c142daed8bbc6e0338030af7742af2c6acddf3802e1940f90",
-		"forgets since when files that are gone had no row, and shows nothing. In the scope of a shop it does nothing (files/S35, S45)"},
+		"forgets since when files that are gone had no row, or all files, and shows nothing. In the scope of a shop it does nothing (files/S35, S45, S48)"},
 	"platform.files_to_check(bigint)": {"d39adeabf1942506d3aaccb6b73b4546edf38f31d2180c4d313e4b42b9156a47",
 		"shows the numbers and names of the files of all shops to the weekly job, without kind or key, and nothing in the scope of a shop (files/S35, S38)"},
 	"platform.note_files(text[],timestamp with time zone[],timestamp with time zone,uuid)": {"3715c0ef19550e14c6766eac8c94cfa0f1bfa87bad211908fdca49cb43d303b5",
