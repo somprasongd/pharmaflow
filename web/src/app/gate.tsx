@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
+import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { Notice } from '@/ui/notice'
 import { changed, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
 import { wear } from './look'
@@ -14,12 +16,12 @@ import { useActivity } from './use-activity'
 // asking: no answer yet. locking and lock-failed: covered until the server has taken the lock, whatever else it says.
 type At = { at: 'asking' | 'no-answer' | 'sign-in' | 'who' | 'locking' | 'lock-failed' } | { at: 'open'; me: Me }
 /** With another round everything under the gate starts anew: loaded data, dialogs and forms. */
-type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean }
+type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean; /** This device was to be revoked, and no answer came. Over when the server still knows it. */ isRevokeLost?: boolean }
 
 const isSame = (a: Me, b: Me) => a.id === b.id && a.shopId === b.shopId && a.deviceCode === b.deviceCode
 const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' && to.at !== 'open' && to.at !== 'sign-in'): State => {
   if (now.at === 'open' && to.at === 'open' && isSame(now.me, to.me)) return { ...to, round: now.round, isPinLost: isPinLost || now.isPinLost }
-  return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost }
+  return now.at === to.at && to.at !== 'open' ? { ...now, isPinLost } : { ...to, round: now.round + 1, isPinLost, isRevokeLost: now.isRevokeLost && to.at !== 'open' }
 }
 const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
@@ -48,6 +50,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const isMine = useRef(false)
   /** The newest thing that the server said, in words that leave no doubt. */
   const known = useRef<At>(undefined)
+  /** Somebody reads what would go with the sign-in screen. The server refuses everything else by then. */
+  const isHeld = useRef(false)
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
@@ -56,9 +60,18 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     if (mine !== asked.current) return
     if (to.at !== 'no-answer') known.current = to
     if (to.at === 'open') wear(to.me)
+    if (to.at === 'sign-in' && isHeld.current) return
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
   }, [])
   const askAgain = useCallback(() => ask(true), [ask])
+  const hold = useCallback((on: boolean) => {
+    isHeld.current = on
+    if (on) return
+    // What was held back counts at once, also when the server does not answer now.
+    if (known.current?.at === 'sign-in') setState((now) => (isLocking(now) ? now : go(now, { at: 'sign-in' })))
+    void ask(false)
+  }, [ask])
+  const holding = useMemo(() => ({ hold, tellLost: (isRevokeLost: boolean) => setState((now) => ({ ...now, isRevokeLost })) }), [hold])
 
   /** The server ends an unlock only when a request reaches it, so the page always sends this when it locks. */
   const sendLock = useCallback(async () => {
@@ -177,7 +190,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   function content() {
     if (state.at === 'open') return (
       <Open me={state.me} onIdle={lock}>
-        {children(state.me, lock)}
+        <HoldSignIn value={holding}>{children(state.me, lock)}</HoldSignIn>
         {state.isPinLost && (
           <ConfirmDialog title={`${state.me.name} ใช้เครื่องนี้อยู่`} description="PIN ที่ใส่เมื่อครู่ไม่ได้คำตอบจากเซิร์ฟเวอร์ คุณจึงยังไม่ได้เข้าใช้ งานที่ทำต่อที่จอนี้จะเป็นของคนที่ใช้อยู่" confirm="สลับคน" cancel={`ใช้ต่อในชื่อ ${state.me.name}`} onConfirm={lock} onCancel={() => setState((now) => ({ ...now, isPinLost: false }))} />
         )}
@@ -187,7 +200,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   }
   function front() {
     switch (state.at) {
-      case 'sign-in': return <SignIn onDone={onChange} />
+      case 'sign-in': return (
+        <>
+          {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
+          <SignIn onDone={onChange} />
+        </>
+      )
       case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLost={onLost} />
       case 'locking': return <p role="status">กำลังล็อก…</p>
       case 'lock-failed': return (
