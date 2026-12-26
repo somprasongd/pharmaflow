@@ -23,7 +23,7 @@ function whyOf({ details: { kind }, cannotSellBecause }: Product): string[] {
     ...(cannotSellBecause.includes('named_like_drug') ? ['ชื่อหรือเลขทะเบียนตรงกับยาในฐานกลาง'] : []),
     ...(cannotSellBecause.includes('not_confirmed') ? ['เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น'] : []),
   ]
-  return special.length > 0 ? special : ['ร้านระบุว่าไม่ใช่ยา', before]
+  return special.length > 0 ? special : ['ระบุไว้ว่าไม่ใช่ยา', before]
 }
 
 /** Sent as confirmed, but now nobody has. The server does not count it when the name or the registration number turns out to be that of a drug. */

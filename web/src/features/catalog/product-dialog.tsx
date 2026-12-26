@@ -201,7 +201,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: Prod
   return (
     <>
       {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
-      <Condition text={conditionText} />
+      {product ? <Condition text={conditionText} /> : <p>เงื่อนไขของทะเบียน: {missing}</p>}
       <ProductConflict of={product?.classConflict} />
       <List rows={[
         ['ชื่ออังกฤษ', now.tradeName],
@@ -210,7 +210,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: Prod
         ['ความแรงตามกล่อง', now.strengthText || UNKNOWN],
         ['ชนิด', kindOf(now)],
         ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
-        ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย')) : missing],
+        ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : now.kind ? 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย' : 'ยังไม่ยืนยัน')) : missing],
         ['หน่วยฐาน', now.baseUnit],
         ['ผู้ผลิต', only(details?.manufacturer)],
         ['เลขทะเบียน', only(details?.registrationNo)],

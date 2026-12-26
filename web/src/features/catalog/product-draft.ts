@@ -55,16 +55,22 @@ export function merge(typed: ProductDetails, before: ProductDetails, now: Produc
 /** Of a drug only a confirmation ends the wait after one of these was changed, not the old value (docs/adr/0038). */
 const gated = ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit }: ProductDetails) => ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit })
 
+/** What the server compares with the drugs of the central data. */
+const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
+
 /** What saving without confirming does to the sale. Said before it is saved. The server decides again. */
 export function warningOf(typed: ProductDetails, seen?: Product): { title: string; text: string } | undefined {
   const d = clean(typed)
   const old = seen && clean(seen.details)
   const isDrug = d.kind === 'drug' || old?.kind === 'drug'
   const stops = !!old && !seen.needsPharmacist && isDrug && !same(gated(d), gated(old))
-  const waits = stops || (seen ? seen.needsPharmacist : isDrug)
+  // Whether something else has the name of a drug is found out again with every save. That alone is no wait for a pharmacist.
+  const isNamedAnew = !!d.kind && !isDrug && !seen?.cannotSellBecause.includes('not_confirmed') && !(old && same(called(d), called(old)))
+  const waits = stops || (!isNamedAnew && (seen ? seen.needsPharmacist : isDrug))
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
   if (stops) return { title: `บันทึกแล้วต้องให้เภสัชกรยืนยัน${seen.checkedAt ? 'ใหม่' : ''}`, text: `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until} แก้กลับทีหลังไม่พอ` }
   if (until) return { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' }
+  if (isNamedAnew && !seen?.checkedAt) return { title: 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'โปรแกรมเทียบให้ตอนบันทึก' }
   // Everything but the manufacturer is what a pharmacist confirmed.
   if (!old || !seen.checkedAt || same({ ...d, manufacturer: null }, { ...old, manufacturer: null })) return undefined
   return { title: 'บันทึกแล้วจะกลับไปขึ้นว่า “ยังไม่ตรวจ”', text: `การแก้นี้ไม่ทำให้หยุดขาย${isDrug ? '' : ' เว้นแต่ชื่อหรือเลขทะเบียนตรงกับยา'}` }
@@ -72,8 +78,6 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
 
 /** What has to be filled in before a pharmacist can say that it is right. */
 export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => (!kind ? 'ชนิด' : kind === 'drug' && !legalClass ? 'ประเภทยา' : undefined)
-/** What the server compares with the drugs of the central data. */
-const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
 /** What a pharmacist confirms by saving, as it will be saved. What to be careful with is first: a long list of ingredients may have to be scrolled. */
 export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
   const d = clean(typed)
