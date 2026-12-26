@@ -108,7 +108,7 @@ func (s *Service) suppliers(ctx context.Context, who db.Actor, p purchaseapi.Lis
 	}
 	out.Suppliers = []purchaseapi.SupplierInList{}
 	for _, row := range rows {
-		out.Suppliers = append(out.Suppliers, purchaseapi.SupplierInList{Id: row.ID, Name: row.Name, TaxId: row.TaxID, Phone: row.Phone, CreditDays: row.CreditDays,
+		out.Suppliers = append(out.Suppliers, purchaseapi.SupplierInList{Id: row.ID, Name: row.Name, Phone: row.Phone, CreditDays: row.CreditDays,
 			IsRetired: row.IsRetired, LicenseStatus: purchaseapi.LicenseStatus(row.LicenseStatus)})
 	}
 	return out, nil

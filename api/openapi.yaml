@@ -1107,7 +1107,7 @@ paths:
       x-permission: person
       summary: The suppliers of the group, by name. For who receives goods or pays suppliers
       parameters:
-        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is in the name, whatever its spaces and case, or in the tax number" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address" }
         - { name: license, in: query, schema: { $ref: "#/components/schemas/LicenseFilter" }, description: "Without it: whatever their licences" }
         - { name: retired, in: query, schema: { type: boolean }, description: "true: only those that are not used any more. Without it: only those in use" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
@@ -2351,7 +2351,7 @@ components:
       required: [licenseNo, expiresOn]
       properties:
         licenseNo: { type: string, description: "As the licence says, up to 100 characters" }
-        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31. Null: not known" }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31, at most 10 years from today. Null: not known" }
     SupplierLicenseAdded:
       type: object
       required: [id]
@@ -2377,12 +2377,11 @@ components:
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
     SupplierInList:
       type: object
-      description: "Null: not known"
-      required: [id, name, taxId, phone, creditDays, isRetired, licenseStatus]
+      description: "Null: not known. The tax number is only in Supplier"
+      required: [id, name, phone, creditDays, isRetired, licenseStatus]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
-        taxId: { type: [string, "null"] }
         phone: { type: [string, "null"] }
         creditDays: { type: [integer, "null"], format: int32 }
         isRetired: { type: boolean }

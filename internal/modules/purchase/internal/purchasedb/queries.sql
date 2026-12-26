@@ -8,7 +8,8 @@ on conflict (organization_id, name_key) do nothing returning id;
 select s.id, (s.retired_at is not null)::boolean as is_retired from purchase.supplier s where s.name_key = purchase.name_key(sqlc.arg(name)::text);
 
 -- name: LockSupplier :exec
-select from purchase.supplier s where s.id = sqlc.arg(id) for update;
+-- Before it is read to be changed. A document that points at it need not wait.
+select from purchase.supplier s where s.id = sqlc.arg(id) for no key update;
 
 -- name: ReadSupplier :one
 select s.name, s.tax_id, s.phone, s.contact, s.address, s.credit_days, s.fda_partner_type, s.fda_partner_code, (s.retired_at is not null)::boolean as is_retired, s.version,
@@ -30,12 +31,12 @@ update purchase.supplier s set retired_at = case when sqlc.arg(retire)::boolean 
 where s.id = sqlc.arg(id);
 
 -- name: ListSuppliers :many
--- A page by name. words: each is in the name, whatever its spaces, or in the tax number. statuses: any when empty. after: the
+-- A page by name. words: each is in the name, whatever its spaces. statuses: any when empty. after: the
 -- last supplier of the page before.
-select s.id, s.name, s.tax_id, s.phone, s.credit_days, (s.retired_at is not null)::boolean as is_retired, purchase.license_status(s.id)::text as license_status
+select s.id, s.name, s.phone, s.credit_days, (s.retired_at is not null)::boolean as is_retired, purchase.license_status(s.id)::text as license_status
 from purchase.supplier s
 where (s.retired_at is not null) = sqlc.arg(retired)::boolean
-  and not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(s.name_key, purchase.name_key(w)) = 0 and strpos(coalesce(s.tax_id, ''), w) = 0)
+  and not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(s.name_key, purchase.name_key(w)) = 0)
   and (cardinality(sqlc.arg(statuses)::text[]) = 0 or purchase.license_status(s.id) = any (sqlc.arg(statuses)::text[]))
   and (sqlc.narg(after)::bigint is null or (lower(s.name), s.id) > (select lower(a.name), a.id from purchase.supplier a where a.id = sqlc.narg(after)::bigint))
 order by lower(s.name), s.id limit sqlc.arg(most)::integer;

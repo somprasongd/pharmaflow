@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -160,6 +162,40 @@ func TestAddSupplier(t *testing.T) {
 	equal(t, "BUY-03/S4 nothing was saved", rows(t, pool, "select count(*)::text from purchase.supplier"), 2)
 }
 
+// othersWait returns when another connection to this database waits for a lock, or has answered without that.
+func othersWait(t *testing.T, pool *pgxpool.Pool, answer <-chan string) error {
+	t.Helper()
+	const waits = "select count(*)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()"
+	for end := time.Now().Add(20 * time.Second); rows(t, pool, waits) == "0" && len(answer) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			return errors.New("the other device does not wait")
+		}
+	}
+	return nil
+}
+
+func TestTwoChangeOneSupplier(t *testing.T) {
+	s, pool := setup(t)
+	s.add(t, owner, "สมมติ หนึ่ง")
+	answer := make(chan string, 1)
+	if err := s.change(t.Context(), owner, org.ReceiveGoods, 1, supplierChanged, func(ctx context.Context, q *purchasedb.Queries, _ purchasedb.ReadSupplierRow) (func() error, error) {
+		return func() error {
+			if err := q.SaveSupplier(ctx, purchasedb.SaveSupplierParams{ID: 1, Name: "สมมติ หนึ่ง", Phone: new("000-1"), By: owner.Staff}); err != nil {
+				return err
+			}
+			go func() {
+				err := s.changeSupplier(t.Context(), branch, 1, 1, purchaseapi.SupplierDetails{Name: "สมมติ หนึ่ง", Phone: new("000-2")})
+				answer <- fmt.Sprint(errors.Is(err, errChanged), err)
+			}()
+			return othersWait(t, pool, answer)
+		}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BUY-03/S19", soon.From(t, "the other device", answer), fmt.Sprint(true, errChanged))
+	equal(t, "BUY-03/S19 the first one stays", *s.get(t, 1).Details.Phone, "000-1")
+}
+
 func TestSameNameAtOnce(t *testing.T) {
 	s, pool := setup(t)
 	answer := make(chan string, 1)
@@ -174,13 +210,7 @@ func TestSameNameAtOnce(t *testing.T) {
 			added, err := s.addSupplier(t.Context(), branch, purchaseapi.SupplierDetails{Name: "สมมติพร้อมกัน"})
 			answer <- fmt.Sprint(added, err)
 		}()
-		const waits = "select count(*)::text from pg_locks where locktype = 'transactionid' and not granted"
-		for end := time.Now().Add(20 * time.Second); rows(t, pool, waits) == "0" && len(answer) == 0; time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(end) {
-				return errors.New("the other device does not wait")
-			}
-		}
-		return nil
+		return othersWait(t, pool, answer)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +246,8 @@ func TestChangeSupplier(t *testing.T) {
 	equal(t, "BUY-03/S17 not known", days(3, nil), "")
 	equal(t, "BUY-03/S17 not known", s.get(t, 1).CreditDays == nil, true)
 
+	s.licensed(t, pool, 1, "MADE-UP", nil)
+	before := s.get(t, 1)
 	for _, retire := range []bool{true, true, false, false} {
 		if err := s.retire(t.Context(), owner, 1, retire); err != nil {
 			t.Fatal(err)
@@ -223,6 +255,9 @@ func TestChangeSupplier(t *testing.T) {
 		inUse, retired := "สมมติ สอง, สมมติ หนึ่ง", ""
 		if retire {
 			inUse, retired = "สมมติ สอง", "สมมติ หนึ่ง"
+		}
+		if before.IsRetired = retire; !reflect.DeepEqual(s.get(t, 1), before) {
+			t.Errorf("BUY-03/S6 what is known about it stays: %+v, want %+v", s.get(t, 1), before)
 		}
 		equal(t, "BUY-03/S6", s.list(t, purchaseapi.ListSuppliersParams{})+"|"+s.list(t, purchaseapi.ListSuppliersParams{Retired: new(true)}), inUse+"|"+retired)
 	}
@@ -243,7 +278,7 @@ func TestLicenses(t *testing.T) {
 		t.Helper()
 		if err := s.db.Read(t.Context(), branch, func(ctx context.Context, r db.Reader) error {
 			got, err := LicenseOf(ctx, r, 1)
-			equal(t, what, got, want)
+			equal(t, what, got, Standing{License: want})
 			return err
 		}); err != nil {
 			t.Error(what, err)
@@ -269,6 +304,8 @@ func TestLicenses(t *testing.T) {
 	status("BUY-03/S8 it does not count", LicenseExpired)
 	equal(t, "BUY-03/S8", retire(expired), "")
 	status("BUY-03/S9 none in use", LicenseMissing)
+	equal(t, "BUY-03/S16 the licences", rows(t, pool, `select concat_ws(' ', staff_id, action, change, entity_id - (select min(id) from purchase.supplier_license), before ->> 'license_no', after ->> 'license_no', after ->> 'retired_by') from platform.audit_log where entity = 'purchase.supplier_license' order by id`),
+		"1 supplier.license_added insert 0 MADE-UP ก/1, 1 supplier.license_added insert 1 MADE-UP 2, 1 supplier.license_added update 1 1, 1 supplier.license_added insert 2 MADE-UP 2, 1 supplier.license_retired update 2 1, 1 supplier.license_retired update 0 1")
 	equal(t, "BUY-03/S8 of another supplier", retire(s.licensed(t, pool, 2, "MADE-UP 3", nil)), "license_not_found")
 
 	for _, one := range []struct{ no, day, want string }{
@@ -276,6 +313,26 @@ func TestLicenses(t *testing.T) {
 	} {
 		_, err := s.addLicense(t.Context(), owner, 1, purchaseapi.SupplierLicenseAdd{LicenseNo: one.no, ExpiresOn: &one.day})
 		equal(t, "BUY-03/S7 "+one.day, refused(t, err), one.want)
+	}
+	limit := farthest(time.Now())
+	for _, one := range []struct {
+		day  time.Time
+		want string
+	}{{limit, ""}, {limit.AddDate(0, 0, 1), "invalid expiresOn"}, {limit.AddDate(170, 0, 0), "invalid expiresOn"}} {
+		_, err := s.addLicense(t.Context(), owner, 2, purchaseapi.SupplierLicenseAdd{LicenseNo: "MADE-UP 4", ExpiresOn: new(one.day.Format(time.DateOnly))})
+		equal(t, "BUY-03/S18 "+one.day.Format(time.DateOnly), refused(t, err), one.want)
+	}
+	// 20:00 on the last day of the year in London is the next year in Thailand.
+	equal(t, "BUY-03/S18 the Thai day", farthest(time.Date(2026, 12, 31, 20, 0, 0, 0, time.UTC)).Format(time.DateOnly), "2037-01-01")
+	if err := s.retire(t.Context(), owner, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		got, err := LicenseOf(ctx, r, 2)
+		equal(t, "BUY-03/S11 retired", got, Standing{LicenseValid, true})
+		return err
+	}); err != nil {
+		t.Error(err)
 	}
 	err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
 		_, err := LicenseOf(ctx, r, 9)
@@ -295,7 +352,7 @@ func TestListSuppliers(t *testing.T) {
 		t.Fatalf("BUY-03/S12 BUY-03/S15 the first page: %d, %v", len(first.Suppliers), err)
 	}
 	equal(t, "BUY-03/S12 the last page", s.list(t, purchaseapi.ListSuppliersParams{Page: first.Next}), "Made-up 51")
-	for q, want := range map[string]string{"MADE-UP 5": "Made-up 05, Made-up 15, Made-up 25, Made-up 35, Made-up 45, Made-up 50, Made-up 51", "made-up07": "Made-up 07", madeUpTaxID: "Made-up 07", "up 88": "", "0_7": "", "%": "invalid q", "a b c d e f g h i j k": "invalid q", "-": "invalid q"} {
+	for q, want := range map[string]string{"MADE-UP 5": "Made-up 05, Made-up 15, Made-up 25, Made-up 35, Made-up 45, Made-up 50, Made-up 51", "made-up07": "Made-up 07", madeUpTaxID: "", "up 88": "", "0_7": "", "%": "invalid q", "a b c d e f g h i j k": "invalid q", "-": "invalid q"} {
 		equal(t, "BUY-03/S12 "+q, s.list(t, purchaseapi.ListSuppliersParams{Q: &q}), want)
 	}
 	equal(t, "BUY-03/S12", s.list(t, purchaseapi.ListSuppliersParams{License: new(purchaseapi.FilterExpired)}), "Made-up 01")

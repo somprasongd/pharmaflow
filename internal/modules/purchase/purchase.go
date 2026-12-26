@@ -52,14 +52,19 @@ const (
 // ErrNoSupplier is also for a supplier of another group.
 var ErrNoSupplier = problem.New(problem.NotFound, "supplier_not_found", "ไม่พบผู้ขายนี้")
 
-// LicenseOf is for who receives goods, in its own transaction. Anything but LicenseValid is a warning, and never a reason
-// to refuse the goods.
-func LicenseOf(ctx context.Context, r db.Reader, supplier int64) (LicenseStatus, error) {
+// Standing is what to warn about before goods of a supplier are received. It is never a reason to refuse them.
+type Standing struct {
+	License   LicenseStatus // anything but LicenseValid is a warning
+	IsRetired bool          // the shops do not use this supplier any more
+}
+
+// LicenseOf is for who receives goods, in its own transaction.
+func LicenseOf(ctx context.Context, r db.Reader, supplier int64) (Standing, error) {
 	row, err := purchasedb.New(r).ReadSupplier(ctx, supplier)
 	if db.NoRow(err) {
-		return "", ErrNoSupplier
+		return Standing{}, ErrNoSupplier
 	}
-	return LicenseStatus(row.LicenseStatus), err
+	return Standing{LicenseStatus(row.LicenseStatus), row.IsRetired}, err
 }
 
 // statuses are those that each filter of the list shows.

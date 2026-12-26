@@ -158,10 +158,10 @@ func (q *Queries) ListLicenses(ctx context.Context, supplier int64) ([]ListLicen
 }
 
 const listSuppliers = `-- name: ListSuppliers :many
-select s.id, s.name, s.tax_id, s.phone, s.credit_days, (s.retired_at is not null)::boolean as is_retired, purchase.license_status(s.id)::text as license_status
+select s.id, s.name, s.phone, s.credit_days, (s.retired_at is not null)::boolean as is_retired, purchase.license_status(s.id)::text as license_status
 from purchase.supplier s
 where (s.retired_at is not null) = $1::boolean
-  and not exists (select from unnest($2::text[]) w where strpos(s.name_key, purchase.name_key(w)) = 0 and strpos(coalesce(s.tax_id, ''), w) = 0)
+  and not exists (select from unnest($2::text[]) w where strpos(s.name_key, purchase.name_key(w)) = 0)
   and (cardinality($3::text[]) = 0 or purchase.license_status(s.id) = any ($3::text[]))
   and ($4::bigint is null or (lower(s.name), s.id) > (select lower(a.name), a.id from purchase.supplier a where a.id = $4::bigint))
 order by lower(s.name), s.id limit $5::integer
@@ -178,14 +178,13 @@ type ListSuppliersParams struct {
 type ListSuppliersRow struct {
 	ID            int64
 	Name          string
-	TaxID         *string
 	Phone         *string
 	CreditDays    *int32
 	IsRetired     bool
 	LicenseStatus string
 }
 
-// A page by name. words: each is in the name, whatever its spaces, or in the tax number. statuses: any when empty. after: the
+// A page by name. words: each is in the name, whatever its spaces. statuses: any when empty. after: the
 // last supplier of the page before.
 func (q *Queries) ListSuppliers(ctx context.Context, arg ListSuppliersParams) ([]ListSuppliersRow, error) {
 	rows, err := q.db.Query(ctx, listSuppliers,
@@ -205,7 +204,6 @@ func (q *Queries) ListSuppliers(ctx context.Context, arg ListSuppliersParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.TaxID,
 			&i.Phone,
 			&i.CreditDays,
 			&i.IsRetired,
@@ -222,9 +220,10 @@ func (q *Queries) ListSuppliers(ctx context.Context, arg ListSuppliersParams) ([
 }
 
 const lockSupplier = `-- name: LockSupplier :exec
-select from purchase.supplier s where s.id = $1 for update
+select from purchase.supplier s where s.id = $1 for no key update
 `
 
+// Before it is read to be changed. A document that points at it need not wait.
 func (q *Queries) LockSupplier(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockSupplier, id)
 	return err

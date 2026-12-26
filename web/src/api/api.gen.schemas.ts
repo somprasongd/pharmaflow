@@ -1525,7 +1525,7 @@ export interface SupplierLicenseAdd {
   /** As the licence says, up to 100 characters */
   licenseNo: string;
   /**
-     * Such as 2026-12-31. Null: not known
+     * Such as 2026-12-31, at most 10 years from today. Null: not known
      * @nullable
      */
   expiresOn: string | null;
@@ -1547,13 +1547,11 @@ export const LicenseFilter = {
 } as const;
 
 /**
- * Null: not known
+ * Null: not known. The tax number is only in Supplier
  */
 export interface SupplierInList {
   id: number;
   name: string;
-  /** @nullable */
-  taxId: string | null;
   /** @nullable */
   phone: string | null;
   /** @nullable */
@@ -1655,7 +1653,7 @@ export type FindCentralItemsParams = {
 
 export type ListSuppliersParams = {
   /**
-   * Up to 10 words. Each is in the name, whatever its spaces and case, or in the tax number
+   * Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address
    * @maxLength 100
    */
   q?: string;

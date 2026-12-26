@@ -2,6 +2,7 @@ package purchase
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -13,6 +14,15 @@ import (
 )
 
 var errNoLicense = problem.New(problem.NotFound, "license_not_found", "ไม่พบใบอนุญาตนี้ของผู้ขายนี้")
+
+// A year that is typed wrong, such as 2206, would hide for ever that the licence has expired. No law says this number.
+const mostYears = 10
+
+// farthest is the last day that a licence may have: so many years from the Thai day of now.
+func farthest(now time.Time) time.Time {
+	y, m, d := now.In(time.FixedZone("", 7*60*60)).Date()
+	return time.Date(y+mostYears, m, d, 0, 0, 0, 0, time.UTC)
+}
 
 // addLicense keeps the number as it was typed: nobody knows a rule for its form, so none is guessed.
 func (s *Service) addLicense(ctx context.Context, who db.Actor, supplier int64, in purchaseapi.SupplierLicenseAdd) (id int64, err error) {
@@ -30,6 +40,8 @@ func (s *Service) addLicense(ctx context.Context, who db.Actor, supplier int64, 
 			wrong = append(wrong, problem.Field{Name: "expiresOn", Message: "ใส่วันหมดอายุ เช่น 2026-12-31 หรือเว้นว่างถ้าไม่ทราบ"})
 		} else if d.Year() >= 2400 {
 			wrong = append(wrong, problem.Field{Name: "expiresOn", Message: "ดูเหมือนปี พ.ศ. ต้องเป็นปี ค.ศ."})
+		} else if d.After(farthest(time.Now())) {
+			wrong = append(wrong, problem.Field{Name: "expiresOn", Message: fmt.Sprintf("วันหมดอายุไกลเกิน %d ปี ตรวจปีอีกครั้ง", mostYears)})
 		}
 	}
 	if len(wrong) > 0 {

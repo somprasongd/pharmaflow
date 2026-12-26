@@ -173,7 +173,7 @@ type SupplierDetails struct {
 	TaxId *string `json:"taxId"`
 }
 
-// SupplierInList Null: not known
+// SupplierInList Null: not known. The tax number is only in Supplier
 type SupplierInList struct {
 	CreditDays *int32 `json:"creditDays"`
 	Id         int64  `json:"id"`
@@ -183,7 +183,6 @@ type SupplierInList struct {
 	LicenseStatus LicenseStatus `json:"licenseStatus"`
 	Name          string        `json:"name"`
 	Phone         *string       `json:"phone"`
-	TaxId         *string       `json:"taxId"`
 }
 
 // SupplierLicense defines model for SupplierLicense.
@@ -204,7 +203,7 @@ type SupplierLicense struct {
 
 // SupplierLicenseAdd defines model for SupplierLicenseAdd.
 type SupplierLicenseAdd struct {
-	// ExpiresOn Such as 2026-12-31. Null: not known
+	// ExpiresOn Such as 2026-12-31, at most 10 years from today. Null: not known
 	ExpiresOn *string `json:"expiresOn"`
 
 	// LicenseNo As the licence says, up to 100 characters
@@ -228,7 +227,7 @@ type Id = int64
 
 // ListSuppliersParams defines parameters for ListSuppliers.
 type ListSuppliersParams struct {
-	// Q Up to 10 words. Each is in the name, whatever its spaces and case, or in the tax number
+	// Q Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// License Without it: whatever their licences
