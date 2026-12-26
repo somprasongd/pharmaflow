@@ -21,6 +21,7 @@ const answers: Record<string, () => unknown> = {
   '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others].map(setting) }) }),
   '/api/devices': () => [],
   '/api/rights': () => [],
+  '/api/unconfirmed': () => [],
   '/api/trace': () => ({ saves: [] }),
   // Made up.
   '/api/shop': () => ({
@@ -68,7 +69,7 @@ const phone = () => [...document.querySelectorAll('input')].find(({ value }) => 
 
 test('SYS-09/S14 three sections, each saying what it counts for and what the default is, and typed text stays', async () => {
   await open()
-  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้', 'ร่องรอยการใช้งาน'])
+  expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้', 'เรื่องที่ยังไม่มีคนยืนยัน', 'ร่องรอยการใช้งาน'])
   expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'โลโก้ของร้าน', 'สีของร้าน'])
   expect(texts('section').at(-1)).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect(texts('[role=radio][aria-checked=true]').at(-1)).toContain('มังคุดค่าเริ่มต้น')
@@ -92,7 +93,7 @@ test('SYS-09/S14 settings that do not load: the reason, and the details of the s
   expect(isSeen(phone())).toBe(true)
   replies = {}
   await push('ลองใหม่')
-  expect(texts('[role=tab]')).toHaveLength(5)
+  expect(texts('[role=tab]')).toHaveLength(6)
   // One warning, also in the section of this device.
   await push('เครื่องนี้')
   replies['/api/settings'] = 'no answer'
@@ -106,13 +107,13 @@ test('SYS-09/S14 the themes are those of the design system', () => {
   expect(themes).toEqual([...tokens!.matchAll(/\{ id: '(.+?)', name: '(.+?)', use: '(.+?)'/g)].map(([, id, name, use]) => ({ id, name, use })))
 })
 
-test.each([['ถูกขโมย', 'เครื่องขาย', 'เครื่องขาย'], ['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน'], ['ประวัติ', 'ร่องรอยการใช้งาน', 'ร่องรอยการใช้งาน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
+test.each([['ถูกขโมย', 'เครื่องขาย', 'เครื่องขาย'], ['VAT', 'ผู้เสียภาษีและ VAT', 'ข้อมูลร้าน'], ['dark', 'โหมดสี', 'เครื่องนี้'], ['pin', 'ล็อกจอเมื่อไม่มีคนใช้', 'การขาย'], [' ธีม ใบเตย', 'สีของร้าน', 'ข้อมูลร้าน'], ['ประวัติ', 'ร่องรอยการใช้งาน', 'ร่องรอยการใช้งาน'], ['Tramadol', 'เรื่องที่ยังไม่มีคนยืนยัน', 'เรื่องที่ยังไม่มีคนยืนยัน']])('SYS-09/S15 %s finds one setting, wherever it is', async (typed, heading, tab) => {
   await open()
   await choose(phone(), '000 พิมพ์ค้าง')
   await search(typed)
   expect([texts('h2'), texts('[role=tab]')]).toEqual([[heading], [tab]])
   await search('')
-  expect([texts('[role=tab]').length, phone().value]).toEqual([5, '000 พิมพ์ค้าง'])
+  expect([texts('[role=tab]').length, phone().value]).toEqual([6, '000 พิมพ์ค้าง'])
 })
 
 test('SYS-03/S77 SYS-05/S20 the password of the owner is with the devices, and an address opens it there', async () => {
