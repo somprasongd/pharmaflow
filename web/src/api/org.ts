@@ -33,6 +33,7 @@ import type {
   LegalEntityChange,
   ListTraceParams,
   LockScreen,
+  LogoSeen,
   Me,
   Nothing,
   OwnerAccount,
@@ -974,6 +975,103 @@ export const useChangeShop = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeShopMutationOptions(options), queryClient);
+    }
+    export type removeShopLogoResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeShopLogoResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type removeShopLogoResponseSuccess = (removeShopLogoResponse204) & {
+  headers: Headers;
+};
+export type removeShopLogoResponseError = (removeShopLogoResponseDefault) & {
+  headers: Headers;
+};
+
+export type removeShopLogoResponse = (removeShopLogoResponseSuccess | removeShopLogoResponseError)
+
+export const getRemoveShopLogoUrl = () => {
+
+
+
+
+  return `/api/shop/logo/remove`
+}
+
+/**
+ * @summary Take the logo of this shop away
+ */
+export const removeShopLogo = async (logoSeen: LogoSeen, options?: RequestInit): Promise<removeShopLogoResponse> => {
+
+  const res = await fetch(getRemoveShopLogoUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(logoSeen)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: removeShopLogoResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as removeShopLogoResponse
+}
+
+
+
+
+
+export const getRemoveShopLogoMutationKey = () => ['removeShopLogo'] as const;
+
+export const getRemoveShopLogoMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeShopLogo>>, TError,RemoveShopLogoMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof removeShopLogo>>, TError,RemoveShopLogoMutationVariables, TContext> => {
+
+const mutationKey = getRemoveShopLogoMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeShopLogo>>, RemoveShopLogoMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  removeShopLogo(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveShopLogoMutationResult = NonNullable<Awaited<ReturnType<typeof removeShopLogo>>>
+    export type RemoveShopLogoMutationBody = LogoSeen
+    export type RemoveShopLogoMutationError = ProblemResponse
+    export type RemoveShopLogoMutationVariables = {data: LogoSeen}
+
+    /** @summary Take the logo of this shop away */
+export const useRemoveShopLogo = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeShopLogo>>, TError,RemoveShopLogoMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeShopLogo>>,
+        TError,
+        RemoveShopLogoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveShopLogoMutationOptions(options), queryClient);
     }
     export type changeLegalEntityResponse204 = {
   data: void

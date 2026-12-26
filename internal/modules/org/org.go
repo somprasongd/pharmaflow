@@ -38,6 +38,8 @@ var Sentences = map[string]string{
 	licenceChanged:   "แก้เลขใบอนุญาตหรือเวลาทำการตามใบอนุญาตของร้าน",
 	entityChanged:    "แก้ข้อมูลนิติบุคคล ซึ่งใช้ร่วมกันทุกสาขา",
 	vatChanged:       "เปลี่ยนการจด VAT หรืออัตรา VAT ของนิติบุคคล",
+	logoChanged:      "เปลี่ยนโลโก้ของร้าน",
+	logoRemoved:      "เอาโลโก้ของร้านออก",
 
 	themeChanged:          "เปลี่ยนธีมสีของร้าน",
 	pharmacistLockChanged: "เปลี่ยนเวลาล็อกจอของเภสัชกร",
@@ -62,6 +64,8 @@ const (
 	licenceChanged   = "details.licence_changed"
 	entityChanged    = "details.entity_changed"
 	vatChanged       = "details.vat_changed"
+	logoChanged      = "logo.changed"
+	logoRemoved      = "logo.removed"
 
 	themeChanged          = "settings.theme_changed"
 	pharmacistLockChanged = "settings.pharmacist_lock_changed"

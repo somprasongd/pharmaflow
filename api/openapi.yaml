@@ -157,6 +157,48 @@ paths:
           description: Saved. 409 changed when somebody saved after the form was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/shop/logo/change:
+    post:
+      tags: [files]
+      operationId: changeShopLogo
+      x-permission: manage-shop
+      summary: Give this shop a logo, in place of the one that the page shows
+      description: >-
+        422 with the field picture when it is not a whole picture of at most 10 MB. 429 too_many_logos after too many in a day.
+        503 files_busy, files_unavailable or upload_slow: send it again
+      parameters:
+        - name: replaces
+          in: query
+          required: true
+          description: The logoId that the page shows, or 0 when there is none
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "204":
+          description: Saved. 409 logo_changed when the shop has another logo now, which can be the one of an earlier try
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/shop/logo/remove:
+    post:
+      tags: [org]
+      operationId: removeShopLogo
+      x-permission: manage-shop
+      summary: Take the logo of this shop away
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogoSeen" }
+      responses:
+        "204":
+          description: The shop has no logo. 409 logo_changed when it has another one than the page shows
+        default:
+          $ref: "#/components/responses/Problem"
   /api/legal-entity/change:
     post:
       tags: [org]
@@ -739,6 +781,12 @@ components:
         taxId: { type: string, description: Only when it is known and the legal entity is registered for VAT }
         vatRegistered: { type: [boolean, "null"] }
         vatRate: { type: [integer, "null"], format: int32, description: "In hundredths of a percent: 700 is 7%" }
+        logoId: { type: integer, format: int64, description: "Only when the shop has a logo. The picture is at /api/files/logo/{id}" }
+    LogoSeen:
+      type: object
+      required: [logoId]
+      properties:
+        logoId: { type: integer, format: int64, description: The one that the page shows }
     ShopForms:
       type: object
       description: Only for who may manage the shop

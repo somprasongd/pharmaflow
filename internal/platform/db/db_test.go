@@ -128,6 +128,10 @@ var (
 			insert into drugref.item_unit (item_id, name, factor, is_base, withdrawn_reason) select item_id, 'x', 1, true, 'x' from drugref.item_revision;
 			insert into drugref.item_barcode (barcode, item_id, item_unit_id, is_confirmed, source, withdrawn_reason) select '2000000000039', item_id, id, false, 'x', 'x' from drugref.item_unit;
 			insert into drugref.item_change select item_id, release_id, 'added' from drugref.item_revision;`,
+		26: `update platform.file_check set written = pg_current_xact_id(), let_go = 1;`,
+		27: `with logo as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size)
+				select e.organization_id, e.id, s.id, 'logo', repeat('d', 64), 'image/png', 1 from org.shop s join org.legal_entity e on e.id = s.legal_entity_id where s.id = 1 returning id)
+			update org.shop set logo_file_id = logo.id from logo where org.shop.id = 1;`,
 	}
 )
 
