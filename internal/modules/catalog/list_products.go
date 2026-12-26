@@ -1,0 +1,78 @@
+package catalog
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const (
+	productsOnPage = 50
+	mostWords      = 10 // each is looked up by itself
+)
+
+// products reads one page of the list of this shop. Everybody who unlocked the device may see it, so it gives nothing
+// that only who edits products needs. page is the number of the last product before it.
+func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Kind: p.Kind, Most: productsOnPage + 1}
+	var wrong []problem.Field
+	if typed, ok := org.Detail(p.Q, 100); !ok {
+		wrong = append(wrong, problem.Field{Name: "q", Message: "พิมพ์คำค้นที่มีตัวอักษรหรือตัวเลข ไม่เกิน 100 ตัวอักษร"})
+	} else if typed != nil {
+		ask.Typed, ask.Words = *typed, strings.Fields(*typed)
+	}
+	if len(ask.Words) > mostWords {
+		wrong = append(wrong, problem.Field{Name: "q", Message: "ค้นได้ครั้งละไม่เกิน 10 คำ"})
+	}
+	if p.Kind != nil && !slices.Contains(kinds, *p.Kind) {
+		wrong = append(wrong, problem.Field{Name: "kind", Message: "ไม่รู้จักชนิดนี้"})
+	}
+	if p.Status != nil {
+		if ask.Status = string(*p.Status); !p.Status.Valid() {
+			wrong = append(wrong, problem.Field{Name: "status", Message: "ไม่รู้จักสถานะนี้"})
+		}
+	}
+	if p.Page != nil {
+		after, err := strconv.ParseInt(*p.Page, 10, 64)
+		if ask.After = &after; err != nil {
+			wrong = append(wrong, problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
+		}
+	}
+	if len(wrong) > 0 {
+		return out, problem.Wrong(wrong...)
+	}
+	var rows []catalogdb.ListProductsRow
+	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		rows, err = catalogdb.New(r).ListProducts(ctx, ask)
+		return err
+	}); err != nil {
+		return out, err
+	}
+	if len(rows) > productsOnPage {
+		rows = rows[:productsOnPage]
+		out.Next = new(strconv.FormatInt(rows[productsOnPage-1].ID, 10))
+	}
+	out.Products = []catalogapi.ProductToSell{}
+	for _, row := range rows {
+		out.Products = append(out.Products, catalogapi.ProductToSell{Id: row.ID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName,
+			StrengthText: row.StrengthText, Kind: row.Kind, LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace,
+			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell)})
+	}
+	return out, nil
+}
+
+// reasons are those of catalog.cannot_sell in the database.
+func reasons(codes []string) []catalogapi.CannotSell {
+	out := []catalogapi.CannotSell{}
+	for _, code := range codes {
+		out = append(out, catalogapi.CannotSell(code))
+	}
+	return out
+}

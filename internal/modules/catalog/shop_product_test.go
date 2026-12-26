@@ -1,0 +1,248 @@
+package catalog
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+func keep(s *Service, t *testing.T, who db.Actor, id int64, version int32, place *string, reorder *int32) string {
+	t.Helper()
+	return said(s.saveInShop(t.Context(), who, id, catalogapi.ProductInShopSave{Version: version, StoragePlace: place, ReorderPoint: reorder}))
+}
+
+// inShop begins to sell a product in the shop of who.
+func inShop(t *testing.T, s *Service, who db.Actor, id int64) int64 {
+	t.Helper()
+	if got := keep(s, t, who, id, 0, nil, nil); got != "<nil>" {
+		t.Fatal(got)
+	}
+	return id
+}
+
+func suspend(s *Service, t *testing.T, who db.Actor, id int64, version int32, yes bool, reason string) string {
+	t.Helper()
+	return said(s.suspend(t.Context(), who, id, catalogapi.ProductSuspend{Version: version, Suspend: yes, Reason: reason}))
+}
+
+func named(name string) details {
+	d := bare(ptr("food"))
+	d.TradeName = name
+	return d
+}
+
+// found is the English names on the first page, or the refusal.
+func found(t *testing.T, s *Service, who db.Actor, p catalogapi.ListProductsParams) string {
+	t.Helper()
+	page, err := s.products(t.Context(), who, p)
+	if err != nil {
+		return said(err)
+	}
+	names := []string{}
+	for _, one := range page.Products {
+		names = append(names, one.TradeName)
+	}
+	return strings.Join(names, ", ")
+}
+
+func q(typed string) catalogapi.ListProductsParams { return catalogapi.ListProductsParams{Q: &typed} }
+
+func status(one catalogapi.ProductStatus) catalogapi.ListProductsParams {
+	return catalogapi.ListProductsParams{Status: &one}
+}
+
+func TestSearchProducts(t *testing.T) {
+	s, _ := setup(t)
+	a := drug()
+	a.TradeName, a.NameTh, a.GenericName = "Zed Made-up 50% Tab", ptr("ยาน้ำสมมติเม็ดฟ้า"), ptr("Pretend Base")
+	a.Ingredients = append(a.Ingredients, catalogapi.ProductIngredient{Name: ptr("Madeup-Extract")})
+	inShop(t, s, owner, add(t, s, owner, false, a))
+	inShop(t, s, owner, add(t, s, owner, false, named("Another Zed 500")))
+	for typed, want := range map[string]string{
+		"EXTRACT": "Zed Made-up 50% Tab", "product a": "Zed Made-up 50% Tab", "tend b": "Zed Made-up 50% Tab", "สมมติ": "Zed Made-up 50% Tab", "ฟ้า zed extr": "Zed Made-up 50% Tab",
+		"น้ํา": "Zed Made-up 50% Tab", // typed in another way, and looks the same
+		"zed":  "Zed Made-up 50% Tab, Another Zed 500", " ": "Another Zed 500, Zed Made-up 50% Tab", "zed nothing": "",
+		"0% t": "Zed Made-up 50% Tab", "50%": "Zed Made-up 50% Tab", "5_0": "", `5\0`: "",
+		"%": "invalid q", strings.Repeat("a", 101): "invalid q", strings.Repeat("a ", 11): "invalid q",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S1 PRD-01/S2 PRD-01/S6 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestListOfAShop(t *testing.T) {
+	s, _ := setup(t)
+	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0}
+	a, c := drug(), bare(nil)
+	a.TradeName, c.TradeName = "A drug", "C bare"
+	all["A drug"], all["C bare"], all["E elsewhere"] = add(t, s, owner, false, a), add(t, s, owner, false, c), add(t, s, owner, false, named("E elsewhere"))
+	for name, id := range all {
+		if name != "E elsewhere" {
+			inShop(t, s, owner, id)
+		}
+	}
+	if got := suspend(s, t, owner, all["D stopped"], 1, true, "สมมติ"); got != "<nil>" {
+		t.Fatal(got)
+	}
+	no := catalogapi.ListProductsParams{Kind: ptr("tobacco"), Page: ptr("x")}
+	for want, ask := range map[string]catalogapi.ListProductsParams{
+		"A drug, B food, C bare, D stopped": {}, "B food": status(catalogapi.StatusCanSell), "A drug, C bare": status(catalogapi.StatusCannotSell),
+		"D stopped": status(catalogapi.StatusSuspended), "E elsewhere": status(catalogapi.StatusNotInShop), "A drug": {Kind: ptr("drug")}, "invalid kind page": no,
+	} {
+		if got := found(t, s, owner, ask); got != want {
+			t.Errorf("PRD-01/S3 PRD-01/S4 PRD-01/S6 got %q, want %q", got, want)
+		}
+	}
+	why := map[string]string{"A drug": "[not_confirmed]", "B food": "[]", "C bare": "[kind_unknown]", "D stopped": "[suspended]", "E elsewhere": "[not_in_shop]"}
+	for _, ask := range []catalogapi.ListProductsParams{{}, status(catalogapi.StatusNotInShop)} {
+		page, err := s.products(t.Context(), owner, ask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range page.Products {
+			if form := read(t, s, owner, one.Id).cannotSell; fmt.Sprint(one.CannotSellBecause) != why[one.TradeName] || !slices.Equal(form, one.CannotSellBecause) || one.CanSell != (len(form) == 0) {
+				t.Errorf("PRD-01/S5 %s: the list says %v %v, the product %v, want %s", one.TradeName, one.CanSell, one.CannotSellBecause, form, why[one.TradeName])
+			}
+		}
+	}
+}
+
+func TestProductInAShop(t *testing.T) {
+	s, d := setup(t)
+	id := add(t, s, owner, false, named("Made-up Bar"))
+	five, less := int32(5), int32(-1)
+	try := func(scenario, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s got %s, want %s", scenario, got, want)
+		}
+	}
+	state := func(who db.Actor) string {
+		p := read(t, s, who, id)
+		if p.shop == nil {
+			return fmt.Sprint(p.cannotSell, " nil")
+		}
+		return fmt.Sprint(p.cannotSell, " ", p.shop.StoragePlace != nil, p.shop.ReorderPoint != nil, p.shop.SuspendedBecause != nil, p.shop.Version)
+	}
+	try("PRD-01/S8", keep(s, t, owner, id, 0, ptr("%"), &less), "invalid storagePlace reorderPoint")
+	try("PRD-01/S8", keep(s, t, owner, 99, 0, nil, nil), "not_found")
+	try("PRD-01/S9", suspend(s, t, owner, id, 0, true, "สมมติ"), "not_in_shop")
+	try("PRD-01/S8", state(owner), "[not_in_shop] nil")
+	try("PRD-01/S8", keep(s, t, owner, id, 0, nil, nil), "<nil>")
+	try("PRD-01/S8", state(owner), "[] false false false 1")
+	try("PRD-01/S8", state(branch), "[not_in_shop] nil")
+	inShop(t, s, branch, id)
+	try("PRD-01/S8", keep(s, t, owner, id, 1, ptr(" A-2 "), &five), "<nil>")
+	try("PRD-01/S10", keep(s, t, owner, id, 1, ptr("A-2"), &five), "<nil>")
+	try("PRD-01/S10", keep(s, t, owner, id, 1, ptr("B-1"), &five), "changed")
+	try("PRD-01/S9", suspend(s, t, owner, id, 2, true, " "), "invalid reason")
+	try("PRD-01/S9", suspend(s, t, owner, id, 2, true, "สมมติ รอตรวจ"), "<nil>")
+	try("PRD-01/S10", suspend(s, t, owner, id, 2, true, "สมมติ รอตรวจ"), "<nil>")
+	try("PRD-01/S9", state(owner), "[suspended] true true true 3")
+	try("PRD-01/S9 PRD-01/S13", state(branch), "[] false false false 1")
+	try("PRD-01/S10", suspend(s, t, owner, id, 2, false, "สมมติ ตรวจแล้ว"), "changed")
+	try("PRD-01/S9", suspend(s, t, owner, id, 3, false, "สมมติ ตรวจแล้ว"), "<nil>")
+	try("PRD-01/S9", state(owner), "[] true true false 4")
+
+	const entries = `select shop_id || ' ' || staff_id || ' ' || action || ' ' || coalesce(reason, '-') || ' ' || coalesce(before ->> 'storage_place', '-') || ' ' || coalesce(after ->> 'storage_place', '-')
+		|| ' ' || coalesce(before ->> 'suspended', '-') || ' ' || coalesce(after ->> 'suspended', '-') from platform.audit_log where entity = 'catalog.shop_product' order by id`
+	try("PRD-01/S11", rows(t, d.Owner, entries), `1 1 product.put_in_shop - - - - false
+2 3 product.put_in_shop - - - - false
+1 1 product.shop_changed - - A-2 - -
+1 1 product.suspended สมมติ รอตรวจ - - false true
+1 1 product.resumed สมมติ ตรวจแล้ว - - true false`)
+
+	try("PRD-01/S13", keep(s, t, stranger, id, 0, nil, nil), "not_found")
+	try("PRD-01/S13", found(t, s, stranger, q("made"))+found(t, s, stranger, status(catalogapi.StatusNotInShop)), "")
+	for who, change := range map[db.Actor]string{
+		stranger: "select count(*) from catalog.find_products('{made}')",
+		branch:   "with u as (update catalog.shop_product set storage_place = 'X-1' where shop_id = 1 returning 1) select count(*) from u",
+		owner:    "select count(*) from catalog.shop_product where shop_id <> 1",
+	} {
+		if err := db.New(d.App).Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) error {
+			n := -1
+			if err := tx.QueryRow(ctx, change).Scan(&n); err != nil || n != 0 {
+				t.Errorf("PRD-01/S13 shop %d %s: %d rows, %v", who.Shop, change, n, err)
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	err := db.New(d.App).Write(t.Context(), branch, func(ctx context.Context, tx *db.Tx) error {
+		if err := audit.Do(ctx, tx, "made.up", ""); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "insert into catalog.shop_product (shop_id, product_id) values (1, 1)")
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Errorf("PRD-01/S13 another shop writes for this one: %v", err)
+	}
+}
+
+// Enough products that PostgreSQL does not read them all, some with the same name.
+func TestManyProducts(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, many)
+	seen, pages := map[int64]bool{}, 0
+	for ask := q("group 7 "); ; pages++ {
+		page, err := s.products(t.Context(), owner, ask)
+		if err != nil {
+			t.Fatal(said(err))
+		}
+		for _, one := range page.Products {
+			if seen[one.Id] {
+				t.Errorf("PRD-01/S6 %d comes twice", one.Id)
+			}
+			seen[one.Id] = true
+		}
+		if ask.Page = page.Next; page.Next == nil {
+			break
+		}
+	}
+	if len(seen) != 110 || pages != 2 {
+		t.Errorf("PRD-01/S6 %d products on %d more pages, want 110 on 2", len(seen), pages)
+	}
+	// How often it looked into each index, and how often it read a whole table. Not how long that takes.
+	const count = `select array[pg_stat_get_xact_numscans('catalog.product_names'::regclass), pg_stat_get_xact_numscans('catalog.product_ingredient_names'::regclass),
+		pg_stat_get_xact_numscans('catalog.product'::regclass) + pg_stat_get_xact_numscans('catalog.product_ingredient'::regclass)]`
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		var before, after []int64
+		if err := r.QueryRow(ctx, count).Scan(&before); err != nil {
+			return err
+		}
+		for word, n := range map[string]int{"up 1234 ": 1, "สมมติ ๑ 77 ": 11, "extract 4321": 1} {
+			var got int
+			if err := r.QueryRow(ctx, "select count(*) from catalog.find_products(array[$1])", word).Scan(&got); err != nil || got != n {
+				t.Errorf("PRD-01/S14 %q finds %d, want %d: %v", word, got, n, err)
+			}
+		}
+		if err := r.QueryRow(ctx, count).Scan(&after); err != nil {
+			return err
+		}
+		if names, ingredients, whole := after[0]-before[0], after[1]-before[1], after[2]-before[2]; names != 3 || ingredients != 3 || whole != 0 {
+			t.Errorf("PRD-01/S14 used the indexes %d and %d times, and read a whole table %d times", names, ingredients, whole)
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
+	}
+}
+
+// many is 11,000 made-up products of shop 1, each with one ingredient.
+const many = `alter table catalog.product disable trigger trace; alter table catalog.product_ingredient disable trigger trace;
+	alter table catalog.product_unit disable trigger trace; alter table catalog.shop_product disable trigger trace;
+	insert into catalog.product (organization_id, kind, kind_by, kind_at, trade_name, name_th, generic_name, has_ingredient, created_by)
+		select 1, 'food', 1, now(), case when i % 100 = 7 then 'Made-up group 7 of many' else 'Made-up ' || i || ' thing' end, 'ของสมมติ ๑ ' || i % 1000 || ' ชิ้น', 'Pretend base ' || i % 300, true, 1 from generate_series(1, 11000) i;
+	insert into catalog.product_ingredient (organization_id, product_id, position, substance_name) select 1, id, 1, 'Made-up extract ' || id from catalog.product;
+	insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from catalog.product;
+	insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product;
+	analyze catalog.product; analyze catalog.product_ingredient; analyze catalog.product_unit; analyze catalog.shop_product`

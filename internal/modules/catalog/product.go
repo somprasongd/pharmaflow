@@ -34,28 +34,15 @@ var (
 
 // product is one as the form shows it, with what the form cannot change.
 type product struct {
-	version   int32
-	wasDrug   bool // somebody made something else of a drug, and no pharmacist has looked
-	checkedAt *time.Time
-	details   catalogapi.ProductDetails
+	version    int32
+	wasDrug    bool // somebody made something else of a drug, and no pharmacist has looked
+	checkedAt  *time.Time
+	details    catalogapi.ProductDetails
+	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
+	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
 }
 
 func (p product) isDrug() bool { return p.details.Kind != nil && *p.details.Kind == drugKind }
-
-// cannotSell is empty when it can be sold.
-func (p product) cannotSell() []catalogapi.CannotSell {
-	why := []catalogapi.CannotSell{}
-	if p.details.Kind == nil {
-		why = append(why, catalogapi.KindUnknown)
-	}
-	if p.isDrug() && p.details.LegalClass == nil {
-		why = append(why, catalogapi.LegalClassUnknown)
-	}
-	if (p.isDrug() || p.wasDrug) && p.checkedAt == nil {
-		why = append(why, catalogapi.NotConfirmed)
-	}
-	return why
-}
 
 // needsPharmacist: also something that is not a drug, because anybody may say that (docs/design/02, gate 2).
 func (p product) needsPharmacist() bool {
@@ -64,15 +51,15 @@ func (p product) needsPharmacist() bool {
 
 func (s *Service) product(ctx context.Context, who db.Actor, id int64) (p product, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		p, err = s.read(ctx, r, id)
+		p, err = s.read(ctx, r, who.Shop, id)
 		return err
 	})
 	return p, err
 }
 
-func (s *Service) read(ctx context.Context, r db.Reader, id int64) (p product, err error) {
+func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p product, err error) {
 	q := catalogdb.New(r)
-	row, err := q.ReadProduct(ctx, id)
+	row, err := q.ReadProduct(ctx, catalogdb.ReadProductParams{Shop: shop, ID: id})
 	if db.NoRow(err) {
 		return p, errNoProduct
 	} else if err != nil {
@@ -104,7 +91,10 @@ func (s *Service) read(ctx context.Context, r db.Reader, id int64) (p product, e
 	}
 	p = product{version: row.Version, wasDrug: row.WasDrug, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
-		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}}
+		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, cannotSell: reasons(row.CannotSell)}
+	if row.ShopVersion != nil {
+		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
+	}
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
 	}
@@ -161,7 +151,7 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		if err := q.LockProduct(ctx, id); err != nil {
 			return err
 		}
-		now, err := s.read(ctx, tx, id)
+		now, err := s.read(ctx, tx, who.Shop, id)
 		if err != nil {
 			return err
 		}

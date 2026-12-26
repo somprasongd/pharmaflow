@@ -6,6 +6,7 @@ package catalogapi
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -17,6 +18,8 @@ const (
 	KindUnknown       CannotSell = "kind_unknown"
 	LegalClassUnknown CannotSell = "legal_class_unknown"
 	NotConfirmed      CannotSell = "not_confirmed"
+	NotInShop         CannotSell = "not_in_shop"
+	Suspended         CannotSell = "suspended"
 )
 
 // Valid indicates whether the value is a known member of the CannotSell enum.
@@ -27,6 +30,10 @@ func (e CannotSell) Valid() bool {
 	case LegalClassUnknown:
 		return true
 	case NotConfirmed:
+		return true
+	case NotInShop:
+		return true
+	case Suspended:
 		return true
 	default:
 		return false
@@ -57,7 +64,31 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
-// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it
+// Defines values for ProductStatus.
+const (
+	StatusCanSell    ProductStatus = "can_sell"
+	StatusCannotSell ProductStatus = "cannot_sell"
+	StatusNotInShop  ProductStatus = "not_in_shop"
+	StatusSuspended  ProductStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the ProductStatus enum.
+func (e ProductStatus) Valid() bool {
+	switch e {
+	case StatusCanSell:
+		return true
+	case StatusCannotSell:
+		return true
+	case StatusNotInShop:
+		return true
+	case StatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. suspended and not_in_shop: only in this shop
 type CannotSell string
 
 // FieldProblem defines model for FieldProblem.
@@ -92,7 +123,7 @@ type Problem struct {
 
 // Product defines model for Product.
 type Product struct {
-	// CanSell Whether what is known of the product lets it be sold. What a branch has open comes later
+	// CanSell In this shop
 	CanSell bool `json:"canSell"`
 
 	// CannotSellBecause Empty when it can be sold
@@ -106,8 +137,11 @@ type Product struct {
 	Id      int64          `json:"id"`
 
 	// NeedsPharmacist A pharmacist has to look at it, also when it can be sold until then
-	NeedsPharmacist bool  `json:"needsPharmacist"`
-	Version         int32 `json:"version"`
+	NeedsPharmacist bool `json:"needsPharmacist"`
+
+	// Shop What this shop does with it. Null when it does not sell it
+	Shop    *ProductInShop `json:"shop"`
+	Version int32          `json:"version"`
 }
 
 // ProductAdd defines model for ProductAdd.
@@ -173,6 +207,28 @@ type ProductDetails struct {
 	TradeName string `json:"tradeName"`
 }
 
+// ProductInShop defines model for ProductInShop.
+type ProductInShop struct {
+	// ReorderPoint In the base unit. Null: not set, which is not 0
+	ReorderPoint *int32 `json:"reorderPoint"`
+
+	// StoragePlace Cabinet and shelf, such as A-2. Null: not said
+	StoragePlace *string `json:"storagePlace"`
+
+	// SuspendedBecause Null: it is not suspended
+	SuspendedBecause *string `json:"suspendedBecause"`
+	Version          int32   `json:"version"`
+}
+
+// ProductInShopSave defines model for ProductInShopSave.
+type ProductInShopSave struct {
+	ReorderPoint *int32  `json:"reorderPoint"`
+	StoragePlace *string `json:"storagePlace"`
+
+	// Version Of ProductInShop. 0: this shop does not sell it yet
+	Version int32 `json:"version"`
+}
+
 // ProductIngredient defines model for ProductIngredient.
 type ProductIngredient struct {
 	// Code The number in the register, such as ING-00000. Null: it is not in the register, and cannot be checked
@@ -194,8 +250,60 @@ type ProductIngredient struct {
 	StrengthUnit *string `json:"strengthUnit"`
 }
 
+// ProductPage defines model for ProductPage.
+type ProductPage struct {
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next     *string         `json:"next,omitempty"`
+	Products []ProductToSell `json:"products"`
+}
+
+// ProductStatus A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
+type ProductStatus string
+
+// ProductSuspend defines model for ProductSuspend.
+type ProductSuspend struct {
+	// Reason Why. Needed both ways
+	Reason string `json:"reason"`
+
+	// Suspend false: sell it again
+	Suspend bool `json:"suspend"`
+
+	// Version Of ProductInShop
+	Version int32 `json:"version"`
+}
+
+// ProductToSell Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
+type ProductToSell struct {
+	BaseUnit          string       `json:"baseUnit"`
+	CanSell           bool         `json:"canSell"`
+	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
+	GenericName       *string      `json:"genericName"`
+	Id                int64        `json:"id"`
+	Kind              *string      `json:"kind"`
+	LegalClass        *string      `json:"legalClass"`
+	NameTh            *string      `json:"nameTh"`
+	StoragePlace      *string      `json:"storagePlace"`
+	StrengthText      *string      `json:"strengthText"`
+	TradeName         string       `json:"tradeName"`
+}
+
 // Id defines model for Id.
 type Id = int64
+
+// ListProductsParams defines parameters for ListProducts.
+type ListProductsParams struct {
+	// Q Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Kind As in ProductDetails
+	Kind *string `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status Without it: all that this shop has, also what is suspended
+	Status *ProductStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Page next of the answer before, with the same filters
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
 
 // AddProductJSONRequestBody defines body for AddProduct for application/json ContentType.
 type AddProductJSONRequestBody = ProductAdd
@@ -203,8 +311,17 @@ type AddProductJSONRequestBody = ProductAdd
 // ChangeProductJSONRequestBody defines body for ChangeProduct for application/json ContentType.
 type ChangeProductJSONRequestBody = ProductChange
 
+// SaveProductInShopJSONRequestBody defines body for SaveProductInShop for application/json ContentType.
+type SaveProductInShopJSONRequestBody = ProductInShopSave
+
+// SuspendProductJSONRequestBody defines body for SuspendProduct for application/json ContentType.
+type SuspendProductJSONRequestBody = ProductSuspend
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListProducts The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
+	// (GET /api/products)
+	ListProducts(c fiber.Ctx, params ListProductsParams) error
 	// AddProduct Add a product that the shop describes itself. Every shop of the group has it
 	// (POST /api/products)
 	AddProduct(c fiber.Ctx) error
@@ -214,6 +331,12 @@ type ServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(c fiber.Ctx, id Id) error
+	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
+	// (POST /api/products/{id}/shop)
+	SaveProductInShop(c fiber.Ctx, id Id) error
+	// SuspendProduct Stop selling a product in this shop, or sell it again
+	// (POST /api/products/{id}/suspend)
+	SuspendProduct(c fiber.Ctx, id Id) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -224,6 +347,64 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListProducts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProductsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", query, &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter q: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", query, &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter kind: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", query, &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter status: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProducts(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // AddProduct operation middleware
 func (siw *ServerInterfaceWrapper) AddProduct(c fiber.Ctx) error {
@@ -301,6 +482,64 @@ func (siw *ServerInterfaceWrapper) ChangeProduct(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// SaveProductInShop operation middleware
+func (siw *ServerInterfaceWrapper) SaveProductInShop(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SaveProductInShop(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SuspendProduct operation middleware
+func (siw *ServerInterfaceWrapper) SuspendProduct(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SuspendProduct(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -324,15 +563,50 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 		router.Use(fiber.Handler(m))
 	}
 
+	router.Get(options.BaseURL+"/api/products", wrapper.ListProducts)
+
 	router.Post(options.BaseURL+"/api/products", wrapper.AddProduct)
 
 	router.Get(options.BaseURL+"/api/products/:id", wrapper.GetProduct)
 
 	router.Post(options.BaseURL+"/api/products/:id/change", wrapper.ChangeProduct)
 
+	router.Post(options.BaseURL+"/api/products/:id/shop", wrapper.SaveProductInShop)
+
+	router.Post(options.BaseURL+"/api/products/:id/suspend", wrapper.SuspendProduct)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ListProductsRequestObject struct {
+	Params ListProductsParams
+}
+
+type ListProductsResponseObject interface {
+	VisitListProductsResponse(ctx fiber.Ctx) error
+}
+
+type ListProducts200JSONResponse ProductPage
+
+func (response ListProducts200JSONResponse) VisitListProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductsdefaultJSONResponse) VisitListProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type AddProductRequestObject struct {
 	Body *AddProductJSONRequestBody
@@ -421,8 +695,69 @@ func (response ChangeProductdefaultJSONResponse) VisitChangeProductResponse(ctx 
 	return ctx.JSON(&response.Body)
 }
 
+type SaveProductInShopRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SaveProductInShopJSONRequestBody
+}
+
+type SaveProductInShopResponseObject interface {
+	VisitSaveProductInShopResponse(ctx fiber.Ctx) error
+}
+
+type SaveProductInShop204Response struct {
+}
+
+func (response SaveProductInShop204Response) VisitSaveProductInShopResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SaveProductInShopdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SaveProductInShopdefaultJSONResponse) VisitSaveProductInShopResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SuspendProductRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SuspendProductJSONRequestBody
+}
+
+type SuspendProductResponseObject interface {
+	VisitSuspendProductResponse(ctx fiber.Ctx) error
+}
+
+type SuspendProduct204Response struct {
+}
+
+func (response SuspendProduct204Response) VisitSuspendProductResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SuspendProductdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SuspendProductdefaultJSONResponse) VisitSuspendProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListProducts The products of this shop, by name. For the page that sells, so nothing here is only for who edits products
+	// (GET /api/products)
+	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
 	// AddProduct Add a product that the shop describes itself. Every shop of the group has it
 	// (POST /api/products)
 	AddProduct(ctx context.Context, request AddProductRequestObject) (AddProductResponseObject, error)
@@ -432,6 +767,12 @@ type StrictServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(ctx context.Context, request ChangeProductRequestObject) (ChangeProductResponseObject, error)
+	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
+	// (POST /api/products/{id}/shop)
+	SaveProductInShop(ctx context.Context, request SaveProductInShopRequestObject) (SaveProductInShopResponseObject, error)
+	// SuspendProduct Stop selling a product in this shop, or sell it again
+	// (POST /api/products/{id}/suspend)
+	SuspendProduct(ctx context.Context, request SuspendProductRequestObject) (SuspendProductResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -454,6 +795,33 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListProducts operation middleware
+func (sh *strictHandler) ListProducts(ctx fiber.Ctx, params ListProductsParams) error {
+	var request ListProductsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProducts(ctx.Context(), request.(ListProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProducts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductsResponseObject); ok {
+		if err := validResponse.VisitListProductsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // AddProduct operation middleware
 func (sh *strictHandler) AddProduct(ctx fiber.Ctx) error {
@@ -554,6 +922,88 @@ func (sh *strictHandler) ChangeProduct(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ChangeProductResponseObject); ok {
 		if err := validResponse.VisitChangeProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SaveProductInShop operation middleware
+func (sh *strictHandler) SaveProductInShop(ctx fiber.Ctx, id Id) error {
+	var request SaveProductInShopRequestObject
+
+	request.Id = id
+
+	var body SaveProductInShopJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SaveProductInShop(ctx.Context(), request.(SaveProductInShopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveProductInShop")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SaveProductInShopResponseObject); ok {
+		if err := validResponse.VisitSaveProductInShopResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SuspendProduct operation middleware
+func (sh *strictHandler) SuspendProduct(ctx fiber.Ctx, id Id) error {
+	var request SuspendProductRequestObject
+
+	request.Id = id
+
+	var body SuspendProductJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SuspendProduct(ctx.Context(), request.(SuspendProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SuspendProduct")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SuspendProductResponseObject); ok {
+		if err := validResponse.VisitSuspendProductResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -122,7 +122,7 @@ func change(t *testing.T, s *Service, who db.Actor, id int64, confirm bool, how 
 
 // state says whether it can be sold and why not, and whether a pharmacist has to look.
 func state(p product) string {
-	return fmt.Sprint(p.cannotSell(), p.needsPharmacist())
+	return fmt.Sprint(p.cannotSell, p.needsPharmacist())
 }
 
 func TestAddAndReadProduct(t *testing.T) {
@@ -210,6 +210,9 @@ func TestWrongProducts(t *testing.T) {
 
 func TestWhatCanBeSold(t *testing.T) {
 	s, d := setup(t)
+	add := func(t *testing.T, s *Service, who db.Actor, confirm bool, d details) int64 { // and sell it in this shop (PRD-01)
+		return inShop(t, s, owner, add(t, s, who, confirm, d))
+	}
 	check := func(scenario string, id int64, want string) {
 		t.Helper()
 		if got := state(read(t, s, owner, id)); got != want {
@@ -353,7 +356,7 @@ func TestProductLeavesTraces(t *testing.T) {
 
 func TestDatabaseKeepsProductsWhole(t *testing.T) {
 	s, d := setup(t)
-	id := add(t, s, pharmacist, true, drug())
+	id := inShop(t, s, owner, add(t, s, pharmacist, true, drug()))
 	for change, want := range map[string]string{
 		"update catalog.product set kind = 'tobacco', legal_class = null":                               "product_kind_known",
 		"update catalog.product set kind = 'food'":                                                      "product_class_of_drug",
