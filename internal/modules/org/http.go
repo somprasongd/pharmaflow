@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
@@ -130,33 +131,24 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 }
 
 func (h handlers) ListUnconfirmed(ctx context.Context, _ orgapi.ListUnconfirmedRequestObject) (orgapi.ListUnconfirmedResponseObject, error) {
-	all, answers, attached, err := h.s.topics(ctx, CallerOf(ctx).Actor)
-	if err != nil {
+	var all []topicState
+	if err := h.s.db.Read(ctx, CallerOf(ctx).Actor, func(ctx context.Context, r db.Reader) (err error) {
+		all, err = readTopics(ctx, r)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	out := orgapi.ListUnconfirmed200JSONResponse{}
 	for i, about := range topics {
 		now := all[i]
 		one := orgapi.UnconfirmedTopic{Key: now.Key, Title: about.title, WhileClosed: about.closed, Careful: about.careful, Unknown: about.unknown, Ask: about.ask,
-			Sources: about.sources, NeedsPharmacist: about.clinical, IsOpen: now.Enabled, Answers: []orgapi.UnconfirmedAnswered{}, Version: now.Version}
+			Sources: about.sources, NeedsPharmacist: about.clinical, IsOpen: now.Enabled, Answers: now.answers, Version: now.Version}
 		if now.SwitchedAt.Valid {
 			one.LastChange = &orgapi.UnconfirmedSwitch{By: now.SwitchedBy, At: now.SwitchedAt.Time, Reason: orNil(now.Reason)}
 		}
 		if now.Answer != "" {
 			last := orgapi.UnconfirmedAnswerKind(now.Answer)
 			one.LastAnswer = &last
-		}
-		for _, a := range answers {
-			if a.Key == now.Key {
-				with := []orgapi.UnconfirmedFile{}
-				for _, f := range attached {
-					if f.AnswerID == a.ID {
-						with = append(with, orgapi.UnconfirmedFile{Id: f.FileID, Reason: (*orgapi.UnconfirmedFileReason)(orNil(f.Reason)), AttachedBy: f.AttachedBy, AttachedAt: f.CreatedAt.Time})
-					}
-				}
-				one.Answers = append(one.Answers, orgapi.UnconfirmedAnswered{Id: a.ID, Files: with, Answer: orgapi.UnconfirmedAnswerKind(a.Answer), Condition: orNil(a.Condition), LetterNo: orNil(a.LetterNo),
-					AnsweredBy: a.AnsweredBy, AnsweredOn: a.AnsweredOn, Message: a.Message, SavedBy: a.SavedBy, SavedAt: a.CreatedAt.Time})
-			}
 		}
 		one.IsConfirmed, one.Missing = confirms(one.Answers)
 		out = append(out, one)

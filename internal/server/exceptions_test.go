@@ -26,6 +26,7 @@ var onPerson = map[string]string{
 	"GET /api/settings":       "how the page looks. The settings of the shop are only in the answer for who may manage the shop (SYS-09/S7)",
 	"POST /api/me/pin":        "your own PIN, with the one from before",
 	"GET /api/products":       "what the shop has, for the page that sells. No cost, and nothing that only who edits products needs (PRD-01/S7)",
+	"GET /api/pending":        "only the kinds of work that the caller has every right for: report leaves out the others with their number (SYS-07/S5)",
 	"POST /api/device/lock":   "ends only what you opened on this device",
 	"POST /api/device/active": "says that you are still there, on this device",
 

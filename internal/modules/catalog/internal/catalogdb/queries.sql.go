@@ -144,6 +144,27 @@ func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) error {
 	return err
 }
 
+const countPending = `-- name: CountPending :one
+select count(*) filter (where x.cannot_sell <> '{}' and x.cannot_sell <> '{kind_unknown}') as waiting,
+  count(*) filter (where x.cannot_sell = '{}' and x.kind = 'drug' and x.checked_at is null) as unchecked
+from (select p.kind, p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended) as cannot_sell
+  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = $1::bigint and not s.suspended) x
+`
+
+type CountPendingRow struct {
+	Waiting   int64
+	Unchecked int64
+}
+
+// Of what this shop sells and has not suspended. waiting: it cannot be sold, and not only because nobody said what kind it
+// is, which takes no pharmacist. unchecked: a drug that can be sold.
+func (q *Queries) CountPending(ctx context.Context, shop int64) (CountPendingRow, error) {
+	row := q.db.QueryRow(ctx, countPending, shop)
+	var i CountPendingRow
+	err := row.Scan(&i.Waiting, &i.Unchecked)
+	return i, err
+}
+
 const findCopies = `-- name: FindCopies :many
 select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any ($1::bigint[])
 `

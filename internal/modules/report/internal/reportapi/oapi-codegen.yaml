@@ -1,0 +1,8 @@
+package: reportapi
+output: internal/modules/report/internal/reportapi/reportapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [report]

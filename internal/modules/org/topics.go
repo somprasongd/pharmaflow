@@ -89,24 +89,61 @@ func topicOf(key Topic) (topic, error) {
 	return topics[i], nil
 }
 
-// topics are in the order of the list, and the answers of all of them with their files.
-func (s *Service) topics(ctx context.Context, who db.Actor) (all []orgdb.ReadTopicsRow, answers []orgdb.ReadAnswersRow, attached []orgdb.ReadAnswerFilesRow, err error) {
+// topicState is a topic in one shop, with its answers and their files, the last one first.
+type topicState struct {
+	orgdb.ReadTopicsRow
+	answers []orgapi.UnconfirmedAnswered
+}
+
+// readTopics are in the order of the list.
+func readTopics(ctx context.Context, r db.Reader) ([]topicState, error) {
 	keys := make([]string, len(topics))
 	for i, one := range topics {
 		keys[i] = string(one.key)
 	}
-	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		q := orgdb.New(r)
-		if all, err = q.ReadTopics(ctx, keys); err != nil {
-			return err
+	q := orgdb.New(r)
+	all, err := q.ReadTopics(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := q.ReadAnswers(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	attached, err := q.ReadAnswerFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]topicState, len(all))
+	for i, now := range all {
+		out[i] = topicState{now, []orgapi.UnconfirmedAnswered{}}
+		for _, a := range answers {
+			if a.Key != now.Key {
+				continue
+			}
+			with := []orgapi.UnconfirmedFile{}
+			for _, f := range attached {
+				if f.AnswerID == a.ID {
+					with = append(with, orgapi.UnconfirmedFile{Id: f.FileID, Reason: (*orgapi.UnconfirmedFileReason)(orNil(f.Reason)), AttachedBy: f.AttachedBy, AttachedAt: f.CreatedAt.Time})
+				}
+			}
+			out[i].answers = append(out[i].answers, orgapi.UnconfirmedAnswered{Id: a.ID, Files: with, Answer: orgapi.UnconfirmedAnswerKind(a.Answer), Condition: orNil(a.Condition), LetterNo: orNil(a.LetterNo),
+				AnsweredBy: a.AnsweredBy, AnsweredOn: a.AnsweredOn, Message: a.Message, SavedBy: a.SavedBy, SavedAt: a.CreatedAt.Time})
 		}
-		if answers, err = q.ReadAnswers(ctx, keys); err != nil {
-			return err
+	}
+	return out, nil
+}
+
+// CountUnconfirmed is how many topics the shop of the transaction has opened and nobody has confirmed, for the list of
+// pending work. It only shows that: no rule of the program may ask it.
+func CountUnconfirmed(ctx context.Context, r db.Reader) (n int64, err error) {
+	all, err := readTopics(ctx, r)
+	for _, now := range all {
+		if confirmed, _ := confirms(now.answers); now.Enabled && !confirmed {
+			n++
 		}
-		attached, err = q.ReadAnswerFiles(ctx)
-		return err
-	})
-	return all, answers, attached, err
+	}
+	return n, err
 }
 
 // approver is a pharmacist who enters their PIN on the device of somebody else.

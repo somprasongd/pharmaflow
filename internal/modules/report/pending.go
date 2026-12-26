@@ -1,0 +1,60 @@
+package report
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/report/internal/reportapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
+)
+
+// Source is one kind of pending work. The module that has the data counts it, and internal/server has the list.
+type Source struct {
+	Kind   string // named after what it is about, such as product.waiting
+	Title  string // in Thai
+	OpenAt string // the page of the web app where it is done
+	Urgent bool   // something cannot go on until it is done
+
+	// Needs are the rights to do this work. Who lacks one does not hear of it. Without any, nobody does.
+	Needs []org.Right
+
+	// Count is how many there are now in the shop of the transaction. Nothing is kept about the work, so it is gone when
+	// what causes it is.
+	Count func(ctx context.Context, r db.Reader) (int64, error)
+}
+
+// patience is how long one source may take, so that a slow one does not hide the others.
+var patience = 5 * time.Second
+
+// pending asks each source in a transaction of its own: PostgreSQL ends one after the first error.
+func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.PendingWork {
+	out := []reportapi.PendingWork{}
+	for _, one := range s.sources {
+		if len(one.Needs) == 0 || slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !who.May(r) }) {
+			continue
+		}
+		work := reportapi.PendingWork{Kind: one.Kind, Title: one.Title, IsUrgent: one.Urgent, OpenAt: one.OpenAt}
+		if n, err := s.count(ctx, who.Actor, one); err != nil {
+			log.Error(ctx, "pending work could not be counted, and is shown as not known", log.Job(one.Kind), log.Err(err))
+		} else if n == 0 {
+			continue
+		} else {
+			work.Count = &n
+		}
+		out = append(out, work)
+	}
+	return out
+}
+
+func (s *Service) count(ctx context.Context, who db.Actor, one Source) (n int64, err error) {
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		n, err = one.Count(ctx, r)
+		return err
+	})
+	return n, err
+}
