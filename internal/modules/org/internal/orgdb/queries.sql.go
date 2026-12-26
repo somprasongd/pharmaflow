@@ -161,6 +161,27 @@ func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (int64, erro
 	return id, err
 }
 
+const answerToAttach = `-- name: AnswerToAttach :one
+select o.key, coalesce(not exists (select from org.shop_option_answer n where n.shop_id = a.shop_id and n.option_id = a.option_id and n.id > a.id), false)::boolean as is_last,
+  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file
+from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id
+where a.shop_id = org.shop() and a.id = $1::bigint
+`
+
+type AnswerToAttachRow struct {
+	Key    string
+	IsLast bool
+	File   int64
+}
+
+// No row: this shop has no such answer. File: the last one that it has, 0 for none. After LockShop when one is to be added.
+func (q *Queries) AnswerToAttach(ctx context.Context, id int64) (AnswerToAttachRow, error) {
+	row := q.db.QueryRow(ctx, answerToAttach, id)
+	var i AnswerToAttachRow
+	err := row.Scan(&i.Key, &i.IsLast, &i.File)
+	return i, err
+}
+
 const answerTopic = `-- name: AnswerTopic :one
 insert into org.shop_option as o (shop_id, key, enabled, answer, updated_by) values (org.shop(), $1, false, $2::text, $3::bigint)
 on conflict (shop_id, key) do update set answer = excluded.answer, version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by returning o.id
@@ -178,6 +199,28 @@ func (q *Queries) AnswerTopic(ctx context.Context, arg AnswerTopicParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const attachFile = `-- name: AttachFile :exec
+insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by)
+values (org.shop(), $1::bigint, $2::bigint, nullif($3::text, ''), $4::bigint)
+`
+
+type AttachFileParams struct {
+	Answer int64
+	File   int64
+	Reason string
+	By     int64
+}
+
+func (q *Queries) AttachFile(ctx context.Context, arg AttachFileParams) error {
+	_, err := q.db.Exec(ctx, attachFile,
+		arg.Answer,
+		arg.File,
+		arg.Reason,
+		arg.By,
+	)
+	return err
 }
 
 const beginPassword = `-- name: BeginPassword :one
@@ -994,14 +1037,55 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 	return items, nil
 }
 
+const readAnswerFiles = `-- name: ReadAnswerFiles :many
+select f.answer_id, f.file_id, coalesce(f.reason, '')::text as reason, f.created_at, p.name as attached_by
+from org.shop_option_file f join org.staff p on p.id = f.created_by where f.shop_id = org.shop() order by f.id desc
+`
+
+type ReadAnswerFilesRow struct {
+	AnswerID   int64
+	FileID     int64
+	Reason     string
+	CreatedAt  pgtype.Timestamptz
+	AttachedBy string
+}
+
+// Of all answers of this shop, the last one first.
+func (q *Queries) ReadAnswerFiles(ctx context.Context) ([]ReadAnswerFilesRow, error) {
+	rows, err := q.db.Query(ctx, readAnswerFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadAnswerFilesRow
+	for rows.Next() {
+		var i ReadAnswerFilesRow
+		if err := rows.Scan(
+			&i.AnswerID,
+			&i.FileID,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.AttachedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readAnswers = `-- name: ReadAnswers :many
-select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
+select o.key, a.id, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
 where a.shop_id = org.shop() and o.key = any ($1::text[]) order by a.id desc
 `
 
 type ReadAnswersRow struct {
 	Key        string
+	ID         int64
 	Answer     string
 	Condition  string
 	LetterNo   string
@@ -1025,6 +1109,7 @@ func (q *Queries) ReadAnswers(ctx context.Context, keys []string) ([]ReadAnswers
 		var i ReadAnswersRow
 		if err := rows.Scan(
 			&i.Key,
+			&i.ID,
 			&i.Answer,
 			&i.Condition,
 			&i.LetterNo,

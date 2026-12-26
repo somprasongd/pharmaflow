@@ -20,11 +20,11 @@ let signals: AbortSignal[]
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const topic = (key: string, rest: Partial<UnconfirmedTopic> = {}): UnconfirmedTopic => ({
   key, title: `สมมติ ${key}`, whileClosed: 'สมมติ ตอนปิด', careful: 'สมมติ ระวัง', unknown: 'สมมติ ยังไม่รู้', ask: 'สมมติ ถามใคร', sources: [{ name: 'สมมติ แหล่ง', url: 'https://example.com/' }],
-  needsPharmacist: false, isOpen: false, lastAnswer: null, isConfirmed: false, lastChange: null, answers: [], version: 0, ...rest,
+  needsPharmacist: false, isOpen: false, lastAnswer: null, isConfirmed: false, missing: [], lastChange: null, answers: [], version: 0, ...rest,
 })
 const opened = { isOpen: true, version: 1, lastChange: { by: 'สมมติ เจ้าของ', at: '2026-12-26T03:00:00Z', reason: 'สมมติ เหตุผล' } }
 const answered = (rest: Partial<UnconfirmedAnswered> = {}): Partial<UnconfirmedTopic> => {
-  const one: UnconfirmedAnswered = { answer: 'can', condition: null, letterNo: null, answeredBy: 'สมมติ เจ้าหน้าที่', answeredOn: '2026-01-31', message: 'สมมติ ข้อความ', savedBy: 'สมมติ เจ้าของ', savedAt: '2026-02-01T03:00:00Z', ...rest }
+  const one: UnconfirmedAnswered = { id: 1, files: [], answer: 'can', condition: null, letterNo: null, answeredBy: 'สมมติ เจ้าหน้าที่', answeredOn: '2026-01-31', message: 'สมมติ ข้อความ', savedBy: 'สมมติ เจ้าของ', savedAt: '2026-02-01T03:00:00Z', ...rest }
   return { lastAnswer: one.answer, answers: [one] }
 }
 const right = 'enable-unverified-clinical'

@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AttachToUnconfirmedParams,
   ChangeShopLogoParams,
   ProblemResponse
 } from './api.gen.schemas';
@@ -184,6 +185,115 @@ export const useChangeShopLogo = <TError = ProblemResponse,
       > => {
       return useMutation(getChangeShopLogoMutationOptions(options), queryClient);
     }
+    export type attachToUnconfirmedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type attachToUnconfirmedResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type attachToUnconfirmedResponseSuccess = (attachToUnconfirmedResponse204) & {
+  headers: Headers;
+};
+export type attachToUnconfirmedResponseError = (attachToUnconfirmedResponseDefault) & {
+  headers: Headers;
+};
+
+export type attachToUnconfirmedResponse = (attachToUnconfirmedResponseSuccess | attachToUnconfirmedResponseError)
+
+export const getAttachToUnconfirmedUrl = (params: AttachToUnconfirmedParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/unconfirmed/answer/attach?${stringifiedParams}` : `/api/unconfirmed/answer/attach`
+}
+
+/**
+ * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
+ * @summary Add the letter, or more of it, to the last answer of a topic
+ */
+export const attachToUnconfirmed = async (attachToUnconfirmedBody: Blob,
+    params: AttachToUnconfirmedParams, options?: RequestInit): Promise<attachToUnconfirmedResponse> => {
+
+  const res = await fetch(getAttachToUnconfirmedUrl(params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/pdf' }, options?.headers),
+    body: attachToUnconfirmedBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: attachToUnconfirmedResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as attachToUnconfirmedResponse
+}
+
+
+
+
+
+export const getAttachToUnconfirmedMutationKey = () => ['attachToUnconfirmed'] as const;
+
+export const getAttachToUnconfirmedMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachToUnconfirmed>>, TError,AttachToUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof attachToUnconfirmed>>, TError,AttachToUnconfirmedMutationVariables, TContext> => {
+
+const mutationKey = getAttachToUnconfirmedMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof attachToUnconfirmed>>, AttachToUnconfirmedMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  attachToUnconfirmed(data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AttachToUnconfirmedMutationResult = NonNullable<Awaited<ReturnType<typeof attachToUnconfirmed>>>
+    export type AttachToUnconfirmedMutationBody = Blob
+    export type AttachToUnconfirmedMutationError = ProblemResponse
+    export type AttachToUnconfirmedMutationVariables = {data: Blob;params: AttachToUnconfirmedParams}
+
+    /**
+ * 422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a file and none is given. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
+ * @summary Add the letter, or more of it, to the last answer of a topic
+ */
+export const useAttachToUnconfirmed = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachToUnconfirmed>>, TError,AttachToUnconfirmedMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof attachToUnconfirmed>>,
+        TError,
+        AttachToUnconfirmedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAttachToUnconfirmedMutationOptions(options), queryClient);
+    }
     export type getFileResponse200ImageJpeg = {
   data: Blob
   status: 200
@@ -218,7 +328,7 @@ export type getFileResponseError = (getFileResponseDefault) & {
 
 export type getFileResponse = (getFileResponseSuccess | getFileResponseError)
 
-export const getGetFileUrl = (kind: 'logo' | 'prescription',
+export const getGetFileUrl = (kind: 'logo' | 'prescription' | 'authority_answer',
     id: number,) => {
 
 
@@ -231,7 +341,7 @@ export const getGetFileUrl = (kind: 'logo' | 'prescription',
  * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
-export const getFile = async (kind: 'logo' | 'prescription',
+export const getFile = async (kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options?: RequestInit): Promise<getFileResponse> => {
 
   const res = await fetch(getGetFileUrl(kind,id),
@@ -253,7 +363,7 @@ export const getFile = async (kind: 'logo' | 'prescription',
 
 
 
-export const getGetFileQueryKey = (kind: 'logo' | 'prescription',
+export const getGetFileQueryKey = (kind: 'logo' | 'prescription' | 'authority_answer',
     id: number,) => {
     const queryKey = [
     `/api/files/${kind}/${id}`
@@ -262,7 +372,7 @@ export const getGetFileQueryKey = (kind: 'logo' | 'prescription',
     }
 
 
-export const getGetFileQueryOptions = <TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(kind: 'logo' | 'prescription',
+export const getGetFileQueryOptions = <TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
 ) => {
 
@@ -290,7 +400,7 @@ export type GetFileQueryError = ProblemResponse
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription',
+ kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFile>>,
@@ -305,7 +415,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription',
+ kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFile>>,
@@ -320,7 +430,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription',
+ kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> }
@@ -329,7 +439,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription',
+ kind: 'logo' | 'prescription' | 'authority_answer',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> } {

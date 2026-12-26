@@ -292,7 +292,7 @@ from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.sh
 
 -- name: ReadAnswers :many
 -- The last one first.
-select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
+select o.key, a.id, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
 from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
 where a.shop_id = org.shop() and o.key = any (sqlc.arg(keys)::text[]) order by a.id desc;
 
@@ -310,6 +310,22 @@ on conflict (shop_id, key) do update set answer = excluded.answer, version = o.v
 -- name: AddAnswer :exec
 insert into org.shop_option_answer (shop_id, option_id, answer, condition, letter_no, answered_by, answered_on, message, created_by)
 values (org.shop(), sqlc.arg(option), sqlc.arg(answer), nullif(sqlc.arg(condition)::text, ''), nullif(sqlc.arg(letter_no)::text, ''), sqlc.arg(answered_by), sqlc.arg(answered_on)::text::date, sqlc.arg(message), sqlc.arg(by)::bigint);
+
+-- name: ReadAnswerFiles :many
+-- Of all answers of this shop, the last one first.
+select f.answer_id, f.file_id, coalesce(f.reason, '')::text as reason, f.created_at, p.name as attached_by
+from org.shop_option_file f join org.staff p on p.id = f.created_by where f.shop_id = org.shop() order by f.id desc;
+
+-- name: AnswerToAttach :one
+-- No row: this shop has no such answer. File: the last one that it has, 0 for none. After LockShop when one is to be added.
+select o.key, coalesce(not exists (select from org.shop_option_answer n where n.shop_id = a.shop_id and n.option_id = a.option_id and n.id > a.id), false)::boolean as is_last,
+  coalesce((select f.file_id from org.shop_option_file f where f.shop_id = a.shop_id and f.answer_id = a.id order by f.id desc limit 1), 0)::bigint as file
+from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id
+where a.shop_id = org.shop() and a.id = sqlc.arg(id)::bigint;
+
+-- name: AttachFile :exec
+insert into org.shop_option_file (shop_id, answer_id, file_id, reason, created_by)
+values (org.shop(), sqlc.arg(answer)::bigint, sqlc.arg(file)::bigint, nullif(sqlc.arg(reason)::text, ''), sqlc.arg(by)::bigint);
 
 -- name: TopicIsOpen :one
 select exists (select from org.shop_option o where o.shop_id = org.shop() and o.key = sqlc.arg(key) and o.enabled);
