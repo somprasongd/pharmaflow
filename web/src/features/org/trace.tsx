@@ -1,6 +1,6 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import type { RightInfo, TraceField, TraceRow, TraceSave } from '@/api/api.gen.schemas'
+import type { RightInfo, TraceField, TracePage, TraceRow, TraceSave } from '@/api/api.gen.schemas'
 import { getListTraceQueryKey, listTrace, useListRights } from '@/api/org'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -18,21 +18,29 @@ import { roleNames } from './staff-form'
 export function Trace({ isOpen }: { isOpen: boolean }) {
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
   const query = { retry: false, networkMode: 'always', enabled: isOpen } as const
+  const client = useQueryClient()
+  const queryKey = [...getListTraceQueryKey(), 'pages']
   const { data, error, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     ...query,
-    queryKey: [...getListTraceQueryKey(), 'pages'],
+    queryKey,
     queryFn: ({ pageParam }) => loaded(listTrace(pageParam ? { page: pageParam } : undefined, inTime())),
     initialPageParam: '',
     getNextPageParam: (last) => last.next,
     refetchOnWindowFocus: false, // it would load every page again
   })
-  const rights = useListRights({ query }).data
+  const { data: rights, refetch: refetchRights } = useListRights({ query })
   const columns = useMemo(() => columnsWith(rights?.status === 200 ? rights.data : []), [rights])
   // A save has no number of its own: the server sends none.
   const saves = useMemo(() => data?.pages.flatMap((page) => page.saves).map((save, at) => ({ ...save, key: `${at}` })), [data])
   if (error?.cause === 'forbidden') return <NoRight />
 
-  const again = () => void (isFetchNextPageError ? fetchNextPage() : refetch())
+  function reload() {
+    // Only the newest page: it would load all of them again, one after the other.
+    client.setQueryData<InfiniteData<TracePage, string>>(queryKey, (all) => all && { pages: all.pages.slice(0, 1), pageParams: all.pageParams.slice(0, 1) })
+    void refetch()
+    if (rights?.status !== 200) void refetchRights()
+  }
+  const again = () => (isFetchNextPageError ? void fetchNextPage() : reload())
   const problem = error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={again}>ลองใหม่</Button>}>{isFetchNextPageError ? 'โหลดรายการที่เก่ากว่านี้ไม่ได้' : saves ? 'โหลดรายการล่าสุดไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดร่องรอยไม่ได้'}</Notice>
   return (
     <>
@@ -43,7 +51,7 @@ export function Trace({ isOpen }: { isOpen: boolean }) {
       </ul>
       {!saves && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {!isFetchNextPageError && problem}
-      {saves && !error && <div><Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>โหลดใหม่</Button></div>}
+      {saves && !error && <div><Button variant="outline" size="sm" busy={isFetching} onClick={reload}>โหลดใหม่</Button></div>}
       {saves?.length === 0 && <Empty>ยังไม่มีรายการที่ดูที่นี่ได้</Empty>}
       {saves && saves.length > 0 && <DataTable label="ร่องรอยการใช้งาน" columns={columns} rows={saves} rowKey={({ key }) => key} />}
       {isFetchNextPageError && problem}
@@ -59,7 +67,7 @@ const column = columnsOf<TraceSave & { key: string }>()
 const columnsWith = (rights: RightInfo[]) => column.columns([
   column.accessor('at', { header: 'เมื่อ', cell: ({ getValue }) => <span className="md:whitespace-nowrap">{formatDateTime(getValue())}</span> }),
   column.display({ id: 'who', header: 'ใคร', cell: ({ row: { original: { who, isSystem, device } } }) => (
-    <span className="wrap-anywhere">{isSystem ? <span data-system className="rounded-sm border px-1">ระบบ</span> : who || UNKNOWN}<span className="block text-sm text-muted-foreground">เครื่อง: {device || UNKNOWN}</span></span>
+    <span className="wrap-anywhere">{isSystem ? <span data-system className="rounded-sm border border-input px-1">ระบบ</span> : who || UNKNOWN}<span className="block text-sm text-muted-foreground">เครื่อง: {device || UNKNOWN}</span></span>
   ) }),
   column.display({ id: 'did', header: whole('ทำอะไร'), cell: ({ row: { original: { did } } }) => did.map(({ sentence, reason }) => (
     <span key={`${sentence} ${reason}`} className="block wrap-anywhere">{sentence}{reason && <span className="block text-sm text-muted-foreground">เหตุผล: {reason}</span>}</span>
