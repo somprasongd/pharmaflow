@@ -7,7 +7,7 @@ import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
-import { amountOf, nameOf, whoSet } from './price-words'
+import { amountOf, nameOf, whoAndSince, whoSet } from './price-words'
 import { useFocusKept } from './use-focus-kept'
 import { inTime, loaded, unitWords } from './words'
 
@@ -48,12 +48,12 @@ export function PriceHistory({ productId, baseUnit, onClose }: { productId: numb
 }
 
 function Change({ of: { price, unit, factor, isRetired, isCancelled }, baseUnit }: { of: PriceChange; baseUnit: string }) {
-  const [name, begins] = [nameOf(price, unit), formatDateTime(price.startsAt)]
+  const name = nameOf(price, unit)
   return (
     <li className="flex flex-col gap-0.5 border-b border-border pb-3 wrap-anywhere last:border-b-0">
-      <p className="font-semibold tabular-nums">{isCancelled ? `ยกเลิก${name} ที่ตั้งล่วงหน้าไว้ให้เริ่ม ${begins}` : price.priceSatang === null ? `เลิกใช้${name}` : `ตั้ง${name}: ${amountOf(price, unit)}`}</p>
+      <p className="font-semibold tabular-nums">{isCancelled ? `ยกเลิก${name} ที่ตั้งล่วงหน้าไว้ให้เริ่ม ${formatDateTime(price.startsAt)}` : price.priceSatang === null ? `เลิกใช้${name}` : `ตั้ง${name}: ${amountOf(price, unit)}`}</p>
       <p className="text-sm">หน่วย {unitWords({ name: unit, factor, isBase: factor === 1 }, baseUnit)}{isRetired && ' · เลิกใช้หน่วยนี้แล้ว'}</p>
-      <p className="text-sm text-muted-foreground">{whoSet(price)}{!isCancelled && ` · มีผลตั้งแต่ ${begins}`}</p>
+      <p className="text-sm text-muted-foreground">{isCancelled ? whoSet(price) : whoAndSince(price)}</p>
     </li>
   )
 }

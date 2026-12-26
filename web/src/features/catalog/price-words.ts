@@ -16,6 +16,11 @@ export function amountOf({ minQty, priceSatang, isTotal }: Pick<ProductPrice, 'm
 }
 
 export const whoSet = ({ setBy, setAt }: ProductPrice) => `โดย ${setBy ?? UNKNOWN} เมื่อ ${formatDateTime(setAt)}`
+/** Since when it holds too, when that was not at once. */
+export function whoAndSince(price: ProductPrice) {
+  const begins = formatDateTime(price.startsAt)
+  return begins === formatDateTime(price.setAt) ? whoSet(price) : `${whoSet(price)} · มีผลตั้งแต่ ${begins}`
+}
 
 /** Every unit is counted in it. */
 export const baseOf = (units: UnitPrices[]) => units.find(({ isBase }) => isBase)?.name ?? UNKNOWN

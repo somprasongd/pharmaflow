@@ -77,7 +77,7 @@ export function PriceForm({ seen, which, before, onSend, onCancel }: PriceFormPr
           </Notice>
         )}
         {!which.minQty && <TextField label={`ซื้อตั้งแต่กี่${unit.name}`} autoComplete="off" inputMode="numeric" value={quantity} onChange={setQuantity} error={errorOf(wrong, 'minQty')} />}
-        {wanted && <p className="wrap-anywhere">{name}ตอนนี้: {now ? `${amountOf(now, unit.name)} ${whoSet(now)}` : 'ยังไม่ได้ตั้ง'}</p>}
+        {wanted && <p className="wrap-anywhere">ตอนนี้ {name}: {now ? `${amountOf(now, unit.name)} ${whoSet(now)}` : 'ยังไม่ได้ตั้ง'}</p>}
         {byQuantity && <RadioField label="ราคาที่ใส่เป็นราคาของ" options={[['one', `หนึ่ง${unit.name}`], ['total', hasQuantity ? `${minQty.toLocaleString('en-US')} ${unit.name}รวมกัน` : 'ทั้งจำนวนรวมกัน']]} value={per} onChange={setPer} />}
         <TextField label="ราคา (บาท)" autoComplete="off" inputMode="decimal" value={baht} onChange={setBaht} error={errorOf(wrong, 'priceSatang')} />
         {wanted && !!satang && <p className="font-semibold tabular-nums wrap-anywhere">{amountOf({ minQty, priceSatang: satang, isTotal }, unit.name)}{isTotal && ' ซื้อมากกว่านี้คิดเฉลี่ยในอัตราเดียวกัน'}</p>}

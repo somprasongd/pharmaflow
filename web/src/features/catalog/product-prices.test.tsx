@@ -16,6 +16,7 @@ let asked: string[]
 
 const price = (id: number, minQty: number, priceSatang: number | null, rest: Partial<ProductPrice> = {}): ProductPrice =>
   ({ id, priceType: 'retail', minQty, priceSatang, isTotal: false, startsAt: '2026-12-24T07:05:00Z', setAt: '2026-12-24T07:05:00Z', setBy: 'สมมติ เจ้าของ', ...rest })
+const of = (each: ProductPrice, rest: Partial<PriceChange> = {}): PriceChange => ({ price: each, unitId: 11, unit: 'แผง', factor: 10, isRetired: false, isCancelled: false, ...rest })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
 const [list, base, strip] = ['/api/products/1/prices', '/api/products/1/units/10/prices', '/api/products/1/units/11/prices']
@@ -134,7 +135,7 @@ test('PRD-08/S19 members, some together, and what is there already', async () =>
     expect([sent.length, errorAt(quantity)]).toEqual([1, expect.stringContaining('ตั้งแต่ 2')])
   }
   await choose(field(quantity), '3')
-  expect(top()).toContain('ราคาซื้อตั้งแต่ 3 แผงตอนนี้: 3 แผง รวม 300.00 บาท')
+  expect(top()).toContain('ตอนนี้ ราคาซื้อตั้งแต่ 3 แผง: 3 แผง รวม 300.00 บาท')
   await pick('3 แผงรวมกัน')
   expect(top()).toContain('3 แผง รวม 100.00 บาท ซื้อมากกว่านี้คิดเฉลี่ยในอัตราเดียวกัน')
   await push('บันทึกราคา')
@@ -170,7 +171,7 @@ test('PRD-08/S20 a price for later begins at the time in Thailand that was read 
   expect(sent.at(-1)).toEqual({ path: `${strip}/cancel`, body: { version: 93, unit: 'แผง', baseUnit: 'เม็ด', priceType: 'retail', minQty: 1, startsAt: later.startsAt } })
 })
 
-test.each<[boolean, boolean, string | undefined, number]>([[true, true, undefined, 0], [false, false, 'ตอนนี้ขายด้วยราคาปลีกอย่างเดียว', 2], [false, true, 'ร้านเปิดให้ราคาตามจำนวนใช้กับยาแล้ว แต่ราคาสมาชิกยังไม่ถูกใช้', 1]])('PRD-08/S21 members %s and quantity %s, as the server says it', async (usesMember, usesQuantity, words, unused) => {
+test.each<[boolean, boolean, string | undefined, number]>([[true, true, undefined, 0], [false, false, 'สินค้านี้ใช้ราคาปลีกอย่างเดียว', 2], [false, true, 'ร้านเปิดให้ราคาตามจำนวนใช้กับยาแล้ว แต่ราคาสมาชิกยังไม่ถูกใช้', 1]])('PRD-08/S21 members %s and quantity %s, as the server says it', async (usesMember, usesQuantity, words, unused) => {
   prices = { ...prices, usesMember, usesQuantity }
   await open()
   expect(top().includes('ยังรอเภสัชกรยืนยันว่าไม่ใช่ยา')).toBe(!!words)
@@ -198,7 +199,7 @@ test.each<[string, () => void]>([['the unit is gone', () => { prices = { ...pric
   replies[strip] = [changed]
   then()
   await push('บันทึกราคา')
-  expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณพิมพ์ ราคาปลีก: แผงละ 125.00 บาท')]).toEqual([1, 1, true, true])
+  expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณส่งไป: ราคาปลีก: แผงละ 125.00 บาท')]).toEqual([1, 1, true, true])
 })
 
 test.each<[string, Reply]>([['no answer', 'no answer'], ['a broken server', { status: 500 }]])('PRD-08/S24 after %s nobody knows, and nothing more is sent before looking', async (_, reply) => {
@@ -217,16 +218,28 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['a broken server', { st
 })
 
 test('PRD-08/S25 the history says who did what and when, page by page, and when it is not all', async () => {
-  const of = (each: ProductPrice, rest: Partial<PriceChange> = {}): PriceChange => ({ price: each, unitId: 11, unit: 'แผง', factor: 10, isRetired: false, isCancelled: false, ...rest })
   const history = `${list}/history`
-  replies[history] = [{ status: 200, body: { changes: [of(price(95, 1, null, { startsAt: later.startsAt }), { isCancelled: true }), of(price(94, 3, null))], next: 94 } }, refused(500, 'internal', 'ระบบผิดพลาด'), { status: 200, body: { changes: [of(price(91, 1, 12_050, { setBy: null }), { isRetired: true })] } }]
+  replies[history] = [{ status: 200, body: { changes: [of(price(95, 1, null, { startsAt: later.startsAt }), { isCancelled: true }), of(price(94, 3, null)), of(price(93, 1, 9900, { startsAt: '2026-12-25T02:00:00Z' }))], next: 94 } }, refused(500, 'internal', 'ระบบผิดพลาด'), { status: 200, body: { changes: [of(price(91, 1, 12_050, { setBy: null }), { isRetired: true })] } }]
   await open()
   expect(asked.some((path) => path.startsWith(history))).toBe(false)
   await push('ดูประวัติราคา')
-  for (const words of ['ยกเลิกราคาปลีก ที่ตั้งล่วงหน้าไว้ให้เริ่ม 1 ก.พ. 2570 00:00', 'เลิกใช้ราคาซื้อตั้งแต่ 3 แผง', 'หน่วย แผง = 10 เม็ด', 'โดย สมมติ เจ้าของ เมื่อ 24 ธ.ค. 2569 14:05', 'ชื่อหน่วยเป็นชื่อที่ใช้อยู่ตอนนี้']) expect(top()).toContain(words)
+  for (const words of ['ยกเลิกราคาปลีก ที่ตั้งล่วงหน้าไว้ให้เริ่ม 1 ก.พ. 2570 00:00', 'เลิกใช้ราคาซื้อตั้งแต่ 3 แผง', 'หน่วย แผง = 10 เม็ด', 'ตั้งราคาปลีก: แผงละ 99.00 บาท', 'มีผลตั้งแต่ 25 ธ.ค. 2569 09:00', 'โดย สมมติ เจ้าของ เมื่อ 24 ธ.ค. 2569 14:05', 'ชื่อหน่วยเป็นชื่อที่ใช้อยู่ตอนนี้']) expect(top()).toContain(words)
   await push('ดูเพิ่ม')
   expect(top()).toContain('ที่เห็นยังไม่ครบ')
   await push('ลองใหม่')
   expect(asked.filter((path) => path.startsWith(history))).toEqual([history, `${history}?before=94`, `${history}?before=94`])
   for (const words of ['ตั้งราคาปลีก: แผงละ 120.50 บาท', 'เลิกใช้หน่วยนี้แล้ว', 'โดย ไม่ทราบ', 'ไม่มีรายการเก่ากว่านี้']) expect(top()).toContain(words)
+})
+
+test('PRD-08/S24 PRD-08/S22 to stop a price or take one back is said the same way, and is not sent again by itself', async () => {
+  await open()
+  replies[strip] = ['no answer']
+  await push('เลิกใช้ราคาสมาชิก: แผง')
+  await push('เลิกใช้ราคานี้')
+  expect([sent.length, top().includes('ไม่ทราบว่าบันทึกราคาแล้วหรือยัง'), top().includes('ที่คุณส่งไป: เลิกใช้ราคาสมาชิก')]).toEqual([1, true, true])
+  await push('โหลดราคาตอนนี้')
+  replies[`${strip}/cancel`] = [changed]
+  await push('ยกเลิกราคาปลีก ที่จะเริ่ม 1 ก.พ. 2570 00:00: แผง')
+  await push('ยกเลิกราคาล่วงหน้า')
+  expect([sent.length, dialogs().length, top().includes('มีคนแก้ไปก่อน'), top().includes('ที่คุณส่งไป: ยกเลิกราคาปลีก')]).toEqual([2, 1, true, true])
 })
