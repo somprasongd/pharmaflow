@@ -67,8 +67,19 @@ func LicenseOf(ctx context.Context, r db.Reader, supplier int64) (Standing, erro
 	return Standing{LicenseStatus(row.LicenseStatus), row.IsRetired}, err
 }
 
-// statuses are those that each filter of the list shows.
+// statuses are those that each filter of the list shows. The pending work counts the same ones.
 var statuses = map[purchaseapi.LicenseFilter][]string{
 	purchaseapi.FilterIncomplete: {string(LicenseMissing), string(LicenseExpiryUnknown)},
 	purchaseapi.FilterExpired:    {string(LicenseExpired)},
+}
+
+// CountLicenseIncomplete is how many suppliers in use have no licence, or none that is known to hold and one without its
+// last day.
+func CountLicenseIncomplete(ctx context.Context, r db.Reader) (int64, error) {
+	return purchasedb.New(r).CountSuppliers(ctx, statuses[purchaseapi.FilterIncomplete])
+}
+
+// CountLicenseExpired is how many suppliers in use have only licences that have expired.
+func CountLicenseExpired(ctx context.Context, r db.Reader) (int64, error) {
+	return purchasedb.New(r).CountSuppliers(ctx, statuses[purchaseapi.FilterExpired])
 }

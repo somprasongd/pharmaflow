@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
 	"github.com/somprasongd/pharmaflow/internal/modules/report"
 )
 
@@ -18,4 +19,8 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ManageShop, "enable-unverified"}, Count: org.CountUnconfirmed}, // both, as saving an answer needs
 	{Kind: "topic.needs_pharmacist", Title: "เรื่องที่ร้านเปิดใช้แต่ยังไม่มีคนยืนยัน บันทึกคำตอบด้วย PIN เภสัชกร", OpenAt: "/settings/shop#topics",
 		Needs: []org.Right{org.ManageShop}, Count: org.CountUnconfirmedClinical},
+	{Kind: "supplier.license_incomplete", Title: "ผู้ขายที่ไม่มีเลขใบอนุญาต หรือไม่ทราบวันหมดอายุ", OpenAt: "/stock/suppliers?license=incomplete",
+		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseIncomplete},
+	{Kind: "supplier.license_expired", Title: "ผู้ขายที่ใบอนุญาตหมดอายุ", OpenAt: "/stock/suppliers?license=expired",
+		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseExpired},
 }
