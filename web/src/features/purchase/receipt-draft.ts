@@ -2,6 +2,7 @@ import type { FieldProblem, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptU
 import { countOf, same } from '@/ui/answers'
 import { formatDate, isDay } from '@/ui/dates'
 import { bahtOf, satangOf } from '@/ui/money'
+import { codeOf } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { asKept } from './supplier-forms'
 
@@ -42,7 +43,7 @@ export const draftOf = (d: GoodsReceiptDetails): ReceiptDraft => ({
 })
 
 /** Said under a text that may be right all the same. */
-export const codeHint = (typed: string) => (/^\d{12,14}$/.test(typed.trim()) ? 'ยาวเท่าเลขบาร์โค้ด ดูว่าไม่ได้ยิงผิดช่อง' : undefined)
+export const codeHint = (typed: string) => (/^\d{12,14}$/.test(codeOf(typed)) ? 'ยาวเท่าเลขบาร์โค้ด ดูว่าไม่ได้ยิงผิดช่อง' : undefined)
 const words = (typed: string) => asKept('', typed) || null
 
 /** What to send, and what cannot be sent as it was typed. The fields have the names of the server. */
@@ -51,7 +52,7 @@ export function detailsOf(draft: ReceiptDraft): { details: GoodsReceiptDetails; 
   const read = (as: (typed: string) => number | null | undefined, most: number, message: string) => (field: string, typed: string) => {
     const value = as(typed)
     // The server refuses too much. This says why it may be so much, also when the digits stand after another number.
-    const isCode = /\d{8}$/.test(typed.trim()) && (value === undefined || (value ?? 0) > most || typed.trim().startsWith('0'))
+    const isCode = /\d{8}$/.test(codeOf(typed)) && (value === undefined || (value ?? 0) > most || typed.trim().startsWith('0'))
     if (value === undefined || isCode) wrong.push({ field: `details.${field}`, message: isCode ? 'น่าจะเป็นเลขบาร์โค้ด ลบแล้วใส่ค่าของช่องนี้ และยิงกล่องอีกครั้ง' : message })
     return value ?? null
   }

@@ -1,0 +1,70 @@
+import { useRef, useState, type KeyboardEvent as KeyPressed } from 'react'
+import { flushSync } from 'react-dom'
+import { isLikeBarcode } from './answers'
+import { quickestPerson } from './dialog'
+import { usePaused } from './use-paused'
+
+// A scanner presses the keys of an English keyboard. When the computer is set to Thai, other letters come of the same keys.
+
+// Thai Kedmanee as Windows has it (kbdth0.dll, th-t-k0-windows in CLDR 38) and macOS (Thai.keylayout, th-t-k0-osx). They only
+// differ in - and _: Windows has them on 3 and `, macOS the other way round. No barcode has a `, so both are a 3 here.
+const layouts: [english: string, thai: string][] = [
+  ['1234567890-=', 'ๅ/-ภถุึคตจขช'], ['3', '_'], ['qwertyuiop[]\\', 'ๆไำพะัีรนยบลฃ'], ["asdfghjkl;'", 'ฟหกดเ้่าสวง'], ['zxcvbnm,./', 'ผปแอิืทมใฝ'],
+  // With Shift.
+  ['!@#$%^&*()_+', '+๑๒๓๔ู฿๕๖๗๘๙'], ['QWERTYUIOP{}|', '๐"ฎฑธํ๊ณฯญฐ,ฅ'], ['ASDFGHJKL:"', 'ฤฆฏโฌ็๋ษศซ.'], ['ZXCVBNM<>?', '()ฉฮฺ์?ฒฬฦ'],
+]
+const keyOf = new Map(layouts.flatMap(([english, thai]) => [...thai].map((letter, i) => [letter, english[i] ?? ''] as const)))
+
+/** The last digit of a barcode says whether the others are right. */
+const isChecked = (code: string) => [...code].toReversed().reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0
+
+/** A code that is not all digits. In small letters it may be a word. */
+export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d./_-]{4,}[A-Z\d]$/.test(code)
+
+/**
+ * What the scanner read, when what stands there came of a Thai keyboard and is surely a code. Otherwise what stands there: it
+ * may be a word. isScan: it came faster than a person types, or the field takes nothing but codes.
+ */
+export function codeOf(typed: string, isScan = false) {
+  const text = typed.trim()
+  const code = [...text].map((letter) => keyOf.get(letter) ?? ' ').join('')
+  const isSure = isScan ? /^\d{6,}$/.test(code) || isLetterCode(code) : isLikeBarcode(code) && !code.includes(' ') && isChecked(code)
+  return isSure ? code : text
+}
+
+export type Keys = { text: string; at: number }
+export const noKeys: Keys = { text: '', at: -Infinity }
+/** The keys that came so fast after each other that no person typed them, with this one. */
+export function keysWith(last: Keys, { key, timeStamp: at, ctrlKey, metaKey, altKey }: KeyboardEvent): Keys {
+  if (key === 'Shift') return last // it belongs to the capital letter after it
+  if (key.length > 1 || ctrlKey || metaKey || altKey) return { text: '', at }
+  return { text: (at - last.at < quickestPerson ? last.text : '') + key, at }
+}
+
+/**
+ * For a field to scan in, and to search in by typing. After an Enter the next scan takes the place of what stands there.
+ * onEnter: true when it took the code, and the field is empty again. isWords: nobody scans in it.
+ */
+export function useScanField({ onEnter, isWords }: { onEnter?: (code: string) => boolean; isWords?: boolean } = {}) {
+  const [typed, setTyped] = useState('')
+  const keys = useRef(noKeys)
+  const paused = usePaused(typed)
+  const q = isWords ? paused : codeOf(paused)
+  // Not every scanner ends with Enter.
+  if (q !== paused && paused === typed.trim()) setTyped(q)
+
+  function onKeyDown({ nativeEvent: event, currentTarget: input }: KeyPressed<HTMLInputElement>) {
+    const last = keys.current
+    keys.current = keysWith(last, event)
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const text = input.value.trim()
+    const isScan = event.timeStamp - last.at < quickestPerson && last.text.trim() === text
+    const code = isWords ? text : codeOf(text, isScan)
+    const isTaken = !!onEnter?.(code)
+    // At once, so that the next scan does not follow this one.
+    flushSync(() => setTyped(isTaken ? '' : code))
+    if (!isTaken && !isWords) input.select()
+  }
+  return { q, typed, setTyped, onKeyDown }
+}

@@ -10,13 +10,13 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { useScanField } from '@/ui/scan'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
 import { filtersIn, searchOf, type Filters } from './product-filters'
-import { usePaused } from './queries'
 import { SellStatus } from './sell-status'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
@@ -33,8 +33,7 @@ type ProductsPageProps = {
 
 /** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
 export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, onSearch }: ProductsPageProps) {
-  const [typed, setTyped] = useState('')
-  const q = usePaused(typed)
+  const { q, typed, setTyped, onKeyDown } = useScanField()
   const [own, setOwn] = useState('')
   const filters = filtersIn(search ?? own)
   const { kind, status, unchecked } = filters
@@ -93,7 +92,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
     <Page title={title}>
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
-        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.select() /* the next scan takes its place */ }} />
+        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={(next) => filter({ kind: next })} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => filter({ status: next as Filters['status'] })} />
       </div>

@@ -321,3 +321,19 @@ test('PRD-05/S16 a scan in the search finds the product, and only a number that 
   await look('20000000')
   expect([document.body.textContent.includes('ยังไม่ได้ผูก'), document.body.textContent.includes('ไม่ทราบว่าเลขนี้ผูกกับสินค้าใด')]).toEqual([false, true])
 })
+
+test('PRD-05/S21 with a Thai keyboard the code is bound as the scanner read it, also with the focus elsewhere', async () => {
+  await open()
+  await push('ยิงบาร์โค้ด: แผง')
+  await scan('/จจจจจจจจจจ//')
+  await settle()
+  button('เสร็จแล้ว').focus()
+  replies['/api/products/1/units/11/barcodes'] = [refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'barcode', message: 'เลขบาร์โค้ดไม่ถูกต้อง' }] }), taken({ productId: 1, tradeName: 'Sommut', unit: 'กล่อง' })]
+  await scan('ญโฤขจจจๅ/-')
+  await settle()
+  expect([field(code).value, isSelected(field(code)), errorAt(code)]).toEqual(['PFA-000123', true, 'เลขบาร์โค้ดไม่ถูกต้อง'])
+  field(code).value = ''
+  await scan('/จจจจจจจจจจ-ต')
+  await settle()
+  expect([top().includes('ยังไม่ได้ผูก 2000000000039'), sent.map(({ body }) => body.barcode)]).toEqual([true, ['2000000000022', 'PFA-000123', '2000000000039']])
+})

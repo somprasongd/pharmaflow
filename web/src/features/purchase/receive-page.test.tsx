@@ -685,3 +685,159 @@ test('BUY-01/S25 what was typed during a save is sent once more after the page c
   expect(changes()).toHaveLength(2)
   expect(receipts[0]?.details.lines[0]?.lotNo).toBe('MADE-UP-L3')
 })
+
+/** What the same keys give when the computer is set to Thai. */
+const inThai = (code: string) => [...code].map((key) => ({ 0: 'จ', 1: 'ๅ', 2: '/', 3: '-', 9: 'ต', A: 'ฤ', F: 'โ', P: 'ญ', '-': 'ข' })[key] ?? key).join('')
+const search = 'ยิง Barcode หรือค้นสินค้าที่มีในร้าน'
+/** Holds back the answer about the next box. */
+function heldAnswer() {
+  let give: ((reply: Reply) => void) | undefined
+  const held = new Promise<Reply>((done) => { give = done });
+  (replies['GET /api/barcode'] ??= []).push(held)
+  return async (reply: Reply = found({})) => { give?.(reply); await settle() }
+}
+
+test.each([['จำนวนซื้อ', '10'], ['ยอดรวมบรรทัด', '100.00'], ['ยอดท้ายบิลผู้ขาย', ''], [search, '']])('BUY-01/S38 with a Thai keyboard a box is scanned in %s', async (label, was) => {
+  begin(bill())
+  await open('?draft=1')
+  field(label).focus()
+  await gun(inThai('2000000000022'))
+  expect([field(label).value, fields('จำนวนซื้อ').map((each) => each.value)]).toEqual([was, ['10', '']])
+  field(label).focus()
+  await gun(inThai('2000000000039'))
+  expect([field(label).value, text()?.includes('เลข 2000000000039 ไม่มีในร้าน')]).toEqual([was, true])
+  await saved()
+  expect(receipts[0]?.details.lines).toMatchObject([{ qty: 10, lineTotal: 10000 }, { ...box, qty: null }])
+})
+
+test('BUY-01/S38 with a Thai keyboard: nowhere, a code with letters, a word and the wrong field', async () => {
+  begin(bill())
+  await open('?draft=1')
+  await gun(inThai('2000000000022'))
+  expect(fields('จำนวนซื้อ')).toHaveLength(2)
+  for (const code of ['PFA-000123', inThai('PFA-000123')]) {
+    replies['GET /api/barcode'] = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: [{ field: 'code', message: 'เลขบาร์โค้ดไม่ถูกต้อง' }] } }]
+    field('จำนวนซื้อ').focus()
+    await gun(code)
+    expect([field('จำนวนซื้อ').value, text()?.includes('PFA-000123: เลขบาร์โค้ดไม่ถูกต้อง')]).toEqual(['10', true])
+    await push('ดูแล้ว: PFA-000123')
+  }
+  field(search).focus()
+  await gun('ยาแก้ไอ')
+  expect(field(search).value).toBe('ยาแก้ไอ')
+  for (const label of ['Lot', 'เลขที่บิลผู้ขาย']) {
+    await type(label, '')
+    expect(text()).not.toContain('ยาวเท่าเลขบาร์โค้ด')
+    field(label).focus()
+    await gun(inThai('2000000000022'))
+    expect(text()).toContain('ยาวเท่าเลขบาร์โค้ด')
+    await type(label, '')
+  }
+  await type('แถม', inThai('2000000000022'))
+  expect(text()).toContain('น่าจะเป็นเลขบาร์โค้ด')
+})
+
+test('BUY-01/S39 a box without an answer yet holds back the last check, also one that came during it', async () => {
+  begin(bill())
+  await open('?draft=1')
+  const answerBox = heldAnswer()
+  await gun('2000000000022')
+  expect([isOff(check), text()?.includes('รอคำตอบของกล่องที่ยิง 1 กล่อง')]).toEqual([true, true])
+  await answerBox()
+  await type('จำนวนซื้อ', '1', 1)
+  await type('แถม', '0', 1)
+  await saved()
+
+  let look: ((reply: Reply) => void) | undefined
+  replies['GET /api/goods-receipts/1'] = [new Promise<Reply>((done) => { look = done })]
+  await push(check)
+  const answerLate = heldAnswer()
+  await gun('2000000000022')
+  look?.(answer(new URL('http://shop.test/api/goods-receipts/1'), undefined, null))
+  await settle()
+  expect(dialog()).toBeUndefined()
+  await answerLate()
+  expect(fields('จำนวนซื้อ')).toHaveLength(3)
+  await type('จำนวนซื้อ', '2', 2)
+  await type('แถม', '0', 2)
+  await saved()
+  await push(check)
+  await push('รับเข้า 3 บรรทัด')
+  expect([confirmed, receipts[0]?.details.lines.map(({ qty }) => qty)]).toEqual([[1], [10, 1, 2]])
+})
+
+test('BUY-01/S39 a line that is not saved is never left out of what is confirmed', async () => {
+  begin(bill())
+  await open('?draft=1')
+  await push(check)
+  await type('Lot', 'MADE-UP-L9')
+  await push('รับเข้า 1 บรรทัด')
+  expect([confirms(), dialog()]).toEqual([[], undefined])
+})
+
+test('BUY-01/S39 BUY-01/S40 a box that nobody knows is scanned again or seen, and each warning stays', async () => {
+  begin(bill())
+  await open('?draft=1')
+  replies['GET /api/barcode'] = ['no answer', found({ isConfirmed: false })]
+  await gun('2000000000039')
+  await gun('2000000000022')
+  await type('จำนวนซื้อ', '1', 1)
+  await type('แถม', '0', 1)
+  await type(search, 'Made-up')
+  await saved()
+  await push('Made-up A')
+  expect(text()).toContain('ไม่ทราบว่าเลข 2000000000039 คือสินค้าใด')
+  expect(text()).toContain('ยังไม่มีใครยืนยันเลข 2000000000022 กับกล่องจริง')
+  await push('เอาบรรทัด 3. Made-up A ออก')
+  await saved()
+  expect([isOff(check), text()?.includes('มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')]).toEqual([true, true])
+  await gun('2000000000039')
+  expect([isOff(check), text()?.includes('ไม่ทราบว่าเลข'), text()?.includes('เลข 2000000000039 ไม่มีในร้าน')]).toEqual([false, false, true])
+  await push('ดูแล้ว: 2000000000022')
+  expect([text()?.includes('ยังไม่มีใครยืนยันเลข'), text()?.includes('เลข 2000000000039 ไม่มีในร้าน')]).toEqual([false, true])
+})
+
+test('BUY-01/S39 whoever leaves before the answers finds the line and the warning', async () => {
+  begin(bill())
+  await open('?draft=1')
+  const [first, second] = [heldAnswer(), heldAnswer()]
+  await gun('2000000000022')
+  await gun('2000000000039')
+  await push('ดูร่างทั้งหมด')
+  await first()
+  await second({ status: 404, body: { code: 'barcode_not_found', message: 'ไม่พบ' } })
+  await saved()
+  await push('สมมติ ค้าส่ง')
+  expect([fields('จำนวนซื้อ').length, text()?.includes('เลข 2000000000039 ไม่มีในร้าน'), receipts[0]?.details.lines.length]).toEqual([2, true, 2])
+})
+
+test.each<[string, () => Promise<unknown> | void, () => HTMLElement]>([
+  ['types on', () => strike(['7'], 300), () => field('แถม')],
+  ['goes to another field', () => field('Lot').focus(), () => field('Lot')],
+  ['does nothing', () => {}, () => field('จำนวนซื้อ', 1)],
+])('BUY-01/S41 the answer comes late and the person %s', async (_, meanwhile, place) => {
+  begin(bill())
+  await open('?draft=1')
+  field('แถม').focus()
+  const answerBox = heldAnswer()
+  await gun('2000000000022')
+  await act(async () => { await meanwhile() })
+  await answerBox()
+  expect(fields('จำนวนซื้อ')).toHaveLength(2)
+  expect(document.activeElement).toBe(place())
+})
+
+test.each([[20, 'พบ 20 รายการ'], [21, 'แสดง 20 รายการแรก ยังมีอีก']])('BUY-01/S42 of %i that were found it says: %s', async (count, words) => {
+  begin(bill({ supplierId: null }))
+  await open('?draft=1')
+  const some = Array.from({ length: count }, (_, i) => ({ id: i + 1, tradeName: `Made-up ${i}`, name: `สมมติ ${i}` }))
+  replies['GET /api/products'] = [{ status: 200, body: { products: some } }]
+  replies['GET /api/suppliers'] = [{ status: 200, body: { suppliers: some } }]
+  for (const [label, typed] of [[search, 'Made-up'], ['ค้นผู้ขายด้วยชื่อ', 'สมมติ']] as const) {
+    await type(label, typed)
+    await settle(400)
+    await settle()
+    const list = [...document.querySelectorAll('ul')].find((each) => each.getAttribute('aria-label') === `ผลของ ${label}`)
+    expect([list?.children.length, list?.parentElement?.textContent?.includes(words)]).toEqual([20, true])
+  }
+})
