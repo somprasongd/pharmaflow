@@ -94,12 +94,17 @@ func TestTraceOfAShop(t *testing.T) {
 		t.Errorf("SYS-06/S36 a revoked device: %s", got)
 	}
 
+	signIn(t, s, "", form1(func(f *deviceForm) { f.name = ptr("เครื่องสาม") }))
+	if got, _, _ := strings.Cut(traceOf(t, s, who, about(orgapi.TraceKindDevice)), "\n"); !strings.Contains(got, `{"after":"สมมติ เจ้าของ","before":null,"isKept":true,"label":"เข้าใช้ด้วยบัญชีของ","type":"text"}`) {
+		t.Errorf("SYS-06/S36 the name of a person, not the number: %s", got)
+	}
+
 	// Numbers that are nowhere else, to look for in the answer.
 	exec(t, owner, "update platform.audit_log set write_id = write_id + 7770000; alter table platform.audit_log alter column id restart with 8880000; alter table org.staff_permission alter column id restart with 9990000")
 	must(change(t, s, who, helper, rights(true, "refund", "sell")))
 	out, err := s.trace(t.Context(), who, orgapi.ListTraceParams{})
 	text, _ := json.Marshal(out)
-	if err != nil || len(out.Saves) != 7 || regexp.MustCompile(`777\d{4}|888\d{4}|999\d{4}`).Match(clock.ReplaceAll(text, nil)) {
+	if err != nil || len(out.Saves) != 8 || regexp.MustCompile(`777\d{4}|888\d{4}|999\d{4}`).Match(clock.ReplaceAll(text, nil)) {
 		t.Errorf("SYS-06/S36 a number of the database is in %s %v", text, err)
 	}
 

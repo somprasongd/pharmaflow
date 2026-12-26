@@ -16,6 +16,7 @@ import { Devices } from './devices'
 import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { card, NoRight, ShopForms } from './shop-page'
+import { Trace } from './trace'
 
 function useSettings() {
   const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getGetSettingsQueryKey(), 'forms'], queryFn: () => loaded(getSettings(inTime())), retry: false, networkMode: 'always' })
@@ -26,6 +27,15 @@ function useSettings() {
 
 const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => each.key === key)
 
+type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'trace'
+const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
+  { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'theme'] },
+  { id: 'sale', title: 'การขาย', holds: ['lock'] },
+  { id: 'devices', title: 'เครื่องขาย', holds: ['devices'] },
+  { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
+  { id: 'trace', title: 'ร่องรอยการใช้งาน', holds: ['trace'] },
+]
+
 export function SettingsPage({ title }: { title: string }) {
   const { settings, problem, onReload } = useSettings()
   const [typed, setTyped] = useState('')
@@ -33,12 +43,14 @@ export function SettingsPage({ title }: { title: string }) {
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, mode: !!settings }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, mode: !!settings, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
+  const found = tabs.filter(({ holds }) => holds.some(shows))
+  const current = found.some(({ id }) => id === picked) ? picked : found[0]?.id
   const theme = storedOf('theme')
-  const sections: { id: string; title: string; holds: SettingId[]; content: ReactNode }[] = [
-    { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'theme'], content: (
+  const contents: Record<TabId, ReactNode> = {
+    shop: (
       <>
         <ShopForms shows={shows} />
         {theme && (
@@ -49,8 +61,8 @@ export function SettingsPage({ title }: { title: string }) {
           </Card>
         )}
       </>
-    ) },
-    { id: 'sale', title: 'การขาย', holds: ['lock'], content: (
+    ),
+    sale: (
       <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
         {lockTimes.map(({ key, label, options }) => {
           const now = storedOf(key)
@@ -61,16 +73,17 @@ export function SettingsPage({ title }: { title: string }) {
           )
         })}
       </Card>
-    ) },
-    { id: 'devices', title: 'เครื่องขาย', holds: ['devices'], content: (
+    ),
+    devices: (
       <Card title="เครื่องขาย" isHidden={!shows('devices')} about="ทุกเครื่องของสาขานี้ เครื่องหาย ถูกขโมย หรือเลิกใช้แล้ว ให้เพิกถอน · เพิ่มเครื่องโดยเปิดโปรแกรมที่เครื่องใหม่แล้วเข้าใช้ร้าน"><Devices /></Card>
-    ) },
-    { id: 'device', title: 'เครื่องนี้', holds: ['mode'], content: (
+    ),
+    device: (
       <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
-    ) },
-  ]
-  const found = sections.filter(({ holds }) => holds.some(shows))
-  const current = found.some(({ id }) => id === picked) ? picked : found[0]?.id
+    ),
+    trace: (
+      <Card title="ร่องรอยการใช้งาน" isHidden={!shows('trace')} about="ใครแก้อะไรในสาขานี้ เมื่อไร จากอะไรเป็นอะไร ใหม่สุดอยู่บน · แก้และลบไม่ได้"><Trace isOpen={current === 'trace'} /></Card>
+    ),
+  }
   return (
     <Page title={title}>
       <div className="w-full max-w-md"><TextField label="ค้นหาค่าตั้ง" type="search" autoComplete="off" placeholder="เช่น vat, ล็อกจอ, มืด" value={typed} onChange={setTyped} /></div>
@@ -78,7 +91,7 @@ export function SettingsPage({ title }: { title: string }) {
       {mayNot && <NoRight />}
       <div role="status" className="empty:hidden">{settings && found.length === 0 && <Empty>ไม่พบค่าตั้งที่ตรงกับ “{typed.trim()}” ลองคำอื่น</Empty>}</div>
       {/* Those that are not found stay too, with what somebody typed in them. */}
-      <Tabs label="หมวดของค่าตั้ง" tabs={sections.filter(({ holds }) => holds.some((id) => has[id])).map((each) => ({ ...each, isHidden: !found.includes(each) }))} value={current} onChange={setPicked} />
+      <Tabs label="หมวดของค่าตั้ง" tabs={tabs.filter(({ holds }) => holds.some((id) => has[id])).map((each) => ({ ...each, content: contents[each.id], isHidden: !found.includes(each) }))} value={current} onChange={setPicked} />
     </Page>
   )
 }
