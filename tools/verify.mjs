@@ -311,7 +311,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   const weaker = [...new Set([...weakened(parseDiff(diff)), ...old.weakened])]
   needs.risk = higher(needs.risk, old.risk)
   const { screens } = needs
-  log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันชุดเต็ม' : 'รันเฉพาะที่กระทบ'}`)
+  log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันทุกด่าน' : 'รันเฉพาะที่กระทบ'}`)
   const result = await pass(root, change, gatesFor(root, change, needs, remember, does), { risk: needs.risk, full: needs.full, screens, screensTested: false, weakened: weaker }, log, remember)
   if (screens.all.length || screens.smoke.length) {
     log(`\nหน้าจอที่กระทบ ยังไม่มีการทดสอบหน้าจออัตโนมัติ ต้องเปิดดูเอง:${screens.all.length ? ` ครบ: ${screens.all.join(', ')}` : ''}${screens.smoke.length ? ` เส้นทางหลัก: ${screens.smoke.join(', ')}` : ''}`)

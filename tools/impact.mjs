@@ -154,7 +154,7 @@ export function readGoPackages(root) {
   return found
 }
 
-const isIn = (name, f) => name === f || f.startsWith(`${name.replace(/\/$/, '')}/`)
+const isIn = (name, f) => name === f || name === '.' || f.startsWith(`${name.replace(/\/$/, '')}/`)
 /** Whether a test in Go names the file, or a folder that it is in. */
 export const namedInGo = (packages) => (f) => [...packages.values()].some(({ names }) => [...names].some((n) => isIn(n, f)))
 
@@ -171,12 +171,14 @@ export function goPackages(changed, packages) {
   for (const f of changed) {
     const readers = [...packages].filter(([dir, { names }]) => !namesItsOwn.includes(dir) && [...names].some((n) => isIn(n, f))).map(([dir]) => dir)
     readers.forEach((dir) => seen.add(dir))
+    // What every Go test is built or run with, whoever else names it.
+    if (/^go\.(mod|sum)$|^tools\/(test|go-results)\.mjs$/.test(f)) return 'all'
     // The tools have tests of their own, and what the web shows is not in a Go test: they serve files of their own.
     if (/^tools\//.test(f) || (isWeb(f) && !f.endsWith('.go'))) continue
     const own = isDoc(f) ? undefined : packageOf(f, packages)
     if (own && f.endsWith('_test.go')) seen.add(own)
     else if (own) code.add(own)
-    else if (!readers.length && !isDoc(f) && !isOrders(f) && !knownToOthers(f)) return 'all'
+    else if (![...packages.values()].some(({ names }) => [...names].some((n) => n !== '.' && isIn(n, f))) && !isDoc(f) && !isOrders(f) && !knownToOthers(f)) return 'all'
   }
   const reached = callersOf(code, new Map([...packages].map(([dir, p]) => [dir, [...p.code]])))
   for (const [dir, { tests }] of packages) if (reached.has(dir) || [...tests].some((p) => reached.has(p))) seen.add(dir)

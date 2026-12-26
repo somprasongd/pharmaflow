@@ -69,7 +69,12 @@ test('gate/S51 only the Go packages that a change can reach are tested', () => {
   assert.equal(goOf('docs/rights.md'), 'stock', 'a document that a test names')
   assert.equal(goOf('test/cases/a.json'), 'stock', 'a file in a folder that a test names')
   assert.equal(goOf('docs/a.md', 'web/src/a.tsx', 'tools/run.mjs', 'CLAUDE.md', '.golangci.yml', 'tools/boundaries/boundaries.go'), '')
-  for (const file of ['go.mod', 'compose.yaml', 'Makefile', 'something/new.txt', 'internal/gone/a.go']) assert.equal(goOf(file, 'docs/a.md'), 'all', file)
+  for (const file of ['go.mod', 'tools/test.mjs', 'compose.yaml', 'Makefile', 'something/new.txt', 'internal/gone/a.go']) assert.equal(goOf(file, 'docs/a.md'), 'all', file)
+})
+
+test('gate/S51 a test that reads the whole repository runs after every change, and hides nothing', () => {
+  const packages = new Map([...goCode, ['internal/all', { code: new Set(), tests: new Set(), names: new Set(['.', 'go.mod']) }]])
+  assert.deepEqual([['docs/a.md'], ['go.mod'], ['something/new.txt']].map((f) => goPackages(f, packages)), [['internal/all'], 'all', 'all'])
 })
 
 test('gate/S51 the packages are read from the code of this repo, for both systems and with the files that tests name', (t) => {

@@ -174,7 +174,7 @@ test('gate/S25 every web test runs again after a change in a file that a web tes
     r.git('checkout', '--quiet', '.')
     r.git('clean', '--quiet', '-d', '--force')
   }
-  for (const file of ['docs/named.md', 'internal/named.go', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
+  for (const file of ['docs/named.md', 'internal/named.go', 'tools/web-tests.mjs', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
 })
 
 test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
