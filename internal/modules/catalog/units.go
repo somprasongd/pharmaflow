@@ -157,7 +157,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 		if err := next.save(); err != nil {
 			return err
 		}
-		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, CheckAgain: next.holds && notPharmacist != nil, By: who.Staff})
+		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, Holds: next.holds, MayClassify: notPharmacist == nil, By: who.Staff})
 	})
 }
 

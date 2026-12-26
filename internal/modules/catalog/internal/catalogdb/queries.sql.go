@@ -749,21 +749,27 @@ func (q *Queries) MoveBarcodes(ctx context.Context, arg MoveBarcodesParams) erro
 
 const nextVersion = `-- name: NextVersion :exec
 update catalog.product p set
-  checked_by = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_by end,
-  checked_at = case when not ($1::boolean and p.kind is not distinct from 'drug') then p.checked_at end,
-  version = p.version + 1, updated_at = now(), updated_by = $2::bigint where p.id = $3
+  checked_by = case when not $1::boolean or p.kind is distinct from 'drug' or ($2::boolean and p.checked_by = $3::bigint) then p.checked_by end,
+  checked_at = case when not $1::boolean or p.kind is distinct from 'drug' or ($2::boolean and p.checked_by = $3::bigint) then p.checked_at end,
+  version = p.version + 1, updated_at = now(), updated_by = $3::bigint where p.id = $4
 `
 
 type NextVersionParams struct {
-	CheckAgain bool
-	By         int64
-	ID         int64
+	Holds       bool
+	MayClassify bool
+	By          int64
+	ID          int64
 }
 
-// Of a product whose units or barcodes change, so a form that somebody has open does not save over it. check_again: what a
-// pharmacist confirmed of a drug does not hold any more, but it is sold as before.
+// Of a product whose units or barcodes change, so a form that somebody has open does not save over it. holds: it changes what
+// a pharmacist confirmed with a drug. That stays only when the same person changes it and may still classify. It is sold as before.
 func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error {
-	_, err := q.db.Exec(ctx, nextVersion, arg.CheckAgain, arg.By, arg.ID)
+	_, err := q.db.Exec(ctx, nextVersion,
+		arg.Holds,
+		arg.MayClassify,
+		arg.By,
+		arg.ID,
+	)
 	return err
 }
 

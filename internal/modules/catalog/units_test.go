@@ -152,6 +152,14 @@ func TestUnitsOfACheckedDrug(t *testing.T) {
 	try("a pharmacist changes the factor", got, checked)
 	_, got = saveUnit(t, s, pharmacist, id, unit, "แผงเล็ก", 12)
 	try("a pharmacist changes the name", got, checked)
+	exec(t, d.Owner, "insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ เภสัชอีกคน', 'MADE-UP-5'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'pharmacist')")
+	other := db.Actor{Shop: 1, Staff: 5}
+	_, got = saveUnit(t, s, other, id, unit, "แผงกลาง", 12)
+	try("another pharmacist changes the name", got, unchecked) // who confirmed it never saw that
+	try("and confirms it", change(t, s, other, id, true, func(*details) {}), checked)
+	_, got = saveUnit(t, s, other, id, unit, "แผงเล็ก", 12)
+	try("then changes it", got, checked)
+	again()
 	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
 	try("sent again", got, checked)
 	_, got = saveUnit(t, s, owner, id, unit, "กล่องเล็ก", 12)
@@ -294,9 +302,9 @@ func TestRetireFromAnOldPage(t *testing.T) {
 	twelve, _ := saveUnit(t, s, owner, id, ten, "แผง", 12)
 	fourteen, _ := saveUnit(t, s, owner, id, twelve, "แผง", 14)
 	if got := said(s.retireUnit(t.Context(), owner, id, ten, version)); got != "changed" || shownUnits(t, s, owner, id) != "เม็ด 1, แผง 14" {
-		t.Errorf("PRD-04/S20 %s, and the units are %s", got, shownUnits(t, s, owner, id))
+		t.Errorf("PRD-04/S21 %s, and the units are %s", got, shownUnits(t, s, owner, id))
 	}
 	if last, first := retire(t, s, owner, id, fourteen), said(s.retireUnit(t.Context(), owner, id, ten, version)); last != "<nil>" || first != "<nil>" {
-		t.Errorf("PRD-04/S20 none is left: %s %s", last, first)
+		t.Errorf("PRD-04/S21 none is left: %s %s", last, first)
 	}
 }

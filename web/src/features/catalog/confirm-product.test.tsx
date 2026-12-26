@@ -2,13 +2,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { CannotSell, Product, ProductChange, ProductDetails } from '@/api/api.gen.schemas'
+import type { CannotSell, Product, ProductChange, ProductDetails, ProductUnit } from '@/api/api.gen.schemas'
 import { click, find, mount } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 
 // Every product, ingredient and code here is made up.
 type Reply = { status: number; body?: unknown } | 'no answer'
 let product: Product
+/** undefined: they cannot be loaded. */
+let units: ProductUnit[] | undefined
 let replies: Reply[]
 let sent: { path: string; body: ProductChange }[]
 let hold: Promise<void> | undefined
@@ -24,17 +26,20 @@ const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Prod
   id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null,
   shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
 })
+const unit = (name: string, factor: number): ProductUnit => ({ id: factor, name, factor, isBase: factor === 1, barcodes: [] })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
 
 function answer(path: string, unchecked = false): Reply {
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [{ code: 'made-up-form', nameTh: 'รูปแบบสมมติ' }], routes: [{ code: 'oral', nameTh: null }], legalClasses: [], strengthUnits: [] } }
+  if (path === '/api/products/1/units') return units ? { status: 200, body: { version: product.version, units } } : refused(500, 'internal', 'ระบบผิดพลาด')
   if (path === '/api/products/1') return { status: 200, body: product }
   return { status: 200, body: { products: unchecked && product.checkedAt ? [] : [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] } }
 }
 
 beforeEach(() => {
   product = waiting({}, 'not_confirmed')
+  units = [unit('เม็ด', 1), unit('แผง', 10), unit('กล่อง', 100)]
   replies = []
   sent = []
   hold = before = after = undefined
@@ -253,4 +258,38 @@ test('PRD-03/S34 the answer still comes when the right goes while it is sent', a
   release?.()
   await settle()
   expect(text()).toContain('ยืนยันแล้ว โดย สมมติ เภสัช')
+})
+
+const unitsSeen = () => [...(dialogs().at(-1)?.querySelectorAll('li') ?? [])].map((each) => each.textContent).filter((each) => each.includes('=') || each.includes('หน่วยฐาน'))
+test('PRD-04/S17 every unit and what it holds is seen before the name is put under it', async () => {
+  await open()
+  await push(ask)
+  expect(unitsSeen()).toEqual(['เม็ด (หน่วยฐาน)', 'แผง = 10 เม็ด', 'กล่อง = 100 เม็ด'])
+  const shown = dialogs().at(-1)?.textContent ?? ''
+  expect(shown.indexOf('กล่อง = 100 เม็ด')).toBeLessThan(shown.indexOf('รู้ตัวยาแค่ไหน'))
+})
+
+test('PRD-04/S17 while nobody knows the units, nobody can confirm', async () => {
+  units = undefined
+  await open()
+  expect([text().includes('ไม่ทราบหน่วยและบาร์โค้ดของสินค้านี้'), text().includes('ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วย'), button(ask).disabled]).toEqual([true, true, true])
+  await push(ask)
+  expect([dialogs().length, sent]).toEqual([1, []])
+  units = [unit('เม็ด', 1)]
+  await push(look)
+  await push(ask)
+  expect(unitsSeen()).toEqual(['เม็ด (หน่วยฐาน)'])
+})
+
+test('PRD-04/S17 a unit that changed after it opened is not confirmed unseen', async () => {
+  await open()
+  await push(ask)
+  before = () => { units = [unit('เม็ด', 1), unit('กล่อง', 50)]; product = { ...product, version: 4 } }
+  await push(confirm)
+  expect([sent.map(({ body }) => body.version), text().includes('ครั้งนี้จึงยังไม่ได้ยืนยัน'), dialogs().length]).toEqual([[3], true, 1])
+  before = undefined
+  await push(ask)
+  expect(unitsSeen()).toEqual(['เม็ด (หน่วยฐาน)', 'กล่อง = 50 เม็ด'])
+  await push(confirm)
+  expect(sent.at(-1)?.body.version).toBe(4)
 })

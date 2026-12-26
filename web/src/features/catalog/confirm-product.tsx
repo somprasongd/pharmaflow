@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FieldProblem, Product } from '@/api/api.gen.schemas'
+import type { FieldProblem, Product, ProductUnit } from '@/api/api.gen.schemas'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
@@ -7,7 +7,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { missingFrom } from './product-draft'
 import { Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { nameIn, useChoices } from './queries'
-import { kindOf, legalClassOf, whyNot } from './words'
+import { kindOf, legalClassOf, unitWords, whyNot } from './words'
 
 /** The words on the button that stands there instead. */
 export function missingOf({ details }: Product) {
@@ -38,12 +38,14 @@ export function confirmedWords(now: Product) {
 type ConfirmProductProps = {
   /** As it was when it opened. Just this is sent, whatever is loaded behind it. */
   seen: Product
+  /** Of the same version. Who does not know them cannot open this. */
+  units: ProductUnit[]
   onSend: () => Promise<FieldProblem[] | undefined>
   onCancel: () => void
 }
 
 /** Shows everything that the server keeps as confirmed: all but the manufacturer. It suggests nothing, and says of nothing that it is right. */
-export function ConfirmProduct({ seen, onSend, onCancel }: ConfirmProductProps) {
+export function ConfirmProduct({ seen, units, onSend, onCancel }: ConfirmProductProps) {
   const choices = useChoices().data
   const [wrong, setWrong] = useState<FieldProblem[]>([])
   const { details } = seen
@@ -61,6 +63,7 @@ export function ConfirmProduct({ seen, onSend, onCancel }: ConfirmProductProps) 
         ['ชนิด', kindOf(details)],
         ['ประเภทตามกฎหมาย', legalClassOf(details, seen.cannotSellBecause)],
       ]} />
+      <Part title="หน่วยและตัวคูณ"><ul className="flex list-disc flex-col gap-1 pl-5">{units.map((each) => <li key={each.id} className="wrap-anywhere">{unitWords(each, details.baseUnit)}</li>)}</ul></Part>
       <Part title="ตัวยา"><Ingredients of={details} /></Part>
       <List rows={[
         ['ชื่ออังกฤษ', details.tradeName],
