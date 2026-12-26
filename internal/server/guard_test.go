@@ -125,7 +125,11 @@ func TestNobodyIsSignedIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closed, _ := start(t, api.Spec)
+	closed, owner := start(t, api.Spec)
+	// An assistant has this right. Without it there is no operation with a right that this one may use.
+	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'receive-goods', false)"); err != nil {
+		t.Fatal(err)
+	}
 	for _, o := range all {
 		path := regexp.MustCompile(`:\w+`).ReplaceAllString(o.path, "1")
 		real := &client{app: New("1.2.3", d.App, fstest.MapFS{}, nil)} // as the program runs it
