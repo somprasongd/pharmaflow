@@ -30,9 +30,10 @@ const people = `drop index org.organization_only_one; insert into org.organizati
 	insert into org.shop (legal_entity_id, name) values (1, 'one'), (2, 'two'), (3, 'three');
 	insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ เจ้าของ', null), (1, 'สมมติ เภสัช', 'MADE-UP-2'), (1, 'สมมติ บริษัทอื่น', null), (2, 'สมมติ เครืออื่น', null);
 	insert into org.staff_shop (shop_id, staff_id, role) values (1, 1, 'owner'), (1, 2, 'pharmacist'), (2, 3, 'owner'), (3, 4, 'owner');
-	insert into drugref.ingredient (code, name_en) values ('ING-90001', 'Made-up A'), ('ING-90002', 'Made-up B');
+	insert into drugref.legal_class (code, name_th, rank) values ('special', 'ประเภทสมมติ 3', 4), ('unknown', 'ต้องดูทะเบียนยา', 2) on conflict do nothing;
+	insert into drugref.ingredient (code, name_en) values ('ING-90001', 'Made-up Product A'), ('ING-90002', 'Made-up Product B');
 	insert into drugref.ingredient (code, name_en, merged_into_id, merged_release_id)
-		select 'ING-90003', 'Made-up C', i.id, (select min(id) from drugref.release) from drugref.ingredient i where i.code = 'ING-90001'`
+		select 'ING-90003', 'Made-up Product C', i.id, (select min(id) from drugref.release) from drugref.ingredient i where i.code = 'ING-90001'`
 
 var (
 	owner      = db.Actor{Shop: 1, Staff: 1}
@@ -135,7 +136,7 @@ func TestAddAndReadProduct(t *testing.T) {
 	want := in
 	want.TradeName, want.GenericName, want.Manufacturer = "Made-up Tab", nil, nil
 	want.Ingredients = []catalogapi.ProductIngredient{
-		{Code: ptr("ING-90001"), Name: ptr("Made-up A"), Strength: ptr("0.5"), StrengthUnit: ptr("mg"), PerAmount: ptr("5"), PerUnit: ptr("mL")},
+		{Code: ptr("ING-90001"), Name: ptr("Made-up Product A"), Strength: ptr("0.5"), StrengthUnit: ptr("mg"), PerAmount: ptr("5"), PerUnit: ptr("mL")},
 		{Name: ptr("Made-up outside")},
 	}
 	id := add(t, s, owner, false, in)
