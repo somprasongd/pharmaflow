@@ -112,7 +112,7 @@ var (
 			insert into platform.file_loose values (repeat('c', 64), now(), now(), 1, now(), gen_random_uuid());
 			update platform.file_check set epoch = gen_random_uuid(), written = '7', busy_until = now(), started_at = now(), finished_at = now(), outcome = 'good', files = 1, loose = 1, rows_checked = 1, missing = 0, damaged = 0, unreadable = 0;`,
 		21: `insert into org.device (shop_id, code, name, created_by, revoked_at, revoked_by, revoked_reason) select shop_id, 'ZZ', name, 1, now(), 1, 'made up' from org.device where shop_id = 1 limit 1;`,
-		22: `insert into drugref.ingredient_alias (alias, ingredient_id, kind) values ('x salt', 1, 'salt');
+		23: `insert into drugref.ingredient_alias (alias, ingredient_id, kind) values ('x salt', 1, 'salt');
 			insert into drugref.dosage_form_alias (name, dosage_form) values ('x form', 'x');
 			insert into drugref.drug_registration (registration_no, trade_name, name_th, form_text, legal_class, legal_text, status, approved_on, expires_on, holder, manufacturer, country, appearance_th, pack_text, essential_list, has_detail, release_id)
 				select 'X 1', 'x', 'x', 'x', (select min(code) from drugref.legal_class), 'x', 'active', '2020-01-01', '2099-12-31', 'x', 'x', 'x', 'x', 'x', 'x', true, max(id) from drugref.release;
