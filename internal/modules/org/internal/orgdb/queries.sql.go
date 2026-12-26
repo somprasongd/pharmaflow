@@ -166,6 +166,21 @@ func (q *Queries) BeginPassword(ctx context.Context, arg BeginPasswordParams) (B
 	return i, err
 }
 
+const changePassword = `-- name: ChangePassword :exec
+select org.change_password($1::bigint, $2::text, $3::text)
+`
+
+type ChangePasswordParams struct {
+	Staff int64
+	Old   string
+	New   string
+}
+
+func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) error {
+	_, err := q.db.Exec(ctx, changePassword, arg.Staff, arg.Old, arg.New)
+	return err
+}
+
 const codesOfDay = `-- name: CodesOfDay :one
 select count(*) as made, coalesce(ceil(extract(epoch from min(c.created_at) + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours
 from org.pin_code c where c.staff_id = $1 and c.created_at > clock_timestamp() - interval '24 hours' and c.created_at <= clock_timestamp()
@@ -345,6 +360,23 @@ func (q *Queries) IdleLimits(ctx context.Context, staff *int64) ([]IdleLimitsRow
 		return nil, err
 	}
 	return items, nil
+}
+
+const isPassword = `-- name: IsPassword :one
+select org.is_password($1::bigint, $2::text)::boolean
+`
+
+type IsPasswordParams struct {
+	Staff int64
+	Hash  string
+}
+
+// Whether this is still the hash of the password of an owner. After LockPeople with that owner.
+func (q *Queries) IsPassword(ctx context.Context, arg IsPasswordParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isPassword, arg.Staff, arg.Hash)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const liftsOfDay = `-- name: LiftsOfDay :one

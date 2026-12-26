@@ -196,6 +196,10 @@ func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestOb
 	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Session, r.Body.Pin, r.Body.NewPin)
 }
 
+func (h handlers) ChangeOwnerPassword(ctx context.Context, r orgapi.ChangeOwnerPasswordRequestObject) (orgapi.ChangeOwnerPasswordResponseObject, error) {
+	return orgapi.ChangeOwnerPassword204Response{}, h.s.changePassword(ctx, CallerOf(ctx).Session, tokenOf(ctx), r.Body.Login, r.Body.Password, r.Body.NewPassword)
+}
+
 func (h handlers) SetPin(ctx context.Context, r orgapi.SetPinRequestObject) (orgapi.SetPinResponseObject, error) {
 	return orgapi.SetPin204Response{}, h.s.setPINWithCode(ctx, CallerOf(ctx).Session, r.Id, r.Body.Code, r.Body.NewPin)
 }
