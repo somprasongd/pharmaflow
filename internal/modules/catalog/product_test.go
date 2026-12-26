@@ -405,6 +405,12 @@ func TestConfirmOnlyWhatWasSeen(t *testing.T) {
 	yes(id, func(d *details) { d.GenericName = ptr("Made-up Product A") }, waits)
 	yes(id, same, done)
 
+	noKind := named("Made-up Product A")
+	noKind.Kind = nil
+	id = inShop(t, s, owner, add(t, s, owner, false, noKind))
+	yes(id, func(d *details) { d.Kind = ptr("food") }, waits) // its first kind
+	yes(id, same, done)
+
 	id = inShop(t, s, owner, add(t, s, pharmacist, true, drug()))
 	yes(id, func(d *details) { d.Kind, d.LegalClass, d.TradeName = ptr("food"), nil, "Made-up Product A" }, "[not_confirmed named_like_drug] true")
 	yes(id, same, done)
