@@ -159,3 +159,22 @@ test('SYS-06/S43 it asks when it is opened, and again each time', async () => {
   await show(true)
   expect(deeds()).toEqual(['สอง', 'หนึ่ง'])
 })
+
+test('SYS-06/S44 loading again asks for the first page only, and for the names of the rights that did not come', async () => {
+  const names = replies['/api/rights']!
+  replies['/api/rights'] = 'no answer'
+  replies['/api/trace?page=5-1'] = page([save('สอง')])
+  replies['/api/trace'] = page([save('หนึ่ง', { rows: [row({ fields: codes.slice(1, 2) })] })], '5-1')
+  await open()
+  await push('ดูเพิ่ม')
+  expect(deeds()).toEqual(['หนึ่ง', 'สอง'])
+  replies['/api/rights'] = names
+  asked = []
+  await push('โหลดใหม่')
+  expect(asked.toSorted()).toEqual(['/api/rights', '/api/trace'])
+  expect([deeds(), details()]).toEqual([['หนึ่ง'], ['ข: รับคืนสินค้า → x-right']])
+  asked = []
+  replies['/api/trace'] = 'no answer'
+  await push('โหลดใหม่')
+  expect([asked, deeds()]).toEqual([['/api/trace'], ['หนึ่ง']])
+})

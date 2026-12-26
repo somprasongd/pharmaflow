@@ -9,14 +9,18 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime } from './attempt'
+import { card } from './card'
 import { entityForm, failureOf, inWords, loaded, percentOf, shopForm, wrongHere, type Failure, type FormInfo, type Texts } from './shop-form'
 
 export const NoRight = () => <Notice kind="block" title="ไม่มีสิทธิ์จัดการร้านแล้ว">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>
 
+/** Loaded once for every part of the page. */
+// The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
+export const useShop = () => useQuery({ queryKey: [...getGetShopQueryKey(), 'forms'], queryFn: () => loaded(getShop(inTime())), retry: false, networkMode: 'always' })
+
 /** shows: whether the search left it on the page. */
 export function ShopForms({ shows = () => true }: { shows?: (id: 'shop' | 'entity') => boolean }) {
-  // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
-  const { data: shop, error, isFetching, refetch } = useQuery({ queryKey: [...getGetShopQueryKey(), 'forms'], queryFn: () => loaded(getShop(inTime())), retry: false, networkMode: 'always' })
+  const { data: shop, error, isFetching, refetch } = useShop()
   const reload = async () => (await refetch()).isSuccess
   const retry = <Button variant="outline" busy={isFetching} onClick={() => void reload()}>ลองใหม่</Button>
   const forms = shop?.forms
@@ -38,8 +42,6 @@ export function ShopForms({ shows = () => true }: { shows?: (id: 'shop' | 'entit
     </>
   )
 }
-
-export const card = 'flex w-full max-w-4xl flex-col gap-4 rounded-lg border border-border bg-card p-4 text-card-foreground md:p-5'
 
 /**
  * now: what the server had when somebody began to type. Its version goes with everything they save.
