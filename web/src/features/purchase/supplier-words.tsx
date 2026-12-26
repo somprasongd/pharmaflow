@@ -20,7 +20,7 @@ export const Retired = () => <span className="inline-flex min-h-7 items-center r
 export const creditOf = (days: number | null) => (days === null ? UNKNOWN : days === 0 ? 'เงินสด' : `${days} วัน`)
 
 /** Why a supplier in use is in the pending work, and what ends that. */
-export const pendingBecause = ({ licenseStatus }: Pick<Supplier, 'licenseStatus'>): [title: string, todo: string] | undefined => {
+export const pendingBecause = ({ licenseStatus }: Pick<Supplier, 'licenseStatus'>): [title: string, until: string] | undefined => {
   if (licenseStatus === 'missing') return ['ผู้ขายนี้ไม่มีเลขใบอนุญาต', 'เพิ่มใบอนุญาต']
   if (licenseStatus === 'expiry_unknown') return ['ไม่ทราบวันหมดอายุใบอนุญาตของผู้ขายนี้', 'เพิ่มเลขเดิมพร้อมวันหมดอายุ']
   if (licenseStatus === 'expired') return ['ใบอนุญาตของผู้ขายนี้หมดอายุแล้ว', 'เพิ่มใบใหม่']

@@ -34,6 +34,9 @@ func TestPending(t *testing.T) {
 	if _, err := d.Owner.Exec(t.Context(), people); err != nil {
 		t.Fatal(err)
 	}
+	if patienceForAll > 8*time.Second {
+		t.Errorf("SYS-07/S20 the sources may take %s, and the web app waits 10 seconds for the whole answer", patienceForAll)
+	}
 	patience = time.Second
 	at, sell := db.New(d.App), []org.Right{"sell"}
 	s := New(at,
@@ -80,6 +83,21 @@ func TestPending(t *testing.T) {
 		if strings.Count(said, kind) != 1 {
 			t.Errorf("SYS-07/S7 the log does not name %s once: %s", kind, said)
 		}
+	}
+
+	patience, patienceForAll = time.Minute, 300*time.Millisecond
+	many := []Source{{Kind: "test.quick", Needs: sell, Count: asks("select 5")}}
+	for i := range 20 {
+		many = append(many, Source{Kind: "test.slow" + string(rune('a'+i)), Needs: sell, Count: func(ctx context.Context, _ db.Reader) (int64, error) {
+			<-ctx.Done()
+			return 0, ctx.Err()
+		}})
+	}
+	s = New(at, many...)
+	start := time.Now()
+	got := sees(2)
+	if took := time.Since(start); took > 10*time.Second || !strings.HasPrefix(got, "quick 5, slowa ?, ") || strings.Count(got, "?") != 20 {
+		t.Errorf("SYS-07/S20 after %s an assistant sees %q", took, got)
 	}
 }
 

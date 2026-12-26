@@ -2,9 +2,12 @@ import type { Problem } from '@/api/api.gen.schemas'
 
 // What the server says and what somebody types, in the way that every screen reads them.
 
+/** Thai digits as the others. */
+export const withDigits = (text: string) => text.replace(/[๐-๙]/g, (digit) => `${digit.charCodeAt(0) - 0x0e50}`)
+
 /** Null: left empty, so nobody knows. Undefined: not a number that can be kept. */
 export function countOf(typed: string): number | null | undefined {
-  const text = typed.trim().replace(/[๐-๙]/g, (digit) => `${digit.charCodeAt(0) - 0x0e50}`)
+  const text = withDigits(typed.trim())
   return text ? (/^\d{1,9}$/.test(text) ? Number(text) : undefined) : null
 }
 

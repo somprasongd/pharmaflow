@@ -12,7 +12,7 @@ import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { AddLicense, detailNames, draftOf, EditCredit, EditDetails, type DetailsDraft } from './supplier-forms'
+import { AddLicense, asKept, detailNames, draftOf, EditCredit, EditDetails, type DetailsDraft } from './supplier-forms'
 import { creditOf, LicenseBadge, pendingBecause, Retired } from './supplier-words'
 
 /** What came of adding one just before this opened. */
@@ -160,7 +160,7 @@ function Forms({ asking: { form, seen }, onSaved, ...rest }: { asking: Ask & { s
 /** What was typed for a new one and is not in the one that has the name. */
 function NotSaved({ typed, supplier }: { typed: DetailsDraft; supplier: Supplier }) {
   const now = draftOf(supplier.details)
-  const lost = (Object.keys(detailNames) as (keyof DetailsDraft)[]).filter((key) => key !== 'name' && typed[key].trim() && typed[key].trim() !== now[key])
+  const lost = (Object.keys(detailNames) as (keyof DetailsDraft)[]).filter((key) => key !== 'name' && asKept(key, typed[key]) && asKept(key, typed[key]) !== now[key])
   if (lost.length === 0) return null
   return <><p>ที่พิมพ์มาและไม่ตรงกับข้อมูลเดิม ไม่ได้บันทึก:</p>{lost.map((key) => <p key={key} className="wrap-anywhere">{detailNames[key]}: {typed[key].trim()}</p>)}</>
 }

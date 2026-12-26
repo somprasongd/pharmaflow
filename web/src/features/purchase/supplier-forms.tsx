@@ -1,6 +1,6 @@
 import type { Supplier, SupplierAdded, SupplierDetails } from '@/api/api.gen.schemas'
 import { addSupplier, addSupplierLicense, changeCreditDays, changeSupplier } from '@/api/purchase'
-import { countOf, inTime } from '@/ui/answers'
+import { countOf, inTime, withDigits } from '@/ui/answers'
 import { formatDate, wrongYear } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
 import { UNKNOWN } from '@/ui/unknown'
@@ -18,6 +18,13 @@ const detailsOf = (draft: DetailsDraft): SupplierDetails => ({
   name: draft.name.trim(), taxId: draft.taxId.trim() || null, phone: draft.phone.trim() || null, contact: draft.contact.trim() || null, address: draft.address.trim() || null,
   fdaPartnerType: draft.fdaPartnerType.trim() || null, fdaPartnerCode: draft.fdaPartnerCode.trim() || null,
 })
+
+/** What was typed, as the server keeps it (Detail and TaxID in internal/modules/org/shop.go). Only to compare: the server decides. */
+export function asKept(name: string, typed: string) {
+  const text = typed.normalize('NFC').trim().replace(/\s+/g, ' ')
+  if (name === 'taxId') return withDigits(text.replace(/[ -]/g, ''))
+  return /^[-–— ]*$/.test(text) ? '' : text
+}
 
 type FieldsProps = { draft: DetailsDraft; put: (part: Partial<DetailsDraft>) => void; errorOf: (name: keyof SupplierDetails) => string | undefined }
 
@@ -55,7 +62,7 @@ export function EditDetails({ seen, ...rest }: OfOne) {
   return (
     <EditForm {...rest} title={`แก้ข้อมูล: ${seen.details.name}`} confirm="บันทึกผู้ขาย" names={detailNames} seen={seen} valuesOf={({ details }) => draftOf(details)}
       send={(draft, { version }) => changeSupplier(seen.id, { version, details: detailsOf(draft) }, { signal: inTime() })}
-      isThere={({ details }, draft) => fields.every((name) => (details[name] ?? '') === draft[name].trim())}>
+      isThere={({ details }, draft) => fields.every((name) => (details[name] ?? '') === asKept(name, draft[name]))}>
       {(draft, put, errorOf) => <DetailFields draft={draft} put={put} errorOf={errorOf} />}
     </EditForm>
   )
@@ -80,7 +87,7 @@ export function AddLicense({ seen, ...rest }: OfOne) {
   return (
     <EditForm {...rest} title={`เพิ่มใบอนุญาต: ${seen.details.name}`} confirm="เพิ่มใบอนุญาต" names={licenseNames} seen={seen} valuesOf={() => ({ licenseNo: '', expiresOn: '' })}
       send={({ licenseNo, expiresOn }) => addSupplierLicense(seen.id, { licenseNo: licenseNo.trim(), expiresOn: expiresOn || null }, { signal: inTime() })}
-      isThere={({ licenses }, draft) => licenses.some((each) => !each.isRetired && each.licenseNo.toLowerCase() === draft.licenseNo.trim().toLowerCase() && (each.expiresOn ?? '') === draft.expiresOn)}>
+      isThere={({ licenses }, draft) => licenses.some((each) => !each.isRetired && each.licenseNo.toLowerCase() === asKept('licenseNo', draft.licenseNo).toLowerCase() && (each.expiresOn ?? '') === draft.expiresOn)}>
       {(draft, put, errorOf) => {
         const day = formatDate(draft.expiresOn || null)
         return (

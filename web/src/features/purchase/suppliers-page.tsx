@@ -35,7 +35,8 @@ export function SuppliersPage({ title, mayEdit, mayPay, search, onSearch }: Supp
   const { license, retired } = filters
   const filter = (change: Partial<Filters>) => onSearch(searchOf({ ...filters, ...change }))
   const [open, setOpen] = useState<{ id: number; name: string; added?: Added }>()
-  const [isAdding, setIsAdding] = useState(false)
+  /** The name that the form to add one begins with. It stays while the list behind it changes. */
+  const [adding, setAdding] = useState<string>()
   const client = useQueryClient()
   const opener = useRef<Element>(null)
   const said = useRef<HTMLParagraphElement>(null)
@@ -77,7 +78,7 @@ export function SuppliersPage({ title, mayEdit, mayPay, search, onSearch }: Supp
 
   return (
     <Page title={title}>
-      {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มผู้ขาย</Button></div>}
+      {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setAdding(rows?.length === 0 && !isSearching ? q : '') }}><Plus className="size-5" />เพิ่มผู้ขาย</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
         <TextField label="ค้นด้วยชื่อผู้ขาย" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} />
         <SelectField label="ใบอนุญาต" options={licenseFilters} value={license} onChange={(next) => filter({ license: next as Filters['license'] })} />
@@ -95,8 +96,8 @@ export function SuppliersPage({ title, mayEdit, mayPay, search, onSearch }: Supp
       {rows && rows.length > 0 && <DataTable label="รายชื่อผู้ขาย" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <AddSupplier start={rows?.length === 0 && !isSearching ? q : ''} onCancel={() => { setIsAdding(false); void client.invalidateQueries({ queryKey: getListSuppliersQueryKey() }) }} onDone={(added, draft) => {
-        setIsAdding(false)
+      {adding !== undefined && <AddSupplier start={adding} onCancel={() => { setAdding(undefined); void client.invalidateQueries({ queryKey: getListSuppliersQueryKey() }) }} onDone={(added, draft) => {
+        setAdding(undefined)
         setOpen({ id: added.id, name: draft.name.trim(), added: { ...added, draft } })
         void client.invalidateQueries({ queryKey: getListSuppliersQueryKey() })
       }} />}

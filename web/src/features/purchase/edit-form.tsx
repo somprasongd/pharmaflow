@@ -41,6 +41,8 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   const all = Object.keys(names) as Name[]
   const [seen, setSeen] = useState(begun)
   const [draft, setDraft] = useState(() => valuesOf(begun))
+  /** The fields that somebody typed in, also when that is the old value again. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [wrong, setWrong] = useState<FieldProblem[]>([])
   const [message, setMessage] = useState<Message>()
   /** Nobody knows what the server has now, so nothing is sent until it was loaded. */
@@ -99,7 +101,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
     return { ...resultOf(answer), data: answer?.data }
   }
 
-  /** Puts what the server has now in the fields that nobody touched here, and says what somebody else changed. */
+  /** Puts what the server has now only in the fields that nobody touched here, and says what somebody else changed. */
   async function compare(isRefused: boolean) {
     const now = await look?.()
     const refused = 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก'
@@ -109,7 +111,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
     }
     const next = valuesOf(now)
     const others = all.filter((name) => next[name] !== values[name])
-    const merged = Object.fromEntries(all.map((name) => [name, draft[name] === values[name] ? next[name] : draft[name]])) as Draft<Name>
+    const merged = Object.fromEntries(all.map((name) => [name, touched.has(name) ? draft[name] : next[name]])) as Draft<Name>
     setSeen(now)
     setDraft(merged)
     setMustLook(false)
@@ -123,6 +125,9 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   }
 
   function put(part: Partial<Draft<Name>>) {
+    setTouched((old) => new Set([...old, ...Object.keys(part)]))
+    // It said that nothing differs, which may not be so any more.
+    if (isSaved) setMessage(undefined)
     setIsSaved(false)
     setDraft((old) => ({ ...old, ...part }))
   }

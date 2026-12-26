@@ -322,6 +322,54 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['a failure of the serve
   expect(facts()['โทร']).toBe('02-111-1111')
 })
 
+test.each<[string, string, string, string, string, Partial<Body>]>([
+  ['the days to pay', 'แก้วันเครดิต', 'วันเครดิต', '30', '45', { creditDays: 30 }],
+  ['the details', 'แก้ข้อมูล', 'โทร', '02-000-0000', '02-111-1111', { details: { ...none, name: 'สมมติ 1', phone: '02-000-0000' } }],
+])('BUY-03/S35 %s: a field that is as before again after a lost answer is still what somebody typed', async (_, first, label, old, next, body) => {
+  suppliers = [made(1, { creditDays: 30 }, { phone: '02-000-0000' })]
+  await open({ mayPay: true })
+  await openRow()
+  await push(first)
+  const confirm = buttons().at(-1) ?? ''
+  await choose(field(label), next)
+  replies['POST /api/suppliers/1/change'] = [{ after: 'no answer' }]
+  replies['POST /api/suppliers/1/credit-days'] = [{ after: 'no answer' }]
+  await push(confirm)
+  await choose(field(label), old)
+  await push(look)
+  expect(field(label).value).toBe(old)
+  expect(top()).toContain(`${label}: ตอนนี้เป็น “${next}” แต่คุณพิมพ์ “${old}”`)
+  expect(top()).not.toContain('ไม่ต้องบันทึกอีก')
+  await push(confirm)
+  expect(sent[1]?.body).toEqual({ version: 2, ...body })
+})
+
+test('BUY-03/S36 a tax number typed with dashes is the one that the server has', async () => {
+  const typed = '0-0000 00000-00-๐'
+  await open()
+  await openRow()
+  await push('แก้ข้อมูล')
+  await choose(field('เลขผู้เสียภาษี'), typed)
+  replies['POST /api/suppliers/1/change'] = ['no answer']
+  meanwhile = () => { suppliers = [made(1, { version: 2 }, { taxId: '0000000000000' })] }
+  await push('บันทึกผู้ขาย')
+  await push(look)
+  expect(top()).toContain('ไม่ต้องบันทึกอีก')
+  // Not so any more with the next letter.
+  await choose(field('เลขผู้เสียภาษี'), '1')
+  expect(top()).not.toContain('ไม่ต้องบันทึกอีก')
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  await push('เพิ่มผู้ขาย')
+  await choose(field('ชื่อ'), 'สมมติ 1')
+  await choose(field('เลขผู้เสียภาษี'), typed)
+  await choose(field('โทร'), '-')
+  await push('เพิ่มผู้ขาย')
+  expect(top()).toContain('มีผู้ขายชื่อนี้อยู่แล้ว')
+  expect(top()).not.toContain('ไม่ได้บันทึก:')
+})
+
 test('BUY-03/S28 adding, whose answer was lost, may be sent again and gives the same one', async () => {
   await open()
   await push('เพิ่มผู้ขาย')
@@ -448,4 +496,21 @@ test('BUY-03/S33 asks before what was typed is thrown away, sends once, and give
   await settle()
   expect(dialogs()).toHaveLength(0)
   expect(document.activeElement).toBe(rowButton('สมมติ 1'))
+})
+
+test('BUY-03/S33 the form to add one asks only when somebody typed in it', async () => {
+  await open()
+  for (const wait of [afterPause, () => settle(0)]) {
+    await choose(field('ค้นด้วยชื่อผู้ขาย'), wait === afterPause ? 'สมมติ ใหม่' : 'สมมติ อื่น')
+    await wait()
+    await push('เพิ่มผู้ขาย')
+    expect(field('ชื่อ').value).toBe(wait === afterPause ? 'สมมติ ใหม่' : '')
+    await afterPause()
+    await push('ไม่บันทึก')
+    expect(dialogs()).toHaveLength(0)
+  }
+  await push('เพิ่มผู้ขาย')
+  await choose(field('โทร'), '02-111-1111')
+  await push('ไม่บันทึก')
+  expect(top()).toContain('ออกแล้วที่พิมพ์ไว้จะหาย')
 })
