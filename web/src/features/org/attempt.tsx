@@ -59,7 +59,9 @@ export function useAttempt() {
 /** Not read out every second. What refused it is said once, next to this. */
 export function Countdown({ seconds }: { seconds: number }) {
   if (!seconds) return null
-  return <p role="timer" className="text-md tabular-nums">ลองใหม่ได้ในอีก {Math.floor(seconds / 60)}:{`${seconds % 60}`.padStart(2, '0')} นาที</p>
+  const minutes = Math.ceil(seconds / 60)
+  const left = seconds < 3600 ? `${Math.floor(seconds / 60)}:${`${seconds % 60}`.padStart(2, '0')} นาที` : `${Math.floor(minutes / 60)} ชั่วโมง ${minutes % 60} นาที`
+  return <p role="timer" className="text-md tabular-nums">ลองใหม่ได้ในอีก {left}</p>
 }
 
 /** For a form. shown: the fields that say themselves what is wrong with them. */

@@ -69,7 +69,7 @@ const phone = () => [...document.querySelectorAll('input')].find(({ value }) => 
 test('SYS-09/S14 three sections, each saying what it counts for and what the default is, and typed text stays', async () => {
   await open()
   expect(texts('[role=tab]')).toEqual(['ข้อมูลร้าน', 'การขาย', 'เครื่องขาย', 'เครื่องนี้', 'ร่องรอยการใช้งาน'])
-  expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'สีของร้าน'])
+  expect(texts('h2')).toEqual(['ข้อมูลร้าน', 'ผู้เสียภาษีและ VAT', 'โลโก้ของร้าน', 'สีของร้าน'])
   expect(texts('section').at(-1)).toContain('ใช้กับทุกเครื่องในสาขานี้')
   expect(texts('[role=radio][aria-checked=true]').at(-1)).toContain('มังคุดค่าเริ่มต้น')
   await choose(phone(), '000 พิมพ์ค้าง')
@@ -128,7 +128,7 @@ test('SYS-03/S77 SYS-05/S20 the password of the owner is with the devices, and a
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
   await open()
-  await search('โลโก้')
+  await search('แต้มสะสม')
   expect(texts('h2')).toEqual([])
   // Not the tax of เสียภาษี.
   await search('สี')
@@ -162,6 +162,12 @@ test('SYS-09/S19 the right is taken away: nothing of the shop is left, and the r
   await push('บันทึก')
   expect(texts('[role=tab]')).toEqual(['เครื่องนี้'])
   expect(texts('[role=alert]').join()).toContain('ไม่มีสิทธิ์จัดการร้านแล้ว')
+})
+
+test('SYS-01/S32 who may not manage the shop has no section with the logo', async () => {
+  mayManage = false
+  await open()
+  expect([texts('[role=tab]'), texts('h2').includes('โลโก้ของร้าน')]).toEqual([['เครื่องนี้'], false])
 })
 
 test('SYS-06/S37 SYS-06/S43 only who may manage the shop has the trace, and it is not asked for before it is opened', async () => {

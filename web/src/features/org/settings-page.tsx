@@ -12,11 +12,13 @@ import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Saving } from '@/ui/saving'
 import { Tabs } from '@/ui/tabs'
 import { inTime } from './attempt'
+import { card } from './card'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
 import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
-import { card, NoRight, ShopForms } from './shop-page'
+import { ShopLogo } from './shop-logo'
+import { NoRight, ShopForms } from './shop-page'
 import { Trace } from './trace'
 
 function useSettings() {
@@ -30,7 +32,7 @@ const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => eac
 
 type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
-  { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'theme'] },
+  { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
   { id: 'sale', title: 'การขาย', holds: ['lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
@@ -44,7 +46,7 @@ export function SettingsPage({ title }: { title: string }) {
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -54,6 +56,7 @@ export function SettingsPage({ title }: { title: string }) {
     shop: (
       <>
         <ShopForms shows={shows} />
+        <div hidden={!shows('logo')} className="empty:hidden"><ShopLogo /></div>
         {theme && (
           <Card title="สีของร้าน" isHidden={!shows('theme')} about="ใช้กับทุกเครื่องในสาขานี้ สีเตือน สีกั้นการขาย ฉลากยา และใบเสร็จไม่เปลี่ยน ส่วนโหมดสว่างหรือมืดเลือกแยกแต่ละเครื่อง">
             <SettingForm name="สีของร้าน" now={theme} nameOf={(id) => themes.find((each) => each.id === id)?.name ?? id} save={(change) => changeSetting({ key: 'theme', ...change }, inTime())} onReload={onReload} read={keyIn('theme')}>
