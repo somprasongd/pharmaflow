@@ -121,8 +121,9 @@ func change(t *testing.T, s *Service, who db.Actor, id int64, confirm bool, how 
 }
 
 // state says whether it can be sold and why not, and whether a pharmacist has to look.
+// state is why it cannot be sold, and whether it is unchecked.
 func state(p product) string {
-	return fmt.Sprint(p.cannotSell, p.needsPharmacist())
+	return fmt.Sprint(p.cannotSell, p.checkedAt == nil)
 }
 
 func TestAddAndReadProduct(t *testing.T) {
@@ -231,8 +232,9 @@ func TestWhatCanBeSold(t *testing.T) {
 	}
 	same := func(*details) {}
 
-	check("PRD-03/S3", add(t, s, owner, false, bare(nil)), "[kind_unknown] false")
+	check("PRD-03/S3", add(t, s, owner, false, bare(nil)), "[kind_unknown] true")
 	check("PRD-03/S8", add(t, s, owner, false, bare(ptr("food"))), "[] true")
+	check("PRD-03/S5", add(t, s, owner, false, drug()), "[not_confirmed] true")
 	id := add(t, s, owner, false, bare(ptr("drug")))
 	check("PRD-03/S4", id, "[legal_class_unknown not_confirmed] true")
 	must(change(t, s, owner, id, false, func(d *details) { d.LegalClass = ptr("general") }))
@@ -248,21 +250,7 @@ func TestWhatCanBeSold(t *testing.T) {
 	check("PRD-03/S7", id, "[] false")
 
 	id = add(t, s, pharmacist, true, drug())
-	for what, how := range map[string]func(*details){
-		"name": func(d *details) { d.TradeName += " 2" }, "class": func(d *details) { d.LegalClass = ptr("special") }, "generic": func(d *details) { d.GenericName = ptr("Made-up A " + d.TradeName) },
-		"strength": func(d *details) { d.StrengthText = ptr("1 mg") }, "form": func(d *details) { d.DosageForm = ptr("tablet") }, "route": func(d *details) { d.Route = ptr("oral") },
-		"registration": func(d *details) { d.RegistrationNo = ptr("MADE-UP 1") }, "kit": func(d *details) { d.IsKit = true }, "partial": func(d *details) { d.IngredientsKnown = catalogapi.IngredientsPartial },
-		"Thai name": func(d *details) { d.NameTh = ptr("ยาสมมติ") }, "unit": func(d *details) { d.BaseUnit = "แผง" },
-		"amount": func(d *details) { d.Ingredients[0].Strength = ptr("2") }, "another": func(d *details) {
-			d.Ingredients = append(d.Ingredients, catalogapi.ProductIngredient{Code: ptr("ING-90002")})
-		},
-	} {
-		must(change(t, s, owner, id, false, how))
-		check("PRD-03/S7 "+what, id, "[not_confirmed] true")
-		must(change(t, s, pharmacist, id, true, same))
-		check("PRD-03/S6 "+what, id, "[] false")
-	}
-
+	changeAll(t, s, id, "[] false")
 	must(change(t, s, owner, id, false, func(d *details) { d.Kind, d.LegalClass = nil, nil }))
 	check("PRD-03/S8", id, "[kind_unknown not_confirmed] true")
 	must(change(t, s, owner, id, false, kind("food")))
@@ -273,6 +261,51 @@ func TestWhatCanBeSold(t *testing.T) {
 	check("PRD-03/S8", id, "[] false")
 	must(change(t, s, owner, id, false, kind("food")))
 	check("PRD-03/S8", id, "[] true")
+	must(change(t, s, owner, id, false, func(d *details) { d.Kind, d.LegalClass = ptr("drug"), ptr("general") }))
+	check("PRD-03/S8", id, "[not_confirmed] true")
+	if p := read(t, s, owner, id); !p.needsPharmacist() || read(t, s, owner, add(t, s, owner, false, bare(ptr("food")))).needsPharmacist() {
+		t.Error("PRD-03/S8 only the drug needs a pharmacist before it is sold")
+	}
+}
+
+// changeAll changes a drug that can be sold in each way, without a yes, and has a pharmacist confirm it after each. now is
+// how it is before the first.
+func changeAll(t *testing.T, s *Service, id int64, now string) {
+	t.Helper()
+	step := func(what string, who db.Actor, confirm bool, how func(*details), want string) {
+		t.Helper()
+		if got := change(t, s, who, id, confirm, how); got != "<nil>" {
+			t.Fatal(what, got)
+		}
+		if got := state(read(t, s, owner, id)); got != want {
+			t.Errorf("PRD-03/S7 %s: got %s, want %s", what, got, want)
+		}
+	}
+	const waits, unchecked = "[not_confirmed] true", "[] true"
+	same := func(*details) {}
+	step("maker", owner, false, func(d *details) { d.Manufacturer = ptr("Made-up Other Maker") }, now)
+	step("yes", pharmacist, true, func(d *details) { d.DosageForm = ptr("tablet") }, "[] false")
+	for what, how := range map[string]func(*details){
+		"name": func(d *details) { d.TradeName = "Made-up Renamed" }, "Thai name": func(d *details) { d.NameTh = ptr("ยาสมมติใหม่") }, "generic": func(d *details) { d.GenericName = ptr("Made-up A " + d.TradeName) },
+		"registration": func(d *details) { d.RegistrationNo = ptr("MADE-UP 1") }, "form": func(d *details) { d.DosageForm = nil }, "route": func(d *details) { d.Route = ptr("rectal") }, "kit": func(d *details) { d.IsKit = !d.IsKit },
+	} {
+		step(what, owner, false, how, unchecked)
+		step("a pharmacist who does not confirm", pharmacist, false, func(d *details) { d.NameTh = ptr("ยาสมมติ " + what) }, unchecked)
+		step("yes", pharmacist, true, same, "[] false")
+	}
+	for what, how := range map[string]func(*details){
+		"class": func(d *details) { d.LegalClass = ptr("special") }, "strength": func(d *details) { d.StrengthText = ptr("7 mg") }, "unit": func(d *details) { d.BaseUnit = "ซอง" },
+		"partial": func(d *details) { d.IngredientsKnown = catalogapi.IngredientsPartial }, "amount": func(d *details) { d.Ingredients[0].Strength = ptr("2") },
+		"another": func(d *details) {
+			d.Ingredients = append(d.Ingredients, catalogapi.ProductIngredient{Code: ptr("ING-90002")})
+		},
+	} {
+		before := read(t, s, owner, id).details
+		step(what, owner, false, how, waits)
+		step(what+" and the maker", owner, false, func(d *details) { d.Manufacturer = ptr("Made-up " + what) }, waits)
+		step(what+" back again", owner, false, func(d *details) { *d = before }, waits)
+		step("yes", pharmacist, true, same, "[] false")
+	}
 }
 
 func TestNamedLikeADrug(t *testing.T) {
@@ -326,7 +359,7 @@ func TestNamedLikeADrug(t *testing.T) {
 	}{
 		{owner, false, func(d *details) { d.TradeName = "Made-up Brand" }, blocked},
 		{owner, false, func(d *details) { d.Kind = ptr("supplement") }, blocked},
-		{owner, false, func(d *details) { d.Kind = nil }, "[kind_unknown] false"},
+		{owner, false, func(d *details) { d.Kind = nil }, "[kind_unknown] true"},
 		{owner, false, func(d *details) { d.Kind = ptr("food") }, blocked},
 		{pharmacist, true, func(*details) {}, "[] false"},
 		{owner, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }, "[] false"},
@@ -340,9 +373,48 @@ func TestNamedLikeADrug(t *testing.T) {
 			t.Errorf("PRD-03/S17 got %s, want %s", got, step.want)
 		}
 	}
-	if got := state(read(t, s, owner, add(t, s, pharmacist, true, food("Made-up Brand", nil)))); got != "[] false" {
-		t.Errorf("PRD-03/S17 added by a pharmacist who confirms: %s", got)
+}
+
+func TestConfirmOnlyWhatWasSeen(t *testing.T) {
+	s, _ := setup(t)
+	yes := func(id int64, how func(*details), want string) {
+		t.Helper()
+		if got := change(t, s, pharmacist, id, true, how); got != "<nil>" {
+			t.Fatal(got)
+		}
+		if got := state(read(t, s, owner, id)); got != want {
+			t.Errorf("PRD-03/S31 got %s, want %s", got, want)
+		}
 	}
+	const waits, done = "[named_like_drug] true", "[] false"
+	same := func(*details) {}
+	id := inShop(t, s, owner, add(t, s, pharmacist, true, named("Made-up Product A")))
+	if got := state(read(t, s, owner, id)); got != waits {
+		t.Errorf("PRD-03/S31 added and confirmed at once: %s", got)
+	}
+	yes(id, func(d *details) { d.Kind = ptr("supplement") }, waits)
+	yes(id, func(d *details) { d.TradeName = "Made-up Product B" }, waits)
+	yes(id, func(d *details) { d.BaseUnit = "ซอง" }, done) // the warning was there, and the name is the same
+	yes(id, func(d *details) { d.BaseUnit = "กล่อง" }, done)
+	yes(id, func(d *details) { d.RegistrationNo = ptr("MADE-UP 9") }, waits)
+	yes(id, same, done)
+
+	id = inShop(t, s, owner, add(t, s, pharmacist, true, named("Made-up Thing")))
+	if got := state(read(t, s, owner, id)); got != done {
+		t.Errorf("PRD-03/S31 nothing like a drug: %s", got)
+	}
+	yes(id, func(d *details) { d.GenericName = ptr("Made-up Product A") }, waits)
+	yes(id, same, done)
+
+	noKind := named("Made-up Product A")
+	noKind.Kind = nil
+	id = inShop(t, s, owner, add(t, s, owner, false, noKind))
+	yes(id, func(d *details) { d.Kind = ptr("food") }, waits) // its first kind
+	yes(id, same, done)
+
+	id = inShop(t, s, owner, add(t, s, pharmacist, true, drug()))
+	yes(id, func(d *details) { d.Kind, d.LegalClass, d.TradeName = ptr("food"), nil, "Made-up Product A" }, "[not_confirmed named_like_drug] true")
+	yes(id, same, done)
 }
 
 func TestThaiTradeNameOfACopyStays(t *testing.T) {
@@ -468,6 +540,8 @@ func TestDatabaseKeepsProductsWhole(t *testing.T) {
 		"update catalog.product set has_ingredient = null":                                              "product_complete",
 		"update catalog.product set was_drug = true":                                                    "product_was_drug",
 		"update catalog.product set named_like_drug = true":                                             "product_named_like_drug",
+		"update catalog.product set needs_pharmacist = true":                                            "product_needs_pharmacist",
+		"update catalog.product set legal_class = null, checked_by = null, checked_at = null":           "product_needs_class",
 		"update catalog.product set seen_release_id = (select min(id) from drugref.release)":            "product_copied_whole",
 		"insert into catalog.product_unit (product_id, name, factor, is_base) values (1, 'x', 1, true)": "product_one_base_unit",
 		"insert into catalog.product_unit (product_id, name, factor, is_base) values (1, 'x', 2, true)": "product_unit_base_is_one",

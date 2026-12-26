@@ -24,6 +24,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CentralItemPage,
+  CentralItemsCopied,
+  CentralItemsCopy,
+  FindCentralItemsParams,
   FindIngredientsParams,
   IngredientsFound,
   ListProductsParams,
@@ -732,7 +736,7 @@ export const getChangeProductUrl = (id: number,) => {
 }
 
 /**
- * Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug cannot be sold until one confirms it again
+ * Without confirm, a change of the kind, legal class, ingredients, strength or base unit of a drug stops its sale until a pharmacist confirms it. Any other change but one of the manufacturer leaves it as it is sold, but nobody has checked it any more
  * @summary Save a product as the form shows it
  */
 export const changeProduct = async (id: number,
@@ -793,7 +797,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChangeProductMutationVariables = {id: number;data: ProductChange}
 
     /**
- * Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug cannot be sold until one confirms it again
+ * Without confirm, a change of the kind, legal class, ingredients, strength or base unit of a drug stops its sale until a pharmacist confirms it. Any other change but one of the manufacturer leaves it as it is sold, but nobody has checked it any more
  * @summary Save a product as the form shows it
  */
 export const useChangeProduct = <TError = ProblemResponse,
@@ -903,6 +907,241 @@ export const useSaveProductInShop = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getSaveProductInShopMutationOptions(options), queryClient);
+    }
+    export type findCentralItemsResponse200 = {
+  data: CentralItemPage
+  status: 200
+}
+
+export type findCentralItemsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type findCentralItemsResponseSuccess = (findCentralItemsResponse200) & {
+  headers: Headers;
+};
+export type findCentralItemsResponseError = (findCentralItemsResponseDefault) & {
+  headers: Headers;
+};
+
+export type findCentralItemsResponse = (findCentralItemsResponseSuccess | findCentralItemsResponseError)
+
+export const getFindCentralItemsUrl = (params: FindCentralItemsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/central-items?${stringifiedParams}` : `/api/central-items`
+}
+
+/**
+ * @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+ */
+export const findCentralItems = async (params: FindCentralItemsParams, options?: RequestInit): Promise<findCentralItemsResponse> => {
+
+  const res = await fetch(getFindCentralItemsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: findCentralItemsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as findCentralItemsResponse
+}
+
+
+
+
+
+export const getFindCentralItemsQueryKey = (params?: FindCentralItemsParams,) => {
+    const queryKey = [
+    `/api/central-items`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof findCentralItems>>, ProblemResponse>;
+    }
+
+
+export const getFindCentralItemsQueryOptions = <TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getFindCentralItemsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof findCentralItems>>> = ({ signal }) => findCentralItems(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
+}
+
+export type FindCentralItemsQueryResult = NonNullable<Awaited<ReturnType<typeof findCentralItems>>>
+export type FindCentralItemsQueryError = ProblemResponse
+
+
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
+ params: FindCentralItemsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findCentralItems>>,
+          TError,
+          Awaited<ReturnType<typeof findCentralItems>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
+ params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findCentralItems>>,
+          TError,
+          Awaited<ReturnType<typeof findCentralItems>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
+ params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
+ params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> } {
+
+  const queryOptions = getFindCentralItemsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type copyCentralItemsResponse200 = {
+  data: CentralItemsCopied
+  status: 200
+}
+
+export type copyCentralItemsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type copyCentralItemsResponseSuccess = (copyCentralItemsResponse200) & {
+  headers: Headers;
+};
+export type copyCentralItemsResponseError = (copyCentralItemsResponseDefault) & {
+  headers: Headers;
+};
+
+export type copyCentralItemsResponse = (copyCentralItemsResponseSuccess | copyCentralItemsResponseError)
+
+export const getCopyCentralItemsUrl = () => {
+
+
+
+
+  return `/api/central-items/copy`
+}
+
+/**
+ * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * @summary Add products that are copies of central items. Every shop of the group has them
+ */
+export const copyCentralItems = async (centralItemsCopy: CentralItemsCopy, options?: RequestInit): Promise<copyCentralItemsResponse> => {
+
+  const res = await fetch(getCopyCentralItemsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(centralItemsCopy)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: copyCentralItemsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as copyCentralItemsResponse
+}
+
+
+
+
+
+export const getCopyCentralItemsMutationKey = () => ['copyCentralItems'] as const;
+
+export const getCopyCentralItemsMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyCentralItems>>, TError,CopyCentralItemsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof copyCentralItems>>, TError,CopyCentralItemsMutationVariables, TContext> => {
+
+const mutationKey = getCopyCentralItemsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof copyCentralItems>>, CopyCentralItemsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  copyCentralItems(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CopyCentralItemsMutationResult = NonNullable<Awaited<ReturnType<typeof copyCentralItems>>>
+    export type CopyCentralItemsMutationBody = CentralItemsCopy
+    export type CopyCentralItemsMutationError = ProblemResponse
+    export type CopyCentralItemsMutationVariables = {data: CentralItemsCopy}
+
+    /**
+ * A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * @summary Add products that are copies of central items. Every shop of the group has them
+ */
+export const useCopyCentralItems = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyCentralItems>>, TError,CopyCentralItemsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof copyCentralItems>>,
+        TError,
+        CopyCentralItemsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCopyCentralItemsMutationOptions(options), queryClient);
     }
     export type suspendProductResponse204 = {
   data: void

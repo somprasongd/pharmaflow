@@ -138,6 +138,7 @@ var (
 		28: `insert into catalog.product (organization_id, item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text,
 				dosage_form, route, has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 				select 1, r.item_id, r.id, r.release_id, 'drug', 1, now(), (select min(code) from drugref.legal_class where code <> 'unknown'), 1, now(), 'x', 'x', 'x', '1 mg', 'x', 'oral', true, true, 'x', 'X 1', 1, 1 from drugref.item_revision r limit 1;
+			insert into catalog.product (organization_id, kind, kind_by, kind_at, was_drug, trade_name, created_by, updated_by) values (1, 'drug', 1, now(), false, 'x', 1, 1), (1, 'food', 1, now(), true, 'x', 1, 1);
 			insert into catalog.product_ingredient (organization_id, product_id, position, ingredient_id, substance_name, strength, strength_unit, per_amount, per_unit, created_by) select 1, id, 1, 1, 'x', 1, 'x', 5, 'x', 1 from catalog.product;
 			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, created_by, updated_by) select 1, id, 'x', 1, true, 1, 1 from catalog.product;`,
 		30: `insert into catalog.shop_product (shop_id, product_id, storage_place, reorder_point, suspended, suspended_reason, created_by, updated_by) select 1, id, 'A-2', 5, true, 'made up', 1, 1 from catalog.product;`,

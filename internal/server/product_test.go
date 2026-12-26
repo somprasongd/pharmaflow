@@ -95,7 +95,7 @@ func TestProductsOfAShopThroughHTTP(t *testing.T) {
 		}
 	}
 	// The whole answer: a field that is added here is for everybody.
-	const all = `{"products":[{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed","suspended"],"genericName":null,"id":1,"kind":"drug","legalClass":"general","nameTh":null,"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab"}]}`
+	const all = `{"products":[{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed","suspended"],"genericName":null,"id":1,"isChecked":false,"kind":"drug","legalClass":"general","nameTh":null,"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab"}]}`
 	if status, body := c.send(t, c.as(helper), "GET", "/api/products?q=made", ""); status != http.StatusOK || strings.TrimSpace(body) != all {
 		t.Errorf("PRD-01/S7 %d %s", status, body)
 	}

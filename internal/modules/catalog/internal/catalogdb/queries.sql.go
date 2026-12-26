@@ -61,19 +61,23 @@ func (q *Queries) AddIngredient(ctx context.Context, arg AddIngredientParams) er
 }
 
 const addProduct = `-- name: AddProduct :one
-insert into catalog.product (kind, kind_by, kind_at, named_like_drug, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values ($1::text, case when $1::text is not null then $2::bigint end, case when $1::text is not null then now() end,
-  $3, $4, case when $5::boolean then $2::bigint end, case when $5::boolean then now() end,
-  $6, $7, $8, $9, $10, $11, $12,
-  $13, $14, $15, $16, $2::bigint, $2::bigint)
-returning id
+values ($1, $2, $3, $4::text, case when $4::text is not null then $5::bigint end, case when $4::text is not null then now() end,
+  $6, $7, $8, case when $9::boolean then $5::bigint end, case when $9::boolean then now() end,
+  $10, $11, $12, $13, $14, $15, $16,
+  $17, $18, $19, $20, $5::bigint, $5::bigint)
+on conflict (organization_id, item_id) do nothing returning id
 `
 
 type AddProductParams struct {
+	Item                *int64
+	ItemRevision        *int64
+	SeenRelease         *int64
 	Kind                *string
 	By                  int64
 	NamedLikeDrug       bool
+	NeedsPharmacist     bool
 	LegalClass          *string
 	Checked             bool
 	TradeName           string
@@ -89,11 +93,16 @@ type AddProductParams struct {
 	RegistrationNo      *string
 }
 
+// No row: the group has a product of this item of the central data already.
 func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addProduct,
+		arg.Item,
+		arg.ItemRevision,
+		arg.SeenRelease,
 		arg.Kind,
 		arg.By,
 		arg.NamedLikeDrug,
+		arg.NeedsPharmacist,
 		arg.LegalClass,
 		arg.Checked,
 		arg.TradeName,
@@ -111,6 +120,58 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const addUnit = `-- name: AddUnit :exec
+insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
+values ($1, $2, $3, false, $4::bigint, $4::bigint)
+`
+
+type AddUnitParams struct {
+	Product int64
+	Name    string
+	Factor  int32
+	By      int64
+}
+
+func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) error {
+	_, err := q.db.Exec(ctx, addUnit,
+		arg.Product,
+		arg.Name,
+		arg.Factor,
+		arg.By,
+	)
+	return err
+}
+
+const findCopies = `-- name: FindCopies :many
+select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any ($1::bigint[])
+`
+
+type FindCopiesRow struct {
+	ID     int64
+	ItemID int64
+}
+
+// The products of the group that were copied from these items of the central data.
+func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopiesRow, error) {
+	rows, err := q.db.Query(ctx, findCopies, central)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindCopiesRow
+	for rows.Next() {
+		var i FindCopiesRow
+		if err := rows.Scan(&i.ID, &i.ItemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const hasProduct = `-- name: HasProduct :one
@@ -179,29 +240,33 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 
 const listProducts = `-- name: ListProducts :many
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, s.id is not null as in_shop, s.suspended, s.storage_place,
-    catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell,
-    (starts_with(lower(p.trade_name), lower($1::text)) or starts_with(lower(p.name_th), lower($1::text))) is not true as is_later
-  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $2::bigint
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
+    catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
+    (starts_with(lower(p.trade_name), lower($1::text)) or starts_with(lower(p.name_th), lower($1::text))) is not true as is_later,
+    case when $2::boolean then coalesce(array_position($3::text[], p.legal_class), cardinality($3::text[]) + 1) else 0 end as place
+  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $4::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
-where (cardinality($3::text[]) = 0 or x.id in (select catalog.find_products($3::text[])))
-  and ($4::text is null or x.kind = $4::text)
-  and case $5::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+where (cardinality($5::text[]) = 0 or x.id in (select catalog.find_products($5::text[])))
+  and not ($2::boolean and x.is_checked)
+  and ($6::text is null or x.kind = $6::text)
+  and case $7::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($6::bigint is null or (x.is_later, lower(x.trade_name), x.id) > (select a.is_later, lower(a.trade_name), a.id from x a where a.id = $6::bigint))
-order by x.is_later, lower(x.trade_name), x.id limit $7::integer
+  and ($8::bigint is null or (x.place, x.is_later, lower(x.trade_name), x.id) > (select a.place, a.is_later, lower(a.trade_name), a.id from x a where a.id = $8::bigint))
+order by x.place, x.is_later, lower(x.trade_name), x.id limit $9::integer
 `
 
 type ListProductsParams struct {
-	Typed  string
-	Shop   int64
-	Words  []string
-	Kind   *string
-	Status string
-	After  *int64
-	Most   int32
+	Typed     string
+	Unchecked bool
+	Strictest []string
+	Shop      int64
+	Words     []string
+	Kind      *string
+	Status    string
+	After     *int64
+	Most      int32
 }
 
 type ListProductsRow struct {
@@ -214,14 +279,18 @@ type ListProductsRow struct {
 	LegalClass   *string
 	StoragePlace *string
 	CannotSell   []string
+	IsChecked    bool
 	BaseUnit     string
 }
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
-// begins with what was typed come first. after: the last product of the page before.
+// begins with what was typed come first. unchecked: only what no pharmacist has checked, in the order of strictest, the
+// legal classes. after: the last product of the page before.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
 	rows, err := q.db.Query(ctx, listProducts,
 		arg.Typed,
+		arg.Unchecked,
+		arg.Strictest,
 		arg.Shop,
 		arg.Words,
 		arg.Kind,
@@ -246,6 +315,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.LegalClass,
 			&i.StoragePlace,
 			&i.CannotSell,
+			&i.IsChecked,
 			&i.BaseUnit,
 		); err != nil {
 			return nil, err
@@ -268,10 +338,10 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.kind, p.was_drug, p.legal_class, p.checked_at, p.checked_by, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
-  catalog.cannot_sell(p.kind, p.legal_class, p.was_drug, p.named_like_drug, p.checked_at, s.suspended)::text[] as cannot_sell
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = $2
 `
@@ -283,8 +353,10 @@ type ReadProductParams struct {
 
 type ReadProductRow struct {
 	ID                  int64
+	ItemID              *int64
 	Kind                *string
 	WasDrug             bool
+	NeedsPharmacist     bool
 	LegalClass          *string
 	CheckedAt           pgtype.Timestamptz
 	CheckedBy           *int64
@@ -315,8 +387,10 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 	var i ReadProductRow
 	err := row.Scan(
 		&i.ID,
+		&i.ItemID,
 		&i.Kind,
 		&i.WasDrug,
+		&i.NeedsPharmacist,
 		&i.LegalClass,
 		&i.CheckedAt,
 		&i.CheckedBy,
@@ -400,14 +474,14 @@ update catalog.product p set
   kind = $1::text,
   kind_by = case when p.kind is not distinct from $1::text then p.kind_by when $1::text is not null then $2::bigint end,
   kind_at = case when p.kind is not distinct from $1::text then p.kind_at when $1::text is not null then now() end,
-  was_drug = $3, named_like_drug = $4, legal_class = $5,
-  checked_by = case when $6::boolean then $2::bigint when not $7::boolean then p.checked_by end,
-  checked_at = case when $6::boolean then now() when not $7::boolean then p.checked_at end,
-  trade_name = $8, name_th = $9, generic_name = $10, strength_text = $11,
-  dosage_form = $12, route = $13, is_kit = $14, has_ingredient = $15,
-  ingredients_complete = $16, manufacturer = $17, registration_no = $18,
+  was_drug = $3, named_like_drug = $4, needs_pharmacist = $5, legal_class = $6,
+  checked_by = case when $7::boolean then $2::bigint when not $8::boolean then p.checked_by end,
+  checked_at = case when $7::boolean then now() when not $8::boolean then p.checked_at end,
+  trade_name = $9, name_th = $10, generic_name = $11, strength_text = $12,
+  dosage_form = $13, route = $14, is_kit = $15, has_ingredient = $16,
+  ingredients_complete = $17, manufacturer = $18, registration_no = $19,
   version = p.version + 1, updated_at = now(), updated_by = $2::bigint
-where p.id = $19
+where p.id = $20
 `
 
 type SaveProductParams struct {
@@ -415,6 +489,7 @@ type SaveProductParams struct {
 	By                  int64
 	WasDrug             bool
 	NamedLikeDrug       bool
+	NeedsPharmacist     bool
 	LegalClass          *string
 	Checked             bool
 	CheckAgain          bool
@@ -439,6 +514,7 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.By,
 		arg.WasDrug,
 		arg.NamedLikeDrug,
+		arg.NeedsPharmacist,
 		arg.LegalClass,
 		arg.Checked,
 		arg.CheckAgain,
@@ -455,6 +531,22 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.RegistrationNo,
 		arg.ID,
 	)
+	return err
+}
+
+const sellInShop = `-- name: SellInShop :exec
+insert into catalog.shop_product (product_id, created_by, updated_by) values ($1, $2::bigint, $2::bigint)
+on conflict (shop_id, product_id) do nothing
+`
+
+type SellInShopParams struct {
+	Product int64
+	By      int64
+}
+
+// What the shop says about one that it sells already stays.
+func (q *Queries) SellInShop(ctx context.Context, arg SellInShopParams) error {
+	_, err := q.db.Exec(ctx, sellInShop, arg.Product, arg.By)
 	return err
 }
 

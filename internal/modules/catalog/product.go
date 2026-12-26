@@ -40,18 +40,20 @@ var (
 type product struct {
 	version    int32
 	wasDrug    bool // somebody made something else of a drug, and no pharmacist has looked
+	waits      bool // it cannot be sold until a pharmacist confirms it
 	checkedAt  *time.Time
+	condition  *string // where the registration of what it is a copy of says that it may be sold
 	checkedBy  *string // the name of the pharmacist
 	details    catalogapi.ProductDetails
 	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
 	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
 }
 
-func (p product) isDrug() bool { return p.details.Kind != nil && *p.details.Kind == drugKind }
+func isDrug(d catalogapi.ProductDetails) bool { return d.Kind != nil && *d.Kind == drugKind }
 
-// needsPharmacist: also something that is not a drug, because anybody may say that (docs/design/02, gate 2).
+// needsPharmacist says whether only a pharmacist can open it for sale. That nobody has checked it is not enough (ADR 0038).
 func (p product) needsPharmacist() bool {
-	return p.checkedAt == nil && (p.details.Kind != nil || p.wasDrug)
+	return p.waits || slices.Contains(p.cannotSell, catalogapi.NamedLikeDrug)
 }
 
 func (s *Service) product(ctx context.Context, who db.Actor, id int64) (p product, err error) {
@@ -94,7 +96,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	default:
 		known = catalogapi.IngredientsPartial
 	}
-	p = product{version: row.Version, wasDrug: row.WasDrug, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
+	p = product{version: row.Version, wasDrug: row.WasDrug, waits: row.NeedsPharmacist, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
 		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, cannotSell: reasons(row.CannotSell)}
 	if row.ShopVersion != nil {
@@ -103,6 +105,11 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
 		if p.checkedBy, err = org.NameOf(ctx, r, *row.CheckedBy); err != nil {
+			return p, err
+		}
+	}
+	if row.ItemID != nil {
+		if p.condition, err = s.drugs.Condition(ctx, r, *row.ItemID); err != nil {
 			return p, err
 		}
 	}
@@ -143,23 +150,38 @@ func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, ty
 		if err := audit.Do(ctx, tx, productAdded, ""); err != nil {
 			return err
 		}
-		q := catalogdb.New(tx)
-		has, complete := hasIngredient(d)
-		if id, err = q.AddProduct(ctx, catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: likeDrug && !confirm, LegalClass: d.LegalClass, Checked: confirm, TradeName: d.TradeName,
-			NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
-			HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
-			return err
-		}
-		if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
-			return err
-		}
-		return q.AddBaseUnit(ctx, catalogdb.AddBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
+		id, err = insertProduct(ctx, catalogdb.New(tx), who, drugref.Item{}, d, ids, standing{checked: confirm && !likeDrug, likeDrug: likeDrug, waits: isDrug(d) && !confirm})
+		return err
 	})
 	return id, err
 }
 
+// standing is what is known about a new product apart from the form. waits: a pharmacist has to confirm it before it is sold.
+type standing struct{ checked, likeDrug, waits bool }
+
+// insertProduct adds a product with its base unit. from is what it is a copy of, or empty. When the group has a copy of that
+// already, nothing is added and db.NoRow knows the error.
+func insertProduct(ctx context.Context, q *catalogdb.Queries, who db.Actor, from drugref.Item, d catalogapi.ProductDetails, ids []*int64, is standing) (int64, error) {
+	has, complete := hasIngredient(d)
+	add := catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: is.likeDrug, NeedsPharmacist: is.waits, LegalClass: d.LegalClass, Checked: is.checked, TradeName: d.TradeName,
+		NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
+		HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}
+	if from.ID != 0 {
+		add.Item, add.ItemRevision, add.SeenRelease = &from.ID, &from.Revision, &from.Release
+	}
+	id, err := q.AddProduct(ctx, add)
+	if err != nil {
+		return 0, err
+	}
+	if err := addIngredients(ctx, q, who, id, d, ids); err != nil {
+		return 0, err
+	}
+	return id, q.AddBaseUnit(ctx, catalogdb.AddBaseUnitParams{Product: id, Name: d.BaseUnit, By: who.Staff})
+}
+
 // changeProduct saves the form. confirm: a pharmacist says that the kind, legal class and ingredients are right as they
-// are in it. Without that, a change of what the pharmacist looked at takes the last yes back.
+// are in it. Without that, a change of what the pharmacist looked at takes the last yes back, and a drug whose gated
+// fields change waits for the next yes (ADR 0038). Only a yes ends that, not the old values.
 func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, version int32, confirm bool, typed catalogapi.ProductDetails) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, needed(confirm)...); err != nil {
@@ -195,6 +217,9 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		if err != nil {
 			return err
 		}
+		if likeDrug && (!reflect.DeepEqual(called(now.details), called(d)) || now.checkedAt == nil && !slices.Contains(now.cannotSell, catalogapi.NamedLikeDrug)) {
+			confirm = false // it only comes to have the name of a drug now, so nobody has seen the warning. The next yes counts
+		}
 		checkAgain := !reflect.DeepEqual(looked(now.details), looked(d))
 		checked := confirm || now.checkedAt != nil && !checkAgain
 		action := productChanged
@@ -205,8 +230,9 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 			return err
 		}
 		has, complete := hasIngredient(d)
-		wasDrug := !confirm && (now.isDrug() || now.wasDrug) && (d.Kind == nil || *d.Kind != drugKind)
-		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
+		wasDrug := !confirm && (isDrug(now.details) || now.wasDrug) && !isDrug(d)
+		waits := !confirm && (now.waits || (isDrug(now.details) || isDrug(d)) && !reflect.DeepEqual(gated(now.details), gated(d)))
+		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NeedsPharmacist: waits, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
 			CheckAgain: checkAgain, TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
 			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
@@ -232,22 +258,37 @@ func needed(confirm bool) []org.Right {
 	return []org.Right{org.EditGoods}
 }
 
-// namedLikeDrug: only a pharmacist may say that something with the name of a drug is not one (docs/design/02, gate 2).
+// namedLikeDrug: only a pharmacist may say that something with the name or registration number of a drug is not one
+// (docs/design/02, gate 2).
 func (s *Service) namedLikeDrug(ctx context.Context, r db.Reader, d catalogapi.ProductDetails) (bool, error) {
 	if d.Kind == nil || *d.Kind == drugKind {
 		return false, nil
 	}
 	names := []string{d.TradeName}
-	if d.NameTh != nil {
-		names = append(names, *d.NameTh)
+	for _, other := range []*string{d.NameTh, d.GenericName} {
+		if other != nil {
+			names = append(names, *other)
+		}
 	}
-	return s.drugs.IsDrugName(ctx, r, names...)
+	return s.drugs.IsDrug(ctx, r, d.RegistrationNo, names...)
 }
 
 // looked is what a pharmacist confirms: everything but the manufacturer, so a field that is added later counts.
 func looked(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 	d.Manufacturer = nil
 	return d
+}
+
+// gated is what decides how a drug may be sold and what it is checked for: the kind, legal class, ingredients, strength and
+// base unit. The others do not stop the sale, so a field that is added later does until it is named here.
+func gated(d catalogapi.ProductDetails) catalogapi.ProductDetails {
+	d.TradeName, d.NameTh, d.GenericName, d.DosageForm, d.Route, d.IsKit, d.Manufacturer, d.RegistrationNo = "", nil, nil, nil, nil, false, nil, nil
+	return d
+}
+
+// called is what is compared with the drugs of the central data.
+func called(d catalogapi.ProductDetails) [5]*string {
+	return [5]*string{d.Kind, &d.TradeName, d.NameTh, d.GenericName, d.RegistrationNo}
 }
 
 func hasIngredient(d catalogapi.ProductDetails) (has *bool, complete bool) {
@@ -345,7 +386,7 @@ func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDe
 	wrong.code("route", &d.Route, func(c string) bool { return slices.Contains(routes, c) })
 	wrong.code("kind", &d.Kind, func(c string) bool { return slices.Contains(kinds, c) })
 	wrong.code("legalClass", &d.LegalClass, func(c string) bool { return c != unknownClass && drugref.Has(lists.LegalClasses, c) })
-	isDrug := d.Kind != nil && *d.Kind == drugKind
+	isDrug := isDrug(d)
 	switch {
 	case !isDrug && d.LegalClass != nil:
 		wrong.add("legalClass", "ใส่ประเภทยาได้เฉพาะสินค้าที่เป็นยา")

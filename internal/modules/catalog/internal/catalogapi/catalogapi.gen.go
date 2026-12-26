@@ -43,6 +43,36 @@ func (e CannotSell) Valid() bool {
 	}
 }
 
+// Defines values for CopyResult.
+const (
+	CopyAdded           CopyResult = "added"
+	CopyAlreadyThere    CopyResult = "already_there"
+	CopyBaseUnitUnknown CopyResult = "base_unit_unknown"
+	CopyDiscontinued    CopyResult = "discontinued"
+	CopyNotFound        CopyResult = "not_found"
+	CopyRefused         CopyResult = "cannot_copy"
+)
+
+// Valid indicates whether the value is a known member of the CopyResult enum.
+func (e CopyResult) Valid() bool {
+	switch e {
+	case CopyAdded:
+		return true
+	case CopyAlreadyThere:
+		return true
+	case CopyBaseUnitUnknown:
+		return true
+	case CopyDiscontinued:
+		return true
+	case CopyNotFound:
+		return true
+	case CopyRefused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IngredientsKnown.
 const (
 	IngredientsComplete IngredientsKnown = "complete"
@@ -91,8 +121,84 @@ func (e ProductStatus) Valid() bool {
 	}
 }
 
-// CannotSell not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
+// CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
+
+// CentralItem Null: the central data does not know it
+type CentralItem struct {
+	// BaseUnit Null: somebody has to say it to copy this
+	BaseUnit *string `json:"baseUnit"`
+
+	// ConditionText Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy
+	ConditionText *string `json:"conditionText"`
+	DosageForm    *string `json:"dosageForm"`
+	GenericName   *string `json:"genericName"`
+	Id            int64   `json:"id"`
+
+	// IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+	IngredientsKnown IngredientsKnown `json:"ingredientsKnown"`
+
+	// Kind As in ProductDetails
+	Kind string `json:"kind"`
+
+	// LegalClass A draft that no pharmacist has checked
+	LegalClass   *string `json:"legalClass"`
+	Manufacturer *string `json:"manufacturer"`
+	NameTh       *string `json:"nameTh"`
+
+	// ProductId The product of the group that is a copy of this already. Null: there is none
+	ProductId      *int64  `json:"productId"`
+	RegistrationNo *string `json:"registrationNo"`
+	Route          *string `json:"route"`
+	StrengthText   *string `json:"strengthText"`
+
+	// TradeName In Thai when the registration has no English one
+	TradeName string `json:"tradeName"`
+}
+
+// CentralItemCopied defines model for CentralItemCopied.
+type CentralItemCopied struct {
+	Id int64 `json:"id"`
+
+	// ProductId The new product, or the one that was there. Null: nothing was added
+	ProductId *int64 `json:"productId"`
+
+	// Result base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself
+	Result CopyResult `json:"result"`
+}
+
+// CentralItemPage defines model for CentralItemPage.
+type CentralItemPage struct {
+	Items []CentralItem `json:"items"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+}
+
+// CentralItemToCopy defines model for CentralItemToCopy.
+type CentralItemToCopy struct {
+	// BaseUnit The smallest unit that is sold, which the strength is counted in. Used only when the central data has none
+	BaseUnit *string `json:"baseUnit"`
+	Id       int64   `json:"id"`
+}
+
+// CentralItemsCopied defines model for CentralItemsCopied.
+type CentralItemsCopied struct {
+	Items []CentralItemCopied `json:"items"`
+}
+
+// CentralItemsCopy defines model for CentralItemsCopy.
+type CentralItemsCopy struct {
+	// Confirm true: the pharmacist who sends this confirms all that are added. One without a legal class, or that is not a drug and has the name of one, is added and still waits. 403 pharmacist_only without the right classify-drugs
+	Confirm bool                `json:"confirm"`
+	Items   []CentralItemToCopy `json:"items"`
+
+	// SellHere true: this shop has all of them from now on, also those that the group had already
+	SellHere bool `json:"sellHere"`
+}
+
+// CopyResult base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself
+type CopyResult string
 
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
@@ -152,17 +258,20 @@ type Product struct {
 	// CannotSellBecause Empty when it can be sold
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 
-	// CheckedAt When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed
+	// CheckedAt When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold
 	CheckedAt *time.Time `json:"checkedAt"`
 
 	// CheckedBy The name of who confirmed it, as it is now. Null: nobody has
 	CheckedBy *string `json:"checkedBy"`
 
+	// ConditionText Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy
+	ConditionText *string `json:"conditionText"`
+
 	// Details Null: not known
 	Details ProductDetails `json:"details"`
 	Id      int64          `json:"id"`
 
-	// NeedsPharmacist A pharmacist has to look at it, also when it can be sold until then
+	// NeedsPharmacist It cannot be sold until a pharmacist confirms it
 	NeedsPharmacist bool `json:"needsPharmacist"`
 
 	// Shop What this shop does with it. Null when it does not sell it
@@ -186,7 +295,7 @@ type ProductAdded struct {
 
 // ProductChange defines model for ProductChange.
 type ProductChange struct {
-	// Confirm true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs
+	// Confirm true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs. When it is not a drug and only now comes to have the name or registration number of one, it is saved but still waits: read it again, show named_like_drug, and send confirm once more
 	Confirm bool `json:"confirm"`
 
 	// Details Null: not known
@@ -323,16 +432,28 @@ type ProductToSell struct {
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 	GenericName       *string      `json:"genericName"`
 	Id                int64        `json:"id"`
-	Kind              *string      `json:"kind"`
-	LegalClass        *string      `json:"legalClass"`
-	NameTh            *string      `json:"nameTh"`
-	StoragePlace      *string      `json:"storagePlace"`
-	StrengthText      *string      `json:"strengthText"`
-	TradeName         string       `json:"tradeName"`
+
+	// IsChecked false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it
+	IsChecked    bool    `json:"isChecked"`
+	Kind         *string `json:"kind"`
+	LegalClass   *string `json:"legalClass"`
+	NameTh       *string `json:"nameTh"`
+	StoragePlace *string `json:"storagePlace"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
 }
 
 // Id defines model for Id.
 type Id = int64
+
+// FindCentralItemsParams defines parameters for FindCentralItems.
+type FindCentralItemsParams struct {
+	// Q Up to 10 words, each somewhere in the English, Thai or generic name or in an ingredient. Or a whole registration number
+	Q string `form:"q" json:"q"`
+
+	// Page next of the answer before, with the same q
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
 
 // FindIngredientsParams defines parameters for FindIngredients.
 type FindIngredientsParams struct {
@@ -350,9 +471,15 @@ type ListProductsParams struct {
 	// Status Without it: all that this shop has, also what is suspended
 	Status *ProductStatus `form:"status,omitempty" json:"status,omitempty"`
 
+	// Unchecked true: only what no pharmacist has checked as it is now, the strictest legal class first
+	Unchecked *bool `form:"unchecked,omitempty" json:"unchecked,omitempty"`
+
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
+
+// CopyCentralItemsJSONRequestBody defines body for CopyCentralItems for application/json ContentType.
+type CopyCentralItemsJSONRequestBody = CentralItemsCopy
 
 // AddProductJSONRequestBody defines body for AddProduct for application/json ContentType.
 type AddProductJSONRequestBody = ProductAdd
@@ -368,6 +495,12 @@ type SuspendProductJSONRequestBody = ProductSuspend
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+	// (GET /api/central-items)
+	FindCentralItems(c fiber.Ctx, params FindCentralItemsParams) error
+	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them
+	// (POST /api/central-items/copy)
+	CopyCentralItems(c fiber.Ctx) error
 	// FindIngredients Ingredients of the central register by a part of any of their names, those that begin with it first
 	// (GET /api/ingredients)
 	FindIngredients(c fiber.Ctx, params FindIngredientsParams) error
@@ -402,6 +535,68 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// FindCentralItems operation middleware
+func (siw *ServerInterfaceWrapper) FindCentralItems(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FindCentralItemsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", query, &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter q: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.FindCentralItems(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// CopyCentralItems operation middleware
+func (siw *ServerInterfaceWrapper) CopyCentralItems(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.CopyCentralItems(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // FindIngredients operation middleware
 func (siw *ServerInterfaceWrapper) FindIngredients(c fiber.Ctx) error {
@@ -492,6 +687,13 @@ func (siw *ServerInterfaceWrapper) ListProducts(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", query, &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter status: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "unchecked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unchecked", query, &params.Unchecked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unchecked: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------
@@ -687,11 +889,73 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/products/:id/shop", wrapper.SaveProductInShop)
 
+	router.Get(options.BaseURL+"/api/central-items", wrapper.FindCentralItems)
+
+	router.Post(options.BaseURL+"/api/central-items/copy", wrapper.CopyCentralItems)
+
 	router.Post(options.BaseURL+"/api/products/:id/suspend", wrapper.SuspendProduct)
 
 }
 
 type ProblemJSONResponse Problem
+
+type FindCentralItemsRequestObject struct {
+	Params FindCentralItemsParams
+}
+
+type FindCentralItemsResponseObject interface {
+	VisitFindCentralItemsResponse(ctx fiber.Ctx) error
+}
+
+type FindCentralItems200JSONResponse CentralItemPage
+
+func (response FindCentralItems200JSONResponse) VisitFindCentralItemsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type FindCentralItemsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FindCentralItemsdefaultJSONResponse) VisitFindCentralItemsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type CopyCentralItemsRequestObject struct {
+	Body *CopyCentralItemsJSONRequestBody
+}
+
+type CopyCentralItemsResponseObject interface {
+	VisitCopyCentralItemsResponse(ctx fiber.Ctx) error
+}
+
+type CopyCentralItems200JSONResponse CentralItemsCopied
+
+func (response CopyCentralItems200JSONResponse) VisitCopyCentralItemsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type CopyCentralItemsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CopyCentralItemsdefaultJSONResponse) VisitCopyCentralItemsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type FindIngredientsRequestObject struct {
 	Params FindIngredientsParams
@@ -926,6 +1190,12 @@ func (response SuspendProductdefaultJSONResponse) VisitSuspendProductResponse(ct
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+	// (GET /api/central-items)
+	FindCentralItems(ctx context.Context, request FindCentralItemsRequestObject) (FindCentralItemsResponseObject, error)
+	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them
+	// (POST /api/central-items/copy)
+	CopyCentralItems(ctx context.Context, request CopyCentralItemsRequestObject) (CopyCentralItemsResponseObject, error)
 	// FindIngredients Ingredients of the central register by a part of any of their names, those that begin with it first
 	// (GET /api/ingredients)
 	FindIngredients(ctx context.Context, request FindIngredientsRequestObject) (FindIngredientsResponseObject, error)
@@ -972,6 +1242,72 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// FindCentralItems operation middleware
+func (sh *strictHandler) FindCentralItems(ctx fiber.Ctx, params FindCentralItemsParams) error {
+	var request FindCentralItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.FindCentralItems(ctx.Context(), request.(FindCentralItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindCentralItems")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FindCentralItemsResponseObject); ok {
+		if err := validResponse.VisitFindCentralItemsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CopyCentralItems operation middleware
+func (sh *strictHandler) CopyCentralItems(ctx fiber.Ctx) error {
+	var request CopyCentralItemsRequestObject
+
+	var body CopyCentralItemsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.CopyCentralItems(ctx.Context(), request.(CopyCentralItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CopyCentralItems")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CopyCentralItemsResponseObject); ok {
+		if err := validResponse.VisitCopyCentralItemsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // FindIngredients operation middleware
 func (sh *strictHandler) FindIngredients(ctx fiber.Ctx, params FindIngredientsParams) error {
