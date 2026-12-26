@@ -21,12 +21,13 @@ type Kind string
 const (
 	Logo         Kind = "logo"
 	Prescription Kind = "prescription"
+	Answer       Kind = "authority_answer" // a letter that answers a question of the shop
 )
 
 // sealed has every kind that can be kept, and whether it is health data: that is encrypted, and each time somebody opens
 // it leaves an entry. The table knows more kinds. One is added here by the job that builds what it belongs to, together
 // with who may open it (internal/server/files.go) and, when it is not of one shop, another platform.add_file.
-var sealed = map[Kind]bool{Logo: false, Prescription: true}
+var sealed = map[Kind]bool{Logo: false, Prescription: true, Answer: false}
 
 var (
 	ErrKind = errors.New("files: no rule says yet how this kind of file is kept")

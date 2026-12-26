@@ -51,7 +51,15 @@ var Sentences = map[string]string{
 	DrugBulkPrice.action():    aboutTopic + "ราคาซื้อมากใช้กับยา",
 	DrugBillDiscount.action(): aboutTopic + "ส่วนลดท้ายบิลรวมค่ายา",
 	SellTramadol.action():     aboutTopic + "ร้านนี้ขายทรามาดอล",
+
+	DrugItemDiscount.attached(): aboutFile + "ลดราคายาทีละรายการ",
+	DrugBulkPrice.attached():    aboutFile + "ราคาซื้อมากใช้กับยา",
+	DrugBillDiscount.attached(): aboutFile + "ส่วนลดท้ายบิลรวมค่ายา",
+	SellTramadol.attached():     aboutFile + "ร้านนี้ขายทรามาดอล",
+	onScreenOf:                  "ใส่ PIN บนจอที่คนนี้ปลดล็อกไว้",
 }
+
+const aboutFile = "แนบไฟล์กับคำตอบของเรื่องที่ยังไม่มีคนยืนยัน: "
 
 const aboutTopic = "เปิด ปิด หรือบันทึกคำตอบของเรื่องที่ยังไม่มีคนยืนยัน: "
 
@@ -75,6 +83,7 @@ const (
 	vatChanged       = "details.vat_changed"
 	logoChanged      = "logo.changed"
 	logoRemoved      = "logo.removed"
+	onScreenOf       = "unconfirmed.on_screen_of"
 
 	themeChanged          = "settings.theme_changed"
 	pharmacistLockChanged = "settings.pharmacist_lock_changed"

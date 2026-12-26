@@ -309,6 +309,30 @@ paths:
           description: "Saved. An answer that it may not be done closes the topic too. 409 newer_answer: the shop has one of a later day"
         default:
           $ref: "#/components/responses/Problem"
+  /api/unconfirmed/answer/attach:
+    post:
+      tags: [files]
+      operationId: attachToUnconfirmed
+      x-permission: manage-shop
+      summary: Add the letter, or more of it, to the last answer of a topic
+      description: >-
+        422 with the field file when it is not a whole PDF, JPEG or PNG of at most 10 MB, and with reason when the answer has a
+        file and none is given, or has none and one is given. 409 answer_full with 20 files. 429 too_many_files after too many in a day. 503 files_busy, files_unavailable or upload_slow
+      parameters:
+        - { name: answer, in: query, required: true, schema: { type: integer, format: int64 }, description: The id of the answer }
+        - { name: after, in: query, required: true, schema: { type: integer, format: int64 }, description: "The id of the last file that the page shows with it, or 0 when there is none" }
+        - { name: reason, in: query, schema: { $ref: "#/components/schemas/UnconfirmedFileReason" }, description: Only when there is a file already }
+      requestBody:
+        required: true
+        content:
+          application/pdf: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+      responses:
+        "204":
+          description: Saved. 409 changed when there is another answer or file by now, which can be the one of an earlier try
+        default:
+          $ref: "#/components/responses/Problem"
   /api/trace:
     get:
       tags: [org]
@@ -637,7 +661,7 @@ paths:
         - name: kind
           in: path
           required: true
-          schema: { type: string, enum: [logo, prescription] }
+          schema: { type: string, enum: [logo, prescription, authority_answer] }
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
@@ -1219,7 +1243,7 @@ components:
         value: { type: string }
     UnconfirmedTopic:
       type: object
-      required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, lastAnswer, isConfirmed, lastChange, answers, version]
+      required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, lastAnswer, isConfirmed, missing, lastChange, answers, version]
       properties:
         key: { type: string, description: "drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more" }
         title: { type: string, description: Thai text for the user }
@@ -1235,7 +1259,13 @@ components:
         lastAnswer:
           description: "What the last answer says. Null: the shop has none yet. It confirms nothing by itself"
           oneOf: [{ $ref: "#/components/schemas/UnconfirmedAnswerKind" }, { type: "null" }]
-        isConfirmed: { type: boolean, description: "The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters" }
+        isConfirmed:
+          type: boolean
+          description: "The last answer is that it may be done, perhaps under a condition, and nothing is missing of it. It says that there is a letter, and never that something is legal"
+        missing:
+          type: array
+          description: "What the last answer still needs. Empty when that is only that it may not be done"
+          items: { type: string, enum: [answer, letterNo, file] }
         lastChange:
           description: "Who opened or closed it last. Null: nobody ever did"
           oneOf: [{ $ref: "#/components/schemas/UnconfirmedSwitch" }, { type: "null" }]
@@ -1263,8 +1293,9 @@ components:
         reason: { type: [string, "null"], description: "Null: somebody closed it, which needs none. When an answer closed it, the server says so here" }
     UnconfirmedAnswered:
       type: object
-      required: [answer, condition, letterNo, answeredBy, answeredOn, message, savedBy, savedAt]
+      required: [id, answer, condition, letterNo, answeredBy, answeredOn, message, savedBy, savedAt, files]
       properties:
+        id: { type: integer, format: int64 }
         answer: { $ref: "#/components/schemas/UnconfirmedAnswerKind" }
         condition: { type: [string, "null"], description: Only of a conditional answer }
         letterNo: { type: [string, "null"], description: "The number of the letter. Null: not known" }
@@ -1273,6 +1304,24 @@ components:
         message: { type: string }
         savedBy: { type: string }
         savedAt: { type: string, format: date-time }
+        files:
+          type: array
+          description: The last one first. None is ever taken away
+          items: { $ref: "#/components/schemas/UnconfirmedFile" }
+    UnconfirmedFile:
+      type: object
+      required: [id, reason, attachedBy, attachedAt]
+      properties:
+        id: { type: integer, format: int64, description: "At /api/files/authority_answer/{id}" }
+        reason:
+          description: "Why there is another one. Null: the first"
+          oneOf: [{ $ref: "#/components/schemas/UnconfirmedFileReason" }, { type: "null" }]
+        attachedBy: { type: string }
+        attachedAt: { type: string, format: date-time }
+    UnconfirmedFileReason:
+      type: string
+      description: "The one before is a wrong file, it is not whole or cannot be read, or this is one more page"
+      enum: [wrong_file, incomplete, more]
     UnconfirmedOpen:
       type: object
       required: [key, version, reason]

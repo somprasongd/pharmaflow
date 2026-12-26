@@ -37,7 +37,7 @@ func (f *fileServer) logosIn(folder string, limit time.Duration) {
 	staff := org.New(at)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, fileAPI{f.shelf, limit}, logoAPI{staff, f.shelf, limit})
+		staff, fileAPI{f.shelf, limit}, uploadAPI{staff, f.shelf, limit})
 }
 
 // noise is a made-up picture that cannot be made smaller, of some 3 bytes for each point.

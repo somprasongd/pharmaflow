@@ -89,8 +89,8 @@ func topicOf(key Topic) (topic, error) {
 	return topics[i], nil
 }
 
-// topics are in the order of the list, and the answers of all of them.
-func (s *Service) topics(ctx context.Context, who db.Actor) (all []orgdb.ReadTopicsRow, answers []orgdb.ReadAnswersRow, err error) {
+// topics are in the order of the list, and the answers of all of them with their files.
+func (s *Service) topics(ctx context.Context, who db.Actor) (all []orgdb.ReadTopicsRow, answers []orgdb.ReadAnswersRow, attached []orgdb.ReadAnswerFilesRow, err error) {
 	keys := make([]string, len(topics))
 	for i, one := range topics {
 		keys[i] = string(one.key)
@@ -100,10 +100,13 @@ func (s *Service) topics(ctx context.Context, who db.Actor) (all []orgdb.ReadTop
 		if all, err = q.ReadTopics(ctx, keys); err != nil {
 			return err
 		}
-		answers, err = q.ReadAnswers(ctx, keys)
+		if answers, err = q.ReadAnswers(ctx, keys); err != nil {
+			return err
+		}
+		attached, err = q.ReadAnswerFiles(ctx)
 		return err
 	})
-	return all, answers, err
+	return all, answers, attached, err
 }
 
 // approver is a pharmacist who enters their PIN on the device of somebody else.
@@ -156,6 +159,14 @@ func (s *Service) decide(ctx context.Context, at Session, about topic, by *appro
 	return refusal
 }
 
+// sayWhoseScreen writes down who unlocked the device when a pharmacist entered their PIN on the screen of somebody else.
+func sayWhoseScreen(ctx context.Context, tx *db.Tx, holder int64) error {
+	if holder == tx.Actor().Staff {
+		return nil
+	}
+	return audit.Event(ctx, tx, onScreenOf, "", audit.Row{Table: "org.staff", ID: holder})
+}
+
 // lockTopic reads one topic of this shop, after everybody else who changes one.
 func lockTopic(ctx context.Context, q *orgdb.Queries, key Topic) (now orgdb.ReadTopicsRow, err error) {
 	if err := q.LockShop(ctx); err != nil { // there may be no row of the topic to lock
@@ -194,7 +205,10 @@ func (s *Service) openTopic(ctx context.Context, at Session, key Topic, reason s
 		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
 			return err
 		}
-		return q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: true, Reason: reason, By: tx.Actor().Staff})
+		if err := q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: true, Reason: reason, By: tx.Actor().Staff}); err != nil {
+			return err
+		}
+		return sayWhoseScreen(ctx, tx, at.Staff)
 	})
 }
 
@@ -298,6 +312,9 @@ func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topi
 		if err != nil {
 			return err
 		}
-		return q.AddAnswer(ctx, orgdb.AddAnswerParams{Option: option, Answer: a.answer, Condition: a.condition, LetterNo: a.letterNo, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message, By: me})
+		if err := q.AddAnswer(ctx, orgdb.AddAnswerParams{Option: option, Answer: a.answer, Condition: a.condition, LetterNo: a.letterNo, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message, By: me}); err != nil {
+			return err
+		}
+		return sayWhoseScreen(ctx, tx, at.Staff)
 	})
 }

@@ -78,6 +78,7 @@ func KnownToLog() {
 	log.Known(ErrPixels, "files: a picture of more than 65 million pixels")
 	log.Known(ErrType, "files: not a JPEG, PNG, WebP or PDF")
 	log.Known(ErrPicture, "files: not a JPEG, PNG or WebP")
+	log.Known(ErrLetter, "files: not a PDF, JPEG or PNG")
 	log.Known(ErrBroken, "files: the end is missing or it cannot be read")
 	log.Known(ErrMoving, "files: a moving picture")
 	log.Known(ErrAddress, "files: the address of the S3 storage is wrong")
