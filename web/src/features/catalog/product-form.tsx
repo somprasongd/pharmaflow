@@ -175,7 +175,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
                 <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
               </Notice>
             )}
-            {toScan && <Notice kind="warn" title={toScan}>เพราะเปลี่ยนชื่อหน่วยฐาน ยังขายด้วยเลขเดิมไม่ได้จนกว่าจะยิงที่หน้าสินค้าทีละเลข</Notice>}
+            {toScan && <Notice kind="warn" title={toScan}>เพราะเปลี่ยนชื่อหน่วยฐาน บันทึกแล้วจะขายด้วยเลขเดิมไม่ได้จนกว่าจะยิงที่หน้าสินค้าทีละเลข</Notice>}
             {confirm && (isDirty || !seen?.checkedAt) && <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันข้อมูลสินค้านี้ทั้งหมด ยกเว้นผู้ผลิต">{confirmedBySaving(draft, seen).map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}</Notice>}
             {mayConfirm && cannotConfirm && <Notice kind="warn" title={`บันทึกได้ แต่ยังไม่ถือว่าคุณยืนยัน เพราะ${cannotConfirm}`}>{warning && <><p>{warning.title}</p><p>{warning.text}</p></>}</Notice>}
             {!mayConfirm && warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
