@@ -796,6 +796,152 @@ paths:
           description: Saved, or nothing to save. 409 changed when somebody saved after it was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/units:
+    get:
+      tags: [catalog]
+      operationId: listProductUnits
+      x-permission: edit-products
+      summary: The units in use of a product, the base unit first, each with its barcodes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Every product has at least the base unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductUnits" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [catalog]
+      operationId: addProductUnit
+      x-permission: edit-products
+      summary: Add a unit that holds some of the base unit
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductUnitSave" }
+      responses:
+        "200":
+          description: The new unit, or the one that is just like it. 409 changed when somebody saved the product after it was read
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductUnitSaved" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/units/{unit}/change:
+    post:
+      tags: [catalog]
+      operationId: changeProductUnit
+      x-permission: edit-products
+      summary: Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
+      description: >-
+        Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold
+        with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked after
+        any change here, and sold as before. So it is after adding a unit
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Unit"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductUnitSave" }
+      responses:
+        "200":
+          description: The unit as it is now. 409 changed when somebody saved the product after it was read
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductUnitSaved" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/units/{unit}/retire:
+    post:
+      tags: [catalog]
+      operationId: retireProductUnit
+      x-permission: edit-products
+      summary: Stop using a unit, and take its barcodes off. Not the base unit
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Unit"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductVersion" }
+      responses:
+        "204":
+          description: Retired, or it was already. 409 changed when somebody saved the product after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/units/{unit}/barcodes:
+    post:
+      tags: [catalog]
+      operationId: addProductBarcode
+      x-permission: edit-products
+      summary: Put a barcode on a unit, or confirm the one that is there. Whoever scans or types it says that it is on a pack of this unit
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Unit"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductBarcodeAdd" }
+      responses:
+        "200":
+          description: The barcode, confirmed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductBarcodeAdded" }
+        "409":
+          description: barcode_taken with where it is, or changed when somebody saved the product after it was read
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BarcodeTaken" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/barcodes/{barcode}/remove:
+    post:
+      tags: [catalog]
+      operationId: removeProductBarcode
+      x-permission: edit-products
+      summary: Take a barcode off its unit. Another unit can have the number then
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: barcode, in: path, required: true, schema: { type: integer, format: int64 }, description: The id of ProductBarcode }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductVersion" }
+      responses:
+        "204":
+          description: Taken off, or it was already. 409 changed when somebody saved the product after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/barcode:
+    get:
+      tags: [catalog]
+      operationId: findBarcode
+      x-permission: person
+      summary: What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string, maxLength: 100 }, description: "The whole number. Zeros in front make no difference" }
+      responses:
+        "200":
+          description: The product and the unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BarcodeFound" }
+        default:
+          description: 404 barcode_not_found when no product of the group has it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /api/central-items:
     get:
       tags: [catalog]
@@ -857,6 +1003,11 @@ components:
   parameters:
     Id:
       name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    Unit:
+      name: unit
       in: path
       required: true
       schema: { type: integer, format: int64 }
@@ -1538,6 +1689,87 @@ components:
         version: { type: integer, format: int32, description: Of ProductInShop }
         suspend: { type: boolean, description: "false: sell it again" }
         reason: { type: string, description: Why. Needed both ways }
+    ProductVersion:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int32, description: Of ProductUnits or Product }
+    ProductUnits:
+      type: object
+      required: [version, units]
+      properties:
+        version: { type: integer, format: int32, description: "Of the product, the same as in Product" }
+        units:
+          type: array
+          items: { $ref: "#/components/schemas/ProductUnit" }
+    ProductUnit:
+      type: object
+      required: [id, name, factor, isBase, barcodes]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        factor: { type: integer, format: int32, description: "How many of the base unit it holds. 1 for the base unit" }
+        isBase: { type: boolean }
+        barcodes:
+          type: array
+          items: { $ref: "#/components/schemas/ProductBarcode" }
+    ProductBarcode:
+      type: object
+      required: [id, barcode, confirmedAt, confirmedBy]
+      properties:
+        id: { type: integer, format: int64 }
+        barcode: { type: string }
+        confirmedAt: { type: [string, "null"], format: date-time, description: "When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it" }
+        confirmedBy: { type: [string, "null"], description: The name of who did }
+    ProductUnitSave:
+      type: object
+      required: [version, name, factor]
+      properties:
+        version: { type: integer, format: int32, description: Of ProductUnits }
+        name: { type: string, description: "Such as แผง. No other unit in use of the product has it" }
+        factor: { type: integer, format: int32, description: "How many of the base unit, from 2 to 100000" }
+    ProductUnitSaved:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+    ProductBarcodeAdd:
+      type: object
+      required: [version, barcode]
+      properties:
+        version: { type: integer, format: int32, description: Of ProductUnits }
+        barcode: { type: string, description: "8, 12, 13 or 14 digits as on the pack" }
+    ProductBarcodeAdded:
+      type: object
+      required: [id, barcode]
+      properties:
+        id: { type: integer, format: int64 }
+        barcode: { type: string }
+    BarcodeTaken:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        at: { $ref: "#/components/schemas/BarcodePlace" }
+    BarcodePlace:
+      type: object
+      description: Where the barcode is. Not there when the problem is another one
+      required: [productId, tradeName, unit]
+      properties:
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        unit: { type: string }
+    BarcodeFound:
+      type: object
+      required: [product, unitId, unit, factor, isConfirmed, canSell]
+      properties:
+        product: { $ref: "#/components/schemas/ProductToSell" }
+        unitId: { type: integer, format: int64 }
+        unit: { type: string }
+        factor: { type: integer, format: int32, description: How many of the base unit one of it is }
+        isConfirmed: { type: boolean, description: "false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product" }
+        canSell: { type: boolean, description: "With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed" }
     ProductStatus:
       type: string
       enum: [can_sell, cannot_sell, suspended, not_in_shop]

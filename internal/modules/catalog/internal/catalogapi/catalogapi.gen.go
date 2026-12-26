@@ -148,6 +148,42 @@ func (e ProductStatus) Valid() bool {
 	}
 }
 
+// BarcodeFound defines model for BarcodeFound.
+type BarcodeFound struct {
+	// CanSell With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed
+	CanSell bool `json:"canSell"`
+
+	// Factor How many of the base unit one of it is
+	Factor int32 `json:"factor"`
+
+	// IsConfirmed false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product
+	IsConfirmed bool `json:"isConfirmed"`
+
+	// Product Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
+	Product ProductToSell `json:"product"`
+	Unit    string        `json:"unit"`
+	UnitId  int64         `json:"unitId"`
+}
+
+// BarcodePlace Where the barcode is. Not there when the problem is another one
+type BarcodePlace struct {
+	ProductId int64  `json:"productId"`
+	TradeName string `json:"tradeName"`
+	Unit      string `json:"unit"`
+}
+
+// BarcodeTaken defines model for BarcodeTaken.
+type BarcodeTaken struct {
+	// At Where the barcode is. Not there when the problem is another one
+	At *BarcodePlace `json:"at,omitempty"`
+
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+}
+
 // CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
 
@@ -344,6 +380,33 @@ type ProductAdded struct {
 	Id int64 `json:"id"`
 }
 
+// ProductBarcode defines model for ProductBarcode.
+type ProductBarcode struct {
+	Barcode string `json:"barcode"`
+
+	// ConfirmedAt When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it
+	ConfirmedAt *time.Time `json:"confirmedAt"`
+
+	// ConfirmedBy The name of who did
+	ConfirmedBy *string `json:"confirmedBy"`
+	Id          int64   `json:"id"`
+}
+
+// ProductBarcodeAdd defines model for ProductBarcodeAdd.
+type ProductBarcodeAdd struct {
+	// Barcode 8, 12, 13 or 14 digits as on the pack
+	Barcode string `json:"barcode"`
+
+	// Version Of ProductUnits
+	Version int32 `json:"version"`
+}
+
+// ProductBarcodeAdded defines model for ProductBarcodeAdded.
+type ProductBarcodeAdded struct {
+	Barcode string `json:"barcode"`
+	Id      int64  `json:"id"`
+}
+
 // ProductChange defines model for ProductChange.
 type ProductChange struct {
 	// Confirm true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs. When it is not a drug and only now comes to have the name or registration number of one, it is saved but still waits: read it again, show named_like_drug, and send confirm once more
@@ -494,8 +557,59 @@ type ProductToSell struct {
 	TradeName    string  `json:"tradeName"`
 }
 
+// ProductUnit defines model for ProductUnit.
+type ProductUnit struct {
+	Barcodes []ProductBarcode `json:"barcodes"`
+
+	// Factor How many of the base unit it holds. 1 for the base unit
+	Factor int32  `json:"factor"`
+	Id     int64  `json:"id"`
+	IsBase bool   `json:"isBase"`
+	Name   string `json:"name"`
+}
+
+// ProductUnitSave defines model for ProductUnitSave.
+type ProductUnitSave struct {
+	// Factor How many of the base unit, from 2 to 100000
+	Factor int32 `json:"factor"`
+
+	// Name Such as แผง. No other unit in use of the product has it
+	Name string `json:"name"`
+
+	// Version Of ProductUnits
+	Version int32 `json:"version"`
+}
+
+// ProductUnitSaved defines model for ProductUnitSaved.
+type ProductUnitSaved struct {
+	Id int64 `json:"id"`
+}
+
+// ProductUnits defines model for ProductUnits.
+type ProductUnits struct {
+	Units []ProductUnit `json:"units"`
+
+	// Version Of the product, the same as in Product
+	Version int32 `json:"version"`
+}
+
+// ProductVersion defines model for ProductVersion.
+type ProductVersion struct {
+	// Version Of ProductUnits or Product
+	Version int32 `json:"version"`
+}
+
 // Id defines model for Id.
 type Id = int64
+
+// Unit defines model for Unit.
+type Unit = int64
+
+// FindBarcodeParams defines parameters for FindBarcode.
+type FindBarcodeParams struct {
+	// Code The whole number. Zeros in front make no difference
+	Code string `form:"code" json:"code"`
+}
 
 // FindCentralItemsParams defines parameters for FindCentralItems.
 type FindCentralItemsParams struct {
@@ -535,6 +649,9 @@ type CopyCentralItemsJSONRequestBody = CentralItemsCopy
 // AddProductJSONRequestBody defines body for AddProduct for application/json ContentType.
 type AddProductJSONRequestBody = ProductAdd
 
+// RemoveProductBarcodeJSONRequestBody defines body for RemoveProductBarcode for application/json ContentType.
+type RemoveProductBarcodeJSONRequestBody = ProductVersion
+
 // ChangeProductJSONRequestBody defines body for ChangeProduct for application/json ContentType.
 type ChangeProductJSONRequestBody = ProductChange
 
@@ -544,8 +661,23 @@ type SaveProductInShopJSONRequestBody = ProductInShopSave
 // SuspendProductJSONRequestBody defines body for SuspendProduct for application/json ContentType.
 type SuspendProductJSONRequestBody = ProductSuspend
 
+// AddProductUnitJSONRequestBody defines body for AddProductUnit for application/json ContentType.
+type AddProductUnitJSONRequestBody = ProductUnitSave
+
+// AddProductBarcodeJSONRequestBody defines body for AddProductBarcode for application/json ContentType.
+type AddProductBarcodeJSONRequestBody = ProductBarcodeAdd
+
+// ChangeProductUnitJSONRequestBody defines body for ChangeProductUnit for application/json ContentType.
+type ChangeProductUnitJSONRequestBody = ProductUnitSave
+
+// RetireProductUnitJSONRequestBody defines body for RetireProductUnit for application/json ContentType.
+type RetireProductUnitJSONRequestBody = ProductVersion
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// FindBarcode What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
+	// (GET /api/barcode)
+	FindBarcode(c fiber.Ctx, params FindBarcodeParams) error
 	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
 	// (GET /api/central-items)
 	FindCentralItems(c fiber.Ctx, params FindCentralItemsParams) error
@@ -567,6 +699,9 @@ type ServerInterface interface {
 	// GetProduct One product as the form shows it, and whether it can be sold
 	// (GET /api/products/{id})
 	GetProduct(c fiber.Ctx, id Id) error
+	// RemoveProductBarcode Take a barcode off its unit. Another unit can have the number then
+	// (POST /api/products/{id}/barcodes/{barcode}/remove)
+	RemoveProductBarcode(c fiber.Ctx, id Id, barcode int64) error
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(c fiber.Ctx, id Id) error
@@ -576,6 +711,21 @@ type ServerInterface interface {
 	// SuspendProduct Stop selling a product in this shop, or sell it again
 	// (POST /api/products/{id}/suspend)
 	SuspendProduct(c fiber.Ctx, id Id) error
+	// ListProductUnits The units in use of a product, the base unit first, each with its barcodes
+	// (GET /api/products/{id}/units)
+	ListProductUnits(c fiber.Ctx, id Id) error
+	// AddProductUnit Add a unit that holds some of the base unit
+	// (POST /api/products/{id}/units)
+	AddProductUnit(c fiber.Ctx, id Id) error
+	// AddProductBarcode Put a barcode on a unit, or confirm the one that is there. Whoever scans or types it says that it is on a pack of this unit
+	// (POST /api/products/{id}/units/{unit}/barcodes)
+	AddProductBarcode(c fiber.Ctx, id Id, unit Unit) error
+	// ChangeProductUnit Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
+	// (POST /api/products/{id}/units/{unit}/change)
+	ChangeProductUnit(c fiber.Ctx, id Id, unit Unit) error
+	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
+	// (POST /api/products/{id}/units/{unit}/retire)
+	RetireProductUnit(c fiber.Ctx, id Id, unit Unit) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -586,6 +736,43 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// FindBarcode operation middleware
+func (siw *ServerInterfaceWrapper) FindBarcode(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FindBarcodeParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "code", query, &params.Code, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter code: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.FindBarcode(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // FindCentralItems operation middleware
 func (siw *ServerInterfaceWrapper) FindCentralItems(c fiber.Ctx) error {
@@ -816,6 +1003,43 @@ func (siw *ServerInterfaceWrapper) GetProduct(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// RemoveProductBarcode operation middleware
+func (siw *ServerInterfaceWrapper) RemoveProductBarcode(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "barcode" -------------
+	var barcode int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "barcode", c.Params("barcode"), &barcode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter barcode: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RemoveProductBarcode(c, id, barcode)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ChangeProduct operation middleware
 func (siw *ServerInterfaceWrapper) ChangeProduct(c fiber.Ctx) error {
 
@@ -903,6 +1127,175 @@ func (siw *ServerInterfaceWrapper) SuspendProduct(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListProductUnits operation middleware
+func (siw *ServerInterfaceWrapper) ListProductUnits(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProductUnits(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AddProductUnit operation middleware
+func (siw *ServerInterfaceWrapper) AddProductUnit(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AddProductUnit(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AddProductBarcode operation middleware
+func (siw *ServerInterfaceWrapper) AddProductBarcode(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "unit" -------------
+	var unit Unit
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unit", c.Params("unit"), &unit, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unit: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AddProductBarcode(c, id, unit)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangeProductUnit operation middleware
+func (siw *ServerInterfaceWrapper) ChangeProductUnit(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "unit" -------------
+	var unit Unit
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unit", c.Params("unit"), &unit, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unit: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeProductUnit(c, id, unit)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// RetireProductUnit operation middleware
+func (siw *ServerInterfaceWrapper) RetireProductUnit(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "unit" -------------
+	var unit Unit
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unit", c.Params("unit"), &unit, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter unit: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RetireProductUnit(c, id, unit)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -940,6 +1333,20 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/products/:id/shop", wrapper.SaveProductInShop)
 
+	router.Get(options.BaseURL+"/api/products/:id/units", wrapper.ListProductUnits)
+
+	router.Post(options.BaseURL+"/api/products/:id/units", wrapper.AddProductUnit)
+
+	router.Post(options.BaseURL+"/api/products/:id/units/:unit/change", wrapper.ChangeProductUnit)
+
+	router.Post(options.BaseURL+"/api/products/:id/units/:unit/retire", wrapper.RetireProductUnit)
+
+	router.Post(options.BaseURL+"/api/products/:id/units/:unit/barcodes", wrapper.AddProductBarcode)
+
+	router.Post(options.BaseURL+"/api/products/:id/barcodes/:barcode/remove", wrapper.RemoveProductBarcode)
+
+	router.Get(options.BaseURL+"/api/barcode", wrapper.FindBarcode)
+
 	router.Get(options.BaseURL+"/api/central-items", wrapper.FindCentralItems)
 
 	router.Post(options.BaseURL+"/api/central-items/copy", wrapper.CopyCentralItems)
@@ -949,6 +1356,35 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 }
 
 type ProblemJSONResponse Problem
+
+type FindBarcodeRequestObject struct {
+	Params FindBarcodeParams
+}
+
+type FindBarcodeResponseObject interface {
+	VisitFindBarcodeResponse(ctx fiber.Ctx) error
+}
+
+type FindBarcode200JSONResponse BarcodeFound
+
+func (response FindBarcode200JSONResponse) VisitFindBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type FindBarcodedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FindBarcodedefaultJSONResponse) VisitFindBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type FindCentralItemsRequestObject struct {
 	Params FindCentralItemsParams
@@ -1152,6 +1588,36 @@ func (response GetProductdefaultJSONResponse) VisitGetProductResponse(ctx fiber.
 	return ctx.JSON(&response.Body)
 }
 
+type RemoveProductBarcodeRequestObject struct {
+	Id      Id    `json:"id"`
+	Barcode int64 `json:"barcode"`
+	Body    *RemoveProductBarcodeJSONRequestBody
+}
+
+type RemoveProductBarcodeResponseObject interface {
+	VisitRemoveProductBarcodeResponse(ctx fiber.Ctx) error
+}
+
+type RemoveProductBarcode204Response struct {
+}
+
+func (response RemoveProductBarcode204Response) VisitRemoveProductBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type RemoveProductBarcodedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RemoveProductBarcodedefaultJSONResponse) VisitRemoveProductBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ChangeProductRequestObject struct {
 	Id   Id `json:"id"`
 	Body *ChangeProductJSONRequestBody
@@ -1239,8 +1705,171 @@ func (response SuspendProductdefaultJSONResponse) VisitSuspendProductResponse(ct
 	return ctx.JSON(&response.Body)
 }
 
+type ListProductUnitsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ListProductUnitsResponseObject interface {
+	VisitListProductUnitsResponse(ctx fiber.Ctx) error
+}
+
+type ListProductUnits200JSONResponse ProductUnits
+
+func (response ListProductUnits200JSONResponse) VisitListProductUnitsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductUnitsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductUnitsdefaultJSONResponse) VisitListProductUnitsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AddProductUnitRequestObject struct {
+	Id   Id `json:"id"`
+	Body *AddProductUnitJSONRequestBody
+}
+
+type AddProductUnitResponseObject interface {
+	VisitAddProductUnitResponse(ctx fiber.Ctx) error
+}
+
+type AddProductUnit200JSONResponse ProductUnitSaved
+
+func (response AddProductUnit200JSONResponse) VisitAddProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type AddProductUnitdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddProductUnitdefaultJSONResponse) VisitAddProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AddProductBarcodeRequestObject struct {
+	Id   Id   `json:"id"`
+	Unit Unit `json:"unit"`
+	Body *AddProductBarcodeJSONRequestBody
+}
+
+type AddProductBarcodeResponseObject interface {
+	VisitAddProductBarcodeResponse(ctx fiber.Ctx) error
+}
+
+type AddProductBarcode200JSONResponse ProductBarcodeAdded
+
+func (response AddProductBarcode200JSONResponse) VisitAddProductBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type AddProductBarcode409JSONResponse BarcodeTaken
+
+func (response AddProductBarcode409JSONResponse) VisitAddProductBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type AddProductBarcodedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddProductBarcodedefaultJSONResponse) VisitAddProductBarcodeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangeProductUnitRequestObject struct {
+	Id   Id   `json:"id"`
+	Unit Unit `json:"unit"`
+	Body *ChangeProductUnitJSONRequestBody
+}
+
+type ChangeProductUnitResponseObject interface {
+	VisitChangeProductUnitResponse(ctx fiber.Ctx) error
+}
+
+type ChangeProductUnit200JSONResponse ProductUnitSaved
+
+func (response ChangeProductUnit200JSONResponse) VisitChangeProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ChangeProductUnitdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeProductUnitdefaultJSONResponse) VisitChangeProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type RetireProductUnitRequestObject struct {
+	Id   Id   `json:"id"`
+	Unit Unit `json:"unit"`
+	Body *RetireProductUnitJSONRequestBody
+}
+
+type RetireProductUnitResponseObject interface {
+	VisitRetireProductUnitResponse(ctx fiber.Ctx) error
+}
+
+type RetireProductUnit204Response struct {
+}
+
+func (response RetireProductUnit204Response) VisitRetireProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type RetireProductUnitdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RetireProductUnitdefaultJSONResponse) VisitRetireProductUnitResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// FindBarcode What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
+	// (GET /api/barcode)
+	FindBarcode(ctx context.Context, request FindBarcodeRequestObject) (FindBarcodeResponseObject, error)
 	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
 	// (GET /api/central-items)
 	FindCentralItems(ctx context.Context, request FindCentralItemsRequestObject) (FindCentralItemsResponseObject, error)
@@ -1262,6 +1891,9 @@ type StrictServerInterface interface {
 	// GetProduct One product as the form shows it, and whether it can be sold
 	// (GET /api/products/{id})
 	GetProduct(ctx context.Context, request GetProductRequestObject) (GetProductResponseObject, error)
+	// RemoveProductBarcode Take a barcode off its unit. Another unit can have the number then
+	// (POST /api/products/{id}/barcodes/{barcode}/remove)
+	RemoveProductBarcode(ctx context.Context, request RemoveProductBarcodeRequestObject) (RemoveProductBarcodeResponseObject, error)
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(ctx context.Context, request ChangeProductRequestObject) (ChangeProductResponseObject, error)
@@ -1271,6 +1903,21 @@ type StrictServerInterface interface {
 	// SuspendProduct Stop selling a product in this shop, or sell it again
 	// (POST /api/products/{id}/suspend)
 	SuspendProduct(ctx context.Context, request SuspendProductRequestObject) (SuspendProductResponseObject, error)
+	// ListProductUnits The units in use of a product, the base unit first, each with its barcodes
+	// (GET /api/products/{id}/units)
+	ListProductUnits(ctx context.Context, request ListProductUnitsRequestObject) (ListProductUnitsResponseObject, error)
+	// AddProductUnit Add a unit that holds some of the base unit
+	// (POST /api/products/{id}/units)
+	AddProductUnit(ctx context.Context, request AddProductUnitRequestObject) (AddProductUnitResponseObject, error)
+	// AddProductBarcode Put a barcode on a unit, or confirm the one that is there. Whoever scans or types it says that it is on a pack of this unit
+	// (POST /api/products/{id}/units/{unit}/barcodes)
+	AddProductBarcode(ctx context.Context, request AddProductBarcodeRequestObject) (AddProductBarcodeResponseObject, error)
+	// ChangeProductUnit Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
+	// (POST /api/products/{id}/units/{unit}/change)
+	ChangeProductUnit(ctx context.Context, request ChangeProductUnitRequestObject) (ChangeProductUnitResponseObject, error)
+	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
+	// (POST /api/products/{id}/units/{unit}/retire)
+	RetireProductUnit(ctx context.Context, request RetireProductUnitRequestObject) (RetireProductUnitResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1293,6 +1940,33 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// FindBarcode operation middleware
+func (sh *strictHandler) FindBarcode(ctx fiber.Ctx, params FindBarcodeParams) error {
+	var request FindBarcodeRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.FindBarcode(ctx.Context(), request.(FindBarcodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindBarcode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FindBarcodeResponseObject); ok {
+		if err := validResponse.VisitFindBarcodeResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // FindCentralItems operation middleware
 func (sh *strictHandler) FindCentralItems(ctx fiber.Ctx, params FindCentralItemsParams) error {
@@ -1505,6 +2179,48 @@ func (sh *strictHandler) GetProduct(ctx fiber.Ctx, id Id) error {
 	return nil
 }
 
+// RemoveProductBarcode operation middleware
+func (sh *strictHandler) RemoveProductBarcode(ctx fiber.Ctx, id Id, barcode int64) error {
+	var request RemoveProductBarcodeRequestObject
+
+	request.Id = id
+	request.Barcode = barcode
+
+	var body RemoveProductBarcodeJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RemoveProductBarcode(ctx.Context(), request.(RemoveProductBarcodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveProductBarcode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RemoveProductBarcodeResponseObject); ok {
+		if err := validResponse.VisitRemoveProductBarcodeResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ChangeProduct operation middleware
 func (sh *strictHandler) ChangeProduct(ctx fiber.Ctx, id Id) error {
 	var request ChangeProductRequestObject
@@ -1620,6 +2336,200 @@ func (sh *strictHandler) SuspendProduct(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(SuspendProductResponseObject); ok {
 		if err := validResponse.VisitSuspendProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListProductUnits operation middleware
+func (sh *strictHandler) ListProductUnits(ctx fiber.Ctx, id Id) error {
+	var request ListProductUnitsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProductUnits(ctx.Context(), request.(ListProductUnitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProductUnits")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductUnitsResponseObject); ok {
+		if err := validResponse.VisitListProductUnitsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddProductUnit operation middleware
+func (sh *strictHandler) AddProductUnit(ctx fiber.Ctx, id Id) error {
+	var request AddProductUnitRequestObject
+
+	request.Id = id
+
+	var body AddProductUnitJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AddProductUnit(ctx.Context(), request.(AddProductUnitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddProductUnit")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddProductUnitResponseObject); ok {
+		if err := validResponse.VisitAddProductUnitResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddProductBarcode operation middleware
+func (sh *strictHandler) AddProductBarcode(ctx fiber.Ctx, id Id, unit Unit) error {
+	var request AddProductBarcodeRequestObject
+
+	request.Id = id
+	request.Unit = unit
+
+	var body AddProductBarcodeJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AddProductBarcode(ctx.Context(), request.(AddProductBarcodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddProductBarcode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddProductBarcodeResponseObject); ok {
+		if err := validResponse.VisitAddProductBarcodeResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeProductUnit operation middleware
+func (sh *strictHandler) ChangeProductUnit(ctx fiber.Ctx, id Id, unit Unit) error {
+	var request ChangeProductUnitRequestObject
+
+	request.Id = id
+	request.Unit = unit
+
+	var body ChangeProductUnitJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeProductUnit(ctx.Context(), request.(ChangeProductUnitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeProductUnit")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeProductUnitResponseObject); ok {
+		if err := validResponse.VisitChangeProductUnitResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RetireProductUnit operation middleware
+func (sh *strictHandler) RetireProductUnit(ctx fiber.Ctx, id Id, unit Unit) error {
+	var request RetireProductUnitRequestObject
+
+	request.Id = id
+	request.Unit = unit
+
+	var body RetireProductUnitJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RetireProductUnit(ctx.Context(), request.(RetireProductUnitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetireProductUnit")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RetireProductUnitResponseObject); ok {
+		if err := validResponse.VisitRetireProductUnitResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
