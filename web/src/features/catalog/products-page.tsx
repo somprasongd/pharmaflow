@@ -9,6 +9,7 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
 import { usePaused } from './queries'
@@ -74,7 +75,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => setStatus(next as ProductStatus | '')} />
       </div>
-      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ยาที่ควบคุมเข้มกว่าอยู่ก่อน" checked={unchecked} onChange={setUnchecked} />
+      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ตัวที่ทะเบียนยากับฉลากร่างบอกประเภทไม่ตรงกันอยู่ก่อน แล้วตามด้วยยาที่ควบคุมเข้มกว่า" checked={unchecked} onChange={setUnchecked} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
@@ -85,9 +86,8 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
       {isAdding && <CentralItems mayEdit={mayEdit} mayClassify={mayClassify} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
         setIsAdding(false)
-        setAdded({ text: 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย', asConfirmed })
-        // Until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here.
-        setOpen({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false })
+        setAdded({ text: typedWords, asConfirmed })
+        setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
       {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}

@@ -202,7 +202,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing }: { row: Prod
     <>
       {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
       {product ? <Condition text={conditionText} /> : <p>เงื่อนไขของทะเบียน: {missing}</p>}
-      <ProductConflict of={product?.classConflict} />
+      {product ? <ProductConflict of={product.classConflict} /> : row.kind === 'drug' && <p>ไม่ทราบว่าทะเบียนยากับฉลากร่างบอกประเภทยาตรงกันหรือไม่: {missing}</p>}
       <List rows={[
         ['ชื่ออังกฤษ', now.tradeName],
         ['ชื่อไทย', now.nameTh || UNKNOWN],

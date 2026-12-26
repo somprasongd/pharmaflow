@@ -108,12 +108,27 @@ test('PRD-02/S25 what is not in the central data is typed instead, with what was
   expect(text()).toContain('ไม่พบในฐานกลาง')
 })
 
+test('PRD-02/S25 one that was typed is saved, and what was taken is still there with its unit', async () => {
+  await take([1])
+  await choose(unitOf(1), 'ซอง')
+  await push('กลับไปเลือก')
+  await push('พิมพ์เอง')
+  await choose(field('ชื่ออังกฤษ'), 'Typed made up')
+  await choose(field('หน่วยฐาน'), 'ชิ้น')
+  replies = [{ status: 201, body: { id: 9 } }]
+  await push('เพิ่มสินค้า')
+  expect([text().includes('เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย'), dialog()?.textContent.includes('Sommut of the shop')]).toEqual([true, true])
+  await push('ปิด')
+  await push('ต่อไป เลือกไว้ 1')
+  expect(unitOf(1).value).toBe('ซอง')
+})
+
 test('PRD-02/S26 what matters is seen before it is copied, and what the shop has opens instead', async () => {
   items = [made(1, { ...noClass, ingredientsKnown: 'partial', conditionText: 'เงื่อนไขสมมติ' }), made(2, { productId: 77 })]
   await open()
   await search('Sommut')
   const [first, second] = said()
-  for (const words of ['Sommut 1 5 made', 'รูปแบบ: เม็ดสมมติ', 'ผู้ผลิต: ไม่ทราบ', 'ประเภทยา: ไม่ทราบ', 'รู้ตัวยาแค่ไหน: รู้ไม่ครบ', 'เงื่อนไขสมมติ']) expect(first).toContain(words)
+  for (const words of ['Sommut 1 5 made', 'รูปแบบ: เม็ดสมมติ', 'ผู้ผลิต: ไม่ทราบ', 'ประเภทยา: ไม่ทราบ', 'รู้ตัวยาแค่ไหน: รู้ไม่ครบ จะตรวจคำเตือนได้ไม่ครบ', 'เงื่อนไขสมมติ']) expect(first).toContain(words)
   expect([second?.includes('มีเป็นสินค้าของร้านแล้ว'), labelOf('Sommut 2 '), text().includes('ยังไม่มีเภสัชกรตรวจ'), /ปลอดภัย|ถูกต้อง/.test(text())]).toEqual([true, undefined, true, false])
   await push('เปิดดูสินค้า')
   expect(dialog()?.textContent).toContain('Sommut of the shop')
@@ -161,6 +176,15 @@ test('PRD-02/S28 a person says every unit, one by one or for many, and what was 
   expect(sent).toEqual([{ items: [{ id: 1, baseUnit: 'แคปซูล' }, { id: 2, baseUnit: 'ขวด' }, { id: 3, baseUnit: 'เม็ด' }], sellHere: true, confirm: false }])
 })
 
+test('PRD-02/S28 a form whose units were all typed by hand says so, and no other is filled in its place', async () => {
+  await take([1, 2, 3])
+  await choose(field('ใส่หน่วยเดียวกันให้'), 'made-syrup')
+  await choose(field('หน่วยที่จะใส่'), 'ขวด')
+  await choose(unitOf(2), 'ขวด')
+  const select = document.querySelector<HTMLSelectElement>(`[id="${labelOf('ใส่หน่วยเดียวกันให้')?.htmlFor}"]`)
+  expect([select?.selectedOptions[0]?.textContent, button('ใส่ให้ ').textContent]).toEqual(['รูปแบบ น้ำสมมติ ใส่ครบแล้ว', 'ใส่ให้ 0 ตัว'])
+})
+
 test('PRD-02/S28 a unit of the central data is used, and one that the server refuses is said at its field', async () => {
   items = [made(1, { baseUnit: 'ซอง' }), made(2)]
   await take([1, 2])
@@ -169,34 +193,39 @@ test('PRD-02/S28 a unit of the central data is used, and one that the server ref
   replies = [refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', [{ field: 'items.1.baseUnit', message: 'หน่วยนี้ผิดสมมติ' }])]
   await push(copy)
   expect([sent[0]?.items[0], unitOf(2).getAttribute('aria-invalid'), text().includes('หน่วยนี้ผิดสมมติ')]).toEqual([{ id: 1, baseUnit: 'ซอง' }, 'true', true])
+  await choose(unitOf(2), 'หลอด')
+  expect([unitOf(2).getAttribute('aria-invalid'), text().includes('หน่วยนี้ผิดสมมติ')]).toEqual([null, false])
 })
 
-test('PRD-02/S29 before it is copied it says how many can be sold and why others wait, and nobody confirms by default', async () => {
-  items = [made(1), made(2, { ...noClass }), made(3, { conditionText: 'เงื่อนไขสมมติ' })]
-  await take([1, 2, 3], true)
-  const [without, condition] = ['1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ฐานกลางไม่บอกประเภทยา', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ทะเบียนมีเงื่อนไข']
-  expect([isTicked('ยืนยันทั้งชุด'), ...says('1 ตัวขายได้ทันที พร้อมป้าย “ยังไม่ตรวจ”', without, condition)]).toEqual(['false', true, true, true])
+test('PRD-02/S29 before it is copied it says how many can be sold, why others wait, and what cannot be checked', async () => {
+  items = [made(1), made(2, { ...noClass, ingredientsKnown: 'unknown' }), made(3, { conditionText: 'เงื่อนไขสมมติ', ingredientsKnown: 'partial' })]
+  await take([1, 2, 3])
+  expect(says(
+    '1 ตัวขายได้ทันที พร้อมป้าย “ยังไม่ตรวจ”', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ฐานกลางไม่บอกประเภทยา', '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ทะเบียนมีเงื่อนไข',
+    '1 ตัวจะตรวจคำเตือนไม่ได้ เพราะไม่ทราบตัวยา', '1 ตัวจะตรวจคำเตือนได้ไม่ครบ เพราะรู้ตัวยาไม่ครบ',
+  )).toEqual([true, true, true, true, true])
+  expect(said().map((each) => /จะตรวจคำเตือน/.test(each))).toEqual([false, true, true])
   await tick('เปิดขายในสาขานี้')
   expect(says('1 ตัวขายได้เมื่อเปิดขายในสาขา', 'ขายได้ทันที')).toEqual([true, false])
-  await tick('ยืนยันทั้งชุด')
-  expect(says('2 ตัวขายได้เมื่อเปิดขายในสาขา และลงชื่อคุณว่ายืนยันแล้ว', without, condition, 'ลงชื่อคุณทุกตัว')).toEqual([true, true, false, true])
 })
 
-test('PRD-02/S29 who may not classify drugs cannot confirm, and when that right goes nothing is sent as confirmed', async () => {
+test.each([[true], [false]])('PRD-02/S29 what is copied is never sent as confirmed, and who may confirm (%s) is told where', async (mayClassify) => {
   items = [made(1, { baseUnit: 'ซอง' })]
-  const show = await take([1], true)
-  await tick('ยืนยันทั้งชุด')
-  await show(false)
-  expect(labelOf('ยืนยันทั้งชุด')).toBeUndefined()
+  await take([1], mayClassify)
+  expect([labelOf('ยืนยัน'), text().includes('ลงชื่อ')]).toEqual([undefined, false])
   await push(copy)
-  expect([sent, text().includes('ยังไม่ได้คัดลอก')]).toEqual([[], true])
-  await show(true)
-  await tick('ยืนยันทั้งชุด')
-  replies = [refused(403, 'pharmacist_only', 'เฉพาะเภสัชกรสมมติ')]
-  await push(copy)
-  expect([text().includes('เฉพาะเภสัชกรสมมติ'), labelOf('ยืนยันทั้งชุด')]).toEqual([true, undefined])
-  await push(copy)
-  expect(sent.map(({ confirm }) => confirm)).toEqual([true, false])
+  expect([sent.map(({ confirm }) => confirm), ...says('คุณยืนยันทีละตัวได้ที่รายละเอียดสินค้า', 'เลือก “เฉพาะที่ยังไม่ตรวจ”')]).toEqual([[false], mayClassify, mayClassify])
+})
+
+test('PRD-02/S29 the second press of a double click does not copy what nobody looked at', async () => {
+  items = [made(1, { baseUnit: 'ซอง' })]
+  await take([1])
+  await act(async () => { button(copy).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })) })
+  await settle(650)
+  expect(sent).toEqual([])
+  await act(async () => { button(copy).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })) })
+  await settle()
+  expect(sent.length).toBe(1)
 })
 
 test('PRD-02/S30 it says what came of each, sends once, and opens what is there', async () => {
@@ -206,7 +235,7 @@ test('PRD-02/S30 it says what came of each, sends once, and opens what is there'
   await act(async () => { button(copy).click(); button(copy).click() })
   await settle()
   expect([sent.length, document.activeElement?.textContent]).toEqual([1, 'เพิ่มแล้ว 1 · มีอยู่แล้ว 1 · ไม่ได้เพิ่ม 2'])
-  for (const [at, words] of ['เพิ่มแล้ว · ต้องรอเภสัชกรยืนยัน', 'มีอยู่แล้ว ไม่ได้เปลี่ยนข้อมูลเดิม', 'ฐานกลางเลิกใช้รายการนี้แล้ว', 'เหตุผลที่หน้านี้ไม่รู้จัก'].entries()) expect(said()[at]).toContain(words)
+  for (const [at, words] of ['เพิ่มแล้ว · ต้องรอเภสัชกรยืนยัน', 'มีอยู่แล้ว ไม่ได้เปลี่ยนข้อมูลเดิม เปิดดูสถานะก่อน', 'ฐานกลางเลิกใช้รายการนี้แล้ว', 'เหตุผลที่หน้านี้ไม่รู้จัก'].entries()) expect(said()[at]).toContain(words)
   await push('เปิดดูสินค้า')
   expect(dialog()?.textContent).toContain('Sommut of the shop')
 })
@@ -220,6 +249,18 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
   expect([sent.length, text().includes('ไม่ทราบว่าคัดลอกแล้วหรือยัง'), text().includes('จะไม่ถูกเพิ่มซ้ำ'), text().includes('ยังไม่ได้คัดลอก')]).toEqual([1, true, true, false])
   await push(copy)
   expect([sent.length, text().includes('อาจเพิ่มไปตั้งแต่ครั้งก่อน')]).toEqual([2, true])
+})
+
+test('PRD-02/S30 refused after nobody knew, it still says that the first is not known', async () => {
+  items = [made(1, { baseUnit: 'ซอง' })]
+  await take([1])
+  replies = ['no answer', refused(403, 'forbidden', 'ไม่มีสิทธิ์สมมติ')]
+  await push(copy)
+  await push(copy)
+  expect(says('ครั้งนี้ยังไม่ได้คัดลอก', 'ไม่มีสิทธิ์สมมติ', 'ไม่ทราบผลของครั้งก่อน')).toEqual([true, true, true])
+  await push('เอาออก')
+  await click(find('[role=dialog] [aria-label=ปิด]'))
+  expect(says('ไม่ทราบว่าคัดลอกแล้วหรือยัง', 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', '0 รายการจะหาย')).toEqual([true, true, false])
 })
 
 test('PRD-02/S31 what the two sources of the legal class say is seen before it is copied', async () => {
@@ -241,16 +282,17 @@ test('PRD-02/S31 what the two sources of the legal class say is seen before it i
 })
 
 test('PRD-02/S32 a unit that looks like a package, or not like the form, is warned of and can still be copied', async () => {
-  items = [made(1, { dosageForm: 'tablet_ec' }), made(2, { dosageForm: 'oral_liquid' }), made(3, { dosageForm: null })]
-  await take([1, 2, 3])
-  const warned = () => said().map((each) => /ดูหน่วยอีกครั้ง/.test(each))
+  items = [made(1, { dosageForm: 'tablet_ec' }), made(2, { dosageForm: 'oral_liquid' }), made(3, { dosageForm: null }), made(4, { dosageForm: 'inhaler' })]
+  await take([1, 2, 3, 4])
+  await choose(unitOf(4), 'แคปซูล')
+  const warned = () => said().slice(0, 3).map((each) => /ดูหน่วยอีกครั้ง/.test(each))
   expect([said()[0]?.includes('รูปแบบยา: tablet_ec'), text().includes('หน่วยเล็กที่สุดที่ขายหรือจ่าย')]).toEqual([true, true])
-  for (const [unit, ...expected] of [['กล่อง', true, true, true], ['แผง', true, true, true], ['ขวด', true, false, false], [' Bottle', true, false, false], ['เม็ด', false, true, false]] as const) {
+  for (const [unit, ...expected] of [['กล่อง', true, true, true], ['แผง', true, true, true], ['ขวด', true, false, false], ['ตลับ', true, false, false], ['ถุง', true, false, false], ['ชุด', true, false, false], [' Bottle', true, false, false], ['เม็ด', false, true, false]] as const) {
     for (const id of [1, 2, 3]) await choose(unitOf(id), '')
     await choose(field('หน่วยที่จะใส่'), unit)
     await push('ใส่ให้ 3 ตัว')
-    expect([unit, warned(), text().includes(`${expected.filter(Boolean).length} รายการ หน่วยฐานอาจไม่ใช่หน่วยเล็กที่สุด`)]).toEqual([unit, expected, true])
+    expect([unit, warned(), text().includes(`${expected.filter(Boolean).length} รายการ ควรดูหน่วยฐานอีกครั้ง`)]).toEqual([unit, expected, true])
   }
   await push(copy)
-  expect(sent[0]?.items.map(({ baseUnit }) => baseUnit)).toEqual(['เม็ด', 'เม็ด', 'เม็ด'])
+  expect(sent[0]?.items.map(({ baseUnit }) => baseUnit)).toEqual(['เม็ด', 'เม็ด', 'เม็ด', 'แคปซูล'])
 })

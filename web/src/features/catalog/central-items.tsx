@@ -9,24 +9,23 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { doubtOf, factsOf, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, waitsFor } from './central-copy'
-import { ProductDialog } from './product-dialog'
+import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, typedWords, waitsFor } from './central-copy'
+import { ProductDialog, type Done } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
 import { nameIn, useChoices, usePaused } from './queries'
 import { useFocusKept } from './use-focus-kept'
-import { useMayConfirm } from './use-may-confirm'
 import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
 type CentralItemsProps = {
   mayEdit: boolean
   mayClassify: boolean
-  /** Somebody typed one instead. As in ProductForm. */
+  /** Somebody typed one instead, and nothing here is left to do. As in ProductForm. */
   onAdded: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onClose: () => void
 }
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[] }
-type Copied = { sellHere: boolean; confirm: boolean; wasUnsure: boolean; rows: (CentralItemCopied & { item: CentralItem })[] }
+type Copied = { wasUnsure: boolean; rows: (CentralItemCopied & { item: CentralItem })[] }
 const noUnit = 'ใส่หน่วยเล็กที่สุดที่ขายหรือจ่าย'
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
@@ -41,10 +40,11 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
   /** What a person typed, by the number of the item. Nothing is suggested: the strength is counted in this unit. */
   const [units, setUnits] = useState<Record<number, string>>({})
   const [many, setMany] = useState({ form: '', unit: '' })
-  const [errors, setErrors] = useState<Record<number, string>>({})
+  /** With the unit it was said of: once that is changed, it says nothing any more. */
+  const [errors, setErrors] = useState<Record<number, { unit: string; words: string }>>({})
   const [sellHere, setSellHere] = useState(true)
-  const [wantsToConfirm, setWantsToConfirm] = useState(false)
   const [message, setMessage] = useState<Message>()
+  /** Something was sent, and nobody knows what came of it. It stays until the server takes them. */
   const [isUnsure, setIsUnsure] = useState(false)
   const [copied, setCopied] = useState<Copied>()
   const [busy, setBusy] = useState(false)
@@ -52,9 +52,7 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
   const running = useRef(false)
   const [isLeaving, setIsLeaving] = useState(false)
   const [own, setOwn] = useState<Partial<ProductDetails>>()
-  const [opened, setOpened] = useState<ProductToSell>()
-  const [mayStillConfirm, refuse] = useMayConfirm(mayClassify)
-  const mayConfirm = mayEdit && mayStillConfirm
+  const [opened, setOpened] = useState<{ row: ProductToSell; done?: Done }>()
   const said = useRef<HTMLParagraphElement>(null)
   const saidWrong = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -77,28 +75,33 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
   const notFound = found?.length === 0 && !error
   const isFull = picked.length >= mostAtOnce
 
-  const lastStep = useRef(step)
-  useEffect(() => { if (lastStep.current !== step) said.current?.focus(); lastStep.current = step }, [step])
+  const lastStep = useRef({ step, at: 0 })
+  useEffect(() => { if (lastStep.current.step !== step) { said.current?.focus(); lastStep.current = { step, at: performance.now() } } }, [step])
   useEffect(() => { if (message) saidWrong.current?.focus() }, [message])
   useEffect(() => { if (Object.keys(errors).length > 0) list.current?.querySelector<HTMLElement>('input[aria-invalid=true]')?.focus() }, [errors])
 
   const formOf = (item: CentralItem) => nameIn(choices?.dosageForms, item.dosageForm)
-  const isWithoutUnit = (item: CentralItem) => !item.baseUnit && !units[item.id]?.trim()
-  const empty = picked.filter(isWithoutUnit)
-  const doubt = (item: CentralItem) => (item.baseUnit ? undefined : doubtOf(units[item.id] ?? '', item, formOf(item)))
+  const typedUnit = ({ id }: CentralItem) => units[id]?.trim() ?? ''
+  const withoutUnit = picked.filter(({ baseUnit }) => !baseUnit)
+  const empty = withoutUnit.filter((item) => !typedUnit(item))
+  const errorAt = (item: CentralItem) => (errors[item.id]?.unit === typedUnit(item) ? errors[item.id]?.words : undefined)
+  const doubt = (item: CentralItem) => (item.baseUnit ? undefined : doubtOf(typedUnit(item), item, formOf(item)))
   const doubtful = picked.filter(doubt).length
   const target = empty.filter(({ dosageForm }) => !many.form || `${dosageForm}` === many.form)
-  const forms = [...new Map(empty.map((item) => [`${item.dosageForm}`, formOf(item)])).entries()]
+  // Also those that are full: another choice in its place would fill others than somebody chose.
+  const forms = [...new Map(withoutUnit.map((item) => [`${item.dosageForm}`, formOf(item)]))].map(([code, form]): [string, string] => [code, empty.some(({ dosageForm }) => `${dosageForm}` === code) ? `ที่ยังว่าง รูปแบบ ${form}` : `รูปแบบ ${form} ใส่ครบแล้ว`])
   const toggle = (item: CentralItem, on: boolean) => setPicked((old) => (on ? [...old.filter(({ id }) => id !== item.id), item].slice(0, mostAtOnce) : old.filter(({ id }) => id !== item.id)))
 
   function go(next: 'pick' | 'check') {
     setMessage(undefined)
     setErrors({})
+    setMany({ form: '', unit: '' })
     setStep(next)
   }
   function remove(item: CentralItem) {
     keepFocus()
     toggle(item, false)
+    setMany({ form: '', unit: '' })
     if (picked.length === 1) go('pick')
   }
 
@@ -111,27 +114,23 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
       setBusy(false)
     }
   }
-  function notConfirming(why: string) {
-    setWantsToConfirm(false)
-    setMessage({ kind: 'block', title: 'ยังไม่ได้คัดลอก', lines: [why, 'กดคัดลอกอีกครั้งได้ แต่จะไม่ถือว่าคุณยืนยัน'] })
-  }
 
   /** Sends once, and never by itself again. Sent again by a person, the server adds nothing twice. */
   const copy = () => run(async () => {
     if (!mayEdit) return
-    if (wantsToConfirm && !mayConfirm) return notConfirming('สิทธิ์จัดประเภทยาของคุณถูกถอนไปก่อน')
     setMessage(undefined)
-    setErrors(Object.fromEntries(empty.map(({ id }) => [id, noUnit])))
+    setErrors(Object.fromEntries(empty.map(({ id }) => [id, { unit: '', words: noUnit }])))
     if (empty.length > 0) return
-    const items = picked.map(({ id, baseUnit }) => ({ id, baseUnit: baseUnit ?? units[id]?.trim() ?? null }))
-    const answer = await copyCentralItems({ items, sellHere, confirm: wantsToConfirm }, { signal: inTime() }).catch(() => undefined)
+    const items = picked.map((item) => ({ id: item.id, baseUnit: item.baseUnit ?? typedUnit(item) }))
+    // Never as confirmed: not all that a pharmacist would sign for is shown here.
+    const answer = await copyCentralItems({ items, sellHere, confirm: false }, { signal: inTime() }).catch(() => undefined)
     const { isUnsure: isUnknown, problem } = resultOf(answer)
     if (answer?.status === 200 || isUnknown) {
       void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       void client.invalidateQueries({ queryKey: getFindCentralItemsQueryKey() })
     }
     if (answer?.status === 200) {
-      setCopied({ sellHere, confirm: wantsToConfirm, wasUnsure: isUnsure, rows: answer.data.items.flatMap((each) => { const item = picked.find(({ id }) => id === each.id); return item ? [{ ...each, item }] : [] }) })
+      setCopied({ wasUnsure: isUnsure, rows: answer.data.items.flatMap((each) => { const item = picked.find(({ id }) => id === each.id); return item ? [{ ...each, item }] : [] }) })
       setPicked([])
       setUnits({})
       setIsUnsure(false)
@@ -141,19 +140,15 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
       setIsUnsure(true)
       return setMessage({ kind: 'unknown', title: unsure, lines: ['กดคัดลอกอีกครั้งได้ ตัวที่เพิ่มไปแล้วจะไม่ถูกเพิ่มซ้ำ และจะบอกว่ามีอยู่แล้ว'] })
     }
-    if (problem.code === 'pharmacist_only') {
-      refuse()
-      return notConfirming(problem.message ?? '')
-    }
-    const ofUnits: Record<number, string> = {}
+    const ofUnits: typeof errors = {}
     const others: string[] = []
     for (const { field, message: words } of problem.fields ?? []) {
       const item = items[Number(/^items\.(\d+)\.baseUnit$/.exec(field)?.[1])]
-      if (item) ofUnits[item.id] = words
+      if (item) ofUnits[item.id] = { unit: item.baseUnit, words }
       else others.push(words)
     }
     setErrors(ofUnits)
-    if (others.length > 0 || Object.keys(ofUnits).length === 0) setMessage({ kind: 'block', title: 'ยังไม่ได้คัดลอก', lines: others.length > 0 ? others : [problem.message ?? ''] })
+    if (others.length > 0 || Object.keys(ofUnits).length === 0) setMessage({ kind: 'block', title: isUnsure ? 'ครั้งนี้ยังไม่ได้คัดลอก' : 'ยังไม่ได้คัดลอก', lines: others.length > 0 ? others : [problem.message ?? ''] })
   })
 
   /** Loaded first: the shop may have changed it, so what the central data says is not what the product is. */
@@ -161,13 +156,22 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
     setMessage(undefined)
     try {
       const { details, shop, canSell, cannotSellBecause, checkedAt } = await loaded(getProduct(id, { signal: inTime() }))
-      setOpened({ ...details, id, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt })
+      setOpened({ row: { ...details, id, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt } })
     } catch (problem) {
       setMessage({ kind: 'warn', title: (problem as Error).message, lines: ['เปิดดูสินค้าไม่ได้ ลองอีกครั้ง'] })
     }
   })
   const lookButton = (id: number, item: CentralItem) => <div><Button variant="outline" busy={busy} onClick={() => void look(id)}>เปิดดูสินค้า<span className="sr-only"> {nameOf(item)}</span></Button></div>
   const shown = (item: CentralItem) => <><p className="text-sm wrap-anywhere text-muted-foreground">{factsOf(item, formOf(item))}</p><Condition text={item.conditionText} />{item.classSources === 'differs' && <ClassConflict registration={item.registeredClass} label={item.labelClass}>จะลงค่าที่เข้มกว่า: {legalClassOf(item, [])}</ClassConflict>}</>
+
+  /** What was taken, or came of it, is not lost because one was typed. */
+  function added(id: number, details: ProductDetails, asConfirmed: boolean) {
+    if (picked.length === 0 && !isUnsure && step !== 'done') return onAdded(id, details, asConfirmed)
+    setOwn(undefined)
+    setOpened({ row: justTyped(id, details), done: { text: typedWords, asConfirmed } })
+    void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
+    void client.invalidateQueries({ queryKey: getFindCentralItemsQueryKey() })
+  }
 
   const close = () => { if (!running.current) { if (picked.length > 0 || isUnsure) setIsLeaving(true); else onClose() } }
   const counts = (result: 'added' | 'already_there') => copied?.rows.filter((each) => each.result === result).length ?? 0
@@ -209,15 +213,14 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
 
             {step === 'check' && (
               <>
-                <Notice kind="warn" title="ถ้ากดคัดลอก" quiet>{outlookOf(picked, wantsToConfirm && mayConfirm, sellHere).map((line) => <p key={line}>{line}</p>)}</Notice>
+                <Notice kind="warn" title="ถ้ากดคัดลอก" quiet>{outlookOf(picked, sellHere).map((line) => <p key={line}>{line}</p>)}</Notice>
                 <CheckboxField label="เปิดขายในสาขานี้" checked={sellHere} onChange={setSellHere} />
-                {mayConfirm && <CheckboxField label="ยืนยันทั้งชุดในชื่อฉัน" hint="เลือกเมื่อดูครบทุกตัวแล้วเท่านั้น โปรแกรมจะลงชื่อคุณทุกตัวที่เพิ่มว่ายืนยันชนิด ประเภทยา ตัวยา และทุกช่องยกเว้นผู้ผลิต เว้นแต่ตัวที่ไม่มีประเภทยา · ไม่เลือก แล้วตรวจทีละตัวทีหลังได้" checked={wantsToConfirm} onChange={setWantsToConfirm} />}
                 <p className="border-t border-border pt-4">หน่วยฐานคือหน่วยเล็กที่สุดที่ขายหรือจ่าย เช่น เม็ด ไม่ใช่กล่องหรือแผง ความแรงของยานับต่อหนึ่งหน่วยนี้</p>
                 {empty.length > 1 && (
                   <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                    <SelectField label="ใส่หน่วยเดียวกันให้" options={[['', 'ทุกตัวที่ยังว่าง'], ...forms.map(([code, form]): [string, string] => [code, `ที่ยังว่าง รูปแบบ ${form}`])]} value={many.form} onChange={(form) => setMany({ ...many, form })} />
+                    <SelectField label="ใส่หน่วยเดียวกันให้" options={[['', 'ทุกตัวที่ยังว่าง'], ...forms]} value={many.form} onChange={(form) => setMany({ ...many, form })} />
                     <TextField label="หน่วยที่จะใส่" autoComplete="off" maxLength={50} value={many.unit} onChange={(unit) => setMany({ ...many, unit })} />
-                    <Button variant="outline" busy={busy || !many.unit.trim() || target.length === 0} onClick={() => { keepFocus(); setErrors({}); setUnits({ ...units, ...Object.fromEntries(target.map(({ id }) => [id, many.unit.trim()])) }); setMany({ form: '', unit: '' }) }}>ใส่ให้ {target.length} ตัว</Button>
+                    <Button variant="outline" busy={busy || !many.unit.trim() || target.length === 0} onClick={() => { keepFocus(); setUnits({ ...units, ...Object.fromEntries(target.map(({ id }) => [id, many.unit.trim()])) }); setMany({ form: '', unit: '' }) }}>ใส่ให้ {target.length} ตัว</Button>
                   </div>
                 )}
                 <ul ref={list} className="flex flex-col gap-4">
@@ -226,10 +229,10 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
                       <p className="font-semibold wrap-anywhere">{nameOf(item)}</p>
                       {shown(item)}
                       <div className="flex flex-wrap items-center gap-3">
-                        {item.baseUnit ? <p>หน่วยฐาน: {item.baseUnit}</p> : <TextField label={`หน่วยฐานของ ${nameOf(item)}`} hint={`รูปแบบยา: ${formOf(item)}`} autoComplete="off" maxLength={50} value={units[item.id] ?? ''} onChange={(unit) => setUnits({ ...units, [item.id]: unit })} error={errors[item.id] === noUnit && !isWithoutUnit(item) ? undefined : errors[item.id]} />}
+                        {item.baseUnit ? <p>หน่วยฐาน: {item.baseUnit}</p> : <TextField label={`หน่วยฐานของ ${nameOf(item)}`} hint={`รูปแบบยา: ${formOf(item)}`} autoComplete="off" maxLength={50} value={units[item.id] ?? ''} onChange={(unit) => setUnits({ ...units, [item.id]: unit })} error={errorAt(item)} />}
                         <Button variant="outline" busy={busy} onClick={() => remove(item)}>เอาออก<span className="sr-only"> {nameOf(item)}</span></Button>
                       </div>
-                      {doubt(item) && <Notice kind="warn" title={`ดูหน่วยอีกครั้ง ${doubt(item)}`} quiet>ถ้าขายหรือจ่ายหน่วยที่เล็กกว่านี้ได้ ให้แก้ก่อน ความแรงของยาจะนับต่อหนึ่ง{units[item.id]?.trim()}</Notice>}
+                      {doubt(item) && <Notice kind="warn" title={`ดูหน่วยอีกครั้ง ${doubt(item)}`} quiet>ถ้าไม่ใช่หน่วยเล็กที่สุดที่ขายหรือจ่าย ให้แก้ก่อน ความแรงของยาจะนับต่อหนึ่ง{typedUnit(item)}</Notice>}
                     </li>
                   ))}
                 </ul>
@@ -238,12 +241,13 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
 
             {step === 'done' && copied && (
               <>
-                {copied.wasUnsure && counts('already_there') > 0 && <Notice kind="warn" title="ตัวที่ขึ้นว่ามีอยู่แล้ว อาจเพิ่มไปตั้งแต่ครั้งก่อนที่ไม่ได้คำตอบ" quiet>ค่าที่ใช้คือของครั้งก่อน เปิดดูก่อนว่าหน่วยและการยืนยันตรงกับที่ต้องการ</Notice>}
+                {copied.wasUnsure && counts('already_there') > 0 && <Notice kind="warn" title="ตัวที่ขึ้นว่ามีอยู่แล้ว อาจเพิ่มไปตั้งแต่ครั้งก่อนที่ไม่ได้คำตอบ" quiet>ค่าที่ใช้คือของครั้งก่อน เปิดดูก่อนว่าหน่วยตรงกับที่ต้องการ</Notice>}
+                {mayEdit && mayClassify && counts('added') > 0 && <p>ตัวที่เพิ่มยังไม่มีใครยืนยัน คุณยืนยันทีละตัวได้ที่รายละเอียดสินค้า หรือดูทั้งหมดโดยเลือก “เฉพาะที่ยังไม่ตรวจ” ที่หน้ารายการสินค้า</p>}
                 <ul className="flex flex-col gap-4">
                   {copied.rows.map(({ item, result, productId }) => (
                     <li key={item.id} className="flex flex-col gap-2 border-b border-border pb-4 last:border-0">
                       <p className="font-semibold wrap-anywhere">{nameOf(item)}</p>
-                      <p>{resultOfCopy(result, copied.sellHere)}{result === 'added' && waitsFor(item, copied.confirm) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item, copied.confirm)}`}</p>
+                      <p>{resultOfCopy(result)}{result === 'added' && waitsFor(item) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item)}`}</p>
                       {productId ? lookButton(productId, item) : result === 'cannot_copy' && <div><Button variant="outline" onClick={() => setOwn(startWith(item.tradeName))}>พิมพ์เอง<span className="sr-only"> {nameOf(item)}</span></Button></div>}
                     </li>
                   ))}
@@ -255,18 +259,20 @@ export function CentralItems({ mayEdit, mayClassify, onAdded, onClose }: Central
         {/* Above the buttons, so it is seen wherever the list stands. */}
         <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto px-5 not-empty:py-3">
           {!mayEdit && <Notice kind="block" title="สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนแล้ว">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>}
-          {step === 'check' && doubtful > 0 && <Notice kind="warn" title={`${doubtful} รายการ หน่วยฐานอาจไม่ใช่หน่วยเล็กที่สุด`}>ดูตัวที่มีคำเตือนก่อนคัดลอก</Notice>}
+          {step === 'check' && doubtful > 0 && <Notice kind="warn" title={`${doubtful} รายการ ควรดูหน่วยฐานอีกครั้ง`}>ดูตัวที่มีคำเตือนก่อนคัดลอก</Notice>}
+          {isUnsure && message?.kind !== 'unknown' && <Notice kind="unknown" title="ไม่ทราบผลของครั้งก่อน">บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า กดคัดลอกอีกครั้งก็จะไม่ถูกเพิ่มซ้ำ</Notice>}
           {message && <div ref={saidWrong} tabIndex={-1} className="rounded-md"><Notice kind={message.kind} title={message.title}>{message.lines.map((line) => <p key={line}>{line}</p>)}</Notice></div>}
         </div>
-        <DialogFooter>
+        {/* The next step has another button at the same place, and a double click must not press that too. A key has no detail. */}
+        <DialogFooter onClickCapture={(event) => { if (event.detail > 0 && performance.now() - lastStep.current.at < 600) event.stopPropagation() }}>
           <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำงาน…'}</p>
           {step === 'pick' && <><Button variant="outline" onClick={() => setOwn({})}>พิมพ์เอง</Button><Button busy={picked.length === 0} onClick={() => go('check')}>ต่อไป เลือกไว้ {picked.length}</Button></>}
           {step === 'check' && <><Button variant="outline" busy={busy} onClick={() => go('pick')}>กลับไปเลือก</Button><Button busy={busy || !mayEdit} onClick={() => void copy()}>คัดลอก {picked.length} รายการ</Button></>}
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
-        {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={onAdded} />}
-        {opened && <ProductDialog key={opened.id} row={opened} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} focusAfter={() => true} onClose={() => setOpened(undefined)} />}
-        {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={`${isUnsure ? 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า ' : ''}ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`} confirm="ทิ้งที่เลือกไว้" cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
+        {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={added} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} focusAfter={() => true} onClose={() => setOpened(undefined)} />}
+        {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>
   )
