@@ -515,6 +515,87 @@ export interface SettingChange {
   value: string;
 }
 
+export interface UnconfirmedSource {
+  name: string;
+  url: string;
+}
+
+export interface UnconfirmedSwitch {
+  by: string;
+  at: string;
+  reason: string;
+}
+
+export interface UnconfirmedAnswered {
+  /** True: it may be done */
+  can: boolean;
+  /** Who answered the shop */
+  answeredBy: string;
+  /** The day of the answer: 2026-12-31 */
+  answeredOn: string;
+  message: string;
+  savedBy: string;
+  savedAt: string;
+}
+
+export interface UnconfirmedTopic {
+  /** drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more */
+  key: string;
+  /** Thai text for the user */
+  title: string;
+  /** What the program does while it is closed */
+  whileClosed: string;
+  /** The warning, in four parts: what to be careful about */
+  careful: string;
+  /** What nobody knows yet */
+  unknown: string;
+  /** Whom to ask */
+  ask: string;
+  sources: UnconfirmedSource[];
+  /** Opening it and writing down an answer take the PIN of a pharmacist */
+  needsPharmacist: boolean;
+  isOpen: boolean;
+  /** The shop has no answer yet */
+  isUnconfirmed: boolean;
+  /** Who opened or closed it last. Null: nobody ever did */
+  lastChange: UnconfirmedSwitch | null;
+  /** The last one first, and that one counts */
+  answers: UnconfirmedAnswered[];
+  version: number;
+}
+
+export interface Unlock {
+  staffId: number;
+  /** 6 digits */
+  pin: string;
+}
+
+export interface UnconfirmedOpen {
+  key: string;
+  /** The one that came with the topic */
+  version: number;
+  reason: string;
+  pharmacist?: Unlock;
+}
+
+export interface UnconfirmedClose {
+  key: string;
+  reason: string;
+}
+
+export interface UnconfirmedAnswer {
+  key: string;
+  /** The one that came with the topic */
+  version: number;
+  can: boolean;
+  answeredBy: string;
+  /** 2026-12-31, not after today */
+  answeredOn: string;
+  /** What the answer says, with its number and conditions if there are any */
+  message: string;
+  pharmacist?: Unlock;
+}
+
 export interface LockScreen {
   shop: string;
   device: string;
@@ -522,12 +603,6 @@ export interface LockScreen {
   theme: string;
   colorMode: ColorMode;
   people: PersonToUnlock[];
-}
-
-export interface Unlock {
-  staffId: number;
-  /** 6 digits */
-  pin: string;
 }
 
 export interface PinChange {

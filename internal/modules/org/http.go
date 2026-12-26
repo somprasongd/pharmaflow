@@ -129,6 +129,50 @@ func (h handlers) GetSettings(ctx context.Context, _ orgapi.GetSettingsRequestOb
 	return out, nil
 }
 
+func (h handlers) ListUnconfirmed(ctx context.Context, _ orgapi.ListUnconfirmedRequestObject) (orgapi.ListUnconfirmedResponseObject, error) {
+	all, answers, err := h.s.topics(ctx, CallerOf(ctx).Actor)
+	if err != nil {
+		return nil, err
+	}
+	out := orgapi.ListUnconfirmed200JSONResponse{}
+	for i, about := range topics {
+		now := all[i]
+		one := orgapi.UnconfirmedTopic{Key: now.Key, Title: about.title, WhileClosed: about.closed, Careful: about.careful, Unknown: about.unknown, Ask: about.ask,
+			Sources: about.sources, NeedsPharmacist: about.clinical, IsOpen: now.Enabled, IsUnconfirmed: now.Can == nil, Answers: []orgapi.UnconfirmedAnswered{}, Version: now.Version}
+		if now.SwitchedAt.Valid {
+			one.LastChange = &orgapi.UnconfirmedSwitch{By: now.SwitchedBy, At: now.SwitchedAt.Time, Reason: now.Reason}
+		}
+		for _, a := range answers {
+			if a.Key == now.Key {
+				one.Answers = append(one.Answers, orgapi.UnconfirmedAnswered{Can: a.Can, AnsweredBy: a.AnsweredBy, AnsweredOn: a.AnsweredOn, Message: a.Message, SavedBy: a.SavedBy, SavedAt: a.CreatedAt.Time})
+			}
+		}
+		out = append(out, one)
+	}
+	return out, nil
+}
+
+func approverOf(in *orgapi.Unlock) *approver {
+	if in == nil {
+		return nil
+	}
+	return &approver{in.StaffId, in.Pin}
+}
+
+func (h handlers) OpenUnconfirmed(ctx context.Context, r orgapi.OpenUnconfirmedRequestObject) (orgapi.OpenUnconfirmedResponseObject, error) {
+	b := r.Body
+	return orgapi.OpenUnconfirmed204Response{}, h.s.openTopic(ctx, CallerOf(ctx).Session, Topic(b.Key), b.Reason, b.Version, approverOf(b.Pharmacist))
+}
+
+func (h handlers) CloseUnconfirmed(ctx context.Context, r orgapi.CloseUnconfirmedRequestObject) (orgapi.CloseUnconfirmedResponseObject, error) {
+	return orgapi.CloseUnconfirmed204Response{}, h.s.closeTopic(ctx, CallerOf(ctx).Session, Topic(r.Body.Key), r.Body.Reason)
+}
+
+func (h handlers) AnswerUnconfirmed(ctx context.Context, r orgapi.AnswerUnconfirmedRequestObject) (orgapi.AnswerUnconfirmedResponseObject, error) {
+	b := r.Body
+	return orgapi.AnswerUnconfirmed204Response{}, h.s.answerTopic(ctx, CallerOf(ctx).Session, Topic(b.Key), topicAnswer{b.Can, b.AnsweredBy, b.AnsweredOn, b.Message}, b.Version, approverOf(b.Pharmacist))
+}
+
 func (h handlers) ListTrace(ctx context.Context, r orgapi.ListTraceRequestObject) (orgapi.ListTraceResponseObject, error) {
 	page, err := h.s.trace(ctx, CallerOf(ctx).Actor, r.Params)
 	return orgapi.ListTrace200JSONResponse(page), err

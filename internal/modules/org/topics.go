@@ -1,0 +1,278 @@
+package org
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+// Topic is something that nobody has confirmed a shop may do (ADR 0022). It is closed until somebody of the shop opens it.
+type Topic string
+
+// A new one also goes into the check shop_option_known, with a migration.
+const (
+	DrugItemDiscount Topic = "drug_item_discount"
+	DrugBulkPrice    Topic = "drug_bulk_price"
+	DrugBillDiscount Topic = "drug_bill_discount"
+	SellTramadol     Topic = "sell_tramadol"
+)
+
+func (t Topic) action() string { return "unconfirmed." + string(t) + "_changed" }
+
+type topic struct {
+	key                   Topic
+	clinical              bool // a pharmacist opens it with their PIN. Otherwise somebody with enableUnverified, an owner
+	title, closed         string
+	careful, unknown, ask string // with sources the warning
+	sources               []orgapi.UnconfirmedSource
+}
+
+var advertising = []orgapi.UnconfirmedSource{{Name: "พ.ร.บ.ยา พ.ศ. 2510 ฉบับรวมแก้ไข หมวดโฆษณา", Url: "https://drug.fda.moph.go.th/drug-act/drug-act-2510/"}}
+
+// topics are all that this version has. The texts say what docs/design/02-flows-rules.md section 12 and
+// docs/design/04-legal.md say, and nothing else: change those first. None may say that something is legal.
+var topics = []topic{
+	{DrugItemDiscount, false, "ลดราคายาทีละรายการ", "ช่องส่วนลดของยาปิด แก้ราคาต่ำกว่าปกติไม่ได้",
+		"ประกาศส่วนลดคู่กับชื่อยาต้องได้รับอนุมัติก่อน ยาอันตรายและยาควบคุมพิเศษโฆษณาต่อคนทั่วไปไม่ได้",
+		"ส่วนลดเป็นเงินที่ไม่ประกาศ ทำได้หรือไม่ · ไม่พบข้อห้าม และไม่พบหน่วยงานยืนยันว่าทำได้", "สสจ.", advertising},
+	{DrugBulkPrice, false, "ราคาซื้อมากใช้กับยา", "ยาคิดราคาปกติทุกคน",
+		"ประกาศส่วนลดคู่กับชื่อยาต้องได้รับอนุมัติก่อน ยาอันตรายและยาควบคุมพิเศษโฆษณาต่อคนทั่วไปไม่ได้ · ของแถมจากการซื้อยาห้ามตามมาตรา 90 เปิดเรื่องนี้แล้วก็ยังแถมไม่ได้",
+		"ราคาซื้อมากของยา ทำได้หรือไม่ · ไม่พบข้อห้าม และไม่พบหน่วยงานยืนยันว่าทำได้", "สสจ.", advertising},
+	{DrugBillDiscount, false, "ส่วนลดท้ายบิลรวมค่ายา", "ลดเฉพาะของที่ไม่ใช่ยา",
+		"ส่วนลดท้ายบิลเฉลี่ยลงทุกบรรทัดตามมูลค่า ยาในบิลจึงถูกลดราคาด้วย · ประกาศส่วนลดคู่กับชื่อยาต้องได้รับอนุมัติก่อน ยาอันตรายและยาควบคุมพิเศษโฆษณาต่อคนทั่วไปไม่ได้",
+		"ส่วนลดเป็นเงินที่ไม่ประกาศ ทำได้หรือไม่ · ไม่พบข้อห้าม และไม่พบหน่วยงานยืนยันว่าทำได้", "สสจ.", advertising},
+	{SellTramadol, true, "ร้านนี้ขายทรามาดอล", "กั้นทุกสูตร",
+		"ต้องแจ้งข้อมูลการขายทุกครั้งผ่าน Track and Trace อย่างน้อยทุก 7 วัน และยืนยัน ขย.13 ในระบบทุก 4 เดือน ภายใน 30 วันหลังจบรอบ · รายการขายต้องมีเลขบัตรประชาชนหรือ Passport · ปิดการขายแล้ว รายการเก่าและของที่เหลือยังต้องแจ้งจนครบ",
+		"ต้องกด ขย.13 ทุกครั้งที่อัปโหลดหรือเฉพาะรอบ 4 เดือน · Zero Report ส่งบ่อยแค่ไหน · รหัสของการปรับยอดจากตรวจนับ · วิธีแก้รายการที่ส่งแล้ว · ราคาที่ต้องใส่ตอนทำลายและคืน · \"ครั้งการรักษา\" ยาวกี่วัน · ต้องเก็บเลขบัตรผู้ซื้อนานเท่าไร และแจ้งผู้ซื้ออย่างไร",
+		"อย. และ สสจ.", []orgapi.UnconfirmedSource{
+			{Name: "หลักเกณฑ์การขายทรามาดอล ลง 15 ก.ย. 2568", Url: "https://drug.fda.moph.go.th/media.php?id=808868153181478912&name=fda15092025.pdf"},
+			{Name: "หลักเกณฑ์การขายทรามาดอล ฉบับที่ 2 ลง 20 ต.ค. 2568", Url: "https://drug.fda.moph.go.th/media.php?id=823366926897127424&name=FDA-tramadol2.pdf"},
+			{Name: "คู่มือร้านขายปลีก V2 ของ Track and Trace", Url: "https://drug.fda.moph.go.th/media.php?id=909648279275446272"}}},
+}
+
+var (
+	errAnsweredNo    = problem.New(problem.Conflict, "answered_no", "คำตอบล่าสุดของเรื่องนี้คือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่ว่าทำได้")
+	errNotPharmacist = problem.New(problem.Forbidden, "not_pharmacist", "คนนี้ไม่มีสิทธิ์เปิดเรื่องนี้ ต้องเป็นเภสัชกรของสาขานี้ที่มีเลขใบประกอบวิชาชีพ")
+)
+
+const closedByAnswer = "ได้คำตอบว่าทำไม่ได้"
+
+// IsOpen is for a module that is about to do what the topic is about, in the shop of the transaction. It is false for
+// a topic that nobody opened or knows, and when it cannot be read: then with the error.
+func IsOpen(ctx context.Context, r db.Reader, key Topic) (bool, error) {
+	if _, err := topicOf(key); err != nil {
+		return false, nil
+	}
+	open, err := orgdb.New(r).TopicIsOpen(ctx, string(key))
+	return err == nil && open, err
+}
+
+func topicOf(key Topic) (topic, error) {
+	i := slices.IndexFunc(topics, func(t topic) bool { return t.key == key })
+	if i < 0 {
+		return topic{}, problem.Wrong(problem.Field{Name: "key", Message: "โปรแกรมรุ่นนี้ไม่มีเรื่องนี้"})
+	}
+	return topics[i], nil
+}
+
+// topics are in the order of the list, and the answers of all of them.
+func (s *Service) topics(ctx context.Context, who db.Actor) (all []orgdb.ReadTopicsRow, answers []orgdb.ReadAnswersRow, err error) {
+	keys := make([]string, len(topics))
+	for i, one := range topics {
+		keys[i] = string(one.key)
+	}
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		q := orgdb.New(r)
+		if all, err = q.ReadTopics(ctx, keys); err != nil {
+			return err
+		}
+		answers, err = q.ReadAnswers(ctx, keys)
+		return err
+	})
+	return all, answers, err
+}
+
+// approver is a pharmacist who enters their PIN on the device of somebody else.
+type approver struct {
+	staff int64
+	pin   string
+}
+
+// decide runs do as whoever may open the topic: the caller, or the pharmacist whose PIN is right. The caller has
+// ManageShop in both cases, because the page of the settings is theirs. Do refuses before it writes, or not at all.
+func (s *Service) decide(ctx context.Context, at Session, about topic, by *approver, do func(ctx context.Context, tx *db.Tx) error) error {
+	switch {
+	case !about.clinical && by != nil:
+		return badPIN("pharmacist", "เรื่องนี้ไม่ต้องใช้ PIN เภสัชกร")
+	case !about.clinical:
+		return s.db.Write(ctx, at.Actor, func(ctx context.Context, tx *db.Tx) error {
+			if err := LockRights(ctx, tx, ManageShop, enableUnverified); err != nil {
+				return err
+			}
+			return do(ctx, tx)
+		})
+	case by == nil:
+		return badPIN("pharmacist", "เรื่องนี้ต้องให้เภสัชกรของสาขาใส่ PIN")
+	case !pinForm.MatchString(by.pin):
+		return badPIN("pharmacist.pin", msgPINForm)
+	}
+	caller := at.Staff
+	at.Staff = by.staff
+	var refusal error
+	err := s.try(ctx, at, byApprove, by.pin, nil, func(ctx context.Context, tx *db.Tx, _ int64) error {
+		refusal = nil
+		err := LockRights(ctx, tx, enableClinical)
+		if errors.Is(err, ErrForbidden) {
+			err = errNotPharmacist
+		}
+		if err == nil {
+			_, err = readAuthority(ctx, orgdb.New(tx), caller)
+		}
+		if err == nil {
+			err = do(ctx, tx)
+		}
+		if _, ok := errors.AsType[*problem.Problem](err); ok { // the PIN was right, and that has to stay written down
+			refusal, err = err, nil
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return refusal
+}
+
+// lockTopic reads one topic of this shop, after everybody else who changes one.
+func lockTopic(ctx context.Context, q *orgdb.Queries, key Topic) (now orgdb.ReadTopicsRow, err error) {
+	if err := q.LockShop(ctx); err != nil { // there may be no row of the topic to lock
+		return now, err
+	}
+	all, err := q.ReadTopics(ctx, []string{string(key)})
+	if err != nil {
+		return now, err
+	}
+	return all[0], nil
+}
+
+func (s *Service) openTopic(ctx context.Context, at Session, key Topic, reason string, version int32, by *approver) error {
+	about, err := topicOf(key)
+	if err != nil {
+		return err
+	}
+	if reason = plain(reason); !readable(reason, 200) {
+		return errReason
+	}
+	return s.decide(ctx, at, about, by, func(ctx context.Context, tx *db.Tx) error {
+		q := orgdb.New(tx)
+		now, err := lockTopic(ctx, q, key)
+		switch {
+		case err != nil:
+			return err
+		case now.Can != nil && !*now.Can:
+			return errAnsweredNo
+		case now.Enabled && now.Reason == reason: // sent again, because the first answer was lost
+			return nil
+		case now.Version != version:
+			return errDetailsChanged
+		}
+		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
+			return err
+		}
+		return q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: true, Reason: reason, By: tx.Actor().Staff})
+	})
+}
+
+// closeTopic takes no PIN and no version: whoever manages the shop can always go back to what is safe.
+func (s *Service) closeTopic(ctx context.Context, at Session, key Topic, reason string) error {
+	if _, err := topicOf(key); err != nil {
+		return err
+	}
+	if reason = plain(reason); !readable(reason, 200) {
+		return errReason
+	}
+	return s.db.Write(ctx, at.Actor, func(ctx context.Context, tx *db.Tx) error {
+		if err := LockRights(ctx, tx, ManageShop); err != nil {
+			return err
+		}
+		q := orgdb.New(tx)
+		if now, err := lockTopic(ctx, q, key); err != nil || !now.Enabled {
+			return err
+		}
+		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
+			return err
+		}
+		return q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: false, Reason: reason, By: at.Staff})
+	})
+}
+
+// topicAnswer is what somebody outside told the shop.
+type topicAnswer struct {
+	can             bool
+	by, on, message string // on: 2026-12-31
+}
+
+func (s *Service) answerTopic(ctx context.Context, at Session, key Topic, a topicAnswer, version int32, by *approver) error {
+	about, err := topicOf(key)
+	if err != nil {
+		return err
+	}
+	var wrong []problem.Field
+	if a.by = plain(a.by); !readable(a.by, 100) {
+		wrong = append(wrong, problem.Field{Name: "answeredBy", Message: "ใส่ว่าใครตอบ ไม่เกิน 100 ตัวอักษร"})
+	}
+	if a.message = plain(a.message); !readable(a.message, 1000) {
+		wrong = append(wrong, problem.Field{Name: "message", Message: "ใส่ข้อความของคำตอบ ไม่เกิน 1,000 ตัวอักษร"})
+	}
+	badDay := problem.Field{Name: "answeredOn", Message: "ใส่วันที่ได้คำตอบ ไม่เกินวันนี้"}
+	if day, err := time.Parse(time.DateOnly, a.on); err != nil || day.Year() < 1900 {
+		wrong = append(wrong, badDay)
+	}
+	if len(wrong) > 0 {
+		return problem.Wrong(wrong...)
+	}
+	return s.decide(ctx, at, about, by, func(ctx context.Context, tx *db.Tx) error {
+		q := orgdb.New(tx)
+		now, err := lockTopic(ctx, q, key)
+		if err != nil {
+			return err
+		}
+		if a.on > now.Today {
+			return problem.Wrong(badDay)
+		}
+		before, err := q.ReadAnswers(ctx, []string{string(key)})
+		if err != nil {
+			return err
+		}
+		if len(before) > 0 && a == (topicAnswer{before[0].Can, before[0].AnsweredBy, before[0].AnsweredOn, before[0].Message}) {
+			return nil // sent again, because the first answer was lost
+		}
+		if now.Version != version {
+			return errDetailsChanged
+		}
+		me, closes := tx.Actor().Staff, now.Enabled && !a.can
+		reason := ""
+		if closes {
+			reason = closedByAnswer
+		}
+		if err := audit.Do(ctx, tx, key.action(), reason); err != nil {
+			return err
+		}
+		if closes {
+			if err := q.SwitchTopic(ctx, orgdb.SwitchTopicParams{Key: string(key), Enabled: false, Reason: reason, By: me}); err != nil {
+				return err
+			}
+		}
+		option, err := q.AnswerTopic(ctx, orgdb.AnswerTopicParams{Key: string(key), Can: a.can, By: me})
+		if err != nil {
+			return err
+		}
+		return q.AddAnswer(ctx, orgdb.AddAnswerParams{Option: option, Can: a.can, AnsweredBy: a.by, AnsweredOn: a.on, Message: a.message, By: me})
+	})
+}

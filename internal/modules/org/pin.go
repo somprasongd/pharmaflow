@@ -15,7 +15,7 @@ import (
 )
 
 // What a PIN or a code was entered for, in org.pin_attempt.
-const byUnlock, byChange, byCode, byOwner = "unlock", "change", "code", "owner"
+const byUnlock, byChange, byCode, byOwner, byApprove = "unlock", "change", "code", "owner", "approve"
 
 const msgPINForm = "ใส่ PIN เป็นตัวเลข 6 หลัก"
 

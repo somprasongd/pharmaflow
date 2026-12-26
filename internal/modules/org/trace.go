@@ -38,6 +38,9 @@ var traced = map[string]tracedTable{
 		{"province", "จังหวัด", orgapi.FieldText}, {"phone", "โทรศัพท์", orgapi.FieldText}, {"license_no", "เลขที่ใบอนุญาตร้าน", orgapi.FieldText},
 		{"license_hours", "เวลาทำการตามใบอนุญาต", orgapi.FieldText}, {"tax_branch", "สาขาตามทะเบียนภาษี", orgapi.FieldText}}},
 	"org.shop_setting": {orgapi.TraceKindSettings, "ค่าตั้งของร้าน", "", []tracedField{{"value", "ค่าที่ตั้ง", orgapi.FieldSetting}}},
+	"org.shop_option":  {orgapi.TraceKindSettings, "เรื่องที่ยังไม่มีคนยืนยัน", "", []tracedField{{"enabled", "เปิดอยู่", orgapi.FieldYesNo}}},
+	"org.shop_option_answer": {orgapi.TraceKindSettings, "คำตอบที่ร้านได้มา", "", []tracedField{
+		{"can", "ทำได้", orgapi.FieldYesNo}, {"answered_on", "วันที่ตอบ", orgapi.FieldDay}}},
 	"org.staff_shop": {orgapi.TraceKindStaff, "บทบาทในสาขานี้", "staff_id", []tracedField{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{

@@ -45,6 +45,9 @@ const (
 	OpenHealth Right = "open-health-when-needed"
 	Classify   Right = "classify-drugs"
 	EditGoods  Right = "edit-products"
+
+	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
+	enableClinical   Right = "enable-unverified-clinical" // opens a topic about treatment or tramadol
 )
 
 type line struct {
@@ -113,8 +116,8 @@ var table = []line{
 	{"พนักงาน ตั้งค่า สำรอง นำเข้า อัปเดตรุ่น", []right{{ManageShop, "", of(Owner), 0}}},
 	{"ดูเนื้อหายาที่เปลี่ยนหลังอัปเดตโปรแกรม (ไม่เปลี่ยนข้อที่ตรวจแล้วจนเภสัชกรเลือก แต่ข้อเร่งด่วนของข้อที่ตรวจแล้วกั้นพิมพ์ทันที)", []right{
 		{"view-drug-content-changes", "ดูเนื้อหายาที่เปลี่ยนหลังอัปเดตโปรแกรม", of(Owner, Pharmacist), 0}}},
-	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: ราคายา ฉลากภาษาเดียว", []right{{"enable-unverified", "", of(Owner), 0}}},
-	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: INR น้ำหนักเด็ก ทรามาดอล", []right{{"enable-unverified-clinical", "", of(Pharmacist), Licensed | OwnerOpens}}},
+	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: ราคายา ฉลากภาษาเดียว", []right{{enableUnverified, "", of(Owner), 0}}},
+	{"เปิดตัวเลือกที่ยังไม่ยืนยัน: INR น้ำหนักเด็ก ทรามาดอล", []right{{enableClinical, "", of(Pharmacist), Licensed | OwnerOpens}}},
 	{"ปิด PIN ครั้งที่สองหลังดูคำเตือนจากแฟ้ม มีผลเฉพาะเภสัชกรที่ยอมรับเอง (06 ข้อ 2)", []right{
 		{"skip-second-pin", "ปิด PIN ครั้งที่สองหลังดูคำเตือนจากแฟ้ม", of(Pharmacist), Licensed | OwnerOpens}}},
 }

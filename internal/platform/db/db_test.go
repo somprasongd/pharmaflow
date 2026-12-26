@@ -140,6 +140,8 @@ var (
 				select 1, r.item_id, r.id, r.release_id, 'drug', 1, now(), (select min(code) from drugref.legal_class where code <> 'unknown'), 1, now(), 'x', 'x', 'x', '1 mg', 'x', 'oral', true, true, 'x', 'X 1', 1, 1 from drugref.item_revision r limit 1;
 			insert into catalog.product_ingredient (organization_id, product_id, position, ingredient_id, substance_name, strength, strength_unit, per_amount, per_unit, created_by) select 1, id, 1, 1, 'x', 1, 'x', 5, 'x', 1 from catalog.product;
 			insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, created_by, updated_by) select 1, id, 'x', 1, true, 1, 1 from catalog.product;`,
+		32: `insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, can, updated_by) values (1, 'drug_bulk_price', true, 'made up', now(), 1, true, 1);
+			insert into org.shop_option_answer (shop_id, option_id, can, answered_by, answered_on, message, created_by) select 1, id, true, 'made up', '2026-01-01', 'made up', 1 from org.shop_option;`,
 	}
 )
 
