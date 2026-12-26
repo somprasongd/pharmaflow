@@ -39,7 +39,7 @@ export async function lintGo(root, system, ...args) {
   return run(root, await golangciLint(), ['run', '--allow-parallel-runners', ...args], { env: { ...process.env, GOOS: system, ...(here ? {} : { CGO_ENABLED: '0' }) } })
 }
 
-/** { name, reads, run }. A step without reads runs every time. */
+/** { name, reads, run, ofTools }. A step without reads runs every time. ofTools: a test of the tools, see untouched. */
 export function checks(root) {
   const alsoRan = ['--test-reporter=spec', '--test-reporter-destination=stdout', `--test-reporter=${new URL('./node-results.mjs', import.meta.url).href}`, '--test-reporter-destination=stderr']
   const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args)
@@ -55,6 +55,7 @@ export function checks(root) {
     { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
       name: file,
+      ofTools: true,
       reads: testReads(file),
       run: node('.', `--import=${new URL('./node-reads.mjs', import.meta.url).href}`, '--test', ...alsoRan, file),
     })),
@@ -72,6 +73,12 @@ const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
 const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|test|turn)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
+
+/**
+ * The tests of the tools that read nothing of what a change has changed. Main passed them with the same files. They
+ * take minutes, and few changes are about the tools.
+ */
+export const untouched = (steps, changed) => steps.filter((s) => s.ofTools && !changed.some((f) => s.reads(f) || everyStepReads(f)))
 
 // Settings outside the repo that change what a step does. GOGCCFLAGS holds a folder with a new name each time.
 function machine(root) {

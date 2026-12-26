@@ -11,7 +11,7 @@ import { impact, isGenerated, readGoImports, readWebImports } from './impact.mjs
 import { govulncheck } from './pinned.mjs'
 import { publishable } from './publish.mjs'
 import { git, refuse, Refused, root as here, run } from './run.mjs'
-import { checks, memory, reads, today } from './steps.mjs'
+import { checks, memory, reads, today, untouched } from './steps.mjs'
 import { unstable, webTests } from './web-tests.mjs'
 
 // The Git tree of the files as they are now, committed or not. The real index is left alone.
@@ -234,12 +234,17 @@ async function vulnerabilities(root, base, changed) {
 export function gatesFor(root, change, needs, remember, does = real) {
   const step = (name, reads, run, ...more) => ({ name, key: remember.key(name, reads, ...more), run })
   const dist = (f) => /(^|\/)dist\//.test(f)
+  const all = does.checks(root)
+  const left = untouched(all, change.changed)
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
     [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
     change.changed.some(isMigration) && [{ name: 'เลข migration', run: () => migrationNumbers(root, change) }],
     needs.generate && [{ ...step('โค้ดที่สร้างอัตโนมัติ', reads.generated, () => upToDate(root, () => does.generate(root))), writes: (f) => isGenerated(f) || /^go\.(mod|sum)$/.test(f) }],
-    does.checks(root).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
+    [
+      ...all.filter((c) => !left.includes(c)).map((c) => (c.reads ? step(c.name, c.reads, async () => { await c.run() }) : { name: c.name, run: async () => { await c.run() } })),
+      left.length > 0 && { name: 'การทดสอบของเครื่องมือที่ไม่ได้รัน', run: () => `ไม่ได้รัน ${left.length} ไฟล์ เพราะงานนี้ไม่ได้แก้ไฟล์ที่การทดสอบเหล่านี้อ่าน: ${left.map((c) => c.name).join(', ')}` },
+    ].filter(Boolean),
     [
       !needs.docsOnly && step('การทดสอบ Go', reads.go, () => does.goTests(root, remember.key('name of the Go results', () => false))),
       // Also after a change in documents alone, and again after a change in any file: a web test may read it.

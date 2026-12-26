@@ -1,8 +1,10 @@
 // Tests of what counts as a test that ran. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { copyTools, repo } from './gate-repo.mjs'
+import { copyTools, repo, verified } from './gate-repo.mjs'
 import { checks, memory } from './steps.mjs'
 import { gatesFor } from './verify.mjs'
 
@@ -98,4 +100,53 @@ test('gate/S35 a test of the tools that opens a file its step does not know abou
   }
   // Every step reads a file that nobody knows, and what Git ignores is not in the repo.
   assert.equal(await opens("fs.readFileSync('a.txt')", "fs.readFileSync('kept/a.txt')", "fs.readFileSync('tools/a.test.mjs')", "fs.existsSync('api/a.yaml')", 'fs.readFileSync(process.execPath)'), 'passed')
+})
+
+test('gate/S49 the tests of the tools run only for a change in what they read', async (t) => {
+  const r = repo(t)
+  for (const f of ['tools/a.test.mjs', 'tools/b.test.mjs', 'tools/a.mjs', 'tools/finish.test.mjs', 'design-system/.gitignore']) r.write(f, 'one\n')
+  r.git('switch', '--quiet', 'main')
+  r.commit('tools')
+  r.git('switch', '--quiet', '--force-create', 'work')
+  const ran = []
+  // The real steps, with their real lists of files, that only say that they ran.
+  const own = checks(r.root).filter((c) => c.name.startsWith('tools/')).map((c) => ({ ...c, run: () => { ran.push(c.name) } }))
+  const lint = { name: 'lint', reads: () => false, run: () => { ran.push('lint') } }
+  const run = async (file) => {
+    ran.length = 0
+    r.git('checkout', '--quiet', '.')
+    r.git('clean', '--quiet', '--force', '-d')
+    rmSync(join(r.root, '.verify'), { recursive: true, force: true })
+    r.write(file, 'two\n')
+    const { ok, receipt } = await verified(r, {}, {}, { checks: () => [lint, ...own] })
+    assert.ok(ok, file)
+    return { ran: [...ran], left: receipt.gates.find((g) => g.name === 'การทดสอบของเครื่องมือที่ไม่ได้รัน')?.note ?? '' }
+  }
+  const [a, b, finish] = ['tools/a.test.mjs', 'tools/b.test.mjs', 'tools/finish.test.mjs']
+
+  const shop = await run('internal/a.go')
+  assert.deepEqual(shop.ran, ['lint'], 'the other steps still run')
+  assert.match(shop.left, /ไม่ได้รัน 3 ไฟล์/)
+  for (const name of [a, b, finish]) assert.ok(shop.left.includes(name), 'the pass names it')
+  assert.deepEqual((await run('docs/a.md')).ran, ['lint'])
+
+  const one = await run(a)
+  assert.deepEqual([one.ran, one.left.includes(a), one.left.includes(b)], [['lint', a], false, true], 'its own file')
+  assert.deepEqual((await run('design-system/.gitignore')).ran, ['lint', finish], 'a file outside tools/ that it reads')
+  // A tool that they share, the runner of the steps, and a file that nobody knows.
+  for (const file of ['tools/a.mjs', 'tools/steps.mjs', 'compose.yaml', '.gitleaks.toml']) assert.deepEqual(await run(file), { ran: ['lint', a, b, finish], left: '' }, file)
+})
+
+test('gate/S49 a removed file counts as a change', async (t) => {
+  const r = repo(t)
+  r.write('tools/a.test.mjs', '')
+  r.write('tools/a.mjs', '')
+  r.git('switch', '--quiet', 'main')
+  r.commit('tools')
+  r.git('switch', '--quiet', '--force-create', 'work')
+  r.remove('tools/a.mjs')
+  let ran = false
+  const own = checks(r.root).filter((c) => c.name === 'tools/a.test.mjs').map((c) => ({ ...c, run: () => { ran = true } }))
+  assert.ok((await verified(r, {}, {}, { checks: () => own })).ok)
+  assert.ok(ran)
 })
