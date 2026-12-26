@@ -371,5 +371,8 @@ union all select 'org.device_session', e.id, e.device_id from org.device_session
 -- Of the whole group: a handler sends only a name that belongs to something of this shop.
 select s.id, s.name from org.staff s;
 
+-- name: NameOfStaff :many
+select s.name from org.staff s where s.id = sqlc.arg(staff);
+
 -- name: NamesOfDevices :many
 select d.id, d.name from org.device d where d.shop_id = org.shop();

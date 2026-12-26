@@ -835,6 +835,30 @@ func (q *Queries) NameIsTaken(ctx context.Context, arg NameIsTakenParams) (bool,
 	return exists, err
 }
 
+const nameOfStaff = `-- name: NameOfStaff :many
+select s.name from org.staff s where s.id = $1
+`
+
+func (q *Queries) NameOfStaff(ctx context.Context, staff int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, nameOfStaff, staff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const namesOfDevices = `-- name: NamesOfDevices :many
 select d.id, d.name from org.device d where d.shop_id = org.shop()
 `

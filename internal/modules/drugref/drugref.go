@@ -9,6 +9,7 @@ package drugref
 
 import (
 	"context"
+	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref/internal/drugrefdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -36,17 +37,51 @@ func (*Service) FindIngredients(ctx context.Context, r db.Reader, ids []int64, c
 	return all, err
 }
 
-// Codes are the short central lists that a product chooses from.
-type Codes struct{ DosageForms, StrengthUnits, LegalClasses map[string]bool }
+// Choice is one code of a short central list.
+type Choice struct {
+	Code   string
+	NameTh *string // nil: the central data has none
+}
 
-func (*Service) ListCodes(ctx context.Context, r db.Reader) (Codes, error) {
+// Codes are the short central lists that a product chooses from, each in the order to show it.
+type Codes struct{ DosageForms, StrengthUnits, LegalClasses []Choice }
+
+func (*Service) ListCodes(ctx context.Context, r db.Reader) (all Codes, err error) {
 	found, err := drugrefdb.New(r).ListCodes(ctx)
-	all := Codes{map[string]bool{}, map[string]bool{}, map[string]bool{}}
-	lists := map[string]map[string]bool{"form": all.DosageForms, "unit": all.StrengthUnits, "class": all.LegalClasses}
+	lists := map[string]*[]Choice{"form": &all.DosageForms, "unit": &all.StrengthUnits, "class": &all.LegalClasses}
 	for _, c := range found {
-		lists[c.List][c.Code] = true
+		*lists[c.List] = append(*lists[c.List], Choice{c.Code, orNil(c.NameTh)})
 	}
 	return all, err
+}
+
+// Has says whether code is in the list.
+func Has(list []Choice, code string) bool {
+	return slices.ContainsFunc(list, func(c Choice) bool { return c.Code == code })
+}
+
+// Found is an ingredient that somebody looked for.
+type Found struct {
+	Code, Name string
+	NameTh     *string
+	As         *string // the other name that was found, such as that of a salt. nil: one of the two above
+}
+
+// SearchIngredients finds at most most ingredients with typed somewhere in one of their names.
+func (*Service) SearchIngredients(ctx context.Context, r db.Reader, typed string, most int32) ([]Found, error) {
+	rows, err := drugrefdb.New(r).SearchIngredients(ctx, drugrefdb.SearchIngredientsParams{Typed: typed, Most: most})
+	all := make([]Found, 0, len(rows))
+	for _, i := range rows {
+		all = append(all, Found{Code: i.Code, Name: i.NameEn, NameTh: orNil(i.NameTh.String), As: orNil(i.FoundAs)})
+	}
+	return all, err
+}
+
+func orNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // IsDrugName says whether one of names is the trade name or generic name of a drug in the central data, or the name of an

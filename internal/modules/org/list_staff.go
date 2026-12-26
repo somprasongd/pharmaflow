@@ -64,3 +64,13 @@ func (s *Service) listStaff(ctx context.Context, who db.Actor) (all []staffLine,
 	})
 	return all, err
 }
+
+// NameOf is what somebody of the group is called now, for a record that says who did something. nil: nobody of the group.
+// Send it only with something that the reader may see.
+func NameOf(ctx context.Context, r db.Reader, staff int64) (*string, error) {
+	names, err := orgdb.New(r).NameOfStaff(ctx, staff)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	return &names[0], nil
+}

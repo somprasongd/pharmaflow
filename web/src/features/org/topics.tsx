@@ -29,7 +29,9 @@ const answers: [UnconfirmedAnswerKind, string][] = [['can', 'ทำได้'], 
 const aboutPin = ['wrong_pin', 'pin_paused', 'no_pin', 'not_pharmacist', 'not_found']
 const unsure = 'ไม่ได้คำตอบจากเซิร์ฟเวอร์ ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่'
 const lookFirst = (now?: UnconfirmedTopic) => (now ? 'โหลดสถานะตอนนี้มาแล้ว ดูก่อนกดอีกครั้ง' : 'โหลดสถานะตอนนี้ไม่ได้ กด “ลองใหม่” ด้านบนเพื่อดูก่อน')
-const done = (title: string, now?: UnconfirmedTopic): Said => (now ? { title, version: now.version } : { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่โหลดสถานะตอนนี้ไม่ได้', text: 'กด “ลองใหม่” ด้านบนเพื่อดู' })
+const changedSince: Said = { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่มีคนเปลี่ยนเรื่องนี้ต่อจากนั้น', text: 'ดูสถานะตอนนี้ด้านบน' }
+/** isOpen: what it has to be now, or somebody else was quicker than the loading. */
+const done = (title: string, now?: UnconfirmedTopic, isOpen = now?.isOpen): Said => (now ? (now.isOpen === isOpen ? { title, version: now.version } : changedSince) : { kind: 'unknown', title: 'เซิร์ฟเวอร์รับแล้ว แต่โหลดสถานะตอนนี้ไม่ได้', text: 'กด “ลองใหม่” ด้านบนเพื่อดู' })
 
 const notKnown = 'border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground'
 
@@ -42,6 +44,7 @@ export function Topics({ isOpen }: { isOpen: boolean }) {
     <>
       {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="unknown" title="ไม่ทราบว่าเรื่องใดเปิดหรือปิดอยู่" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>}
+      {data && <p className="text-muted-foreground">โปรแกรมยังไม่มีงานขาย การเปิดหรือปิดจะมีผลเมื่อมีงานขาย</p>}
       {data?.map((topic) => <Topic key={topic.key} topic={topic} isUnknown={!!error} onReload={onReload} />)}
     </>
   )
@@ -90,7 +93,7 @@ function Topic({ topic, isUnknown, onReload }: TopicProps) {
     const result = await ask(() => closeUnconfirmed({ key }, inTime()))
     if (!result) return
     const { refused, now } = result
-    setSaid(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now))
+    setSaid(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now, false))
   }
   return (
     <article aria-labelledby={id} className="flex flex-col gap-3 border-t border-border pt-4">
@@ -160,7 +163,7 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
   const [reason, setReason] = useState('')
 
   function onResult({ refused, isUnsure, now }: Result) {
-    if (!refused) onEnd(done('เปิดแล้ว', now))
+    if (!refused) onEnd(done('เปิดแล้ว', now, true))
     else if (isUnsure) onEnd({ kind: 'unknown', title: unsure, text: lookFirst(now) })
     else if (['changed', 'already_open', 'answered_no'].includes(refused.code)) onEnd({ kind: 'block', title: refused.code === 'changed' ? 'มีคนแก้เรื่องนี้ไปก่อน' : refused.message, text: `ครั้งนี้ไม่ได้เปิด ${lookFirst(now)}` })
     else return refused
@@ -170,7 +173,7 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
       missing={(): Record<string, string> => (reason.trim() ? {} : { reason: 'ใส่เหตุผล' })}
       request={(pharmacist, options) => openUnconfirmed({ key, version, reason, pharmacist }, options)}
       about={<><Warning topic={topic} /><p>ถ้าปิดไว้: {whileClosed}</p></>}
-      decided={`เหตุผลที่เปิด: ${reason}`}
+      decided={[`เหตุผลที่เปิด: ${reason}`]}
     >
       {(wrong) => <TextField label="เหตุผลที่เปิด" autoComplete="off" hint="เก็บไว้พร้อมชื่อและเวลา ห้ามใส่ข้อมูลลูกค้า" value={reason} onChange={setReason} error={wrong.reason} />}
     </Decide>
@@ -213,7 +216,12 @@ function AnswerTopic({ topic, onReload, onEnd, onCancel, onClose }: AskProps & {
     <Decide topic={topic} title={`บันทึกคำตอบ: ${topic.title}`} confirm="บันทึกคำตอบ" startAtTop={!!problem} onReload={onReload} onResult={onResult} onCancel={onCancel} missing={missing}
       request={(pharmacist, options) => answerUnconfirmed({ key: topic.key, version: seen.version, answer: answer as UnconfirmedAnswerKind, condition: answer === 'conditional' ? condition : null, letterNo: letterNo.trim() || null, answeredBy, answeredOn, message, pharmacist }, options)}
       about={<p>ยังแนบหลักฐานไม่ได้ เรื่องนี้จึงยังขึ้นว่า “ยังไม่ยืนยัน” แม้บันทึกคำตอบแล้ว</p>}
-      decided={`คำตอบที่ได้: ${textIn(answers, answer)} · ใครตอบ: ${answeredBy} · ${formatDate(answeredOn)}`}
+      decided={[
+        `คำตอบที่ได้: ${textIn(answers, answer)}`,
+        ...(answer === 'conditional' ? [`เงื่อนไข: ${condition}`] : []),
+        `ใครตอบ: ${answeredBy} · วันที่ได้คำตอบ: ${formatDate(answeredOn)} · เลขที่หนังสือ: ${letterNo.trim() || UNKNOWN}`,
+        `ข้อความของคำตอบ: ${message}`,
+      ]}
     >
       {(wrong) => (
         <>
@@ -236,8 +244,8 @@ type DecideProps = Omit<AskProps, 'onEnd'> & {
   startAtTop?: boolean
   /** What to read before it, also for the pharmacist. */
   about: ReactNode
-  /** What was filled in, for the pharmacist. */
-  decided: string
+  /** Everything that was filled in: it is saved in the name of the pharmacist. */
+  decided: string[]
   /** What is not filled in, by the name of the field. */
   missing: () => Record<string, string>
   request: (pharmacist: Unlock | undefined, options: RequestInit) => Promise<{ status: number; data: unknown }>
@@ -291,7 +299,7 @@ function Decide({ topic, title, confirm, startAtTop, about, decided, missing, re
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
           {about}
-          <p className="wrap-anywhere">{decided}</p>
+          <div className="wrap-anywhere">{decided.map((line) => <p key={line}>{line}</p>)}</div>
           <div ref={pad}><PinPad label={`PIN 6 หลักของ ${pharmacist.name}`} attempt={attempt} onFull={sendPin} /></div>
         </div>
         <DialogFooter><Button variant="outline" busy={attempt.busy} onClick={() => setAtPin(false)}>ย้อนกลับ</Button></DialogFooter>

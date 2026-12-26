@@ -1,0 +1,178 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { Product, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
+import { addProduct, changeProduct, getListProductsQueryKey, getProduct, listProducts } from '@/api/catalog'
+import { Button, IconButton } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { Notice } from '@/ui/notice'
+import { Saving } from '@/ui/saving'
+import { IngredientPicker } from './ingredient-picker'
+import { clean, emptyDetails, isChanged, merge, warningOf } from './product-draft'
+import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
+import { useChoices } from './queries'
+import { inTime, loaded, resultOf, searchFor } from './words'
+
+type ProductFormProps = {
+  /** As it was when the form opened. Nothing: add one. */
+  product?: Product
+  /** It may go while the form is open. What was typed stays to be seen. */
+  mayEdit: boolean
+  /** The number of the product, and what was sent. */
+  onSaved: (id: number, details: ProductDetails) => void
+  onCancel: () => void
+}
+/** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
+type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean }
+
+export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductFormProps) {
+  const client = useQueryClient()
+  const choices = useChoices()
+  const [seen, setSeen] = useState(product)
+  const [draft, setDraft] = useState(product?.details ?? emptyDetails)
+  const [errors, setErrors] = useState<Errors>({})
+  const [message, setMessage] = useState<Message>()
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState<'leave' | 'ingredient'>()
+  // The state only changes with the next render, which is too late for a second press.
+  const running = useRef(false)
+  /** Something was sent, and nobody knows yet whether the server did it. */
+  const [isUnsure, setIsUnsure] = useState(false)
+  /** The name that was sent, which may be there now. */
+  const sentName = useRef('')
+  const form = useRef<HTMLFormElement>(null)
+  const said = useRef<HTMLDivElement>(null)
+  const isDirty = isChanged(draft, seen?.details ?? emptyDetails)
+  const warning = warningOf(draft, seen)
+  const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
+  const cannotSend = !mayEdit || !!message?.mustLook
+
+  useEffect(() => {
+    const wrong = Object.keys(errors).length > 0 && form.current?.querySelector<HTMLElement>(wrongFields)
+    if (wrong) wrong.focus()
+    else if (message) said.current?.focus()
+  }, [errors, message])
+  // The page itself is closed or loaded again.
+  useEffect(() => {
+    if (!isDirty) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [isDirty])
+
+  const lookAtList = () => client.invalidateQueries({ queryKey: getListProductsQueryKey() })
+  async function run(work: () => Promise<void>) {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try { await work() } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+
+  /** Sends once, and never by itself again. */
+  const save = () => run(async () => {
+    if (cannotSend) return
+    const details = clean(draft)
+    setErrors({})
+    setMessage(undefined)
+    sentName.current = details.tradeName
+    setIsUnsure(true)
+    // Saving never confirms: that is another press, by who may.
+    const answer = await (seen ? changeProduct(seen.id, { version: seen.version, confirm: false, details }, { signal: inTime() }) : addProduct({ confirm: false, details }, { signal: inTime() })).catch(() => undefined)
+    const { isDone, isUnsure: isUnknown, problem } = resultOf(answer)
+    if (answer && isDone) return onSaved(seen?.id ?? (answer.data as { id: number }).id, details)
+    // A refusal says nothing about what was sent before it.
+    setIsUnsure(isUnsure || isUnknown)
+    if (isUnknown) {
+      void lookAtList()
+      return setMessage(seen
+        ? { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }
+        : { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ ค้นชื่อนี้ดูก่อน จึงจะเพิ่มได้อีก จะได้ไม่มีสินค้าซ้ำ'], mustLook: true })
+    }
+    if (problem.code === 'changed') return setMessage({ kind: 'block', title: 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาเทียบก่อน'], mustLook: true })
+    const wrong: Errors = problem.code === 'unit_in_use' ? { baseUnit: problem.message ?? '' } : Object.fromEntries((problem.fields ?? []).map(({ field, message: text }) => [field.replace(/^details\./, ''), text]))
+    setErrors(wrong)
+    const others = Object.entries(wrong).filter(([name]) => !hasField(name)).map(([, text]) => text)
+    if (others.length > 0 || Object.keys(wrong).length === 0) setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก', lines: others.length > 0 ? others : [problem.message ?? ''] })
+  })
+
+  const look = () => run(async () => {
+    try {
+      if (seen) {
+        const now = await loaded(getProduct(seen.id, { signal: inTime() }))
+        const { merged, lines } = merge(draft, seen.details, now.details, choices.data)
+        setSeen(now)
+        setIsUnsure(false)
+        setDraft(merged)
+        return setMessage({ kind: 'warn', title: isChanged(merged, now.details) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines })
+      }
+      const q = searchFor(sentName.current)
+      // Also what this shop does not sell yet: a new product is there.
+      const pages = await Promise.all([loaded(listProducts({ q }, { signal: inTime() })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal: inTime() }))])
+      const found = pages.flatMap(({ products }) => products)
+      if (found.length === 0) setIsUnsure(false)
+      setMessage(found.length === 0
+        ? { kind: 'warn', title: 'ไม่พบชื่อนี้', lines: ['ถ้ายังต้องการเพิ่ม ให้กดเพิ่มสินค้าอีกครั้ง'] }
+        : { kind: 'warn', title: `พบชื่อที่ตรงหรือคล้าย ${found.length} รายการ${pages.some(({ next }) => next) ? 'แรก' : ''}`, lines: [...found.map(lineOf), 'ถ้าตัวที่เพิ่งเพิ่มอยู่ในนี้แล้ว ให้ปิดฟอร์มนี้ ไม่ต้องเพิ่มอีก'] })
+    } catch (error) {
+      setMessage((old) => old && { ...old, lines: [`${(error as Error).message} ลองอีกครั้ง`] })
+    }
+  })
+
+  const put = (part: Partial<ProductDetails>) => setDraft((old) => ({ ...old, ...part }))
+  // The errors of the other rows would stand at the wrong one.
+  const remove = (at: number) => { setErrors({}); put({ ingredients: draft.ingredients.filter((_, each) => each !== at) }) }
+  const close = () => { if (!running.current) { if (isDirty || isUnsure) setAsking('leave'); else onCancel() } }
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent className="sm:max-w-[46rem]">
+        <DialogHeader>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{product ? `แก้ข้อมูล: ${product.details.tradeName}` : 'เพิ่มสินค้า'}</DialogTitle>
+          <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
+        </DialogHeader>
+        <form ref={form} className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void save() }}>
+          <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
+            {choices.error && <Notice kind="warn" title={choices.error.message} actions={<Button variant="outline" busy={choices.isFetching} onClick={() => void choices.refetch()}>ลองใหม่</Button>}>โหลดตัวเลือกของรูปแบบยา ประเภทยา และหน่วยไม่ได้</Notice>}
+            <Saving value={busy}><ProductFields d={draft} choices={choices.data} errors={errors} put={put} onRemove={remove} onPick={() => setAsking('ingredient')} /></Saving>
+          </div>
+          {/* Above the button, so it is seen before saving. */}
+          <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto px-5 not-empty:py-3">
+            {!mayEdit && (
+              <Notice kind="block" title={isUnsure ? 'สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนแล้ว' : 'ยังไม่ได้บันทึก สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน'}>
+                {isUnsure && <p>{busy && !message ? 'รอคำตอบของที่ส่งไปแล้ว' : unsure}</p>}
+                <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
+              </Notice>
+            )}
+            {warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
+            {message && (
+              <div ref={said} tabIndex={-1} className="rounded-md">
+                <Notice kind={message.kind} title={message.title} actions={message.mustLook && <Button variant="outline" busy={busy} onClick={() => void look()}>{seen ? 'โหลดค่าตอนนี้' : 'ค้นชื่อนี้ดูก่อน'}</Button>}>
+                  {message.lines.map((line, at) => <p key={at} className="wrap-anywhere">{line}</p>)}
+                </Notice>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำงาน…'}</p>
+            <Button variant="outline" busy={busy} onClick={close}>ไม่บันทึก</Button>
+            <Button type="submit" busy={busy || cannotSend}>{product ? 'บันทึกสินค้า' : 'เพิ่มสินค้า'}</Button>
+          </DialogFooter>
+        </form>
+        {/* Not inside the form: what they send would send the form too. */}
+        {asking === 'ingredient' && (
+          <IngredientPicker has={(code) => draft.ingredients.some((each) => each.code === code)} onClose={() => setAsking(undefined)} onPick={({ code, name }) => {
+            setAsking(undefined)
+            put({ ingredients: [...draft.ingredients, { code, name, strength: null, strengthUnit: null, perAmount: null, perUnit: null }] })
+          }} />
+        )}
+        {asking === 'leave' && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้บันทึก'} description={`${isUnsure ? (seen ? 'ดูค่าตอนนี้ก่อนแก้อีก ' : 'ก่อนเพิ่มอีก ให้ค้นชื่อนี้ดูก่อน จะได้ไม่มีสินค้าซ้ำ ') : ''}ออกแล้วที่พิมพ์ไว้จะหาย`} confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setAsking(undefined)} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const lineOf = ({ tradeName, strengthText, nameTh, baseUnit, cannotSellBecause }: ProductToSell) =>
+  [tradeName, strengthText, nameTh, `หน่วยฐาน ${baseUnit}`, cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')
