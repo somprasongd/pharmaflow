@@ -37,12 +37,15 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
   const [asking, setAsking] = useState<'leave' | 'ingredient'>()
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
+  /** Something was sent, and nobody knows yet whether the server did it. */
+  const [isUnsure, setIsUnsure] = useState(false)
   /** The name that was sent, which may be there now. */
   const sentName = useRef('')
   const form = useRef<HTMLFormElement>(null)
   const said = useRef<HTMLDivElement>(null)
   const isDirty = isChanged(draft, seen?.details ?? emptyDetails)
   const warning = warningOf(draft, seen)
+  const unsure = seen ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว'
   const cannotSend = !mayEdit || !!message?.mustLook
 
   useEffect(() => {
@@ -76,15 +79,18 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
     setErrors({})
     setMessage(undefined)
     sentName.current = details.tradeName
+    setIsUnsure(true)
     // Saving never confirms: that is another press, by who may.
     const answer = await (seen ? changeProduct(seen.id, { version: seen.version, confirm: false, details }, { signal: inTime() }) : addProduct({ confirm: false, details }, { signal: inTime() })).catch(() => undefined)
-    const { isDone, isUnsure, problem } = resultOf(answer)
+    const { isDone, isUnsure: isUnknown, problem } = resultOf(answer)
     if (answer && isDone) return onSaved(seen?.id ?? (answer.data as { id: number }).id, details)
-    if (isUnsure) {
+    // A refusal says nothing about what was sent before it.
+    setIsUnsure(isUnsure || isUnknown)
+    if (isUnknown) {
       void lookAtList()
       return setMessage(seen
-        ? { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }
-        : { kind: 'unknown', title: 'ไม่ทราบว่าเพิ่มแล้วหรือยัง อาจเพิ่มไปแล้ว', lines: ['ที่พิมพ์ไว้ยังอยู่ ค้นชื่อนี้ดูก่อน จึงจะเพิ่มได้อีก จะได้ไม่มีสินค้าซ้ำ'], mustLook: true })
+        ? { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }
+        : { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ ค้นชื่อนี้ดูก่อน จึงจะเพิ่มได้อีก จะได้ไม่มีสินค้าซ้ำ'], mustLook: true })
     }
     if (problem.code === 'changed') return setMessage({ kind: 'block', title: 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก', lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาเทียบก่อน'], mustLook: true })
     const wrong: Errors = problem.code === 'unit_in_use' ? { baseUnit: problem.message ?? '' } : Object.fromEntries((problem.fields ?? []).map(({ field, message: text }) => [field.replace(/^details\./, ''), text]))
@@ -99,6 +105,7 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
         const now = await loaded(getProduct(seen.id, { signal: inTime() }))
         const { merged, lines } = merge(draft, seen.details, now.details, choices.data)
         setSeen(now)
+        setIsUnsure(false)
         setDraft(merged)
         return setMessage({ kind: 'warn', title: isChanged(merged, now.details) ? 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก' : 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines })
       }
@@ -106,6 +113,7 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
       // Also what this shop does not sell yet: a new product is there.
       const pages = await Promise.all([loaded(listProducts({ q }, { signal: inTime() })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal: inTime() }))])
       const found = pages.flatMap(({ products }) => products)
+      if (found.length === 0) setIsUnsure(false)
       setMessage(found.length === 0
         ? { kind: 'warn', title: 'ไม่พบชื่อนี้', lines: ['ถ้ายังต้องการเพิ่ม ให้กดเพิ่มสินค้าอีกครั้ง'] }
         : { kind: 'warn', title: `พบชื่อที่ตรงหรือคล้าย ${found.length} รายการ${pages.some(({ next }) => next) ? 'แรก' : ''}`, lines: [...found.map(lineOf), 'ถ้าตัวที่เพิ่งเพิ่มอยู่ในนี้แล้ว ให้ปิดฟอร์มนี้ ไม่ต้องเพิ่มอีก'] })
@@ -117,7 +125,7 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
   const put = (part: Partial<ProductDetails>) => setDraft((old) => ({ ...old, ...part }))
   // The errors of the other rows would stand at the wrong one.
   const remove = (at: number) => { setErrors({}); put({ ingredients: draft.ingredients.filter((_, each) => each !== at) }) }
-  const close = () => { if (!running.current) { if (isDirty) setAsking('leave'); else onCancel() } }
+  const close = () => { if (!running.current) { if (isDirty || isUnsure) setAsking('leave'); else onCancel() } }
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent className="sm:max-w-[46rem]">
@@ -132,7 +140,12 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
           </div>
           {/* Above the button, so it is seen before saving. */}
           <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto px-5 not-empty:py-3">
-            {!mayEdit && <Notice kind="block" title="ยังไม่ได้บันทึก สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน">ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</Notice>}
+            {!mayEdit && (
+              <Notice kind="block" title={isUnsure ? 'สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนแล้ว' : 'ยังไม่ได้บันทึก สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน'}>
+                {isUnsure && <p>{busy && !message ? 'รอคำตอบของที่ส่งไปแล้ว' : unsure}</p>}
+                <p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p>
+              </Notice>
+            )}
             {warning && <Notice kind="warn" title={warning.title}>{warning.text}</Notice>}
             {message && (
               <div ref={said} tabIndex={-1} className="rounded-md">
@@ -155,7 +168,7 @@ export function ProductForm({ product, mayEdit, onSaved, onCancel }: ProductForm
             put({ ingredients: [...draft.ingredients, { code, name, strength: null, strengthUnit: null, perAmount: null, perUnit: null }] })
           }} />
         )}
-        {asking === 'leave' && <ConfirmDialog title="ยังไม่ได้บันทึก" description="ออกแล้วที่พิมพ์ไว้จะหาย" confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setAsking(undefined)} />}
+        {asking === 'leave' && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้บันทึก'} description={`${isUnsure ? (seen ? 'ดูค่าตอนนี้ก่อนแก้อีก ' : 'ก่อนเพิ่มอีก ให้ค้นชื่อนี้ดูก่อน จะได้ไม่มีสินค้าซ้ำ ') : ''}ออกแล้วที่พิมพ์ไว้จะหาย`} confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setAsking(undefined)} />}
       </DialogContent>
     </Dialog>
   )

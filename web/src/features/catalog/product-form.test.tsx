@@ -9,7 +9,7 @@ import { ProductsPage } from './products-page'
 // Every product, ingredient and code here is made up.
 type Reply = { status: number; body?: unknown } | 'no answer'
 let product: Product | undefined
-let replies: Reply[]
+let replies: (Reply | Promise<Reply>)[]
 let sent: { path: string; body: ProductAdd & ProductChange }[]
 let asked: string[]
 
@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const url = new URL(path, 'http://shop.test')
     if (method !== 'POST') asked.push(path)
-    let reply = method === 'POST' ? replies.shift() : answer(url)
+    let reply = method === 'POST' ? await replies.shift() : answer(url)
     if (method === 'POST' && typeof body === 'string') {
       const typed = JSON.parse(body) as ProductAdd & ProductChange
       sent.push({ path, body: typed })
@@ -100,6 +100,7 @@ test('PRD-03/S22 the form starts with nothing chosen, and what is left empty is 
   await open()
   await push(add)
   expect(['ชนิด', 'หน่วยฐาน', 'ชื่ออังกฤษ'].map((label) => field(label).value)).toEqual(['', '', ''])
+  expect(field('ชนิด').querySelector('option')?.textContent).toBe('ไม่ทราบ')
   expect([labels().some((each) => each.startsWith('ประเภทตามกฎหมาย')), radios(), find<HTMLDetailsElement>('form details').open]).toEqual([false, ['ครบแล้ว', 'รู้ไม่ครบ', 'ไม่ทราบ*', 'ไม่มีตัวยา'], false])
   await type('ชื่ออังกฤษ', ' Sommut ')
   await type('หน่วยฐาน', 'เม็ด')
@@ -168,6 +169,17 @@ test('PRD-03/S25 a drug that nobody confirmed says that it cannot be sold yet', 
   expect([text().includes(mustConfirm), text().includes('ยาตัวนี้ขายไม่ได้จนกว่าเภสัชกรจะยืนยัน')]).toEqual([false, true])
 })
 
+test('PRD-03/S25 a drug that nobody confirmed still waits for a pharmacist without its kind', async () => {
+  await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true, canSell: false, cannotSellBecause: ['not_confirmed'] })
+  await type('ชนิด', '')
+  expect(text()).toContain('สินค้านี้ขายไม่ได้จนกว่าจะระบุชนิดและเภสัชกรยืนยัน')
+  await push(leave)
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  await push(add)
+  expect([text().includes('ขายไม่ได้จนกว่าจะระบุชนิด'), text().includes('และเภสัชกรยืนยัน')]).toEqual([true, false])
+})
+
 test('PRD-03/S26 saving the form confirms nothing', async () => {
   await openChange({ checkedAt: null, checkedBy: null, needsPharmacist: true })
   await type('ผู้ผลิต', 'โรงงานสมมติ')
@@ -192,6 +204,30 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
   expect([sent.length, text().includes('พบชื่อที่ตรงหรือคล้าย 1 รายการ')]).toEqual([1, true])
   await push(add)
   expect(sent.length).toBe(2)
+})
+
+test('PRD-03/S27 after no answer, closing the form does not say that nothing was added', async () => {
+  await open()
+  await push(add)
+  await type('ชื่ออังกฤษ', 'Sommut')
+  replies = ['no answer']
+  await push(add)
+  const asksToLeave = async () => {
+    await push(leave)
+    const all = [...document.querySelectorAll('[role=dialog]')].at(-1)?.textContent ?? ''
+    await push('กลับไปแก้ต่อ')
+    return [all.includes('ยังไม่ได้บันทึก'), all.includes('อาจเพิ่มไปแล้ว'), all.includes('ค้นชื่อนี้ดูก่อน')]
+  }
+  expect(await asksToLeave()).toEqual([false, true, true])
+  product = made({}, { shop: null })
+  await push('ค้นชื่อนี้ดูก่อน')
+  expect(await asksToLeave()).toEqual([false, true, true])
+  // The server has nothing with that name, so it was not added.
+  product = undefined
+  replies = ['no answer']
+  await push(add)
+  await push('ค้นชื่อนี้ดูก่อน')
+  expect(await asksToLeave()).toEqual([true, false, false])
 })
 
 test('PRD-03/S27 a second press while it is sent does nothing', async () => {
@@ -269,6 +305,38 @@ test('PRD-03/S30 when the right goes, what was typed stays to be seen and is not
   await show(false)
   await push(add)
   expect([sent.length, text().includes('ยังไม่ได้บันทึก สิทธิ์'), field('ชื่ออังกฤษ').value]).toEqual([0, true, 'Sommut'])
+})
+
+test('PRD-03/S30 when the right goes while it is sent, it says what came of it', async () => {
+  const show = await open()
+  await push(add)
+  await type('ชื่ออังกฤษ', 'Sommut')
+  let release: ((reply: Reply) => void) | undefined
+  const held = () => { replies = [new Promise((done) => { release = done })] }
+  const notSaved = 'ยังไม่ได้บันทึก สิทธิ์'
+  held()
+  await push(add)
+  await show(false)
+  expect([text().includes(notSaved), text().includes('รอคำตอบของที่ส่งไปแล้ว')]).toEqual([false, true])
+  release?.('no answer')
+  await settle()
+  expect([text().includes(notSaved), text().includes('อาจเพิ่มไปแล้ว')]).toEqual([false, true])
+  await show(true)
+  await push('ค้นชื่อนี้ดูก่อน')
+  held()
+  await push(add)
+  await show(false)
+  release?.({ status: 201, body: { id: 1 } })
+  await settle()
+  expect([dialogs(), text().includes(notSaved), text().includes('เพิ่มแล้ว')]).toEqual([1, false, true])
+})
+
+test('PRD-03/S30 when the server says that the right is gone, nothing was saved and what was typed stays', async () => {
+  await openChange()
+  await type('ชื่อไทย', 'สมมติ')
+  replies = [refused(403, 'forbidden', 'ไม่มีสิทธิ์ทำงานนี้')]
+  await push(save)
+  expect([sent.length, text().includes('ยังไม่ได้บันทึก'), text().includes('ไม่มีสิทธิ์ทำงานนี้'), field('ชื่อไทย').value]).toEqual([1, true, true, 'สมมติ'])
 })
 
 const fact = (name: string) => [...document.querySelectorAll('dt')].find((each) => each.textContent === name)?.nextElementSibling?.textContent

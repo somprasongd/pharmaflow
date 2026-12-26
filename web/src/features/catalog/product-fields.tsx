@@ -3,6 +3,7 @@ import type { ProductChoices, ProductDetails, ProductIngredient } from '@/api/ap
 import { Button } from '@/ui/button'
 import { FieldError } from '@/ui/field'
 import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
+import { UNKNOWN } from '@/ui/unknown'
 import { known } from './product-draft'
 import { optionsOf } from './queries'
 import { kinds } from './words'
@@ -34,7 +35,7 @@ export function ProductFields({ d, choices, errors, put, onRemove, onPick }: Pro
       <div className="grid items-start gap-4 sm:grid-cols-2">
         {text('tradeName', 'ชื่ออังกฤษ', 'ชื่อหลัก ต้องใส่')}
         {text('nameTh', 'ชื่อไทย', 'ใช้ค้นหา')}
-        <SelectField label="ชนิด" hint="ยังไม่ระบุ = ขายไม่ได้" options={[['', 'ยังไม่ระบุ'], ...kinds]} value={d.kind ?? ''} onChange={(kind) => put({ kind: kind || null, ...(kind === 'drug' && d.ingredientsKnown === 'none' && { ingredientsKnown: 'unknown' }) })} error={errors.kind} />
+        <SelectField label="ชนิด" hint="ไม่ทราบ = ขายไม่ได้" options={[['', UNKNOWN], ...kinds]} value={d.kind ?? ''} onChange={(kind) => put({ kind: kind || null, ...(kind === 'drug' && d.ingredientsKnown === 'none' && { ingredientsKnown: 'unknown' }) })} error={errors.kind} />
         {(isDrug || errors.legalClass) && <SelectField label="ประเภทตามกฎหมาย" hint="ดูจากฉลากหรือทะเบียนยา ไม่แน่ใจให้เลือกไม่ทราบ" options={optionsOf(choices?.legalClasses, d.legalClass)} value={d.legalClass ?? ''} onChange={(legalClass) => put({ legalClass: legalClass || null })} error={errors.legalClass} />}
         {text('baseUnit', 'หน่วยฐาน', 'หน่วยเล็กสุดที่ขาย เช่น เม็ด ต้องใส่')}
       </div>
