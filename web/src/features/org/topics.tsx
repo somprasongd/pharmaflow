@@ -15,7 +15,9 @@ import { PinPad } from './pin-pad'
 import { textIn } from './settings-info'
 import { loaded } from './shop-form'
 import { NoRight } from './shop-page'
+import { isResultUnknown } from './stored-file'
 import { formOf, holds } from './staff-form'
+import { AttachFile, ShowFile, StoredFiles } from './topic-files'
 
 /** Undefined when that did not work. */
 type Reload = () => Promise<UnconfirmedTopic[] | undefined>
@@ -37,7 +39,7 @@ const notKnown = 'border-dashed border-unknown-border bg-unknown-surface text-un
 
 /** What nobody has confirmed that a shop may do. Only for who may manage it: the server refuses anybody else. isOpen: somebody looks at it. */
 export function Topics({ isOpen }: { isOpen: boolean }) {
-  const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getListUnconfirmedQueryKey(), 'page'], queryFn: () => loaded(listUnconfirmed(inTime())), retry: false, networkMode: 'always', enabled: isOpen })
+  const { data, error, dataUpdatedAt, isFetching, refetch } = useQuery({ queryKey: [...getListUnconfirmedQueryKey(), 'page'], queryFn: () => loaded(listUnconfirmed(inTime())), retry: false, networkMode: 'always', enabled: isOpen })
   const onReload: Reload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
   if (error?.cause === 'forbidden') return <NoRight />
   return (
@@ -45,7 +47,7 @@ export function Topics({ isOpen }: { isOpen: boolean }) {
       {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="unknown" title="ไม่ทราบว่าเรื่องใดเปิดหรือปิดอยู่" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>}
       {data && <p className="text-muted-foreground">โปรแกรมยังไม่มีงานขาย การเปิดหรือปิดจะมีผลเมื่อมีงานขาย</p>}
-      {data?.map((topic) => <Topic key={topic.key} topic={topic} isUnknown={!!error} onReload={onReload} />)}
+      {data?.map((topic) => <Topic key={topic.key} topic={topic} isUnknown={!!error} loadedAt={dataUpdatedAt} onReload={onReload} />)}
     </>
   )
 }
@@ -59,9 +61,9 @@ function useAsk(key: string, onReload: Reload) {
     const load = async (isUnsure: boolean) => { result = { isUnsure, now: (await onReload())?.find((each) => each.key === key) } }
     const refused = await attempt.send(async () => {
       const answer = await request()
-      const { message, code = '' } = (answer.data ?? {}) as Partial<Problem>
+      const { code = '' } = (answer.data ?? {}) as Partial<Problem>
       if (aboutPin.includes(code)) result = { isUnsure: false }
-      else await load(answer.status >= 500 || (answer.status >= 300 && !message))
+      else await load(isResultUnknown(answer))
       return answer
     }, async () => { if (!result) await load(true) })
     return result && { ...result, refused }
@@ -69,16 +71,22 @@ function useAsk(key: string, onReload: Reload) {
   return { ask, attempt }
 }
 
-type TopicProps = { topic: UnconfirmedTopic; isUnknown: boolean; onReload: Reload }
+/** loadedAt: when the topic was last loaded. What was said before that is about an older state. */
+type TopicProps = { topic: UnconfirmedTopic; isUnknown: boolean; loadedAt: number; onReload: Reload }
 
-function Topic({ topic, isUnknown, onReload }: TopicProps) {
+function Topic({ topic, isUnknown, loadedAt, onReload }: TopicProps) {
   const id = useId()
   const { ask, attempt: { busy } } = useAsk(topic.key, onReload)
-  const [asking, setAsking] = useState<'open' | 'answer'>()
-  const [said, setSaid] = useState<Said>()
+  // On its own: the pause after too many files must not stop closing the topic.
+  const sender = useAsk(topic.key, onReload)
+  const [asking, setAsking] = useState<'open' | 'answer' | 'file'>()
+  const [showing, setShowing] = useState<{ id: number; words: string }>()
+  const [said, setSaid] = useState<Said & { at: number }>()
   const place = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (said) place.current?.focus() }, [said])
-  const { key, title, isOpen, isConfirmed, lastAnswer } = topic
+  // After the dialog, which gives the focus back to its button in a microtask of its own.
+  useEffect(() => { if (said) queueMicrotask(() => place.current?.focus()) }, [said])
+  const { key, title, isOpen, isConfirmed, lastAnswer, answers: [last] } = topic
+  const say = (what: Said) => setSaid({ ...what, at: Date.now() })
 
   function start(what: typeof asking) {
     setSaid(undefined)
@@ -86,23 +94,32 @@ function Topic({ topic, isUnknown, onReload }: TopicProps) {
   }
   function end(what: Said) {
     setAsking(undefined)
-    setSaid(what)
+    say(what)
   }
   async function close() {
     start(undefined)
     const result = await ask(() => closeUnconfirmed({ key }, inTime()))
     if (!result) return
     const { refused, now } = result
-    setSaid(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now, false))
+    say(result.isUnsure ? { kind: 'unknown', title: unsure, text: lookFirst(now) } : refused ? { kind: 'block', title: refused.message, text: 'ครั้งนี้ไม่ได้ปิด' } : done('ปิดแล้ว', now, false))
+  }
+  async function attach(request: Parameters<typeof sender.ask>[0]) {
+    const result = await sender.ask(request)
+    if (!result) return
+    const { refused, isUnsure, now } = result
+    if (!refused) end(done('แนบไฟล์แล้ว', now))
+    else if (isUnsure) end({ kind: 'unknown', title: unsure, text: now ? 'โหลดสถานะตอนนี้มาแล้ว ถ้าไฟล์ขึ้นในรายการแล้ว ไม่ต้องแนบอีก' : lookFirst() })
+    else if (refused.code === 'changed') end({ kind: 'block', title: 'มีคนแนบไฟล์หรือบันทึกคำตอบไปก่อน หรือครั้งก่อนของคุณสำเร็จแล้ว', text: `ครั้งนี้ไม่ได้แนบ ${lookFirst(now)}` })
   }
   return (
     <article aria-labelledby={id} className="flex flex-col gap-3 border-t border-border pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={id} className="font-display font-semibold">{title}</h3>
         <span className={`rounded-sm border px-2 text-sm ${isUnknown ? notKnown : isOpen ? 'border-input font-semibold' : 'border-border text-muted-foreground'}`}>{isUnknown ? UNKNOWN : isOpen ? 'เปิดอยู่' : 'ปิดอยู่'}</span>
-        {!isConfirmed && <span className={`inline-flex items-center gap-1 rounded-sm border px-2 text-sm font-semibold ${notKnown}`}><CircleQuestionMark className="size-4" />ยังไม่ยืนยัน</span>}
+        {(!isConfirmed || isUnknown) && <span className={`inline-flex items-center gap-1 rounded-sm border px-2 text-sm font-semibold ${notKnown}`}><CircleQuestionMark className="size-4" />ยังไม่ยืนยัน</span>}
       </div>
       {!isUnknown && <State topic={topic} />}
+      {!isUnknown && last && <StoredFiles title={title} files={last.files} onShow={setShowing} />}
       <details>
         <summary className="min-h-control-sm cursor-pointer content-center self-start text-link">ระวังอะไร และถามใคร</summary>
         <Warning topic={topic} />
@@ -110,7 +127,7 @@ function Topic({ topic, isUnknown, onReload }: TopicProps) {
       {/* Always there, so a screen reader hears the words arrive. */}
       <div ref={place} tabIndex={-1} className={said ? 'rounded-md' : 'absolute'}>
         <p role="status" className="text-md">{!isUnknown && said?.version === topic.version && said.title}</p>
-        {said?.kind && <Notice kind={said.kind} title={said.title}>{said.text}</Notice>}
+        {said?.kind && loadedAt <= said.at && <Notice kind={said.kind} title={said.title}>{said.text}</Notice>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {/* What nobody knows can always be closed: that is what is safe. */}
@@ -118,15 +135,18 @@ function Topic({ topic, isUnknown, onReload }: TopicProps) {
           ? <Button variant="outline" aria-label={`ปิด ${title}`} busy={busy} onClick={() => void close()}>{busy ? 'กำลังปิด…' : 'ปิด'}</Button>
           : <Button variant="outline" aria-label={`เปิด ${title}`} disabledReason={lastAnswer === 'cannot' ? 'คำตอบล่าสุดคือทำไม่ได้ เปิดได้เมื่อบันทึกคำตอบใหม่ว่าทำได้หรือมีเงื่อนไข' : undefined} onClick={() => start('open')}>เปิด</Button>}
         {!isUnknown && <Button variant="outline" aria-label={`บันทึกคำตอบ ${title}`} busy={busy} onClick={() => start('answer')}>บันทึกคำตอบ</Button>}
+        {!isUnknown && last && <Button variant="outline" aria-label={`แนบไฟล์ ${title}`} busy={busy} onClick={() => { if (!sender.attempt.secondsLeft) sender.attempt.setRefusal(undefined); start('file') }}>แนบไฟล์</Button>}
       </div>
       {asking === 'open' && <OpenTopic topic={topic} onReload={onReload} onEnd={end} onCancel={() => setAsking(undefined)} />}
-      {asking === 'answer' && <AnswerTopic topic={topic} onReload={onReload} onEnd={end} onCancel={() => setAsking(undefined)} onClose={() => void close()} />}
+      {asking === 'answer' && <AnswerTopic topic={topic} loadedAt={loadedAt} onReload={onReload} onEnd={end} onCancel={() => setAsking(undefined)} onClose={() => void close()} />}
+      {asking === 'file' && <AttachFile topic={topic} attempt={sender.attempt} onSend={attach} onCancel={() => setAsking(undefined)} />}
+      {showing && <ShowFile {...showing} onClose={() => setShowing(undefined)} />}
     </article>
   )
 }
 
 /** Who did what, and what the shop was told. */
-function State({ topic: { isOpen, whileClosed, lastChange, answers: [last] } }: { topic: UnconfirmedTopic }) {
+function State({ topic: { isOpen, whileClosed, isConfirmed, missing, lastChange, answers: [last] } }: { topic: UnconfirmedTopic }) {
   return (
     <div className="flex flex-col gap-1 text-md wrap-anywhere">
       {!isOpen && <p>ตอนนี้: {whileClosed}</p>}
@@ -134,9 +154,17 @@ function State({ topic: { isOpen, whileClosed, lastChange, answers: [last] } }: 
       {!last && <p>ยังไม่มีคำตอบ</p>}
       {last && (
         <>
-          <p>คำตอบล่าสุดที่ร้านได้มา: <strong>{textIn(answers, last.answer)}</strong>{last.condition && ` · เงื่อนไข: ${last.condition}`}</p>
+          {/* With a letter it says that there is one and no more: whether that makes it legal is not for the program to say. */}
+          <p>{isConfirmed ? <strong>มีคำตอบเป็นหนังสือ จาก {last.answeredBy} เมื่อ {formatDate(last.answeredOn)}</strong> : <>คำตอบล่าสุดที่ร้านได้มา: <strong>{textIn(answers, last.answer)}</strong></>}{last.condition && ` · เงื่อนไข: ${last.condition}`}</p>
+          {!isConfirmed && (
+            <p><strong>ยังขึ้นว่า “ยังไม่ยืนยัน” เพราะ:</strong> {[
+              ...(last.answer === 'cannot' ? ['คำตอบล่าสุดคือทำไม่ได้'] : []),
+              ...(missing.includes('letterNo') ? ['ไม่มีเลขที่หนังสือ ให้บันทึกคำตอบใหม่พร้อมเลขที่ก่อน แล้วแนบไฟล์กับคำตอบใหม่'] : []),
+              ...(missing.includes('file') ? ['ยังไม่มีไฟล์ของหนังสือ'] : []),
+            ].join(' · ') || UNKNOWN}</p>
+          )}
           <p>{last.message}</p>
-          <p className="text-sm">ใครตอบ: {last.answeredBy} · วันที่ได้คำตอบ: {formatDate(last.answeredOn)} · เลขที่หนังสือ: {last.letterNo ?? UNKNOWN} · บันทึกโดย {last.savedBy}</p>
+          <p className="text-sm">{!isConfirmed && `ใครตอบ: ${last.answeredBy} · วันที่ได้คำตอบ: ${formatDate(last.answeredOn)} · `}เลขที่หนังสือ: {last.letterNo ?? UNKNOWN} · บันทึกโดย {last.savedBy}</p>
         </>
       )}
     </div>
@@ -144,9 +172,9 @@ function State({ topic: { isOpen, whileClosed, lastChange, answers: [last] } }: 
 }
 
 /** The words are those of the server. */
-function Warning({ topic: { careful, unknown, ask, sources } }: { topic: UnconfirmedTopic }) {
+function Warning({ topic: { isConfirmed, careful, unknown, ask, sources } }: { topic: UnconfirmedTopic }) {
   return (
-    <Notice kind="warn" title="ยังไม่มีคนยืนยันเรื่องนี้" quiet>
+    <Notice kind="warn" title={isConfirmed ? 'ที่ต้องระวังในเรื่องนี้' : 'ยังไม่มีคนยืนยันเรื่องนี้'} quiet>
       <p><strong>ระวัง:</strong> {careful}</p>
       <p><strong>ยังไม่รู้:</strong> {unknown}</p>
       <p><strong>ถามใคร:</strong> {ask}</p>
@@ -181,12 +209,14 @@ function OpenTopic({ topic, onReload, onEnd, onCancel }: AskProps) {
 }
 
 /** onClose: closes the topic instead. */
-function AnswerTopic({ topic, onReload, onEnd, onCancel, onClose }: AskProps & { onClose: () => void }) {
+function AnswerTopic({ topic, loadedAt, onReload, onEnd, onCancel, onClose }: AskProps & { loadedAt: number; onClose: () => void }) {
   const [seen, setSeen] = useState(topic)
   const [form, setForm] = useState({ answer: '', condition: '', answeredBy: '', answeredOn: '', letterNo: '', message: '' })
-  const [problem, setProblem] = useState<ReactNode>()
+  const [problem, setProblem] = useState<{ at: number; mayBeOpen: boolean; shown: ReactNode }>()
   const place = useRef<HTMLDivElement>(null)
   useEffect(() => { if (problem) place.current?.focus() }, [problem])
+  // Loaded again since: only that it is still open, against the answer, has to be said on.
+  const shown = problem && (loadedAt <= problem.at || (problem.mayBeOpen && topic.isOpen)) && problem.shown
   const { answer, condition, answeredBy, answeredOn, letterNo, message } = form
   const put = (name: keyof typeof form) => (value: string) => setForm((now) => ({ ...now, [name]: value }))
 
@@ -204,18 +234,19 @@ function AnswerTopic({ topic, onReload, onEnd, onCancel, onClose }: AskProps & {
     if (now && !isUnsure) setSeen(now)
     const mayBeOpen = code === 'newer_answer' && answer === 'cannot' && now?.isOpen !== false
     const text = code === 'newer_answer' ? '' : now ? 'ดูสถานะตอนนี้ก่อน ที่พิมพ์ไว้ยังอยู่ ถ้ายังต้องบันทึก กดอีกครั้ง' : 'โหลดสถานะตอนนี้ไม่ได้ ที่พิมพ์ไว้ยังอยู่'
-    setProblem(
+    const words = (
       <Notice kind={isUnsure ? 'unknown' : 'block'} title={isUnsure ? unsure : `ไม่ได้บันทึก ${code === 'changed' ? 'มีคนแก้เรื่องนี้ไปก่อน' : refused.message}`} actions={mayBeOpen && <Button variant="outline" onClick={onClose}>ปิดเรื่องนี้ตอนนี้</Button>}>
         {mayBeOpen && <p><strong>{now ? 'เรื่องนี้ยังเปิดอยู่' : 'ไม่ทราบว่าเรื่องนี้ยังเปิดอยู่หรือไม่'}</strong></p>}
         {text && <p>{text}</p>}
         {now && <State topic={now} />}
-      </Notice>,
+      </Notice>
     )
+    setProblem({ at: Date.now(), mayBeOpen, shown: words })
   }
   return (
-    <Decide topic={topic} title={`บันทึกคำตอบ: ${topic.title}`} confirm="บันทึกคำตอบ" startAtTop={!!problem} onReload={onReload} onResult={onResult} onCancel={onCancel} missing={missing}
+    <Decide topic={topic} title={`บันทึกคำตอบ: ${topic.title}`} confirm="บันทึกคำตอบ" startAtTop={!!shown} onReload={onReload} onResult={onResult} onCancel={onCancel} missing={missing}
       request={(pharmacist, options) => answerUnconfirmed({ key: topic.key, version: seen.version, answer: answer as UnconfirmedAnswerKind, condition: answer === 'conditional' ? condition : null, letterNo: letterNo.trim() || null, answeredBy, answeredOn, message, pharmacist }, options)}
-      about={<p>ยังแนบหลักฐานไม่ได้ เรื่องนี้จึงยังขึ้นว่า “ยังไม่ยืนยัน” แม้บันทึกคำตอบแล้ว</p>}
+      about={<p>เรื่องนี้ขึ้นว่า “ยังไม่ยืนยัน” จนกว่าจะมีเลขที่หนังสือและไฟล์ของคำตอบนี้ แนบไฟล์ได้หลังบันทึก</p>}
       decided={[
         `คำตอบที่ได้: ${textIn(answers, answer)}`,
         ...(answer === 'conditional' ? [`เงื่อนไข: ${condition}`] : []),
@@ -225,7 +256,7 @@ function AnswerTopic({ topic, onReload, onEnd, onCancel, onClose }: AskProps & {
     >
       {(wrong) => (
         <>
-          {problem && <div ref={place} tabIndex={-1} className="rounded-md">{problem}</div>}
+          {shown && <div ref={place} tabIndex={-1} className="rounded-md">{shown}</div>}
           <SelectField label="คำตอบที่ได้" options={[['', 'เลือกคำตอบ'], ...answers]} value={answer} hint={answer === 'cannot' ? 'บันทึกแล้วเรื่องนี้ปิดทันที' : undefined} onChange={put('answer')} error={wrong.answer} />
           {answer === 'conditional' && <TextField label="เงื่อนไข" autoComplete="off" value={condition} onChange={put('condition')} error={wrong.condition} />}
           <TextField label="ใครตอบ" autoComplete="off" hint="หน่วยงานหรือคนที่ตอบร้าน" value={answeredBy} onChange={put('answeredBy')} error={wrong.answeredBy} />

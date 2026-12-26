@@ -2,13 +2,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { UnconfirmedAnswered, UnconfirmedTopic } from '@/api/api.gen.schemas'
+import type { UnconfirmedAnswered, UnconfirmedFile, UnconfirmedTopic } from '@/api/api.gen.schemas'
 import { choose, click, find, mount } from '@/ui/testing'
 import { Topics } from './topics'
 
 // The topics, the people and the answers are made up.
 type Reply = { status: number; body?: unknown } | 'no answer'
-const [toOpen, toClose, toAnswer] = ['/api/unconfirmed/open', '/api/unconfirmed/close', '/api/unconfirmed/answer']
+const [toOpen, toClose, toAnswer, toAttach] = ['/api/unconfirmed/open', '/api/unconfirmed/close', '/api/unconfirmed/answer', '/api/unconfirmed/answer/attach']
 let stored: UnconfirmedTopic[]
 let replies: Record<string, Reply>
 /** Just before the server answers. */
@@ -27,6 +27,7 @@ const answered = (rest: Partial<UnconfirmedAnswered> = {}): Partial<UnconfirmedT
   const one: UnconfirmedAnswered = { id: 1, files: [], answer: 'can', condition: null, letterNo: null, answeredBy: 'สมมติ เจ้าหน้าที่', answeredOn: '2026-01-31', message: 'สมมติ ข้อความ', savedBy: 'สมมติ เจ้าของ', savedAt: '2026-02-01T03:00:00Z', ...rest }
   return { lastAnswer: one.answer, answers: [one] }
 }
+const files = '/api/files/authority_answer/'
 const right = 'enable-unverified-clinical'
 const person = (id: number, name: string, role: string, rest = {}) => ({ id, version: 1, isYou: false, now: { active: true, isElsewhere: false, person: { name, licenseNo: 'ภ.00000', salesScope: 'all', roles: [{ role, validUntil: null }], changes: [], ...rest } } })
 
@@ -43,15 +44,19 @@ beforeEach(() => {
     '/api/rights': () => [{ id: right, name: 'สมมติ', roles: ['pharmacist'], licensed: true }],
     '/api/staff': () => [person(1, 'สมมติ เจ้าของ', 'owner'), person(2, 'สมมติ เภสัช', 'pharmacist'), person(3, 'สมมติ ไม่มีเลข', 'pharmacist', { licenseNo: null }), person(4, 'สมมติ ตัดสิทธิ์', 'pharmacist', { changes: [{ right, allowed: false }] })],
   }
-  vi.stubGlobal('fetch', async (path: string, { method, body, signal }: RequestInit) => {
-    if (method === 'POST') {
-      sent.push([path, JSON.parse(String(body))])
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 40, height: 20, close: () => {} }))
+  vi.stubGlobal('fetch', async (url: string, { method, body, signal }: RequestInit) => {
+    const [path = ''] = url.split('?')
+    const isFile = path.startsWith(files)
+    if (method === 'POST') sent.push(body instanceof Blob ? [url, body] : [path, JSON.parse(String(body))])
+    if (method === 'POST' || isFile) {
       signals.push(signal!)
-      await hold
+      await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener('abort', () => stop(signal.reason)))])
     }
     does[path]?.()
     const reply = replies[path] ?? (method === 'POST' ? { status: 204 } : { status: 200, body: answers[path]!() })
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
+    if (reply.body instanceof Blob) return new Response(reply.body, { headers: { 'Content-Type': reply.body.type } })
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
   })
 })
@@ -64,6 +69,7 @@ async function open() {
   await settle()
   return () => show(null)
 }
+const reload = async () => { await act(async () => { await client.refetchQueries() }); await settle() }
 const text = () => document.body.textContent
 const row = (at = 0) => document.querySelectorAll('article')[at]!.textContent
 const dialog = () => document.querySelector('[role=dialog]')
@@ -206,7 +212,7 @@ test('SYS-09/S37 an answer with its condition, the day in Thai, and that it conf
   await push('ปิด')
   await fillAnswer('conditional')
   expect(dialog()!.textContent).toContain('30 ม.ค. 2569')
-  expect(dialog()!.textContent).toContain('ยังแนบหลักฐานไม่ได้')
+  expect(dialog()!.textContent).toContain('จนกว่าจะมีเลขที่หนังสือและไฟล์')
   await push('บันทึกคำตอบ')
   expect(sent).toEqual([])
   await fill('เงื่อนไข', 'สมมติ เงื่อนไข')
@@ -274,6 +280,33 @@ test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'in
   expect([sent.length, loads, dialog()!.textContent.includes('ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่')]).toEqual([2, 3, true])
 })
 
+test('SYS-09/S38 what was said of an earlier state goes when the state is loaded again', async () => {
+  await open()
+  replies = { [toClose]: 'no answer' }
+  stored = [topic('price', opened)]
+  await reload()
+  does[toClose] = () => { replies['/api/unconfirmed'] = 'no answer' }
+  await push('ปิด สมมติ price')
+  expect(row()).toContain('ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่')
+  replies = { [toAnswer]: 'no answer' }
+  await push('ลองใหม่')
+  expect(row()).not.toMatch(/ไม่ทราบว่าครั้งนี้|โหลดสถานะตอนนี้ไม่ได้/)
+  await fillAnswer('can')
+  await push('บันทึกคำตอบ')
+  expect(dialog()!.textContent).toContain('ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่')
+  await reload()
+  expect(dialog()!.textContent).not.toContain('ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่')
+  // This one still holds: it is open, and the shop was told that it may not be.
+  await fill('คำตอบที่ได้', 'cannot')
+  replies = { [toAnswer]: refused(409, 'newer_answer', 'มีคำตอบที่ใหม่กว่าแล้ว') }
+  await push('บันทึกคำตอบ')
+  await reload()
+  expect(dialog()!.textContent).toContain('เรื่องนี้ยังเปิดอยู่')
+  stored = [topic('price', { version: 2 })]
+  await reload()
+  expect(dialog()!.textContent).not.toContain('เรื่องนี้ยังเปิดอยู่')
+})
+
 test('SYS-09/S39 what cannot be read is not said to be open or closed, also when it was read before', async () => {
   replies['/api/unconfirmed'] = 'no answer'
   await open()
@@ -292,4 +325,122 @@ test('SYS-09/S39 what cannot be read is not said to be open or closed, also when
     expect(row(at)).toContain('ไม่ทราบ')
     expect(row(at)).not.toMatch(/เปิดอยู่|ปิดอยู่|ปิดแล้ว|เปิดโดย|สมมติ เจ้าหน้าที่/)
   }
+})
+
+const letter = (id: number, reason: UnconfirmedFile['reason'] = null): UnconfirmedFile => ({ id, reason, attachedBy: 'สมมติ คนแนบ', attachedAt: '2026-02-02T03:00:00Z' })
+const [toAdd, first] = ['แนบไฟล์ สมมติ price', new File(['made up'], 'สมมติ.pdf', { type: 'application/pdf' })]
+const kept = () => client.getQueryCache().getAll().filter(({ state }) => state.data instanceof Blob).length
+async function pick(file: File) {
+  const field = find<HTMLInputElement>('input[type=file]')
+  Object.defineProperty(field, 'files', { configurable: true, value: [file] })
+  await act(async () => { field.dispatchEvent(new Event('change', { bubbles: true })) })
+  await settle()
+}
+
+test('SYS-09/S45 it says what is missing, and with a letter only that there is one, from whom, when and the condition', async () => {
+  stored = [
+    topic('price', { ...answered(), missing: ['letterNo', 'file'] }),
+    topic('drug', { ...answered({ answer: 'conditional', condition: 'สมมติ เงื่อนไข', letterNo: 'สมมติ 1/2569', files: [letter(9)] }), isConfirmed: true }),
+    topic('no', answered({ answer: 'cannot', letterNo: 'สมมติ 2/2569', files: [letter(8)] })),
+  ]
+  await open()
+  for (const words of ['ยังไม่มีไฟล์ของหนังสือ', 'ไม่มีเลขที่หนังสือ', 'บันทึกคำตอบใหม่']) expect(row()).toContain(words)
+  expect(row(1)).toContain('มีคำตอบเป็นหนังสือ จาก สมมติ เจ้าหน้าที่ เมื่อ 31 ม.ค. 2569')
+  expect(row(1)).toContain('เงื่อนไข: สมมติ เงื่อนไข')
+  expect(row(1)).not.toMatch(/ยังไม่ยืนยัน|ยังไม่มีคนยืนยัน|ทำได้|ถูกกฎหมาย|ผ่าน|ปลอดภัย/)
+  expect(row(2)).toContain('ยังไม่ยืนยัน')
+  expect(row(2)).toContain('คำตอบล่าสุดคือทำไม่ได้')
+  // Nobody knows whether the letter still counts: there can be another answer by now.
+  replies['/api/unconfirmed'] = 'no answer'
+  await reload()
+  expect(row(1)).toContain('ยังไม่ยืนยัน')
+})
+
+test('SYS-09/S46 the name and size are seen first, a wrong file is not sent, and it is sent once', async () => {
+  stored = [topic('price', { ...answered(), missing: ['file'] })]
+  await open()
+  // As a press does. The dialog gives the focus back to it, and the words have to win.
+  buttons().find((each) => each.getAttribute('aria-label') === toAdd)!.focus()
+  await push(toAdd)
+  await push('แนบไฟล์')
+  expect(dialog()!.textContent).toContain('เลือกไฟล์ก่อน')
+  await pick(new File(['x'], 'a.webp', { type: 'image/webp' }))
+  expect(dialog()!.textContent).toContain('ไม่ใช่ PDF, JPEG หรือ PNG')
+  const big = new File(['x'], 'b.pdf', { type: 'application/pdf' })
+  Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 })
+  await pick(big)
+  expect(dialog()!.textContent).toContain('ใหญ่เกิน 10 MB')
+  await pick(first)
+  expect(dialog()!.textContent).toMatch(/สมมติ\.pdf.*1 KB/)
+  expect(sent).toEqual([])
+  let release!: () => void
+  hold = new Promise((done) => { release = done })
+  await push('แนบไฟล์')
+  await click(find('[role=dialog] button[type=submit]'))
+  stored = [topic('price', { ...answered({ files: [letter(5)] }), isConfirmed: true })]
+  release()
+  await settle()
+  expect(sent).toEqual([[`${toAttach}?answer=1&after=0`, first]])
+  expect([dialog(), document.activeElement?.textContent, row().includes('ยังไม่ยืนยัน')]).toEqual([null, 'แนบไฟล์แล้ว', false])
+})
+
+test('SYS-09/S46 another file needs a reason, a refusal keeps the file, and a pause does not stop closing', async () => {
+  stored = [topic('price', { ...opened, ...answered({ files: [letter(5, 'more'), letter(4)] }) })]
+  await open()
+  await push(toAdd)
+  await pick(first)
+  await push('แนบไฟล์')
+  expect([sent, dialog()!.textContent.includes('เลือกเหตุผล')]).toEqual([[], true])
+  await fill('ทำไมจึงแนบเพิ่ม', 'wrong_file')
+  replies[toAttach] = refused(429, 'too_many_files', 'สมมติ ครบแล้ว', { retryAfterSeconds: 300 })
+  await push('แนบไฟล์')
+  expect(sent).toEqual([[`${toAttach}?answer=1&after=5&reason=wrong_file`, first]])
+  for (const words of ['สมมติ ครบแล้ว', 'ไฟล์ยังไม่ได้เก็บ', 'ลองใหม่ได้ในอีก 5:00 นาที', 'สมมติ.pdf']) expect(dialog()!.textContent).toContain(words)
+  await push('ไม่แนบ')
+  await push('ปิด สมมติ price')
+  expect(sent.at(-1)).toEqual([toClose, { key: 'price' }])
+})
+
+test.each<[string, Reply | 'stop', string]>([['no answer', 'no answer', 'ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่'], ['500', refused(500, 'internal', 'สมมติ พัง'), 'ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่'], ['stopped', 'stop', 'ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่'], ['changed', refused(409, 'changed', 'สมมติ มีคนแก้'), 'ครั้งนี้ไม่ได้แนบ']])('SYS-09/S47 %s: it says so, loads what holds now, and sends nothing again', async (_, reply, words) => {
+  stored = [topic('price', answered())]
+  await open()
+  await push(toAdd)
+  await pick(first)
+  if (reply === 'stop') hold = new Promise(() => {})
+  else replies[toAttach] = reply
+  stored = [topic('price', answered({ files: [letter(5)] }))]
+  await push('แนบไฟล์')
+  if (reply === 'stop') await push('หยุดส่ง')
+  expect([sent.length, loads, dialog()]).toEqual([1, 2, null])
+  expect(row()).toContain(words)
+  expect(row()).toContain('แนบโดย สมมติ คนแนบ')
+})
+
+test('SYS-09/S48 a picture is drawn in the page, a PDF is downloaded after a word about this device, and nothing stays', async () => {
+  stored = [topic('price', answered({ files: [letter(5, 'more'), letter(4)] }))]
+  replies = { [`${files}5`]: { status: 200, body: new Blob(['made up'], { type: 'image/png' }) }, [`${files}4`]: refused(503, 'files_busy', 'สมมติ ไม่ว่าง') }
+  const leave = await open()
+  await push('เปิดดูไฟล์ที่ 2 สมมติ price')
+  expect([find('[role=dialog] canvas').getAttribute('aria-label'), document.querySelector('a[target=_blank]:not([rel])'), kept()]).toEqual(['ไฟล์ที่ 2 ของ สมมติ price', null, 1])
+  await push('ปิด')
+  expect([dialog(), kept()]).toEqual([null, 0])
+
+  await push('เปิดดูไฟล์ที่ 1 สมมติ price')
+  expect(dialog()!.textContent).toContain('สมมติ ไม่ว่าง')
+  replies[`${files}4`] = { status: 200, body: new Blob(['%PDF-'], { type: 'application/pdf' }) }
+  await push('ลองใหม่')
+  expect(dialog()!.textContent).toContain('จะอยู่ในเครื่องนี้ต่อ')
+  const saved: string[] = []
+  const press = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download) })
+  const [make, drop] = [vi.spyOn(URL, 'createObjectURL'), vi.spyOn(URL, 'revokeObjectURL')]
+  await push('ดาวน์โหลด PDF')
+  expect([saved, make.mock.calls.length]).toEqual([['หลักฐาน-4.pdf'], 1])
+  await push('ปิด')
+  expect(drop.mock.calls).toEqual([[make.mock.results[0]!.value]])
+  press.mockRestore()
+
+  hold = new Promise(() => {})
+  await push('เปิดดูไฟล์ที่ 2 สมมติ price')
+  await leave()
+  expect([signals.at(-1)!.aborted, kept()]).toEqual([true, 0])
 })

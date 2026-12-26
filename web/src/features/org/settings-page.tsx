@@ -90,7 +90,7 @@ export function SettingsPage({ title }: { title: string }) {
       <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
     ),
     topics: (
-      <Card title="เรื่องที่ยังไม่มีคนยืนยัน" isHidden={!shows('topics')} about="ใช้กับทุกเครื่องในสาขานี้ ร้านใหม่เริ่มที่ปิดทุกเรื่อง ปิดไว้ก็ใช้งานได้ · ยังแนบหลักฐานของคำตอบไม่ได้ ทุกเรื่องจึงยังขึ้นว่า “ยังไม่ยืนยัน” แม้มีคำตอบแล้ว"><Topics isOpen={current === 'topics'} /></Card>
+      <Card title="เรื่องที่ยังไม่มีคนยืนยัน" isHidden={!shows('topics')} about="ใช้กับทุกเครื่องในสาขานี้ ร้านใหม่เริ่มที่ปิดทุกเรื่อง ปิดไว้ก็ใช้งานได้ · แต่ละเรื่องขึ้นว่า “ยังไม่ยืนยัน” จนกว่าจะมีคำตอบพร้อมเลขที่หนังสือและไฟล์ของหนังสือ"><Topics isOpen={current === 'topics'} /></Card>
     ),
     trace: (
       <Card title="ร่องรอยการใช้งาน" isHidden={!shows('trace')} about="ใครแก้อะไรในสาขานี้ เมื่อไร จากอะไรเป็นอะไร ใหม่สุดอยู่บน · แก้และลบไม่ได้"><Trace isOpen={current === 'trace'} /></Card>
