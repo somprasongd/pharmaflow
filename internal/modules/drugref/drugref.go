@@ -72,7 +72,7 @@ func (*Service) SearchIngredients(ctx context.Context, r db.Reader, typed string
 	rows, err := drugrefdb.New(r).SearchIngredients(ctx, drugrefdb.SearchIngredientsParams{Typed: typed, Most: most})
 	all := make([]Found, 0, len(rows))
 	for _, i := range rows {
-		all = append(all, Found{Code: i.Code, Name: i.NameEn, NameTh: orNil(i.NameTh.String), As: orNil(i.FoundAs)})
+		all = append(all, Found{Code: i.Code, Name: i.NameEn, NameTh: i.NameTh, As: orNil(i.FoundAs)})
 	}
 	return all, err
 }
@@ -84,8 +84,15 @@ func orNil(s string) *string {
 	return &s
 }
 
-// IsDrugName says whether one of names is the trade name or generic name of a drug in the central data, or the name of an
-// ingredient. Capitals and double spaces do not matter. A vitamin is an ingredient too.
-func (*Service) IsDrugName(ctx context.Context, r db.Reader, names ...string) (bool, error) {
-	return drugrefdb.New(r).IsDrugName(ctx, names)
+// Condition is where the registration of an item says that it may be sold or used, such as only in hospitals. Nil: it says
+// nothing about that.
+func (*Service) Condition(ctx context.Context, r db.Reader, item int64) (*string, error) {
+	return drugrefdb.New(r).ReadCondition(ctx, item)
+}
+
+// IsDrug says whether one of names is the trade name or generic name of a drug in the central data or the name of an
+// ingredient, or registrationNo is that of a drug. Capitals, spaces and a strength at the end of either do not matter. A
+// vitamin is an ingredient too.
+func (*Service) IsDrug(ctx context.Context, r db.Reader, registrationNo *string, names ...string) (bool, error) {
+	return drugrefdb.New(r).IsDrug(ctx, drugrefdb.IsDrugParams{RegistrationNo: registrationNo, Names: names})
 }

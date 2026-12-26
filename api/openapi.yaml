@@ -682,6 +682,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Up to 10 words. Each is somewhere in the English, Thai or generic name or in an ingredient, also inside a word" }
         - { name: kind, in: query, schema: { type: string }, description: As in ProductDetails }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
+        - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, the strictest legal class first" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -762,8 +763,9 @@ paths:
       x-permission: edit-products
       summary: Save a product as the form shows it
       description: >-
-        Every change but one of the manufacturer takes back what a pharmacist confirmed, and a drug
-        cannot be sold until one confirms it again
+        Without confirm, a change of the kind, legal class, ingredients, strength or base unit of a drug stops
+        its sale until a pharmacist confirms it. Any other change but one of the manufacturer leaves it as it is
+        sold, but nobody has checked it any more
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -792,6 +794,45 @@ paths:
       responses:
         "204":
           description: Saved, or nothing to save. 409 changed when somebody saved after it was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/central-items:
+    get:
+      tags: [catalog]
+      operationId: findCentralItems
+      x-permission: edit-products
+      summary: Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 }, description: "Up to 10 words, each somewhere in the English, Thai or generic name or in an ingredient. Or a whole registration number" }
+        - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same q" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CentralItemPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/central-items/copy:
+    post:
+      tags: [catalog]
+      operationId: copyCentralItems
+      x-permission: edit-products
+      summary: Add products that are copies of central items. Every shop of the group has them
+      description: >-
+        A drug with a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that
+        its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CentralItemsCopy" }
+      responses:
+        "200":
+          description: What happened to each, in the order of the request. Some may be added while others are not
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CentralItemsCopied" }
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/suspend:
@@ -1385,7 +1426,7 @@ components:
         version: { type: integer, format: int32, description: The one that came with the form }
         confirm:
           type: boolean
-          description: "true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs"
+          description: "true: the pharmacist who saves this confirms the kind, the legal class and what is in it. 403 pharmacist_only without the right classify-drugs. When it is not a drug and only now comes to have the name or registration number of one, it is saved but still waits: read it again, show named_like_drug, and send confirm once more"
         details: { $ref: "#/components/schemas/ProductDetails" }
     ProductDetails:
       type: object
@@ -1454,7 +1495,7 @@ components:
         hasMore: { type: boolean, description: "There are more than these: type more of the name" }
     Product:
       type: object
-      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, shop]
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, conditionText, shop]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
@@ -1464,9 +1505,10 @@ components:
           type: array
           description: Empty when it can be sold
           items: { $ref: "#/components/schemas/CannotSell" }
-        needsPharmacist: { type: boolean, description: "A pharmacist has to look at it, also when it can be sold until then" }
-        checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed the kind, legal class and ingredients. Null: nobody has since they changed" }
+        needsPharmacist: { type: boolean, description: "It cannot be sold until a pharmacist confirms it" }
+        checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold" }
         checkedBy: { type: [string, "null"], description: "The name of who confirmed it, as it is now. Null: nobody has" }
+        conditionText: { type: [string, "null"], description: "Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
@@ -1509,7 +1551,7 @@ components:
     ProductToSell:
       type: object
       description: "Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs"
-      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause]
+      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause, isChecked]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
@@ -1524,8 +1566,74 @@ components:
         cannotSellBecause:
           type: array
           items: { $ref: "#/components/schemas/CannotSell" }
+        isChecked: { type: boolean, description: "false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it" }
+    CentralItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CentralItem" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    CentralItem:
+      type: object
+      description: "Null: the central data does not know it"
+      required: [id, kind, tradeName, nameTh, genericName, strengthText, dosageForm, route, manufacturer, registrationNo, legalClass, conditionText, ingredientsKnown, baseUnit, productId]
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, description: As in ProductDetails }
+        tradeName: { type: string, description: In Thai when the registration has no English one }
+        nameTh: { type: [string, "null"] }
+        genericName: { type: [string, "null"] }
+        strengthText: { type: [string, "null"] }
+        dosageForm: { type: [string, "null"] }
+        route: { type: [string, "null"] }
+        manufacturer: { type: [string, "null"] }
+        registrationNo: { type: [string, "null"] }
+        legalClass: { type: [string, "null"], description: A draft that no pharmacist has checked }
+        conditionText: { type: [string, "null"], description: "Where the registration says that it may be sold or used, such as only in hospitals. Show it before the copy" }
+        ingredientsKnown: { $ref: "#/components/schemas/IngredientsKnown" }
+        baseUnit: { type: [string, "null"], description: "Null: somebody has to say it to copy this" }
+        productId: { type: [integer, "null"], format: int64, description: "The product of the group that is a copy of this already. Null: there is none" }
+    CentralItemsCopy:
+      type: object
+      required: [items, sellHere, confirm]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/CentralItemToCopy" }
+        sellHere: { type: boolean, description: "true: this shop has all of them from now on, also those that the group had already" }
+        confirm:
+          type: boolean
+          description: "true: the pharmacist who sends this confirms all that are added. One without a legal class, or that is not a drug and has the name of one, is added and still waits. 403 pharmacist_only without the right classify-drugs"
+    CentralItemToCopy:
+      type: object
+      required: [id, baseUnit]
+      properties:
+        id: { type: integer, format: int64 }
+        baseUnit: { type: [string, "null"], description: "The smallest unit that is sold, which the strength is counted in. Used only when the central data has none" }
+    CentralItemsCopied:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CentralItemCopied" }
+    CentralItemCopied:
+      type: object
+      required: [id, result, productId]
+      properties:
+        id: { type: integer, format: int64 }
+        result: { $ref: "#/components/schemas/CopyResult" }
+        productId: { type: [integer, "null"], format: int64, description: "The new product, or the one that was there. Null: nothing was added" }
+    CopyResult:
+      type: string
+      enum: [added, already_there, not_found, discontinued, base_unit_unknown, cannot_copy]
+      x-enum-varnames: [CopyAdded, CopyAlreadyThere, CopyNotFound, CopyDiscontinued, CopyBaseUnitUnknown, CopyRefused]
+      description: "base_unit_unknown: send it again with a baseUnit. cannot_copy: something in the central data breaks a rule of a product, so the shop has to add it itself"
     CannotSell:
       type: string
       enum: [kind_unknown, legal_class_unknown, not_confirmed, named_like_drug, suspended, not_in_shop]
       x-enum-varnames: [KindUnknown, LegalClassUnknown, NotConfirmed, NamedLikeDrug, Suspended, NotInShop]
-      description: "not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"
+      description: "not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop"

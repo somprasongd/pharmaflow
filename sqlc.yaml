@@ -56,6 +56,7 @@ sql:
         out: internal/modules/drugref/internal/drugrefdb
         sql_package: pgx/v5
         omit_unused_structs: true
+        emit_pointers_for_null_types: true
   - engine: postgresql
     schema: db/migrations
     queries: internal/modules/catalog/internal/catalogdb/queries.sql
