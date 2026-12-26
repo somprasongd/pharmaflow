@@ -52,17 +52,22 @@ export function merge(typed: ProductDetails, before: ProductDetails, now: Produc
   return { merged, lines }
 }
 
-/** What saving does to the sale. Said before it is saved. The server decides again. */
+/** Of a drug only a confirmation ends the wait after one of these was changed, not the old value (docs/adr/0038). */
+const gated = ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit }: ProductDetails) => ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit })
+
+/** What saving without confirming does to the sale. Said before it is saved. The server decides again. */
 export function warningOf(typed: ProductDetails, seen?: Product): { title: string; text: string } | undefined {
   const d = clean(typed)
-  // Everything but the manufacturer is what a pharmacist confirmed.
-  const isAgain = !!seen?.checkedAt && isChanged({ ...typed, manufacturer: null }, { ...seen.details, manufacturer: null })
-  if (seen?.checkedAt && !isAgain) return undefined
-  // Also what was a drug until now, and what has the name of one.
-  const waits = [d.kind, seen?.details.kind].includes('drug') || !!seen?.cannotSellBecause.some((code) => code === 'not_confirmed' || code === 'named_like_drug')
+  const old = seen && clean(seen.details)
+  const isDrug = d.kind === 'drug' || old?.kind === 'drug'
+  const stops = !!old && !seen.needsPharmacist && isDrug && !same(gated(d), gated(old))
+  const waits = stops || (seen ? seen.needsPharmacist : isDrug)
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
-  if (isAgain) return { title: 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่', text: until ? `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until}` : 'ระหว่างนั้นยังขายได้ เว้นแต่ชื่อตรงกับยา' }
-  return until ? { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' } : undefined
+  if (stops) return { title: `บันทึกแล้วต้องให้เภสัชกรยืนยัน${seen.checkedAt ? 'ใหม่' : ''}`, text: `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until} แก้กลับทีหลังไม่พอ` }
+  if (until) return { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' }
+  // Everything but the manufacturer is what a pharmacist confirmed.
+  if (!old || !seen.checkedAt || same({ ...d, manufacturer: null }, { ...old, manufacturer: null })) return undefined
+  return { title: 'บันทึกแล้วจะกลับไปขึ้นว่า “ยังไม่ตรวจ”', text: `การแก้นี้ไม่ทำให้หยุดขาย${isDrug ? '' : ' เว้นแต่ชื่อหรือเลขทะเบียนตรงกับยา'}` }
 }
 
 /** What has to be filled in before a pharmacist can say that it is right. */
@@ -73,6 +78,7 @@ const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: Produc
 export function confirmedBySaving(typed: ProductDetails, seen?: Product) {
   const d = clean(typed)
   const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)
   if (d.kind === 'drug') return lines
   const isSame = !!seen && same(called(d), called(clean(seen.details)))
   if (seen?.details.kind === 'drug' || seen?.cannotSellBecause.includes('not_confirmed')) lines.unshift('เคยเป็นยา แล้วเปลี่ยนเป็นชนิดอื่น')

@@ -13,6 +13,9 @@ export const List = ({ rows }: { rows: [string, string][] }) => (
 )
 export const CannotCheck = ({ children }: { children: ReactNode }) => <Notice kind="unknown" quiet title="ตรวจยาตีกันจากข้อมูลนี้ไม่ได้">{children}</Notice>
 
+/** Where the registration says that it may be sold or used. Without one it says nothing: that is not the same as sold everywhere. */
+export const Condition = ({ text }: { text?: string | null }) => text && <Notice kind="warn" title={`เงื่อนไขของทะเบียน: ${text}`}>ดูให้แน่ว่าร้านนี้ขายได้</Notice>
+
 /** Only a full list of ingredients that are all in the register can be checked. Anything else says that it cannot. */
 export function Ingredients({ of: { ingredientsKnown, ingredients, baseUnit } }: { of: ProductDetails }) {
   if (ingredientsKnown === 'none') return <p>ไม่มีตัวยา</p>

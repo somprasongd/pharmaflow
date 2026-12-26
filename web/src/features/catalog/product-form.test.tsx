@@ -154,18 +154,56 @@ test('PRD-03/S24 what is wrong stands at its field, also in the part that is fol
   expect([errorAt('หน่วยฐาน'), errorAt('ชื่ออังกฤษ')]).toEqual(['แก้ชื่อหน่วยไม่ได้', undefined])
 })
 
-test('PRD-03/S25 it says before saving that a pharmacist has to confirm again', async () => {
-  await openChange()
-  expect(text()).not.toContain(mustConfirm)
-  await type('ผู้ผลิต', 'โรงงานสมมติ')
-  expect(text()).not.toContain(mustConfirm)
-  for (const [label, value, old] of [['ชื่ออังกฤษ', 'Sommut 2', 'Sommut'], ['ความแรง', '6', '5'], ['หน่วยฐาน', 'แคปซูล', 'เม็ด'], ['ประเภทตามกฎหมาย', '', 'made-up-class'], ['ชนิด', 'other', 'drug']] as const) {
+test.each<[string, Partial<Product>, string]>([
+  ['checked', {}, mustConfirm],
+  ['not checked, but sold', { checkedAt: null, checkedBy: null }, 'บันทึกแล้วต้องให้เภสัชกรยืนยัน'],
+])('PRD-03/S25 it says before saving what stops the sale of a drug: %s', async (_, rest, title) => {
+  await openChange(rest)
+  const stops = () => [text().includes(title), text().includes('ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า'), text().includes('แก้กลับทีหลังไม่พอ')]
+  expect(stops()).toEqual([false, false, false])
+  for (const [label, value, old] of [['ความแรง', '6', '5'], ['ข้อความความแรงบนกล่อง', '6 made up', ''], ['หน่วยฐาน', 'แคปซูล', 'เม็ด'], ['ประเภทตามกฎหมาย', '', 'made-up-class'], ['ชนิด', 'other', 'drug']] as const) {
     await type(label, value)
-    expect([label, text().includes(mustConfirm), text().includes('ขายไม่ได้จนกว่า')]).toEqual([label, true, true])
+    expect([label, ...stops()]).toEqual([label, true, true, true])
     await type(label, old)
-    expect([label, text().includes(mustConfirm)]).toEqual([label, false])
+    expect([label, ...stops()]).toEqual([label, false, false, false])
   }
+  await pick('รู้ไม่ครบ')
+  expect(stops()).toEqual([true, true, true])
   expect(sent).toEqual([])
+})
+
+const uncheckedAgain = 'บันทึกแล้วจะกลับไปขึ้นว่า “ยังไม่ตรวจ”'
+
+test('PRD-03/S25 another field does not stop the sale, but it is not checked any more', async () => {
+  await openChange()
+  await type('ผู้ผลิต', 'โรงงานสมมติ')
+  expect(text()).not.toContain(uncheckedAgain)
+  for (const [label, value, old] of [['ชื่ออังกฤษ', 'Sommut 2', 'Sommut'], ['ชื่อไทย', 'สมมติ', ''], ['ชื่อสามัญ', 'made up', ''], ['เลขทะเบียน', '1A 0/00', ''], ['รูปแบบยา', '', 'made-up-form'], ['ทางให้ยา', 'oral', '']] as const) {
+    await type(label, value)
+    expect([label, text().includes(uncheckedAgain), text().includes('การแก้นี้ไม่ทำให้หยุดขาย'), text().includes('ขายไม่ได้จนกว่า')]).toEqual([label, true, true, false])
+    await type(label, old)
+    expect([label, text().includes(uncheckedAgain)]).toEqual([label, false])
+  }
+})
+
+test('PRD-03/S25 one that is not checked and can be sold stays so with another name', async () => {
+  await openChange({ checkedAt: null, checkedBy: null })
+  await type('ชื่ออังกฤษ', 'Sommut 2')
+  expect([text().includes(uncheckedAgain), text().includes(mustConfirm), text().includes('ขายไม่ได้จนกว่า')]).toEqual([false, false, false])
+})
+
+test('PRD-03/S25 of what is no drug it says that a name or number of a drug still stops the sale', async () => {
+  await openChange({}, { kind: 'food', legalClass: null })
+  await type('ชนิด', 'cosmetic')
+  expect([text().includes(uncheckedAgain), text().includes('เว้นแต่ชื่อหรือเลขทะเบียนตรงกับยา')]).toEqual([true, true])
+  await type('ชนิด', 'drug')
+  expect([text().includes(uncheckedAgain), text().includes(mustConfirm)]).toEqual([false, true])
+})
+
+test('PRD-03/S26 a pharmacist sees the condition of the registration before saving confirms it', async () => {
+  await openChange({ conditionText: 'เงื่อนไขสมมติ' }, { legalClass: 'dangerous' }, true)
+  await type('ความแรง', '6')
+  expect([...document.querySelectorAll('form p')].map((each) => each.textContent)).toContain('เงื่อนไขของทะเบียน: เงื่อนไขสมมติ')
 })
 
 test('PRD-03/S25 a drug that nobody confirmed says that it cannot be sold yet', async () => {

@@ -6,7 +6,7 @@ import { getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
 import { Empty } from '@/ui/empty'
-import { SelectField, TextField } from '@/ui/form-fields'
+import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { ProductDialog, type Done } from './product-dialog'
@@ -22,6 +22,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
   const q = usePaused(typed)
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState<ProductStatus | ''>('')
+  const [unchecked, setUnchecked] = useState(false)
   const [open, setOpen] = useState<ProductToSell>()
   const [isAdding, setIsAdding] = useState(false)
   /** Said in the details that open after that. */
@@ -31,7 +32,7 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
 
-  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }) }
+  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
   const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -73,11 +74,12 @@ export function ProductsPage({ title, mayEdit, mayClassify }: { title: string; m
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={setKind} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => setStatus(next as ProductStatus | '')} />
       </div>
+      <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ยาที่ควบคุมเข้มกว่าอยู่ก่อน" checked={unchecked} onChange={setUnchecked} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status)} />}
+      {rows?.length === 0 && !isSearching && !error && <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked)} />}
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => { opener.current = document.activeElement; setAdded(undefined); setOpen(rows.find(({ id }) => `${id}` === key)) }} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
@@ -115,6 +117,6 @@ const columns = column.columns([
   column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),
   column.accessor('baseUnit', { header: 'หน่วยฐาน' }),
   column.accessor('storagePlace', { header: () => <span className="inline-block md:min-w-14">ที่เก็บ</span>, cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
-  column.display({ id: 'status', header: () => <span className="whitespace-nowrap">สถานะ</span>, cell: ({ row: { original } }) => <SellStatus product={original} className="max-md:justify-end" /> }),
+  column.display({ id: 'status', header: () => <span className="whitespace-nowrap">สถานะ</span>, cell: ({ row: { original } }) => <SellStatus product={original} isChecked={original.isChecked} className="max-md:justify-end" /> }),
 ])
 

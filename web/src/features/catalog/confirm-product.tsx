@@ -5,7 +5,7 @@ import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { missingFrom } from './product-draft'
-import { Ingredients, List, Part } from './product-facts'
+import { Condition, Ingredients, List, Part } from './product-facts'
 import { nameIn, useChoices } from './queries'
 import { kindOf, legalClassOf, whyNot } from './words'
 
@@ -53,7 +53,8 @@ export function ConfirmProduct({ seen, onSend, onCancel }: ConfirmProductProps) 
       confirm="ยืนยันตามที่เห็น" cancel="ยังไม่ยืนยัน" onConfirm={async () => setWrong((await onSend()) ?? [])} onCancel={onCancel}
     >
       {wrong.length > 0 && <Notice kind="block" title="ยังไม่ได้ยืนยัน">{wrong.map(({ field, message }) => <p key={field}>{message}</p>)}<p>แก้ที่ฟอร์มแก้ข้อมูลสินค้าก่อน</p></Notice>}
-      <Notice kind="warn" title="รอยืนยันเพราะ" quiet>{whyOf(seen).map((why) => <p key={why}>{why}</p>)}</Notice>
+      <Notice kind="warn" title={seen.needsPharmacist ? 'รอยืนยันเพราะ' : 'ยังไม่ตรวจเพราะ'} quiet>{whyOf(seen).map((why) => <p key={why}>{why}</p>)}</Notice>
+      <Condition text={seen.conditionText} />
       {/* What matters most is first: on a small screen the rest is only seen after scrolling. */}
       <List rows={[
         ['ชนิด', kindOf(details)],

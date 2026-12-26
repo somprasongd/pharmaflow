@@ -27,10 +27,10 @@ const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Prod
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
 
-function answer(path: string): Reply {
+function answer(path: string, unchecked = false): Reply {
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [{ code: 'made-up-form', nameTh: 'รูปแบบสมมติ' }], routes: [{ code: 'oral', nameTh: null }], legalClasses: [], strengthUnits: [] } }
   if (path === '/api/products/1') return { status: 200, body: product }
-  return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] } }
+  return { status: 200, body: { products: unchecked && product.checkedAt ? [] : [{ ...product.details, id: 1, storagePlace: null, canSell: product.canSell, cannotSellBecause: product.cannotSellBecause, isChecked: product.checkedAt !== null }] } }
 }
 
 beforeEach(() => {
@@ -39,7 +39,7 @@ beforeEach(() => {
   sent = []
   hold = before = after = undefined
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
-    let reply = method === 'POST' ? replies.shift() : answer(new URL(path, 'http://shop.test').pathname)
+    let reply = method === 'POST' ? replies.shift() : answer(new URL(path, 'http://shop.test').pathname, path.includes('unchecked=true'))
     if (method === 'POST' && typeof body === 'string') {
       const typed = JSON.parse(body) as ProductChange
       sent.push({ path, body: typed })
@@ -135,6 +135,28 @@ test.each<[string, Product, string]>([
   await open()
   await push(ask)
   expect([dialogs().at(-1)?.textContent.includes(why), facts()['ประเภทตามกฎหมาย']]).toEqual([true, one.canSell ? 'ไม่ใช่ยา' : 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา'])
+})
+
+test('PRD-03/S32 the condition of the registration is seen before it is confirmed', async () => {
+  product = { ...waiting({}, 'not_confirmed'), conditionText: 'เงื่อนไขสมมติ' }
+  await open()
+  await push(ask)
+  expect(dialogs().at(-1)?.textContent).toContain('เงื่อนไขของทะเบียน: เงื่อนไขสมมติ')
+})
+
+test('PRD-01/S35 one that is confirmed leaves the list of what is not checked, and the keyboard is not lost', async () => {
+  product = { ...waiting(), needsPharmacist: false }
+  await open()
+  await push('ปิด')
+  await click(find('label input'))
+  await settle()
+  find('tbody button').focus() // as a browser does
+  await click(find('tbody button'))
+  await settle()
+  await push(ask)
+  await push(confirm)
+  await push('ปิด')
+  expect([document.querySelector('tbody button'), document.activeElement?.textContent]).toEqual([null, 'แสดง 0 รายการ ครบแล้ว'])
 })
 
 test('PRD-03/S33 it says who and when, as the server has it, and what still stops the sale', async () => {
