@@ -3,6 +3,8 @@ name: pharmaflow-dev
 services:
   db:
     image: postgres:19
+    # Not as in a shop: one gate and the tests of a few other jobs on this machine use more than the usual 100.
+    command: postgres -c max_connections=300
     environment:
       POSTGRES_PASSWORD: dev
     ports:
