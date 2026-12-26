@@ -160,6 +160,27 @@ func (e TraceRowChange) Valid() bool {
 	}
 }
 
+// Defines values for UnconfirmedAnswerKind.
+const (
+	Can         UnconfirmedAnswerKind = "can"
+	Cannot      UnconfirmedAnswerKind = "cannot"
+	Conditional UnconfirmedAnswerKind = "conditional"
+)
+
+// Valid indicates whether the value is a known member of the UnconfirmedAnswerKind enum.
+func (e UnconfirmedAnswerKind) Valid() bool {
+	switch e {
+	case Can:
+		return true
+	case Cannot:
+		return true
+	case Conditional:
+		return true
+	default:
+		return false
+	}
+}
+
 // AfterRevoke defines model for AfterRevoke.
 type AfterRevoke struct {
 	// ChangePin Whoever typed their PIN on this device has to change it
@@ -681,6 +702,123 @@ type TraceSave struct {
 	Who *string `json:"who"`
 }
 
+// UnconfirmedAnswer defines model for UnconfirmedAnswer.
+type UnconfirmedAnswer struct {
+	// Answer It may be done, it may be done under a condition, or it may not be done
+	Answer     UnconfirmedAnswerKind `json:"answer"`
+	AnsweredBy string                `json:"answeredBy"`
+
+	// AnsweredOn 2026-12-31, not after today and not before the day of the last answer
+	AnsweredOn string `json:"answeredOn"`
+
+	// Condition Required when the answer is conditional, and null otherwise
+	Condition *string `json:"condition"`
+	Key       string  `json:"key"`
+
+	// LetterNo The number of the letter. Null: not known
+	LetterNo *string `json:"letterNo"`
+
+	// Message What the answer says
+	Message    string  `json:"message"`
+	Pharmacist *Unlock `json:"pharmacist,omitempty"`
+
+	// Version The one that came with the topic. An older one is good enough to say that it may not be done, unless the last answer says that already
+	Version int32 `json:"version"`
+}
+
+// UnconfirmedAnswerKind It may be done, it may be done under a condition, or it may not be done
+type UnconfirmedAnswerKind string
+
+// UnconfirmedAnswered defines model for UnconfirmedAnswered.
+type UnconfirmedAnswered struct {
+	// Answer It may be done, it may be done under a condition, or it may not be done
+	Answer UnconfirmedAnswerKind `json:"answer"`
+
+	// AnsweredBy Who answered the shop
+	AnsweredBy string `json:"answeredBy"`
+
+	// AnsweredOn The day of the answer: 2026-12-31
+	AnsweredOn string `json:"answeredOn"`
+
+	// Condition Only of a conditional answer
+	Condition *string `json:"condition"`
+
+	// LetterNo The number of the letter. Null: not known
+	LetterNo *string   `json:"letterNo"`
+	Message  string    `json:"message"`
+	SavedAt  time.Time `json:"savedAt"`
+	SavedBy  string    `json:"savedBy"`
+}
+
+// UnconfirmedClose defines model for UnconfirmedClose.
+type UnconfirmedClose struct {
+	Key string `json:"key"`
+}
+
+// UnconfirmedOpen defines model for UnconfirmedOpen.
+type UnconfirmedOpen struct {
+	Key        string  `json:"key"`
+	Pharmacist *Unlock `json:"pharmacist,omitempty"`
+	Reason     string  `json:"reason"`
+
+	// Version The one that came with the topic
+	Version int32 `json:"version"`
+}
+
+// UnconfirmedSource defines model for UnconfirmedSource.
+type UnconfirmedSource struct {
+	Name string `json:"name"`
+	Url  string `json:"url"`
+}
+
+// UnconfirmedSwitch defines model for UnconfirmedSwitch.
+type UnconfirmedSwitch struct {
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+
+	// Reason Null: somebody closed it, which needs none. When an answer closed it, the server says so here
+	Reason *string `json:"reason"`
+}
+
+// UnconfirmedTopic defines model for UnconfirmedTopic.
+type UnconfirmedTopic struct {
+	// Answers The last one first, and that one counts
+	Answers []UnconfirmedAnswered `json:"answers"`
+
+	// Ask Whom to ask
+	Ask string `json:"ask"`
+
+	// Careful The warning, in four parts: what to be careful about
+	Careful string `json:"careful"`
+
+	// IsConfirmed The letter with the answer is attached. Until then the page shows that it is not confirmed. Always false in this version, which takes no letters
+	IsConfirmed bool `json:"isConfirmed"`
+	IsOpen      bool `json:"isOpen"`
+
+	// Key drug_item_discount, drug_bulk_price, drug_bill_discount or sell_tramadol. A newer server may have more
+	Key string `json:"key"`
+
+	// LastAnswer What the last answer says. Null: the shop has none yet. It confirms nothing by itself
+	LastAnswer *UnconfirmedAnswerKind `json:"lastAnswer"`
+
+	// LastChange Who opened or closed it last. Null: nobody ever did
+	LastChange *UnconfirmedSwitch `json:"lastChange"`
+
+	// NeedsPharmacist Opening it and writing down an answer take the PIN of a pharmacist
+	NeedsPharmacist bool                `json:"needsPharmacist"`
+	Sources         []UnconfirmedSource `json:"sources"`
+
+	// Title Thai text for the user
+	Title string `json:"title"`
+
+	// Unknown What nobody knows yet
+	Unknown string `json:"unknown"`
+	Version int32  `json:"version"`
+
+	// WhileClosed What the program does while it is closed
+	WhileClosed string `json:"whileClosed"`
+}
+
 // Unlock defines model for Unlock.
 type Unlock struct {
 	// Pin 6 digits
@@ -772,6 +910,15 @@ type IssuePinCodeJSONRequestBody = OwnerAccount
 // ReactivateStaffJSONRequestBody defines body for ReactivateStaff for application/json ContentType.
 type ReactivateStaffJSONRequestBody = Seen
 
+// AnswerUnconfirmedJSONRequestBody defines body for AnswerUnconfirmed for application/json ContentType.
+type AnswerUnconfirmedJSONRequestBody = UnconfirmedAnswer
+
+// CloseUnconfirmedJSONRequestBody defines body for CloseUnconfirmed for application/json ContentType.
+type CloseUnconfirmedJSONRequestBody = UnconfirmedClose
+
+// OpenUnconfirmedJSONRequestBody defines body for OpenUnconfirmed for application/json ContentType.
+type OpenUnconfirmedJSONRequestBody = UnconfirmedOpen
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ChangeOwnerPassword Change the password of the account of an owner of this shop
@@ -861,6 +1008,18 @@ type ServerInterface interface {
 	// ListTrace What was changed in this shop, by whom, when and why, the last first
 	// (GET /api/trace)
 	ListTrace(c fiber.Ctx, params ListTraceParams) error
+	// ListUnconfirmed What nobody has confirmed yet that a shop may do, with its warning and what this shop chose
+	// (GET /api/unconfirmed)
+	ListUnconfirmed(c fiber.Ctx) error
+	// AnswerUnconfirmed Write down an answer that the shop got about one topic
+	// (POST /api/unconfirmed/answer)
+	AnswerUnconfirmed(c fiber.Ctx) error
+	// CloseUnconfirmed Close one topic in this shop
+	// (POST /api/unconfirmed/close)
+	CloseUnconfirmed(c fiber.Ctx) error
+	// OpenUnconfirmed Open one topic in this shop
+	// (POST /api/unconfirmed/open)
+	OpenUnconfirmed(c fiber.Ctx) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1529,6 +1688,78 @@ func (siw *ServerInterfaceWrapper) ListTrace(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListUnconfirmed operation middleware
+func (siw *ServerInterfaceWrapper) ListUnconfirmed(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListUnconfirmed(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AnswerUnconfirmed operation middleware
+func (siw *ServerInterfaceWrapper) AnswerUnconfirmed(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AnswerUnconfirmed(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// CloseUnconfirmed operation middleware
+func (siw *ServerInterfaceWrapper) CloseUnconfirmed(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.CloseUnconfirmed(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// OpenUnconfirmed operation middleware
+func (siw *ServerInterfaceWrapper) OpenUnconfirmed(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.OpenUnconfirmed(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1575,6 +1806,14 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/settings", wrapper.GetSettings)
 
 	router.Post(options.BaseURL+"/api/settings/change", wrapper.ChangeSetting)
+
+	router.Get(options.BaseURL+"/api/unconfirmed", wrapper.ListUnconfirmed)
+
+	router.Post(options.BaseURL+"/api/unconfirmed/open", wrapper.OpenUnconfirmed)
+
+	router.Post(options.BaseURL+"/api/unconfirmed/close", wrapper.CloseUnconfirmed)
+
+	router.Post(options.BaseURL+"/api/unconfirmed/answer", wrapper.AnswerUnconfirmed)
 
 	router.Get(options.BaseURL+"/api/trace", wrapper.ListTrace)
 
@@ -2447,6 +2686,118 @@ func (response ListTracedefaultJSONResponse) VisitListTraceResponse(ctx fiber.Ct
 	return ctx.JSON(&response.Body)
 }
 
+type ListUnconfirmedRequestObject struct {
+}
+
+type ListUnconfirmedResponseObject interface {
+	VisitListUnconfirmedResponse(ctx fiber.Ctx) error
+}
+
+type ListUnconfirmed200JSONResponse []UnconfirmedTopic
+
+func (response ListUnconfirmed200JSONResponse) VisitListUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListUnconfirmeddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListUnconfirmeddefaultJSONResponse) VisitListUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AnswerUnconfirmedRequestObject struct {
+	Body *AnswerUnconfirmedJSONRequestBody
+}
+
+type AnswerUnconfirmedResponseObject interface {
+	VisitAnswerUnconfirmedResponse(ctx fiber.Ctx) error
+}
+
+type AnswerUnconfirmed204Response struct {
+}
+
+func (response AnswerUnconfirmed204Response) VisitAnswerUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type AnswerUnconfirmeddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AnswerUnconfirmeddefaultJSONResponse) VisitAnswerUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type CloseUnconfirmedRequestObject struct {
+	Body *CloseUnconfirmedJSONRequestBody
+}
+
+type CloseUnconfirmedResponseObject interface {
+	VisitCloseUnconfirmedResponse(ctx fiber.Ctx) error
+}
+
+type CloseUnconfirmed204Response struct {
+}
+
+func (response CloseUnconfirmed204Response) VisitCloseUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type CloseUnconfirmeddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CloseUnconfirmeddefaultJSONResponse) VisitCloseUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type OpenUnconfirmedRequestObject struct {
+	Body *OpenUnconfirmedJSONRequestBody
+}
+
+type OpenUnconfirmedResponseObject interface {
+	VisitOpenUnconfirmedResponse(ctx fiber.Ctx) error
+}
+
+type OpenUnconfirmed204Response struct {
+}
+
+func (response OpenUnconfirmed204Response) VisitOpenUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type OpenUnconfirmeddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response OpenUnconfirmeddefaultJSONResponse) VisitOpenUnconfirmedResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ChangeOwnerPassword Change the password of the account of an owner of this shop
@@ -2536,6 +2887,18 @@ type StrictServerInterface interface {
 	// ListTrace What was changed in this shop, by whom, when and why, the last first
 	// (GET /api/trace)
 	ListTrace(ctx context.Context, request ListTraceRequestObject) (ListTraceResponseObject, error)
+	// ListUnconfirmed What nobody has confirmed yet that a shop may do, with its warning and what this shop chose
+	// (GET /api/unconfirmed)
+	ListUnconfirmed(ctx context.Context, request ListUnconfirmedRequestObject) (ListUnconfirmedResponseObject, error)
+	// AnswerUnconfirmed Write down an answer that the shop got about one topic
+	// (POST /api/unconfirmed/answer)
+	AnswerUnconfirmed(ctx context.Context, request AnswerUnconfirmedRequestObject) (AnswerUnconfirmedResponseObject, error)
+	// CloseUnconfirmed Close one topic in this shop
+	// (POST /api/unconfirmed/close)
+	CloseUnconfirmed(ctx context.Context, request CloseUnconfirmedRequestObject) (CloseUnconfirmedResponseObject, error)
+	// OpenUnconfirmed Open one topic in this shop
+	// (POST /api/unconfirmed/open)
+	OpenUnconfirmed(ctx context.Context, request OpenUnconfirmedRequestObject) (OpenUnconfirmedResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3588,6 +3951,148 @@ func (sh *strictHandler) ListTrace(ctx fiber.Ctx, params ListTraceParams) error 
 		return err
 	} else if validResponse, ok := response.(ListTraceResponseObject); ok {
 		if err := validResponse.VisitListTraceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListUnconfirmed operation middleware
+func (sh *strictHandler) ListUnconfirmed(ctx fiber.Ctx) error {
+	var request ListUnconfirmedRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListUnconfirmed(ctx.Context(), request.(ListUnconfirmedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUnconfirmed")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListUnconfirmedResponseObject); ok {
+		if err := validResponse.VisitListUnconfirmedResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AnswerUnconfirmed operation middleware
+func (sh *strictHandler) AnswerUnconfirmed(ctx fiber.Ctx) error {
+	var request AnswerUnconfirmedRequestObject
+
+	var body AnswerUnconfirmedJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AnswerUnconfirmed(ctx.Context(), request.(AnswerUnconfirmedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AnswerUnconfirmed")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AnswerUnconfirmedResponseObject); ok {
+		if err := validResponse.VisitAnswerUnconfirmedResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CloseUnconfirmed operation middleware
+func (sh *strictHandler) CloseUnconfirmed(ctx fiber.Ctx) error {
+	var request CloseUnconfirmedRequestObject
+
+	var body CloseUnconfirmedJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.CloseUnconfirmed(ctx.Context(), request.(CloseUnconfirmedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloseUnconfirmed")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CloseUnconfirmedResponseObject); ok {
+		if err := validResponse.VisitCloseUnconfirmedResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// OpenUnconfirmed operation middleware
+func (sh *strictHandler) OpenUnconfirmed(ctx fiber.Ctx) error {
+	var request OpenUnconfirmedRequestObject
+
+	var body OpenUnconfirmedJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.OpenUnconfirmed(ctx.Context(), request.(OpenUnconfirmedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenUnconfirmed")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(OpenUnconfirmedResponseObject); ok {
+		if err := validResponse.VisitOpenUnconfirmedResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -85,10 +85,12 @@ const changes: Record<string, string> = { insert: 'เพิ่ม', update: '�
 function Row({ row: { change, kind, label, name, fields }, rights }: { row: TraceRow; rights: RightInfo[] }) {
   // The shop and its settings have no name of their own.
   const whose = name || ((kind === 'staff' || kind === 'device') && UNKNOWN)
+  // A setting has one value. An answer that the shop got has more, and there is no default for it.
+  const isFirst = kind === 'settings' && change === 'insert' && fields.length === 1
   return (
     <div className="not-first:mt-2 wrap-anywhere">
       {`${changes[change] ?? change} ${label}`.trim()}{whose && ` · ${whose}`}
-      {kind === 'settings' && change === 'insert' && <span className="block text-sm text-muted-foreground">ตั้งครั้งแรก ก่อนนั้นใช้ค่าเริ่มต้น</span>}
+      {isFirst && <span className="block text-sm text-muted-foreground">ตั้งครั้งแรก ก่อนนั้นใช้ค่าเริ่มต้น</span>}
       {fields.length > 0 && <ul className="text-sm">{fields.map((field) => <li key={field.label}><span className="text-muted-foreground">{field.label}:</span> {valuesOf(field, change, rights)}</li>)}</ul>}
     </div>
   )

@@ -46,7 +46,14 @@ var Sentences = map[string]string{
 	pharmacistLockChanged: "เปลี่ยนเวลาล็อกจอของเภสัชกร",
 	otherLockChanged:      "เปลี่ยนเวลาล็อกจอของคนที่ไม่ใช่เภสัชกร",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
+
+	DrugItemDiscount.action(): aboutTopic + "ลดราคายาทีละรายการ",
+	DrugBulkPrice.action():    aboutTopic + "ราคาซื้อมากใช้กับยา",
+	DrugBillDiscount.action(): aboutTopic + "ส่วนลดท้ายบิลรวมค่ายา",
+	SellTramadol.action():     aboutTopic + "ร้านนี้ขายทรามาดอล",
 }
+
+const aboutTopic = "เปิด ปิด หรือบันทึกคำตอบของเรื่องที่ยังไม่มีคนยืนยัน: "
 
 const (
 	staffAdded       = "staff.added"

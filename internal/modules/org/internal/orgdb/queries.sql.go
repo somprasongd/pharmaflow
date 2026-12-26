@@ -11,6 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addAnswer = `-- name: AddAnswer :exec
+insert into org.shop_option_answer (shop_id, option_id, answer, condition, letter_no, answered_by, answered_on, message, created_by)
+values (org.shop(), $1, $2, nullif($3::text, ''), nullif($4::text, ''), $5, $6::text::date, $7, $8::bigint)
+`
+
+type AddAnswerParams struct {
+	Option     int64
+	Answer     string
+	Condition  string
+	LetterNo   string
+	AnsweredBy string
+	AnsweredOn string
+	Message    string
+	By         int64
+}
+
+func (q *Queries) AddAnswer(ctx context.Context, arg AddAnswerParams) error {
+	_, err := q.db.Exec(ctx, addAnswer,
+		arg.Option,
+		arg.Answer,
+		arg.Condition,
+		arg.LetterNo,
+		arg.AnsweredBy,
+		arg.AnsweredOn,
+		arg.Message,
+		arg.By,
+	)
+	return err
+}
+
 const addDevice = `-- name: AddDevice :one
 insert into org.device (shop_id, code, name, created_by) values (org.shop(), $1, $2, $3) returning id
 `
@@ -126,6 +156,25 @@ func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (int64, erro
 		arg.SalesScope,
 		arg.By,
 	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const answerTopic = `-- name: AnswerTopic :one
+insert into org.shop_option as o (shop_id, key, enabled, answer, updated_by) values (org.shop(), $1, false, $2::text, $3::bigint)
+on conflict (shop_id, key) do update set answer = excluded.answer, version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by returning o.id
+`
+
+type AnswerTopicParams struct {
+	Key    string
+	Answer string
+	By     int64
+}
+
+// Keeps the last answer with the topic. Before AddAnswer, and after SwitchTopic when the answer closes it.
+func (q *Queries) AnswerTopic(ctx context.Context, arg AnswerTopicParams) (int64, error) {
+	row := q.db.QueryRow(ctx, answerTopic, arg.Key, arg.Answer, arg.By)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -945,6 +994,57 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 	return items, nil
 }
 
+const readAnswers = `-- name: ReadAnswers :many
+select o.key, a.answer, coalesce(a.condition, '')::text as condition, coalesce(a.letter_no, '')::text as letter_no, a.answered_by, a.answered_on::text as answered_on, a.message, a.created_at, a.created_by as saved_by_id, p.name as saved_by
+from org.shop_option_answer a join org.shop_option o on o.shop_id = a.shop_id and o.id = a.option_id join org.staff p on p.id = a.created_by
+where a.shop_id = org.shop() and o.key = any ($1::text[]) order by a.id desc
+`
+
+type ReadAnswersRow struct {
+	Key        string
+	Answer     string
+	Condition  string
+	LetterNo   string
+	AnsweredBy string
+	AnsweredOn string
+	Message    string
+	CreatedAt  pgtype.Timestamptz
+	SavedByID  int64
+	SavedBy    string
+}
+
+// The last one first.
+func (q *Queries) ReadAnswers(ctx context.Context, keys []string) ([]ReadAnswersRow, error) {
+	rows, err := q.db.Query(ctx, readAnswers, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadAnswersRow
+	for rows.Next() {
+		var i ReadAnswersRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Answer,
+			&i.Condition,
+			&i.LetterNo,
+			&i.AnsweredBy,
+			&i.AnsweredOn,
+			&i.Message,
+			&i.CreatedAt,
+			&i.SavedByID,
+			&i.SavedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readColorMode = `-- name: ReadColorMode :one
 select coalesce(d.color_mode, 'light')::text as value, (d.color_mode is not null)::boolean as is_set, d.version
 from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
@@ -1171,6 +1271,56 @@ func (q *Queries) ReadStaff(ctx context.Context, staff int64) (ReadStaffRow, err
 		&i.Mine,
 	)
 	return i, err
+}
+
+const readTopics = `-- name: ReadTopics :many
+select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
+  coalesce(o.reason, '')::text as reason, o.switched_at, coalesce(o.switched_by, 0)::bigint as switched_by_id, coalesce(p.name, '')::text as switched_by, org.today()::text as today
+from unnest($1::text[]) with ordinality k (key, nr) left join org.shop_option o on o.shop_id = org.shop() and o.key = k.key
+  left join org.staff p on p.id = o.switched_by order by k.nr
+`
+
+type ReadTopicsRow struct {
+	Key          string
+	Enabled      bool
+	Version      int32
+	Answer       string
+	Reason       string
+	SwitchedAt   pgtype.Timestamptz
+	SwitchedByID int64
+	SwitchedBy   string
+	Today        string
+}
+
+// Of this shop, also those that nobody touched: closed, version 0 and no answer. After LockShop when it is to change.
+func (q *Queries) ReadTopics(ctx context.Context, keys []string) ([]ReadTopicsRow, error) {
+	rows, err := q.db.Query(ctx, readTopics, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadTopicsRow
+	for rows.Next() {
+		var i ReadTopicsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Enabled,
+			&i.Version,
+			&i.Answer,
+			&i.Reason,
+			&i.SwitchedAt,
+			&i.SwitchedByID,
+			&i.SwitchedBy,
+			&i.Today,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renameDevice = `-- name: RenameDevice :exec
@@ -1460,6 +1610,41 @@ update org.staff_unlock set active_at = now() where shop_id = org.shop() and id 
 func (q *Queries) StayActive(ctx context.Context, unlock int64) error {
 	_, err := q.db.Exec(ctx, stayActive, unlock)
 	return err
+}
+
+const switchTopic = `-- name: SwitchTopic :exec
+insert into org.shop_option as o (shop_id, key, enabled, reason, switched_at, switched_by, updated_by)
+values (org.shop(), $1, $2, nullif($3::text, ''), now(), $4::bigint, $4::bigint)
+on conflict (shop_id, key) do update set enabled = excluded.enabled, reason = excluded.reason, switched_at = excluded.switched_at, switched_by = excluded.switched_by,
+  version = o.version + 1, updated_at = now(), updated_by = excluded.updated_by
+`
+
+type SwitchTopicParams struct {
+	Key     string
+	Enabled bool
+	Reason  string
+	By      int64
+}
+
+func (q *Queries) SwitchTopic(ctx context.Context, arg SwitchTopicParams) error {
+	_, err := q.db.Exec(ctx, switchTopic,
+		arg.Key,
+		arg.Enabled,
+		arg.Reason,
+		arg.By,
+	)
+	return err
+}
+
+const topicIsOpen = `-- name: TopicIsOpen :one
+select exists (select from org.shop_option o where o.shop_id = org.shop() and o.key = $1 and o.enabled)
+`
+
+func (q *Queries) TopicIsOpen(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, topicIsOpen, key)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const tracedRows = `-- name: TracedRows :many
