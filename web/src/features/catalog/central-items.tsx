@@ -9,12 +9,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { useFocusKept } from '@/ui/use-focus-kept'
 import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, typedWords, waitsFor } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
 import { nameIn, useChoices, usePaused } from './queries'
-import { useFocusKept } from './use-focus-kept'
 import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
 type CentralItemsProps = {

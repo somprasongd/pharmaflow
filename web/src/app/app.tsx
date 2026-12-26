@@ -1,13 +1,14 @@
 import { Construction, Lock } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { ProductsPage } from '@/features/catalog/products-page'
 import { SystemStatus } from '@/features/ops/system-status'
 import { SettingsPage } from '@/features/org/settings-page'
 import { StaffPage } from '@/features/org/staff-page'
+import { PendingPage, usePending } from '@/features/report/pending-page'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
-import { navigate, usePath } from './location'
+import { follow, navigate, usePath, useSearch } from './location'
 import { menuFor, pageAt, type Right } from './menu'
 import { Shell } from './shell'
 
@@ -15,22 +16,34 @@ import { Shell } from './shell'
 type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode }
 
 export function App(props: AppProps) {
-  return <AppView path={usePath()} {...props} />
+  return <AppView path={usePath()} search={useSearch()} {...props} />
 }
 
-export function AppView({ path: typed, rights, person }: AppProps & { path: string }) {
+/** Where a link that the server sent goes, when that is a page of this program. */
+export function linkTo(address: string) {
+  const url = URL.canParse(address, location.origin) ? new URL(address, location.origin) : undefined
+  if (url?.origin !== location.origin || !pageAt(url.pathname)) return undefined
+  const href = url.pathname + url.search + url.hash
+  return { href, onClick: (event: MouseEvent) => { follow(event, href) } }
+}
+
+export function AppView({ path: typed, search = '', rights, person }: AppProps & { path: string; search?: string }) {
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
   const page = groups.flatMap((group) => group.pages).find((each) => each.path === path)
+  const pending = usePending(path)
+  // While it is asked again after nothing but failures, nobody knows either.
+  const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
-  return <Shell groups={groups} path={path} person={person}>{content()}</Shell>
+  return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{content()}</Shell>
 
   function content() {
     if (path === '/') return <SystemStatus />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>

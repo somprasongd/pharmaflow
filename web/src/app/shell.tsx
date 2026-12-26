@@ -4,7 +4,7 @@ import logo from '../../../assets/pharmaflow-logo-dark.svg'
 import mark from '../../../assets/pharmaflow-mark-dark.svg'
 import { IconButton } from '@/ui/button'
 import { Sheet, SheetContent } from '@/ui/sheet'
-import { navigate, opensHere } from './location'
+import { follow } from './location'
 import type { MenuGroup, MenuPage } from './menu'
 
 // Where there is no name in bold, a line says which page is open without the colour.
@@ -23,22 +23,18 @@ const looks = {
 
 type MenuProps = { groups: MenuGroup[]; path: string; onOpen?: () => void }
 
-function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '' }: { page: MenuPage; current: string; onOpen?: () => void; className: string; text?: string; textClass?: string }) {
+function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '', children }: { page: MenuPage; current: string; onOpen?: () => void; className: string; text?: string; textClass?: string; children?: ReactNode }) {
   return (
     <a
       href={path}
       title={title}
       aria-current={path === current ? 'page' : undefined}
-      onClick={(event) => {
-        if (!opensHere(event)) return
-        event.preventDefault()
-        navigate(path)
-        onOpen?.()
-      }}
+      onClick={(event) => { if (follow(event, path)) onOpen?.() }}
       className={`aria-[current=page]:font-semibold aria-[current=page]:text-action ${className}`}
     >
       <Icon className="size-5 shrink-0" />
       <span className={textClass}>{text}</span>
+      {children}
     </a>
   )
 }
@@ -76,9 +72,15 @@ function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObje
     chosen.current = true
     onClose()
   }
+  function focusAfter() {
+    if (!chosen.current && path === openedOn.current) return true
+    // Not left to the sheet: it would take the first link or button in the page, and nobody hears which page it is.
+    queueMicrotask(() => main.current?.focus({ preventScroll: true }))
+    return false
+  }
   return (
     <Sheet open onOpenChange={onClose}>
-      <SheetContent aria-label="Menu" finalFocus={() => (chosen.current || path !== openedOn.current ? main.current : true)} className="on-plum w-[min(20rem,88vw)] bg-bar text-bar-foreground [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin]">
+      <SheetContent aria-label="Menu" finalFocus={focusAfter} className="on-plum w-[min(20rem,88vw)] bg-bar text-bar-foreground [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin]">
         <div className="flex h-14 items-center justify-between pr-2 pl-5">
           <img src={logo} alt="PharmaFlow" className="h-8.5" />
           <IconButton label="ปิด Menu" onBar onClick={onClose}><X className="size-5" /></IconButton>
@@ -93,7 +95,10 @@ function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObje
 const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้', '/tasks': 'งานค้าง', '/sale': 'ขายยา', '/catalog/products': 'สินค้า' }
 const bottomItem = 'flex h-control-lg flex-col items-center justify-center gap-0.5 border-y-3 border-transparent font-display text-xs font-semibold -outline-offset-2 hover:text-bar-foreground aria-[current=page]:border-t-current'
 
-export function Shell({ groups, path, person, children }: { groups: MenuGroup[]; path: string; person?: ReactNode; children: ReactNode }) {
+/** tasks: how many kinds of work wait. Null when nobody knows, undefined while it is asked. */
+type ShellProps = { groups: MenuGroup[]; path: string; person?: ReactNode; tasks?: number | null; children: ReactNode }
+
+export function Shell({ groups, path, person, tasks, children }: ShellProps) {
   const [open, setOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const shown = useRef(path)
@@ -120,7 +125,13 @@ export function Shell({ groups, path, person, children }: { groups: MenuGroup[];
       <main id="main" ref={main} tabIndex={-1} className="relative overflow-auto bg-background text-foreground -outline-offset-2 md:rounded-tl-lg">{children}</main>
       <nav aria-label="Menu ล่าง" className="on-plum grid auto-cols-fr grid-flow-col text-bar-foreground/80 md:hidden">
         {groups.flatMap((group) => group.pages).filter((page) => page.path in bottomPages).map((page) => (
-          <PageLink key={page.path} page={page} current={path} text={bottomPages[page.path]} className={bottomItem} />
+          <PageLink key={page.path} page={page} current={path} text={bottomPages[page.path]} className={`relative ${bottomItem}`}>
+            {page.path === '/tasks' && (tasks === null || !!tasks) && (
+              <span className={`absolute top-0.5 left-1/2 ml-2 min-w-5 rounded-full px-1 text-center text-xs tabular-nums ${tasks === null ? 'border border-dashed border-unknown-border bg-unknown-surface text-unknown-foreground' : 'bg-action text-action-foreground'}`}>
+                {tasks === null ? <><span aria-hidden>?</span><span className="sr-only"> ไม่ทราบจำนวน</span></> : <>{tasks}<span className="sr-only"> เรื่อง</span></>}
+              </span>
+            )}
+          </PageLink>
         ))}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={bottomItem}><Menu className="size-5" />Menu</button>
       </nav>

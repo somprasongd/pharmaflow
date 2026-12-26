@@ -7,8 +7,8 @@ import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
+import { useFocusKept } from '@/ui/use-focus-kept'
 import { amountOf, nameOf, whoAndSince, whoSet } from './price-words'
-import { useFocusKept } from './use-focus-kept'
 import { inTime, loaded, unitWords } from './words'
 
 /** Asks for the history only when it is opened. */

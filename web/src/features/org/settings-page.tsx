@@ -41,10 +41,13 @@ const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'trace', title: 'ร่องรอยการใช้งาน', holds: ['trace'] },
 ]
 
+/** The end of the address names a part, such as #topics. With one that nobody knows: the first part. */
+const tabInAddress = () => (location.hash === passwordHash ? 'devices' : tabs.find(({ id }) => location.hash === `#${id}`)?.id ?? 'shop')
+
 export function SettingsPage({ title }: { title: string }) {
   const { settings, problem, onReload } = useSettings()
   const [typed, setTyped] = useState('')
-  const [picked, setPicked] = useState(location.hash === passwordHash ? 'devices' : 'shop')
+  const [picked, setPicked] = useState<string>(tabInAddress)
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)

@@ -6,11 +6,11 @@ import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
+import { useFocusKept } from '@/ui/use-focus-kept'
 import { PriceForm, refusedBecause, StillToCome, WhatChanged, type SeenUnit } from './price-form'
 import { PriceHistory } from './price-history'
 import { amountOf, baseOf, nameOf, same, whoAndSince, whoSet, type Which } from './price-words'
 import { Part } from './product-facts'
-import { useFocusKept } from './use-focus-kept'
 import { inTime, loaded, problemOf, resultOf, unitWords } from './words'
 
 type Ask = { form: 'set'; which: Pick<Which, 'priceType'> & { minQty?: number }; before?: SeenUnit } | { form: 'stop' | 'cancel'; price: ProductPrice }

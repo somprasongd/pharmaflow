@@ -52,7 +52,9 @@ func TestPendingWorkThroughHTTP(t *testing.T) {
 	if !strings.Contains(body, `{"count":1,"isUrgent":true,"kind":"product.waiting","openAt":"/catalog/products?status=cannot_sell","title":"สินค้าที่รอเภสัชกรยืนยัน ยังขายไม่ได้"}`) {
 		t.Errorf("SYS-07/S1 %s", body)
 	}
-	sees("SYS-07/S5", boss, http.StatusOK, "product.kind_unknown 1;topic.unconfirmed 1;topic.needs_pharmacist 1;")
+	if body := sees("SYS-07/S5", boss, http.StatusOK, "product.kind_unknown 1;topic.unconfirmed 1;topic.needs_pharmacist 1;"); strings.Count(body, `"openAt":"/settings/shop#topics"`) != 2 {
+		t.Errorf("SYS-07/S16 both open the part of the page with the topics: %s", body)
+	}
 	if body := sees("SYS-07/S5", helper, http.StatusOK, ""); strings.TrimSpace(body) != "[]" {
 		t.Errorf("SYS-07/S4 nothing to do: %s", body)
 	}
