@@ -503,21 +503,53 @@ func TestDrugWithStrengthAsSomethingElse(t *testing.T) {
 }
 
 // The only test here with the real data, because the amount matters.
+// A shop's machine has 0.2 seconds for a search. Another machine is slower or faster, so this does not hold it to that: it
+// counts how often a search reads a big table from end to end, and compares its time with other work on the same machine.
 func TestCentralSearchIsFast(t *testing.T) {
 	d := dbtest.NewWithCentralData(t)
 	exec(t, d.Owner, people)
+	exec(t, d.Owner, "analyze") // as in a shop after a while: how PostgreSQL searches depends on what it knows of the tables
 	s := New(db.New(d.App), drugref.New())
+	const typed, most = "tab 500", 3
 	for try := 1; ; try++ { // the machine may be busy with something else, so one of three is enough
 		begin := time.Now()
-		page, err := s.centralItems(t.Context(), owner, catalogapi.FindCentralItemsParams{Q: "tab 500"})
+		page, err := s.centralItems(t.Context(), owner, catalogapi.FindCentralItemsParams{Q: typed})
 		took := time.Since(begin)
-		if t.Logf("%v", took); err != nil || len(page.Items) != itemsOnPage {
+		if err != nil || len(page.Items) != itemsOnPage {
 			t.Fatalf("PRD-02/S6 %d items: %v", len(page.Items), err)
-		} else if took <= 200*time.Millisecond {
+		}
+		begin = time.Now()
+		exec(t, d.Owner, "select count(drugref.name_key(trade_name)), count(drugref.name_key(generic_name)) from drugref.item_revision")
+		other := time.Since(begin)
+		if t.Logf("a search %v, making two names of every item %v", took, other); took <= most*other {
 			break
 		} else if try == 3 {
-			t.Fatalf("PRD-02/S6 it took %v", took)
+			t.Fatalf("PRD-02/S6 it took %v, more than %d times %v", took, most, other)
 		}
+	}
+	// Without parallel workers, because what those read is not counted here.
+	const big = `select sum(pg_stat_get_xact_numscans(c))::bigint, set_config('max_parallel_workers_per_gather', '0', true) from unnest('{drugref.item_revision,drugref.item_ingredient,drugref.drug_registration}'::regclass[]) c`
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		var before, after int64
+		var alone string
+		if err := r.QueryRow(ctx, big).Scan(&before, &alone); err != nil {
+			return err
+		}
+		ids, err := s.drugs.FindItems(ctx, r, typed, words(typed), 0, itemsOnPage+1)
+		if err != nil {
+			return err
+		} else if _, err := s.drugs.ListItems(ctx, r, ids); err != nil {
+			return err
+		}
+		if err := r.QueryRow(ctx, big).Scan(&after, &alone); err != nil {
+			return err
+		}
+		if n := int64(len(words(typed))); after-before > n { // the names are read once for each word
+			t.Errorf("PRD-02/S6 it read big tables from end to end %d times, and may %d times", after-before, n)
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
 	}
 	if got := rows(t, d.Owner, `select code from drugref.strength_unit where drugref.short_name('x 5 mg/' || lower(code)) <> 'x'
 		or (drugref.short_name('x 5 ' || lower(code)) = 'x') = (code in ('piece', 'dose', 'hour', 'unit'))`); got != "" {
