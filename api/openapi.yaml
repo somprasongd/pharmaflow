@@ -205,6 +205,30 @@ paths:
           description: Saved, or nothing to save. A new lock time already counts for who is unlocked now
         default:
           $ref: "#/components/responses/Problem"
+  /api/trace:
+    get:
+      tags: [org]
+      operationId: listTrace
+      x-permission: manage-shop
+      summary: What was changed in this shop, by whom, when and why, the last first
+      description: >-
+        Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a
+        file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices
+        have the names of today, not those of the time of the change
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time }, description: From this moment on }
+        - { name: until, in: query, schema: { type: string, format: date-time }, description: Before this moment }
+        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: Only what this person did }
+        - { name: about, in: query, schema: { $ref: "#/components/schemas/TraceKind" }, description: Only saves that changed this kind of thing. Each comes with all its rows }
+        - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TracePage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device/color-mode:
     post:
       tags: [org]
@@ -635,6 +659,65 @@ components:
           type: array
           description: What holds again when a role is opened
           items: { $ref: "#/components/schemas/RightChange" }
+    TraceKind:
+      type: string
+      enum: [shop, staff, device, settings]
+    TracePage:
+      type: object
+      required: [saves]
+      properties:
+        saves:
+          type: array
+          items: { $ref: "#/components/schemas/TraceSave" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    TraceSave:
+      type: object
+      description: What was saved together
+      required: [at, who, isSystem, device, did, rows, moreRows]
+      properties:
+        at: { type: string, format: date-time }
+        who: { type: [string, "null"], description: The name of the person as it is now. Null when the system did it }
+        isSystem: { type: boolean }
+        device: { type: [string, "null"], description: "The name of the device as it is now. Null: not known" }
+        did:
+          type: array
+          description: What was done. Nearly always one
+          items: { $ref: "#/components/schemas/TraceDeed" }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/TraceRow" }
+        moreRows: { type: integer, format: int64, description: How many rows are left out because there are more than 100 }
+    TraceDeed:
+      type: object
+      required: [sentence, reason]
+      properties:
+        sentence: { type: string, description: Thai text for the user }
+        reason: { type: [string, "null"], description: "What the person wrote. Null: nothing" }
+    TraceRow:
+      type: object
+      required: [kind, label, name, change, fields]
+      properties:
+        kind: { $ref: "#/components/schemas/TraceKind" }
+        label: { type: string, description: "Thai text for the user: what kind of row it is" }
+        name: { type: [string, "null"], description: "Whose or which one, as it is called now. Null: not known" }
+        change: { type: string, enum: [insert, update, delete, event], description: "event: something happened, and no row changed" }
+        fields:
+          type: array
+          description: Of an update only what changed
+          items: { $ref: "#/components/schemas/TraceField" }
+    TraceField:
+      type: object
+      required: [label, type, isKept, before, after]
+      properties:
+        label: { type: string, description: Thai text for the user }
+        type:
+          type: string
+          enum: [text, yesNo, day, time, role, right, colorMode, setting]
+          x-enum-varnames: [FieldText, FieldYesNo, FieldDay, FieldTime, FieldRole, FieldRight, FieldColorMode, FieldSetting]
+          description: "How to show before and after: yesNo is true or false, day is 2026-12-31, right is an id of /api/rights, setting is the value of a setting"
+        isKept: { type: boolean, description: "false: only that it changed is known, because the values are private or kept elsewhere" }
+        before: { type: [string, "null"], description: "Null: there was none, or it was not known" }
+        after: { type: [string, "null"] }
     Shop:
       type: object
       required: [printed]
