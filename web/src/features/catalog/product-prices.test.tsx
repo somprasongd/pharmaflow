@@ -260,13 +260,13 @@ test('PRD-08/S23 a new name stands with the units and barcodes too, and a form t
   await push('เปลี่ยนราคาปลีก: แผง')
   await choose(field(baht), '125')
   replies[strip] = [changed]
-  const { promise, resolve } = Promise.withResolvers<void>()
-  hold = promise
+  let answer: (() => void) | undefined
+  hold = new Promise((done) => { answer = done })
   await push('บันทึกราคา')
   // While that is on its way, a form for the unit is open too.
   await push('แก้หน่วย: แผง')
   await choose(field('ชื่อหน่วย'), 'พิมพ์ค้าง')
-  await act(async () => resolve())
+  await act(async () => answer?.())
   await settle()
   expect(unitsSeen()).toContain('กล่อง = 10 เม็ด')
   expect([field('ชื่อหน่วย').value, field(baht).value]).toEqual(['พิมพ์ค้าง', '125'])
