@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,24 +50,66 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool) {
 	return New(db.New(d.App)), d.Owner
 }
 
-func exec(t *testing.T, pool *pgxpool.Pool, sql string) {
+// answersWithin is how long one question to the database may take before the test fails: nothing here takes a second.
+var answersWithin = time.Minute
+
+func exec(t testing.TB, pool *pgxpool.Pool, sql string) {
 	t.Helper()
-	if _, err := pool.Exec(t.Context(), sql); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
+	defer cancel()
+	if _, err := pool.Exec(ctx, sql); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
 }
 
-func rows(t *testing.T, pool *pgxpool.Pool, sql string) string {
+func rows(t testing.TB, pool *pgxpool.Pool, sql string) string {
 	t.Helper()
-	found, err := pool.Query(t.Context(), sql)
+	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
+	defer cancel()
+	found, err := pool.Query(ctx, sql)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", sql, err)
 	}
 	all, err := pgx.CollectRows(found, pgx.RowTo[string])
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", sql, err)
 	}
 	return strings.Join(all, "\n")
+}
+
+// failing is a test that only writes down what it fails with.
+type failing struct {
+	testing.TB
+	said string
+}
+
+func (f *failing) Fatalf(format string, about ...any) {
+	f.said = fmt.Sprintf(format, about...)
+	runtime.Goexit()
+}
+
+func TestDatabaseThatDoesNotAnswer(t *testing.T) {
+	_, owner := setup(t)
+	old := answersWithin
+	defer func() { answersWithin = old }()
+	answersWithin = 200 * time.Millisecond
+	const slow = "select pg_sleep(20)::text"
+	for name, ask := range map[string]func(testing.TB){
+		"exec":      func(t testing.TB) { exec(t, owner, slow) },
+		"rows":      func(t testing.TB) { rows(t, owner, slow) },
+		"meanwhile": func(t testing.TB) { _ = meanwhile(t, owner, slow, func() error { return nil }) },
+	} {
+		t.Run("gate/S42 "+name, func(t *testing.T) {
+			f := &failing{TB: t}
+			start := time.Now()
+			ended := make(chan struct{})
+			go func() { defer close(ended); ask(f) }()
+			soon.From(t, name, ended)
+			if !strings.Contains(f.said, slow) || time.Since(start) > 10*time.Second {
+				t.Errorf("said %q after %s", f.said, time.Since(start))
+			}
+		})
+	}
 }
 
 func at(shop, staff int64) db.Actor { return db.Actor{Shop: shop, Staff: staff} }

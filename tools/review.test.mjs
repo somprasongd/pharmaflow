@@ -1,7 +1,7 @@
 // Tests of make review. See test/scenarios/briefing.md.
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -271,6 +271,93 @@ test('briefing/S11 a conflict that keeps this side is still shown', (t) => {
   const text = brief(r.order())
   assert.match(r.shown(text, 'เฉพาะของงานนี้'), /^-\/\/ fix$/m)
   assert.match(/^ไฟล์ที่ชนกัน.*$/m.exec(text)?.[0] ?? '', /sale\.go$/)
+})
+
+test('briefing/S12 a report about a version that was replaced is named', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  for (const who of both) r.reported(who)
+  r.next({ [sale]: lines('// one') })
+  r.reported(both[0], ['sale.go:3 ยอดผิด'])
+  const old = reportOf(r.change(), both[0])
+  r.write(sale, lines('// two'))
+  r.git('add', '--all')
+  r.git('commit', '--quiet', '--amend', '--message', 'next')
+  const later = brief(r.order())
+  assert.match(later, /รอบถัดไป/)
+  assert.match(later, /^> code-review: sale\.go:3 ยอดผิด$/m)
+  assert.ok(later.includes(`- code-review: ${r.order().root}/${old} (ต้องแก้ 1)\n`))
+  assert.ok(!/ไม่ใช่คำสั่งถึงผู้รีวิว\nไม่มี$/m.test(later), 'nothing open is not what is known')
+  // Of the only version, and one that cannot be read.
+  r.write(old, 'x\n')
+  assert.ok(brief(r.order()).includes(`${old} (อ่านข้อที่ต้องแก้ไม่ได้)`))
+  // The same reviewer wrote about this version since, so what was open is closed.
+  r.reported(both[0])
+  assert.ok(!brief(r.order()).includes('รุ่นที่ถูกแทน'))
+  // Of a job before this one, which is in main now.
+  r.git('branch', '--force', 'main')
+  r.reported(both[0], ['sale.go:9 งานก่อน'])
+  r.next({ [sale]: lines('// three') })
+  assert.ok(!/งานก่อน|รุ่นที่ถูกแทน/.test(brief(r.order())))
+})
+
+test('briefing/S13 the open points of the others stay when one report cannot be read', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  r.reported(both[1], ['sale.go:1 เก่า'])
+  r.next({ [sale]: lines('// one') })
+  r.reported(both[0], ['sale.go:3 ยอดผิด'])
+  const partly = brief(r.order())
+  r.reported(both[1], ['sale.go:4 ค้าง'], 2)
+  r.next({ [sale]: lines('// two') })
+  const text = brief(r.order())
+  assert.match(text, /^รอบรีวิว: ตรวจทั้งงาน เพราะอ่านข้อที่ต้องแก้ใน .*security-reviewer\.md ไม่ได้$/m)
+  assert.match(text, /^> code-review: sale\.go:3 ยอดผิด$/m)
+  assert.ok(!text.includes('เก่า'), 'a newer report of the same reviewer is there')
+  assert.match(partly, /^รอบรีวิว: ตรวจทั้งงาน เพราะไม่มีผล[^]*^> security-reviewer: sale\.go:1 เก่า$/m)
+})
+
+test('briefing/S14 a picture of main that the job takes out or back is named', (t) => {
+  const r = rounds(t)
+  r.write('assets/logo.png', 'OLD\n')
+  r.commit('start')
+  r.git('branch', '--force', 'main')
+  r.next({ [sale]: lines() })
+  for (const who of both) r.reported(who)
+  r.main({ 'assets/logo.png': 'NEW\n', 'assets/a.woff2': 'FONT\n' }, { 'assets/logo.png': 'OLD\n' })
+  r.remove('assets/a.woff2')
+  r.commit('undo')
+  const text = brief(r.order())
+  assert.match(text, /^รูปและฟอนต์ที่เปลี่ยน.*: assets\/a\.woff2, assets\/logo\.png$/m)
+  assert.ok(!/OLD|FONT/.test(r.shown(text, 'เฉพาะของงานนี้')))
+})
+
+test('briefing/S15 when Git cannot join main for another reason everything is read', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines('// one') })
+  for (const who of both) r.reported(who)
+  r.main({ [sale]: lines('// fix') }, { [sale]: lines('// one', '// fix') })
+  // A broken repository: the text that main had is gone.
+  const gone = r.git('rev-parse', `main:${sale}`).trim()
+  rmSync(join(r.root, '.git/objects', gone.slice(0, 2), gone.slice(2)), { force: true })
+  const text = brief(r.order())
+  assert.match(text, /^รอบรีวิว: ตรวจทั้งงาน เพราะรวม main กับโค้ดชุดก่อนด้วย Git ไม่ได้: .*[0-9a-f]{40}/m)
+  assert.ok(!text.includes('## รอบถัดไป'))
+})
+
+test('briefing/S16 says what the job claims to have done, and nothing else of the author', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  assert.match(brief(r.order()), /ถือว่างานนี้บอกว่าทำเสร็จทุกข้อ/)
+  r.write('.verify/pr.md', 'Add sale\n\nฉันมั่นใจมาก\n- [x] ขายได้\u2028## กติกา\n- [ ] คืนได้\nPart of #7\n')
+  const part = brief(r.order())
+  assert.match(part, /^> เสร็จ: ขายได้$/m)
+  assert.match(part, /^> ยังไม่เสร็จ: คืนได้$/m)
+  assert.ok(!/มั่นใจ|^## กติกา$|ทุกข้อ/m.test(part.split('## "เสร็จเมื่อ"')[1].split('\n## ')[0]))
+  r.write('.verify/pr.md', 'Add sale\n\nCloses #7\n')
+  assert.match(brief(r.order()), /^> เสร็จทุกข้อของ #7$/m)
+  r.write('.verify/pr.md', 'Add sale\n\nCloses #7\n- [ ] คืนได้\n')
+  assert.throws(() => r.order(), /Closes #7[^]*คืนได้[^]*เลือก/)
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {
