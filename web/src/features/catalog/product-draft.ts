@@ -59,7 +59,7 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
   if (seen?.checkedAt && !isAgain) return undefined
   // Also what was a drug until now, and what has the name of one.
   const waits = [d.kind, seen?.details.kind].includes('drug') || !!seen?.cannotSellBecause.some((code) => code === 'not_confirmed' || code === 'named_like_drug')
-  const until = !d.kind ? 'จะระบุชนิด' : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
+  const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
   if (isAgain) return { title: 'บันทึกแล้วต้องให้เภสัชกรยืนยันใหม่', text: until ? `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until}` : 'ระหว่างนั้นยังขายได้ เว้นแต่ชื่อตรงกับยา' }
   return until ? { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' } : undefined
 }
