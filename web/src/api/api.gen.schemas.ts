@@ -802,6 +802,42 @@ export interface ProductChange {
   details: ProductDetails;
 }
 
+export interface ProductChoice {
+  code: string;
+  /**
+     * Null: the central data has no Thai name for it
+     * @nullable
+     */
+  nameTh: string | null;
+}
+
+export interface ProductChoices {
+  dosageForms: ProductChoice[];
+  routes: ProductChoice[];
+  legalClasses: ProductChoice[];
+  strengthUnits: ProductChoice[];
+}
+
+export interface IngredientFound {
+  /** The number in the register */
+  code: string;
+  /** In English */
+  name: string;
+  /** @nullable */
+  nameTh: string | null;
+  /**
+     * The other name that was found, such as one of its salts. Null: one of the two above
+     * @nullable
+     */
+  foundAs: string | null;
+}
+
+export interface IngredientsFound {
+  ingredients: IngredientFound[];
+  /** There are more than these: type more of the name */
+  hasMore: boolean;
+}
+
 /**
  * not_confirmed: a pharmacist has to confirm it as it is now. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name of a drug or an ingredient in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
  */
@@ -851,6 +887,11 @@ export interface Product {
      * @nullable
      */
   checkedAt: string | null;
+  /**
+     * The name of who confirmed it, as it is now. Null: nobody has
+     * @nullable
+     */
+  checkedBy: string | null;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -958,5 +999,10 @@ export type ListProductsParams = {
    * @maxLength 30
    */
   page?: string;
+};
+
+export type FindIngredientsParams = {
+  /** @maxLength 100 */
+  q: string;
 };
 

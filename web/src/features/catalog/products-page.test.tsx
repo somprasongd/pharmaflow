@@ -26,7 +26,7 @@ const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิท�
 const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null, ...rest })
 function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
   return {
-    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', shop: inShop(), ...rest,
+    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', shop: inShop(), ...rest,
     details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
   }
 }
@@ -177,7 +177,7 @@ test('PRD-01/S20 the details say what is not known, and when ingredients cannot 
     await openProduct(tradeName)
     seen[tradeName] = [text().includes(cannotCheck), facts()['ประเภทตามกฎหมาย'] ?? '']
     if (tradeName === 'Sommut 1') expect(facts()).toMatchObject({ ชื่อไทย: 'ไม่ทราบ', ชื่อสามัญ: 'ไม่ทราบ', ผู้ผลิต: 'ไม่ทราบ', เลขทะเบียน: 'ไม่ทราบ', ที่เก็บ: 'ไม่ทราบ', จุดสั่งซื้อ: 'ไม่ทราบ', การยืนยันของเภสัชกร: 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' })
-    if (tradeName === 'Sommut 2') expect([facts()['ผู้ผลิต'], facts()['การยืนยันของเภสัชกร'], text().includes('Made-up substance · 125 mg ต่อ 5 mL')]).toEqual(['โรงงานสมมติ', 'ยืนยันเมื่อ 24 ธ.ค. 2569 14:05', true])
+    if (tradeName === 'Sommut 2') expect([facts()['ผู้ผลิต'], facts()['การยืนยันของเภสัชกร'], text().includes('Made-up substance · 125 mg ต่อ 5 mL')]).toEqual(['โรงงานสมมติ', 'ยืนยันเมื่อ 24 ธ.ค. 2569 14:05 โดย สมมติ เภสัช', true])
     if (tradeName === 'Sommut 3') expect(text()).toContain('ความแรงไม่ทราบ')
     expect(text()).not.toContain('ปลอดภัย')
     await push('ปิด')
@@ -301,7 +301,7 @@ test('PRD-01/S26 a second press while it is sent does nothing', async () => {
 test('PRD-01/S27 a shop without products says so, and a search that finds nothing says something else', async () => {
   products = []
   await open()
-  expect([text().includes('สาขานี้ยังไม่มีสินค้า'), text().includes('ยังเพิ่มสินค้าจากหน้านี้ไม่ได้'), buttons()]).toEqual([true, true, []])
+  expect([text().includes('สาขานี้ยังไม่มีสินค้า'), text().includes('กด “เพิ่มสินค้า” ด้านบน'), buttons()]).toEqual([true, true, ['เพิ่มสินค้า']])
   await choose(field('ชนิด'), 'herbal')
   await settle()
   expect([text().includes('ไม่พบสินค้าที่ตรงกับ'), text().includes('ยังไม่มีสินค้า')]).toEqual([true, false])
@@ -454,4 +454,16 @@ test('PRD-01/S31 the focus is not lost when the list cannot be loaded at all', a
   await open()
   await push('ลองใหม่')
   expect([text().includes('โหลดรายการสินค้าไม่ได้'), document.activeElement === document.body]).toEqual([true, false])
+})
+
+test('PRD-01/S32 the form closes with the answer, and nothing old stands there until the rest is loaded', async () => {
+  await open()
+  await openProduct()
+  let release: (() => void) | undefined
+  late[''] = new Promise((done) => { release = done })
+  await stopIt()
+  expect([document.querySelectorAll('[role=dialog]').length, text().includes('ระงับขายแล้ว'), text().includes('กำลังบันทึก'), status()]).toEqual([1, true, false, 'กำลังโหลดค่าตอนนี้…'])
+  release?.()
+  await settle()
+  expect(status()).toBe('ขายไม่ได้ระงับขายในสาขานี้')
 })

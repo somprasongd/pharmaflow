@@ -37,7 +37,7 @@ func (h handlers) GetProduct(ctx context.Context, r catalogapi.GetProductRequest
 		return nil, err
 	}
 	return catalogapi.GetProduct200JSONResponse{Id: r.Id, Version: p.version, Details: p.details, CanSell: len(p.cannotSell) == 0, CannotSellBecause: p.cannotSell,
-		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, Shop: p.shop}, nil
+		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, CheckedBy: p.checkedBy, Shop: p.shop}, nil
 }
 
 func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductRequestObject) (catalogapi.ChangeProductResponseObject, error) {
@@ -59,4 +59,14 @@ func (h handlers) SaveProductInShop(ctx context.Context, r catalogapi.SaveProduc
 
 func (h handlers) SuspendProduct(ctx context.Context, r catalogapi.SuspendProductRequestObject) (catalogapi.SuspendProductResponseObject, error) {
 	return catalogapi.SuspendProduct204Response{}, h.s.suspend(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+}
+
+func (h handlers) ListProductChoices(ctx context.Context, _ catalogapi.ListProductChoicesRequestObject) (catalogapi.ListProductChoicesResponseObject, error) {
+	all, err := h.s.choices(ctx, org.CallerOf(ctx).Actor)
+	return catalogapi.ListProductChoices200JSONResponse(all), err
+}
+
+func (h handlers) FindIngredients(ctx context.Context, r catalogapi.FindIngredientsRequestObject) (catalogapi.FindIngredientsResponseObject, error) {
+	found, err := h.s.findIngredients(ctx, org.CallerOf(ctx).Actor, r.Params.Q)
+	return catalogapi.FindIngredients200JSONResponse(found), err
 }
