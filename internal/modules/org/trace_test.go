@@ -87,7 +87,7 @@ func TestTraceOfAShop(t *testing.T) {
 		t.Errorf("SYS-06/S31 %v", err)
 	}
 
-	_, err := s.revokeDevice(t.Context(), device(t, s, first), first, 2, "หายสมมติ", "owner-1", phrase)
+	_, err := s.revokeDevice(t.Context(), Session{Actor: who}, first, 2, "หายสมมติ", "owner-1", phrase)
 	must(err)
 	got, _, _ := strings.Cut(traceOf(t, s, who, about(orgapi.TraceKindDevice)), "\n")
 	if !strings.Contains(got, `{"after":null,"before":null,"isKept":false,"label":"คนที่เพิกถอน","type":"text"}`) || strings.Count(got, "หายสมมติ") != 1 || strings.Count(got, `"label"`) != 3 {
