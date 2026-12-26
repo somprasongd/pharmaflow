@@ -1172,7 +1172,7 @@ export const getChangeProductUnitUrl = (id: number,
 }
 
 /**
- * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked then, and sold as before. So it is after adding a unit
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit
  * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
  */
 export const changeProductUnit = async (id: number,
@@ -1234,7 +1234,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChangeProductUnitMutationVariables = {id: number;unit: number;data: ProductUnitSave}
 
     /**
- * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked then, and sold as before. So it is after adding a unit
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless a pharmacist does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit
  * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
  */
 export const useChangeProductUnit = <TError = ProblemResponse,

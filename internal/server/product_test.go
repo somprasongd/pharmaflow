@@ -132,6 +132,7 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 		{"PRD-05/S10", helper, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusForbidden, `"forbidden"`},
 		{"PRD-05/S5", boss, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusNoContent, ""},
 		{"PRD-04/S4", boss, "POST", "/api/products/1/units/2/change", `{"version": 4, "name": "แผง", "factor": 12}`, http.StatusOK, `{"id":3}`},
+		{"PRD-04/S13", boss, "POST", "/api/products/1/units/0/change", `{"version": 5, "name": "ลัง", "factor": 500}`, http.StatusNotFound, `"unit_not_found"`},
 		{"PRD-04/S5", boss, "POST", "/api/products/1/units/3/retire", `{"version": 5}`, http.StatusNoContent, ""},
 		{"PRD-04/S5", boss, "GET", "/api/products/1/units", "", http.StatusOK, `{"units":[{"barcodes":[],"factor":1,"id":1,"isBase":true,"name":"เม็ด"}],"version":6}`},
 	} {

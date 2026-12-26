@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
@@ -38,7 +39,7 @@ func (h handlers) FindBarcode(ctx context.Context, r catalogapi.FindBarcodeReque
 // digits is a barcode without the spaces that are printed in it. The database knows which numbers are barcodes.
 func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (string, error) {
 	code := strings.Join(strings.Fields(typed), "")
-	ok := !strings.Contains(code, "\x00") // PostgreSQL takes none
+	ok := utf8.ValidString(code) && !strings.Contains(code, "\x00") // PostgreSQL takes nothing else
 	if ok {
 		var err error
 		if ok, err = q.IsBarcode(ctx, code); err != nil {

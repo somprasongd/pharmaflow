@@ -56,7 +56,7 @@ func TestBarcodesOfAProduct(t *testing.T) {
 		t.Errorf("PRD-05/S1 %+v", b)
 	}
 	for typed, want := range map[string]string{
-		"2000000000030": "invalid barcode", "200000000003": "invalid barcode", "2": "invalid barcode", "20000000000390": "invalid barcode", "MADE-UP": "invalid barcode", "๒000000000039": "invalid barcode", " ": "invalid barcode", "\x00": "invalid barcode",
+		"2000000000030": "invalid barcode", "200000000003": "invalid barcode", "2": "invalid barcode", "20000000000390": "invalid barcode", "MADE-UP": "invalid barcode", "๒000000000039": "invalid barcode", " ": "invalid barcode", "\x00": "invalid barcode", "\xff": "invalid barcode",
 		"2 000000 000053": "2000000000053",
 	} {
 		if got := put(t, s, owner, id, unit, typed); got != want {
@@ -139,7 +139,7 @@ func TestScan(t *testing.T) {
 			}
 		}
 	}
-	search("Made-up Strip", "2000000000039", "02000000000039")
+	search("Made-up Strip", "2000000000039", "02000000000039", "2 000000 000039")
 	search("", "200000000003", "000000000039", "20000000000391", "2000000000053")
 	exec(t, d.Owner, "update catalog.product_barcode set confirmed_by = null, confirmed_at = null")
 	if got := sold(t, s, owner, "2000000000039"); got != "Made-up Strip แผง 10 false [] unconfirmed" {

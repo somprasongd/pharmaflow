@@ -82,7 +82,7 @@ select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
-      where b.gtin = catalog.gtin(sqlc.arg(typed)::text) and b.removed_at is null and b.confirmed_at is not null))
+      where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended

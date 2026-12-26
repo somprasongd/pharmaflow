@@ -150,10 +150,15 @@ func TestUnitsOfACheckedDrug(t *testing.T) {
 	try("a pharmacist adds one", got, checked)
 	unit, got = saveUnit(t, s, pharmacist, id, unit, "แผง", 12)
 	try("a pharmacist changes the factor", got, checked)
-	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
-	try("another name", got, checked)
+	_, got = saveUnit(t, s, pharmacist, id, unit, "แผงเล็ก", 12)
+	try("a pharmacist changes the name", got, checked)
 	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
 	try("sent again", got, checked)
+	_, got = saveUnit(t, s, owner, id, unit, "กล่องเล็ก", 12)
+	try("somebody else changes the name", got, unchecked) // names can be swapped
+	_, got = saveUnit(t, s, owner, id, unit, "แผงเล็ก", 12)
+	try("and back", got, unchecked)
+	again()
 	scan(t, s, id, unit, "2000000000039")
 	try("a barcode", "<nil>", checked)
 

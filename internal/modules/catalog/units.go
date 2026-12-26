@@ -37,6 +37,9 @@ func (h handlers) AddProductUnit(ctx context.Context, r catalogapi.AddProductUni
 }
 
 func (h handlers) ChangeProductUnit(ctx context.Context, r catalogapi.ChangeProductUnitRequestObject) (catalogapi.ChangeProductUnitResponseObject, error) {
+	if r.Unit == 0 { // which would add one
+		return nil, errNoUnit
+	}
 	id, err := h.s.saveUnit(ctx, org.CallerOf(ctx).Actor, r.Id, r.Unit, *r.Body)
 	return catalogapi.ChangeProductUnit200JSONResponse{Id: id}, err
 }
@@ -112,7 +115,7 @@ func (all units) hasName(name string, but int64) bool {
 type step struct {
 	action string
 	save   func() error
-	holds  bool // it says how many a unit holds. A pharmacist confirms that with a drug
+	holds  bool // it says what a unit is called or how many it holds. A pharmacist confirms that with a drug
 }
 
 // changeUnits locks a product and lets plan look at its units in use. version is the one that the person saw: when it is
@@ -211,7 +214,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 				return err
 			}
 			return q.MoveBarcodes(ctx, catalogdb.MoveBarcodesParams{OldUnit: unit, NewUnit: id, By: who.Staff})
-		}, now.Factor != in.Factor}, nil
+		}, true}, nil // the name too: with two names swapped, each says what the other held
 	})
 	return id, err
 }

@@ -423,7 +423,7 @@ select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality($5::text[]) = 0 or x.id in (select catalog.find_products($5::text[]))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
-      where b.gtin = catalog.gtin($1::text) and b.removed_at is null and b.confirmed_at is not null))
+      where b.gtin = catalog.gtin(replace($1::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not ($2::boolean and x.is_checked)
   and ($6::text is null or x.kind = $6::text)
   and case $7::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
