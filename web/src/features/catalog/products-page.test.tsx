@@ -1,0 +1,457 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { CannotSell, Product, ProductDetails, ProductInShop } from '@/api/api.gen.schemas'
+import { choose, click, find, mount, press } from '@/ui/testing'
+import { ProductsPage } from './products-page'
+
+// Every product here is made up.
+type Reply = { status: number; body?: unknown } | 'no answer'
+let products: Product[]
+/** Instead of what the server would say to this path, once each. */
+let replies: Record<string, Reply[]>
+/** Answers that wait, by the word that was searched. */
+let late: Record<string, Promise<void>>
+let hold: Promise<void> | undefined
+let asked: string[]
+let sent: { path: string; body: Record<string, unknown> }[]
+/** What another device does just before the server answers a save. */
+let meanwhile: (() => void) | undefined
+let pageSize: number
+
+const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
+const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง')
+const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิทธิ์ทำรายการนี้')
+const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null, ...rest })
+function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
+  return {
+    id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', shop: inShop(), ...rest,
+    details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
+  }
+}
+const rowOf = ({ id, details: { tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit }, shop, canSell, cannotSellBecause }: Product) =>
+  ({ id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause })
+
+function answer(url: URL, body?: Record<string, unknown>): Reply {
+  const [, id, what] = /^\/api\/products\/(\d+)\/?(\w*)$/.exec(url.pathname) ?? []
+  const product = products.find((each) => `${each.id}` === id)
+  if (!product) {
+    const after = Number(url.searchParams.get('page') ?? 0)
+    const some = products.filter((each) => each.details.tradeName.includes(url.searchParams.get('q') ?? '') && (!url.searchParams.get('status') || !each.shop))
+    const rest = some.filter((each) => each.id > after)
+    return { status: 200, body: { products: rest.slice(0, pageSize).map(rowOf), ...(rest.length > pageSize && { next: `${rest[pageSize - 1]?.id}` }) } }
+  }
+  if (!body) return { status: 200, body: product }
+  const { version, storagePlace, reorderPoint, suspend, reason } = body as { version: number; storagePlace: string; reorderPoint: number; suspend: boolean; reason: string }
+  if (version !== (product.shop?.version ?? 0)) return changed
+  const old = product.shop ?? inShop()
+  product.shop = { ...old, version: version + 1, ...(what === 'shop' ? { storagePlace, reorderPoint } : { suspendedBecause: suspend ? reason : null }) }
+  product.cannotSellBecause = [...product.cannotSellBecause.filter((code) => code !== 'suspended' && code !== 'not_in_shop'), ...(product.shop.suspendedBecause ? ['suspended' as const] : [])]
+  product.canSell = product.cannotSellBecause.length === 0
+  return { status: 204 }
+}
+
+beforeEach(() => {
+  products = [made(1)]
+  replies = {}
+  late = {}
+  hold = undefined
+  asked = []
+  sent = []
+  meanwhile = undefined
+  pageSize = 50
+  vi.stubGlobal('fetch', async (path: string, { method, body, signal }: RequestInit) => {
+    const url = new URL(path, 'http://shop.test')
+    const typed = typeof body === 'string' ? JSON.parse(body) as Record<string, unknown> : undefined
+    if (method === 'POST') sent.push({ path, body: typed ?? {} })
+    else asked.push(path)
+    if (method === 'POST') await hold
+    if (typed) meanwhile?.()
+    const reply = replies[url.pathname]?.shift() ?? answer(url, typed)
+    const text = reply === 'no answer' || reply.body === undefined ? null : JSON.stringify(reply.body)
+    if (method !== 'POST') await late[url.searchParams.get('q') ?? '']
+    if (signal?.aborted) throw signal.reason
+    if (reply === 'no answer') throw new TypeError('Failed to fetch')
+    return new Response(text, { status: reply.status })
+  })
+})
+
+const settle = (time = 30) => act(async () => { await new Promise((done) => setTimeout(done, time)) })
+/** The first act ends with the question, the second with the answer. */
+const afterPause = async () => { await settle(300); await settle() }
+async function open(mayEdit = true) {
+  const client = new QueryClient()
+  const page = (may: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={may} /></QueryClientProvider>
+  const show = await mount(page(mayEdit))
+  await settle()
+  return { client, show: async (may: boolean) => { await show(page(may)); await settle() }, leave: () => show(null) }
+}
+const text = () => document.body.textContent
+const dialog = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
+const buttons = (within: ParentNode = document) => [...within.querySelectorAll('button')].map((each) => each.textContent || each.getAttribute('aria-label') || '')
+function button(name: string) {
+  const found = [...document.querySelectorAll('button')].findLast((each) => each.textContent === name)
+  if (!found) throw new Error(`no button ${name} in ${buttons().join()}`)
+  return found
+}
+const push = async (name: string) => { button(name).focus(); await click(button(name)); await settle() }
+const row = (name: string) => [...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name))
+const openProduct = async (name = 'Sommut 1') => { row(name)?.focus(); await click(row(name) ?? document.body); await settle() }
+const rows = () => [...document.querySelectorAll('tbody tr')].map((each) => each.querySelector('button')?.textContent)
+const field = (label: string) => {
+  const own = [...document.querySelectorAll('label')].find((each) => each.textContent.startsWith(label))
+  return find<HTMLInputElement>(`[id="${own?.htmlFor}"]`)
+}
+const search = () => field('ค้นด้วย')
+const facts = () => Object.fromEntries([...document.querySelectorAll('[role=dialog] dt')].map((each) => [each.textContent, each.nextElementSibling?.textContent]))
+const searches = () => asked.filter((path) => !/products\/\d/.test(path)).map((path) => new URL(path, 'http://shop.test').searchParams.toString())
+const cannotCheck = 'ตรวจยาตีกันจากข้อมูลนี้ไม่ได้'
+const [edit, suspend, resume, begin, look] = ['แก้ที่เก็บและจุดสั่งซื้อ', 'ระงับขาย', 'เลิกระงับขาย', 'เปิดขายในสาขานี้', 'โหลดค่าตอนนี้']
+
+test('PRD-01/S17 one search after a pause, and a late answer does not come over a newer one', async () => {
+  products = [made(1, {}, { tradeName: 'Alpha made up' }), made(2, {}, { tradeName: 'Beta made up' })]
+  await open()
+  let release: (() => void) | undefined
+  late.Alpha = new Promise((done) => { release = done })
+  await choose(search(), 'Al')
+  await choose(search(), 'Alpha')
+  await afterPause()
+  expect(searches()).toEqual(['', 'q=Alpha'])
+  expect(text()).toContain('กำลังค้นหา')
+  await choose(search(), 'Beta')
+  await afterPause()
+  expect(rows()).toEqual(['Beta made up'])
+  release?.()
+  await settle()
+  expect(rows()).toEqual(['Beta made up'])
+
+  replies['/api/products'] = [refused(422, 'invalid', 'ข้อมูลยังไม่ถูกต้อง', { fields: [{ field: 'q', message: 'ค้นได้ครั้งละไม่เกิน 10 คำ' }] })]
+  await choose(search(), 'many words')
+  await afterPause()
+  expect([search().getAttribute('aria-invalid'), text().includes('ค้นได้ครั้งละไม่เกิน 10 คำ')]).toEqual(['true', true])
+})
+
+test('PRD-01/S18 filters ask the server, and more pages come after what is there', async () => {
+  products = [made(1), made(2), made(3)]
+  pageSize = 2
+  await open()
+  expect([rows(), text().includes('ยังมีอีก')]).toEqual([['Sommut 1', 'Sommut 2'], true])
+  replies['/api/products'] = ['no answer']
+  await push('ดูเพิ่ม')
+  expect([rows().length, text().includes('ที่เห็นอยู่ยังไม่ครบ')]).toEqual([2, true])
+  await push('ลองใหม่')
+  expect(rows()).toEqual(['Sommut 1', 'Sommut 2', 'Sommut 3'])
+  expect(searches()).toEqual(['', 'page=2', 'page=2'])
+  // The button is gone, and the keyboard is not lost.
+  expect(document.activeElement?.textContent).toBe('แสดง 3 รายการ ครบแล้ว')
+  await choose(field('ชนิด'), 'herbal')
+  await choose(field('สถานะ'), 'suspended')
+  await settle()
+  expect(searches().at(-1)).toBe('kind=herbal&status=suspended')
+})
+
+test('PRD-01/S19 what cannot be sold says so with every reason, also one that this page does not know', async () => {
+  const cannot = (id: number, ...cannotSellBecause: string[]) => made(id, { canSell: false, cannotSellBecause: cannotSellBecause as CannotSell[] })
+  products = [made(1), cannot(2, 'kind_unknown'), cannot(3, 'legal_class_unknown', 'not_confirmed'), cannot(4, 'named_like_drug'), cannot(5, 'suspended'), cannot(6, 'not_in_shop'), cannot(7, 'something_new'), cannot(8), { ...cannot(9, 'suspended'), canSell: true }]
+  await open()
+  const said = [...document.querySelectorAll('tbody tr')].map((each) => each.lastElementChild?.lastElementChild?.textContent)
+  expect(said).toEqual([
+    'ขายได้', 'ขายไม่ได้ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด', 'ขายไม่ได้ยังไม่ระบุประเภทยาตามกฎหมายรอเภสัชกรยืนยัน', 'ขายไม่ได้ชื่อตรงกับยา ต้องให้เภสัชกรยืนยัน',
+    'ขายไม่ได้ระงับขายในสาขานี้', 'ขายไม่ได้สาขานี้ยังไม่ได้เปิดขาย', 'ขายไม่ได้มีเหตุผลที่หน้านี้ไม่รู้จัก', 'ขายไม่ได้ไม่ทราบเหตุผล', 'ขายไม่ได้ระงับขายในสาขานี้',
+  ])
+})
+
+test('PRD-01/S20 the details say what is not known, and when ingredients cannot be checked', async () => {
+  const one = { code: 'ING-00000', name: 'Made-up substance', strength: '125', strengthUnit: 'mg', perAmount: '5', perUnit: 'mL' }
+  products = [
+    made(1, { checkedAt: null, needsPharmacist: true }, { legalClass: null }),
+    made(2, {}, { ingredientsKnown: 'complete', ingredients: [one], manufacturer: 'โรงงานสมมติ' }),
+    made(3, {}, { ingredientsKnown: 'partial', ingredients: [{ ...one, strength: null }] }),
+    made(4, {}, { ingredientsKnown: 'complete', ingredients: [one, { ...one, code: null, name: 'Another made up' }] }),
+    made(5, {}, { kind: 'household', legalClass: null, ingredientsKnown: 'none' }),
+  ]
+  await open()
+  const seen: Record<string, [boolean, string]> = {}
+  for (const { details: { tradeName } } of products) {
+    await openProduct(tradeName)
+    seen[tradeName] = [text().includes(cannotCheck), facts()['ประเภทตามกฎหมาย'] ?? '']
+    if (tradeName === 'Sommut 1') expect(facts()).toMatchObject({ ชื่อไทย: 'ไม่ทราบ', ชื่อสามัญ: 'ไม่ทราบ', ผู้ผลิต: 'ไม่ทราบ', เลขทะเบียน: 'ไม่ทราบ', ที่เก็บ: 'ไม่ทราบ', จุดสั่งซื้อ: 'ไม่ทราบ', การยืนยันของเภสัชกร: 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' })
+    if (tradeName === 'Sommut 2') expect([facts()['ผู้ผลิต'], facts()['การยืนยันของเภสัชกร'], text().includes('Made-up substance · 125 mg ต่อ 5 mL')]).toEqual(['โรงงานสมมติ', 'ยืนยันเมื่อ 24 ธ.ค. 2569 14:05', true])
+    if (tradeName === 'Sommut 3') expect(text()).toContain('ความแรงไม่ทราบ')
+    expect(text()).not.toContain('ปลอดภัย')
+    await push('ปิด')
+  }
+  expect(seen).toEqual({ 'Sommut 1': [true, 'ไม่ทราบ'], 'Sommut 2': [false, 'ยาอันตราย'], 'Sommut 3': [true, 'ยาอันตราย'], 'Sommut 4': [true, 'ยาอันตราย'], 'Sommut 5': [false, 'ไม่ใช่ยา'] })
+})
+
+test('PRD-01/S21 without the right there is what the list says and no button to change it, also when the right goes meanwhile', async () => {
+  const { leave } = await open(false)
+  await openProduct()
+  expect([buttons(dialog()), asked.some((path) => /products\/1/.test(path))]).toEqual([['ปิด', 'ปิด'], false])
+  expect(facts()).toMatchObject({ ชื่ออังกฤษ: 'Sommut 1', ผู้ผลิต: 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' })
+  expect(text()).toContain(cannotCheck)
+  await leave()
+
+  const page = await open()
+  await openProduct()
+  expect(buttons(dialog())).toContain(suspend)
+  await page.show(false)
+  expect(buttons(dialog())).toEqual(['ปิด', 'ปิด'])
+  await page.show(true)
+  await push(edit)
+  replies = { '/api/products/1/shop': [forbidden], '/api/products/1': [forbidden] }
+  await push('บันทึก')
+  expect([buttons(dialog()), text().includes('คุณไม่มีสิทธิ์ทำรายการนี้')]).toEqual([['ปิด', 'ปิด'], true])
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+})
+
+test('PRD-01/S22 it is sold here, and where it is kept goes with the unit and the version on the form', async () => {
+  products = [made(1, { canSell: false, cannotSellBecause: ['not_confirmed', 'not_in_shop'], shop: null })]
+  await open()
+  await openProduct()
+  await push(begin)
+  expect(dialog()?.textContent).toContain('ทำแล้วก็ยังขายไม่ได้รอเภสัชกรยืนยัน')
+  await push(begin)
+  expect(sent).toEqual([{ path: '/api/products/1/shop', body: { version: 0, baseUnit: 'เม็ด', storagePlace: null, reorderPoint: null } }])
+  expect(text()).toContain('เปิดขายในสาขานี้แล้ว')
+
+  await push(edit)
+  expect(field('จุดสั่งซื้อ (เม็ด)').value).toBe('')
+  for (const wrong of ['1.5', '-1', '1,000']) {
+    await choose(field('จุดสั่งซื้อ'), wrong)
+    await push('บันทึก')
+    expect([sent.length, field('จุดสั่งซื้อ').getAttribute('aria-invalid')]).toEqual([1, 'true'])
+  }
+  await choose(field('ที่เก็บ'), 'A-2')
+  await choose(field('จุดสั่งซื้อ'), '๑๐')
+  // Another device gives the unit another name while the form is open.
+  products[0] = made(1, { shop: inShop() }, { baseUnit: 'แผง' })
+  await push('บันทึก')
+  expect(sent.at(-1)?.body).toEqual({ version: 1, baseUnit: 'เม็ด', storagePlace: 'A-2', reorderPoint: 10 })
+})
+
+test('PRD-01/S23 the sale is stopped and begun again with a reason, and the list shows it', async () => {
+  await open()
+  await openProduct()
+  await push(suspend)
+  await push(suspend)
+  expect([sent, text().includes('ใส่เหตุผลก่อน')]).toEqual([[], true])
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  await push(suspend)
+  expect(sent.at(-1)).toEqual({ path: '/api/products/1/suspend', body: { version: 1, suspend: true, reason: 'เหตุผลสมมติ' } })
+  expect(facts()['ระงับขายเพราะ']).toBe('เหตุผลสมมติ')
+  expect(find('tbody').textContent).toContain('ระงับขายในสาขานี้')
+  await push(resume)
+  await choose(field('เหตุผล'), 'แก้แล้ว')
+  await push(resume)
+  expect(sent.at(-1)?.body).toEqual({ version: 2, suspend: false, reason: 'แก้แล้ว' })
+  expect(find('tbody').textContent).toContain('ขายได้')
+})
+
+test('PRD-01/S24 what somebody else changed is shown, and nothing is sent again without a person', async () => {
+  await open()
+  await openProduct()
+  await push(edit)
+  await choose(field('ที่เก็บ'), 'B-1')
+  meanwhile = () => { meanwhile = undefined; products[0] = made(1, { shop: inShop({ version: 5, storagePlace: 'C-3' }) }) }
+  await push('บันทึก')
+  expect([sent.length, facts()['ที่เก็บ'], text().includes('มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก'), text().includes('ที่คุณพิมพ์ ที่เก็บ: B-1')]).toEqual([1, 'C-3', true, true])
+  await push(edit)
+  expect(field('ที่เก็บ').value).toBe('C-3')
+  meanwhile = () => { meanwhile = undefined; products[0] = made(1, { shop: inShop({ version: 6 }) }) }
+  replies['/api/products/1'] = ['no answer']
+  await push('บันทึก')
+  expect([sent.length, button(edit).getAttribute('aria-disabled'), text().includes('ที่เห็นด้านบนอาจเป็นค่าเก่า')]).toEqual([2, 'true', true])
+  await push(look)
+  expect([button(edit).getAttribute('aria-disabled') === 'true', facts()['ที่เก็บ'], sent.length]).toEqual([false, 'ไม่ทราบ', 2])
+})
+
+test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')], ['503', refused(503, 'busy', 'ระบบไม่ว่าง')], ['a proxy', { status: 404, body: {} }]])('PRD-01/S25 after %s nobody knows, and it is loaded before anything else is sent', async (_, reply) => {
+  await open()
+  await openProduct()
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  replies['/api/products/1/suspend'] = [reply]
+  await push(suspend)
+  expect([sent.length, text().includes('ไม่ทราบว่าบันทึกแล้วหรือยัง')]).toEqual([1, true])
+  expect(document.activeElement).toBe(button(suspend))
+  await push(suspend)
+  expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1)
+  await push(look)
+  expect(document.activeElement?.textContent).toContain('ดูก่อนว่าครั้งก่อนบันทึกแล้วหรือยัง')
+  await push(suspend)
+  expect([sent.length, document.querySelectorAll('[role=dialog]').length]).toEqual([1, 2])
+})
+
+test('PRD-01/S26 a second press while it is sent does nothing', async () => {
+  await open()
+  await openProduct()
+  await push(edit)
+  let release: (() => void) | undefined
+  hold = new Promise((done) => { release = done })
+  const save = button('บันทึก')
+  await act(async () => { save.click(); save.click() })
+  await click(save)
+  release?.()
+  await settle()
+  expect(sent).toHaveLength(1)
+})
+
+test('PRD-01/S27 a shop without products says so, and a search that finds nothing says something else', async () => {
+  products = []
+  await open()
+  expect([text().includes('สาขานี้ยังไม่มีสินค้า'), text().includes('ยังเพิ่มสินค้าจากหน้านี้ไม่ได้'), buttons()]).toEqual([true, true, []])
+  await choose(field('ชนิด'), 'herbal')
+  await settle()
+  expect([text().includes('ไม่พบสินค้าที่ตรงกับ'), text().includes('ยังไม่มีสินค้า')]).toEqual([true, false])
+})
+
+test('PRD-01/S28 the focus goes back to where it was, and nothing is kept outside of the page', async () => {
+  products = [made(1, { canSell: false, cannotSellBecause: ['not_in_shop'], shop: null })]
+  const { client, leave } = await open()
+  const start = location.href
+  await openProduct()
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+  await push(begin)
+  await press('Escape')
+  await settle()
+  expect(document.activeElement).toBe(button(begin))
+  await press('Escape')
+  await settle()
+  expect(document.activeElement).toBe(row('Sommut 1'))
+
+  // After it is sold here it is not in this list any more.
+  await choose(field('สถานะ'), 'not_in_shop')
+  await settle()
+  await openProduct()
+  await push(begin)
+  await push(begin)
+  expect([rows(), document.activeElement?.textContent]).toEqual([[], edit])
+  await press('Escape')
+  await settle()
+  expect(document.activeElement?.textContent).toBe('แสดง 0 รายการ ครบแล้ว')
+  expect([location.href, localStorage.length, sessionStorage.length]).toEqual([start, 0, 0])
+  // The gate throws the rest away with the client: SYS-03/S49.
+  expect(client.getQueryCache().getAll().every(({ queryKey }) => `${String(queryKey[0])}`.startsWith('/api/products'))).toBe(true)
+  await leave()
+  expect(text()).not.toContain('Sommut')
+})
+
+test('PRD-01/S21 a form that is open when the right goes says that nothing was saved', async () => {
+  const page = await open()
+  await openProduct()
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  await page.show(false)
+  expect([document.querySelectorAll('[role=dialog]').length, sent, text().includes('ยังไม่ได้บันทึก')]).toEqual([1, [], true])
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+
+  await page.show(true)
+  await push(edit)
+  await choose(field('ที่เก็บ'), 'B-1')
+  replies = { '/api/products/1/shop': [forbidden], '/api/products/1': [forbidden] }
+  await push('บันทึก')
+  expect([text().includes('ยังไม่ได้บันทึก คุณไม่มีสิทธิ์ทำรายการนี้'), text().includes('ที่คุณพิมพ์ ที่เก็บ: B-1')]).toEqual([true, true])
+})
+
+test.for(['is sent', 'is loaded again'])('PRD-01/S21 what is on its way when the right goes still says what came of it: it %s', async (moment) => {
+  const page = await open()
+  await openProduct()
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  let release: (() => void) | undefined
+  let load: (() => void) | undefined
+  hold = new Promise((done) => { release = done })
+  await push(suspend)
+  late[''] = new Promise((done) => { load = done }) // so the screen is drawn between the two answers
+  if (moment === 'is sent') await page.show(false)
+  expect(text()).not.toContain('ยังไม่ได้บันทึก')
+  release?.()
+  await settle()
+  if (moment !== 'is sent') await page.show(false)
+  expect(text()).not.toContain('ยังไม่ได้บันทึก')
+  load?.()
+  await settle()
+  expect([document.querySelectorAll('[role=dialog]').length, text().includes('ระงับขายแล้ว'), text().includes('ยังไม่ได้บันทึก')]).toEqual([1, true, false])
+})
+
+const stopIt = async () => {
+  await push(suspend)
+  await choose(field('เหตุผล'), 'เหตุผลสมมติ')
+  await push(suspend)
+}
+const status = () => dialog()?.querySelector('[role=region]')?.firstElementChild?.textContent
+
+test('PRD-01/S29 what was stopped never goes back to can be sold when the right goes', async () => {
+  const page = await open()
+  await openProduct()
+  await stopIt()
+  await page.show(false)
+  expect(status()).toBe('ขายไม่ได้ระงับขายในสาขานี้')
+})
+
+test('PRD-01/S29 a row that is not in the list any more says that nobody knows', async () => {
+  const page = await open()
+  replies['/api/products'] = [{ status: 200, body: { products: products.map(rowOf) } }]
+  await choose(field('สถานะ'), 'can_sell')
+  await settle()
+  await openProduct()
+  replies['/api/products'] = [{ status: 200, body: { products: [] } }]
+  await stopIt()
+  await page.show(false)
+  expect([rows(), status()?.includes('ไม่ทราบว่าตอนนี้ขายได้หรือไม่')]).toEqual([[], true])
+})
+
+test('PRD-01/S29 after no answer the list is loaded again, also when nobody looks before closing', async () => {
+  await open()
+  await openProduct()
+  replies['/api/products/1/suspend'] = ['no answer']
+  products[0] = made(1, { canSell: false, cannotSellBecause: ['suspended'], shop: inShop({ version: 2, suspendedBecause: 'เหตุผลสมมติ' }) })
+  await stopIt()
+  await push('ปิด')
+  expect([sent.length, find('tbody').textContent.includes('ระงับขายในสาขานี้')]).toEqual([1, true])
+})
+
+test('PRD-01/S30 a percentage is not per piece, and not a drug is said only when that is sure', async () => {
+  const cream = { code: null, name: 'Made-up substance', strength: '5', strengthUnit: '%', perAmount: null, perUnit: null }
+  products = [
+    made(1, {}, { baseUnit: 'หลอด', ingredientsKnown: 'complete', ingredients: [cream, { ...cream, strengthUnit: 'mg' }] }),
+    made(2, { canSell: false, cannotSellBecause: ['named_like_drug'] }, { kind: 'food', legalClass: null }),
+    made(3, { canSell: false, cannotSellBecause: ['not_confirmed'] }, { kind: 'food', legalClass: null }),
+    made(4, {}, { kind: 'new_kind', legalClass: 'dangerous' }),
+    made(5, {}, { kind: 'new_kind', legalClass: null }),
+  ]
+  await open()
+  const seen: (string | null | undefined)[] = []
+  for (const { id, details: { tradeName } } of products) {
+    await openProduct(tradeName)
+    if (id === 1) expect([...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent)).toEqual(['Made-up substance · 5 % · ไม่อยู่ในทะเบียนตัวยา', 'Made-up substance · 5 mg ต่อ 1 หลอด · ไม่อยู่ในทะเบียนตัวยา'])
+    else seen.push(facts()['ประเภทตามกฎหมาย'])
+    await push('ปิด')
+  }
+  expect(seen).toEqual(['ยังไม่ได้ยืนยันว่าไม่ใช่ยา', 'ยังไม่ได้ยืนยันว่าไม่ใช่ยา', 'ยาอันตราย', 'ไม่ทราบ'])
+})
+
+test('PRD-01/S31 the focus is not lost when something cannot be loaded, also not again', async () => {
+  products = [made(1), made(2), made(3), made(4), made(5)]
+  pageSize = 2
+  await open()
+  replies['/api/products'] = ['no answer']
+  await push('ดูเพิ่ม')
+  expect(document.activeElement?.textContent).toBe('แสดง 2 รายการ ยังมีอีก')
+  await push('ลองใหม่')
+  expect(document.activeElement?.textContent).toBe('แสดง 4 รายการ ยังมีอีก')
+
+  replies['/api/products/1'] = ['no answer', 'no answer']
+  await openProduct()
+  await push(look)
+  expect([text().includes('โหลดรายละเอียดไม่ได้'), dialog()?.contains(document.activeElement)]).toEqual([true, true])
+})
+
+test('PRD-01/S31 the focus is not lost when the list cannot be loaded at all', async () => {
+  replies['/api/products'] = ['no answer', 'no answer']
+  await open()
+  await push('ลองใหม่')
+  expect([text().includes('โหลดรายการสินค้าไม่ได้'), document.activeElement === document.body]).toEqual([true, false])
+})
