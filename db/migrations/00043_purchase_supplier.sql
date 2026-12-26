@@ -107,5 +107,6 @@ grant select, insert, update (retired_at, retired_by, updated_at, updated_by) on
 grant execute on function purchase.name_key(text), purchase.is_expired(date), purchase.license_status(bigint) to pharmaflow_app;
 
 -- +goose Down
+drop function purchase.license_status(bigint); -- it reads a table, and the tables use the other functions
 drop table purchase.supplier_change, purchase.supplier_license, purchase.supplier;
-drop function purchase.keep_old_supplier(), purchase.license_status(bigint), purchase.is_expired(date), purchase.name_key(text);
+drop function purchase.keep_old_supplier(), purchase.is_expired(date), purchase.name_key(text);
