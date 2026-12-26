@@ -79,9 +79,9 @@ func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err e
 		return out, err
 	}
 	out.details = purchaseapi.GoodsReceiptDetails{SupplierId: out.SupplierID, BillNo: out.BillNo, ReceivedOn: known(out.ReceivedOn), DueOn: known(out.DueOn), TaxMode: purchaseapi.TaxMode(out.TaxMode),
-		VatRate: out.VatRate, BillDiscount: out.BillDiscount, Lines: []purchaseapi.GoodsReceiptLine{}}
+		VatRate: out.VatRate, BillDiscount: out.BillDiscount, BillTotal: out.BillTotal, Lines: []purchaseapi.GoodsReceiptLine{}}
 	for _, l := range out.lines {
-		out.details.Lines = append(out.details.Lines, purchaseapi.GoodsReceiptLine{ProductId: l.ProductID, UnitId: l.UnitID, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit, Qty: l.Qty, FreeQty: l.FreeQty, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount,
+		out.details.Lines = append(out.details.Lines, purchaseapi.GoodsReceiptLine{ProductId: l.ProductID, UnitId: l.UnitID, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit, Qty: l.Qty, FreeQty: l.FreeQty, UnitPrice: l.UnitPrice, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount,
 			LotNo: l.LotNo, MadeOn: known(l.MadeOn), ExpiresOn: known(l.ExpiresOn)})
 	}
 	return out, nil
@@ -119,9 +119,11 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 		}
 		out = purchaseapi.GoodsReceipt{Id: id, Version: one.Version, Status: purchaseapi.GoodsReceiptStatus(one.Status), ReceiptNo: one.ReceiptNo, Details: one.details, IsMoneyHidden: !one.showsMoney(who)}
 		if out.IsMoneyHidden {
-			out.Details.BillDiscount = nil
+			out.Details.BillDiscount, out.Details.BillTotal = nil, nil
+			out.Details.Lines = slices.Clone(one.details.Lines) // the checks below still need the amounts
 			for i := range out.Details.Lines {
-				out.Details.Lines[i].LineTotal, out.Details.Lines[i].LineDiscount = nil, nil
+				l := &out.Details.Lines[i]
+				l.UnitPrice, l.LineTotal, l.LineDiscount = nil, nil, nil
 			}
 		}
 		if who.seesCost {
@@ -138,21 +140,31 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			}
 			out.Costs = &costs
 		}
-		state, err := stateOf(ctx, r, one)
-		out.Warnings, out.UnitChanges = state.Warnings, state.UnitChanges
+		state, err := stateOf(ctx, r, one, who)
+		out.Warnings, out.UnitChanges, out.Checks = state.Warnings, state.UnitChanges, state.Checks
 		return err
 	})
 	return out, err
 }
 
 // stateOf is what a screen shows about a receipt beside what was typed.
-func stateOf(ctx context.Context, r db.Reader, one receipt) (out purchaseapi.GoodsReceiptState, err error) {
+func stateOf(ctx context.Context, r db.Reader, one receipt, who receiver) (out purchaseapi.GoodsReceiptState, err error) {
 	out.Version, out.UnitChanges = one.Version, []purchaseapi.GoodsReceiptUnitChange{}
-	if out.Warnings, err = warningsOf(ctx, r, one); err != nil || !one.isDraft() {
+	if out.Warnings, err = warningsOf(ctx, r, one); err != nil {
 		return out, err
 	}
-	all, err := catalog.UnitsOf(ctx, r, productsOf(one.details))
-	out.UnitChanges = append(out.UnitChanges, changedUnits(one.details, all)...)
+	var all []catalog.Unit
+	if one.isDraft() {
+		if all, err = catalog.UnitsOf(ctx, r, productsOf(one.details)); err != nil {
+			return out, err
+		}
+		out.UnitChanges = append(out.UnitChanges, changedUnits(one.details, all)...)
+	}
+	v, err := reviewOf(ctx, r, one, all)
+	if err != nil {
+		return out, err
+	}
+	out.Checks, err = v.shown(ctx, r, who)
 	return out, err
 }
 
@@ -248,7 +260,8 @@ func (s *Service) goodsReceipts(ctx context.Context, who db.Actor, p purchaseapi
 func (s *Service) startReceipt(ctx context.Context, who db.Actor, key [16]byte, d purchaseapi.GoodsReceiptDetails) (out purchaseapi.GoodsReceiptStarted, err error) {
 	wrong := cleanReceipt(&d)
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
+		me, err := lockReceiver(ctx, tx)
+		if err != nil {
 			return err
 		}
 		if err := audit.Do(ctx, tx, receiptStarted, ""); err != nil {
@@ -274,7 +287,7 @@ func (s *Service) startReceipt(ctx context.Context, who db.Actor, key [16]byte, 
 			return err
 		}
 		out.Id, out.Status = id, purchaseapi.GoodsReceiptStatus(one.Status)
-		out.State, err = stateOf(ctx, tx, one)
+		out.State, err = stateOf(ctx, tx, one, me)
 		return err
 	})
 	return out, err
@@ -305,7 +318,7 @@ func (s *Service) changeReceipt(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			}
 		}
-		out, err = stateOf(ctx, tx, now)
+		out, err = stateOf(ctx, tx, now, me)
 		return err
 	})
 	return out, err
@@ -321,14 +334,14 @@ func save(ctx context.Context, tx *db.Tx, id int64, d purchaseapi.GoodsReceiptDe
 	}
 	q, who := purchasedb.New(tx), tx.Actor()
 	if err := q.SaveReceipt(ctx, purchasedb.SaveReceiptParams{Shop: who.Shop, ID: id, Supplier: d.SupplierId, BillNo: d.BillNo, ReceivedOn: d.ReceivedOn, DueOn: d.DueOn, TaxMode: string(d.TaxMode), VatRate: d.VatRate,
-		BillDiscount: d.BillDiscount, By: who.Staff}); err != nil {
+		BillDiscount: d.BillDiscount, BillTotal: d.BillTotal, By: who.Staff}); err != nil {
 		return err
 	}
 	last := int32(0)
 	for _, l := range d.Lines {
 		last++
 		if err := q.SaveReceiptLine(ctx, purchasedb.SaveReceiptLineParams{Receipt: id, Position: last, Product: l.ProductId, Unit: l.UnitId, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit,
-			Qty: l.Qty, FreeQty: l.FreeQty, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount, LotNo: l.LotNo, MadeOn: l.MadeOn, ExpiresOn: l.ExpiresOn, By: who.Staff}); err != nil {
+			Qty: l.Qty, FreeQty: l.FreeQty, UnitPrice: l.UnitPrice, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount, LotNo: l.LotNo, MadeOn: l.MadeOn, ExpiresOn: l.ExpiresOn, By: who.Staff}); err != nil {
 			return err
 		}
 	}
@@ -361,7 +374,8 @@ func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, ve
 }
 
 // confirmReceipt takes the goods into stock in one transaction. Locks: the device, the receipt, its supplier, its products,
-// and then the stock. The supplier, so that of two receipts of one bill the second sees the first.
+// and then the stock. The supplier, so that of two receipts of one bill the second sees the first. The stock before the
+// checks, so that of two receipts of one product the second is compared with the first.
 func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in purchaseapi.GoodsReceiptConfirm) (out purchaseapi.GoodsReceiptConfirmed, err error) {
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		me, err := lockReceiver(ctx, tx)
@@ -404,7 +418,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if len(unseen) > 0 {
 			return problem.New(problem.Conflict, "same_bill", "เลขบิลนี้ของผู้ขายรายนี้รับเข้าแล้วในใบ "+strings.Join(unseen, ", ")+" ตรวจก่อน ถ้าเป็นคนละบิลให้ยืนยันอีกครั้ง")
 		}
-		vat, err := org.VATOf(ctx, tx)
+		if err := stock.Lock(ctx, tx, productsOf(now.details)); err != nil {
+			return err
+		}
+		checks, err := reviewOf(ctx, tx, now, units)
 		if err != nil {
 			return err
 		}
@@ -415,8 +432,11 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err := audit.Do(ctx, tx, receiptConfirmed, ""); err != nil {
 			return err
 		}
+		if err := checks.settle(ctx, tx); err != nil {
+			return err
+		}
 		goods := []stock.Receipt{}
-		for i, cost := range costsOf(now.details, vat) {
+		for i, cost := range costsOf(now.details, checks.vat) {
 			l := now.lines[i]
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, By: who.Staff}); err != nil {
 				return err
@@ -424,7 +444,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			goods = append(goods, stock.Receipt{Ref: fmt.Sprintf("purchase.goods_receipt_line:%d", l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
 				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
 		}
-		if out.ReceiptNo, err = q.ConfirmReceipt(ctx, purchasedb.ConfirmReceiptParams{Shop: who.Shop, ID: id, Device: device, VatRegistered: vat.Registered, VatRate: rateOf(now.details, vat), By: who.Staff}); err != nil {
+		if out.ReceiptNo, err = q.ConfirmReceipt(ctx, purchasedb.ConfirmReceiptParams{Shop: who.Shop, ID: id, Device: device, VatRegistered: checks.vat.Registered, VatRate: rateOf(now.details, checks.vat), By: who.Staff}); err != nil {
 			return err
 		}
 		lots, err := s.stock.Receive(ctx, tx, goods)
@@ -553,6 +573,7 @@ func cleanReceipt(d *purchaseapi.GoodsReceiptDetails) (wrong []problem.Field) {
 	add(d.TaxMode.Valid(), "taxMode", "เลือกแบบภาษีของบิล หรือเลือกไม่ทราบ")
 	add(d.VatRate == nil || d.TaxMode != purchaseapi.TaxNone && *d.VatRate >= 1 && *d.VatRate <= whole, "vatRate", "ใส่อัตรามากกว่า 0 ไม่เกิน 100% เฉพาะบิลที่มี VAT หรือเว้นว่างถ้าไม่ทราบ")
 	money("billDiscount", d.BillDiscount)
+	money("billTotal", d.BillTotal)
 	d.Lines = append([]purchaseapi.GoodsReceiptLine{}, d.Lines...)
 	for i := range d.Lines {
 		l, at := &d.Lines[i], fmt.Sprintf("lines.%d.", i)
@@ -565,6 +586,7 @@ func cleanReceipt(d *purchaseapi.GoodsReceiptDetails) (wrong []problem.Field) {
 		}
 		count(at+"qty", l.Qty)
 		count(at+"freeQty", l.FreeQty)
+		money(at+"unitPrice", l.UnitPrice)
 		money(at+"lineTotal", l.LineTotal)
 		money(at+"lineDiscount", l.LineDiscount)
 		text(at+"lotNo", &l.LotNo, 50)

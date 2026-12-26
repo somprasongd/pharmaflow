@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
@@ -26,6 +27,37 @@ var shopSettings = []knownSetting{
 	{themeKey, themeChanged, "เลือกธีมจากรายการของโปรแกรม", false},
 	{"pharmacist_lock_minutes", pharmacistLockChanged, "ใส่จำนวนเต็ม 1 ถึง 5 นาที ปิดการล็อกจอไม่ได้", true},
 	{"other_lock_minutes", otherLockChanged, "ใส่จำนวนเต็ม 1 ถึง 15 นาที ปิดการล็อกจอไม่ได้", true},
+	{costTimes, costTimesChanged, wrongTimes, false},
+	{markupTimes, markupTimesChanged, wrongTimes, false},
+	{lossTimes, lossTimesChanged, wrongTimes, false},
+	{quantityTimes, quantityTimesChanged, wrongTimes, false},
+}
+
+const (
+	costTimes, markupTimes, lossTimes, quantityTimes = "unusual_cost_times", "unusual_markup_times", "unusual_loss_times", "unusual_quantity_times"
+
+	wrongTimes = "ใส่จำนวนเต็ม 2 ถึง 20 เท่า ปิดการตรวจไม่ได้"
+)
+
+// UnusualTimes is from how many times on something in a goods receipt is unusual in this shop: 2 to 20.
+type UnusualTimes struct {
+	Cost     int64 // against the last time, up or down
+	Markup   int64 // the price above the cost
+	Loss     int64 // the cost above the price
+	Quantity int64 // above the most that came before
+}
+
+func UnusualTimesOf(ctx context.Context, r db.Reader) (t UnusualTimes, err error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{costTimes, markupTimes, lossTimes, quantityTimes})
+	if err != nil {
+		return t, err
+	}
+	for i, to := range []*int64{&t.Cost, &t.Markup, &t.Loss, &t.Quantity} {
+		if *to, err = strconv.ParseInt(rows[i].Value, 10, 64); err != nil {
+			return t, err
+		}
+	}
+	return t, nil
 }
 
 type (

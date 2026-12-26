@@ -494,7 +494,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes or other_lock_minutes. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
@@ -1600,6 +1600,11 @@ export interface GoodsReceiptLine {
   /** @nullable */
   freeQty: number | null;
   /**
+     * Of one of the unit, before lineDiscount. Only to check lineTotal with
+     * @nullable
+     */
+  unitPrice: number | null;
+  /**
      * For all of qty as the bill says, before lineDiscount
      * @nullable
      */
@@ -1655,6 +1660,11 @@ export interface GoodsReceiptDetails {
      * @nullable
      */
   billDiscount: number | null;
+  /**
+     * What the bill says at its end, with VAT. Only to check the lines with
+     * @nullable
+     */
+  billTotal: number | null;
   /** @maxItems 200 */
   lines: GoodsReceiptLine[];
 }
@@ -1706,6 +1716,79 @@ export interface GoodsReceiptUnitChange {
 }
 
 /**
+ * cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal. total: the lines against billTotal, and only of the bill
+ */
+export type GoodsReceiptCheck = typeof GoodsReceiptCheck[keyof typeof GoodsReceiptCheck];
+
+
+export const GoodsReceiptCheck = {
+  CheckCost: 'cost',
+  CheckPrice: 'price',
+  CheckQuantity: 'quantity',
+  CheckUnit: 'unit',
+  CheckAmount: 'amount',
+  CheckTotal: 'total',
+} as const;
+
+export interface GoodsReceiptUnusual {
+  check: GoodsReceiptCheck;
+  /**
+     * The name. Null: nobody yet
+     * @nullable
+     */
+  acceptedBy: string | null;
+  /** @nullable */
+  acceptedAt: string | null;
+}
+
+/**
+ * The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs
+ */
+export interface GoodsReceiptCompared {
+  /**
+     * In satang, for all of lastQty
+     * @nullable
+     */
+  lastCost: number | null;
+  /**
+     * Of the base unit, the last time that it was bought
+     * @nullable
+     */
+  lastQty: number | null;
+  /**
+     * Of the base unit, in the receipt that had most of it
+     * @nullable
+     */
+  mostQty: number | null;
+  /**
+     * What the shop asks for priceFactor of the base unit
+     * @nullable
+     */
+  priceSatang: number | null;
+  /** @nullable */
+  priceFactor: number | null;
+}
+
+export interface GoodsReceiptChecked {
+  /** Send it back to accept what is unusual. It has no meaning of its own. Empty: a confirmed receipt */
+  seen: string;
+  /** Of a confirmed receipt: what somebody accepted */
+  unusual: GoodsReceiptUnusual[];
+  /** Those that cannot be told, because something is not known. Never show them as passed. Empty for a confirmed receipt, which does not keep them */
+  unchecked: GoodsReceiptCheck[];
+  compared?: GoodsReceiptCompared;
+}
+
+/**
+ * What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
+ */
+export interface GoodsReceiptChecks {
+  bill: GoodsReceiptChecked;
+  /** One for each of details.lines */
+  lines: GoodsReceiptChecked[];
+}
+
+/**
  * What a screen needs after saving a draft
  */
 export interface GoodsReceiptState {
@@ -1713,6 +1796,7 @@ export interface GoodsReceiptState {
   version: number;
   warnings: GoodsReceiptWarnings;
   unitChanges: GoodsReceiptUnitChange[];
+  checks: GoodsReceiptChecks;
 }
 
 export interface GoodsReceiptStarted {
@@ -1721,6 +1805,21 @@ export interface GoodsReceiptStarted {
   isNew: boolean;
   status: GoodsReceiptStatus;
   state: GoodsReceiptState;
+}
+
+export interface GoodsReceiptAccept {
+  /** Of GoodsReceipt */
+  version: number;
+  /**
+     * Which of details.lines, from 0. Null: the total of the bill
+     * @nullable
+     */
+  line: number | null;
+  /**
+     * The one of GoodsReceiptChecked that the person saw
+     * @maxLength 100
+     */
+  seen: string;
 }
 
 export interface GoodsReceiptChange {
@@ -1754,13 +1853,14 @@ export interface GoodsReceipt {
      */
   receiptNo: string | null;
   details: GoodsReceiptDetails;
-  /** true: billDiscount, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
+  /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
   isMoneyHidden: boolean;
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
   costs?: (number | null)[];
   warnings: GoodsReceiptWarnings;
   /** Never of one that is confirmed */
   unitChanges: GoodsReceiptUnitChange[];
+  checks: GoodsReceiptChecks;
 }
 
 export interface GoodsReceiptConfirmed {

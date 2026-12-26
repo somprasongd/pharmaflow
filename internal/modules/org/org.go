@@ -45,6 +45,10 @@ var Sentences = map[string]string{
 	themeChanged:          "เปลี่ยนธีมสีของร้าน",
 	pharmacistLockChanged: "เปลี่ยนเวลาล็อกจอของเภสัชกร",
 	otherLockChanged:      "เปลี่ยนเวลาล็อกจอของคนที่ไม่ใช่เภสัชกร",
+	costTimesChanged:      "เปลี่ยนเกณฑ์เตือนทุนต่างจากครั้งก่อน",
+	markupTimesChanged:    "เปลี่ยนเกณฑ์เตือนราคาขายสูงกว่าทุน",
+	lossTimesChanged:      "เปลี่ยนเกณฑ์เตือนทุนสูงกว่าราคาขาย",
+	quantityTimesChanged:  "เปลี่ยนเกณฑ์เตือนจำนวนรับมากกว่าที่เคย",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
 
 	DrugItemDiscount.action(): aboutTopic + "ลดราคายาทีละรายการ",
@@ -88,6 +92,10 @@ const (
 	themeChanged          = "settings.theme_changed"
 	pharmacistLockChanged = "settings.pharmacist_lock_changed"
 	otherLockChanged      = "settings.other_lock_changed"
+	costTimesChanged      = "settings.unusual_cost_changed"
+	markupTimesChanged    = "settings.unusual_markup_changed"
+	lossTimesChanged      = "settings.unusual_loss_changed"
+	quantityTimesChanged  = "settings.unusual_quantity_changed"
 	colorModeChanged      = "settings.color_mode_changed"
 )
 

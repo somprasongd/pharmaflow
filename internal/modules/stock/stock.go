@@ -77,11 +77,17 @@ type line struct {
 	as  Type
 }
 
+// Lock makes others who move these products in this shop wait until the transaction ends. It is for who decides something by
+// what came in before, and then calls Receive.
+func Lock(ctx context.Context, tx *db.Tx, products []int64) error {
+	return stockdb.New(tx).LockProducts(ctx, stockdb.LockProductsParams{Shop: tx.Actor().Shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))})
+}
+
 // begin makes others who move these products in this shop wait, and then reads what the same lines of documents have
 // moved already. So a request that comes twice, even at the same moment, moves nothing twice.
 func begin(ctx context.Context, tx *db.Tx, products []int64, refs []string) (map[line][]stockdb.MovedBeforeRow, error) {
 	q, shop := stockdb.New(tx), tx.Actor().Shop
-	if err := q.LockProducts(ctx, stockdb.LockProductsParams{Shop: shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))}); err != nil {
+	if err := Lock(ctx, tx, products); err != nil {
 		return nil, err
 	}
 	rows, err := q.MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: shop, Refs: refs})

@@ -36,6 +36,7 @@ const (
 	receiptChanged   = "goods_receipt.changed"
 	receiptDiscarded = "goods_receipt.discarded"
 	receiptConfirmed = "goods_receipt.confirmed"
+	receiptAccepted  = "goods_receipt.accepted"
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
@@ -52,6 +53,7 @@ var Sentences = map[string]string{
 	receiptChanged:   "แก้ร่างใบรับ",
 	receiptDiscarded: "ทิ้งร่างใบรับ",
 	receiptConfirmed: "ยืนยันใบรับ",
+	receiptAccepted:  "ยืนยันบรรทัดที่ผิดปกติในร่างใบรับ",
 }
 
 // LicenseStatus is what is known about the licences of a supplier on the Thai day of today.

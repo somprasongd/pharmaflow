@@ -26,6 +26,7 @@ import type {
 import type {
   CreditDaysChange,
   GoodsReceipt,
+  GoodsReceiptAccept,
   GoodsReceiptChange,
   GoodsReceiptConfirm,
   GoodsReceiptConfirmed,
@@ -1636,7 +1637,7 @@ export const getConfirmGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const confirmGoodsReceipt = async (id: number,
@@ -1697,7 +1698,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptConfirm}
 
     /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const useConfirmGoodsReceipt = <TError = ProblemResponse,
@@ -1709,4 +1710,106 @@ export const useConfirmGoodsReceipt = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getConfirmGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type acceptGoodsReceiptLineResponse200 = {
+  data: GoodsReceiptState
+  status: 200
+}
+
+export type acceptGoodsReceiptLineResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type acceptGoodsReceiptLineResponseSuccess = (acceptGoodsReceiptLineResponse200) & {
+  headers: Headers;
+};
+export type acceptGoodsReceiptLineResponseError = (acceptGoodsReceiptLineResponseDefault) & {
+  headers: Headers;
+};
+
+export type acceptGoodsReceiptLineResponse = (acceptGoodsReceiptLineResponseSuccess | acceptGoodsReceiptLineResponseError)
+
+export const getAcceptGoodsReceiptLineUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/accept`
+}
+
+/**
+ * It holds until something that was compared changes. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
+ * @summary Say that everything unusual in one line of a draft, or in the total of its bill, is right
+ */
+export const acceptGoodsReceiptLine = async (id: number,
+    goodsReceiptAccept: GoodsReceiptAccept, options?: RequestInit): Promise<acceptGoodsReceiptLineResponse> => {
+
+  const res = await fetch(getAcceptGoodsReceiptLineUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptAccept)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: acceptGoodsReceiptLineResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as acceptGoodsReceiptLineResponse
+}
+
+
+
+
+
+export const getAcceptGoodsReceiptLineMutationKey = () => ['acceptGoodsReceiptLine'] as const;
+
+export const getAcceptGoodsReceiptLineMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptGoodsReceiptLine>>, TError,AcceptGoodsReceiptLineMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof acceptGoodsReceiptLine>>, TError,AcceptGoodsReceiptLineMutationVariables, TContext> => {
+
+const mutationKey = getAcceptGoodsReceiptLineMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acceptGoodsReceiptLine>>, AcceptGoodsReceiptLineMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  acceptGoodsReceiptLine(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcceptGoodsReceiptLineMutationResult = NonNullable<Awaited<ReturnType<typeof acceptGoodsReceiptLine>>>
+    export type AcceptGoodsReceiptLineMutationBody = GoodsReceiptAccept
+    export type AcceptGoodsReceiptLineMutationError = ProblemResponse
+    export type AcceptGoodsReceiptLineMutationVariables = {id: number;data: GoodsReceiptAccept}
+
+    /**
+ * It holds until something that was compared changes. The version of the draft stays. The same request twice accepts once. 409 changed when the draft, or what it is compared with, is not any more what the person saw: read it again
+ * @summary Say that everything unusual in one line of a draft, or in the total of its bill, is right
+ */
+export const useAcceptGoodsReceiptLine = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptGoodsReceiptLine>>, TError,AcceptGoodsReceiptLineMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof acceptGoodsReceiptLine>>,
+        TError,
+        AcceptGoodsReceiptLineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcceptGoodsReceiptLineMutationOptions(options), queryClient);
     }

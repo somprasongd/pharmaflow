@@ -222,6 +222,10 @@ var shown = map[string]string{
 	"purchase.goods_receipt_line.mfg_date":    "the date on a pack",
 	"purchase.goods_receipt_line.exp_date":    "the date on a pack",
 
+	"purchase.goods_receipt_accepted.receipt_id": "a number",
+	"purchase.goods_receipt_accepted.line_id":    "a number",
+	"purchase.goods_receipt_accepted.kind":       "one of six words. It does not say which way something is unusual, or by how much",
+
 	"stock.lot.product_id": "a number",
 	"stock.lot.lot_no":     "the number on a pack, not about a person",
 	"stock.lot.mfg_date":   "the date on a pack",
@@ -292,6 +296,9 @@ var hidden = map[string]string{
 	"purchase.goods_receipt.bill_discount":      "money, which not everybody may see (BUY-01/S15). A draft is no document yet, and the row of a confirmed one keeps it",
 	"purchase.goods_receipt_line.line_total":    "money, which not everybody may see (BUY-01/S15). A draft is no document yet, and the row of a confirmed one keeps it",
 	"purchase.goods_receipt_line.line_discount": "money, which not everybody may see (BUY-01/S15). A draft is no document yet, and the row of a confirmed one keeps it",
+	"purchase.goods_receipt.bill_total":         "money, which not everybody may see (BUY-01/S15). A draft is no document yet, and the row of a confirmed one keeps it",
+	"purchase.goods_receipt_line.unit_price":    "money, which not everybody may see (BUY-01/S15). A draft is no document yet, and the row of a confirmed one keeps it",
+	"purchase.goods_receipt_accepted.seen":      "it has a cost, which not everybody may see (BUY-02/S13). The server may not change it, and the row of a confirmed receipt keeps it",
 	"purchase.goods_receipt_line.cost_net":      "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
