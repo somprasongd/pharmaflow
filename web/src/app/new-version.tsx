@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/ui/button'
 import { useFocusKept } from '@/ui/use-focus-kept'
+import { write } from './between-tabs'
 import { isOtherVersion } from './page-version'
 
 const minute = 60_000
@@ -9,6 +10,7 @@ const hour = 60
 
 const steps = {
   changing: ['กำลังเปลี่ยนรุ่น', 'แท็บนี้จะโหลดใหม่เองในไม่กี่วินาที'],
+  asking: ['กำลังลองใหม่', 'ใช้งานต่อได้ แท็บนี้ไม่โหลดใหม่เอง'],
   stuck: ['ยังเปลี่ยนรุ่นไม่ได้', 'บันทึกงานที่ค้างในทุกแท็บ แล้วปิดโปรแกรมทุกแท็บแล้วเปิดใหม่ ระหว่างนี้ใช้รุ่นเดิมต่อได้'],
 } as const
 
@@ -21,6 +23,8 @@ export function NewVersion({ children }: { children?: ReactNode }) {
   const [isOther, setOther] = useState(false)
   /** How many times in a row the browser could not keep a version. */
   const [failed, setFailed] = useState(0)
+  /** Loading this page gives another version. Not when it is the kept one, and nothing newer is kept. */
+  const [canLoad, setCanLoad] = useState(true)
   const [isLater, setLater] = useState(false)
   const laterFor = useRef(0)
   const registration = useRef<ServiceWorkerRegistration>(undefined)
@@ -28,7 +32,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
   /** Somebody pressed in this tab. The other tabs may hold unsaved work, and stay as they are. */
   const isMine = useRef(false)
   /** Of the change that somebody pressed for here. Without one there is nothing to say of it. */
-  const [step, setStep] = useState<'changing' | 'stuck'>()
+  const [step, setStep] = useState<keyof typeof steps>()
   const page = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(page)
 
@@ -49,7 +53,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
     const over = new AbortController()
     const { signal } = over
     // The program runs, so the tab is not empty: src/sw.ts may load it again another time.
-    if (workers) sessionStorage.removeItem('pharmaflow-again')
+    write('pharmaflow-again', null, 'sessionStorage')
     let waited = 0
     /** How many times in a row it failed, and how many times to ask again soon. */
     let tries = 0
@@ -57,6 +61,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
     let wasOther = false
     // Without one this page came from the server, and the first worker is no news, also when another tab started it.
     let hadOne = !!workers?.controller
+    const isKeptPage = hadOne
     workers?.addEventListener('controllerchange', () => {
       if (isMine.current) {
         isMine.current = false
@@ -65,18 +70,27 @@ export function NewVersion({ children }: { children?: ReactNode }) {
       setStep(undefined)
       hadOne = true
     }, { signal })
+    const look = () => setCanLoad(!registration.current?.active || (!isKeptPage && tries < 2))
+    const answered = () => setStep((now) => (now === 'asking' ? undefined : now))
     const timer = setInterval(() => {
       if (laterFor.current && !--laterFor.current) setLater(false)
       const isOtherNow = isOtherVersion()
       // The browser gets a minute to find and keep the version of the server.
       setOther(isOtherNow && wasOther && !registration.current?.installing)
+      // The server went back to this version, and there is nothing to keep.
+      if (wasOther && !isOtherNow) setFailed(tries = 0)
+      look()
       if (++waited >= (soon ? 1 : hour)) {
         soon = Math.max(0, soon - 1)
         void ask()
       } else if (isOtherNow && !wasOther) void ask()
       wasOther = isOtherNow
     }, minute)
-    askNow.current = () => { void ask() }
+    askNow.current = async () => {
+      setStep('asking')
+      await ask()
+      if (!registration.current?.installing) answered()
+    }
     void ask()
     return () => {
       over.abort()
@@ -109,12 +123,14 @@ export function NewVersion({ children }: { children?: ReactNode }) {
         // The browser tells of it again when it was there already.
         if (!here.installing || here.installing === next) return
         const it = next = here.installing
-        let isKept = false
+        let isWhole = false
         it.addEventListener('statechange', () => {
-          isKept ||= it.state !== 'redundant'
-          if (isKept) tries = soon = 0
+          isWhole ||= it.state !== 'redundant'
+          if (isWhole) tries = soon = 0
           else fail()
           setFailed(tries)
+          look()
+          answered()
           tell()
         }, { signal })
       }
@@ -142,16 +158,18 @@ export function NewVersion({ children }: { children?: ReactNode }) {
     setLater(true)
   }
 
-  const canChange = isNew || isOther
+  const canChange = isNew || (isOther && canLoad)
+  const [title, words] = step ? steps[step]
+    : canChange ? [isOther ? 'หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์' : 'มีโปรแกรมรุ่นใหม่', 'กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น']
+    : failed > 1 ? ['เก็บโปรแกรมรุ่นใหม่ลงเครื่องนี้ไม่สำเร็จ', 'ใช้รุ่นที่เปิดอยู่ต่อได้ และจะลองใหม่เองทุกชั่วโมง ดูว่าดิสก์ของเครื่องนี้เต็มหรือไม่']
+    : ['หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์', 'ใช้รุ่นที่เปิดอยู่ต่อได้ เครื่องนี้ยังไม่ได้รุ่นของเซิร์ฟเวอร์ และจะลองใหม่เองทุกชั่วโมง']
   return (
     <div className="flex h-dvh flex-col">
-      {(canChange || failed > 1) && !isLater && (
+      {(isNew || isOther || failed > 1) && !isLater && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-3 text-card-foreground">
           <div className="min-w-60 flex-1">
-            <p className="font-display font-semibold">{step ? steps[step][0] : isOther ? 'หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์' : isNew ? 'มีโปรแกรมรุ่นใหม่' : 'เก็บโปรแกรมรุ่นใหม่ลงเครื่องนี้ไม่สำเร็จ'}</p>
-            <p>{step ? steps[step][1] : canChange
-              ? 'กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น'
-              : 'เครื่องนี้ยังใช้รุ่นเดิม และจะลองใหม่เองทุกชั่วโมง ดูว่าดิสก์ของเครื่องนี้เต็มหรือไม่'}</p>
+            <p className="font-display font-semibold">{title}</p>
+            <p>{words}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {canChange ? <Button onClick={change}>เปลี่ยนรุ่น</Button> : <Button onClick={() => askNow.current()}>ลองใหม่</Button>}
@@ -159,7 +177,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
           </div>
         </div>
       )}
-      <div ref={page} tabIndex={-1} className="min-h-0 flex-1 overflow-auto -outline-offset-2">{children}</div>
+      <div ref={page} tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto -outline-offset-2">{children}</div>
     </div>
   )
 }

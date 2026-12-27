@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -46,19 +48,29 @@ func worker(web fs.FS) fiber.Handler {
 	}
 }
 
-// pageVersion is how a page says which one it is, and the server which one it has.
-const pageVersion = "X-Page-Version"
+const (
+	pageVersion = "X-Page-Version" // how a page says which one it is, and the server which one it has
+	mostLines   = 3                // in the log, of a device in an hour
+)
 
 var versionInPage = regexp.MustCompile(`<meta name="version" content="([A-Za-z0-9_-]{16})"`)
 
 type webPage struct {
 	version func() string // empty when it is not known
 	mu      sync.Mutex
-	others  map[int64]string // the last version that a device had and the server has not
+	others  map[int64]others
+}
+
+// others are the last versions that a device had and the server has not.
+type others struct {
+	versions [mostLines]string
+	next     int
+	since    time.Time
+	lines    int // in the hour after since
 }
 
 func pageOf(web fs.FS) *webPage {
-	return &webPage{others: map[int64]string{}, version: sync.OnceValue(func() string {
+	return &webPage{others: map[int64]others{}, version: sync.OnceValue(func() string {
 		page, _ := fs.ReadFile(web, "index.html")
 		if found := versionInPage.FindSubmatch(page); found != nil {
 			return string(found[1])
@@ -74,24 +86,39 @@ func (p *webPage) tell(c fiber.Ctx) error {
 	return c.Next()
 }
 
-// compare writes down once which device has a page of another version. Nothing is refused for it: bills of an old page
+// compare writes down which device has a page of another version. Nothing is refused for it: bills of an old page
 // must always arrive (docs/design/10 section 7).
 func (p *webPage) compare(who signIn) signIn {
 	return func(c fiber.Ctx) (org.Session, bool, error) {
 		at, ok, err := who(c)
-		if theirs := c.Get(pageVersion); ok && err == nil && theirs != "" && p.version() != "" && theirs != p.version() && p.isNew(at.Device, theirs) {
+		if theirs := c.Get(pageVersion); ok && err == nil && theirs != "" && p.version() != "" && theirs != p.version() && p.isNew(at.Device, theirs, time.Now()) {
 			log.Warn(c.Context(), "a device has a page of another version", log.Device(at.Device), log.Page(theirs))
 		}
 		return at, ok, err
 	}
 }
 
-func (p *webPage) isNew(device int64, version string) bool {
+// isNew keeps the log short: one line for each version of a device, and in an hour not more than mostLines of a device.
+// A version that came too late for that is told when the hour is over, for the page goes on saying it.
+func (p *webPage) isNew(device int64, version string, now time.Time) bool {
+	if len(version) != 16 {
+		version = "unknown" // as the log says
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.others[device] == version {
+	at := p.others[device]
+	if slices.Contains(at.versions[:], version) {
 		return false
 	}
-	p.others[device] = strings.Clone(version) // the library uses its memory again
+	if now.Sub(at.since) >= time.Hour {
+		at.since, at.lines = now, 0
+	}
+	if at.lines == mostLines {
+		return false
+	}
+	at.versions[at.next] = strings.Clone(version) // the library uses its memory again
+	at.next = (at.next + 1) % mostLines
+	at.lines++
+	p.others[device] = at
 	return true
 }

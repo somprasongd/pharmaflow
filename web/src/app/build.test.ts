@@ -41,6 +41,11 @@ test('OFF-01/S14 fonts and pictures have their own hash as name, so that the wor
   for (const file of files) if (file.type === 'asset' && !file.fileName.endsWith('.css')) expect(file.fileName).toContain(`-${createHash('sha256').update(file.source).digest('base64url')}.`)
 })
 
+test('OFF-01/S19 the program tells its version with every request', () => {
+  // Only what main.tsx calls gets into the build.
+  expect(output.filter((file) => file.fileName !== 'sw.js').map(textOf).join('')).toContain('X-Page-Version')
+})
+
 test('OFF-01/S19 the page says its version', () => {
   const page = output.filter((file) => file.fileName === 'index.html').map(textOf).join('')
   expect(page).toMatch(/<meta name="version" content="[\w-]{16}"/)

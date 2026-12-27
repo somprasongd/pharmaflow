@@ -459,21 +459,36 @@ test.each([['has it no more', () => { server = filesOf(2) }], ['does not answer'
 })
 
 /** A tab that runs what it gets for its script. */
-function tabWith() {
+function tabWith(isRefused = false) {
   const reload = vi.fn()
   const session = new Map<string, string>()
-  const storage = { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value) }
-  return { reload, session, run: (script: unknown, readyState = 'interactive') => new Function('document', 'location', 'sessionStorage', String(script))({ readyState }, { reload }, storage) }
+  const refuse = () => { if (isRefused) throw new DOMException('no', 'SecurityError') }
+  const storage = { getItem: (key: string) => { refuse(); return session.get(key) ?? null }, setItem: (key: string, value: string) => { refuse(); session.set(key, value) } }
+  const body = { textContent: '' }
+  return { reload, session, body, run: (script: unknown, readyState = 'interactive') => new Function('document', 'location', 'sessionStorage', String(script))({ readyState, body }, { reload }, storage) }
 }
 
 test('OFF-01/S25 the server gives pages of two versions in turn, and the script of neither: the tab is loaded again once, and again only after the program ran', async () => {
   start(filesOf(3))
   const it = await using(3)
-  const { run, reload, session } = tabWith()
+  const { run, reload, session, body } = tabWith()
   const load = async (version: number) => run(await it.get(`/assets/app-${version}.js`, { destination: 'script' }))
   for (const version of [1, 2, 1, 2, 4]) await load(version)
   expect(reload).toHaveBeenCalledTimes(1)
   session.delete('pharmaflow-again')
   await load(2)
   expect(reload).toHaveBeenCalledTimes(2)
+  // The program ran, and the script that it was loaded again for is gone once more.
+  session.delete('pharmaflow-again')
+  await load(2)
+  expect(reload).toHaveBeenCalledTimes(2)
+  expect(body.textContent).toContain('โหลดหน้านี้ใหม่')
+})
+
+test('OFF-01/S25 the browser keeps nothing for a tab: it is not loaded again, and says so instead of staying empty', async () => {
+  start(filesOf(3))
+  const it = await using(3)
+  const { run, reload, body } = tabWith(true)
+  run(await it.get('/assets/app-1.js', { destination: 'script' }))
+  expect([reload.mock.calls.length, body.textContent]).toEqual([0, expect.stringContaining('โหลดหน้านี้ใหม่')])
 })

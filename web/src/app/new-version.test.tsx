@@ -200,7 +200,9 @@ async function talksTo(theirs: string) {
   expect(sent.map((each) => [each.get('X-Page-Version'), each.get('Content-Type')])).toEqual([['one', 'application/json'], [null, null]])
 }
 
-test('OFF-01/S19 the server has another version: it is asked for at once, and told when it does not come', async () => {
+const buttons = () => [...document.querySelectorAll('button')].map((each) => each.textContent)
+
+test('OFF-01/S19 the server has another version: it is asked for within a minute, and told when it does not come', async () => {
   slowly()
   await mount(<NewVersion />)
   await talksTo('zero')
@@ -209,21 +211,65 @@ test('OFF-01/S19 the server has another version: it is asked for at once, and to
   await minutes(1)
   expect(here.update).toHaveBeenCalledTimes(1)
   expect(text()).toContain('หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์')
-  await push('เปลี่ยนรุ่น')
-  expect(reload).toHaveBeenCalledTimes(1)
+  // This page is the kept one, and loading would give it once more.
+  expect(buttons()).toEqual(['ลองใหม่', 'ไว้ก่อน'])
+  await push('ลองใหม่')
+  expect([here.update.mock.calls.length, reload.mock.calls.length]).toEqual([2, 0])
   await talksTo('one')
   await minutes(1)
   expect(text()).toBe('')
 })
 
-test('OFF-01/S19 also where the browser keeps nothing', async () => {
+test.each([['the browser keeps nothing', () => { vi.stubGlobal('navigator', {}) }], ['this page came from the server', () => { workers.controller = null }]])('OFF-01/S19 %s: loading gives the version of the server', async (_what, change) => {
   slowly()
-  vi.stubGlobal('navigator', {})
+  change()
   await mount(<NewVersion />)
   await talksTo('two')
   await minutes(2)
   expect(text()).toContain('หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์')
+  await push('เปลี่ยนรุ่น')
+  expect(reload).toHaveBeenCalledTimes(1)
   await talksTo('one')
+})
+
+test.each(['first', 'last'])('OFF-01/S18 the version of the server cannot be kept, and that it is another one is known %s: the disk is named and no button loads the same page', async (known) => {
+  slowly()
+  await mount(<NewVersion />)
+  const fails = async () => { await here.finds('redundant'); await minutes(1) }
+  if (known === 'first') { await talksTo('two'); await minutes(2) }
+  for (let i = 0; i < 2; i++) await fails()
+  if (known === 'last') await talksTo('two')
+  for (let i = 0; i < 3; i++) {
+    await minutes(1)
+    expect([text(), buttons()]).toEqual([expect.stringContaining('ดิสก์'), ['ลองใหม่', 'ไว้ก่อน']])
+  }
+  const asked = here.update.mock.calls.length
+  await push('ลองใหม่')
+  expect([here.update.mock.calls.length, reload.mock.calls.length]).toEqual([asked + 1, 0])
+  await here.finds()
+  await push('เปลี่ยนรุ่น')
+  await takesOver()
+  expect(reload).toHaveBeenCalledTimes(1)
+  await talksTo('one')
+})
+
+test('OFF-01/S18 the server goes back to the version that is here: nothing is left to keep, and nothing is told', async () => {
+  slowly()
+  await mount(<NewVersion />)
+  await talksTo('two')
+  await minutes(1)
+  await here.finds('redundant')
+  await here.finds('redundant')
+  expect(text()).toContain('ดิสก์')
+  await talksTo('one')
+  await minutes(1)
+  expect(text()).toBe('')
+})
+
+test('OFF-01/S25 a browser that keeps nothing for a tab still opens the program', async () => {
+  vi.stubGlobal('sessionStorage', { removeItem: () => { throw new DOMException('no', 'SecurityError') } })
+  await mount(<NewVersion>the program</NewVersion>)
+  expect(text()).toBe('the program')
 })
 
 test('OFF-01/S22 the program has the message, also before anybody signed in, and later leaves the focus in the page', async () => {

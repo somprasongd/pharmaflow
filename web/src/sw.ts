@@ -146,8 +146,17 @@ async function open(request: Request) {
 async function script(request: Request, path: string) {
   const answer = await fetch(request).catch(() => undefined)
   if (answer?.ok) return answer
-  const code = `const [again, last] = ['pharmaflow-again', 'pharmaflow-again-for'], seen = sessionStorage
-if (document.readyState !== 'complete' && !seen.getItem(again) && seen.getItem(last) !== '${path}') { seen.setItem(again, 'yes'); seen.setItem(last, '${path}'); location.reload() }`
+  // A browser that remembers nothing for the tab does not load it again: nothing would end that.
+  const code = `if (document.readyState !== 'complete') {
+  const [again, last] = ['pharmaflow-again', 'pharmaflow-again-for']
+  let isFirst = false
+  try {
+    isFirst = !sessionStorage.getItem(again) && sessionStorage.getItem(last) !== '${path}'
+    if (isFirst) for (const key of [again, last]) sessionStorage.setItem(key, '${path}')
+  } catch { isFirst = false }
+  if (isFirst) location.reload()
+  else document.body.textContent = 'เปิดหน้าเว็บไม่ได้ ดูว่าเซิร์ฟเวอร์เปิดอยู่ แล้วโหลดหน้านี้ใหม่'
+}`
   return new Response(code, { headers: { ...PAGE_HEADERS, 'Content-Type': types.js! } })
 }
 
