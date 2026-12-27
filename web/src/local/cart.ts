@@ -1,4 +1,4 @@
-import { priceLine, takeLots, type LineToPrice, type LotInShop, type PickedLot, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots } from '@pharmaflow/rules'
+import { priceLines, takeLots, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots } from '@pharmaflow/rules'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -129,7 +129,9 @@ export function setPrice(cart: Cart, around: Around, key: number, how: LineDisco
     if (!isLineDiscount(how)) return refuse(now, 'discount_wrong')
     const here = lookAt(around, line.productId)
     if (!here || !unitOf(here, line)) return refuse(now, 'not_here')
-    if ((overrideOf(how, toPrice(here, line)) ?? 0) < 1) return refuse(now, 'discount_wrong')
+    const same = now.lines.filter((l) => l.productId === line.productId && l.unitId === line.unitId)
+    const normal = priceLines(same.map((l) => toPrice(here, l)))[same.indexOf(line)]!
+    if ((overrideOf(how, normal, line.quantity) ?? 0) < 1) return refuse(now, 'discount_wrong')
     return change(now, line, { given: givenBy(now, how) })
   })
 }
@@ -228,18 +230,20 @@ export function lotsFor(lots: readonly LotInShop[], products: ReadonlySet<number
 }
 
 /** For the rules. Customers are not here yet, so nobody is a member. */
-export function toPrice(seen: Seen, line: CartLine): LineToPrice {
+export function toPrice(seen: Seen, line: CartLine): LineOfBill {
   const { retiredAt, prices } = unitOf(seen, line)!
-  return { product: seen.product, unitRetiredAt: retiredAt, prices, quantity: line.quantity, isMember: false, drugBulkPrice: seen.topics.drugBulkPrice, at: seen.at }
+  return { productId: line.productId, unitId: line.unitId, product: seen.product, unitRetiredAt: retiredAt, prices, quantity: line.quantity, isMember: false, drugBulkPrice: seen.topics.drugBulkPrice, at: seen.at }
 }
 
-/** The price for one that the rules take. It is rounded up, so nobody gives more than was asked. null: there is no such price. */
-export function overrideOf(how: LineDiscount | undefined, line: LineToPrice): number | null {
+/**
+ * The price for one that the rules take. It is rounded up, so nobody gives more than was asked. normal: what the line costs
+ * among the others of the bill, for so many. null: there is no such price.
+ */
+export function overrideOf(how: LineDiscount | undefined, { totalSatang }: PricedLine, of: number): number | null {
   if (!how) return null
   if ('price' in how) return how.price
-  const { totalSatang } = priceLine(line)
   if (totalSatang === null) return null
-  const [total, whole, quantity] = [BigInt(totalSatang), 10_000n, BigInt(line.quantity)]
+  const [total, whole, quantity] = [BigInt(totalSatang), 10_000n, BigInt(of)]
   const left = 'share' in how ? total * (whole - BigInt(how.share)) : (total - BigInt(how.off)) * whole
   const each = left <= 0n ? 0n : (left + whole * quantity - 1n) / (whole * quantity)
   return each * quantity < total ? Number(each) : null // rounded up it may be no less than the normal price
