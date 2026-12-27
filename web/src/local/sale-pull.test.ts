@@ -348,6 +348,16 @@ test('OFF-01/S62 a net that comes and goes asks once, a minute after the last ti
   expect(server).toHaveBeenCalledTimes(3) // however often it came
   online()
   await until(4)
+  // The round of five minutes comes first, and does for what waits.
+  vi.advanceTimersByTime(140_000)
+  online()
+  await until(5)
+  online()
+  vi.advanceTimersByTime(32_000)
+  await until(6)
+  vi.advanceTimersByTime(50_000)
+  await new Promise((done) => setImmediate(done))
+  expect(server).toHaveBeenCalledTimes(6)
   online()
   its.stop()
   expect(vi.getTimerCount()).toBe(0)

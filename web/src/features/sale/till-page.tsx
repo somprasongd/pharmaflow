@@ -1,14 +1,15 @@
+import { X } from 'lucide-react'
 import { useEffect, useReducer, useState } from 'react'
-import { saleClock } from '@/local/clock'
+import { saleClock, thaiDay } from '@/local/clock'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
-import { Button } from '@/ui/button'
-import { formatDate, formatDateTime } from '@/ui/dates'
+import { Button, IconButton } from '@/ui/button'
+import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { SalePage } from './sale-page'
-import { notesOf, whyNothing, type Told } from './till-words'
+import { notesOf, timeOf, whyNothing, type Told } from './till-words'
 import type { SaleInput } from './use-sale'
 
 /** Nothing on this device knows them yet (issue 56), so it says so, and the gates stop the bill. */
@@ -28,25 +29,37 @@ function useSaleData(shopId: number) {
   const [, look] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const opened = openStore()
-    const hear = (time: number) => { clock.hear(time); setHeard(true) }
+    const hear = (time: number) => { if (clock.hear(time)) setHeard(true) }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
     return () => { stop(); clearInterval(timer); clearTimeout(late); opened.db.close() }
   }, [clock, shopId])
-  return { held, clock, isHeard, isLate }
+  return { held, clock, isHeard, isLate, look }
 }
 
+const lostBill = 'บิลที่ขายค้างอยู่เริ่มใหม่'
 type TillPageProps = Pick<SaleInput, 'person' | 'billId' | 'staffName'> & { /** Of whoever is signed in. */ shopId: number }
 
 /** The page to sell on, with the data that this device keeps. As high as what it is in. */
 export function TillPage(props: TillPageProps) {
   // To ask at once is to begin anew, which is offered only while there is no set, and so no bill.
   const [round, ask] = useReducer((n: number) => n + 1, 0)
-  return <Till key={`${props.shopId} ${round}`} {...props} onAsk={ask} />
+  const [gone, setGone] = useState(0)
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {gone > 0 && (
+        <div className="flex shrink-0 items-start gap-1 p-2">
+          <div className="min-w-0 flex-1"><Notice kind="warn" title={lostBill}>ของ {gone} รายการในบิลเดิมยังไม่ได้ขาย เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Notice></div>
+          <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => setGone(0)}><X className="size-5" /></IconButton>
+        </div>
+      )}
+      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${round}`} {...props} onAsk={ask} onGone={setGone} /></div>
+    </div>
+  )
 }
 
-function Till({ shopId, onAsk, ...sale }: TillPageProps & { onAsk: () => void }) {
-  const { held, clock, isHeard, isLate } = useSaleData(shopId)
+function Till({ shopId, onAsk, onGone, ...sale }: TillPageProps & { onAsk: () => void; onGone: (lines: number) => void }) {
+  const { held, clock, isHeard, isLate, look } = useSaleData(shopId)
   const [isSure, setSure] = useState(false)
   const { set } = held
   const notes = set ? notesOf(held, clock) : []
@@ -57,8 +70,8 @@ function Till({ shopId, onAsk, ...sale }: TillPageProps & { onAsk: () => void })
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} /></div>
-          : isHeard || isSure ? <SalePage {...sale} set={set} shop={shop} clock={clock} />
-            : (held.pull || isLate) && <SureOfDay at={clock.peek()} onSure={() => setSure(true)} />}
+          : isHeard || isSure ? <SalePage key={set.deviceId} {...sale} onGone={onGone} set={set} shop={shop} clock={clock} />
+            : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
       </div>
     </div>
   )
@@ -72,15 +85,23 @@ function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk }: { told: 
   )
 }
 
+/** The clock may have been set since the page showed the day. And the server has been past the time of the data already. */
+const isDay = (at: number, day: string, least: number) => at >= least && thaiDay(at) === day
+
 /** Without the server nobody but the people here can tell whether the day is right. What expired and what it costs depend on it. */
-function SureOfDay({ at, onSure }: { at: number; onSure: () => void }) {
-  const now = new Date(at).toISOString()
+function SureOfDay({ at, least, onSure }: { at: number; least: number; onSure: (day: string) => void }) {
+  const guard = useScanGuard()
+  if (at < least) return (
+    <div className="mx-auto max-w-[36rem] p-4">
+      <Notice kind="block" title="นาฬิกาของเครื่องนี้อยู่ก่อนเวลาของข้อมูลขาย">เครื่องนี้บอก {timeOf(at)} แต่ข้อมูลขายได้จากเซิร์ฟเวอร์เมื่อ {timeOf(least)} เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรงแล้วรอสักครู่ ถ้าเครื่องนี้ถูก ต้องต่อกับเซิร์ฟเวอร์ก่อนจึงขายได้</Notice>
+    </div>
+  )
   return (
-    <div {...useScanGuard()} className="mx-auto flex max-w-[36rem] flex-col items-start gap-3 p-4">
-      <h1 className="text-2xl font-semibold">วันนี้วันที่ {formatDate(now)} ใช่ไหม</h1>
-      <p>ยังไม่ได้เวลาจากเซิร์ฟเวอร์ โปรแกรมจะใช้เวลา {formatDateTime(now)} ดูว่าของใดหมดอายุและใช้ราคาใด</p>
+    <div {...guard} className="mx-auto flex max-w-[36rem] flex-col items-start gap-3 p-4">
+      <h1 className="text-2xl font-semibold">วันนี้วันที่ {formatDate(thaiDay(at))} ใช่ไหม</h1>
+      <p>ยังไม่ได้เวลาจากเซิร์ฟเวอร์ โปรแกรมจะใช้เวลา {timeOf(at)} ดูว่าของใดหมดอายุและใช้ราคาใด</p>
       <p>ถ้าไม่ใช่ อย่าเพิ่งขาย ให้ตั้งวันและเวลาของเครื่องนี้ให้ถูก แล้วรอให้วันที่ในหน้านี้เปลี่ยน ถ้าไม่เปลี่ยน ต้องต่อกับเซิร์ฟเวอร์ก่อน</p>
-      <Button variant="action" onClick={onSure}>ใช่ เปิดหน้าขาย</Button>
+      <Button variant="action" onClick={() => onSure(thaiDay(at))}>ใช่ เปิดหน้าขาย</Button>
     </div>
   )
 }

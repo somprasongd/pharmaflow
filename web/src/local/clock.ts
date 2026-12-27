@@ -56,9 +56,9 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
   }
   /** What now() would say. Nothing is kept of it, so when somebody sees that it is wrong, the clock can still be put right. */
   const peek = () => reckon().at
-  /** Only a time that the server has just said, not one that was kept with the data. */
+  /** Only a time that the server has just said, not one that was kept with the data. False: it cannot be right, and counts as none. */
   function hear(server: number) {
-    if (!isTime(server)) return
+    if (!isTime(server)) return false
     const { used, floor, turn, server: said } = read()
     latest = Math.max(latest, said)
     back = latest - server
@@ -66,6 +66,7 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     // So far ahead only a wrong clock of the device was, and the time may go back this once.
     write({ server, turn: turn + 1, off: ahead, used: server, floor: before > server + limit ? 0 : before, ahead })
     last = { turn: turn + 1, at: server, tick: ticks() }
+    return true
   }
   /** What to tell the people. slow and fast: until the server says a time again, so also when somebody has put the clock right
    *  since. unsure: it was set back, and nobody can tell which time is right. */
@@ -77,6 +78,12 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     if (setBack > limit) return { is: 'unsure', byMs: setBack }
     return kept.off > limit ? { is: 'fast', byMs: kept.off } : null
   }
+  /** For when it is off: what this device and the server said when the server answered last, or this device now when that is even
+   *  before it. Nobody here can tell which of them is right. */
+  function bothSaid() {
+    const { server, off: ahead } = read()
+    return { here: Math.min(server + ahead, device() < server - limit ? device() : Infinity), server }
+  }
   /** Since the server said a time. Null: it never did, or the clock was set back since. */
   function silence() {
     const kept = read()
@@ -85,5 +92,5 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
   }
   /** How far the time of the server went back while this page was open, or since the page before. Until it is past it again. */
   const wentBack = () => (back > limit ? back : null)
-  return { now, peek, hear, off, silence, wentBack }
+  return { now, peek, hear, off, bothSaid, silence, wentBack }
 }

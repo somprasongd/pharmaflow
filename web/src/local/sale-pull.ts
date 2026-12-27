@@ -126,6 +126,9 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
   /** One after the other. The net may come back while a request still waits on the one before, so then it asks once more. */
   async function turn() {
     isWanted = true
+    // This does for the one that waits, too.
+    clearTimeout(soon)
+    soon = undefined
     if (isGoing) return
     isGoing = true
     try { while (isWanted && !signal.aborted) { isWanted = false; await pull() } } finally { isGoing = false }
@@ -134,7 +137,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
   function back() {
     const left = held.set ? askedAt + wait - performance.now() : 0
     if (left <= 0) return void turn()
-    soon ??= setTimeout(() => { soon = undefined; void turn() }, left)
+    soon ??= setTimeout(() => void turn(), left)
   }
 
   say({})

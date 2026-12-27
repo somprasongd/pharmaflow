@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
@@ -13,7 +13,7 @@ import { useSale, type SaleInput, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage(props: SaleInput) {
+export function SalePage({ onGone, ...props }: SaleInput & { /** The page went away with a bill of this many lines, which nobody has any more. */ onGone?: (lines: number) => void }) {
   const sale = useSale(props)
   const { cart, said, troubles, result, around } = sale
   const search = useRef<HTMLInputElement>(null)
@@ -21,6 +21,8 @@ export function SalePage(props: SaleInput) {
   const goBack = () => search.current?.focus()
 
   useScans(search, sale.takeScan)
+  const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
+  useEffect(() => () => tellGone(), [])
 
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0

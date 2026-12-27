@@ -1,11 +1,14 @@
 import type { saleClock } from '@/local/clock'
 import type { Held } from '@/local/sale-pull'
+import { formatDateTime } from '@/ui/dates'
 import { UNKNOWN } from '@/ui/unknown'
 
 // What the page to sell on says of the data that it sells from, and of the time (test/scenarios/OFF-01.md, from S57 on).
 
 /** can: what somebody may press. ask: ask the server now. load: load the page again. */
 export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' }
+
+export const timeOf = (at: number) => formatDateTime(new Date(at).toISOString())
 
 export function howLong(ms: number) {
   const minutes = Math.round(ms / 60_000)
@@ -41,11 +44,15 @@ export function whyNothing(held: Held): Told {
   const kept = store?.is === 'other' ? 'ข้อมูลขายในเครื่องนี้เป็นของสาขาอื่น' : store?.is === 'broken' ? 'ข้อมูลขายในเครื่องนี้ไม่ครบ' : null
   if (pull?.is === 'signed_out') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ให้เจ้าของเข้าใช้ร้านก่อน', can: 'ask' }
   if (pull?.is === 'no_answer') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'ติดต่อเซิร์ฟเวอร์ไม่ได้ จึงดึงข้อมูลของสาขานี้ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่', can: 'ask' }
+  // It answered, and there is still nothing: that does not come right by waiting.
+  if (pull?.is === 'saved' && store?.is === 'other') return { kind: 'block', title: 'เครื่องนี้เข้าใช้อีกสาขาอยู่', text: 'หน้านี้เป็นของสาขาอื่น จึงขายไม่ได้ ให้เปิดหน้าขายของสาขาที่เข้าใช้อยู่ หรือให้เจ้าของเข้าใช้สาขานี้ที่เครื่องนี้แล้วกดลองใหม่', can: 'ask' }
+  if (pull?.is === 'refused') return { kind: 'block', title: kept ?? 'ได้ข้อมูลขายที่ขัดกับแท็บอื่น', text: 'อาจมีแท็บอื่นเพิ่งเปลี่ยนสาขาหรือเครื่อง ให้ปิดแท็บอื่นของโปรแกรมนี้แล้วกดลองใหม่', can: 'ask' }
+  if (pull) return { kind: 'unknown', title: kept ?? 'กำลังเปิดข้อมูลขาย', text: 'ได้คำตอบจากเซิร์ฟเวอร์แล้ว ถ้าหน้าขายยังไม่เปิด ให้กดลองใหม่', can: 'ask' }
   return { kind: 'unknown', title: kept ?? 'กำลังดึงข้อมูลขายครั้งแรก', text: `${kept ? 'กำลังดึงข้อมูลของสาขานี้ใหม่' : 'ร้านที่มีสินค้ามากอาจใช้เวลาหลายนาที'} เสร็จแล้วหน้าขายจะเปิดเอง` }
 }
 
 /** What whoever sells should know while the page goes on. */
-export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'silence' | 'wentBack'>): Told[] {
+export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'bothSaid' | 'silence' | 'wentBack'>): Told[] {
   const { store, pull } = held
   const all: Told[] = []
   const warn = (title: string, text: string, can?: Told['can']) => all.push({ kind: 'warn', title, text, can })
@@ -64,10 +71,12 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   if (wrong) warn(`${wrong.title} ขายจากข้อมูลเดิมได้`, `จบบิลนี้ก่อน · ${wrong.text}`, failed ? undefined : wrong.can)
 
   const [off, back] = [clock.off(), clock.wentBack()]
-  // Then the clock of this device may be the right one.
-  if (off?.is === 'fast' && back === null) warn('นาฬิกาของเครื่องนี้เร็วไป', `เร็วกว่าเซิร์ฟเวอร์ ${howLong(off.byMs)} ของที่ยังไม่หมดอายุอาจขายไม่ได้ และราคาใหม่อาจเริ่มก่อนเวลา ให้ตั้งวันและเวลาของเครื่องให้ตรง`)
-  if (off?.is === 'slow') warn('นาฬิกาของเครื่องนี้ช้าไป', `ช้ากว่าที่ควรราว ${howLong(off.byMs)} โปรแกรมใช้เวลาที่เดินต่อจากเซิร์ฟเวอร์แทน ให้ตั้งวันและเวลาของเครื่องให้ตรง`)
   if (off?.is === 'unsure') warn('นาฬิกาของเครื่องนี้ถูกตั้งถอย', `ถอยไปราว ${howLong(off.byMs)} จึงไม่รู้ว่าเวลาใดถูก โปรแกรมใช้เวลาล่าสุดที่เคยใช้ไปก่อน ให้ตั้งวันและเวลาของเครื่องให้ตรง แล้วต่อกับเซิร์ฟเวอร์`)
+  else if (off) {
+    // Whoever sets this one by a server that is wrong sells what has expired.
+    const { here, server } = clock.bothSaid()
+    warn(`นาฬิกาของเครื่องนี้${off.is === 'fast' ? 'เร็ว' : 'ช้า'}กว่าเซิร์ฟเวอร์`, `ต่างกัน ${howLong(off.byMs)} เครื่องนี้บอก ${timeOf(here)} เซิร์ฟเวอร์บอก ${timeOf(server)} เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรง ถ้าเซิร์ฟเวอร์ผิด อย่าตั้งเครื่องนี้ตาม ให้แจ้งเจ้าของร้าน`)
+  }
   if (back !== null) warn('เวลาของเซิร์ฟเวอร์ถอยหลัง', `ถอยไป ${howLong(back)} จากที่เคยบอก ให้เจ้าของดูวันและเวลาของเครื่องเซิร์ฟเวอร์ก่อน แล้วจึงดูของเครื่องนี้`)
   return all
 }

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { every, type Held } from '@/local/sale-pull'
+import { formatDateTime } from '@/ui/dates'
 import { choose, click, find, mount, scan } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { whyNothing } from './till-words'
@@ -42,6 +43,7 @@ const button = (name: string) => [...document.querySelectorAll('button')].find((
 const pass = (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
 const canSell = () => !!document.querySelector('[role=combobox]')
 const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const clockAt = (by: number) => formatDateTime(new Date(server.time() + by).toISOString())
 const titles = () => find('p.sr-only').textContent
 /** Opens the page while the server answers, closes it, and lets the server go down. */
 async function openedBefore() {
@@ -131,9 +133,12 @@ test('OFF-01/S58 every reason has its own words', () => {
     {}, { pull: { is: 'no_answer' } }, { pull: { is: 'signed_out' } }, { store: { is: 'other' }, pull: { is: 'no_answer' } }, { store: { is: 'broken' } }, { pull: failed('no_room') }, { store: failed('storage') }, { store: failed('no_answer') }, { store: failed('newer_page') },
     { pull: { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.lotCount' }] } }, { pull: { is: 'revoked', left: null } }, { pull: { is: 'revoked', left: failed('storage') } },
   ]
+  its.push({ store: { is: 'other' }, pull: { is: 'saved' } }, { store: { is: 'broken' }, pull: { is: 'saved' } }, { pull: { is: 'saved' } }, { pull: { is: 'refused', because: 'other_till' } })
   const all = its.map((held) => whyNothing({ set: null, store: null, pull: null, isLasting: null, ...held }))
   expect(new Set(all.map(({ title, text: words }) => title + words)).size).toBe(its.length)
   expect(JSON.stringify(all)).not.toMatch(/Secret|lotCount/)
+  // Whatever came of asking, it is not said to be going on, and there is something to press.
+  for (const [i, { pull }] of its.entries()) if (pull) expect([all[i]!.text.includes('กำลังดึง'), !!all[i]!.can], JSON.stringify(pull)).toEqual([false, true])
 })
 
 test('OFF-01/S59 a store that breaks leaves what was read, and the page says not to close it', async () => {
@@ -148,12 +153,14 @@ test('OFF-01/S59 a store that breaks leaves what was read, and the page says not
 })
 
 test.each([
-  [-3 * 60 * minute, 'นาฬิกาของเครื่องนี้ช้าไป', 'ราว 3 ชั่วโมง'], [49 * 60 * minute, 'นาฬิกาของเครื่องนี้เร็วไป', 'เร็วกว่าเซิร์ฟเวอร์ 2 วัน 1 ชั่วโมง'],
+  [-3 * 60 * minute, 'นาฬิกาของเครื่องนี้ช้ากว่าเซิร์ฟเวอร์', 'ต่างกัน 3 ชั่วโมง'], [49 * 60 * minute, 'นาฬิกาของเครื่องนี้เร็วกว่าเซิร์ฟเวอร์', 'ต่างกัน 2 วัน 1 ชั่วโมง'],
 ])('OFF-01/S60 a clock that is off by %d says so', async (by, title, words) => {
   ahead = by
   await mount(page())
   await see(title)
   expect(text()).toContain(words)
+  expect(text()).toContain(`เครื่องนี้บอก ${clockAt(by)} เซิร์ฟเวอร์บอก ${clockAt(0)}`)
+  expect(text()).toContain('เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรง')
 })
 
 test('OFF-01/S60 a clock that was set back, and a server whose time goes back, are said', async () => {
@@ -170,7 +177,6 @@ test('OFF-01/S60 a clock that was set back, and a server whose time goes back, a
   server.says.mockImplementation(async () => said({ serverTime: new Date(server.time() - 26 * 60 * minute).toISOString() }))
   await pass(every)
   await see('ถอยไป 1 วัน 2 ชั่วโมง')
-  expect(titles()).toBe('เวลาของเซิร์ฟเวอร์ถอยหลัง') // the clock here may be the right one
 })
 
 test('OFF-01/S61 without the time of the server a person says that the day is right, and a scanner cannot', async () => {
@@ -189,4 +195,76 @@ test('OFF-01/S61 without the time of the server a person says that the day is ri
   server.says.mockImplementation(async () => said())
   await pass(every)
   await see('ค้นหาหรือยิง Barcode')
+})
+
+test('OFF-01/S60 after the time of the server went back, a page that is opened later does not have this device follow it', async () => {
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  server.says.mockImplementation(async () => said({ serverTime: new Date(server.time() - 24 * 60 * minute).toISOString() }))
+  await pass(every)
+  await see('เวลาของเซิร์ฟเวอร์ถอยหลัง')
+  await show(null)
+  await show(page())
+  await see('เทียบกับนาฬิกาจริงก่อน')
+  expect(text()).toContain(`เครื่องนี้บอก ${clockAt(0)} เซิร์ฟเวอร์บอก ${clockAt(-24 * 60 * minute)}`)
+  expect(text()).toContain('ถ้าเซิร์ฟเวอร์ผิด อย่าตั้งเครื่องนี้ตาม ให้แจ้งเจ้าของร้าน')
+})
+
+test.each([['of 1970', '1970-01-02T00:00:00Z'], ['that is missing', undefined]])('OFF-01/S61 a time of the server %s is none: the day is still asked for, and nothing is kept', async (_, serverTime) => {
+  const open = await openedBefore()
+  ahead = 400 * 24 * 60 * minute
+  const kept = localStorage.getItem('pharmaflow-sale-clock')
+  server.says.mockImplementation(async () => said({ serverTime }))
+  await open()
+  await see('ใช่ไหม')
+  expect([canSell(), localStorage.getItem('pharmaflow-sale-clock')]).toEqual([false, kept])
+})
+
+test('OFF-01/S61 a day before that of the data, or another one than is shown, cannot be said to be right', async () => {
+  const open = await openedBefore()
+  localStorage.clear()
+  ahead = -400 * 24 * 60 * minute
+  await open()
+  await see('นาฬิกาของเครื่องนี้อยู่ก่อนเวลาของข้อมูลขาย')
+  expect([button('ใช่ เปิดหน้าขาย'), canSell()]).toEqual([undefined, false])
+  expect(text()).toContain(clockAt(ahead))
+  ahead = 0
+  await pass(15_000)
+  await see('ใช่ไหม')
+  for (const to of [-400, 3]) {
+    ahead = to * 24 * 60 * minute
+    await click(button('ใช่ เปิดหน้าขาย')!)
+    expect(canSell(), `${to}`).toBe(false)
+    ahead = 0
+    await pass(15_000)
+  }
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  expect(canSell()).toBe(true)
+})
+
+test('OFF-01/S58 a browser that is signed in to another shop says so, and does not say that it is asking', async () => {
+  await mount(page(2))
+  await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
+  await pass(every)
+  await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
+  expect([text().includes('กำลังดึง'), canSell(), !!button('ลองใหม่')]).toEqual([false, false, true])
+})
+
+test.each([['another device', async () => said({ deviceId: 9 }), true], ['a revoked one', refuses('device_revoked'), false]] as const)('OFF-01/S64 a bill that begins anew because this is %s says so, until somebody closes it', async (_, says, sells) => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await scan(code)
+  server.says.mockImplementation(says)
+  await pass(every)
+  await see('บิลที่ขายค้างอยู่เริ่มใหม่')
+  expect(text()).toContain('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(sells) })
+  if (sells) expect(total()).toBe('0.00')
+  await click(find('[aria-label="ปิดข้อความ บิลที่ขายค้างอยู่เริ่มใหม่"]'))
+  expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
+  // Nothing was in this one.
+  server.says.mockImplementation(async () => said({ deviceId: 10 }))
+  await pass(every)
+  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(true) })
+  expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
 })
