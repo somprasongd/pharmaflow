@@ -43,7 +43,7 @@ export function IngredientPicker({ has, onPick, onClose }: IngredientPickerProps
           <ul className="flex flex-col gap-1">
             {found?.ingredients.map((each) => (
               <li key={each.code} className="flex flex-col border-b border-border pb-1 last:border-0">
-                {has(each.code) ? <span className="px-4 py-2">{each.name} · มีในรายการแล้ว</span> : <Button variant="ghost" className="h-auto min-h-control justify-start text-left whitespace-normal wrap-anywhere text-link underline underline-offset-3" onClick={() => onPick(each)}>{each.name}</Button>}
+                {has(each.code) ? <span className="px-4 py-2">{each.name} · มีในรายการแล้ว</span> : <Button variant="ghost" className="h-auto! min-h-control justify-start py-2 text-left whitespace-normal! wrap-anywhere text-link underline underline-offset-3" onClick={() => onPick(each)}>{each.name}</Button>}
                 {(each.nameTh || each.foundAs) && <span className="px-4 text-sm wrap-anywhere text-muted-foreground">{[each.nameTh, each.foundAs && `เจอจากชื่อ ${each.foundAs}`].filter(Boolean).join(' · ')}</span>}
               </li>
             ))}
