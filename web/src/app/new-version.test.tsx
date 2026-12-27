@@ -15,14 +15,14 @@ class Registration extends EventTarget {
   waiting: Worker | null = null
   active: Worker | null = null
   update = vi.fn(async () => {})
-  /** A version that the browser found on the server and kept. */
-  async finds() {
+  /** A version that the browser found on the server and kept, or could not keep. */
+  async finds(state = 'installed') {
     const worker = this.installing = new Worker()
     await act(async () => {
       this.dispatchEvent(new Event('updatefound'))
       this.installing = null
-      this.waiting = worker
-      worker.becomes('installed')
+      this.waiting = state === 'installed' ? worker : null
+      worker.becomes(state)
     })
     return worker
   }
@@ -113,4 +113,42 @@ test('OFF-01/S11 make dev starts none', async () => {
   vi.stubEnv('PROD', false)
   await mount(<NewVersion />)
   expect(workers.register).not.toHaveBeenCalled()
+})
+
+const minutes = (count: number) => act(async () => { await vi.advanceTimersByTimeAsync(count * 60_000) })
+
+test('OFF-01/S15 the first version could not be kept: it is tried again without loading the page, twice soon and then every hour', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  here.active = null
+  const tried = () => workers.register.mock.calls.length
+  const fails = async () => { const next = here.installing!; here.installing = null; await act(async () => next.becomes('redundant')) }
+  // As a browser: it is being loaded when register answers, and updatefound tells of the same one.
+  workers.register.mockImplementation(async () => {
+    const it = Object.assign(new Registration(), { installing: new Worker() })
+    queueMicrotask(() => { queueMicrotask(() => it.dispatchEvent(new Event('updatefound'))) })
+    return here = it
+  })
+  await mount(<NewVersion />)
+  for (const [after, times] of [[1, 2], [1, 3], [59, 3], [1, 4], [59, 4]] as const) {
+    if (here.installing) await fails()
+    await minutes(after)
+    expect(tried()).toBe(times)
+  }
+  await minutes(1)
+  here.active = here.installing
+  await act(async () => here.active!.becomes('installed'))
+  here.installing = null
+  await minutes(59)
+  expect([tried(), here.update.mock.calls.length, text()]).toEqual([5, 0, ''])
+})
+
+test.each([['finds nothing new', async () => {}], ['gets no answer', async () => { throw new TypeError('Failed to fetch') }]])('OFF-01/S9 a new version could not be kept once, and then the browser %s: it asks twice soon, and then every hour', async (_what, update) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  here.update.mockImplementation(update)
+  await mount(<NewVersion />)
+  await here.finds('redundant')
+  for (const [after, times] of [[1, 1], [1, 2], [59, 2], [1, 3], [59, 3]] as const) {
+    await minutes(after)
+    expect(here.update).toHaveBeenCalledTimes(times)
+  }
 })
