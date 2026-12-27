@@ -63,7 +63,7 @@ pharmaflow/
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ยาที่กินอยู่ ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_asked, customer_medicine, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, lot_change, serial, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
-| 4 | `care` | ซักประวัติระหว่างขาย ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, pharmacist_post, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
+| 4 | `care` | ซักประวัติระหว่างขาย ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, screening_answer, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, pharmacist_post, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ ฉลากที่เลือกให้สินค้า ประวัติพิมพ์ | label_profile, product_label, label_print, receipt_template | org, drugref, catalog |
 | 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
 | 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, supplier_change, purchase_request, purchase_order, goods_receipt, goods_receipt_line, goods_receipt_accepted, goods_receipt_told, consignment_term, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
@@ -82,7 +82,7 @@ pharmaflow/
 | เรื่อง | วิธี |
 |---|---|
 | บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | ธุรกรรมเดียว จุดเริ่มงานเป็นผู้เปิด บิลจากเครื่องขายคือ `sale` ซึ่งกันซ้ำในธุรกรรมเดียวกับบิล แล้วส่งต่อให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
-| คำตอบซักประวัติของบิลต้องลงแฟ้มลูกค้าด้วย | `care` เก็บของบิลใน `screening` แล้วเรียก `customer` ซึ่งตรวจความยินยอมเองและเขียน `customer_asked` ในธุรกรรมเดียวกับบิล |
+| คำตอบซักประวัติของบิลต้องลงแฟ้มลูกค้าด้วย | `sale` บันทึกบิลแล้วให้ `care` เขียน `screening` ซึ่งไม่มีคำตอบ · คำตอบมาอีกคำขอหนึ่งที่ `care` รับเอง หาบิลจาก `event_id` ใน `screening` เก็บใน `screening_answer` แล้วเรียก `customer` ซึ่งตรวจความยินยอมเองและเขียน `customer_asked` ในธุรกรรมเดียวกัน · ไม่ผ่าน `sync_event` เพราะตารางนั้นเก็บเนื้อหาที่ส่งมา |
 | รับของเข้าแล้วต้องล้างค้างรับเข้าของบิลเก่า | `backorder` อยู่ใน `stock` ทั้งขายและรับเข้าเรียก `stock` ไม่ต้องเรียกกันเอง |
 | ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น รอบขาย อุณหภูมิ ลงเวลา |
 | ค่าคอมเกิดตอนขาย แต่จ่ายพร้อมค่าแรง | `sale` บันทึก `commission_entry` พร้อมบิล ตอนปิดงวด `payroll` ขอรายการจาก `sale` จดว่าใช้รายการใดแล้วใน `payroll_settlement` ของตัวเอง และส่งค่าใช้จ่ายให้ `finance` ในธุรกรรมเดียว |
