@@ -103,13 +103,13 @@ func (e PriceType) Valid() bool {
 	}
 }
 
-// AllergyTopic Read it in one direction only: who is allergic to this should not get those. It does not say that they are members of one group, and whoever is allergic to one of those is not said to be allergic to this
+// AllergyTopic Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
 type AllergyTopic struct {
 	// Code As in group of an answer
 	Code   string `json:"code"`
 	NameTh string `json:"nameTh"`
 
-	// NotCoveredIngredientIds A document speaks of this topic for them, and there is no warning yet, or none for one of the forms. They cannot be checked, or not all
+	// NotCoveredIngredientIds A document speaks of this topic for them, and the project has not made all of the warnings from it. One of them may be in warnsAgainst too. It does not name every ingredient without a warning for one of its forms: areas tells that
 	NotCoveredIngredientIds []int64          `json:"notCoveredIngredientIds"`
 	Warnings                []AllergyWarning `json:"warnings"`
 }
@@ -159,24 +159,27 @@ type DrugData struct {
 	// Conditions Not G6PD, pregnancy, breastfeeding and age, which are questions of their own
 	Conditions []ConditionInSet `json:"conditions"`
 
-	// Ingredients All of the register, also what the shop does not sell. One that was merged is here only as names of its main one
+	// Ingredients All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one
 	Ingredients []IngredientInSet `json:"ingredients"`
 
 	// KnowsGroupMembers False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found
 	KnowsGroupMembers bool `json:"knowsGroupMembers"`
 
-	// Products Each that this shop sells and has not suspended
+	// Products Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one
 	Products []ProductDrugs `json:"products"`
 }
 
 // DrugSet No page asks for it yet (issue 340)
 type DrugSet struct {
+	// CentralVersion The newest release of the central data, for a bill to say what it was checked with. A release may change nothing in data, so it says nothing about version
+	CentralVersion int32 `json:"centralVersion"`
+
 	// Data Null: the device has this version. It never means that there is nothing
 	Data     *DrugData `json:"data"`
 	DeviceId int64     `json:"deviceId"`
 	ShopId   int64     `json:"shopId"`
 
-	// Version Another one whenever anything in data is another, and only then
+	// Version Another one whenever anything in data is another, and never otherwise
 	Version string `json:"version"`
 }
 
@@ -196,11 +199,14 @@ type IngredientInSet struct {
 	Id         int64 `json:"id"`
 
 	// IsGroup Such as insulin: two of it at once are not the same drug twice
-	IsGroup bool    `json:"isGroup"`
-	NameEn  string  `json:"nameEn"`
-	NameTh  *string `json:"nameTh"`
+	IsGroup bool `json:"isGroup"`
 
-	// OtherNames Other spellings, its salts, and the names of what was merged into it
+	// MergedIds Those that were merged into it. An older answer may have one of them, and it means this one
+	MergedIds []int64 `json:"mergedIds"`
+	NameEn    string  `json:"nameEn"`
+	NameTh    *string `json:"nameTh"`
+
+	// OtherNames Other spellings, its salts, and the names of what was merged into it, each once and without the two above
 	OtherNames []string `json:"otherNames"`
 }
 
@@ -273,7 +279,7 @@ type Problem struct {
 
 // ProductDrugs defines model for ProductDrugs.
 type ProductDrugs struct {
-	// Area Where its form usually works, as in areas of a warning. Null: not known, used in another way than usual, or several drugs in one pack, so a warning for any area counts
+	// Area Where its form usually works, as in areas of a warning. Null: the form or the way it is used is not known, it is used in another way than usual, or it is several drugs in one pack. See AllergyTopic
 	Area          *string `json:"area"`
 	Id            int64   `json:"id"`
 	IngredientIds []int64 `json:"ingredientIds"`
@@ -421,7 +427,7 @@ type UnitInSet struct {
 
 // WarnedIngredient defines model for WarnedIngredient.
 type WarnedIngredient struct {
-	// Areas Only for a drug that works there: systemic, local, eye, nasal, inhaled or mouth
+	// Areas Where the drug has to work for this warning: systemic, local, eye, nasal, inhaled or mouth
 	Areas        []string `json:"areas"`
 	IngredientId int64    `json:"ingredientId"`
 

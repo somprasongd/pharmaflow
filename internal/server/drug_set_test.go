@@ -57,7 +57,7 @@ func TestDrugSetOfADevice(t *testing.T) {
 	if again, err := io.ReadAll(from); err != nil || string(again) != all {
 		t.Errorf("OFF-01/S85 another content: %d and %d bytes, %v", len(again), len(all), err)
 	}
-	if _, _, same := asks(token, set.Version, ""); len(same) > 200 || !strings.HasPrefix(same, `{"data":null,`) {
+	if _, _, same := asks(token, set.Version, ""); len(same) > 200 || !strings.Contains(same, `"data":null,`) {
 		t.Errorf("OFF-01/S84 the device has it: %d bytes, %s", len(same), same[:min(300, len(same))])
 	}
 	is("nobody", "", "", 401, `"code":"signed_out"`)

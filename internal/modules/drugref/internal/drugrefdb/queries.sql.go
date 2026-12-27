@@ -500,6 +500,17 @@ func (q *Queries) ReadItems(ctx context.Context, ids []int64) ([]ReadItemsRow, e
 	return items, nil
 }
 
+const readNewestRelease = `-- name: ReadNewestRelease :one
+select coalesce(max(v.version), 0)::integer from drugref.release v
+`
+
+func (q *Queries) ReadNewestRelease(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, readNewestRelease)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const searchIngredients = `-- name: SearchIngredients :many
 with names as (
     select i.id, i.name_en as name from drugref.ingredient i

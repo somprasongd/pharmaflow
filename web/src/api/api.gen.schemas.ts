@@ -243,7 +243,7 @@ export interface ProductDrugs {
   ingredientsKnown: IngredientsKnown;
   ingredientIds: number[];
   /**
-     * Where its form usually works, as in areas of a warning. Null: not known, used in another way than usual, or several drugs in one pack, so a warning for any area counts
+     * Where its form usually works, as in areas of a warning. Null: the form or the way it is used is not known, it is used in another way than usual, or it is several drugs in one pack. See AllergyTopic
      * @nullable
      */
   area: string | null;
@@ -253,10 +253,12 @@ export interface ProductDrugs {
 
 export interface IngredientInSet {
   id: number;
+  /** Those that were merged into it. An older answer may have one of them, and it means this one */
+  mergedIds: number[];
   nameEn: string;
   /** @nullable */
   nameTh: string | null;
-  /** Other spellings, its salts, and the names of what was merged into it */
+  /** Other spellings, its salts, and the names of what was merged into it, each once and without the two above */
   otherNames: string[];
   /** Such as insulin: two of it at once are not the same drug twice */
   isGroup: boolean;
@@ -266,7 +268,7 @@ export interface IngredientInSet {
 
 export interface WarnedIngredient {
   ingredientId: number;
-  /** Only for a drug that works there: systemic, local, eye, nasal, inhaled or mouth */
+  /** Where the drug has to work for this warning: systemic, local, eye, nasal, inhaled or mouth */
   areas: string[];
   /** False: the documents are about another drug like it */
   isNamedInSource: boolean;
@@ -286,14 +288,14 @@ export interface AllergyWarning {
 }
 
 /**
- * Read it in one direction only: who is allergic to this should not get those. It does not say that they are members of one group, and whoever is allergic to one of those is not said to be allergic to this
+ * Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
  */
 export interface AllergyTopic {
   /** As in group of an answer */
   code: string;
   nameTh: string;
   warnings: AllergyWarning[];
-  /** A document speaks of this topic for them, and there is no warning yet, or none for one of the forms. They cannot be checked, or not all */
+  /** A document speaks of this topic for them, and the project has not made all of the warnings from it. One of them may be in warnsAgainst too. It does not name every ingredient without a warning for one of its forms: areas tells that */
   notCoveredIngredientIds: number[];
 }
 
@@ -316,9 +318,9 @@ export interface ConditionInSet {
 }
 
 export interface DrugData {
-  /** Each that this shop sells and has not suspended */
+  /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
   products: ProductDrugs[];
-  /** All of the register, also what the shop does not sell. One that was merged is here only as names of its main one */
+  /** All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one */
   ingredients: IngredientInSet[];
   allergyTopics: AllergyTopic[];
   /** False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found */
@@ -333,8 +335,10 @@ export interface DrugData {
 export interface DrugSet {
   shopId: number;
   deviceId: number;
-  /** Another one whenever anything in data is another, and only then */
+  /** Another one whenever anything in data is another, and never otherwise */
   version: string;
+  /** The newest release of the central data, for a bill to say what it was checked with. A release may change nothing in data, so it says nothing about version */
+  centralVersion: number;
   /** Null: the device has this version. It never means that there is nothing */
   data: DrugData | null;
 }

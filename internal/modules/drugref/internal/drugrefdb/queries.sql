@@ -101,3 +101,6 @@ where w.topic_kind = 'allergy' group by w.revision_id, c.code, m.main_id order b
 
 -- name: ListAreas :many
 select f.code, f.route, f.area from drugref.dosage_form f;
+
+-- name: ReadNewestRelease :one
+select coalesce(max(v.version), 0)::integer from drugref.release v;

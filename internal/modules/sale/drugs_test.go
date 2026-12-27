@@ -16,10 +16,13 @@ import (
 )
 
 // Made up, all of it: A, B, which was merged into A, and C, with a topic of allergy that warns against them. The shop sells
-// after goods: 6 a kit of A, 7 with B and A, 8 with C and something that is not in the register, 9 that says nothing of what is in it.
-const drugs = `insert into drugref.ingredient (code, name_en, name_th, is_group, warning_sources) values ('ING-90001', 'Madeup A', 'สมมติ ก', true, 2), ('ING-90003', 'Madeup C', null, false, 0);
-	insert into drugref.ingredient (code, name_en, name_th, merged_into_id, merged_release_id) select 'ING-90002', 'Madeup B', 'สมมติ ข', id, 1 from drugref.ingredient where code = 'ING-90001';
+// after goods: 6 a kit of A, 7 with B and A, 8 with C and something that is not in the register, 9 that says nothing of what is in it,
+// 10 drops for the eye with C, for which there is no warning, and 11 a tablet with C.
+const drugs = `insert into drugref.ingredient (code, name_en, name_th, is_group, warning_sources) values ('ING-90001', 'Madeup A', 'สมมติ ก', false, 0), ('ING-90003', 'Madeup C', null, false, 0);
+	insert into drugref.ingredient (code, name_en, name_th, is_group, warning_sources, merged_into_id, merged_release_id) select 'ING-90002', 'Madeup B', 'สมมติ ข', true, 2, id, 1 from drugref.ingredient where code = 'ING-90001';
 	insert into drugref.ingredient_alias (alias, ingredient_id, kind) select 'madeup ' || right(code, 1) || ' salt', id, 'salt' from drugref.ingredient where code like 'ING-9000_';
+	insert into drugref.ingredient_alias (alias, ingredient_id, kind) select 'madeup c', id, 'name' from drugref.ingredient where code = 'ING-90003';
+	insert into drugref.dosage_form (code, name_th, route, area) values ('madeup drops', 'ยาหยอดสมมติ', 'eye', 'eye');
 	insert into drugref.warning_topic (code, name_th, kind) values ('allergy_0', 'แพ้สมมติ', 'allergy'), ('demo_1', 'โรคสมมติ', 'disease'), ('demo_2', 'ยีนสมมติ', 'gene'), ('demo_3', 'ภาวะสมมติ', 'state'), ('demo_4', 'อายุสมมติ', 'age'), ('demo_5', 'ทั่วไปสมมติ', 'general');
 	insert into drugref.warning_gap (ingredient_id, topic) select id, 'allergy_0' from drugref.ingredient where code in ('ING-90001', 'ING-90002');
 	insert into drugref.content (code, kind) values ('WRN-90001', 'warning'), ('WRN-90002', 'warning');
@@ -30,9 +33,10 @@ const drugs = `insert into drugref.ingredient (code, name_en, name_th, is_group,
 	update drugref.content c set current_revision_id = r.id, withdrawn_at = case when c.code = 'WRN-90002' then now() end, withdrawn_reason = case when c.code = 'WRN-90002' then 'x' end from drugref.content_revision r where r.content_id = c.id and c.code like 'WRN-9%';
 	insert into catalog.product (organization_id, trade_name, dosage_form, route, is_kit, has_ingredient, ingredients_complete, kind, kind_by, kind_at, checked_by, checked_at, needs_pharmacist) values
 		(1, 'Sommut F', 'tablet', 'oral', true, true, true, 'supplement', 1, now(), 1, now(), false), (1, 'Sommut G', 'tablet', 'oral', false, true, true, 'supplement', 1, now(), 1, now(), false),
-		(1, 'Sommut H', 'tablet', 'vaginal', false, true, true, null, null, null, null, null, true), (1, 'Sommut I', 'tablet', null, false, true, false, null, null, null, null, null, true);
+		(1, 'Sommut H', 'tablet', 'vaginal', false, true, true, null, null, null, null, null, true), (1, 'Sommut I', 'tablet', null, false, true, false, null, null, null, null, null, true),
+		(1, 'Sommut J', 'madeup drops', 'eye', false, true, true, null, null, null, null, null, true), (1, 'Sommut K', 'tablet', 'oral', false, true, true, null, null, null, null, null, true);
 	insert into catalog.product_ingredient (organization_id, product_id, position, substance_name, ingredient_id) select 1, v.product, v.position, 'x', (select id from drugref.ingredient where code = v.code)
-		from (values (6, 1, 'ING-90001'), (7, 1, 'ING-90002'), (7, 2, 'ING-90001'), (8, 1, 'ING-90003'), (8, 2, null)) v (product, position, code);
+		from (values (6, 1, 'ING-90001'), (7, 1, 'ING-90002'), (7, 2, 'ING-90001'), (8, 1, 'ING-90003'), (8, 2, null), (10, 1, 'ING-90003'), (11, 1, 'ING-90003')) v (product, position, code);
 	insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product where id > 5`
 
 func (s shop) drugSet(t *testing.T, who db.Actor, have *string) (out saleapi.DrugSet) {
@@ -81,17 +85,51 @@ func TestDrugSet(t *testing.T) {
 		}
 		return is
 	}
-	equal(t, "OFF-01/S80 the products", products(out.Data.Products), fmt.Sprintf("2 unknown[] ? false; 3 partial[] systemic false; 4 none[] ? false; 6 complete[%d] ? true; 7 complete[%d] systemic true; 8 partial[%d] ? false; 9 unknown[] systemic false; ", a, a, c))
+	equal(t, "OFF-01/S80 the products", products(out.Data.Products), fmt.Sprintf("2 unknown[] ? false; 3 partial[] ? false; 4 none[] ? false; 6 complete[%d] ? true; 7 complete[%d] systemic true; 8 partial[%d] ? false; 9 unknown[] ? false; 10 complete[%d] eye false; 11 complete[%d] systemic false; ", a, a, c, c, c))
 	other := s.drugSet(t, branch, nil)
-	equal(t, "OFF-01/S80 another shop", fmt.Sprint(other.ShopId, other.DeviceId, " ", products(other.Data.Products)), "2 3 1 unknown[] ? false; 3 partial[] systemic false; ")
+	equal(t, "OFF-01/S80 another shop", fmt.Sprint(other.ShopId, other.DeviceId, " ", products(other.Data.Products)), "2 3 1 unknown[] ? false; 3 partial[] ? false; ")
 
 	mine := slices.DeleteFunc(slices.Clone(out.Data.Ingredients), func(i saleapi.IngredientInSet) bool { return i.Id < a })
-	equal(t, "OFF-01/S81 the register", plain(t, mine), fmt.Sprintf(`[{"hasSources":true,"id":%d,"isGroup":true,"nameEn":"Madeup A","nameTh":"สมมติ ก","otherNames":["madeup 1 salt","Madeup B","สมมติ ข","madeup 2 salt"]},{"hasSources":false,"id":%d,"isGroup":false,"nameEn":"Madeup C","nameTh":null,"otherNames":["madeup 3 salt"]}]`, a, c))
+	equal(t, "OFF-01/S81 the register", plain(t, mine), fmt.Sprintf(`[{"hasSources":true,"id":%d,"isGroup":true,"mergedIds":[%d],"nameEn":"Madeup A","nameTh":"สมมติ ก","otherNames":["madeup 1 salt","Madeup B","สมมติ ข","madeup 2 salt"]},{"hasSources":false,"id":%d,"isGroup":false,"mergedIds":[],"nameEn":"Madeup C","nameTh":null,"otherNames":["madeup 3 salt"]}]`, a, b, c))
 	equal(t, "OFF-01/S81 all that are main ones", fmt.Sprint(len(out.Data.Ingredients)), s.rows(t, "select count(*)::text from drugref.ingredient where merged_into_id is null"))
 
 	equal(t, "OFF-01/S82 one topic", plain(t, out.Data.AllergyTopics[0]), fmt.Sprintf(`{"code":"allergy_0","nameTh":"แพ้สมมติ","notCoveredIngredientIds":[%d],"warnings":[{"adviceTh":"คำแนะนำสมมติ","code":"WRN-90001","drugsTh":"WRN-90001","isChecked":false,"messageTh":"ข้อความสมมติ","severity":"avoid","warnsAgainst":[{"areas":["local","systemic"],"ingredientId":%d,"isNamedInSource":true},{"areas":["local","systemic"],"ingredientId":%d,"isNamedInSource":false}]}]}`, a, a, c))
 	equal(t, "OFF-01/S82 the topics, and whether the members of a group are known", fmt.Sprint(len(out.Data.AllergyTopics), out.Data.KnowsGroupMembers), "1 false")
+	for id, want := range map[int64]string{4: "nothing found", 11: "warned", 10: "not all", 8: "warned, not all", 2: "not all", 5: "not all"} {
+		equal(t, fmt.Sprint("OFF-01/S82 what the contract makes of product ", id), saidOf(*out.Data, out.Data.AllergyTopics[0], id), want)
+	}
+	equal(t, "OFF-01/S84 the release of the central data", fmt.Sprint(out.CentralVersion), s.rows(t, "select max(version)::text from drugref.release"))
 	equal(t, "OFF-01/S83 a disease and a test of genes, and no more", plain(t, out.Data.Conditions), `[{"code":"demo_1","kind":"disease","nameTh":"โรคสมมติ"},{"code":"demo_2","kind":"gene","nameTh":"ยีนสมมติ"}]`)
+}
+
+// saidOf reads the set as the contract tells a device to, for somebody who is allergic to the topic.
+func saidOf(data saleapi.DrugData, topic saleapi.AllergyTopic, product int64) string {
+	at := slices.IndexFunc(data.Products, func(p saleapi.ProductDrugs) bool { return p.Id == product })
+	if at < 0 {
+		return "not all"
+	}
+	p, isWarned := data.Products[at], false
+	isAll := p.IngredientsKnown == saleapi.IngredientsNone || p.IngredientsKnown == saleapi.IngredientsComplete
+	for _, id := range p.IngredientIds {
+		isAll = isAll && !slices.Contains(topic.NotCoveredIngredientIds, id)
+		for _, w := range topic.Warnings {
+			for _, against := range w.WarnsAgainst {
+				if against.IngredientId == id {
+					fits := p.Area != nil && slices.Contains(against.Areas, *p.Area)
+					isAll, isWarned = isAll && fits, isWarned || fits || p.Area == nil
+				}
+			}
+		}
+	}
+	switch {
+	case isWarned && isAll:
+		return "warned"
+	case isWarned:
+		return "warned, not all"
+	case !isAll:
+		return "not all"
+	}
+	return "nothing found"
 }
 
 func TestDrugSetVersion(t *testing.T) {
@@ -105,6 +143,7 @@ func TestDrugSetVersion(t *testing.T) {
 		{"nothing", "select", false},
 		{"a price, a name and the stock", `insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 4, 'retail', 1, 1100, now(), 1); update catalog.product set trade_name = 'Sommut New' where id = 3;
 			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 1, 'sellable', -4, 'sale', 'a.b:20')`, false},
+		{"a release that changes nothing here", "insert into drugref.release (version) values (99)", false},
 		{"what another shop sells", "delete from catalog.shop_product where shop_id = 2 and product_id = 3", false},
 		{"suspended", "update catalog.shop_product set suspended = true, suspended_reason = 'x' where shop_id = 1 and product_id = 7", true},
 		{"not suspended any more", "update catalog.shop_product set suspended = false, suspended_reason = null where shop_id = 1 and product_id = 7", true},
@@ -130,6 +169,9 @@ func TestDrugSetVersion(t *testing.T) {
 			equal(t, "OFF-01/S84 as it was at first", out.Version, first.Version)
 		}
 		last = out.Version
+	}
+	if out := s.drugSet(t, till, &last); out.CentralVersion != 99 || out.Data != nil {
+		t.Errorf("OFF-01/S84 the release beside a version that the device has: %d", out.CentralVersion)
 	}
 	if out := s.drugSet(t, till, new("what is this")); out.Version != last || out.Data == nil {
 		t.Errorf("OFF-01/S84 a version that nobody knows: %s, with data %t", out.Version, out.Data != nil)

@@ -26,6 +26,7 @@ func (s *Service) drugs(ctx context.Context, who db.Actor, have *string) (out sa
 		if err != nil {
 			return err
 		}
+		out.CentralVersion = all.Central.Version
 		data := drugData(all)
 		if out.Version, err = printOf(data); err == nil && (have == nil || *have != out.Version) {
 			out.Data = &data
@@ -41,7 +42,7 @@ func drugData(all catalog.Drugs) saleapi.DrugData {
 		data.Products = append(data.Products, saleapi.ProductDrugs{Id: p.ID, IngredientsKnown: saleapi.IngredientsKnown(p.Known), IngredientIds: p.Ingredients, Area: p.Area, IsChecked: p.IsChecked})
 	}
 	for _, i := range all.Central.Ingredients {
-		data.Ingredients = append(data.Ingredients, saleapi.IngredientInSet{Id: i.ID, NameEn: i.Name, NameTh: i.NameTh, OtherNames: i.Others, IsGroup: i.IsGroup, HasSources: i.HasSources})
+		data.Ingredients = append(data.Ingredients, saleapi.IngredientInSet{Id: i.ID, MergedIds: i.Merged, NameEn: i.Name, NameTh: i.NameTh, OtherNames: i.Others, IsGroup: i.IsGroup, HasSources: i.HasSources})
 	}
 	for _, t := range all.Central.Allergies {
 		topic := saleapi.AllergyTopic{Code: t.Code, NameTh: t.NameTh, Warnings: []saleapi.AllergyWarning{}, NotCoveredIngredientIds: t.NotCovered}
