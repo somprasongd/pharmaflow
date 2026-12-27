@@ -1121,7 +1121,7 @@ paths:
       tags: [stock]
       operationId: listExpiringLots
       x-permission: person
-      summary: The lots of this shop that have something left, by how soon they expire, the first to expire first
+      summary: The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
       parameters:
         - { name: group, in: query, required: true, schema: { $ref: "#/components/schemas/ExpiryGroup" } }
         - { name: page, in: query, schema: { type: string, maxLength: 40 }, description: "next of the answer before, with the same group" }
@@ -2395,9 +2395,10 @@ components:
       description: "within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired"
     ExpiringLotPage:
       type: object
-      required: [asOf, counts, lots]
+      required: [asOf, version, counts, lots]
       properties:
         asOf: { type: string, format: date-time, description: "When this was so, by the clock of the server" }
+        version: { type: string, description: "Which lots the group had. Pages with another one do not make one list, also when the counts are the same" }
         counts:
           type: object
           description: How many lots each group has in all

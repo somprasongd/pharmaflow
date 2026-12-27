@@ -20,8 +20,10 @@ const expiringOnPage = 100
 // daysOf is how far the groups that look ahead go.
 var daysOf = map[stockapi.ExpiryGroup]int32{stockapi.Within30: 30, stockapi.Within60: 60, stockapi.Within90: 90}
 
-// expiring reads one page of the lots of this shop that have something left. Everybody who works there may see it, so it says
-// nothing about costs. A page is named after the last lot before it and the day of that lot, so it also goes on from there when
+func pageAfter(day string, lot int64) string { return fmt.Sprintf("%s.%d", day, lot) }
+
+// expiring reads one page of the lots of this shop that have something left. It says nothing about costs: some who may see it
+// may not see those. A page is named after the last lot before it and the day of that lot, so it also goes on from there when
 // that lot is sold out.
 func (s *Service) expiring(ctx context.Context, who db.Actor, p stockapi.ListExpiringLotsParams) (out stockapi.ExpiringLotPage, err error) {
 	if !p.Group.Valid() {
@@ -30,11 +32,10 @@ func (s *Service) expiring(ctx context.Context, who db.Actor, p stockapi.ListExp
 	ask := stockdb.ListExpiringParams{Shop: who.Shop, InGroup: string(p.Group), Within: daysOf[p.Group], Most: expiringOnPage + 1}
 	if p.Page != nil {
 		day, id, _ := strings.Cut(*p.Page, ".")
-		after, err := strconv.ParseInt(id, 10, 64)
-		if err == nil && p.Group != stockapi.Unknown {
-			_, err = time.Parse(time.DateOnly, day)
-		}
-		if err != nil || p.Group == stockapi.Unknown && day != "" {
+		after, _ := strconv.ParseInt(id, 10, 64)
+		first, err := time.Parse(time.DateOnly, day)
+		isDay := err == nil && first.Year() > 0 // PostgreSQL has no year 0
+		if after < 1 || pageAfter(day, after) != *p.Page || isDay == (p.Group == stockapi.Unknown) || !isDay && day != "" {
 			return out, problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 		}
 		ask.After, ask.AfterDay = &after, known(day)
@@ -47,11 +48,11 @@ func (s *Service) expiring(ctx context.Context, who db.Actor, p stockapi.ListExp
 			return err
 		}
 		ask.Today = today
-		c, err := q.CountExpiring(ctx, stockdb.CountExpiringParams{Shop: who.Shop, Today: today})
+		c, err := q.CountExpiring(ctx, stockdb.CountExpiringParams{Shop: who.Shop, Today: today, InGroup: ask.InGroup, Within: ask.Within})
 		if err != nil {
 			return err
 		}
-		out.AsOf = c.AsOf.Time
+		out.AsOf, out.Version = c.AsOf.Time, c.Version
 		out.Counts.Expired, out.Counts.Within30, out.Counts.Within60, out.Counts.Within90, out.Counts.Unknown = c.Expired, c.Within30, c.Within60, c.Within90, c.Unknown
 		rows, err := q.ListExpiring(ctx, ask)
 		if err != nil {
@@ -60,7 +61,7 @@ func (s *Service) expiring(ctx context.Context, who db.Actor, p stockapi.ListExp
 		if len(rows) > expiringOnPage {
 			rows = rows[:expiringOnPage]
 			last := rows[expiringOnPage-1]
-			out.Next = new(fmt.Sprintf("%s.%d", last.Expires, last.ID))
+			out.Next = new(pageAfter(last.Expires, last.ID))
 		}
 		products := []int64{}
 		for _, row := range rows {

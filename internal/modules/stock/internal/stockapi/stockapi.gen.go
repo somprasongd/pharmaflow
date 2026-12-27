@@ -81,6 +81,9 @@ type ExpiringLotPage struct {
 
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
+
+	// Version Which lots the group had. Pages with another one do not make one list, also when the counts are the same
+	Version string `json:"version"`
 }
 
 // ExpiryGroup within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
@@ -160,7 +163,7 @@ type ListExpiringLotsParams struct {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first
+	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(c fiber.Ctx, params ListExpiringLotsParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
@@ -341,7 +344,7 @@ func (response ListLotsdefaultJSONResponse) VisitListLotsResponse(ctx fiber.Ctx)
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first
+	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(ctx context.Context, request ListExpiringLotsRequestObject) (ListExpiringLotsResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken

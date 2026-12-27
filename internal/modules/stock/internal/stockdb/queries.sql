@@ -67,11 +67,13 @@ where l.shop_id = sqlc.arg(shop)::bigint
 order by l.exp_date nulls last, l.id limit sqlc.arg(most)::integer;
 
 -- name: CountExpiring :one
--- How many lots each group of ListExpiring has.
+-- How many lots each group of ListExpiring has, and which ones in_group has, as one short text.
 select now()::timestamptz as as_of, count(*) filter (where stock.is_expired(l.exp_date)) as expired, count(*) filter (where l.exp_date is null) as unknown,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 30) as within30,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 60) as within60,
-  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 90) as within90
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 90) as within90,
+  md5(coalesce(string_agg(l.id::text, ' ' order by l.id) filter (where case sqlc.arg(in_group)::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
+    else not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= sqlc.arg(within)::integer end), ''))::text as version
 from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0);
 
 -- name: HasMoved :one

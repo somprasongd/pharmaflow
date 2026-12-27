@@ -215,7 +215,7 @@ export const getListExpiringLotsUrl = (params: ListExpiringLotsParams,) => {
 }
 
 /**
- * @summary The lots of this shop that have something left, by how soon they expire, the first to expire first
+ * @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
  */
 export const listExpiringLots = async (params: ListExpiringLotsParams, options?: RequestInit): Promise<listExpiringLotsResponse> => {
 
@@ -269,7 +269,7 @@ export type ListExpiringLotsQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type ListExpiringLotsQueryError = ProblemResponse
 
 
-/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first */
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
 export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
  params: ListExpiringLotsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -280,7 +280,7 @@ export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiri
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
-/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first */
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
 export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
  params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -291,12 +291,12 @@ export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiri
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
-/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first */
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
 export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
  params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
-/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first */
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
 export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
  params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient

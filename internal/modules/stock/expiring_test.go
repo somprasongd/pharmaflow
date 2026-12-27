@@ -34,7 +34,7 @@ func (s *Service) page(t *testing.T, who db.Actor, group stockapi.ExpiryGroup, p
 	return out
 }
 
-// lotsIn is the lots of a group as "id:days left", and how many the server says there are.
+// lotsIn is the lots of a group as "id:days left", and how many the server says that every group has: expired, unknown, 30, 60, 90.
 func (s *Service) lotsIn(t *testing.T, who db.Actor, group stockapi.ExpiryGroup) string {
 	t.Helper()
 	out, all := s.page(t, who, group, nil), []string{}
@@ -48,8 +48,7 @@ func (s *Service) lotsIn(t *testing.T, who db.Actor, group stockapi.ExpiryGroup)
 		}
 		all = append(all, fmt.Sprintf("%d:%s", lot.Id, left))
 	}
-	c := out.Counts
-	return fmt.Sprintf("%s of %d", strings.Join(all, " "), map[stockapi.ExpiryGroup]int64{stockapi.Expired: c.Expired, stockapi.Within30: c.Within30, stockapi.Within60: c.Within60, stockapi.Within90: c.Within90, stockapi.Unknown: c.Unknown}[group])
+	return fmt.Sprint(strings.Join(all, " "), " of ", out.Counts)
 }
 
 func TestExpiringGroups(t *testing.T) {
@@ -60,11 +59,11 @@ func TestExpiringGroups(t *testing.T) {
 	s.stocked(t, in(11, 1, 1, nil), in(12, 2, 3, day(t, pool, 5)), in(13, 2, 3, nil))
 	equal(t, "STK-04/S1 sold out", s.take(t, owner, out(1, 2, 6)), "[{sale.sale_line:1 12 3} {sale.sale_line:1 13 3}]")
 	for group, want := range map[stockapi.ExpiryGroup]string{
-		stockapi.Expired: "9:-400 8:-1 of 2", stockapi.Within30: "7:0 6:30 10:30 of 3", stockapi.Within60: "7:0 6:30 10:30 5:31 4:60 of 5",
-		stockapi.Within90: "7:0 6:30 10:30 5:31 4:60 3:61 2:90 of 7", stockapi.Unknown: "11:? of 1",
+		stockapi.Expired: "9:-400 8:-1", stockapi.Within30: "7:0 6:30 10:30", stockapi.Within60: "7:0 6:30 10:30 5:31 4:60",
+		stockapi.Within90: "7:0 6:30 10:30 5:31 4:60 3:61 2:90", stockapi.Unknown: "11:?",
 	} {
-		equal(t, "STK-04/S1 STK-04/S2 STK-04/S3 "+string(group), s.lotsIn(t, owner, group), want)
-		equal(t, "STK-04/S7 another shop, "+string(group), s.lotsIn(t, branch, group), " of 0")
+		equal(t, "STK-04/S1 STK-04/S2 STK-04/S3 "+string(group), s.lotsIn(t, owner, group), want+" of {2 1 3 5 7}")
+		equal(t, "STK-04/S7 another shop, "+string(group), s.lotsIn(t, branch, group), " of {0 0 0 0 0}")
 	}
 	equal(t, "STK-04/S3 today is sold, yesterday is not", s.take(t, owner, out(2, 1, 1)), "[{sale.sale_line:2 7 1}]")
 }
@@ -118,9 +117,18 @@ func TestExpiringPages(t *testing.T) {
 		}
 		equal(t, "STK-04/S6 "+string(group), fmt.Sprint(want-first, " lots on ", pages, " pages"), "250 lots on 3 pages")
 	}
+	before, others := s.page(t, owner, stockapi.Within30, nil), s.page(t, owner, stockapi.Unknown, nil)
+	if _, err := pool.Exec(t.Context(), `insert into stock.lot (shop_id, product_id, exp_date) values (1, 1, org.today());
+		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 250, 'sellable', -1, 'sale', 'sale.made_up:501'), (1, 501, 'sellable', 1, 'receive', 'purchase.made_up:501')`); err != nil {
+		t.Fatal(err)
+	}
+	after := s.page(t, owner, stockapi.Within30, before.Next)
+	equal(t, "STK-04/S11 STK-04/S12 one goes and one comes: the counts, the version, that of the next page, and of another group", fmt.Sprint(before.Counts == after.Counts, before.Version == after.Version,
+		after.Version == s.page(t, owner, stockapi.Within30, after.Next).Version, others.Version == s.page(t, owner, stockapi.Unknown, nil).Version), "true false true true")
 	for _, wrong := range []stockapi.ListExpiringLotsParams{
 		{Group: "made-up"}, {Group: stockapi.Within30, Page: new("")}, {Group: stockapi.Within30, Page: new("7")}, {Group: stockapi.Within30, Page: new("2026-02-31.7")},
 		{Group: stockapi.Within30, Page: new(".7")}, {Group: stockapi.Unknown, Page: new("2026-12-31.7")}, {Group: stockapi.Unknown, Page: new(".x")},
+		{Group: stockapi.Within30, Page: new("0000-01-01.7")}, {Group: stockapi.Within30, Page: new("2026-12-31.+7")}, {Group: stockapi.Within30, Page: new("2026-12-31.07")}, {Group: stockapi.Unknown, Page: new(".-7")}, {Group: stockapi.Unknown, Page: new(".0")},
 	} {
 		_, err := s.expiring(t.Context(), owner, wrong)
 		equal(t, fmt.Sprintf("STK-04/S6 %+v", wrong), said(err), "problem: invalid")

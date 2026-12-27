@@ -1354,6 +1354,8 @@ export interface ExpiringLot {
 export interface ExpiringLotPage {
   /** When this was so, by the clock of the server */
   asOf: string;
+  /** Which lots the group had. Pages with another one do not make one list, also when the counts are the same */
+  version: string;
   /** How many lots each group has in all */
   counts: ExpiringLotPageCounts;
   lots: ExpiringLot[];

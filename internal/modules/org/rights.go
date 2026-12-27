@@ -49,6 +49,7 @@ const (
 
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
+	AdjustStock  Right = "adjust-stock"
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
 	enableClinical   Right = "enable-unverified-clinical" // opens a topic about treatment or tramadol

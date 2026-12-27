@@ -58,13 +58,13 @@ func TestLotsThroughHTTP(t *testing.T) {
 
 func TestExpiringLotsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
-	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'เม็ดสมมติ', 1, true)"); err != nil {
+	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'เม็ดสมมติ', 1, true); insert into org.staff (organization_id, name) values (1, 'สมมติ บัญชี'), (1, 'สมมติ ปรับสต็อกอย่างเดียว'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'accountant'), (1, 6, 'assistant'); insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 6, 'receive-goods', false), (1, 6, 'adjust-stock', true)"); err != nil {
 		t.Fatal(err)
 	}
-	const path = "/api/expiring-lots?group="
+	const books, adjusts, path = 5, 6, "/api/expiring-lots?group="
 	// Every name in the answer, so one that comes in later, such as a cost, does not pass by itself.
 	const want = "200 MADE-UP-3 1 of 1: baseUnit daysLeft expiresOn id isExpired lotNo quarantined sellable storagePlace strengthText toDestroy tradeName"
-	for who, one := range map[string]*client{"the owner": c.as(boss), "the assistant": c.as(helper)} {
+	for who, one := range map[string]*client{"the owner": c.as(boss), "the assistant": c.as(helper), "who only adjusts": c.as(adjusts)} {
 		status, body := c.send(t, one, "GET", path+"expired", "")
 		var got struct {
 			Counts struct{ Expired int }
@@ -81,7 +81,9 @@ func TestExpiringLotsThroughHTTP(t *testing.T) {
 			t.Errorf("STK-04/S6 %q: %d %s", wrong, status, body)
 		}
 	}
-	if status, _ := c.send(t, c.as(0), "GET", path+"expired", ""); status != http.StatusUnauthorized {
-		t.Errorf("STK-04/S7 a locked device: %d", status)
+	for who, want := range map[int64]int{books: http.StatusForbidden, 0: http.StatusUnauthorized} {
+		if status, body := c.send(t, c.as(who), "GET", path+"expired", ""); status != want {
+			t.Errorf("STK-04/S7 as %d: %d %s, want %d", who, status, body, want)
+		}
 	}
 }
