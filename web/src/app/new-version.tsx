@@ -19,11 +19,14 @@ export function NewVersion() {
     const over = new AbortController()
     const { signal } = over
     let waited = 0
+    /** How many times in a row it failed, and how many times to ask again soon. */
     let tries = 0
+    let soon = 0
     let hadOne = false
     const timer = setInterval(() => {
-      // After a failure twice in a minute, then every hour: a full disk stays full.
-      if (++waited >= (tries === 1 || tries === 2 ? 1 : hour)) void ask(workers)
+      if (++waited < (soon ? 1 : hour)) return
+      soon = Math.max(0, soon - 1)
+      void ask(workers)
     }, minute)
     void ask(workers)
     return () => {
@@ -40,8 +43,13 @@ export function NewVersion() {
         if (here !== before && !signal.aborted) follow(here, from)
       } catch {
         // The browser may refuse, or the server may be down. Then the version that is here stays.
-        if (!before?.active) tries++
+        if (!before?.active) fail()
       }
+    }
+
+    /** Twice in the next two minutes, then every hour, whatever comes of it: a full disk stays full. */
+    function fail() {
+      if (++tries === 1) soon = 2
     }
 
     function follow(here: ServiceWorkerRegistration, from: ServiceWorkerContainer) {
@@ -49,12 +57,16 @@ export function NewVersion() {
       const isFirst = !registration.current
       registration.current = here
       const tell = () => { if (here.waiting && here.active) setTold(true) }
+      let next: ServiceWorker | null = null
       const watch = () => {
-        const next = here.installing
+        // The browser tells of it again when it was there already.
+        if (!here.installing || here.installing === next) return
+        const it = next = here.installing
         let isKept = false
-        next?.addEventListener('statechange', () => {
-          isKept ||= next.state !== 'redundant'
-          tries = isKept ? 0 : tries + 1
+        it.addEventListener('statechange', () => {
+          isKept ||= it.state !== 'redundant'
+          if (isKept) tries = soon = 0
+          else fail()
           tell()
         }, { signal })
       }
