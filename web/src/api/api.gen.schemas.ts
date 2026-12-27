@@ -5,6 +5,157 @@
  * OpenAPI spec version: 1
  */
 /**
+ * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
+ */
+export type SaleSetSettings = {
+  drugBulkPrice: boolean;
+  drugItemDiscount: boolean;
+  drugBillDiscount: boolean;
+  /** @nullable */
+  needsShift: boolean | null;
+};
+
+/**
+ * not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
+ */
+export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
+
+
+export const CannotSell = {
+  KindUnknown: 'kind_unknown',
+  LegalClassUnknown: 'legal_class_unknown',
+  NotConfirmed: 'not_confirmed',
+  NamedLikeDrug: 'named_like_drug',
+  Suspended: 'suspended',
+  NotInShop: 'not_in_shop',
+} as const;
+
+export interface BarcodeInSet {
+  barcode: string;
+  isConfirmed: boolean;
+}
+
+/**
+ * Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
+ */
+export type PriceType = typeof PriceType[keyof typeof PriceType];
+
+
+export const PriceType = {
+  PriceRetail: 'retail',
+  PriceMember: 'member',
+} as const;
+
+export interface PriceInSet {
+  kind: PriceType;
+  minQty: number;
+  /**
+     * Null: from startsAt on there is no such price
+     * @nullable
+     */
+  satang: number | null;
+  /** satang is for minQty of them together */
+  isTotal: boolean;
+  /** What was to begin at startsAt does not */
+  isCancelled: boolean;
+  startsAt: string;
+}
+
+export interface UnitInSet {
+  id: number;
+  name: string;
+  factor: number;
+  /** @nullable */
+  retiredAt: string | null;
+  barcodes: BarcodeInSet[];
+  /** For each type and quantity what holds at serverTime and all that begins later, by when they begin */
+  prices: PriceInSet[];
+}
+
+/**
+ * What the rules of the sale read
+ */
+export type ProductInSetProduct = {
+  /** @nullable */
+  kind: string | null;
+  /** The same as not_confirmed in cannotSellBecause */
+  needsPharmacist: boolean;
+  namedLikeDrug: boolean;
+  /**
+     * Always null for now: a product cannot say it yet
+     * @nullable
+     */
+  isInfantFormula: boolean | null;
+  /** @nullable */
+  legalClass: string | null;
+  /** @nullable */
+  hasIngredient: boolean | null;
+};
+
+export interface ProductInSet {
+  id: number;
+  tradeName: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /** What is in it, by which GET /api/products finds it too */
+  otherNames: string[];
+  /** @nullable */
+  strengthText: string | null;
+  /**
+     * A code of GET /api/product-choices
+     * @nullable
+     */
+  dosageForm: string | null;
+  cannotSellBecause: CannotSell[];
+  /**
+     * Always null for now
+     * @nullable
+     */
+  timesSold: number | null;
+  /** What the rules of the sale read */
+  product: ProductInSetProduct;
+  /** Also those that are retired. The base unit first */
+  units: UnitInSet[];
+}
+
+export interface LotInSet {
+  id: number;
+  productId: number;
+  /**
+     * The last day on which it may be used, such as 2026-12-31
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** In the base unit, as the other two */
+  sellable: number;
+  quarantined: number;
+  toDestroy: number;
+}
+
+/**
+ * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey
+ */
+export interface SaleSet {
+  shopId: number;
+  deviceId: number;
+  /** Another one in every database that was restored or copied. What was kept with another one does not go together with this */
+  epoch: string;
+  /** Every change that is not in this set has this number or a higher one. It never goes down within an epoch */
+  position: number;
+  serverTime: string;
+  /** How many products there have to be, so that a part is never taken for all */
+  productCount: number;
+  lotCount: number;
+  /** The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet */
+  settings: SaleSetSettings;
+  products: ProductInSet[];
+  /** Each with something left of what this shop sells, the first to expire first */
+  lots: LotInSet[];
+}
+
+/**
  * same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two
  */
 export type SentBillResult = typeof SentBillResult[keyof typeof SentBillResult];
@@ -898,21 +1049,6 @@ export interface IngredientsFound {
   hasMore: boolean;
 }
 
-/**
- * not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
- */
-export type CannotSell = typeof CannotSell[keyof typeof CannotSell];
-
-
-export const CannotSell = {
-  KindUnknown: 'kind_unknown',
-  LegalClassUnknown: 'legal_class_unknown',
-  NotConfirmed: 'not_confirmed',
-  NamedLikeDrug: 'named_like_drug',
-  Suspended: 'suspended',
-  NotInShop: 'not_in_shop',
-} as const;
-
 export interface ClassConflict {
   /** The legal class that the registration says */
   registration: string;
@@ -1065,17 +1201,6 @@ export interface ProductBarcodeAdded {
   id: number;
   barcode: string;
 }
-
-/**
- * Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
- */
-export type PriceType = typeof PriceType[keyof typeof PriceType];
-
-
-export const PriceType = {
-  PriceRetail: 'retail',
-  PriceMember: 'member',
-} as const;
 
 export interface ProductPrice {
   id: number;

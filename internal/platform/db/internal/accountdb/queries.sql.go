@@ -7,6 +7,8 @@ package accountdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const closeDatabase = `-- name: CloseDatabase :exec
@@ -190,6 +192,27 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 		return nil, err
 	}
 	return items, nil
+}
+
+const readPoint = `-- name: ReadPoint :one
+select md5(concat_ws(' ', (select c.system_identifier from pg_catalog.pg_control_system() c), (select d.oid from pg_catalog.pg_database d where d.datname = current_database()),
+    left(pg_walfile_name(pg_current_wal_lsn()), 8), 'public.goose_db_version'::regclass::oid))::text as epoch,
+  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at
+`
+
+type ReadPointRow struct {
+	Epoch    string
+	Position int64
+	At       pgtype.Timestamptz
+}
+
+// See db.PointOf. The epoch is made of what no backup has in it: the cluster, the database in it, the line of its
+// history, which is another one after a restore to an earlier time, and the first table that migrate made.
+func (q *Queries) ReadPoint(ctx context.Context) (ReadPointRow, error) {
+	row := q.db.QueryRow(ctx, readPoint)
+	var i ReadPointRow
+	err := row.Scan(&i.Epoch, &i.Position, &i.At)
+	return i, err
 }
 
 const setJob = `-- name: SetJob :exec

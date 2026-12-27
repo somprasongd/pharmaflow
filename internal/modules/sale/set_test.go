@@ -1,0 +1,211 @@
+package sale
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+)
+
+// Made up, after people: shop 1 sells 2, 3 and 4, has suspended 5 and does not sell 1. Shop 2, of
+// another legal entity, sells 1 and 3. Every cost is 777.
+const goods = `insert into catalog.product (organization_id, trade_name, name_th, generic_name, strength_text, dosage_form, kind, kind_by, kind_at, legal_class, has_ingredient, needs_pharmacist, named_like_drug) values
+		(1, 'Sommut C', 'ยาสมมติ ค', 'Made-up A', '500 mg', 'tablet', 'drug', 1, now(), 'dangerous', true, false, false), (1, 'Sommut D', null, null, null, null, 'supplement', 1, now(), null, false, true, true),
+		(1, 'Sommut E', null, null, null, null, 'household', 1, now(), null, null, false, false);
+	insert into catalog.product_ingredient (organization_id, product_id, position, substance_name) values (1, 3, 1, 'Made-up A'), (1, 3, 2, 'Made-up B');
+	insert into catalog.product_unit (organization_id, product_id, name, factor, is_base, retired_at, retired_by) values (1, 3, 'เม็ด', 1, true, null, null), (1, 3, 'แผง', 10, false, null, null), (1, 3, 'กล่อง', 50, false, '2026-03-01T00:00:00Z', 1),
+		(1, 4, 'เม็ด', 1, true, null, null), (1, 5, 'ชิ้น', 1, true, null, null);
+	insert into catalog.product_barcode (organization_id, product_unit_id, barcode, confirmed_by, confirmed_at, removed_by, removed_at) values (1, 4, '2000000000022', 1, now(), null, null), (1, 5, '2000000000039', null, null, null, null),
+		(1, 5, '2000000000046', 1, now(), 1, now()), (1, 1, '2000000000053', 1, now(), null, null);
+	insert into catalog.shop_product (shop_id, product_id, suspended, suspended_reason) values (1, 3, false, null), (1, 4, false, null), (1, 2, false, null), (1, 5, true, 'เหตุสมมติ'), (2, 3, false, null), (2, 1, false, null);
+	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_at, created_by) values
+		(1, 4, 'retail', 1, 900, false, false, '2026-01-01Z', '2026-01-01Z', 1), (1, 4, 'retail', 1, 1000, false, false, '2026-02-01Z', '2026-01-01Z', 1), (1, 4, 'retail', 1, 1200, false, false, '2099-01-01Z', '2026-01-01Z', 1),
+		(1, 4, 'retail', 1, 1250, false, false, '2099-01-01Z', '2026-01-02Z', 1), (1, 4, 'retail', 1, null, false, true, '2099-02-01Z', '2026-01-01Z', 1), (1, 4, 'retail', 1, null, false, false, '2099-03-01Z', '2026-01-01Z', 1),
+		(1, 4, 'retail', 3, 2500, true, false, '2026-02-01Z', '2026-01-01Z', 1), (1, 4, 'member', 1, 950, false, false, '2026-02-01Z', '2026-01-01Z', 1), (1, 5, 'retail', 1, 9000, false, false, '2026-02-01Z', '2026-01-01Z', 1),
+		(1, 8, 'retail', 1, 4321, false, false, '2026-02-01Z', '2026-01-01Z', 1), (2, 4, 'retail', 1, 5432, false, false, '2026-02-01Z', '2026-01-01Z', 2), (2, 1, 'retail', 1, 5433, false, false, '2026-02-01Z', '2026-01-01Z', 2);
+	insert into stock.lot (shop_id, product_id, lot_no, exp_date, unit_cost) values (1, 3, 'L1', '2099-12-31', 777), (1, 3, null, null, 777), (1, 3, 'L3', '2026-01-31', 777), (1, 3, 'L4', '2099-01-31', 777), (1, 5, 'L5', null, 777), (2, 3, 'L6', '2098-12-31', 777);
+	insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', 10, 'receive', 'a.b:1', null), (1, 2, 'sellable', 2, 'receive', 'a.b:2', null), (1, 2, 'quarantined', 3, 'adjust', 'a.b:3', 'x'),
+		(1, 3, 'sellable', 1, 'receive', 'a.b:4', null), (1, 3, 'to_destroy', 4, 'adjust', 'a.b:5', 'x'), (1, 4, 'sellable', 1, 'receive', 'a.b:6', null), (1, 4, 'sellable', -1, 'sale', 'a.b:7', null), (1, 5, 'sellable', 8, 'receive', 'a.b:8', null), (2, 6, 'sellable', 6, 'receive', 'a.b:9', null);
+	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2)`
+
+func (s shop) set(t *testing.T, who db.Actor) (out saleapi.SaleSet) {
+	t.Helper()
+	if err := dbtest.Within(t, "the whole set", func(ctx context.Context) (err error) {
+		out, err = s.Service.set(ctx, who)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func stocked(t *testing.T) shop {
+	t.Helper()
+	s := setup(t)
+	if err := dbtest.Exec(t, s.pool, goods); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestSaleSet(t *testing.T) {
+	s := stocked(t)
+	locked := db.Actor{Shop: 1, Device: 1}
+	out := s.set(t, locked)
+	var file struct{ Set json.RawMessage }
+	text, err := os.ReadFile("../../../test/cases/sale-set.json")
+	plain, wrong := json.Marshal(out)
+	if err := errors.Join(err, wrong, json.Unmarshal(text, &file)); err != nil {
+		t.Fatal(err)
+	}
+	if out.Epoch == "" || out.Position < 1 || time.Since(out.ServerTime).Abs() > time.Hour {
+		t.Errorf("OFF-01/S46 OFF-01/S47 epoch %q, position %d, time %s", out.Epoch, out.Position, out.ServerTime)
+	}
+	// Both as they are sent, so that a field that is left out, or a cost that is there, is not the same.
+	got, want := utc(tree(plain)).(map[string]any), utc(tree(file.Set)).(map[string]any)
+	for _, each := range []string{"epoch", "position", "serverTime"} { // another one each time
+		got[each] = want[each]
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("OFF-01/S44 OFF-01/S45 not as in the file:\n%s", plain)
+	}
+	for _, never := range []string{"777", "4321", "5432", "5433", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ"} {
+		if strings.Contains(string(plain), never) {
+			t.Errorf("OFF-01/S45 %q is sent", never)
+		}
+	}
+
+	other := s.set(t, db.Actor{Shop: 2, Device: 3})
+	has := fmt.Sprint(other.ShopId, other.DeviceId, other.Settings.DrugBulkPrice, other.Settings.DrugItemDiscount)
+	for _, p := range other.Products {
+		has += fmt.Sprint(" ", p.Id, p.CannotSellBecause)
+		for _, u := range p.Units {
+			for _, one := range u.Prices {
+				has += fmt.Sprint(" ", u.Id, ":", *one.Satang)
+			}
+		}
+	}
+	for _, l := range other.Lots {
+		has += fmt.Sprint(" lot ", l.Id, " of ", l.ProductId, ": ", l.Sellable)
+	}
+	equal(t, "OFF-01/S45 another legal entity", has, "2 3 false true 1 [kind_unknown not_confirmed] 1:5433 2 [kind_unknown not_confirmed not_in_shop] 3 [] 4:5432 4 [not_confirmed named_like_drug not_in_shop] 5 [not_in_shop] lot 6 of 3: 6")
+}
+
+// utc makes the same text of the same moment.
+func utc(x any) any {
+	switch x := x.(type) {
+	case map[string]any:
+		for name, value := range x {
+			x[name] = utc(value)
+		}
+	case []any:
+		for i := range x {
+			x[i] = utc(x[i])
+		}
+	case string:
+		if at, ok := moment("2006-01-02T15:04:05Z07:00", x); ok {
+			return at.UTC().String()
+		}
+	}
+	return x
+}
+
+func TestSaleSetIsOneView(t *testing.T) {
+	s := stocked(t)
+	first := s.set(t, till)
+	// It began before the set, has changed a product and a lot, and ends while the set is halfway.
+	change := `create table public.mine as select pg_current_xact_id()::text::bigint as number;
+		update catalog.product set trade_name = 'Sommut New' where id = 3; insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 1, 'sellable', -4, 'sale', 'a.b:20');
+		lock table catalog.product_barcode in access exclusive mode`
+	var during saleapi.SaleSet
+	if err := dbtest.Meanwhile(t, s.pool, change, func() (err error) {
+		if err := dbtest.Exec(t, s.pool, "create table public.later as select 1"); err != nil { // it began after the change, and ends before it
+			return err
+		}
+		during, err = s.Service.set(t.Context(), till)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := s.set(t, till)
+	look := func(set saleapi.SaleSet) string {
+		at := slices.IndexFunc(set.Lots, func(l saleapi.LotInSet) bool { return l.Id == 1 })
+		return fmt.Sprint(set.Products[2].TradeName, " ", set.Lots[at].Sellable)
+	}
+	equal(t, "OFF-01/S46 all of it from before", look(during), "Sommut C 10")
+	equal(t, "OFF-01/S46 the next one", look(after), "Sommut New 6")
+	var number int64
+	if _, err := fmt.Sscan(s.rows(t, "select number::text from public.mine"), &number); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(time.Minute); after.Position <= number && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		after = s.set(t, till) // another test in the same PostgreSQL may hold it back for a moment
+	}
+	if during.Position > number || after.Position <= number || first.Position > during.Position {
+		t.Errorf("OFF-01/S46 positions %d, %d and %d, and the change that the second did not show is %d", first.Position, during.Position, after.Position, number)
+	}
+	equal(t, "OFF-01/S47 the same database", after.Epoch, first.Epoch)
+}
+
+func TestSaleSetOfACopy(t *testing.T) {
+	d := dbtest.New(t)
+	if err := dbtest.Exec(t, d.Owner, people); err != nil {
+		t.Fatal(err)
+	}
+	of := func(d dbtest.DB) string {
+		at := db.New(d.App)
+		return shop{New(at, stock.New(at)), at, d.Owner, d.App}.set(t, till).Epoch
+	}
+	first := of(d)
+	one, two := of(dbtest.Copy(t, d)), of(dbtest.Copy(t, d))
+	if first == one || first == two || one == two {
+		t.Errorf("OFF-01/S47 a database is %s, and two copies of it %s and %s", first, one, two)
+	}
+}
+
+type counter struct{ n int }
+
+func (c *counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n++
+	return ctx
+}
+func (*counter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestSaleSetAsksOnce(t *testing.T) {
+	s := stocked(t)
+	conf, asked := s.app.Config(), &counter{}
+	conf.ConnConfig.Tracer = asked
+	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	at := db.New(pool)
+	s.Service = New(at, stock.New(at))
+	s.set(t, till) // the first use of a connection may ask more
+	asked.n = 0
+	s.set(t, till)
+	few := asked.n
+	if err := dbtest.Exec(t, s.pool, `with p as (insert into catalog.product (organization_id, trade_name) select 1, 'More ' || n from generate_series(1, 200) n returning id),
+		u as (insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from p) insert into catalog.shop_product (shop_id, product_id) select 1, id from p`); err != nil {
+		t.Fatal(err)
+	}
+	asked.n = 0
+	if all := s.set(t, till); all.ProductCount != 205 || int(all.ProductCount) != len(all.Products) || asked.n != few || few > 20 {
+		t.Errorf("OFF-01/S49 %d statements for %d products, and %d for 5", asked.n, all.ProductCount, few)
+	}
+}

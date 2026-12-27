@@ -150,3 +150,13 @@ where m.shop_id = sqlc.arg(shop)::bigint and m.type = 'receive' and m.ref = any 
 -- The numbers of the lines of one kind of document whose lot has no number or no last day.
 select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'
 where l.shop_id = sqlc.arg(shop)::bigint and (l.lot_no is null or l.exp_date is null) and split_part(m.ref, ':', 1) = sqlc.arg(kind)::text;
+
+-- name: ListLotsForDevice :many
+-- The lots of these products in this shop with something left, in the order in which they are taken. An empty text: not
+-- known. No cost: a device keeps this.
+select l.id, l.product_id, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
+    coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) order by l.exp_date nulls last, l.id;

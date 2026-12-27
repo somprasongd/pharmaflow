@@ -107,3 +107,10 @@ where d.datname = current_database() and not pg_has_role(session_user, d.datdba,
 
 -- name: CloseDatabase :exec
 select platform.close_database();
+
+-- name: ReadPoint :one
+-- See db.PointOf. The epoch is made of what no backup has in it: the cluster, the database in it, the line of its
+-- history, which is another one after a restore to an earlier time, and the first table that migrate made.
+select md5(concat_ws(' ', (select c.system_identifier from pg_catalog.pg_control_system() c), (select d.oid from pg_catalog.pg_database d where d.datname = current_database()),
+    left(pg_walfile_name(pg_current_wal_lsn()), 8), 'public.goose_db_version'::regclass::oid))::text as epoch,
+  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at;

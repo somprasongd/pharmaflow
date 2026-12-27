@@ -30,3 +30,21 @@ func LotsOf(ctx context.Context, r db.Reader, refs []string) (map[string]Lot, er
 func Incomplete(ctx context.Context, r db.Reader, kind string) ([]int64, error) {
 	return stockdb.New(r).IncompleteLines(ctx, stockdb.IncompleteLinesParams{Shop: r.Actor().Shop, Kind: kind})
 }
+
+// LotForDevice is a lot as a device keeps it to sell without the server: no cost. Nil: not known.
+type LotForDevice struct {
+	ID, Product                      int64
+	Expires                          *string
+	Sellable, Quarantined, ToDestroy int32
+}
+
+// LotsForDevice gives every lot of these products in this shop with something left, also what has expired or is kept apart,
+// in the order in which Take takes them.
+func LotsForDevice(ctx context.Context, r db.Reader, products []int64) ([]LotForDevice, error) {
+	rows, err := stockdb.New(r).ListLotsForDevice(ctx, stockdb.ListLotsForDeviceParams{Shop: r.Actor().Shop, Products: products})
+	all := make([]LotForDevice, len(rows))
+	for i, l := range rows {
+		all[i] = LotForDevice{l.ID, l.ProductID, known(l.Expires), l.Sellable, l.Quarantined, l.ToDestroy}
+	}
+	return all, err
+}

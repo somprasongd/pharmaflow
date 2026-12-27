@@ -545,6 +545,97 @@ func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcod
 	return items, nil
 }
 
+const listBarcodesForDevice = `-- name: ListBarcodesForDevice :many
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id
+`
+
+type ListBarcodesForDeviceRow struct {
+	ProductUnitID int64
+	Barcode       string
+	IsConfirmed   bool
+}
+
+func (q *Queries) ListBarcodesForDevice(ctx context.Context) ([]ListBarcodesForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listBarcodesForDevice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBarcodesForDeviceRow
+	for rows.Next() {
+		var i ListBarcodesForDeviceRow
+		if err := rows.Scan(&i.ProductUnitID, &i.Barcode, &i.IsConfirmed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listForDevice = `-- name: ListForDevice :many
+select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
+  array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it
+from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
+`
+
+type ListForDeviceRow struct {
+	ID              int64
+	TradeName       string
+	NameTh          *string
+	GenericName     *string
+	StrengthText    *string
+	DosageForm      *string
+	Kind            *string
+	LegalClass      *string
+	NeedsPharmacist bool
+	NamedLikeDrug   bool
+	HasIngredient   *bool
+	CannotSell      []string
+	IsSold          bool
+	InIt            []string
+}
+
+// Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
+// it, whatever else is in the way. in_it: the names by which catalog.find_products finds it too.
+func (q *Queries) ListForDevice(ctx context.Context, shop int64) ([]ListForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listForDevice, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListForDeviceRow
+	for rows.Next() {
+		var i ListForDeviceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.DosageForm,
+			&i.Kind,
+			&i.LegalClass,
+			&i.NeedsPharmacist,
+			&i.NamedLikeDrug,
+			&i.HasIngredient,
+			&i.CannotSell,
+			&i.IsSold,
+			&i.InIt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIngredients = `-- name: ListIngredients :many
 select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
 from catalog.product_ingredient i where i.product_id = $1 order by i.position
@@ -881,6 +972,45 @@ func (q *Queries) ListUnits(ctx context.Context, product int64) ([]ListUnitsRow,
 	return items, nil
 }
 
+const listUnitsForDevice = `-- name: ListUnitsForDevice :many
+select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_unit u order by u.product_id, u.is_base desc, u.factor, u.id
+`
+
+type ListUnitsForDeviceRow struct {
+	ID        int64
+	ProductID int64
+	Name      string
+	Factor    int32
+	RetiredAt pgtype.Timestamptz
+}
+
+// Of every product of the group, also those that are retired.
+func (q *Queries) ListUnitsForDevice(ctx context.Context) ([]ListUnitsForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listUnitsForDevice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnitsForDeviceRow
+	for rows.Next() {
+		var i ListUnitsForDeviceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.Name,
+			&i.Factor,
+			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnitsOf = `-- name: ListUnitsOf :many
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any ($1::bigint[])
@@ -1020,9 +1150,10 @@ with x as materialized (
   select distinct on (p.product_unit_id, p.price_type, p.min_qty, p.starts_at) p.id, p.product_unit_id, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
   from catalog.product_price p where p.shop_id = $1::bigint and p.product_unit_id = any ($2::bigint[])
   order by p.product_unit_id, p.price_type, p.min_qty, p.starts_at, p.id desc)
-select x.id, x.product_unit_id, x.price_type, x.min_qty, x.price_satang, x.is_total, x.is_cancelled, x.starts_at, x.created_at, x.created_by from x where x.starts_at > $3::timestamptz or x.starts_at = (select max(n.starts_at) from x n
-  where (n.product_unit_id, n.price_type, n.min_qty) = (x.product_unit_id, x.price_type, x.min_qty) and not n.is_cancelled and n.starts_at <= $3::timestamptz)
-order by x.product_unit_id, x.price_type, x.min_qty, x.starts_at
+select y.id, y.product_unit_id, y.price_type, y.min_qty, y.price_satang, y.is_total, y.is_cancelled, y.starts_at, y.created_at, y.created_by
+from (select x.id, x.product_unit_id, x.price_type, x.min_qty, x.price_satang, x.is_total, x.is_cancelled, x.starts_at, x.created_at, x.created_by, max(x.starts_at) filter (where not x.is_cancelled and x.starts_at <= $3::timestamptz) over (partition by x.product_unit_id, x.price_type, x.min_qty) as holds from x) y
+where y.starts_at > $3::timestamptz or y.starts_at = y.holds
+order by y.product_unit_id, y.price_type, y.min_qty, y.starts_at
 `
 
 type PricesFromParams struct {
