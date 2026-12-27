@@ -25,7 +25,11 @@ export default defineConfig({
     rolldownOptions: {
       input: { index: `${import.meta.dirname}/index.html`, sw: `${import.meta.dirname}/src/sw.ts` },
       // Always at the same address, where browsers look for the next version.
-      output: { entryFileNames: ({ name }) => (name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
+      output: {
+        entryFileNames: ({ name }) => (name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+        // By its whole hash, from which src/sw.ts knows a file of another version.
+        assetFileNames: ({ source }) => `assets/[name]-${createHash('sha256').update(source).digest('base64url')}[extname]`,
+      },
     },
   },
   test: {
