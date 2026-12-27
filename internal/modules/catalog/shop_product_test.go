@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
@@ -78,6 +79,167 @@ func TestSearchProducts(t *testing.T) {
 	} {
 		if got := found(t, s, owner, q(typed)); got != want {
 			t.Errorf("PRD-01/S1 PRD-01/S2 PRD-01/S6 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+// strong is a made-up product. No strength: nobody knows it.
+func strong(name, strength string) details {
+	d := named(name)
+	if strength != "" {
+		d.StrengthText = &strength
+	}
+	return d
+}
+
+func TestSearchByStrength(t *testing.T) {
+	s, d, item := setupItems(t)
+	exec(t, d.Owner, `insert into drugref.item (code, kind, level) values ('SYRUP', 'drug', 'product');
+		insert into drugref.item_revision (item_id, level, no, release_id, trade_name, strength_text) select id, 'product', 1, 1, 'Copied Zed', '250 mg/5 mL' from drugref.item where code = 'SYRUP';
+		update drugref.item i set current_revision_id = r.id from drugref.item_revision r where r.item_id = i.id and i.code = 'SYRUP'`)
+	if got, _ := copied(t, s, owner, true, ptr("ขวด"), item("SYRUP")); got != "added" {
+		t.Fatal(got)
+	}
+	for name, strength := range map[string]string{"Zed": "500 mg", "Big Zed": "1,000 mg", "Qed Cream": "0.5 %", "Zed Mini": "1.5 mg", "Pair Zed": "500 mg + 125 mg", "Zed Drops": "10 mcg/mL", "Slash Zed": "875/125 mg"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	add(t, s, owner, false, strong("Waiting Zed", "500 mg"))
+	for want, all := range map[string][]string{
+		"Zed, Pair Zed": {"zed 500mg", "zed 500 mg", "ZED 500 MG", "zed 500", "zed 500 m", "zed 500 mg.", "500 mg zed", "500mg  zed"},
+		"Pair Zed, Zed": {"500 mg", "500mg"},
+		"Pair Zed":      {"zed 500 mg + 125 mg", "zed 500/125 mg", "zed 500 mg/125 mg", "pair 125 mg", "pair 500 mg 125 mg"},
+		"Slash Zed":     {"zed 875 mg", "zed 125 mg 875 mg", "zed 875/125 mg", "zed 875 mg + 125 mg", "zed 875 mg/125 mg", "zed 875+125mg"},
+		"Copied Zed":    {"zed 250 mg/5 ml", "zed 250mg/5ml", "zed 250 mg / 5 ML", "zed 250 mg/", "copied 5 ml", "copied 250"},
+		"Qed Cream":     {"qed 0.5 %", "qed 0.5%", "qed .5%", "qed 0.50 %", "qed 0.5% w/w", "qed 0.5 % w/"},
+		"Zed Mini":      {"zed 1.5 mg", "zed 1.5mg"},
+		"Big Zed":       {"zed 1000 mg", "zed 1,000mg"},
+		"Zed Drops":     {"zed 10 mcg/ml", "zed 10mcg/1 ml"},
+		"":              {"zed 5 mg", "zed 50 mg", "zed 00 mg", "zed 500 mcg", "zed 0.5 mg", "qed 1 %", "zed 250 mg/15 ml", "other 500 mg"},
+	} {
+		for _, typed := range all {
+			if got := found(t, s, owner, q(typed)); got != want {
+				t.Errorf("PRD-01/S36 %q finds %q, want %q", typed, got, want)
+			}
+		}
+	}
+	waiting := status(catalogapi.StatusNotInShop)
+	waiting.Q = ptr("zed 500mg")
+	if got := found(t, s, owner, waiting); got != "Waiting Zed" {
+		t.Errorf("PRD-01/S36 not in this shop: %q", got)
+	}
+	inShop(t, s, owner, add(t, s, owner, false, strong("Zed Unknown", "")))
+	for typed, want := range map[string]string{"zed unk": "Zed Unknown", "zed": "Zed, Zed Drops, Zed Mini, Zed Unknown, Big Zed, Copied Zed, Pair Zed, Slash Zed"} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S38 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestWhatTheScreenShowsIsFound(t *testing.T) {
+	s, _ := setup(t)
+	all := strings.Split("500 mg|100 units/mL|10 mcg./mL|25 µg|300 มคก.|500 มิลลิกรัม|650 mg/tab|1 g/vial|50 mcg/h|50-100 mg|1,5 mg|2,500 IU|(75 mg)|1 % w/v|0.1% (w/w)|250 mg/5 mL + 62.5 mg/5 mL|(200 mg + 28.5 mg)/5 mL|"+
+		"๔๐๐ มก.|เม็ดละ 325 มก. (สมมติ)|ขนาด 80mg|mg 160|แรงพิเศษ|Extra-Forte (R)|10^6 CFU|30 mg, 60 mg|7.5 mg / 325 mg|100 i.u.|.25 mg|1:1000|0 %|5 กล่อง|9 mg/5 mL + 8 mg/5 mL + 7 mg/5 mL + 6 mg/5 mL", "|")
+	for i, strength := range all {
+		inShop(t, s, owner, add(t, s, owner, false, strong(fmt.Sprintf("Zed %c%c", 'a'+i/26, 'a'+i%26), strength)))
+	}
+	for i, strength := range all {
+		name := fmt.Sprintf("Zed %c%c", 'a'+i/26, 'a'+i%26)
+		if got := found(t, s, owner, q(name+" "+strength)); got != name {
+			t.Errorf("PRD-01/S43 %q finds %q", name+" "+strength, got)
+		}
+	}
+}
+
+func TestStrengthThatNobodyKnows(t *testing.T) {
+	s, _ := setup(t)
+	for _, one := range [][2]string{{"Zed B 12", ""}, {"Zed B 6", ""}, {"A Zed B", "500 mg"}, {"Zed B 12 Other", "250 mg"}, {"Thing", ""}, {"Qed", "strong"}, {"Qed Half", "0.5 g"}, {"Qed Other", "60 mg"}, {"Qed Range", "50-100 mg"}, {"Qed Bare", "500"}, {"Qed Bottle", "60 ml"}, {"Qed Cream", "0.5 %"}, {"Long", "5 mg " + strings.Repeat("x", 200)}} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(one[0], one[1])))
+	}
+	pill := drug()
+	pill.TradeName = "Pill Zed"
+	inShop(t, s, owner, add(t, s, owner, false, pill))
+	pill.TradeName, pill.Kind, pill.LegalClass = "Extra Qed", ptr("supplement"), nil
+	inShop(t, s, owner, add(t, s, owner, false, pill))
+	for typed, want := range map[string]string{
+		"zed 500 mg": "A Zed B, Zed B 12, Zed B 6, Pill Zed", "zed 500mg/5 ml": "Zed B 12, Zed B 6, A Zed B, Pill Zed", "zed b 12 500 mg": "Zed B 12", "500 mg": "A Zed B",
+		"zed 500": "A Zed B, Pill Zed", "zed 7": "Pill Zed", "other 500 mg": "", "qed 500 mg": "Qed, Qed Bare, Qed Bottle, Qed Cream, Qed Half, Qed Range, Extra Qed", "qed 500 mcg": "Qed, Qed Bare, Qed Bottle, Qed Cream, Qed Range, Extra Qed",
+		"qed 7": "Qed, Qed Bottle, Qed Range, Extra Qed", "long 7 mg": "Long",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S40 %q finds %q, want %q", typed, got, want)
+		}
+	}
+	s, d := setup(t)
+	exec(t, d.Owner, many)
+	exec(t, d.Owner, "update catalog.product set strength_text = case id % 400 when 7 then '5 mg' when 107 then '25 mg' end where trade_name like '%group%'")
+	seen, order := map[int64]bool{}, []string{}
+	for ask := q("many group 5 mg"); ; {
+		page, err := s.products(t.Context(), owner, ask)
+		if err != nil {
+			t.Fatal(said(err))
+		}
+		for _, one := range page.Products {
+			seen[one.Id] = true
+			if order = append(order, "unknown"); one.StrengthText != nil {
+				order[len(order)-1] = *one.StrengthText
+			}
+		}
+		if ask.Page = page.Next; page.Next == nil || len(order) > 200 { // or the same page again
+			break
+		}
+	}
+	unknown := len(order) - 28
+	if len(seen) != len(order) || unknown < 50 || !slices.Equal(order, append(slices.Repeat([]string{"5 mg"}, 28), slices.Repeat([]string{"unknown"}, max(unknown, 0))...)) {
+		t.Errorf("PRD-01/S40 %d different products in the order %v, want all of 5 mg and then all that nobody knows", len(seen), order)
+	}
+}
+
+func TestThaiUnits(t *testing.T) {
+	s, _ := setup(t)
+	for name, strength := range map[string]string{"Zed Thai": "250 มก./5 มล.", "Zed Latin": "250 mg/5 mL", "Zed Tube": "15 ก.", "Zed Gram": "15 g", "Zed Boxes": "15 กล่อง"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for want, all := range map[string][]string{
+		"Zed Latin, Zed Thai, Zed Boxes":                     {"zed 250 มก.", "zed 250มก", "zed 250 มก./5 มล.", "zed 250มก/5มล", "zed 250 mg/5 ml"},
+		"Zed Latin, Zed Thai, Zed Boxes, Zed Gram, Zed Tube": {"zed 5 มล"}, "Zed Tube": {"zed tube 0.1%"}, // nor whether 15 g is what is in the tube
+		"Zed Gram, Zed Tube, Zed Boxes": {"zed 15 ก.", "zed 15ก", "zed 15 g", "zed 15 gm"},
+		"Zed Boxes":                     {"zed 15 กล่อง", "zed 250 มคก."}, // nobody can tell how much is in 15 boxes
+	} {
+		for _, typed := range all {
+			if got := found(t, s, owner, q(typed)); got != want {
+				t.Errorf("PRD-01/S41 %q finds %q, want %q", typed, got, want)
+			}
+		}
+	}
+}
+
+func TestStrengthIsNoOtherNumber(t *testing.T) {
+	s, _ := setup(t)
+	for _, one := range [][2]string{{"Zed 25 mg", ""}, {"Zed 500", "500 mg"}, {"Zed 1.5 mg", "1.5 mg"}, {"Zed Two", "5 mg"}, {"Zed 5 mg", ""}, {"A Zed", "5 mg"}, {"Zed", "25 mg"}, {"Zed Half", "1.5 mg"}, {"Zed Whole", "5.0 mg"}, {"Zed Point", ".5 mg"}, {"Zed Fifteen", "15 mg"}, {"Zed Comma", "1,5 mg"}} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(one[0], one[1])))
+	}
+	for typed, want := range map[string]string{
+		"zed 5 mg": "Zed 5 mg, Zed Two, Zed Whole, A Zed, Zed 1.5 mg, Zed 25 mg, Zed Comma", "zed 0.5 mg": "Zed Point, Zed 25 mg, Zed 5 mg, Zed Comma", "zed 1,5 mg": "Zed Comma, Zed, Zed 1.5 mg, Zed 25 mg, Zed 500, Zed 5 mg, Zed Fifteen, Zed Half, Zed Point, Zed Two, Zed Whole, A Zed",
+		"zed 5": "Zed 5 mg, Zed Two, Zed Whole, A Zed, Zed 500, Zed 1.5 mg, Zed 25 mg, Zed Comma",
+		"5 mg":  "A Zed, Zed 5 mg, Zed Two, Zed Whole, Zed 1.5 mg, Zed 25 mg",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S37 PRD-01/S38 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestFractionIsNeitherNumber(t *testing.T) {
+	s, _ := setup(t)
+	for name, strength := range map[string]string{"Zed Half": "1/2 mg", "Zed Sign": "½ mg", "Zed One": "1 mg", "Zed Pair": "5/160 mg"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"zed 1 mg": "Zed One, Zed Half, Zed Sign", "zed 2 mg": "Zed Half, Zed Sign", "zed 1/2 mg": "Zed Half, Zed One, Zed Pair, Zed Sign",
+		"zed 5 mg": "Zed Pair, Zed Half, Zed Sign", "zed 160 mg": "Zed Pair, Zed Half, Zed Sign",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S37 %q finds %q, want %q", typed, got, want)
 		}
 	}
 }
@@ -342,6 +504,60 @@ func TestManyProducts(t *testing.T) {
 		}
 		if names, ingredients, whole := after[0]-before[0], after[1]-before[1], after[2]-before[2]; names != 3 || ingredients != 3 || whole != 0 {
 			t.Errorf("PRD-01/S14 used the indexes %d and %d times, and read a whole table %d times", names, ingredients, whole)
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestStrengthBeforeWhatIsUnchecked(t *testing.T) {
+	s, _ := setup(t)
+	for _, one := range [][3]string{{"Zed General", "5 mg", "general"}, {"Zed Special 25 mg", "25 mg", "special"}, {"Zed Unknown", "", "special"}, {"Zed Special", "5 mg", "special"}} {
+		in := drug()
+		in.TradeName, in.StrengthText, in.LegalClass = one[0], strong("", one[1]).StrengthText, &one[2]
+		inShop(t, s, owner, add(t, s, owner, false, in))
+	}
+	ask := q("zed 5 mg")
+	ask.Unchecked = new(true)
+	if got, want := found(t, s, owner, ask), "Zed Special, Zed General, Zed Special 25 mg, Zed Unknown"; got != want {
+		t.Errorf("PRD-01/S37 what nobody checked: %q, want %q", got, want)
+	}
+}
+
+func TestStrengthAmongManyProducts(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, many)
+	exec(t, d.Owner, `update catalog.product set strength_text = case when id % 200 = 7 then '5 mg' else '25 mg' end, generic_name = 'Pretend 25 mg' where trade_name like '%group%'`)
+	seen, order := map[int64]bool{}, []string{}
+	for ask := q("many group 5 mg"); ; {
+		page, err := s.products(t.Context(), owner, ask)
+		if err != nil {
+			t.Fatal(said(err))
+		}
+		for _, one := range page.Products {
+			seen[one.Id] = true
+			order = append(order, *one.StrengthText)
+		}
+		if ask.Page = page.Next; page.Next == nil || len(order) > 200 { // or the same page again
+			break
+		}
+	}
+	if want := append(slices.Repeat([]string{"5 mg"}, 55), slices.Repeat([]string{"25 mg"}, 55)...); len(seen) != 110 || !slices.Equal(order, want) {
+		t.Errorf("PRD-01/S39 PRD-01/S37 %d different products in the order %v, want 55 of 5 mg and then 55 of 25 mg", len(seen), order)
+	}
+	// The names without the strength are looked up in the index, each word once.
+	const count = "select pg_stat_get_xact_numscans('catalog.product_names'::regclass)"
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		var before, after int64
+		if err := r.QueryRow(ctx, count).Scan(&before); err != nil {
+			return err
+		}
+		if may, err := catalogdb.New(r).FindByStrength(ctx, catalogdb.FindByStrengthParams{Words: []string{"many", "group"}, HasStrength: true}); err != nil || len(may) != 110 {
+			t.Errorf("PRD-01/S39 %d products to compare, want 110: %v", len(may), err)
+		}
+		if err := r.QueryRow(ctx, count).Scan(&after); err != nil || after-before != 2 {
+			t.Errorf("PRD-01/S39 used the index of names %d times, want once for each of 2 words: %v", after-before, err)
 		}
 		return nil
 	}); err != nil {
