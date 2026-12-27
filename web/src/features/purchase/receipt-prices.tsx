@@ -58,6 +58,9 @@ function useProfit({ seen, draft }: View) {
   }
 }
 
+/** The name of a unit may be long, and a part of a button that is cut off is not read. */
+const wraps = 'h-auto! min-h-control max-w-full shrink! py-2 text-left whitespace-normal! wrap-anywhere'
+
 type NewPricesProps = {
   productId: number
   name: string
@@ -101,8 +104,8 @@ export function NewPrices({ productId, name, view, maySet, errorOf, put }: NewPr
         return (
           <Notice key={unitId} kind="block" title={`ตอนคีย์ ${priceUnit(was.unit)} ขาย ${asked(was.seenSatang)}`} actions={(
             <>
-              {now && !(isOther && isTyped(now.unit.unitId)) && <Button variant="outline" onClick={() => take(was, now)}>ใช้ราคาใหม่ {was.typed} {unitKey(now.unit) === unitKey(was.unit) ? 'ต่อ' : `กับ ${priceUnit(now.unit)}`}</Button>}
-              <Button variant="outline" onClick={() => drop(unitId)}>เอาราคาใหม่ {priceUnit(was.unit)} ออก</Button>
+              {now && !(isOther && isTyped(now.unit.unitId)) && <Button variant="outline" className={wraps} onClick={() => take(was, now)}>ใช้ราคาใหม่ {was.typed} {unitKey(now.unit) === unitKey(was.unit) ? 'ต่อ' : `กับ ${priceUnit(now.unit)}`}</Button>}
+              <Button variant="outline" className={wraps} onClick={() => drop(unitId)}>เอาราคาใหม่ {priceUnit(was.unit)} ออก</Button>
             </>
           )}>
             {now ? `ตอนนี้ ${priceUnit(now.unit)} ขาย ${asked(now.priceSatang)} ดูว่าราคาใหม่ ${was.typed} ยังถูกไหม` : `ตอนนี้เลิกใช้หน่วยนี้แล้ว เอาราคาใหม่ ${was.typed} ออก`} ยังรับเข้าไม่ได้จนกว่าจะเลือก
@@ -114,11 +117,12 @@ export function NewPrices({ productId, name, view, maySet, errorOf, put }: NewPr
           const { unit, priceSatang } = row
           const own = mine.find((each) => each.unit.unitId === unit.unitId)
           const at = own ? sent.indexOf(own) : -1
-          const price = (own && satangOf(own.typed)) || priceSatang
+          const error = own && (errorOf(`newPrices.${at}.priceSatang`) ?? errorOf(`newPrices.${at}.unitId`))
+          const price = own ? satangOf(own.typed) : priceSatang
           return (
             <TextField key={unit.unitId} label={`${maySet ? 'ราคาขายใหม่' : 'เสนอราคาขาย'} ${priceUnit(unit)}`} inputMode="decimal" autoComplete="off" value={own?.typed ?? ''}
-              hint={[`ตอนนี้ ${asked(priceSatang)}`, nextOf(row), price && profit?.(productId, unit, price)].filter(Boolean).join(' · ')}
-              error={own && (errorOf(`newPrices.${at}.priceSatang`) ?? errorOf(`newPrices.${at}.unitId`))}
+              hint={[`ตอนนี้ ${asked(priceSatang)}`, nextOf(row), !error && price && profit?.(productId, unit, price)].filter(Boolean).join(' · ')}
+              error={error}
               // What stood beside it when it was typed first stays with it: another price that came since is only taken with a press.
               onChange={(typed) => put((prices) => withPrice(prices, { ...(own ?? { productId, unit, seenSatang: priceSatang }), typed }))} />
           )
@@ -138,7 +142,7 @@ function saidOf({ checks, details }: GoodsReceipt, { productId, unitId }: GoodsR
   return [...new Set(found), ...(all.some(({ unchecked }) => unchecked.includes('price')) ? ['ตรวจราคาไม่ได้ เพราะไม่มีข้อมูลพอ'] : [])]
 }
 
-/** Everything about the prices to read before the goods come in. prices: exactly those that are sent as seen. */
+/** Everything about the prices to read before the goods come in. prices: exactly those that are sent as seen, when they are to hold. */
 export function PricesToConfirm({ prices, seen, maySet, nameOf }: { prices: GoodsReceiptNewPrice[]; seen: GoodsReceipt; maySet: boolean; nameOf: (product: number) => string }) {
   if (prices.length === 0) return null
   const count = prices.filter(({ seenSatang, priceSatang }) => seenSatang !== priceSatang).length

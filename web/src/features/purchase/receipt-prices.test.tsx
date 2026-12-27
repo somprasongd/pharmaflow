@@ -10,6 +10,7 @@ import { ReceivePage } from './receive-page'
 // Every product, supplier, name and number here is made up.
 const tablet: GoodsReceiptUnit = { unitId: 1, unitName: 'เม็ด', unitFactor: 1, baseUnit: 'เม็ด' }
 const box: GoodsReceiptUnit = { unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด' }
+const bottle: GoodsReceiptUnit = { unitId: 4, unitName: 'ขวด', unitFactor: 1, baseUnit: 'ขวด' }
 const line = (rest: Partial<GoodsReceiptLine> = {}): GoodsReceiptLine => ({ productId: 1, ...box, qty: 9, freeQty: 1, unitPrice: null, lineTotal: 10000, lineDiscount: 0, lotNo: 'MADE-UP-L1', madeOn: null, expiresOn: '2099-12-31', ...rest })
 /** For a box that costs 100.00 now. */
 const typed = (rest: Partial<GoodsReceiptNewPrice> = {}): GoodsReceiptNewPrice => ({ productId: 1, ...box, seenSatang: 10000, priceSatang: 11000, ...rest })
@@ -20,6 +21,8 @@ let receipt: GoodsReceipt
 let asks: GoodsReceiptUnitPrice[]
 let replaced: GoodsReceiptUnit | undefined
 let unusual: GoodsReceiptUnusual[]
+let unchecked: GoodsReceipt['checks']['bill']['unchecked']
+/** Of a price that differs, when the prices that were seen are sent. */
 let becomes: GoodsReceiptPriceResult
 let sent: { what: string; body: GoodsReceiptConfirm & { details: GoodsReceiptDetails } }[]
 /** Once, instead of the answer. */
@@ -34,7 +37,7 @@ function state() {
     const isSame = now && now.priceSatang === p.seenSatang && now.unit.unitName === p.unitName && now.unit.unitFactor === p.unitFactor
     return isSame ? [] : [{ unitId: p.unitId, unitNow: now?.unit ?? replaced ?? null }]
   })
-  return { version: receipt.version, warnings: receipt.warnings, unitChanges: [], checks: { bill: none, lines: receipt.details.lines.map(() => ({ ...none, unusual })) }, ...(units.length > 0 && { unitPrices: units }), ...(stale.length > 0 && { stalePrices: stale }) }
+  return { version: receipt.version, warnings: receipt.warnings, unitChanges: [], checks: { bill: none, lines: receipt.details.lines.map(() => ({ ...none, unusual, unchecked })) }, ...(units.length > 0 && { unitPrices: units }), ...(stale.length > 0 && { stalePrices: stale }) }
 }
 function save(details: GoodsReceiptDetails) {
   const { newPrices: prices = newPrices(), ...rest } = details
@@ -49,11 +52,11 @@ function answer(path: string, body?: (typeof sent)[number]['body']): { status: n
     if (what === 'change') save(body.details)
     if (what !== 'confirm') return { status: 200, body: state() }
     if (state().stalePrices) return fromOther
-    Object.assign(receipt, { status: 'confirmed', receiptNo: 'RC-2569-12-A-000001', priceOutcomes: newPrices().map(({ unitId }) => ({ unitId, outcome: becomes })) })
+    Object.assign(receipt, { status: 'confirmed', receiptNo: 'RC-2569-12-A-000001', priceOutcomes: newPrices().map(({ unitId, seenSatang, priceSatang }) => ({ unitId, outcome: seenSatang === priceSatang ? 'same' : body.seenPrices ? becomes : 'proposed' })) })
     return { status: 200, body: { receiptNo: receipt.receiptNo, isAgain: false, warnings: receipt.warnings, priceOutcomes: receipt.priceOutcomes } }
   }
   if (path === '/api/barcode') return { status: 200, body: { product: { id: 1, tradeName: 'Made-up A', baseUnit: 'เม็ด', cannotSellBecause: [] }, unitId: 2, unit: 'กล่อง', factor: 10, isConfirmed: true } }
-  if (path === '/api/products-to-receive') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units: [tablet, box] }] } }
+  if (path === '/api/products-to-receive') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units: [tablet, box] }, { id: 2, tradeName: 'Made-up B', strengthText: null, units: [bottle] }] } }
   return { status: 200, body: { id: 1, version: 1, creditDays: null, isRetired: false, licenseStatus: 'valid', licenses: [], details: { name: 'สมมติ ค้าส่ง' } } }
 }
 
@@ -64,6 +67,7 @@ beforeEach(() => {
   asks = [{ productId: 1, unit: tablet, priceSatang: null }, { productId: 1, unit: box, priceSatang: 10000 }]
   replaced = undefined
   unusual = []
+  unchecked = []
   becomes = 'set'
   sent = []
   replies = {}
@@ -167,6 +171,9 @@ test('BUY-01/S102 the profit is of the costs that the server sent, and of the pr
   receipt.costs = [10000] // of 10 boxes with the free one
   await open()
   expect(said(perBox)).toBe('ตอนนี้ 100.00 · กำไร 90.00 (90.0%)')
+  // The one of the price now would look like that of what is typed.
+  await choose(field(perBox), '0')
+  expect(said(perBox)).not.toContain('กำไร')
   await choose(field(perBox), '8')
   expect(said(perBox)).toContain('ขาดทุน 2.00 (25.0%)')
   await choose(field(perTablet), '1.25')
@@ -176,6 +183,16 @@ test('BUY-01/S102 the profit is of the costs that the server sent, and of the pr
   receipt.costs = [null]
   await saved()
   expect(said(perBox)).toContain('ไม่ทราบกำไร เพราะไม่ทราบทุน')
+})
+
+test('BUY-01/S102 the profit is of all lots of this product, and of no other product', async () => {
+  receipt.details.lines = [line(), line({ productId: 2, ...bottle, qty: 5, freeQty: 0, lineTotal: 25000 }), line({ qty: 4, freeQty: 1, lineTotal: 8000 })]
+  receipt.costs = [10000, 25000, 8000] // of 100 tablets, 5 bottles and 50 tablets
+  asks.push({ productId: 2, unit: bottle, priceSatang: 8000 })
+  await open()
+  expect(said(perBox)).toBe('ตอนนี้ 100.00 · กำไร 88.00 (88.0%)')
+  expect(said('ราคาขายใหม่ ขวด')).toBe('ตอนนี้ 80.00 · กำไร 30.00 (37.5%)')
+  expect([fields(perBox).length, fields('ราคาขายใหม่ ขวด').length]).toEqual([1, 1])
 })
 
 test('BUY-01/S102 who gets no costs reads nothing about them', async () => {
@@ -191,7 +208,8 @@ test('BUY-01/S102 who gets no costs reads nothing about them', async () => {
 
 test.each([
   [true, 'set', 'ราคาขาย 2 หน่วยจะเปลี่ยนทันทีที่รับเข้า', 'ตั้งราคาแล้ว'],
-  [false, 'proposed', 'ราคาขายใหม่ 2 หน่วยเป็นข้อเสนอ ราคาขายยังไม่เปลี่ยน', 'เป็นข้อเสนอ ราคาขายไม่เปลี่ยน'],
+  // The right came after the page was opened: the price must not change, as it said.
+  [false, 'set', 'ราคาขายใหม่ 2 หน่วยเป็นข้อเสนอ ราคาขายยังไม่เปลี่ยน', 'เป็นข้อเสนอ ราคาขายไม่เปลี่ยน'],
   // The right went after the page was opened.
   [true, 'proposed', 'ราคาขาย 2 หน่วยจะเปลี่ยนทันทีที่รับเข้า', 'เป็นข้อเสนอ ราคาขายไม่เปลี่ยน'],
 ] as const)('BUY-01/S103 all is said before, what was shown is sent, and what came of it is said: %s %s', async (maySet, outcome, before, after) => {
@@ -208,9 +226,26 @@ test.each([
   expect(rows[1]).toContain('Made-up A · กล่อง (10 เม็ด): 100.00 → 110.00')
   expect(rows[1]).not.toContain('ผิดปกติ')
   await push(confirm)
-  expect(bodies('confirm')).toEqual([{ version: 1, sameBills: [], seenPrices: prices }])
+  expect(bodies('confirm')).toEqual([{ version: 1, sameBills: [], ...(maySet && { seenPrices: prices }) }])
   expect(text()).toContain('รับเข้าแล้ว ดูได้อย่างเดียว')
   expect(text()).toContain(`กล่อง (10 เม็ด): 100.00 → 110.00${after}`)
+})
+
+test('BUY-01/S103 a price that stays, one that cannot be checked, and a bill that came before are said', async () => {
+  receipt.details.newPrices = [typed({ ...tablet, seenSatang: null, priceSatang: 1250 }), typed({ priceSatang: 10000 })]
+  receipt.warnings.sameBills = [{ id: 7, status: 'confirmed', supplierName: 'สมมติ ค้าส่ง', receiptNo: 'RC-2569-12-A-000009', billNo: 'MADE-UP 1', receivedOn: '2026-12-01' }]
+  unchecked = ['price']
+  await open()
+  await push(check)
+  expect(dialog()).toContain('ราคาขาย 1 หน่วยจะเปลี่ยนทันทีที่รับเข้า')
+  // The prices may be many, and the button is there without reading to their end.
+  expect(dialog()).toMatch(/อย่ารับซ้ำ.*ราคาขาย 1 หน่วย/s)
+  const rows = [...document.querySelectorAll('[role=dialog] [aria-label="ราคาขายใหม่"] li')].map((each) => each.textContent)
+  expect(rows[1]).toContain('เท่าราคาตอนนี้')
+  for (const row of rows) expect(row).toContain('ตรวจราคาไม่ได้ เพราะไม่มีข้อมูลพอ')
+  await push(confirm)
+  expect(text()).toContain('เม็ด: ยังไม่ตั้ง → 12.50ตั้งราคาแล้ว')
+  expect(text()).toContain('กล่อง (10 เม็ด): 100.00 → 100.00เท่าราคาเดิม')
 })
 
 test('BUY-01/S103 without a new price nothing about prices is said or sent', async () => {
@@ -235,32 +270,38 @@ test.each(['when it is opened', 'at the last check', 'when it is confirmed'])('B
   expect(text()).toContain('ตอนคีย์ กล่อง (10 เม็ด) ขาย 100.00')
   expect(text()).toContain('ตอนนี้ กล่อง (10 เม็ด) ขาย 120.00')
   expect(isOff(check)).toBe(true)
-  await choose(field('Lot'), 'MADE-UP-L2')
+  // Another price is no answer to what it said.
+  await choose(field(perBox), '115')
   await saved()
-  expect(bodies('change').at(-1)?.details.newPrices).toEqual([typed()])
-  await push('ใช้ราคาใหม่ 110.00 ต่อ')
+  expect(bodies('change').at(-1)?.details.newPrices).toEqual([typed({ priceSatang: 11500 })])
+  expect(isOff(check)).toBe(true)
+  await push('ใช้ราคาใหม่ 115 ต่อ')
   // The button went, and the keyboard is still at the prices.
   expect(document.activeElement?.getAttribute('aria-label')).toBe('ราคาขายใหม่ของ Made-up A')
   await saved()
   await push(check)
   await push(confirm)
-  expect(bodies('confirm').at(-1)?.seenPrices).toEqual([typed({ seenSatang: 12000 })])
+  expect(bodies('confirm').at(-1)?.seenPrices).toEqual([typed({ seenSatang: 12000, priceSatang: 11500 })])
   expect(text()).toContain('ตั้งราคาแล้ว')
 })
 
-test.each(['moved', 'taken out', 'retired'])('BUY-01/S104 a unit that is not used any more: %s', async (how) => {
+test.each(['moved', 'renamed', 'taken out', 'retired'])('BUY-01/S104 a unit that is not as it was: %s', async (how) => {
   receipt.details.newPrices = [typed()]
   // The line itself is of tablets, so only the price is in the way.
   receipt.details.lines = [line(tablet)]
-  const now = { unitId: 3, unitName: 'กล่อง', unitFactor: 12, baseUnit: 'เม็ด' }
-  if (how !== 'retired') { replaced = now; asks[1] = { productId: 1, unit: now, priceSatang: null } } else asks.pop()
+  const now = how === 'renamed' ? { ...box, unitName: 'ลัง' } : { ...box, unitId: 3, unitFactor: 12 }
+  // The price of a unit stays when only its name is another.
+  const priceSatang = how === 'renamed' ? 10000 : null
+  if (how !== 'retired') { replaced = now; asks[1] = { productId: 1, unit: now, priceSatang } } else asks.pop()
+  const take = `ใช้ราคาใหม่ 110.00 กับ ${now.unitName} (${now.unitFactor} เม็ด)`
   await open()
   expect(isOff(check)).toBe(true)
-  expect(text()).toContain(how === 'retired' ? 'ตอนนี้เลิกใช้หน่วยนี้แล้ว' : 'ตอนนี้ กล่อง (12 เม็ด) ขาย ยังไม่ตั้ง')
-  expect(buttons('ใช้ราคาใหม่ 110.00 กับ กล่อง (12 เม็ด)')).toHaveLength(how === 'retired' ? 0 : 1)
-  await push(how === 'moved' ? 'ใช้ราคาใหม่ 110.00 กับ กล่อง (12 เม็ด)' : 'เอาราคาใหม่ กล่อง (10 เม็ด) ออก')
+  expect(text()).toContain({ retired: 'ตอนนี้เลิกใช้หน่วยนี้แล้ว', renamed: 'ตอนนี้ ลัง (10 เม็ด) ขาย 100.00' }[how] ?? 'ตอนนี้ กล่อง (12 เม็ด) ขาย ยังไม่ตั้ง')
+  expect(buttons(take)).toHaveLength(how === 'retired' ? 0 : 1)
+  const isTaken = how === 'moved' || how === 'renamed'
+  await push(isTaken ? take : 'เอาราคาใหม่ กล่อง (10 เม็ด) ออก')
   await saved()
-  expect(receipt.details.newPrices ?? []).toEqual(how === 'moved' ? [typed({ ...now, seenSatang: null })] : [])
+  expect(receipt.details.newPrices ?? []).toEqual(isTaken ? [typed({ ...now, seenSatang: priceSatang })] : [])
   await push(check)
   await push(confirm)
   expect(receipt.status).toBe('confirmed')
