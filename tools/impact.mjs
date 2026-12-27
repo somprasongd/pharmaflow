@@ -146,7 +146,7 @@ export function readGoPackages(root) {
       found.set(path.slice(repo.length), one)
     }
   }
-  for (const f of globSync('{cmd,internal,db,web}/**/*_test.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))) {
+  for (const f of globSync('{api,cmd,internal,db,web}/**/*_test.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))) {
     const dir = posix.dirname(f)
     for (const [, path] of readFileSync(`${root}/${f}`, 'utf8').matchAll(/["`]((?:\.\.\/)*\.\.(?:\/[^"`]*)?)["`]/g)) {
       const name = posix.join(dir, path).replace(/(.)\/$/, '$1')
@@ -200,14 +200,14 @@ export function readWebCases(root) {
   const text = (f) => readFileSync(`${root}/${f}`, 'utf8')
   const imported = new Set(all('{web,packages/rules}/src/**/*.test.{ts,tsx}').flatMap((f) => importsOf(f, text(f))))
   // Comments and single characters are matched too, so that a quote in them does not start a string.
-  const strings = all('{cmd,internal,db,web}/**/*.go').flatMap((f) => text(f).match(/`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g) ?? []).filter((s) => /^["`]/.test(s))
+  const strings = all('{api,cmd,internal,db,web}/**/*.go').flatMap((f) => text(f).match(/`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g) ?? []).filter((s) => /^["`]/.test(s))
   // The folder or the one above it, and not the whole name of one file in it.
   if (strings.some((s) => /(^.|[/\\])cases([/\\]|.$)(?![\w-]+\.json.$)|\.\.[/\\]test[/\\]?.$/.test(s))) return new Set()
   return new Set(all('test/cases/**/*.json').filter((f) => imported.has(f) && !strings.some((s) => s.includes(posix.basename(f)))))
 }
 
 export function readGoFiles(root) {
-  const files = globSync('{cmd,internal,db,web,tools}/**/*.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))
+  const files = globSync('{api,cmd,internal,db,web,tools}/**/*.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))
   return new Map(files.map((f) => [f, [...readFileSync(`${root}/${f}`, 'utf8').matchAll(/"([^"\s]+)"/g)].map(([, p]) => p).filter((p) => p.startsWith(repo)).map((p) => p.slice(repo.length))]))
 }
 
