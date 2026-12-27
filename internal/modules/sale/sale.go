@@ -3,11 +3,17 @@
 // was sent, with every reason why somebody has to look (docs/adr/0007-sale-rules-on-terminal.md). What nobody knows is null.
 package sale
 
-import "github.com/somprasongd/pharmaflow/internal/modules/stock"
+import (
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
 
-type Service struct{ stock *stock.Service }
+type Service struct {
+	db    *db.DB
+	stock *stock.Service
+}
 
-func New(s *stock.Service) *Service { return &Service{s} }
+func New(at *db.DB, s *stock.Service) *Service { return &Service{at, s} }
 
 // Bill is all that a device says about one. The database keeps it as it is, right or wrong, under these names for ever: a
 // field may be added, and none may be renamed or get another meaning. Money is in satang.
@@ -100,4 +106,16 @@ const (
 	QtyWrong       = "qty_wrong"       // it cannot be one, so nothing left the stock
 	PickedWrong    = "picked_wrong"    // the lots in hand do not make up the line. All of it was taken from those lots
 	OnBoxWrong     = "on_box_wrong"    // no day
+	SeqWrong       = "seq_wrong"       // the device gave no number in order, or one that cannot be
+	SeqUsed        = "seq_used"        // the device gave this number in order to something else before
+	UnknownFields  = "unknown_fields"  // it says more than this program knows. sale.sale_sent has all of it
+)
+
+// Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
+const (
+	OtherFields = "other_fields" // the event came before, and what a Bill has no field for was not the same
+	Unreadable  = "unreadable"   // no JSON of a bill, or it leaves out what would become 0 or an empty text
+	TooMuch     = "too_much"     // more lines, lots or letters than a bill can have
+	EventWrong  = "event_wrong"  // the device gave no event_id
+	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
 )

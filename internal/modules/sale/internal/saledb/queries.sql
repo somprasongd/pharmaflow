@@ -41,3 +41,20 @@ where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) group by
 -- Line 0: the whole bill.
 select coalesce(l.position, 0)::integer as line, c.why from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by c.id;
+
+-- name: AddSent :exec
+-- Sent again it is there already. With a body it is something that people have to look at.
+insert into sale.sale_sent (device_seq, event_id, why, body) values (sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body)) on conflict do nothing;
+
+-- name: SentBefore :one
+-- Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+-- came first when that said more than a Bill can hold.
+select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
+from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
+
+-- name: CountKept :one
+-- What the server holds of a device for people to look at, apart from its bills. Not what came with a bill that is recorded:
+-- a device with a newer program would soon have too much of it.
+select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.why <> 'unknown_fields')
+  + (select count(*) from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.device_id = sqlc.arg(device)))::bigint as kept;

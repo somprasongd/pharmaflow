@@ -1,0 +1,205 @@
+package sale
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strconv"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const (
+	mostBody    = 256 << 10 // bytes of a bill
+	mostParts   = 1000      // lines and lots together
+	longestText = 1000      // letters
+	mostKept    = 100       // things of one device that wait for people, apart from its bills. A device cannot fill the disk with them
+	mostSeq     = 1<<53 - 1 // what a browser can count
+)
+
+// errNotKept: sent again it is refused again, until somebody has looked at what waits.
+var errNotKept = problem.New(problem.Conflict, "bill_not_kept", "เซิร์ฟเวอร์รับบิลนี้ไว้ไม่ได้ บิลยังอยู่ในเครื่องนี้เท่านั้น อย่าล้างข้อมูลของเครื่อง และแจ้งผู้ดูแลร้าน")
+
+// Sent is SentBill in openapi.yaml. It has no cost, no lot and nothing of a bill: the device may be locked.
+type Sent struct {
+	Result string `json:"result"`
+	Bill   *int64 `json:"billId"`
+	Checks int    `json:"checks"`
+}
+
+// Send takes one bill of the device of who. Without an error the server has all that came. event and seq are as the device
+// wrote them. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
+func (s *Service) Send(ctx context.Context, who db.Actor, event, seq string, body []byte) (Sent, error) {
+	if len(body) > mostBody {
+		return Sent{}, errNotKept
+	}
+	who = db.Actor{Shop: who.Shop, Device: who.Device, Job: "send-bill"}
+	var row saledb.AddSentParams
+	if n, err := strconv.ParseInt(seq, 10, 64); err == nil && n >= 1 && n <= mostSeq {
+		row.Seq = &n
+	}
+	b, why := understand(body)
+	if row.Event.Scan(event) != nil {
+		row.Event, why = pgtype.UUID{}, EventWrong
+	}
+	if why == "" || why == UnknownFields {
+		out, err := s.add(ctx, who, b, row, why, body)
+		_, isBusy := errors.AsType[*db.Unavailable](err)
+		if err == nil || isBusy || errors.Is(err, errNotKept) || ctx.Err() != nil {
+			return out, err
+		}
+		log.Error(ctx, "a bill could not be recorded", log.Err(err)) // the next one of the device has to get through
+		why = Failed
+	}
+	row.Why, row.Body = &why, body
+	return Sent{Result: "kept", Checks: 1}, s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := saledb.New(tx).LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
+			return err
+		}
+		return keep(ctx, tx, row)
+	})
+}
+
+// add records a bill that could be read.
+func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddSentParams, why string, body []byte) (out Sent, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = log.Caught(r)
+		}
+	}()
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		did, err := s.Record(ctx, tx, row.Event.Bytes, b)
+		if err != nil {
+			return err
+		}
+		q := saledb.New(tx)
+		before, err := q.SentBefore(ctx, saledb.SentBeforeParams{Shop: who.Shop, Device: who.Device, Sale: did.ID, Seq: row.Seq})
+		if err != nil {
+			return err
+		}
+		out = Sent{"same", &did.ID, len(did.Checks)}
+		switch hasOther := !before.IsNew && !isSame(before.First, body, why); {
+		case did.IsOther || hasOther:
+			if out.Result, out.Checks = "other", 1; hasOther { // sale.sale_other has only what a Bill can hold
+				row.Why, row.Body = new(OtherFields), body
+			}
+		case before.IsNew:
+			more := saledb.AddChecksParams{Sale: did.ID}
+			look := func(is bool, reason string) {
+				if is {
+					more.Lines, more.Whys = append(more.Lines, 0), append(more.Whys, reason)
+				}
+			}
+			look(row.Seq == nil, SeqWrong)
+			look(before.IsSeqUsed, SeqUsed)
+			look(why != "", UnknownFields)
+			if out.Result, out.Checks = "recorded", out.Checks+len(more.Whys); len(more.Whys) > 0 {
+				if err := q.AddChecks(ctx, more); err != nil {
+					return err
+				}
+			}
+			if why != "" {
+				row.Why, row.Body = &why, body
+			}
+		}
+		return keep(ctx, tx, row)
+	})
+	return out, err
+}
+
+// isSame compares what a Bill has no field for. first is all of what came first, or nil when a Bill could hold it.
+func isSame(first, body []byte, why string) bool {
+	return first == nil && why == "" || first != nil && reflect.DeepEqual(tree(first), tree(body))
+}
+
+// keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
+func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams) error {
+	q := saledb.New(tx)
+	if err := q.AddSent(ctx, row); err != nil {
+		return err
+	}
+	if n, err := q.CountKept(ctx, saledb.CountKeptParams{Shop: tx.Actor().Shop, Device: tx.Actor().Device}); err != nil {
+		return err
+	} else if n > mostKept {
+		return errNotKept
+	}
+	return nil
+}
+
+// understand reads a bill. why is UnknownFields when it says more than a Bill can hold, and else why it is none.
+func understand(body []byte) (b Bill, why string) {
+	var count struct{ Lines []struct{ Picked []struct{} } } // first, because a Bill of very many lines takes much memory
+	_ = json.Unmarshal(body, &count)                        // what is wrong with it is wrong for a Bill too
+	parts, isShort := len(count.Lines), true
+	for _, l := range count.Lines {
+		parts += len(l.Picked)
+	}
+	if parts > mostParts {
+		return b, TooMuch
+	}
+	if !utf8.Valid(body) || json.Unmarshal(body, &b) != nil {
+		return b, Unreadable
+	}
+	again, _ := json.Marshal(b) // of numbers and texts, which cannot fail
+	isAll, hasMore := compare(tree(body), tree(again), &isShort)
+	switch {
+	case !isAll:
+		return b, Unreadable
+	case !isShort:
+		return b, TooMuch
+	case hasMore:
+		return b, UnknownFields
+	}
+	return b, ""
+}
+
+// tree is all that a text of JSON says. What is given here could be read before.
+func tree(text []byte) (all any) {
+	d := json.NewDecoder(bytes.NewReader(text))
+	d.UseNumber()
+	_ = d.Decode(&all)
+	return all
+}
+
+// compare looks at what a device said and what a Bill holds of it. isAll: every value came, so none is 0 or empty only
+// because it was left out. hasMore: it said something that a Bill has no field for.
+func compare(said, read any, isShort *bool) (isAll, hasMore bool) {
+	isAll = true
+	and := func(said, read any) {
+		all, more := compare(said, read, isShort)
+		isAll, hasMore = isAll && all, hasMore || more
+	}
+	switch read := read.(type) {
+	case map[string]any:
+		fields, _ := said.(map[string]any) // null is an object without any
+		for name, value := range read {
+			and(fields[name], value)
+		}
+		for name := range fields {
+			_, isKnown := read[name]
+			hasMore = hasMore || !isKnown
+		}
+	case []any:
+		list, _ := said.([]any)
+		if len(list) != len(read) {
+			return false, false
+		}
+		for i := range read {
+			and(list[i], read[i])
+		}
+	case string:
+		*isShort = *isShort && utf8.RuneCountInString(read) <= longestText
+		return said == read, false
+	default: // a number, true, false or null
+		return said == read, false
+	}
+	return isAll, hasMore
+}

@@ -59,7 +59,7 @@ pharmaflow/
 | 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
-| 2 | `sync` | รับคิวจากเครื่องขาย กันซ้ำ คิวตรวจ | sync_event | org |
+| 2 | `sync` | รับเหตุการณ์จากเครื่องขายที่ไม่ใช่บิล กันซ้ำ (บิลเป็นของ `sale`) | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_condition, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, lot_change, serial, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
@@ -67,7 +67,7 @@ pharmaflow/
 | 4 | `label` | แม่แบบฉลากและใบเสร็จ ฉลากที่เลือกให้สินค้า ประวัติพิมพ์ | label_profile, product_label, label_print, receipt_template | org, drugref, catalog |
 | 4 | `finance` | ลูกหนี้ ค่าใช้จ่าย งบ | receivable, receivable_payment, billing_note, expense, recurring_expense, balance_entry | org, customer, cash |
 | 5 | `purchase` | ผู้ขาย สั่งซื้อ รับเข้า เจ้าหนี้ | supplier, supplier_license, supplier_change, purchase_request, purchase_order, goods_receipt, goods_receipt_line, goods_receipt_accepted, goods_receipt_told, consignment_term, supplier_payment, supplier_payment_drawer, supplier_return | org, catalog, stock, cash |
-| 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_check, sale_other, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, commission_entry, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
+| 5 | `sale` | บิล รับเงิน คืน ใบสั่งยา ใบเสนอราคา ใบส่งของ | sale, sale_line, sale_line_lot, sale_check, sale_other, sale_sent, sale_buyer_id, prescription_qty, sale_payment, sale_warning, sale_return, sale_return_line_lot, held_sale, reservation, quotation, delivery_note, document_sequence, buyer_name_change, commission_entry, legacy_sale | org, catalog, customer, stock, cash, care, label, finance |
 | 6 | `law` | ขย. Track and Trace อุณหภูมิ เภสัชกรแทน เรียกคืนยา | ky_view, tt_event, tt_batch, tt_round, temp_point, temp_reading, substitute_pharmacist_form, recall_case | org, catalog, customer, stock, purchase, sale, care |
 | 6 | `payroll` ¹ | การจ้าง วันลา ยืนยันเวลา คิดค่าแรง สลิป ปิดงวดค่าแรง | payroll_setting, employment, pay_rate, holiday, leave_entry, work_day, pay_item_type, pay_item, payroll_rule, minimum_wage, payroll_run, payslip, payslip_line, payslip_shop_cost, payroll_settlement, payroll_exception, payroll_payment | org, sale, finance |
 
@@ -81,9 +81,9 @@ pharmaflow/
 
 | เรื่อง | วิธี |
 |---|---|
-| บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | ธุรกรรมเดียว จุดเริ่มงานเป็นผู้เปิด บิลจากเครื่องขายคือ `sync` เพื่อให้การกันซ้ำสำเร็จพร้อมบิล · `sync` ส่งธุรกรรมให้ `sale` แล้ว `sale` ส่งต่อให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
+| บันทึกบิลต้องสำเร็จพร้อมกันทั้งสต็อก เงิน แต้ม และหนี้ | ธุรกรรมเดียว จุดเริ่มงานเป็นผู้เปิด บิลจากเครื่องขายคือ `sale` ซึ่งกันซ้ำในธุรกรรมเดียวกับบิล แล้วส่งต่อให้ `stock` `cash` `customer` `finance` เขียนตารางของตัวเอง |
 | รับของเข้าแล้วต้องล้างค้างรับเข้าของบิลเก่า | `backorder` อยู่ใน `stock` ทั้งขายและรับเข้าเรียก `stock` ไม่ต้องเรียกกันเอง |
-| ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น บิล รอบขาย อุณหภูมิ ลงเวลา |
+| ซิงก์รับข้อมูลหลายชนิด | `sync` ไม่รู้จักบิล `internal/server` ลงทะเบียนตัวรับของแต่ละส่วนให้ เช่น รอบขาย อุณหภูมิ ลงเวลา |
 | ค่าคอมเกิดตอนขาย แต่จ่ายพร้อมค่าแรง | `sale` บันทึก `commission_entry` พร้อมบิล ตอนปิดงวด `payroll` ขอรายการจาก `sale` จดว่าใช้รายการใดแล้วใน `payroll_settlement` ของตัวเอง และส่งค่าใช้จ่ายให้ `finance` ในธุรกรรมเดียว |
 | ปิดงวดค่าแรงแตะหลายสาขาพร้อมกัน แต่ธุรกรรมหนึ่งผูกกับสาขาเดียว | [ADR 0030](../adr/0030-entity-transaction-reads-all-writes-one.md): อ่านได้ทุกสาขาของนิติบุคคล เขียนได้ทีละสาขาที่ระบุ |
 | กระแสเงินสดต้องรู้วันที่จ่ายค่าแรง แต่ `finance` เรียก `payroll` ไม่ได้ | FIN-03 อยู่ใน `report` · แบ่งเงินที่จ่ายเข้าสาขาตามสัดส่วนของ `payslip_shop_cost` |
