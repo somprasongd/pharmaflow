@@ -14,12 +14,23 @@ const layouts: [english: string, thai: string][] = [
   ['!@#$%^&*()_+', '+๑๒๓๔ู฿๕๖๗๘๙'], ['QWERTYUIOP{}|', '๐"ฎฑธํ๊ณฯญฐ,ฅ'], ['ASDFGHJKL:"', 'ฤฆฏโฌ็๋ษศซ.'], ['ZXCVBNM<>?', '()ฉฮฺ์?ฒฬฦ'],
 ]
 const keyOf = new Map(layouts.flatMap(([english, thai]) => [...thai].map((letter, i) => [letter, english[i] ?? ''] as const)))
+const thaiOf = new Map(layouts.flatMap(([english, thai]) => [...english].map((key, i) => [key, thai[i] ?? ''] as const)))
 
 /** The last digit of a barcode says whether the others are right. */
 const isChecked = (code: string) => [...code].toReversed().reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0
 
 /** The keys that were pressed. A space for what no key gives. */
-const english = (text: string) => [...text].map((letter) => keyOf.get(letter) ?? ' ').join('')
+export const english = (text: string) => [...text].map((letter) => keyOf.get(letter) ?? ' ').join('')
+
+/**
+ * What somebody meant who typed words with the keyboard in the other language, or undefined when no letters say in which it
+ * was. Numbers stay: they came of the number keys at the side.
+ */
+export function inOtherLayout(typed: string) {
+  const isThai = /[\u0e00-\u0e7f]/.test(typed)
+  if (isThai === /[a-z]/i.test(typed)) return undefined
+  return typed.replace(/\S+/g, (word) => (/^[\d.,]+$/.test(word) ? word : [...word].map((letter) => (isThai ? keyOf : thaiOf).get(letter) ?? letter).join('')))
+}
 
 /** A code that is not all digits. In small letters it may be a word. */
 export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d./_-]{4,}[A-Z\d]$/.test(code)
