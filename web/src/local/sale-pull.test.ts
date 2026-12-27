@@ -110,7 +110,7 @@ test('OFF-01/S54 a device that was revoked forgets, in every tab, and one that s
   dispatchEvent(new Event('online'))
   await one.see(null, { is: 'revoked', left: null })
   await other.see(null, { is: 'revoked', left: null })
-  expect(await Promise.all(one.db.tables.map((each) => each.count()))).toEqual([0, 0, 0])
+  expect(await Promise.all(one.db.tables.map((each) => each.count()))).toEqual([0, 0, 0, 0])
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online')) // the first tab asks as the old device
@@ -277,10 +277,10 @@ function madeUp(more: Partial<ReturnType<typeof saleStore>>) {
   stops.push(keepSaleData({ store: whole, shopId: 1, tell: (now) => told.push(now) }))
   return told
 }
-test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: async () => ({ till: null, point: null }) }]])('OFF-01/S54 while others are always first it asks once more, not again and again, and says so: %s', async (_, said, more) => {
+test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: async () => ({ till: null, point: null, sent: [] }) }]])('OFF-01/S54 while others are always first it asks once more, not again and again, and says so: %s', async (_, said, more) => {
   const first = { is: 'refused' as const, because: 'other_till' as const }
   server.mockImplementation(async () => said())
-  const told = madeUp({ asking: async () => ({ till: { shopId: 1, deviceId: 7 }, point: null }), belongTo: async () => first, take: async () => first, ...more })
+  const told = madeUp({ asking: async () => ({ till: { shopId: 1, deviceId: 7 }, point: null, sent: [] }), belongTo: async () => first, take: async () => first, ...more })
   await vi.waitFor(() => expect(told.at(-1)!.pull).toEqual(first))
   await pause()
   expect(server).toHaveBeenCalledTimes(2)
