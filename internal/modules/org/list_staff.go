@@ -65,6 +65,9 @@ func (s *Service) listStaff(ctx context.Context, who db.Actor) (all []staffLine,
 	return all, err
 }
 
+// Today is the Thai day of today, such as 2026-12-31. It stays the same until the transaction ends.
+func Today(ctx context.Context, r db.Reader) (string, error) { return orgdb.New(r).Today(ctx) }
+
 // NameOf is what somebody of the group is called now, for a record that says who did something. nil: nobody of the group.
 // Send it only with something that the reader may see.
 func NameOf(ctx context.Context, r db.Reader, staff int64) (*string, error) {

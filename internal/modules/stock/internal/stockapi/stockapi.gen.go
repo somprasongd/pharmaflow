@@ -6,11 +6,88 @@ package stockapi
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
 )
+
+// Defines values for ExpiryGroup.
+const (
+	Expired  ExpiryGroup = "expired"
+	Unknown  ExpiryGroup = "unknown"
+	Within30 ExpiryGroup = "within30"
+	Within60 ExpiryGroup = "within60"
+	Within90 ExpiryGroup = "within90"
+)
+
+// Valid indicates whether the value is a known member of the ExpiryGroup enum.
+func (e ExpiryGroup) Valid() bool {
+	switch e {
+	case Expired:
+		return true
+	case Unknown:
+		return true
+	case Within30:
+		return true
+	case Within60:
+		return true
+	case Within90:
+		return true
+	default:
+		return false
+	}
+}
+
+// ExpiringLot Quantities are in the base unit. Null: not known
+type ExpiringLot struct {
+	BaseUnit string `json:"baseUnit"`
+
+	// DaysLeft From the Thai day of today to expiresOn. 0: today is the last day. Below 0: over since so many days
+	DaysLeft *int32 `json:"daysLeft"`
+
+	// ExpiresOn Such as 2026-12-31: the last day on which it may be used
+	ExpiresOn *string `json:"expiresOn"`
+	Id        int64   `json:"id"`
+
+	// IsExpired As in ProductLot
+	IsExpired   bool    `json:"isExpired"`
+	LotNo       *string `json:"lotNo"`
+	Quarantined int32   `json:"quarantined"`
+	Sellable    int32   `json:"sellable"`
+
+	// StoragePlace In this shop: cabinet and shelf, such as A-2
+	StoragePlace *string `json:"storagePlace"`
+	StrengthText *string `json:"strengthText"`
+	ToDestroy    int32   `json:"toDestroy"`
+	TradeName    string  `json:"tradeName"`
+}
+
+// ExpiringLotPage defines model for ExpiringLotPage.
+type ExpiringLotPage struct {
+	// AsOf When this was so, by the clock of the server
+	AsOf time.Time `json:"asOf"`
+
+	// Counts How many lots each group has in all
+	Counts struct {
+		Expired  int64 `json:"expired"`
+		Unknown  int64 `json:"unknown"`
+		Within30 int64 `json:"within30"`
+		Within60 int64 `json:"within60"`
+		Within90 int64 `json:"within90"`
+	} `json:"counts"`
+	Lots []ExpiringLot `json:"lots"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+
+	// Version Which lots the group had. Pages with another one do not make one list, also when the counts are the same
+	Version string `json:"version"`
+}
+
+// ExpiryGroup within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
+type ExpiryGroup string
 
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
@@ -76,8 +153,19 @@ type ProductLots struct {
 // Id defines model for Id.
 type Id = int64
 
+// ListExpiringLotsParams defines parameters for ListExpiringLots.
+type ListExpiringLotsParams struct {
+	Group ExpiryGroup `form:"group" json:"group"`
+
+	// Page next of the answer before, with the same group
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
+	// (GET /api/expiring-lots)
+	ListExpiringLots(c fiber.Ctx, params ListExpiringLotsParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(c fiber.Ctx, id Id) error
@@ -91,6 +179,50 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListExpiringLots operation middleware
+func (siw *ServerInterfaceWrapper) ListExpiringLots(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListExpiringLotsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "group" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "group", query, &params.Group, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter group: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListExpiringLots(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListLots operation middleware
 func (siw *ServerInterfaceWrapper) ListLots(c fiber.Ctx) error {
@@ -146,9 +278,40 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/products/:id/lots", wrapper.ListLots)
 
+	router.Get(options.BaseURL+"/api/expiring-lots", wrapper.ListExpiringLots)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ListExpiringLotsRequestObject struct {
+	Params ListExpiringLotsParams
+}
+
+type ListExpiringLotsResponseObject interface {
+	VisitListExpiringLotsResponse(ctx fiber.Ctx) error
+}
+
+type ListExpiringLots200JSONResponse ExpiringLotPage
+
+func (response ListExpiringLots200JSONResponse) VisitListExpiringLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListExpiringLotsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListExpiringLotsdefaultJSONResponse) VisitListExpiringLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListLotsRequestObject struct {
 	Id Id `json:"id"`
@@ -181,6 +344,9 @@ func (response ListLotsdefaultJSONResponse) VisitListLotsResponse(ctx fiber.Ctx)
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
+	// (GET /api/expiring-lots)
+	ListExpiringLots(ctx context.Context, request ListExpiringLotsRequestObject) (ListExpiringLotsResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(ctx context.Context, request ListLotsRequestObject) (ListLotsResponseObject, error)
@@ -206,6 +372,33 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListExpiringLots operation middleware
+func (sh *strictHandler) ListExpiringLots(ctx fiber.Ctx, params ListExpiringLotsParams) error {
+	var request ListExpiringLotsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListExpiringLots(ctx.Context(), request.(ListExpiringLotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListExpiringLots")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListExpiringLotsResponseObject); ok {
+		if err := validResponse.VisitListExpiringLotsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListLots operation middleware
 func (sh *strictHandler) ListLots(ctx fiber.Ctx, id Id) error {

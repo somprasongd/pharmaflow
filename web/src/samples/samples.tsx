@@ -141,6 +141,7 @@ export function Samples() {
           <div className="flex flex-wrap gap-2">
             <StatusBadge kind="done">ใช้ได้ (สมมติ)</StatusBadge>
             <StatusBadge kind="warn">หมดอายุ (สมมติ)</StatusBadge>
+            <StatusBadge kind="block">หมดอายุ ห้ามขาย (สมมติ)</StatusBadge>
             <StatusBadge kind="unknown">ไม่ทราบวันหมดอายุ (สมมติ)</StatusBadge>
           </div>
           <List rows={[['ชื่อ', 'สมมติ ค้าส่งยา'], ['โทร', UNKNOWN]]} />
