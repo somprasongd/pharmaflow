@@ -1,4 +1,4 @@
-import type { FieldProblem, GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptState, GoodsReceiptUnitChange, Problem } from '@/api/api.gen.schemas'
+import type { FieldProblem, GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptState, GoodsReceiptUnitChange, Problem, ProductToSell } from '@/api/api.gen.schemas'
 import { acceptGoodsReceiptLine, changeGoodsReceipt, confirmGoodsReceipt, getGoodsReceipt } from '@/api/purchase'
 import { inTime, resultOf, same } from '@/ui/answers'
 import { asSent, detailsOf, draftOf, type ReceiptDraft } from './receipt-draft'
@@ -39,12 +39,34 @@ export type View = {
   boxes: BoxSaid[]
 }
 /** unknown: nobody knows what it is, so it may be missing here. The code is empty for those before the lock. */
-export type BoxSaid = { code: string; kind: 'warn' | 'block' | 'unknown'; title: string; text: string }
+export type BoxSaid = {
+  code: string
+  kind: 'warn' | 'block' | 'unknown'
+  title: string
+  text: string
+  /** Nothing in the shop has this number, so a product can be added. */
+  isMissing?: boolean
+  /** It is this one, which this shop does not sell yet. */
+  product?: ProductToSell
+}
 
 /** The drafts that something was typed in and not saved, as far as this window knows. Only which: what it was goes with the lock. */
 const unsaved = new Set<number>()
 /** The same for those that a box may be missing from: it was scanned, and nobody knows or has seen what came of it. */
-const incomplete = new Set<number>()
+let incomplete: readonly number[] = []
+const watching = new Set<() => void>()
+function setIncomplete(id: number, isIt: boolean) {
+  if (incomplete.includes(id) === isIt) return
+  incomplete = isIt ? [...incomplete, id] : incomplete.filter((each) => each !== id)
+  for (const told of watching) told()
+}
+/** For the list of the drafts. */
+export const mayLack = {
+  get: () => incomplete,
+  subscribe: (told: () => void) => { watching.add(told); return () => { watching.delete(told) } },
+  /** It is no draft any more. */
+  forget: (id: number) => setIncomplete(id, false),
+}
 
 /**
  * A draft that somebody types in. It saves itself, never two things at once, and never over what somebody else saved. It
@@ -63,7 +85,7 @@ export class OpenDraft {
   constructor(begun: GoodsReceipt, isOver: () => boolean) {
     this.#id = begun.id
     this.#isOver = isOver
-    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false, finding: 0, boxes: incomplete.has(begun.id) ? [lostBox] : [], ...(unsaved.has(begun.id) && { message: lost }) }
+    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false, finding: 0, boxes: incomplete.includes(begun.id) ? [lostBox] : [], ...(unsaved.has(begun.id) && { message: lost }) }
   }
 
   readonly subscribe = (told: () => void) => {
@@ -91,10 +113,17 @@ export class OpenDraft {
   /** A box was scanned. ask gives what there is to say about it, after it put a line in the draft or not. */
   async find(code: string, ask: () => Promise<Omit<BoxSaid, 'code'> | undefined>) {
     this.boxSeen(code)
-    this.#show({ finding: this.view.finding + 1 })
+    const release = this.hold()
     const said = await ask()
-    this.#show({ finding: this.view.finding - 1, ...(said && { boxes: [{ code, ...said }, ...this.view.boxes.filter((each) => each.code !== code)] }) })
+    if (said) this.say({ code, ...said })
+    release()
   }
+  /** From now until what it gives is called a box may be missing here. */
+  hold() {
+    this.#show({ finding: this.view.finding + 1 })
+    return () => this.#show({ finding: this.view.finding - 1 })
+  }
+  say(said: BoxSaid) { this.#show({ boxes: [said, ...this.view.boxes.filter(({ code }) => code !== said.code)] }) }
   boxSeen(code: string) { this.#show({ boxes: this.view.boxes.filter((each) => each.code !== code) }) }
 
   /** Somebody looks at it, or at the list that it is in. */
@@ -176,8 +205,7 @@ export class OpenDraft {
     if (!this.#isOver()) {
       if (this.isDirty && this.view.message?.stops !== 'over') unsaved.add(this.#id)
       else unsaved.delete(this.#id)
-      if (this.view.finding > 0 || this.isIncomplete) incomplete.add(this.#id)
-      else incomplete.delete(this.#id)
+      setIncomplete(this.#id, this.view.finding > 0 || this.isIncomplete)
     }
     for (const told of this.#told) told()
   }

@@ -67,3 +67,8 @@ export const startWith = (typed: string): Partial<ProductDetails> => (/[ก-๙]
 /** One that was just typed, until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here. */
 export const justTyped = (id: number, details: ProductDetails): ProductToSell => ({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false })
 export const typedWords = 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย'
+
+/** What another page hears of a product that was added from there. Undefined: not known. */
+export type AddedProduct = { id: number; name: string; isSoldHere?: boolean; isChecked?: boolean }
+/** Of a number that was scanned before. It is still true, and still seen, after somebody bound it. */
+export const notBound = (code: string) => `โปรแกรมไม่ผูกเลข ${code} ที่ยิงมาให้เอง เปิดดูสินค้าที่ตรงกับกล่อง กด “ยิงบาร์โค้ด” ที่หน่วยที่ตรงกับกล่อง แล้วยิงกล่องอีกครั้ง ถ้าไม่ผูก ครั้งหน้ายิงก็ยังไม่เจอ`

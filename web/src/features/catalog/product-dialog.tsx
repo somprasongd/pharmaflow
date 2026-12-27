@@ -36,7 +36,8 @@ type ProductDialogProps = {
   focusAfter: () => HTMLElement | true | null
   /** Shows another product instead. */
   onOpen: (row: ProductToSell) => void
-  onClose: () => void
+  /** now: the product, when it is known how it is by now. */
+  onClose: (now?: ProductSeen) => void
 }
 type Ask = { form: 'shop' | 'suspend' | 'confirm' } | UnitAsk
 /** What was just done. asConfirmed: it was sent as confirmed, and what is loaded after that says whether it is. */
@@ -181,7 +182,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   /** The server may have been slower than the list that was loaded then. */
   function onClose() {
     if (mustLook) void lookAtList()
-    leave()
+    leave(isStale || isFetching ? undefined : product)
   }
 
   const isStale = !isReader && (mustLook || !!error)

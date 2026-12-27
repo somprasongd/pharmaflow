@@ -65,7 +65,7 @@ function answer(url: URL, body: Sent['body'] | undefined, key: string | null): R
   }
   if (url.pathname === '/api/barcode') return url.searchParams.get('code') === '2000000000022' ? { status: 200, body: { product: { id: 1, tradeName: 'Made-up A', baseUnit: 'เม็ด', cannotSellBecause: [] }, unitId: 2, unit: 'กล่อง', factor: 10, isConfirmed: true } } : { status: 404, body: { code: 'barcode_not_found', message: 'ไม่พบ' } }
   if (url.pathname === '/api/products-to-receive') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units }] } }
-  if (url.pathname === '/api/products') return { status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, nameTh: null, genericName: null }] } }
+  if (url.pathname === '/api/products') return { status: 200, body: { products: url.searchParams.get('status') ? [] : [{ id: 1, tradeName: 'Made-up A', strengthText: null, nameTh: null, genericName: null, cannotSellBecause: [] }] } }
   if (url.pathname === '/api/suppliers' && body) return { status: 200, body: { id: 1, isNew: true, isRetired: false } }
   if (url.pathname === '/api/suppliers') return { status: 200, body: { suppliers: [] } }
   return { status: 200, body: { id: 1, version: 1, creditDays: 30, isRetired: false, licenseStatus: 'valid', licenses: [], details: { name: 'สมมติ ค้าส่ง' } } }
@@ -105,7 +105,7 @@ function Address() {
   const go = (next: string) => { address = next; setSearch(next) }
   const [done, setDone] = useState<number>()
   if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} mayAdd={false} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search
@@ -831,7 +831,7 @@ test.each<[string, () => Promise<unknown> | void, () => HTMLElement]>([
 test.each([[20, 'พบ 20 รายการ'], [21, 'แสดง 20 รายการแรก ยังมีอีก']])('BUY-01/S42 of %i that were found it says: %s', async (count, words) => {
   begin(bill({ supplierId: null }))
   await open('?draft=1')
-  const some = Array.from({ length: count }, (_, i) => ({ id: i + 1, tradeName: `Made-up ${i}`, name: `สมมติ ${i}` }))
+  const some = Array.from({ length: count }, (_, i) => ({ id: i + 1, tradeName: `Made-up ${i}`, name: `สมมติ ${i}`, cannotSellBecause: [] }))
   replies['GET /api/products'] = [{ status: 200, body: { products: some } }]
   replies['GET /api/suppliers'] = [{ status: 200, body: { suppliers: some } }]
   for (const [label, typed] of [[search, 'Made-up'], ['ค้นผู้ขายด้วยชื่อ', 'สมมติ']] as const) {
@@ -992,4 +992,105 @@ test('BUY-01/S46 with an old search what is typed after a scan goes to the new l
   await gun('2000000000022')
   await strike(['7'], 300)
   expect(fields('จำนวนซื้อ').map((each) => each.value)).toEqual(['10', '7'])
+})
+
+test('BUY-01/S22 the day to pay comes from the days of credit when a person asks for it', async () => {
+  begin(bill({ receivedOn: '2026-12-15' }))
+  await open('?draft=1')
+  expect([text()?.includes('วันเครดิต 30 วัน'), field('ครบกำหนดจ่าย').value]).toEqual([true, ''])
+  await push('ใช้วันครบกำหนด 14 ม.ค. 2570')
+  await saved()
+  expect([field('ครบกำหนดจ่าย').value, receipts[0]?.details.dueOn]).toEqual(['2027-01-14', '2027-01-14'])
+  expect(text()).not.toContain('ใช้วันครบกำหนด')
+})
+
+test('BUY-01/S23 another lot of the same product is a line below it, in its unit and at its price', async () => {
+  begin(bill({ lines: [line({ unitPrice: 1000 }), line({ lotNo: 'MADE-UP-L9' })] }))
+  await open('?draft=1')
+  button('อีก Lot ของตัวนี้') // the last one
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'อีก Lot ของตัวนี้')!)
+  expect(document.activeElement).toBe(field('จำนวนซื้อ', 1))
+  await type('จำนวนซื้อ', '5', 1)
+  await saved()
+  expect(receipts[0]?.details.lines).toMatchObject([{ lotNo: 'MADE-UP-L1', qty: 10 }, { productId: 1, ...box, qty: 5, unitPrice: 1000, lineTotal: 5000, freeQty: null, lotNo: null, expiresOn: null }, { lotNo: 'MADE-UP-L9' }])
+})
+
+test.each(['confirmed', 'thrown away'])('BUY-01/S26 a draft that was %s on another device says so, and what was typed stays', async (how) => {
+  const one = begin(bill())
+  await open('?draft=1')
+  if (how === 'confirmed') { Object.assign(one, { status: 'confirmed', receiptNo: 'RC-2569-12-B-000001' }); replies['POST /api/goods-receipts/1/change'] = [{ status: 409, body: { code: 'receipt_confirmed', message: 'ใบนี้ยืนยันแล้ว' } }] } else receipts = []
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  await saved()
+  expect(text()).toContain(how === 'confirmed' ? 'ร่างนี้ยืนยันรับเข้าไปแล้ว RC-2569-12-B-000001' : 'ร่างนี้ถูกทิ้งไปแล้ว')
+  expect(text()).toContain('ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้')
+  expect([field('Lot').value, isOff(check), changes().length]).toEqual(['MADE-UP-L2', true, 1])
+})
+
+const inList = 'อาจขาดกล่อง'
+test('BUY-01/S53 the list says which draft may lack a box, and the browser asks there too', async () => {
+  begin(bill({ billNo: 'MADE-UP 53' }))
+  const lock = await inRound()
+  await push('ดูร่างทั้งหมด')
+  expect([text()?.includes(inList), asksFirst()]).toEqual([false, false])
+  await push('สมมติ ค้าส่ง')
+  replies['GET /api/barcode'] = ['no answer']
+  await gun('2000000000039')
+  await push('ดูร่างทั้งหมด')
+  expect([text()?.includes(`บิล MADE-UP 53 ${inList}`), asksFirst()]).toEqual([true, true])
+  address = ''
+  await lock()
+  expect([text()?.includes(`บิล MADE-UP 53 ${inList}`), text()?.includes('2000000000039'), asksFirst()]).toEqual([true, false, true])
+  await push('เปิดร่างที่อาจขาดกล่อง')
+  await push(seenIt)
+  await push('ดูร่างทั้งหมด')
+  expect([text()?.includes(inList), asksFirst()]).toEqual([false, false])
+})
+
+test.each(['confirmed', 'thrown away'])('BUY-01/S53 a draft that was %s on another device lacks nothing any more', async (how) => {
+  const one = begin(bill())
+  await open('?draft=1')
+  replies['GET /api/barcode'] = ['no answer']
+  await gun('2000000000039')
+  if (how === 'confirmed') one.status = 'confirmed'
+  else receipts = []
+  await push('ดูร่างทั้งหมด')
+  expect([text()?.includes(inList), asksFirst()]).toEqual([false, false])
+})
+
+test('BUY-01/S53 the browser asks in the list for a draft that is not all saved', async () => {
+  begin(bill())
+  await open('?draft=1')
+  replies['POST /api/goods-receipts/1/change'] = [{ status: 500, body: {} }]
+  await type('Lot', 'MADE-UP-L2')
+  await push('ดูร่างทั้งหมด')
+  expect([text()?.includes('ยังบันทึกไม่ครบ'), asksFirst()]).toEqual([true, true])
+})
+
+const choices = () => [...field('หน่วย').querySelectorAll('option')].map((each) => each.textContent).filter((each) => each.includes('('))
+
+test('BUY-01/S54 a unit that goes while the draft is open is no choice any more', async () => {
+  begin(bill())
+  units = [tablet, box, { ...box, unitId: 3, unitName: 'แผง' }]
+  await open('?draft=1')
+  expect(choices()).toHaveLength(3)
+  units = [tablet]
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  expect(text()).toContain('ตอนนี้เลิกใช้หน่วยนี้แล้ว')
+  // The one that stands in the line is still seen.
+  expect(choices()).toEqual(['กล่อง (10 เม็ด)', 'เม็ด (1 เม็ด)'])
+})
+
+test.each(['another page', 'another draft'])('BUY-01/S55 a new draft does not open over %s', async (where) => {
+  begin(bill())
+  const show = await open()
+  const { reply, come } = later()
+  replies['POST /api/goods-receipts'] = [reply]
+  await push('เริ่มรับเข้าใบใหม่')
+  if (where === 'another draft') await push('สมมติ ค้าส่ง')
+  else await show(<p>made-up page</p>)
+  come({ status: 200, body: { id: 2, isNew: true, status: 'draft', state: {} } })
+  await settle()
+  expect(address).toBe(where === 'another draft' ? '?draft=1' : '')
 })
