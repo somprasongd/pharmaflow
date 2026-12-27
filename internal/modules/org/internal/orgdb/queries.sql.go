@@ -478,6 +478,17 @@ func (q *Queries) IsPassword(ctx context.Context, arg IsPasswordParams) (bool, e
 	return column_1, err
 }
 
+const isRevoked = `-- name: IsRevoked :one
+select org.is_revoked($1::bytea)::boolean as is_revoked
+`
+
+func (q *Queries) IsRevoked(ctx context.Context, tokenHash []byte) (bool, error) {
+	row := q.db.QueryRow(ctx, isRevoked, tokenHash)
+	var is_revoked bool
+	err := row.Scan(&is_revoked)
+	return is_revoked, err
+}
+
 const liftsOfDay = `-- name: LiftsOfDay :one
 select count(*) from org.pin_attempt a
 where a.staff_id = $1 and a.result = 'lifted' and a.at > clock_timestamp() - interval '24 hours' and a.at <= clock_timestamp()

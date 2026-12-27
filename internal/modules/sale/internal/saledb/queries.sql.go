@@ -177,6 +177,47 @@ func (q *Queries) AddOther(ctx context.Context, arg AddOtherParams) error {
 	return err
 }
 
+const addSent = `-- name: AddSent :exec
+insert into sale.sale_sent (device_seq, event_id, why, body) values ($1, $2, $3, $4) on conflict do nothing
+`
+
+type AddSentParams struct {
+	Seq   *int64
+	Event pgtype.UUID
+	Why   *string
+	Body  []byte
+}
+
+// Sent again it is there already. With a body it is something that people have to look at.
+func (q *Queries) AddSent(ctx context.Context, arg AddSentParams) error {
+	_, err := q.db.Exec(ctx, addSent,
+		arg.Seq,
+		arg.Event,
+		arg.Why,
+		arg.Body,
+	)
+	return err
+}
+
+const countKept = `-- name: CountKept :one
+select ((select count(*) from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.why <> 'unknown_fields')
+  + (select count(*) from sale.sale_other o where o.shop_id = $1::bigint and o.device_id = $2))::bigint as kept
+`
+
+type CountKeptParams struct {
+	Shop   int64
+	Device int64
+}
+
+// What the server holds of a device for people to look at, apart from its bills. Not what came with a bill that is recorded:
+// a device with a newer program would soon have too much of it.
+func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKept, arg.Shop, arg.Device)
+	var kept int64
+	err := row.Scan(&kept)
+	return kept, err
+}
+
 const findBill = `-- name: FindBill :one
 select s.id, s.content from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
 `
@@ -279,4 +320,37 @@ type LockDeviceParams struct {
 func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 	_, err := q.db.Exec(ctx, lockDevice, arg.Shop, arg.Device)
 	return err
+}
+
+const sentBefore = `-- name: SentBefore :one
+select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $1 and t.device_seq = $2::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
+from sale.sale s where s.shop_id = $3::bigint and s.id = $4
+`
+
+type SentBeforeParams struct {
+	Device int64
+	Seq    *int64
+	Shop   int64
+	Sale   int64
+}
+
+type SentBeforeRow struct {
+	IsNew     bool
+	IsSeqUsed bool
+	First     []byte
+}
+
+// Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+// came first when that said more than a Bill can hold.
+func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
+	row := q.db.QueryRow(ctx, sentBefore,
+		arg.Device,
+		arg.Seq,
+		arg.Shop,
+		arg.Sale,
+	)
+	var i SentBeforeRow
+	err := row.Scan(&i.IsNew, &i.IsSeqUsed, &i.First)
+	return i, err
 }

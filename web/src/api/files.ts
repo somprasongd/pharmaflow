@@ -26,7 +26,9 @@ import type {
 import type {
   AttachToUnconfirmedParams,
   ChangeShopLogoParams,
-  ProblemResponse
+  ProblemResponse,
+  SendBillParams,
+  SentBill
 } from './api.gen.schemas';
 
 
@@ -456,3 +458,112 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
 
 
 
+export type sendBillResponse200 = {
+  data: SentBill
+  status: 200
+}
+
+export type sendBillResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendBillResponseSuccess = (sendBillResponse200) & {
+  headers: Headers;
+};
+export type sendBillResponseError = (sendBillResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendBillResponse = (sendBillResponseSuccess | sendBillResponseError)
+
+export const getSendBillUrl = (params: SendBillParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bills?${stringifiedParams}` : `/api/bills`
+}
+
+/**
+ * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
+ * @summary Give the server one bill that this device made, also when it is locked
+ */
+export const sendBill = async (sendBillBody: Blob,
+    params: SendBillParams, options?: RequestInit): Promise<sendBillResponse> => {
+
+  const res = await fetch(getSendBillUrl(params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/vnd.pharmaflow.bill+json' }, options?.headers),
+    body: sendBillBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendBillResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendBillResponse
+}
+
+
+
+
+
+export const getSendBillMutationKey = () => ['sendBill'] as const;
+
+export const getSendBillMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendBill>>, TError,SendBillMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendBill>>, TError,SendBillMutationVariables, TContext> => {
+
+const mutationKey = getSendBillMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendBill>>, SendBillMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  sendBill(data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendBillMutationResult = NonNullable<Awaited<ReturnType<typeof sendBill>>>
+    export type SendBillMutationBody = Blob
+    export type SendBillMutationError = ProblemResponse
+    export type SendBillMutationVariables = {data: Blob;params: SendBillParams}
+
+    /**
+ * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
+ * @summary Give the server one bill that this device made, also when it is locked
+ */
+export const useSendBill = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendBill>>, TError,SendBillMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendBill>>,
+        TError,
+        SendBillMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendBillMutationOptions(options), queryClient);
+    }
