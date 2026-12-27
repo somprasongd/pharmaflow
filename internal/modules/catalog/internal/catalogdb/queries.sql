@@ -287,3 +287,11 @@ select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_u
 
 -- name: ListBarcodesForDevice :many
 select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id;
+
+-- name: ListDrugsForDevice :many
+-- Of what this shop sells and has not suspended. all_matched: there is no substance that is not in the register.
+select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
+  array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
+  exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
+  not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended order by p.id;

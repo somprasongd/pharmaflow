@@ -575,6 +575,59 @@ func (q *Queries) ListBarcodesForDevice(ctx context.Context) ([]ListBarcodesForD
 	return items, nil
 }
 
+const listDrugsForDevice = `-- name: ListDrugsForDevice :many
+select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
+  array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
+  exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
+  not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended order by p.id
+`
+
+type ListDrugsForDeviceRow struct {
+	ID                  int64
+	HasIngredient       *bool
+	IngredientsComplete bool
+	IsKit               bool
+	DosageForm          *string
+	Route               *string
+	IsChecked           bool
+	IngredientIds       []int64
+	HasAny              bool
+	AllMatched          bool
+}
+
+// Of what this shop sells and has not suspended. all_matched: there is no substance that is not in the register.
+func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDrugsForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listDrugsForDevice, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDrugsForDeviceRow
+	for rows.Next() {
+		var i ListDrugsForDeviceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HasIngredient,
+			&i.IngredientsComplete,
+			&i.IsKit,
+			&i.DosageForm,
+			&i.Route,
+			&i.IsChecked,
+			&i.IngredientIds,
+			&i.HasAny,
+			&i.AllMatched,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listForDevice = `-- name: ListForDevice :many
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,

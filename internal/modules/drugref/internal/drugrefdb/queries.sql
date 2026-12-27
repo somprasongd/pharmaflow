@@ -79,3 +79,25 @@ from drugref.item_ingredient x join drugref.ingredient g on g.id = x.ingredient_
 
 -- name: ListItemUnits :many
 select u.item_id, u.name, u.factor, u.is_base from drugref.item_unit u where u.item_id = any (sqlc.arg(ids)::bigint[]) and u.withdrawn_reason is null order by u.item_id, u.factor, u.id;
+
+-- name: ListIngredientsForDevice :many
+-- The whole register, the main ones first. has_sources: documents were read to find warnings about it.
+select i.id, coalesce(i.merged_into_id, i.id)::bigint as main_id, i.name_en, i.name_th, i.is_group, (coalesce(i.warning_sources, 0) > 0)::boolean as has_sources,
+  array(select a.alias from drugref.ingredient_alias a where a.ingredient_id = i.id order by a.alias collate "C")::text[] as aliases
+from drugref.ingredient i order by i.merged_into_id is not null, i.id;
+
+-- name: ListTopicsForDevice :many
+-- What somebody is allergic to, has, or was found to have in a test of genes. gaps: only of an allergy.
+select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
+  where g.topic = t.code and t.kind = 'allergy' order by 1)::bigint[] as gaps
+from drugref.warning_topic t where t.kind in ('allergy', 'disease', 'gene') order by t.kind, t.code collate "C";
+
+-- name: ListAllergyWarnings :many
+-- One row for each ingredient, by its main one.
+select w.topic, c.code, w.drug_group_th, w.severity, w.message_th, w.advice_th, m.main_id, array_agg(distinct a.area order by a.area)::text[] as areas, bool_or(i.named_in_source)::boolean as named_in_source
+from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id and c.withdrawn_at is null
+  join drugref.warning_ingredient i on i.revision_id = w.revision_id join drugref.ingredient_main m on m.id = i.ingredient_id cross join unnest(i.areas) a (area)
+where w.topic_kind = 'allergy' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id;
+
+-- name: ListAreas :many
+select f.code, f.route, f.area from drugref.dosage_form f;

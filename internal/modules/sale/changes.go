@@ -60,7 +60,11 @@ func (s *Service) changes(ctx context.Context, who db.Actor, kept []saleapi.Kept
 // fingerprint is another text for everything that the set says about a product and its lots. A new field changes it too.
 func fingerprint(p saleapi.ProductInSet, lots []saleapi.LotInSet) (string, error) {
 	p.Fingerprint = ""
-	plain, err := json.Marshal([]any{p, lots})
+	return printOf([]any{p, lots})
+}
+
+func printOf(x any) (string, error) {
+	plain, err := json.Marshal(x)
 	sum := sha256.Sum256(plain)
 	return base64.RawURLEncoding.EncodeToString(sum[:12]), err
 }

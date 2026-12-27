@@ -6,6 +6,7 @@ package saleapi
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -42,6 +43,48 @@ func (e CannotSell) Valid() bool {
 	}
 }
 
+// Defines values for ConditionInSetKind.
+const (
+	ConditionDisease ConditionInSetKind = "disease"
+	ConditionGene    ConditionInSetKind = "gene"
+)
+
+// Valid indicates whether the value is a known member of the ConditionInSetKind enum.
+func (e ConditionInSetKind) Valid() bool {
+	switch e {
+	case ConditionDisease:
+		return true
+	case ConditionGene:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IngredientsKnown.
+const (
+	IngredientsComplete IngredientsKnown = "complete"
+	IngredientsNone     IngredientsKnown = "none"
+	IngredientsPartial  IngredientsKnown = "partial"
+	IngredientsUnknown  IngredientsKnown = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the IngredientsKnown enum.
+func (e IngredientsKnown) Valid() bool {
+	switch e {
+	case IngredientsComplete:
+		return true
+	case IngredientsNone:
+		return true
+	case IngredientsPartial:
+		return true
+	case IngredientsUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PriceType.
 const (
 	PriceMember PriceType = "member"
@@ -60,6 +103,34 @@ func (e PriceType) Valid() bool {
 	}
 }
 
+// AllergyTopic Read it in one direction only: who is allergic to this should not get those. It does not say that they are members of one group, and whoever is allergic to one of those is not said to be allergic to this
+type AllergyTopic struct {
+	// Code As in group of an answer
+	Code   string `json:"code"`
+	NameTh string `json:"nameTh"`
+
+	// NotCoveredIngredientIds A document speaks of this topic for them, and there is no warning yet, or none for one of the forms. They cannot be checked, or not all
+	NotCoveredIngredientIds []int64          `json:"notCoveredIngredientIds"`
+	Warnings                []AllergyWarning `json:"warnings"`
+}
+
+// AllergyWarning defines model for AllergyWarning.
+type AllergyWarning struct {
+	AdviceTh string `json:"adviceTh"`
+	Code     string `json:"code"`
+
+	// DrugsTh What the ingredients have in common, in words
+	DrugsTh string `json:"drugsTh"`
+
+	// IsChecked False: no pharmacist of the shop accepted it. It is a draft of the project
+	IsChecked bool   `json:"isChecked"`
+	MessageTh string `json:"messageTh"`
+
+	// Severity stop, avoid, caution or inform
+	Severity     string             `json:"severity"`
+	WarnsAgainst []WarnedIngredient `json:"warnsAgainst"`
+}
+
 // BarcodeInSet defines model for BarcodeInSet.
 type BarcodeInSet struct {
 	Barcode     string `json:"barcode"`
@@ -69,6 +140,46 @@ type BarcodeInSet struct {
 // CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
 
+// ConditionInSet defines model for ConditionInSet.
+type ConditionInSet struct {
+	Code string `json:"code"`
+
+	// Kind gene: the result of a test, which is another question than what somebody suffers from
+	Kind   ConditionInSetKind `json:"kind"`
+	NameTh string             `json:"nameTh"`
+}
+
+// ConditionInSetKind gene: the result of a test, which is another question than what somebody suffers from
+type ConditionInSetKind string
+
+// DrugData defines model for DrugData.
+type DrugData struct {
+	AllergyTopics []AllergyTopic `json:"allergyTopics"`
+
+	// Conditions Not G6PD, pregnancy, breastfeeding and age, which are questions of their own
+	Conditions []ConditionInSet `json:"conditions"`
+
+	// Ingredients All of the register, also what the shop does not sell. One that was merged is here only as names of its main one
+	Ingredients []IngredientInSet `json:"ingredients"`
+
+	// KnowsGroupMembers False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found
+	KnowsGroupMembers bool `json:"knowsGroupMembers"`
+
+	// Products Each that this shop sells and has not suspended
+	Products []ProductDrugs `json:"products"`
+}
+
+// DrugSet No page asks for it yet (issue 340)
+type DrugSet struct {
+	// Data Null: the device has this version. It never means that there is nothing
+	Data     *DrugData `json:"data"`
+	DeviceId int64     `json:"deviceId"`
+	ShopId   int64     `json:"shopId"`
+
+	// Version Another one whenever anything in data is another, and only then
+	Version string `json:"version"`
+}
+
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
 	// Field Where it is in the request, such as roles.0 or person.licenseNo
@@ -77,6 +188,24 @@ type FieldProblem struct {
 	// Message Thai text for the user
 	Message string `json:"message"`
 }
+
+// IngredientInSet defines model for IngredientInSet.
+type IngredientInSet struct {
+	// HasSources False: no document was read to find warnings about it, so none here means that it cannot be checked
+	HasSources bool  `json:"hasSources"`
+	Id         int64 `json:"id"`
+
+	// IsGroup Such as insulin: two of it at once are not the same drug twice
+	IsGroup bool    `json:"isGroup"`
+	NameEn  string  `json:"nameEn"`
+	NameTh  *string `json:"nameTh"`
+
+	// OtherNames Other spellings, its salts, and the names of what was merged into it
+	OtherNames []string `json:"otherNames"`
+}
+
+// IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+type IngredientsKnown string
 
 // KeptProduct defines model for KeptProduct.
 type KeptProduct struct {
@@ -140,6 +269,20 @@ type Problem struct {
 
 	// RetryAfterSeconds Only of a pause (429): how long until it can be tried again
 	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
+}
+
+// ProductDrugs defines model for ProductDrugs.
+type ProductDrugs struct {
+	// Area Where its form usually works, as in areas of a warning. Null: not known, used in another way than usual, or several drugs in one pack, so a warning for any area counts
+	Area          *string `json:"area"`
+	Id            int64   `json:"id"`
+	IngredientIds []int64 `json:"ingredientIds"`
+
+	// IngredientsKnown Only none and complete say all. partial: also when one of them is not in the register
+	IngredientsKnown IngredientsKnown `json:"ingredientsKnown"`
+
+	// IsChecked A pharmacist confirmed the kind, the legal class and what is in it, as they are now
+	IsChecked bool `json:"isChecked"`
 }
 
 // ProductInSet defines model for ProductInSet.
@@ -276,6 +419,22 @@ type UnitInSet struct {
 	RetiredAt *time.Time   `json:"retiredAt"`
 }
 
+// WarnedIngredient defines model for WarnedIngredient.
+type WarnedIngredient struct {
+	// Areas Only for a drug that works there: systemic, local, eye, nasal, inhaled or mouth
+	Areas        []string `json:"areas"`
+	IngredientId int64    `json:"ingredientId"`
+
+	// IsNamedInSource False: the documents are about another drug like it
+	IsNamedInSource bool `json:"isNamedInSource"`
+}
+
+// GetDrugSetParams defines parameters for GetDrugSet.
+type GetDrugSetParams struct {
+	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
+	Have *string `form:"have,omitempty" json:"have,omitempty"`
+}
+
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
@@ -287,6 +446,9 @@ type ServerInterface interface {
 	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
 	// (POST /api/sale-set/changes)
 	GetSaleSetChanges(c fiber.Ctx) error
+	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/drugs)
+	GetDrugSet(c fiber.Ctx, params GetDrugSetParams) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -334,6 +496,43 @@ func (siw *ServerInterfaceWrapper) GetSaleSetChanges(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// GetDrugSet operation middleware
+func (siw *ServerInterfaceWrapper) GetDrugSet(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDrugSetParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "have" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "have", query, &params.Have, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter have: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetDrugSet(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -360,6 +559,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/sale-set", wrapper.GetSaleSet)
 
 	router.Post(options.BaseURL+"/api/sale-set/changes", wrapper.GetSaleSetChanges)
+
+	router.Get(options.BaseURL+"/api/sale-set/drugs", wrapper.GetDrugSet)
 
 }
 
@@ -422,6 +623,35 @@ func (response GetSaleSetChangesdefaultJSONResponse) VisitGetSaleSetChangesRespo
 	return ctx.JSON(&response.Body)
 }
 
+type GetDrugSetRequestObject struct {
+	Params GetDrugSetParams
+}
+
+type GetDrugSetResponseObject interface {
+	VisitGetDrugSetResponse(ctx fiber.Ctx) error
+}
+
+type GetDrugSet200JSONResponse DrugSet
+
+func (response GetDrugSet200JSONResponse) VisitGetDrugSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetDrugSetdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetDrugSetdefaultJSONResponse) VisitGetDrugSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
@@ -430,6 +660,9 @@ type StrictServerInterface interface {
 	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
 	// (POST /api/sale-set/changes)
 	GetSaleSetChanges(ctx context.Context, request GetSaleSetChangesRequestObject) (GetSaleSetChangesResponseObject, error)
+	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/drugs)
+	GetDrugSet(ctx context.Context, request GetDrugSetRequestObject) (GetDrugSetResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -509,6 +742,33 @@ func (sh *strictHandler) GetSaleSetChanges(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(GetSaleSetChangesResponseObject); ok {
 		if err := validResponse.VisitGetSaleSetChangesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetDrugSet operation middleware
+func (sh *strictHandler) GetDrugSet(ctx fiber.Ctx, params GetDrugSetParams) error {
+	var request GetDrugSetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetDrugSet(ctx.Context(), request.(GetDrugSetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDrugSet")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetDrugSetResponseObject); ok {
+		if err := validResponse.VisitGetDrugSetResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
