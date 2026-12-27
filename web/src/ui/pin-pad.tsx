@@ -12,8 +12,8 @@ type PinPadProps = {
   attempt: Attempt
   /** The digits on the page cannot be pressed yet: a second press on what was there before may come. */
   isResting?: boolean
-  /** At the last digit. The digits are gone from here when it ends. */
-  onFull: (digits: string) => Promise<void>
+  /** At the last digit. The digits are gone from here when it ends. Without a promise it has ended, and the next digit counts. */
+  onFull: (digits: string) => Promise<void> | undefined
 }
 
 /** For a PIN or a code. The page shows only how many digits there are. */
@@ -35,7 +35,9 @@ export function PinPad({ label, length = 6, attempt, isResting = false, onFull }
   }
   async function finish() {
     waiting.current = undefined
-    await latest.current(digits.current)
+    const sending = latest.current(digits.current)
+    // Whoever types on would lose a digit in even the shortest wait.
+    if (sending) await sending
     put('')
   }
   async function add(digit: string, isKey = false) {

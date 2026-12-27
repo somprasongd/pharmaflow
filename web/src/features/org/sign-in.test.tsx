@@ -295,6 +295,12 @@ test('SYS-03/S79 whoever types fast sends it once, and a digit on the page sends
   await click(button('6'))
   expect(tries()).toEqual(['804026'])
 })
+test('SYS-03/S79 whoever types on without a stop loses no digit between the code and the new PIN', async () => {
+  await openCode()
+  for (const digit of '01234567804026804026') await press(digit, { after: 60 })
+  await pause()
+  expect(bodies(setPath)).toEqual([{ code: '01234567', newPin: '804026' }])
+})
 test('SYS-03/S79 nothing is sent after somebody left', async () => {
   await openPad()
   for (const digit of '804026') await press(digit)
