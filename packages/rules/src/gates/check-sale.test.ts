@@ -303,7 +303,8 @@ describe('what the patient was asked', () => {
   test('POS-05/S2 a code that this device does not know, or words, is not none', () => {
     const [all, group, text] = [{ is: 'yes', these: [{ ingredientId: 1 }] }, { is: 'yes', these: [{ group: 'กลุ่มยาสมมติ' }] }, { is: 'yes', these: [{ ingredientId: 1 }, { text: 'ไม่แพ้ ไม่มี none' }] }]
     for (const topic of ['allergies', 'medicines']) {
-      expect([all, group, text].map((one) => gaps(answered({ [topic]: one })))).toEqual([[], [], [`${topic} unmatched`]])
+      // The groups that are known are topics of allergies, and say nothing of what somebody takes.
+      expect([all, group, text].map((one) => gaps(answered({ [topic]: one })))).toEqual([[], topic === 'allergies' ? [] : ['medicines unmatched'], [`${topic} unmatched`]])
       for (const its of [null, {}, { ...codes, ingredients: [1] }, { ...codes, ingredients: new Set([2]) }]) expect(gaps(answered({ [topic]: all }), its)).toEqual([`${topic} unmatched`])
     }
     for (const one of [{ code: 'demo_other' }, { text: 'โรคสมมติ' }]) expect(gaps(answered({ conditions: { is: 'yes', these: [{ code: 'demo_condition' }, one] } }))).toEqual(['conditions unmatched'])

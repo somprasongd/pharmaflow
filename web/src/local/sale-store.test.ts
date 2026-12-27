@@ -212,7 +212,7 @@ test('OFF-01/S34 a newer page changes the store: bills stay, and an old page let
   const newer = { is: 'failed', because: 'newer_page', error: expect.any(String) }
   const again = open({ name }) // the old page, loaded once more
   for (const page of [old, again]) expect([await page.read(here), await page.replace(set({ position: 9 }))]).toEqual([newer, newer])
-  expect([next.db.backendDB().version, next.db.backendDB().objectStoreNames.contains('lots')]).toEqual([30, false])
+  expect([next.db.backendDB().version, next.db.backendDB().objectStoreNames.contains('lots')]).toEqual([(versions.length + 1) * 10, false])
 })
 test('OFF-01/S34 something else in the way: no answer is told, and it goes on once that lets go', async () => {
   const name = `t${last + 1}`
