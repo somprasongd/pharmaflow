@@ -1,11 +1,14 @@
 import Dexie, { type Table } from 'dexie'
 
-// The one place on this device that lasts (docs/adr/0010-react-pwa.md). What was sold and not sent will be in here too, so a
+// The one place on this device that lasts (docs/adr/0010-react-pwa.md). What was sold and not sent is in here too, so a
 // store is never deleted or made anew because something does not fit.
 
 /** One for each time that the tables changed, and an old one is never touched. A table that is not named stays as it is. A page
  *  of any earlier version may be open or come back: it lets go, and does not write any more. */
-export const versions: readonly Record<string, string | null>[] = [{ sale: 'key', products: 'id', lots: 'id' }]
+export const versions: readonly Record<string, string | null>[] = [
+  { sale: 'key', products: 'id', lots: 'id' },
+  { bills: 'id, state, &[shopId+deviceId+seq], &[shopId+deviceId+no]' },
+]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
 export interface Failed { is: 'failed'; because: 'newer_page' | 'no_answer' | 'no_room' | 'storage'; error: string }

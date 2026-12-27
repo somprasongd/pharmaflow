@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { getFile } from '@/api/files'
-import type { Refusal } from './attempt'
+import type { Refusal } from '@/ui/attempt'
 
 /** The server takes no more: internal/platform/files/accept.go. */
 export const maxSize = 10 * 1024 * 1024

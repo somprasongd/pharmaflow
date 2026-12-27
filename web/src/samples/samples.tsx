@@ -3,16 +3,19 @@
 // make dev serves it at /samples.html. The app is built from index.html only, so shops never get it.
 import { Printer, X } from 'lucide-react'
 import { useState } from 'react'
+import { Refused, useAttempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { columnsOf, DataTable } from '@/ui/data-table'
 import { formatExpiry } from '@/ui/dates'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Empty } from '@/ui/empty'
 import { FileButton } from '@/ui/file-button'
 import { CheckboxField, DateField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { List, Part } from '@/ui/part'
+import { PinPad } from '@/ui/pin-pad'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { Tabs } from '@/ui/tabs'
@@ -45,7 +48,24 @@ const wide = column.columns([
   ...Array.from({ length: 16 }, (_, index) => column.accessor('left', { id: `day${index + 1}`, header: `วันที่ ${index + 1}`, meta: { number: true } })),
 ])
 
-type Open = 'plain' | 'reason' | 'choice' | 'slow' | 'sheet'
+type Open = 'plain' | 'reason' | 'choice' | 'slow' | 'sheet' | 'pin'
+
+/** Every PIN is wrong here. */
+function PinSample({ onClose }: { onClose: () => void }) {
+  const attempt = useAttempt()
+  const refuse = async () => void (await attempt.send(async () => ({ status: 403, data: { code: 'wrong_pin', message: 'PIN ไม่ถูกต้อง' } })))
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent>
+        <DialogHeader><DialogTitle className="text-lg font-semibold">ช่องใส่ PIN</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
+          <PinPad label="PIN 6 หลักของ เภสัชกรสมมติ" attempt={attempt} onFull={refuse} />
+          <Refused refusal={{ code: '', message: 'พักไว้ก่อน (สมมติ)' }} secondsLeft={65} shown={[]} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 export function Samples() {
   const [dark, setDark] = useState(false)
@@ -108,6 +128,7 @@ export function Samples() {
           <Button variant="outline" onClick={() => setOpen('choice')}>กล่องมีตัวเลือก</Button>
           <Button variant="outline" onClick={() => setOpen('slow')}>กล่องบันทึกช้า 3 วินาที</Button>
           <Button variant="outline" onClick={() => setOpen('sheet')}>แผงด้านซ้าย</Button>
+          <Button variant="outline" onClick={() => setOpen('pin')}>ช่องใส่ PIN</Button>
           <output>ยืนยัน {confirmed} ครั้ง</output>
         </section>
         <SaleGates />
@@ -154,6 +175,7 @@ export function Samples() {
         <DataTable label="ตารางว่าง" columns={columns} rows={[]} rowKey={(item) => item.id} />
       </Page>
 
+      {open === 'pin' && <PinSample onClose={close} />}
       {open === 'plain' && <ConfirmDialog title="ยกเลิกบิลตัวอย่าง?" description="บิลเดิมยังดูได้" confirm="ยกเลิกบิล คืน 135.00" cancel="ไม่ยกเลิก" {...same} />}
       {open === 'reason' && <ConfirmDialog title="ยกเลิกบิลตัวอย่าง?" confirm="ยกเลิกบิล คืน 135.00" cancel="ไม่ยกเลิก" {...same}><TextField label="เหตุผล" name="reason" required /></ConfirmDialog>}
       {open === 'choice' && <ConfirmDialog title="คืนเงินตัวอย่าง" confirm="คืนเงิน 90.00" {...same}>{choices}</ConfirmDialog>}

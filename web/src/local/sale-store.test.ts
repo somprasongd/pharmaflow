@@ -146,7 +146,7 @@ test('OFF-01/S30 OFF-01/S32 OFF-01/S33 a browser that keeps nothing says why, an
 })
 
 test.each([['another shop', { shopId: 2, deviceId: 7 }], ['another device', { shopId: 1, deviceId: 8 }], ['nobody any more', null]])('OFF-01/S31 for %s the data goes, a bill stays, and data that comes late is not kept', async (_, next) => {
-  const store = await filled({ versions: [...versions, { bills: 'id' }] })
+  const store = await filled()
   await store.db.table('bills').add({ id: 'b1' })
   await store.belongTo(here)
   expect(await store.read(here)).toEqual(all(set()))
@@ -201,12 +201,12 @@ test('OFF-01/S33 another tab is told when a set is kept, changed or cleared', as
 })
 
 test('OFF-01/S34 a newer page changes the store: bills stay, and an old page lets go, says so and writes nothing', async () => {
-  const [old, name] = [await filled({ versions: [...versions, { bills: 'id' }] }), `t${last}`]
+  const [old, name] = [await filled(), `t${last}`]
   await old.db.table('bills').add({ id: 'b1' })
   const told = vi.fn()
   old.watch(told)
   await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1))
-  const next = openStore({ name, versions: [...versions, { bills: 'id' }, { bills: 'id,status', drafts: 'id', lots: null }] })
+  const next = openStore({ name, versions: [...versions, { bills: 'id,status', drafts: 'id', lots: null }] })
   expect(await next.db.table('bills').toArray()).toEqual([{ id: 'b1' }])
   await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2))
   const newer = { is: 'failed', because: 'newer_page', error: expect.any(String) }

@@ -158,7 +158,9 @@ test('SYS-03/S51 a device that another browser uses is replaced only after someb
 
 const page = () => document.documentElement.outerHTML + location.href
 const openPad = async () => { await show(<Who onChange={finished} onLost={async () => {}} />); await push('สมมติ สอง') }
-const type = async (digits: string) => { for (const digit of digits) await press(digit); await settle() }
+/** Until the last digit of the keyboard is surely not the first one of a scan. */
+const pause = () => act(async () => { await new Promise((ready) => setTimeout(ready, 120)) })
+const type = async (digits: string) => { for (const digit of digits) await press(digit); await pause(); await settle() }
 const entered = () => /\d+/.exec(find('[aria-label^="ใส่แล้ว"]').getAttribute('aria-label') ?? '')?.[0]
 const tries = () => sent.map(({ body }) => body.pin)
 
@@ -185,7 +187,7 @@ test('SYS-03/S52 the keys of a Thai keyboard are digits too', async () => {
     Object.defineProperty(event, 'timeStamp', { value: 1e6 + index * 300 })
     await act(async () => document.body.dispatchEvent(event))
   }
-  await settle()
+  await pause()
   expect(tries()).toEqual(['804026'])
 })
 
@@ -270,6 +272,42 @@ test.each(['0000000', '804026', 'DO80402651'])('SYS-03/S54 a scanner does not se
   expect(tries()).toEqual(['804026'])
 })
 
+test.each(['6000000000009', '9000000000001'])('SYS-03/S79 a scan after five digits sends nothing, whatever its first one is (%s)', async (code) => {
+  await openPad()
+  await type('80402')
+  await scan(code)
+  await pause()
+  expect([entered(), sent.length]).toEqual(['0', 0])
+  expect(find('[role=alert]').textContent).toContain('เครื่องสแกน')
+  await push('ตั้ง PIN ด้วยรหัสจากเจ้าของ')
+  await type('0123456')
+  await scan(code)
+  await pause()
+  expect([entered(), padSays()]).toEqual(['0', 'ใส่รหัสตั้ง PIN 8 หลัก'])
+})
+test('SYS-03/S79 whoever types fast sends it once, and a digit on the page sends it at once', async () => {
+  await openPad()
+  for (const digit of '804026') await press(digit, { after: 60 })
+  await pause()
+  expect(tries()).toEqual(['804026'])
+  sent = []
+  for (const digit of '80402') await press(digit)
+  await click(button('6'))
+  expect(tries()).toEqual(['804026'])
+})
+test('SYS-03/S79 whoever types on without a stop loses no digit between the code and the new PIN', async () => {
+  await openCode()
+  for (const digit of '01234567804026804026') await press(digit, { after: 60 })
+  await pause()
+  expect(bodies(setPath)).toEqual([{ code: '01234567', newPin: '804026' }])
+})
+test('SYS-03/S79 nothing is sent after somebody left', async () => {
+  await openPad()
+  for (const digit of '804026') await press(digit)
+  await click(button('ตั้ง PIN ด้วยรหัสจากเจ้าของ'))
+  await pause()
+  expect(sent).toEqual([])
+})
 test('SYS-03/S54 a scan on a digit that has the focus does not press it', async () => {
   await openPad()
   button('5').focus()

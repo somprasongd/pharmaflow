@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { soldFrom, type KeptBill, type LastNumber } from './bill'
 import { formKey, readChange, readSent, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
 
@@ -13,10 +14,11 @@ export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'o
 type Lot = SaleSet['lots'][number]
 /** With how many there have to be, so that half of it is never taken for all. */
 type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number }
-type TillRow = Till & { key: 'till' }
+/** last: the number that was given last (bill-store.ts). It goes with the row, so whoever is this device again has to ask the server. */
+export type TillRow = Till & { key: 'till'; last?: LastNumber }
 type Point = Pick<SetInfo, 'epoch' | 'position' | 'serverTime'>
-/** What was here when the server was asked. */
-export interface Asked { till: Till | null; point: Point | null }
+/** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. */
+export interface Asked { till: Till | null; point: Point | null; sent: readonly string[] }
 
 export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime
@@ -26,6 +28,7 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. */
   const mine = [rows, products, lots]
+  const bills = db.table<KeptBill, string>('bills')
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const clear = () => Promise.all(mine.map((each) => each.clear()))
@@ -54,9 +57,9 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
     belongTo,
 
     /** Before the server is asked for all of it. */
-    asking: () => inOne('r', mine, async (): Promise<Asked> => {
-      const [whose = null, kept = null] = await Promise.all([till(), info()])
-      return { till: whose, point: kept }
+    asking: () => inOne('r', [...mine, bills], async (): Promise<Asked> => {
+      const [whose = null, kept = null, sent] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys()])
+      return { till: whose, point: kept, sent }
     }),
 
     /** sent: what the server answered, as it came. It says whose browser this is, too. */
@@ -66,7 +69,7 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
       // By itself, so that what is there of another shop goes even when there is no room for this.
       const belongs = await belongTo(set, asked.till)
       if (belongs.is !== 'saved') return belongs
-      return inOne('rw', mine, async (): Promise<Saved> => {
+      return inOne('rw', [...mine, bills], async (): Promise<Saved> => {
         if (!isSame(await till(), set)) return refused('other_till')
         const kept = await info()
         // When nothing was kept since the server was asked, this is the newer one, whatever the numbers say: the database or its
@@ -79,11 +82,12 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
         await noteInfo(set)
+        await bills.where('id').anyOf(asked.sent).filter((b) => b.state === 'sent' && b.shopId === set.shopId).modify({ state: 'settled' })
         return { is: 'saved' }
       })
     },
 
-    /** given: a SaleChange as it came. */
+    /** given: a SaleChange as it came. Nothing asks for one yet. Bills that were sent stay off the lots until a whole set comes (take). */
     async change(given: unknown): Promise<Saved> {
       const { data: its, wrong } = readChange(given)
       if (!its) return { is: 'refused', because: 'wrong', wrong }
@@ -101,12 +105,15 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
       })
     },
 
-    /** who: whoever this browser is signed in as. A page knows its shop, and only the server says which device it is. */
-    read: (who: Pick<Till, 'shopId'> & Partial<Till>): Promise<Kept> => inOne('r', mine, async (): Promise<Kept> => {
+    /** who: whoever this browser is signed in as. A page knows its shop, and only the server says which device it is. The lots are
+     *  without what was sold here and the server did not know. */
+    read: (who: Pick<Till, 'shopId'> & Partial<Till>): Promise<Kept> => inOne('r', [...mine, bills], async (): Promise<Kept> => {
       const is = await till()
       if (is && !isSame(is, { ...is, ...who })) return { is: 'other' }
       const kept = await all()
-      return typeof kept === 'string' ? { is: kept } : { is: 'ready', ...kept }
+      if (typeof kept === 'string') return { is: kept }
+      const sold = await soldFrom(bills, kept.shopId)
+      return { is: 'ready', ...kept, lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
     /** Tells once at the beginning, and whenever a tab kept, changed or cleared the set, or a newer page took the store. Then read again. */

@@ -51,17 +51,21 @@ export interface Staff { id: number; mayDispense: boolean; mayExceedDiscount: bo
 /** Who is the pharmacist in charge of this shop, or stands in: the rows of pharmacist_post that hold. Days are Thai days. */
 export interface Post { staffId: number; type: 'in_charge' | 'substitute'; startsOn: string; endsOn: string | null; notifiedOn: string | null }
 
-/** What is so around the bill now, whatever people chose. */
-export interface SaleFacts extends Pick<BillToTake, 'lots' | 'today'>, Pick<BillToPrice, 'at' | 'ceiling' | 'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount'> {
-  /** The shop can turn gate 1 off. Only false does. */
-  needsShift: boolean | undefined
-  isShiftOpen: boolean | null
+/** What says who is a pharmacist here now. */
+export interface DutyFacts extends Pick<BillToTake, 'today'> {
   staff: readonly Staff[]
-  /** When the seller last gave a PIN on this device, in milliseconds since 1970. */
-  sellerPinAt: number | null
   /** Pharmacists on duty on this device. Empty: nobody. null: not known. */
   onDuty: readonly number[] | null
   posts: readonly Post[] | null
+}
+
+/** What is so around the bill now, whatever people chose. */
+export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<BillToPrice, 'at' | 'ceiling' | 'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount'> {
+  /** The shop can turn gate 1 off. Only false does. */
+  needsShift: boolean | undefined
+  isShiftOpen: boolean | null
+  /** When the seller last gave a PIN on this device, in milliseconds since 1970. */
+  sellerPinAt: number | null
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
