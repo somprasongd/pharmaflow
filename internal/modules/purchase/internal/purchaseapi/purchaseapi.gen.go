@@ -378,7 +378,7 @@ type GoodsReceiptLine struct {
 
 // GoodsReceiptLot defines model for GoodsReceiptLot.
 type GoodsReceiptLot struct {
-	// Id As in ProductLot
+	// Id For GET /api/lots/{id}, which says what it was, who corrected it and why
 	Id int64 `json:"id"`
 
 	// IsCorrected Whether somebody corrected it after it came in

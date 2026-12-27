@@ -5,16 +5,20 @@
  * OpenAPI spec version: 1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -22,6 +26,10 @@ import type {
 import type {
   ExpiringLotPage,
   ListExpiringLotsParams,
+  LotConflict,
+  LotCorrected,
+  LotCorrection,
+  LotWithHistory,
   ProblemResponse,
   ProductLots
 } from './api.gen.schemas';
@@ -36,6 +44,26 @@ export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
 
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -314,3 +342,237 @@ export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiri
 
 
 
+export type getLotResponse200 = {
+  data: LotWithHistory
+  status: 200
+}
+
+export type getLotResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLotResponseSuccess = (getLotResponse200) & {
+  headers: Headers;
+};
+export type getLotResponseError = (getLotResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLotResponse = (getLotResponseSuccess | getLotResponseError)
+
+export const getGetLotUrl = (id: number,) => {
+
+
+
+
+  return `/api/lots/${id}`
+}
+
+/**
+ * @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost
+ */
+export const getLot = async (id: number, options?: RequestInit): Promise<getLotResponse> => {
+
+  const res = await fetch(getGetLotUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLotResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLotResponse
+}
+
+
+
+
+
+export const getGetLotQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/lots/${id}`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getLot>>, ProblemResponse>;
+    }
+
+
+export const getGetLotQueryOptions = <TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLotQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLot>>> = ({ signal }) => getLot(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
+}
+
+export type GetLotQueryResult = NonNullable<Awaited<ReturnType<typeof getLot>>>
+export type GetLotQueryError = ProblemResponse
+
+
+/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLot>>,
+          TError,
+          Awaited<ReturnType<typeof getLot>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
+/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLot>>,
+          TError,
+          Awaited<ReturnType<typeof getLot>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
+/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
+/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> } {
+
+  const queryOptions = getGetLotQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type correctLotResponse200 = {
+  data: LotCorrected
+  status: 200
+}
+
+export type correctLotResponse409 = {
+  data: LotConflict
+  status: 409
+}
+
+export type correctLotResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type correctLotResponseSuccess = (correctLotResponse200) & {
+  headers: Headers;
+};
+export type correctLotResponseError = (correctLotResponse409 | correctLotResponseDefault) & {
+  headers: Headers;
+};
+
+export type correctLotResponse = (correctLotResponseSuccess | correctLotResponseError)
+
+export const getCorrectLotUrl = (id: number,) => {
+
+
+
+
+  return `/api/lots/${id}/correct`
+}
+
+/**
+ * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once
+ * @summary Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
+ */
+export const correctLot = async (id: number,
+    lotCorrection: LotCorrection, options?: RequestInit): Promise<correctLotResponse> => {
+
+  const res = await fetch(getCorrectLotUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(lotCorrection)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: correctLotResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as correctLotResponse
+}
+
+
+
+
+
+export const getCorrectLotMutationKey = () => ['correctLot'] as const;
+
+export const getCorrectLotMutationOptions = <TError = LotConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctLot>>, TError,CorrectLotMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof correctLot>>, TError,CorrectLotMutationVariables, TContext> => {
+
+const mutationKey = getCorrectLotMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctLot>>, CorrectLotMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  correctLot(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectLotMutationResult = NonNullable<Awaited<ReturnType<typeof correctLot>>>
+    export type CorrectLotMutationBody = LotCorrection
+    export type CorrectLotMutationError = LotConflict | ProblemResponse
+    export type CorrectLotMutationVariables = {id: number;data: LotCorrection}
+
+    /**
+ * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once
+ * @summary Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
+ */
+export const useCorrectLot = <TError = LotConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctLot>>, TError,CorrectLotMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctLot>>,
+        TError,
+        CorrectLotMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectLotMutationOptions(options), queryClient);
+    }

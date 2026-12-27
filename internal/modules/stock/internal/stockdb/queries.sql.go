@@ -106,12 +106,41 @@ func (q *Queries) Balances(ctx context.Context, arg BalancesParams) ([]BalancesR
 	return items, nil
 }
 
+const correctLot = `-- name: CorrectLot :exec
+insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason, created_by)
+values ($1, $2, $3, $4::text::date, $5::text::date, $6, $7::bigint)
+`
+
+type CorrectLotParams struct {
+	Lot     int64
+	Version int32
+	LotNo   *string
+	Made    *string
+	Expires *string
+	Reason  string
+	By      int64
+}
+
+// Lock the lot first. The database keeps what it was, and changes the lot.
+func (q *Queries) CorrectLot(ctx context.Context, arg CorrectLotParams) error {
+	_, err := q.db.Exec(ctx, correctLot,
+		arg.Lot,
+		arg.Version,
+		arg.LotNo,
+		arg.Made,
+		arg.Expires,
+		arg.Reason,
+		arg.By,
+	)
+	return err
+}
+
 const countExpiring = `-- name: CountExpiring :one
 select now()::timestamptz as as_of, count(*) filter (where stock.is_expired(l.exp_date)) as expired, count(*) filter (where l.exp_date is null) as unknown,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 30) as within30,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 60) as within60,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 90) as within90,
-  md5(coalesce(string_agg(l.id::text, ' ' order by l.id) filter (where case $2::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
+  md5(coalesce(string_agg(format('%s %s %L', l.id, l.exp_date, l.lot_no), ' ' order by l.id) filter (where case $2::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
     else not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= $3::integer end), ''))::text as version
 from stock.lot l where l.shop_id = $4::bigint and exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0)
 `
@@ -133,7 +162,7 @@ type CountExpiringRow struct {
 	Version  string
 }
 
-// How many lots each group of ListExpiring has, and which ones in_group has, as one short text.
+// How many lots each group of ListExpiring has, and which ones in_group has, with their days and numbers, as one short text.
 func (q *Queries) CountExpiring(ctx context.Context, arg CountExpiringParams) (CountExpiringRow, error) {
 	row := q.db.QueryRow(ctx, countExpiring,
 		arg.Today,
@@ -194,6 +223,17 @@ func (q *Queries) IncompleteLines(ctx context.Context, arg IncompleteLinesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const isExpired = `-- name: IsExpired :one
+select stock.is_expired($1::text::date)::boolean
+`
+
+func (q *Queries) IsExpired(ctx context.Context, day string) (bool, error) {
+	row := q.db.QueryRow(ctx, isExpired, day)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listExpiring = `-- name: ListExpiring :many
@@ -261,6 +301,63 @@ func (q *Queries) ListExpiring(ctx context.Context, arg ListExpiringParams) ([]L
 			&i.Sellable,
 			&i.Quarantined,
 			&i.ToDestroy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLotChanges = `-- name: ListLotChanges :many
+select c.version, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.mfg_date::text, '')::text as made, coalesce(c.exp_date::text, '')::text as expires,
+  coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_mfg_date::text, '')::text as old_made, coalesce(c.old_exp_date::text, '')::text as old_expires, c.reason, c.created_at, c.created_by
+from stock.lot_change c where c.shop_id = $1::bigint and c.lot_id = $2 and ($3::integer is null or c.version = $3::integer) order by c.version desc
+`
+
+type ListLotChangesParams struct {
+	Shop    int64
+	Lot     int64
+	Version *int32
+}
+
+type ListLotChangesRow struct {
+	Version    int32
+	LotNo      string
+	Made       string
+	Expires    string
+	OldLotNo   string
+	OldMade    string
+	OldExpires string
+	Reason     string
+	CreatedAt  pgtype.Timestamptz
+	CreatedBy  int64
+}
+
+// The newest first. version: only the one that made this version.
+func (q *Queries) ListLotChanges(ctx context.Context, arg ListLotChangesParams) ([]ListLotChangesRow, error) {
+	rows, err := q.db.Query(ctx, listLotChanges, arg.Shop, arg.Lot, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLotChangesRow
+	for rows.Next() {
+		var i ListLotChangesRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.LotNo,
+			&i.Made,
+			&i.Expires,
+			&i.OldLotNo,
+			&i.OldMade,
+			&i.OldExpires,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.CreatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -528,6 +625,97 @@ func (q *Queries) ProductsOfLots(ctx context.Context, arg ProductsOfLotsParams) 
 	for rows.Next() {
 		var i ProductsOfLotsRow
 		if err := rows.Scan(&i.ID, &i.ProductID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readLot = `-- name: ReadLot :one
+select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,
+  (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version
+from stock.lot l where l.shop_id = $1::bigint and l.id = $2
+`
+
+type ReadLotParams struct {
+	Shop int64
+	ID   int64
+}
+
+type ReadLotRow struct {
+	ID        int64
+	ProductID int64
+	LotNo     string
+	Made      string
+	Expires   string
+	IsExpired bool
+	CreatedAt pgtype.Timestamptz
+	Version   int32
+}
+
+// version is how often somebody corrected it. An empty text: not known.
+func (q *Queries) ReadLot(ctx context.Context, arg ReadLotParams) (ReadLotRow, error) {
+	row := q.db.QueryRow(ctx, readLot, arg.Shop, arg.ID)
+	var i ReadLotRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.LotNo,
+		&i.Made,
+		&i.Expires,
+		&i.IsExpired,
+		&i.CreatedAt,
+		&i.Version,
+	)
+	return i, err
+}
+
+const sameLots = `-- name: SameLots :many
+select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
+from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and l.id <> $3 and lower(l.lot_no) = lower($4::text) order by l.id desc limit $5::integer
+`
+
+type SameLotsParams struct {
+	Shop    int64
+	Product int64
+	But     int64
+	LotNo   string
+	Most    int32
+}
+
+type SameLotsRow struct {
+	ID        int64
+	LotNo     string
+	Expires   string
+	CreatedAt pgtype.Timestamptz
+}
+
+// Other lots of the product with this number, also those with nothing left, the newest first.
+func (q *Queries) SameLots(ctx context.Context, arg SameLotsParams) ([]SameLotsRow, error) {
+	rows, err := q.db.Query(ctx, sameLots,
+		arg.Shop,
+		arg.Product,
+		arg.But,
+		arg.LotNo,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SameLotsRow
+	for rows.Next() {
+		var i SameLotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LotNo,
+			&i.Expires,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

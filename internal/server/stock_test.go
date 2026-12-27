@@ -3,13 +3,16 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 // The dates are far away, so the answers are the same every day.
@@ -85,5 +88,70 @@ func TestExpiringLotsThroughHTTP(t *testing.T) {
 		if status, body := c.send(t, c.as(who), "GET", path+"expired", ""); status != want {
 			t.Errorf("STK-04/S7 as %d: %d %s, want %d", who, status, body, want)
 		}
+	}
+}
+
+func TestCorrectLotThroughHTTP(t *testing.T) {
+	dir := t.TempDir()
+	done := log.Open(dir)
+	t.Cleanup(done)
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots+`; insert into org.staff (organization_id, name) values (1, 'สมมติ ขายอย่างเดียว'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'assistant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'receive-goods', false)`); err != nil {
+		t.Fatal(err)
+	}
+	const one, fix, reason = "/api/lots/1", "/api/lots/1/correct", "สมมติ ดูจากกล่อง"
+	const other = `"after":{"expiresOn":null,"lotNo":"MADE-UP-2","madeOn":null}`
+	body := func(more string) string { return `{"version":0,"reason":"` + reason + `"` + more + `}` }
+	for _, step := range []struct {
+		scenario     string
+		who          *client
+		method, path string
+		body         string
+		status       int
+		want         string
+	}{
+		{"S10 may not receive", c.as(seller), "GET", one, "", 403, `"forbidden"`},
+		{"S10 may not receive", c.as(seller), "POST", fix, body(""), 403, `"forbidden"`},
+		{"S10 a locked device", c.as(0), "POST", fix, body(""), 401, ""},
+		{"S10 another shop", in(2, 4), "GET", one, "", 404, `"lot_not_found"`},
+		{"S10 no such lot", in(2, 4), "GET", "/api/lots/99", "", 404, `"lot_not_found"`},
+		{"S10 another shop", in(2, 4), "POST", fix, body(""), 404, `"lot_not_found"`},
+		{"S3 no reason", c.as(helper), "POST", fix, `{"version":0,"lotNo":"X1"}`, 422, `"field":"reason"`},
+		{"S2 null and nothing", c.as(helper), "POST", "/api/lots/2/correct", body(`,"lotNo":null,"madeOn":null`), 200, `"isChanged":false,"lot":{"expiresOn":"2099-12-31","id":2,"isExpired":false,"lotNo":"MADE-UP-2","madeOn":"2026-01-01"`},
+		{"S4", c.as(helper), "POST", fix, body(`,"expiresOn":"2020-12-31"`), 409, `{"code":"lot_expired","lot":{"expiresOn":null,"id":1,`},
+		{"S1 S5", c.as(helper), "POST", fix, body(`,"lotNo":"MADE-UP-2"`), 200, `"isChanged":true,"lot":{"expiresOn":null,"id":1,"isExpired":false,"lotNo":"MADE-UP-2",`},
+		{"S5", c.as(helper), "POST", fix, body(`,"lotNo":"MADE-UP-2"`), 200, `"sameLots":[{"expiresOn":"2099-12-31","id":2,"isExpiryDifferent":null,"lotNo":"MADE-UP-2",`},
+		{"S6", c.as(boss), "POST", fix, body(`,"lotNo":"X1"`), 409, `{"code":"changed","lot":{"expiresOn":null,"id":1,"isExpired":false,"lotNo":"MADE-UP-2",`},
+		{"S1 the history", c.as(helper), "GET", one, "", 200, `{"changes":[{` + other + `,"at":`},
+	} {
+		status, got := c.send(t, step.who, step.method, step.path, step.body)
+		if status != step.status || !strings.Contains(got, step.want) {
+			t.Errorf("STK-11/%s: %d %s, want %d %s", step.scenario, status, got, step.status, step.want)
+		}
+		for _, cost := range []string{"cost", "Cost", "33.33", "1250"} {
+			if strings.Contains(got, cost) {
+				t.Errorf("STK-11/S10 %s: a cost: %s", step.scenario, got)
+			}
+		}
+	}
+	if _, err := owner.Exec(t.Context(), `create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up %', new.reason; end $$; create trigger fail before insert on stock.lot_change for each row execute function public.fail()`); err != nil {
+		t.Fatal(err)
+	}
+	if status, got := c.send(t, c.as(boss), "POST", "/api/lots/2/correct", body(`,"lotNo":"X1"`)); status != http.StatusInternalServerError || strings.Contains(got, reason) {
+		t.Errorf("STK-11/S10 it fails: %d %s", status, got)
+	}
+	done()
+	written := ""
+	files, _ := fs.Glob(os.DirFS(dir), "*")
+	for _, name := range files {
+		text, err := fs.ReadFile(os.DirFS(dir), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		written += string(text)
+	}
+	if !strings.Contains(written, "P0001") || strings.Contains(written, "สมมติ") || strings.Contains(written, "X1") {
+		t.Errorf("STK-11/S10 the log:\n%s", written)
 	}
 }

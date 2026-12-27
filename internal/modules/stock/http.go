@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 type handlers struct{ s *Service }
@@ -49,6 +51,21 @@ func (h handlers) ListExpiringLots(ctx context.Context, r stockapi.ListExpiringL
 	}
 	out, err := h.s.expiring(ctx, who.Actor, r.Params)
 	return stockapi.ListExpiringLots200JSONResponse(out), err
+}
+
+func (h handlers) GetLot(ctx context.Context, r stockapi.GetLotRequestObject) (stockapi.GetLotResponseObject, error) {
+	out, err := h.s.lot(ctx, org.CallerOf(ctx).Actor, r.Id)
+	return stockapi.GetLot200JSONResponse(out), err
+}
+
+func (h handlers) CorrectLot(ctx context.Context, r stockapi.CorrectLotRequestObject) (stockapi.CorrectLotResponseObject, error) {
+	out, err := h.s.correct(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+	for _, conflict := range []*problem.Problem{errLotChanged, errLotExpired} { // a problem never says what somebody typed, such as a lot number
+		if errors.Is(err, conflict) {
+			return stockapi.CorrectLot409JSONResponse{Code: conflict.Code, Message: conflict.Message, Lot: out.Lot}, nil
+		}
+	}
+	return stockapi.CorrectLot200JSONResponse(out), err
 }
 
 // known is nil for an empty text of the database.

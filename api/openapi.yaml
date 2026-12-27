@@ -1133,6 +1133,50 @@ paths:
               schema: { $ref: "#/components/schemas/ExpiringLotPage" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/lots/{id}:
+    get:
+      tags: [stock]
+      operationId: getLot
+      x-permission: receive-goods
+      summary: A lot of this shop as it is now, and everything that was corrected since it came in. No cost
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The lot. 404 lot_not_found also for one of another shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotWithHistory" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/lots/{id}/correct:
+    post:
+      tags: [stock]
+      operationId: correctLot
+      x-permission: receive-goods
+      summary: Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
+      description: >-
+        Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LotCorrection" }
+      responses:
+        "200":
+          description: Saved, or nothing to save
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotCorrected" }
+        "409":
+          description: "Nothing was saved. changed: somebody corrected it after the version that was sent. lot_expired: the new expiresOn is over, so ask the person, and send it as expiredSeen too"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -2425,6 +2469,87 @@ components:
       required: [perUnit]
       properties:
         perUnit: { type: [string, "null"], description: "Satang for one of the base unit as text, up to 6 decimals, such as 33.333333. Null: not known, which is not 0" }
+    Lot:
+      type: object
+      description: "Null: not known"
+      required: [id, productId, lotNo, madeOn, expiresOn, isExpired, receivedAt, version]
+      properties:
+        id: { type: integer, format: int64 }
+        productId: { type: integer, format: int64 }
+        lotNo: { type: [string, "null"] }
+        madeOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it may be used" }
+        isExpired: { type: boolean, description: "As in ProductLot" }
+        receivedAt: { type: string, format: date-time }
+        version: { type: integer, format: int32, description: "How often it was corrected. 0: it is as it came in" }
+    LotValues:
+      type: object
+      description: "Null: not known"
+      required: [lotNo, madeOn, expiresOn]
+      properties:
+        lotNo: { type: [string, "null"] }
+        madeOn: { type: [string, "null"] }
+        expiresOn: { type: [string, "null"] }
+    LotWithHistory:
+      type: object
+      required: [lot, changes]
+      properties:
+        lot: { $ref: "#/components/schemas/Lot" }
+        changes: { type: array, items: { $ref: "#/components/schemas/LotChange" }, description: "Every one, the newest first" }
+    LotChange:
+      type: object
+      required: [version, at, by, reason, before, after]
+      properties:
+        version: { type: integer, format: int32, description: Of the lot after it }
+        at: { type: string, format: date-time }
+        by: { type: [string, "null"], description: The name of who did it }
+        reason: { type: string }
+        before: { $ref: "#/components/schemas/LotValues" }
+        after: { $ref: "#/components/schemas/LotValues" }
+    LotField:
+      type: string
+      enum: [lotNo, madeOn, expiresOn]
+      x-enum-varnames: [LotNumber, LotMade, LotExpires]
+    LotCorrection:
+      type: object
+      description: "A field that is null or not there stays as it is. Only clear makes one not known"
+      required: [version, reason]
+      properties:
+        version: { type: integer, format: int32, description: Of the lot that the person saw }
+        reason: { type: string, description: "Why, up to 200 characters" }
+        lotNo: { type: [string, "null"], description: Up to 50 characters }
+        madeOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        expiresOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        clear:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/LotField" }
+          x-go-type-skip-optional-pointer: true
+          description: "What nobody knows any more, though the lot has something there"
+        expiredSeen: { type: [string, "null"], description: "The same day as expiresOn, when the person said that it is right though it is over" }
+    LotCorrected:
+      type: object
+      required: [lot, isChanged, sameLots]
+      properties:
+        lot: { $ref: "#/components/schemas/Lot" }
+        isChanged: { type: boolean, description: "false: the lot was like that, so its history has nothing new" }
+        sameLots: { type: array, items: { $ref: "#/components/schemas/SameLot" }, description: "Up to 50 other lots of the product in this shop with the same number, the newest first. Tell the person: they stay apart" }
+    SameLot:
+      type: object
+      required: [id, lotNo, expiresOn, receivedAt, isExpiryDifferent]
+      properties:
+        id: { type: integer, format: int64 }
+        lotNo: { type: string }
+        expiresOn: { type: [string, "null"] }
+        receivedAt: { type: string, format: date-time }
+        isExpiryDifferent: { type: [boolean, "null"], description: "true: one of the two days may be wrong. Null: one of them is not known" }
+    LotConflict:
+      type: object
+      required: [code, message, lot]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        lot: { $ref: "#/components/schemas/Lot" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]
@@ -2434,7 +2559,7 @@ components:
       required: [asOf, version, counts, lots]
       properties:
         asOf: { type: string, format: date-time, description: "When this was so, by the clock of the server" }
-        version: { type: string, description: "Which lots the group had. Pages with another one do not make one list, also when the counts are the same" }
+        version: { type: string, description: "Which lots the group had, with which days and numbers. Pages with another one do not make one list, also when the counts are the same" }
         counts:
           type: object
           description: How many lots each group has in all
@@ -2953,7 +3078,7 @@ components:
       type: object
       required: [id, isCorrected]
       properties:
-        id: { type: integer, format: int64, description: As in ProductLot }
+        id: { type: integer, format: int64, description: "For GET /api/lots/{id}, which says what it was, who corrected it and why" }
         isCorrected: { type: boolean, description: Whether somebody corrected it after it came in }
     GoodsReceiptWarnings:
       type: object

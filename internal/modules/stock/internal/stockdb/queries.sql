@@ -67,17 +67,42 @@ where l.shop_id = sqlc.arg(shop)::bigint
 order by l.exp_date nulls last, l.id limit sqlc.arg(most)::integer;
 
 -- name: CountExpiring :one
--- How many lots each group of ListExpiring has, and which ones in_group has, as one short text.
+-- How many lots each group of ListExpiring has, and which ones in_group has, with their days and numbers, as one short text.
 select now()::timestamptz as as_of, count(*) filter (where stock.is_expired(l.exp_date)) as expired, count(*) filter (where l.exp_date is null) as unknown,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 30) as within30,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 60) as within60,
   count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 90) as within90,
-  md5(coalesce(string_agg(l.id::text, ' ' order by l.id) filter (where case sqlc.arg(in_group)::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
+  md5(coalesce(string_agg(format('%s %s %L', l.id, l.exp_date, l.lot_no), ' ' order by l.id) filter (where case sqlc.arg(in_group)::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
     else not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= sqlc.arg(within)::integer end), ''))::text as version
 from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0);
 
 -- name: HasMoved :one
 select stock.has_moved(sqlc.arg(product))::boolean;
+
+-- name: ReadLot :one
+-- version is how often somebody corrected it. An empty text: not known.
+select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,
+  (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
+
+-- name: IsExpired :one
+select stock.is_expired(sqlc.arg(day)::text::date)::boolean;
+
+-- name: CorrectLot :exec
+-- Lock the lot first. The database keeps what it was, and changes the lot.
+insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason, created_by)
+values (sqlc.arg(lot), sqlc.arg(version), sqlc.narg(lot_no), sqlc.narg(made)::text::date, sqlc.narg(expires)::text::date, sqlc.arg(reason), sqlc.arg(by)::bigint);
+
+-- name: ListLotChanges :many
+-- The newest first. version: only the one that made this version.
+select c.version, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.mfg_date::text, '')::text as made, coalesce(c.exp_date::text, '')::text as expires,
+  coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_mfg_date::text, '')::text as old_made, coalesce(c.old_exp_date::text, '')::text as old_expires, c.reason, c.created_at, c.created_by
+from stock.lot_change c where c.shop_id = sqlc.arg(shop)::bigint and c.lot_id = sqlc.arg(lot) and (sqlc.narg(version)::integer is null or c.version = sqlc.narg(version)::integer) order by c.version desc;
+
+-- name: SameLots :many
+-- Other lots of the product with this number, also those with nothing left, the newest first.
+select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and l.id <> sqlc.arg(but) and lower(l.lot_no) = lower(sqlc.arg(lot_no)::text) order by l.id desc limit sqlc.arg(most)::integer;
 
 -- name: LotsOfLines :many
 -- The lot that each of these lines of documents brought in, as it is now.
