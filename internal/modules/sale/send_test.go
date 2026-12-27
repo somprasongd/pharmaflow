@@ -58,11 +58,12 @@ func TestSendBill(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := dbtest.Exec(t, s.pool, `update org.shop set name = 'ร้านสมมติ', address_short = 'ที่อยู่สมมติ' where id = 1; update org.legal_entity set name = 'บริษัทสมมติ', vat_registered = true, vat_rate = 700 where id = 1;
-		update catalog.product set kind = 'drug', kind_by = 1, kind_at = '2026-01-01Z' where id = 1;
+		update catalog.product set kind = 'drug', legal_class = 'general' where id = 1;
 		insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bill_discount', true, 'เหตุสมมติ', '2026-02-01Z', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
 	whole := regexp.MustCompile(`"rulesVersion": \d+`).ReplaceAllString(string(file.Bill), fmt.Sprintf(`"rulesVersion": %d`, rulesVersion)) // the file has an older one
+	whole = regexp.MustCompile(`"soldAt": "[^"]*"`).ReplaceAllString(whole, `"soldAt": "`+time.Now().Format(time.RFC3339)+`"`)              // or some day it was sold too long ago
 	first := s.send(t, 1, event(1), "1", whole)
 	equal(t, "BIL-01/S14 BIL-01/S26", first, `{"result":"recorded","billId":1,"checks":0}`)
 	equal(t, "BIL-01/S14 of the device, and nobody is named who sent it", s.rows(t, "select concat_ws(' ', shop_id, device_id, seller_id, coalesce(created_by::text, '-')) from sale.sale"), "1 1 1 -")
@@ -131,7 +132,7 @@ func TestManyLinesTakeLittleMemory(t *testing.T) {
 
 func TestSendAtOnce(t *testing.T) {
 	s := setup(t)
-	s.receive(t, 1, 1, 9, nil, nil)
+	s.receive(t, 1, 1, 9, new("2099-12-31"), nil)
 	answers, text := make(chan string, 2), body(bill(1, pieces(1, 1)))
 	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
 		if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
@@ -158,7 +159,7 @@ func TestSendAtOnce(t *testing.T) {
 
 func TestWhatCannotBeRead(t *testing.T) {
 	s := setup(t)
-	s.receive(t, 1, 1, 9, nil, nil)
+	s.receive(t, 1, 1, 9, new("2099-12-31"), nil)
 	good := body(bill(1, pieces(1, 1, 1, 1)))
 	change := func(from, to string) string {
 		if !strings.Contains(good, from) {

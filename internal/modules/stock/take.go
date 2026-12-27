@@ -48,6 +48,16 @@ const (
 	ExpiredSince    Look = "expired_since"     // it was good on the Thai day of the sale, and not when the bill came
 )
 
+// Doubts gives these too, also of a lot that the seller named and that had nothing left.
+const (
+	LotReceivedSince Look = "lot_received_since" // the shop got the lot after the sale, so the buyer has another one
+	LotDayUnknown    Look = "lot_day_unknown"    // nobody knows when the lot expires
+	ShortSomeExpired Look = "short_some_expired" // nobody named a lot, there are too few, and some that expired are left
+	ShortSomeHeld    Look = "short_some_held"    // the same, and some are kept apart
+)
+
+const slowClock = 5 * time.Minute // a device may be behind the server by so much when it sells what just came in
+
 // Backorder is what a line of a bill lacked when it came. What it cost is not known, which is not 0.
 type Backorder struct {
 	ID    int64
@@ -173,6 +183,48 @@ func (s *Service) Take(ctx context.Context, tx *db.Tx, soldAt time.Time, sales [
 		}
 	}
 	return all, nil
+}
+
+// Doubts says of each line that Take has just taken what else somebody has to know about its lots. It only reads, and asks
+// the database once. Sent again it may say something else: who needs the first answer keeps it.
+func Doubts(ctx context.Context, tx *db.Tx, soldAt time.Time, sales []Sale, taken []Taken) ([][]Look, error) {
+	of, lots, short := make([][]int64, len(sales)), []int64{}, []int64{}
+	isShort := func(t Taken) bool {
+		return slices.ContainsFunc(t.Backorders, func(b Backorder) bool { return b.Why == LacksStock })
+	}
+	for i, one := range sales {
+		for _, p := range one.Picked {
+			of[i] = append(of[i], p.Lot)
+		}
+		for _, l := range taken[i].Lots {
+			of[i] = append(of[i], l.Lot)
+		}
+		if lots = append(lots, of[i]...); isShort(taken[i]) {
+			short = append(short, one.Product)
+		}
+	}
+	rows, err := stockdb.New(tx).LotsOfSale(ctx, stockdb.LotsOfSaleParams{Shop: tx.Actor().Shop, Lots: lots, Products: short,
+		SoldAt: pgtype.Timestamptz{Time: soldAt, Valid: true}, Since: pgtype.Timestamptz{Time: soldAt.Add(slowClock), Valid: true}})
+	all := make([][]Look, len(sales))
+	for i, one := range sales {
+		add := func(is bool, look Look) {
+			if is && !slices.Contains(all[i], look) {
+				all[i] = append(all[i], look)
+			}
+		}
+		for _, l := range rows {
+			if l.ProductID != one.Product {
+				continue
+			}
+			isIts, look := slices.Contains(of[i], l.ID), Look(l.Look)
+			add(isIts && look != "", look)
+			add(isIts && l.IsSince, LotReceivedSince)
+			add(isIts && l.HasNoDay, LotDayUnknown)
+			add(isShort(taken[i]) && l.Sellable > 0 && look == ExpiredWhenSold, ShortSomeExpired)
+			add(isShort(taken[i]) && l.Held > 0, ShortSomeHeld)
+		}
+	}
+	return all, err
 }
 
 // sentAgain gives the answer that a line got when it came first, or ErrOtherContent when it was not the same line.

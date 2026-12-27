@@ -64,7 +64,11 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 			err = log.Caught(broke)
 		}
 	}()
-	then, err := org.AtTime(ctx, r, at, b.Seller, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
+	then, err := org.AtTime(ctx, r, at, nil, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
+	if err != nil {
+		return nil, err
+	}
+	people, err := org.PeopleAt(ctx, r, at, named(b))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +80,78 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	if err != nil {
 		return nil, err
 	}
-	return append(ofShop(b.Shop, then), ofPrices(b, then, units, prices, costs)...), nil
+	return slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), ofPrices(b, then, people, units, prices, costs)), nil
+}
+
+// gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
+// not say who.
+func gifts(b Bill) (lines []int, by []*int64) {
+	if d := b.Discount; d != nil && (amount(d.Satang) != 0 || d.Share != nil && *d.Share != 0) {
+		lines, by = append(lines, 0), append(by, d.By)
+	}
+	for i, l := range b.Lines {
+		if l.Override != nil {
+			lines, by = append(lines, i+1), append(by, l.OverrideBy)
+		}
+	}
+	return lines, by
+}
+
+// named are the people whom the bill names, one of them perhaps more than once.
+func named(b Bill) (all []int64) {
+	_, by := gifts(b)
+	for _, one := range append(by, b.Seller) {
+		if one != nil {
+			all = append(all, *one)
+		}
+	}
+	return all
+}
+
+// ofPeople says who might not do what the bill says that they did. Nothing of them is told but that.
+func ofPeople(b Bill, people map[int64]org.Was) (all []ask) {
+	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
+	if b.Seller != nil { // SellerUnknown
+		who := people[*b.Seller]
+		add(who.Standing == org.NotHere, 0, SellerNotHere)
+		add(who.Standing == org.Closed, 0, SellerClosed)
+		add(who.Standing == org.NobodyKnows, 0, SellerChanged)
+		add(who.Standing == org.Worked && !who.May(org.Sell), 0, SellerNoRight)
+	}
+	lines, by := gifts(b)
+	for i, line := range lines {
+		if by[i] == nil {
+			add(true, line, GiverUnknown)
+			continue
+		}
+		who, isSeller := people[*by[i]], b.Seller != nil && *b.Seller == *by[i]
+		add(who.Standing == org.NotHere && !isSeller, line, GiverNotHere)
+		add(who.Standing == org.Closed && !isSeller, line, GiverClosed)
+		add(who.Standing == org.NobodyKnows && !isSeller, line, GiverChanged)
+		add(who.Standing == org.Worked && line > 0 && !who.May(org.ExceedDiscount), line, GiverNoRight)
+	}
+	return all
+}
+
+// limits are the ceilings of who gave something.
+func limits(b Bill, people map[int64]org.Was) map[int64]limit {
+	all := map[int64]limit{}
+	for _, one := range named(b) {
+		all[one] = limitOf(people[one])
+	}
+	return all
+}
+
+// limitOf says nothing of somebody whom nobody knows about: ofPeople did. Who may not go over a ceiling has that of a
+// pharmacist, or none to give at all.
+func limitOf(who org.Was) limit {
+	switch {
+	case who.Standing == org.NobodyKnows, who.Is(org.Owner) && who.May(org.ExceedDiscount):
+		return limit{}
+	case who.Is(org.Pharmacist):
+		return limit{pharmacistCeiling, overCeiling}
+	}
+	return limit{0, overCeiling}
 }
 
 func ofShop(s Shop, then org.Then) (all []ask) {
@@ -89,19 +164,25 @@ func ofShop(s Shop, then org.Then) (all []ask) {
 	return addTo(all, !reflect.DeepEqual(s, is), 0, ShopOther)
 }
 
-func ofPrices(b Bill, then org.Then, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask) {
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
-	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), noCeiling: slices.Contains(then.Roles, string(org.Owner))}
-	if slices.Contains(then.Roles, string(org.Pharmacist)) {
-		is.ceiling = new(int32(pharmacistCeiling))
+	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people)}
+	if is.seller = limitOf(people[amount(b.Seller)]); people[amount(b.Seller)].Standing == org.NobodyKnows {
+		is.seller = limit{0, overCeiling} // so nobody can tell that it needs no proof
 	}
 
 	priced, hasWhy := b, make([]bool, len(b.Lines)) // it says already why it has no total
 	priced.Lines = slices.Clone(b.Lines)
 	for i, l := range b.Lines {
 		u, isRight := prices[l.Unit], isUnitOf(units, l)
-		add(isRight && u.IsChanged, i+1, ProductChanged)
+		if isRight && (u.IsChanged || u.IsShopChanged) {
+			add(true, i+1, ProductChanged)
+		} else if isRight {
+			for _, why := range u.CannotSell {
+				add(true, i+1, why)
+			}
+		}
 		add(isRight && then.IsTopicChanged && u.AsDrug(), i+1, TopicChanged)
 		if hasWhy[i] = !isRight || u.IsChanged || then.IsTopicChanged && u.AsDrug(); hasWhy[i] {
 			priced.Lines[i].Unit = -1 - int64(i) // no unit, and another one for each, so no other line counts it for a price by quantity

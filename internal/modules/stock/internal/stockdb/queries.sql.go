@@ -695,6 +695,69 @@ func (q *Queries) LotsOfLines(ctx context.Context, arg LotsOfLinesParams) ([]Lot
 	return items, nil
 }
 
+const lotsOfSale = `-- name: LotsOfSale :many
+select l.id, l.product_id, (l.exp_date is null)::boolean as has_no_day, (l.created_at > $1::timestamptz)::boolean as is_since, b.sellable, b.held,
+  (case when stock.is_expired(l.exp_date, $2::timestamptz) then 'expired_when_sold' when stock.is_expired(l.exp_date) then 'expired_since' else '' end)::text as look
+from stock.lot l cross join lateral (
+  select coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status <> 'sellable'), 0)::integer as held
+  from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
+where l.shop_id = $3::bigint and (l.id = any ($4::bigint[]) or l.product_id = any ($5::bigint[]) and b.sellable + b.held > 0)
+order by l.exp_date nulls last, l.id
+`
+
+type LotsOfSaleParams struct {
+	Since    pgtype.Timestamptz
+	SoldAt   pgtype.Timestamptz
+	Shop     int64
+	Lots     []int64
+	Products []int64
+}
+
+type LotsOfSaleRow struct {
+	ID        int64
+	ProductID int64
+	HasNoDay  bool
+	IsSince   bool
+	Sellable  int32
+	Held      int32
+	Look      string
+}
+
+// After LotsToTake: these lots, and what is left of these products. is_since: the shop got the lot after a time.
+func (q *Queries) LotsOfSale(ctx context.Context, arg LotsOfSaleParams) ([]LotsOfSaleRow, error) {
+	rows, err := q.db.Query(ctx, lotsOfSale,
+		arg.Since,
+		arg.SoldAt,
+		arg.Shop,
+		arg.Lots,
+		arg.Products,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LotsOfSaleRow
+	for rows.Next() {
+		var i LotsOfSaleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.HasNoDay,
+			&i.IsSince,
+			&i.Sellable,
+			&i.Held,
+			&i.Look,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lotsToTake = `-- name: LotsToTake :many
 with locked as materialized (
   select l.id, l.product_id, l.exp_date, l.unit_cost from stock.lot l

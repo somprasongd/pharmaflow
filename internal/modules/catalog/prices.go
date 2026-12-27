@@ -256,7 +256,7 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 // as often for one unit as for a thousand. One that is not there has no entry.
 func UnitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (map[int64]ToPrice, error) {
 	q, when := catalogdb.New(r), pgtype.Timestamptz{Time: at, Valid: true}
-	units, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: when})
+	units, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Shop: r.Actor().Shop, Units: ids, At: when})
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +277,7 @@ func UnitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (
 }
 
 func toPrice(u catalogdb.PricedUnitsRow) ToPrice {
-	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired, IsChanged: u.IsChanged}
+	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired, IsChanged: u.IsChanged, IsShopChanged: u.IsShopChanged, CannotSell: u.CannotSell}
 }
 
 // Retail is what the shop asks everybody for one of a unit.
@@ -391,7 +391,7 @@ func (s *Service) productPrices(ctx context.Context, who db.Actor, product int64
 		if err != nil {
 			return err
 		}
-		priced, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: now})
+		priced, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Shop: who.Shop, Units: ids, At: now})
 		if err != nil {
 			return err
 		}

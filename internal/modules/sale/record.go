@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	longestNumber = 100             // of a bill. The database has the same limit
-	fastClock     = 5 * time.Minute // a device may be ahead of the server by so much and nobody has to look
+	longestNumber = 100                 // of a bill. The database has the same limit
+	fastClock     = 5 * time.Minute     // a device may be ahead of the server, or go back between two bills, by so much and nobody has to look
+	longestHeld   = 30 * 24 * time.Hour // a device keeps a bill for so long (docs/design/06-offline-printing.md section 2)
 )
 
 // Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
@@ -121,6 +122,16 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		}
 		for _, lacks := range t.Backorders {
 			add(true, lines[i], string(lacks.Why))
+		}
+	}
+	doubts, err := stock.Doubts(ctx, tx, at, goods, taken)
+	if err != nil {
+		return Recorded{}, err
+	}
+	for i, looks := range doubts {
+		needs := slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == goods[i].Product && u.NeedsExpiry })
+		for _, look := range looks {
+			add(look != stock.LotDayUnknown || needs, lines[i], string(look))
 		}
 	}
 	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: shop, Sale: bill})
