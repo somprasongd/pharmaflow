@@ -251,6 +251,37 @@ test('POS-02/S50 what there is none of can be sold, and lots with wrong data are
   expect(checkCart(cartOf([[2, 1]], its), its).wrongLots).toEqual([])
 })
 
+test('POS-02/S68 the price by quantity goes by all lines of the product and unit, on the row and in the bill', () => {
+  const rows = (cart: Cart, its = shop) => checkCart(cart, its).checked.priced!.lines.map((l) => l.totalSatang)
+  // 2 is 100 baht, and 80 from 3 on. A lot is on the first line, so the same again goes on another one.
+  const split = ok(addProduct(ok(pickLots(cartOf([[2, 2]]), shop, 1, [{ lotId: 21, quantity: 2 }])), shop, 2, 1))
+  expect([rows(split), total(split)]).toEqual([[16_000, 8_000], 24_000])
+  for (const [how, first] of [[{ share: 1_000 }, 14_400], [{ off: 1_000 }, 15_000], [{ price: 7_000 }, 14_000]] as [LineDiscount, number][]) expect(rows(ok(setPrice(split, shop, 1, how))), JSON.stringify(how)).toEqual([first, 8_000])
+  expect([setPrice(split, shop, 1, { off: 16_000 }).refused, setPrice(split, shop, 1, { off: 15_998 }).refused]).toEqual(['discount_wrong', null])
+
+  // Without the other line the price is another one, which is no change of the shop. What was approved was another amount.
+  const lone = ok(removeLine(split, shop, 2))
+  for (const [cart, satang] of [[lone, 20_000], [ok(addProduct(lone, shop, 2, 1)), 24_000], [ok(addProduct(lone, shop, 2, 2)), 110_000], [ok(setUnit(split, shop, 2, 2)), 110_000]] as const) expect(checkCart(cart, shop)).toMatchObject({ changes: [], mayPay: true, checked: { priced: { totalSatang: satang } } })
+  expect(rows(ok(setPrice(ok(setPrice(split, shop, 2, { share: 1_000 })), shop, 2, null)))).toEqual([16_000, 8_000])
+  const less = ok(setPrice(sellAs(split, helps), helps, 1, { share: 100 }))
+  const more = ok(setQuantity(less, helps, 2, 2))
+  expect(checkCart(less, helps).checked.seal).not.toBe(checkCart(more, helps).checked.seal)
+  expect(gates(more, helps)).toContain('15 over_ceiling')
+  expect(checkCart(more, helps, [{ seal: checkCart(less, helps).checked.seal!, staffId: 2, gates: [15] }]).mayPay).toBe(false)
+
+  // The shop does change it: both lines say so, with what they cost now.
+  const dearer = around({ goods: [thing(2, {}, [price(10_000), price(9_000, { minQty: 3 })])] })
+  expect(checkCart(split, dearer).changes).toMatchObject([{ what: 'price', key: 1, from: { totalSatang: 16_000 }, to: { totalSatang: 18_000 } }, { what: 'price', key: 2, from: { totalSatang: 8_000 }, to: { totalSatang: 9_000 } }])
+})
+test('POS-02/S68 an amount off that is more than the line costs now sells nothing for free', () => {
+  const lone = ok(setPrice(cartOf([[2, 2]]), shop, 1, { off: 17_000 }))
+  expect(checkCart(lone, shop)).toMatchObject({ mayPay: true, checked: { priced: { totalSatang: 3_000 } } })
+  const both = ok(addProduct(lone, shop, 2, 1)) // now it costs 16000
+  expect([total(both), checkCart(both, shop).mayPay, checkCart(both, shop).changes, gates(both)]).toEqual([null, false, [], ['15 no_total']])
+  expect(total(ok(removeLine(both, shop, 2)))).toBe(3_000)
+  expect(total(ok(setPrice(both, shop, 1, null)))).toBe(24_000)
+})
+
 test('POS-02/S51 wrong data of the device stops the sale, and neither the program nor the bill is lost', () => {
   const late = { ...shop, lots: null as never }
   const early = ok(addProduct(newCart('bill-2', shop), late, 1, 1))

@@ -1,4 +1,4 @@
-import { checkSale, priceLine, rulesVersion, takeLots, whatStops, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
+import { checkSale, priceLines, rulesVersion, takeLots, whatStops, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
 import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
@@ -10,7 +10,7 @@ export type Change =
   /** A field of the product, or a topic of the shop that its price goes by. */
   | { what: 'product'; productId: number; field: string; from: unknown; to: unknown }
   | { what: 'unit'; productId: number; unitId: number; field: 'name' | 'factor'; from: string | number; to: string | number }
-  /** The normal price of the line, for the quantity that it has now. */
+  /** The normal price of the line, for what is in the cart now: other quantities are no change of the shop. */
   | { what: 'price'; productId: number; key: number; from: PricedLine; to: PricedLine }
   /** There is not enough any more, or a day is not known any more. For the lines of the product, in their order. */
   | { what: 'lots'; productId: number; from: TakenLots; to: TakenLots }
@@ -69,19 +69,21 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   return did({ ...cart, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
-/** unitId: another unit is another sale, also when it is as large and costs the same. */
-type LineOfCart = SaleLine & { unitId: number; givenBy: number | null }
+type LineOfCart = SaleLine & { givenBy: number | null }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { discountBy: number | null } {
-  const lines = cart.lines.map((line): LineOfCart => {
+  const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)
     // What the device does not have any more is still shown, and cannot be sold.
     const its = isHere ? now : cart.seen.find((s) => s.productId === line.productId)!
-    const price = toPrice(its, line)
+    return { line, isHere, its, price: toPrice(its, line) }
+  })
+  const normal = priceLines(all.map((one) => one.price))
+  const lines = all.map(({ line, isHere, its, price }, i): LineOfCart => {
     return {
       productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
-      baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, price), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
+      baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, normal[i]!, line.quantity), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
   })
@@ -108,8 +110,9 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
       const [old, its] = [unitOf(seen, { unitId })!, unitOf(now, { unitId })!]
       for (const field of ['name', 'factor'] as const) if (!isSame(old[field], its[field])) changes.push({ what: 'unit', productId, unitId, field, from: old[field], to: its[field] })
     }
-    for (const line of lines) {
-      const [from, to] = [priceLine(toPrice(seen, line)), priceLine(toPrice(now, line))]
+    const [before, after] = [seen, now].map((its) => priceLines(lines.map((line) => toPrice(its, line))))
+    for (const [i, line] of lines.entries()) {
+      const [from, to] = [before![i]!, after![i]!]
       if (from.totalSatang !== to.totalSatang || (from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to })
     }
     const [from, to] = [takenBy(seen, lines), takenBy(now, lines)]

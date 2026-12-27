@@ -1,10 +1,11 @@
 // What a bill costs: its lines, the discount at the end of it shared among them, and whether somebody has to approve what
 // the seller gave (docs/design/02-flows-rules.md section 2, steps 2 and 5). Nothing here goes through a fraction.
+import { priceLines, type SoldAs } from './bill-lines'
 import { isAsDrug, isObject, isWhole } from './line-price'
 import { chargeLine, noDiscount, type ChargedLine, type LineToCharge, type NoDiscount } from './line-override'
 
 type OfTheBill = 'isMember' | 'at' | 'drugBulkPrice' | 'drugItemDiscount'
-export type LineInBill = Omit<LineToCharge, OfTheBill>
+export type LineInBill = Omit<LineToCharge, OfTheBill> & SoldAs
 
 /** Shares are in hundredths of a percent: 750 is 7.5%, and 10000 is all. */
 const whole = 10_000
@@ -40,11 +41,15 @@ export type PricedBill = { lines: BillLine[] } & (
 
 export function priceBill(bill: BillToPrice): PricedBill {
   if (!isRight(bill)) return { totalSatang: null, why: 'wrong_input', lines: [] }
-  const { isMember, at, drugBulkPrice, drugItemDiscount, drugBillDiscount, discount } = bill
-  const lines = [...bill.lines].map((line): BillLine => ({
-    ...chargeLine({ ...line, isMember, at, drugBulkPrice, drugItemDiscount }), // of what is no line there is no product, which is wrong
-    shareSatang: null, noShare: null, isInfantFormula: line?.product?.isInfantFormula ?? null,
-  }))
+  const { isMember, at, drugBulkPrice, drugItemDiscount } = bill
+  const all = [...bill.lines].map((line) => ({ ...line, isMember, at, drugBulkPrice, drugItemDiscount })) // what is no line says no product, which is wrong
+  const normal = priceLines(all)
+  return withDiscount(bill, all.map((line, i): BillLine => ({ ...chargeLine(line, normal[i]!), shareSatang: null, noShare: null, isInfantFormula: line.product?.isInfantFormula ?? null })))
+}
+
+/** lines: what those of the bill cost. They may be a part of it, which was priced with all of it. */
+export function withDiscount(bill: BillToPrice, lines: BillLine[]): PricedBill {
+  const { drugBillDiscount, discount } = bill
   const amounts = lines.flatMap((l) => (l.totalSatang === null ? [] : [BigInt(l.totalSatang)]))
   if (amounts.length < lines.length) return { totalSatang: null, why: 'line', lines }
   const total = sum(amounts)
