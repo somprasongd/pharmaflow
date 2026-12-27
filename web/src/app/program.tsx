@@ -6,11 +6,10 @@ import { PersonMenu } from './person-menu'
 
 export function Program() {
   return (
-    <>
+    <NewVersion>
       <Gate>
         {(me, lock) => <App shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} person={<PersonMenu me={me} onLock={lock} />} />}
       </Gate>
-      <NewVersion />
-    </>
+    </NewVersion>
   )
 }
