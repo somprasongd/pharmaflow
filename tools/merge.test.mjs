@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { ask } from './ask.mjs'
 import { leftToTick, questions, resultOfMain } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { closedBy, oddLines, openIn, reportOf, review, writeBrief } from './review.mjs'
+import { closedBy, oddLines, openIn, pointsIn, reportOf, review, writeBrief } from './review.mjs'
 import { root } from './run.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
@@ -82,6 +83,59 @@ test('merge/S17 the word without a number is a finding too, unless the line says
   await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*"ปิดแล้ว: ต้องแก้ <เลข>"/)
   w.reviewed(`${[...closed, ...other].join('\n')}\n${passed}`)
   await w.merge()
+})
+
+test('merge/S18 a line that only says the level belongs to the finding above it', async (t) => {
+  const point = 'ต้องแก้ 1: a.go:12 ผิด'
+  const level = '[ต้องแก้] (A06, A10)'
+  const report = (n, ...lines) => `${lines.join('\n')}\nสรุป: ต้องแก้ ${n} · จดไว้ 3\nตรวจทานแล้ว: security-reviewer\n`
+  const odd = (...lines) => oddLines(report(1, ...lines))
+  for (const l of [level, '[ต้องแก้] (A06, A10 และกติกา "ค่าที่ไม่รู้เป็น null และแสดงว่า ไม่ทราบ")', '**[ต้องแก้]** (A06)', '`[ต้องแก้]` (A01 สิทธิ์ · A06:2025 ออกแบบ)', 'ต้องแก้ (A09 log)', '[ต้องแก้] (A06, A10 ผิดปกติ, สูง)']) {
+    for (const between of [[], [''], ['เกิดเมื่อ: ค้นด้วยชื่อ']]) {
+      assert.deepEqual(odd(point, ...between, l, 'หลักฐาน: a.go:12'), [], l)
+      assert.deepEqual(pointsIn(report(1, point, ...between, l)), ['a.go:12 ผิด'], l)
+      // The last line counts another number of findings than those with one.
+      for (const n of [0, 2]) assert.deepEqual(oddLines(report(n, point, ...between, l)), [2 + between.length], l)
+    }
+    // Under nothing, too far away, and as the head of what follows.
+    assert.deepEqual(odd(l, point), [1], l)
+    assert.deepEqual(odd(point, '', 'ทำได้อย่างไร: ค้น', l), [4], l)
+    assert.deepEqual(odd(point, l, 'b.go:3 ใครก็ลบได้'), [2], l)
+  }
+  // Another finding without a number, above the level or anywhere below it, however it names its file.
+  const others = ['b.go:3 ใครก็ลบได้', 'Makefile:70 ใครก็รันได้', 'Dockerfile:3 รันเป็น root', 'web/src/routes/[id].tsx:3 ผิด', 'ไฟล์ b.go:3 ผิด', '`Makefile` บรรทัด 70 ผิด', 'ใครก็ลบบิลได้ที่ b.go:3', 'ใครก็ลบบิลได้', 'ข้อ 2: ใครก็ลบได้', '**ข้อ 2** ใครก็ลบได้', '2. ใครก็ลบได้', '- ใครก็ลบได้', '* Makefile:70 ผิด', '+ ผิด', '| 2 | Makefile:70 | ผิด |', '---', '### ใครก็ลบได้', '## Makefile:70 ผิด', '## จดไว้ Makefile:70', '## ขอบเขตของสิทธิ์ผิด', 'หลักฐาน a.go:12']
+  for (const other of others) {
+    assert.deepEqual(odd(point, other, level), [3], other)
+    for (const under of [[], [''], ['หลักฐาน: a.go:12'], ['', 'ทำได้อย่างไร: ค้น', '- **หลักฐาน:** a.go:12', '']]) {
+      assert.deepEqual(odd(point, '', level, ...under, other), [3], other)
+      assert.equal(pointsIn(report(1, point, '', level, ...under, other)), undefined, other)
+    }
+  }
+  for (const between of ['ปิดแล้ว: ต้องแก้ 2: a.go:12', 'จดไว้ 1: a.go:12', '[จดไว้] a.go:12', '## ข้อที่พบ', level]) assert.ok(odd(point, between, level).includes(3), between)
+  // What ends the finding: the next one and the parts that a report has.
+  for (const end of ['จดไว้ 1: Makefile:70 ช้า', '[จดไว้] b.go:3 ช้า', '- **จดไว้ 1:** ช้า', 'ปิดแล้ว: ต้องแก้ 2', '## จดไว้', '## ข้อที่ตรวจ', '## รายการอาจลดด่าน', '## ไม่ได้ตรวจ', '## ขอบเขต', '## ส่วนอื่นที่เปลี่ยน']) assert.deepEqual(odd(point, '', level, 'ทำได้อย่างไร: ค้น', '', end, 'b.go:3 ช้า'), [], end)
+  assert.deepEqual(oddLines(report(2, point, '', level, 'หลักฐาน: a.go:12', '', 'ต้องแก้ 2: Makefile:70 ผิด', level)), [])
+  assert.deepEqual(odd(point, 'ปิดแล้ว: ต้องแก้ 2', '', level), [4])
+  for (const more of ['[ต้องแก้] (A06) ใครก็ลบได้', '[ต้องแก้] (A06 ใครก็ลบได้)', '[ต้องแก้] (A06, b.go:3)', '[ต้องแก้] (A06 และกติกา "b.go:3")', '[ต้องแก้] (A06 และกติกา "ห้ามลบ" ใครก็ลบได้)', '[ต้องแก้] ยอดผิด (A06)', '[ต้องแก้] (สิทธิ์)', '- [ต้องแก้] (A06)', '### ต้องแก้ (A06)', '[ต้องแก้]', '[ต้องแก้ 2] (A06)']) assert.deepEqual(odd(point, more), [2], more)
+  const w = await ready(t)
+  // The finding itself still counts, and a level without one stops with how to write it.
+  w.reviewed(`${point}\n\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`, ['security-reviewer'])
+  await stopped(w, (e) => /ยังมีข้อที่ต้องแก้ 1 ข้อ ใน /.test(e.message) && !e.message.includes('รูปแบบ'))
+  w.reviewed(`${level}\n${passed}`, ['security-reviewer'])
+  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*บอกระดับ.*ใต้บรรทัด/)
+})
+
+test('merge/S20 every way to name a file is read before the word', async (t) => {
+  const places = ['a.go:70', 'Makefile:70', '`Makefile:70`', '- **Dockerfile:3**', 'web/src/routes/[id].tsx:3', '[id].tsx:3-9', 'ไฟล์ b.go:3', 'ไฟล์ Makefile:70', 'เอกสาร/ราคา.md:4', 'Makefile บรรทัด 70', 'Makefile:70 และ Dockerfile:3', 'Makefile:70, a.go:12', '> Makefile:70']
+  for (const place of places) {
+    for (const says of ['[ต้องแก้] ใครก็รันได้', '— **ต้องแก้** ผิด', 'ต้องแก้ 1: ผิด']) assert.deepEqual(oddLines(`${place} ${says}\n${passed}`), [1], place)
+    for (const says of ['ใครก็รันได้', '[จดไว้] ผิด', 'ต้องแก้ 1 ปิดแล้ว', '[ต้องแก้] ไม่มี', 'ต้องแก้ก่อน merge']) assert.deepEqual(oddLines(`${place} ${says}\n${passed}`), [], `${place} ${says}`)
+  }
+  // A level that was read before a longer place was known is still read.
+  for (const line of ['ระดับ:1 ต้องแก้', 'ข้อ:1 ต้องแก้', '10:30 ต้องแก้ ผิด']) assert.deepEqual(oddLines(line), [1], line)
+  const w = await ready(t)
+  w.reviewed(`Makefile:70 [ต้องแก้] ใครก็รันได้\n${passed}`, ['security-reviewer'])
+  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 /)
 })
 
 test('merge/S15 an issue that people still have to check stays open', async (t) => {
@@ -246,6 +300,39 @@ test('merge/S3 the word of the owner is about what the work changes', async (t) 
   assert.notEqual(ask({}, { 20: 'a\r@@ -1 b' }), ask({}, { 20: 'a\r@@ -1 c' }), 'a line of the change that looks like the start of a part')
   assert.equal(ask({ ...jobs, 10: 'job(a):' }, { 15: '' }), ask(jobs, { 15: '' }), 'main changed the line that names this part')
   assert.notEqual(ask({}, { 20: 'mine', 30: 'more' }), first)
+})
+
+test('merge/S19 the questions for the owner are told and nothing is sent', async (t) => {
+  const w = work(t, 'tools/a.mjs')
+  w.write('tools/b.mjs', 'x()\n')
+  w.commit('two')
+  assert.throws(() => ask(w.root), /make verify/)
+  await w.verify()
+  w.reviewed()
+  const state = () => [w.git('rev-parse', 'HEAD'), w.git('status', '--porcelain'), w.onGitHub('work'), w.onGitHub('main'), w.calls.join()]
+  const before = state()
+  const listed = (text) => text.split('\n').filter((l) => l.startsWith('- '))
+  const items = listed(ask(w.root))
+  assert.equal(items.length, 2)
+  assert.deepEqual(items, listed((await w.merge().catch((e) => e)).message))
+  // With the word of the owner make merge would go on. This does not.
+  w.write('.verify/owner.md', `เจ้าของอนุญาต: ได้\n${items[0]}\n`)
+  const [open, allowed] = ask(w.root).split('อนุญาตแล้ว')
+  assert.deepEqual([listed(open), listed(allowed)], [[items[1]], [items[0]]])
+  assert.deepEqual(listed(open), listed((await w.merge().catch((e) => e)).message))
+  w.write('.verify/owner.md', `เจ้าของอนุญาต: ได้\n${items.join('\n')}\n`)
+  assert.deepEqual(listed(ask(w.root)), items)
+  assert.ok(!ask(w.root).includes('ขยับ'))
+  w.onMain({ 'docs/other.md': 'x\n' })
+  assert.match(ask(w.root), /main ขยับ.*อาจต่าง/)
+  assert.deepEqual(listed(ask(w.root)), items)
+  assert.deepEqual(state().toSpliced(3, 1), before.toSpliced(3, 1))
+  w.git('remote', 'set-url', 'origin', `${w.remote}-gone`)
+  assert.match(ask(w.root), /ติดต่อ GitHub ไม่ได้/)
+  const none = await ready(t)
+  assert.match(ask(none.root), /^ไม่มีรายการที่อาจลดด่าน/)
+  none.git('reset', '--quiet', '--hard', 'origin/main')
+  assert.throws(() => ask(none.root), /ไม่มีไฟล์ใดต่างจาก main/)
 })
 
 test('merge/S6 push, one PR with the evidence, merge', async (t) => {
