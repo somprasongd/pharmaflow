@@ -318,3 +318,22 @@ test('STK-11/S28 the keyboard does all of it, and neither a scanner nor a held E
   await settle()
   expect([sent.length, document.activeElement?.textContent]).toEqual([2, 'เปิด'])
 })
+
+test.each(['it was cleared', 'it was not', 'nobody can tell'])('BUY-05/S39 the day comes back when it was said to be unknown without an answer: %s', async (what) => {
+  await open()
+  await tick('ไม่ทราบวันหมดอายุ')
+  await type('เหตุผล', 'ดูจากกล่อง')
+  await push('บันทึก')
+  if (what === 'it was cleared') lot = { ...fresh, version: 1, expiresOn: null }
+  if (what === 'nobody can tell') pages = {}
+  await tick('ไม่ทราบวันหมดอายุ')
+  expect(field('วันหมดอายุ').value).toBe('2099-12-31')
+  await push('บันทึก')
+  expect([sent.length, field('วันหมดอายุ').value, closed]).toEqual([1, '2099-12-31', []])
+  expect(text()).toContain({ 'it was cleared': 'อาจเป็นที่คุณส่งก่อนหน้า', 'it was not': 'ไม่มีอะไรให้บันทึก', 'nobody can tell': 'โหลดค่าตอนนี้ไม่ได้' }[what])
+  if (what !== 'it was cleared') return
+  await tick('ดูค่าตอนนี้แล้ว')
+  replies = [saved({ expiresOn: '2099-12-31' })]
+  await push('บันทึก')
+  expect(sent[1]).toEqual({ version: 1, reason: 'ดูจากกล่อง', expiresOn: '2099-12-31' })
+})

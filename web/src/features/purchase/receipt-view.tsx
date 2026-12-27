@@ -19,7 +19,7 @@ import { PriceResults } from './receipt-prices'
 /** The names and units of the products of a receipt. */
 export function useProducts(ids: number[]) {
   const all = [...new Set(ids)].toSorted((a, b) => a - b).join()
-  const { data, error, refetch } = useQuery({
+  const { data, error, isPlaceholderData, refetch } = useQuery({
     queryKey: getListProductsToReceiveQueryKey({ ids: all }),
     queryFn: ({ signal }) => loaded(listProductsToReceive({ ids: all }, { signal: AbortSignal.any([signal, inTime()]) })),
     enabled: all !== '',
@@ -33,7 +33,7 @@ export function useProducts(ids: number[]) {
     const one = productOf(id)
     return one ? productName(one) : `สินค้าเลข ${id} (${error ? 'โหลดชื่อไม่ได้' : 'กำลังโหลดชื่อ'})`
   }
-  return { productOf, nameOf, error, refetch }
+  return { productOf, nameOf, isLoaded: !!data && !isPlaceholderData, error, refetch }
 }
 
 export const useSupplier = (id: number | null) => useQuery({
@@ -46,10 +46,14 @@ export const useSupplier = (id: number | null) => useQuery({
 })
 
 /** use: what it is loaded for. A draft that was just confirmed must not be shown as the draft that it was, and what stood beside a draft may have changed since. */
-export const useReceipt = (id: number, use: 'edit' | 'read' | 'beside', enabled = true) => useQuery({
-  queryKey: [...getGetGoodsReceiptQueryKey(id), use],
+type Use = 'edit' | 'read' | 'beside'
+/** seesCosts: of who it is loaded for. With another right it is loaded anew, and meanwhile no money of before is there. */
+export const receiptKey = (id: number, use: Use, seesCosts?: boolean) => [...getGetGoodsReceiptQueryKey(id), use, seesCosts]
+export const useReceipt = (id: number, use: Use, enabled = true, seesCosts?: boolean) => useQuery({
+  queryKey: receiptKey(id, use, seesCosts),
   queryFn: ({ signal }) => loaded(getGoodsReceipt(id, { signal: AbortSignal.any([signal, inTime()]) })),
   enabled,
+  placeholderData: (was: GoodsReceipt | undefined) => (was?.id === id ? { ...was, isMoneyHidden: true, costs: undefined } : undefined),
   retry: false,
   networkMode: 'always',
   refetchOnWindowFocus: false,

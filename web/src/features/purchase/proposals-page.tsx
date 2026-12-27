@@ -21,7 +21,7 @@ type Asking = { proposal: PriceProposal; isTaken: boolean; /** The page that it 
 type Row = PriceProposal & { ask: (isTaken: boolean) => void; onFocus: () => void }
 
 /** New prices from receipts that wait. Who opens it may decide about them. */
-export function ProposalsPage({ title }: { title: string }) {
+export function ProposalsPage({ title, onReceipt }: { title: string; /** Not there: this person may not open receipts. */ onReceipt?: (id: number) => void }) {
   const client = useQueryClient()
   const said = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(said)
@@ -31,6 +31,7 @@ export function ProposalsPage({ title }: { title: string }) {
   const [came, setCame] = useState<Came>()
   /** They are gone here at once, also when the list cannot be loaded again. */
   const [decided, setDecided] = useState<ReadonlySet<number>>(new Set())
+  const [voided, setVoided] = useState<ReadonlySet<number>>(new Set())
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListPriceProposalsQueryKey(), 'pages'],
     queryFn: ({ pageParam, signal }) => loaded(listPriceProposals(pageParam ? { before: pageParam } : {}, { signal: AbortSignal.any([signal, inTime()]) })),
@@ -40,7 +41,7 @@ export function ProposalsPage({ title }: { title: string }) {
     networkMode: 'always',
     refetchOnWindowFocus: false,
   })
-  const rows = data && [...new Map(data.pages.flatMap(({ proposals }, page) => proposals.filter(({ id }) => !decided.has(id)).map((proposal): [number, Row] => [proposal.id, {
+  const rows = data && [...new Map(data.pages.flatMap(({ proposals }, page) => proposals.filter(({ id, receiptId }) => !decided.has(id) && !voided.has(receiptId)).map((proposal): [number, Row] => [proposal.id, {
     ...proposal,
     onFocus: keepFocus,
     ask: (isTaken) => { opener.current = document.activeElement; setCame(undefined); setAsking({ proposal, isTaken, from: data.pageParams[page] ?? 0 }) },
@@ -51,6 +52,7 @@ export function ProposalsPage({ title }: { title: string }) {
   }
   function close(after?: Came) {
     if (after?.isDecided && asking) setDecided(new Set([...decided, asking.proposal.id]))
+    if (after?.voided) setVoided(new Set([...voided, after.voided.receiptId]))
     setCame(after)
     setAsking(undefined)
   }
@@ -58,7 +60,7 @@ export function ProposalsPage({ title }: { title: string }) {
     <Page title={title}>
       <p className="text-md text-muted-foreground">ราคาขายใหม่ที่เสนอไว้ตอนรับเข้า ราคาขายยังไม่เปลี่ยนจนกว่าจะกดรับ · ตัดสินแล้วแก้ไม่ได้</p>
       <div ref={said} role="status" tabIndex={-1} className="flex flex-col gap-2 rounded-sm">
-        {came && (came.kind === 'done' ? <p className="font-semibold wrap-anywhere">{came.title}</p> : <Notice quiet kind={came.kind} title={came.title}>{came.text}</Notice>)}
+        {came && (came.kind === 'done' ? <p className="font-semibold wrap-anywhere">{came.title}</p> : <Notice quiet kind={came.kind} title={came.title} actions={came.voided && onReceipt && <Button variant="outline" size="sm" onClick={() => onReceipt(came.voided?.receiptId ?? 0)}>เปิดใบ {came.voided.receiptNo}</Button>}>{came.text}</Notice>)}
         <p className="text-sm text-muted-foreground empty:absolute">{!rows ? !error && 'กำลังโหลด…' : `ข้อเสนอที่รอตัดสิน ${rows.length.toLocaleString('en-US')} ข้อ ${error ? '' : hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
       </div>
       {rows?.length === 0 && !error && !hasNextPage && <Empty>ไม่มีข้อเสนอราคาที่รอตัดสิน</Empty>}

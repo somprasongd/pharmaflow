@@ -45,7 +45,7 @@ async function readNow(id: number, from: number): Promise<PriceProposal | undefi
 }
 
 /** What the page says after it, with the name of what it is about. */
-export type Came = { kind: 'done' | 'warn' | 'unknown'; title: string; text?: string; /** It does not wait any more. */ isDecided: boolean }
+export type Came = { kind: 'done' | 'warn' | 'unknown'; title: string; text?: string; /** It does not wait any more. */ isDecided: boolean; /** Its receipt was voided, so nothing of it waits. */ voided?: Pick<PriceProposal, 'receiptId' | 'receiptNo'> }
 type DecideProposalProps = {
   proposal: PriceProposal
   isTaken: boolean
@@ -121,6 +121,7 @@ export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onC
     if (isDone) return onClose({ kind: 'done', title: `${verb}แล้ว: ${wholeName(shown)}`, isDecided: true })
     if (isLost) return setIsUnsure(true)
     if (problem.code === 'price_decided' || problem.code === 'price_proposal_not_found') return onClose({ kind: 'warn', title: wholeName(shown), text: problem.message, isDecided: true })
+    if (problem.code === 'receipt_voided') return onClose({ kind: 'warn', title: wholeName(shown), text: problem.message, isDecided: true, voided: shown })
     const isOld = problem.code === 'price_changed' || problem.code === 'unit_changed'
     if (isOld && await hasChanged().catch(() => false)) return
     setRefused(problem.message)

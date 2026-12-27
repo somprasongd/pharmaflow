@@ -17,7 +17,7 @@ import { CountSheet } from './count-sheet'
 import { daysText, groupIn, groups, hasChanged, nameOf, quantities } from './lot-words'
 
 /** What expires soon in this shop. The group is in the address. */
-export function LotsPage({ title, search, onSearch, mayCorrect = false }: { title: string; search: string; onSearch: (search: string) => void; /** Receives goods. Who only counts does not. */ mayCorrect?: boolean }) {
+export function LotsPage({ title, search, onSearch, mayCorrect = false, onVoided }: { title: string; search: string; onSearch: (search: string) => void; /** Receives goods. Who only counts does not. */ mayCorrect?: boolean; /** Shows the receipts that were voided. */ onVoided?: () => void }) {
   const group = groupIn(search)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
@@ -62,7 +62,7 @@ export function LotsPage({ title, search, onSearch, mayCorrect = false }: { titl
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใกล้หมดอายุหรือไม่'}</Notice>}
       {isChanged && !error && <Notice kind="warn" title="ของในสต็อกเปลี่ยนระหว่างโหลด" actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>โหลดใหม่</Button>}>รายการที่เห็นอาจขาดบาง Lot</Notice>}
       {isMore && !isChanged && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
-      {open && <CorrectLot lotId={open.id} name={open.tradeName} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && <CorrectLot lotId={open.id} name={open.tradeName} onVoided={onVoided} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
     </Page>
   )
 }
