@@ -3,7 +3,7 @@ import type { Ask, Finding } from '@pharmaflow/rules'
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
 // the rules give a reason that is not here.
 
-type Words = [title: string, todo: string]
+type Words = [title: string, next: string]
 const readBox = 'ดูวันหมดอายุบนกล่องที่หยิบ แล้วใส่ในตะกร้า ส่วนที่ขาดเป็นค้างรับเข้า'
 const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
 const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
@@ -73,11 +73,11 @@ export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
 const approvable: unknown[] = [4, 15]
 
 /** isStop: nobody approved it. An outcome that is not known here blocks. */
-export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean): { group: Group; title: string; todo: string; who: string } {
+export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean): { group: Group; title: string; next: string; who: string } {
   const isApproved = outcome === 'blocked' && !isStop
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
-  const [title, todo] = Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
-  if (isApproved) return { group, title, todo: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
-  if (outcome === 'warning' || by === null) return { group, title, todo: todo === readBox ? reasons.short![1] : because === 'not_built' ? '' : todo, who: 'ขายต่อได้' }
-  return { group, title, todo, who: who[by] ?? `ไม่ทราบว่าใครทำได้ (${by})` }
+  const [title, next] = Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
+  if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
+  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
+  return { group, title, next, who: who[by] ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }

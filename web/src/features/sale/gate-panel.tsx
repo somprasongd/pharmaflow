@@ -91,7 +91,7 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
               {all.map((item, i) => (
                 <Notice key={i} kind={kind} title={item.title} quiet>
                   {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
-                  {item.todo && <p>ทางไปต่อ: {item.todo}</p>}
+                  {item.next && <p>ทางไปต่อ: {item.next}</p>}
                   {item.who && <p>{item.who}</p>}
                 </Notice>
               ))}

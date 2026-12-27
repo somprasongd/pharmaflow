@@ -8,11 +8,11 @@ import { UNKNOWN } from '@/ui/unknown'
 import { topics, wordsOf, type Group } from './gate-words'
 
 /** One thing that the panel says. count: how many gates it stands for. */
-export interface Item { group: Group; title: string; lines: string[]; todo: string; who: string; count: number }
+export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number }
 export interface Names { productName: (id: number) => string; staffName: (id: number) => string }
 
 const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.why === 'short' ? of.short.reduce((n, s) => n + (line === undefined || s.line === line ? s.missing : 0), 0) : 0)
-const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], todo: '', who: '', count: 1 })
+const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
@@ -41,7 +41,7 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
   const changed = changes.map((c): Item => {
     switch (c.what) {
-      case 'gone': return { group: 'blocked', title: 'ไม่มีสินค้าหรือหน่วยนี้ในเครื่องแล้ว', lines: [`${productName(c.productId)} · ${unitName(c.productId, c.unitId)}`], todo: 'เอาบรรทัดนี้ออกจากบิล', who: 'คนขายทำได้', count: 1 }
+      case 'gone': return { group: 'blocked', title: 'ไม่มีสินค้าหรือหน่วยนี้ในเครื่องแล้ว', lines: [`${productName(c.productId)} · ${unitName(c.productId, c.unitId)}`], next: 'เอาบรรทัดนี้ออกจากบิล', who: 'คนขายทำได้', count: 1 }
       case 'product': return fromTo(`${productName(c.productId)}: ${Object.hasOwn(fieldNames, c.field) ? fieldNames[c.field as Field] : c.field}`, valueOf(c.field, c.from), valueOf(c.field, c.to))
       case 'unit': return fromTo(`${productName(c.productId)}: ${c.field === 'name' ? 'ชื่อหน่วย' : `จำนวนใน 1 ${unitName(c.productId, c.unitId)}`}`, `${c.from}`, `${c.to}`)
       case 'price': return fromTo(`${productName(c.productId)}: ราคาปกติของบรรทัดนี้`, amountOf(c.from), amountOf(c.to))
@@ -52,14 +52,14 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   })
 
   const own: Item[] = [
-    ...(isSeller ? [] : [{ group: 'blocked' as const, title: 'บิลนี้อยู่ในชื่อคนขายคนอื่น', lines: [staffName(cart.sellerId)], todo: 'รับช่วงบิลก่อน จึงแก้ตะกร้าและรับเงินได้', who: 'คนที่ใช้เครื่องนี้ทำได้', count: 1 }]),
+    ...(isSeller ? [] : [{ group: 'blocked' as const, title: 'บิลนี้อยู่ในชื่อคนขายคนอื่น', lines: [staffName(cart.sellerId)], next: 'รับช่วงบิลก่อน จึงแก้ตะกร้าและรับเงินได้', who: 'คนที่ใช้เครื่องนี้ทำได้', count: 1 }]),
     ...raised.map((key): Item => {
       const line = priced?.lines[cart.lines.findIndex((l) => l.key === key)]
-      return { group: 'blocked', title: 'แก้ราคาสูงกว่าราคาปกติ', lines: [nameOfKey(key), ...(line ? [`ปกติ ${amountOf(line.normal)} · บิลนี้ ${amountOf(line)}`] : [])], todo: 'ใช้ราคาปกติ หรือให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล', who: 'คนขายใช้ราคาปกติได้เอง', count: 1 }
+      return { group: 'blocked', title: 'แก้ราคาสูงกว่าราคาปกติ', lines: [nameOfKey(key), ...(line ? [`ปกติ ${amountOf(line.normal)} · บิลนี้ ${amountOf(line)}`] : [])], next: 'ใช้ราคาปกติ หรือให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล', who: 'คนขายใช้ราคาปกติได้เอง', count: 1 }
     }),
   ]
   const wrong: Item[] = wrongLots.length ? [{
-    group: 'unknown', title: 'ข้อมูลของ Lot ในเครื่องผิด จึงไม่นับเป็นของที่มี', todo: 'ให้คนที่ดูแล Stock แก้ข้อมูล Lot', who: '', count: wrongLots.length,
+    group: 'unknown', title: 'ข้อมูลของ Lot ในเครื่องผิด จึงไม่นับเป็นของที่มี', next: 'ให้คนที่ดูแล Stock แก้ข้อมูล Lot', who: '', count: wrongLots.length,
     // They are wrong, so nothing in them can be relied on.
     lines: wrongLots.map((lot: unknown) => {
       const { id, productId, expiresOn } = isObject(lot) ? lot : {}
