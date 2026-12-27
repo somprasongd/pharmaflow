@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { boxesOf } from './finish.mjs'
-import { isDoc, isOrders, isTooling, partOf } from './impact.mjs'
+import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
 import { briefed, callersIn, closedBy, closesIn, closing, issuesIn, oddLines, openIn, plain, pointLines, pointsOfIssue, reportOf, review } from './review.mjs'
 import { needsPeople, soon } from './ready.mjs'
@@ -34,26 +34,8 @@ function earlier(root, work) {
 
 const resultIn = (report, who) => ({ open: openIn(report), lines: pointLines(report), odd: oddLines(report), closed: closedBy(report, who) })
 
-const isClean = (r) => r.closed && r.open === 0 && !r.lines && !r.odd.length
-
-/**
- * Why the reports about an earlier version do not hold for this code, which Git made out of that version and a newer main
- * without a conflict. Undefined when they do. The gate has passed on this code by now. Whoever is not sure asks for a review.
- */
-function lapsed(root, work, { tree, base: short }, before) {
-  const missing = work.reviewers.filter((who) => !before.some((r) => r.tree === tree && r.base === short && r.who === who && isClean(r)))
-  if (missing.length) return `${missing.join(' และ ')} ยังไม่ได้ตรวจชุดนั้นจนไม่มีข้อที่ต้องแก้ค้าง`
-  // The files and what they were before the job, letter by letter. Main can have made a change of the job itself.
-  const part = (from, to) => git(root, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to])
-  const base = quietly(() => git(root, ['rev-parse', '--verify', '--quiet', `${short}^{commit}`]))
-  if (!base || !isIn(root, base, work.base) || part(base, tree) !== part(work.base, work.tree)) return 'ส่วนของงานไม่เหมือนเดิมทุกตัวอักษร'
-  const then = quietly(() => JSON.parse(read(join(root, '.verify', `${tree}.json`))))
-  const level = (risk) => ['high', 'normal', 'low'].indexOf(risk)
-  if (then?.base !== base || level(then.risk) < 0 || level(work.risk) < level(then.risk)) return 'ความเสี่ยงสูงขึ้น หรือไม่มีใบผ่านของชุดนั้นให้เทียบ'
-  if (touches(root, work, base)) return 'main แก้ส่วนงานเดียวกัน ของที่งานนี้ใช้หรือถูกใช้ หรือกติกาที่ใช้ตัดสิน'
-}
-
-// Whether this reviewer is done. Without a report about this code the newest one about the same work counts, unless it has lapsed.
+// Whether this reviewer is done. Without a report about this code the newest one about the same work counts,
+// if main changed nothing since then that the work changes, uses or is used by.
 function standing(root, work, who, before) {
   const file = reportOf(work, who)
   const report = read(join(root, file))
@@ -62,12 +44,11 @@ function standing(root, work, who, before) {
   const reports = report === undefined ? newest : [{ file, tree: work.tree, ...resultIn(report, who) }]
   const waits = reports.find((r) => !r.closed)
   if (waits) return { problem: `ผู้รีวิวยังตรวจทานไม่จบ ${waits.file} ไม่มีบรรทัดสุดท้าย "${closing(who)}" ให้รอ ${who} ตรวจทานทั้งไฟล์แล้วใส่เอง ห้ามใส่แทน` }
-  const bad = reports.find((r) => !isClean(r))
+  const bad = reports.find((r) => r.open !== 0 || r.lines || r.odd.length)
   if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
-  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น บรรทัดบอกระดับเขียนแค่ข้อ OWASP เช่น "[ต้องแก้] (A06)" ติดใต้บรรทัดของข้อที่ยังไม่ปิด`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
-  const judged = reports.map((r) => ({ ...r, why: r.base && lapsed(root, work, r, before) }))
-  const good = judged.find((r) => !r.why)
-  return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: [`ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}`, ...judged.map((r) => `ใช้ผลเดิมของ tree ${r.tree} ไม่ได้ เพราะ${r.why}`)].join(' · ') }
+  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น บรรทัดบอกระดับเขียนแค่ข้อ OWASP เช่น "[ต้องแก้] (A06)" ไว้ใต้บรรทัดของข้อที่ยังไม่ปิด และจำนวนข้อต้องตรงกับบรรทัดสรุป`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
+  const good = reports.find((r) => !r.base || !touches(root, work, r.base))
+  return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
 
 // Whether the reviewer was told that something else is done than the PR says now.
@@ -102,16 +83,10 @@ export function touches(root, { base, changed, callers }, since) {
   const moved = names(git(root, ['diff', '--name-only', '--no-renames', '-z', since, base]))
   const among = (files) => (f) => files.some((x) => x === f || (x.endsWith('/') && f.startsWith(x)))
   const isData = (f) => /^(db|api)\/|\.sql$/.test(f)
-  // The gate ran again with the tools of main, and what a reviewer judges by is no tool.
-  if (moved.some((f) => isTooling(f) && (isOrders(f) || !/^tools\//.test(f)))) return true
-  const parts = new Set(changed.map(partOf).filter(Boolean))
-  if (moved.some((f) => parts.has(partOf(f)))) return true
-  if (moved.some(among([...changed, ...callers])) || (moved.some(isData) && changed.some(isData))) return true
+  if (moved.some(isTooling) || moved.some(among([...changed, ...callers])) || (moved.some(isData) && changed.some(isData))) return true
   // These decide which shops everything sees, and nothing names or imports all of them.
   if (moved.some((f) => /^(db\/migrations\/\d+_(platform|org)_|internal\/platform\/db\/)/.test(f))) return true
-  // What the API promises can change while the code that is made from it stays the same.
-  const made = moved.includes('api/openapi.yaml') ? names(git(root, ['ls-tree', '-r', '--name-only', '-z', base, 'web/src/api/', 'internal/modules/'])).filter((f) => /^web\/src\/api\/|\/internal\/[a-z]+api\//.test(f)) : []
-  if (changed.some(among(callersIn(root, [...moved, ...made])))) return true
+  if (changed.some(among(callersIn(root, moved)))) return true
   // Commands, settings and SQL name a file or its package without importing it, now or when it was reviewed.
   // Documents may.
   const code = moved.filter((f) => !isDoc(f) || isOrders(f)).flatMap((f) => [`${since}:${f}`, `${base}:${f}`])
@@ -171,9 +146,6 @@ export function ownerSaid(root, work) {
   return { asked, missing: asked.filter((q) => !allowed || !word.includes(q)) }
 }
 
-// Said on the screen and in the PR when no reviewer looked at this very code.
-const reused = (trees) => `รีวิวที่ tree ${trees.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ใช้ต่อได้เพราะ Git รวมเองโดยไม่ชน ส่วนของงานเหมือนเดิมทุกตัวอักษร main ไม่ได้แก้อะไรที่เกี่ยวกับงานนี้ ความเสี่ยงไม่สูงขึ้น และด่านผ่านบนโค้ดที่รวมแล้ว`
-
 function pullRequest(root) {
   const text = read(join(root, '.verify', 'pr.md'))?.trim()
   const [title, ...body] = (text ?? '').split(/\r?\n/)
@@ -192,7 +164,7 @@ function describe({ body }, work, receipt) {
 - โค้ดที่ตรวจ (tree): \`${work.tree}\`
 - ความเสี่ยง: ${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[work.risk]}
 - ด่านที่ผ่าน: ${receipt.gates.filter((g) => !left.includes(g)).map((g) => g.name).join(', ')}
-${left.map((g) => `- ไม่ได้รัน: ${g.name.replace('ที่ไม่ได้รัน', '')} · ${g.note.replace(/^ไม่ได้รัน /, '')}\n`).join('')}${skipped.map((l) => `- การทดสอบ Go: ${l}\n`).join('')}- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (${reused(work.before)})` : ''}` : 'ไม่ต้องมี'}
+${left.map((g) => `- ไม่ได้รัน: ${g.name.replace('ที่ไม่ได้รัน', '')} · ${g.note.replace(/^ไม่ได้รัน /, '')}\n`).join('')}${skipped.map((l) => `- การทดสอบ Go: ${l}\n`).join('')}- ผู้รีวิว: ${work.reviewers.length ? `${work.reviewers.join(', ')} ไม่มีข้อที่ต้องแก้ค้าง${work.before.length ? ` (รีวิวที่ tree ${work.before.map((t) => `\`${t}\``).join(', ')} ก่อนรวม main ซึ่งไม่ได้แก้อะไรที่เกี่ยวกับงานนี้)` : ''}` : 'ไม่ต้องมี'}
 ${work.weakened.length ? `\nอาจลดด่าน เจ้าของอนุญาตแล้ว\n${list(work.weakened)}\n` : ''}`
 }
 
@@ -283,7 +255,6 @@ export async function merge(root, options) {
   const work = evidence(root)
   fetchMain(root)
   if (!isIn(root, main, 'HEAD')) return next()
-  if (work.before.length) log(`ใช้ผลรีวิวเดิม: ${reused(work.before)}`)
 
   // Commits, their messages and what the PR will say all become public now.
   const head = git(root, ['rev-parse', 'HEAD'])

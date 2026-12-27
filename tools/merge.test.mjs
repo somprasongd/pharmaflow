@@ -85,28 +85,32 @@ test('merge/S17 the word without a number is a finding too, unless the line says
   await w.merge()
 })
 
-test('merge/S20 a line that only says the level belongs to the finding above it', async (t) => {
+test('merge/S18 a line that only says the level belongs to the finding above it', async (t) => {
   const point = 'ต้องแก้ 1: a.go:12 ผิด'
   const level = '[ต้องแก้] (A06, A10)'
-  const odd = (...lines) => oddLines(`${lines.join('\n')}\n${passed}`)
-  for (const l of [level, '**[ต้องแก้]** (A06)', '`[ต้องแก้]` (A01 สิทธิ์ · A06:2025 ออกแบบ)', 'ต้องแก้ (A09 log)', '[ต้องแก้] (A06, A10 ผิดปกติ, สูง)']) {
-    assert.deepEqual(odd(point, l, 'หลักฐาน: a.go:12'), [], l)
-    // Under nothing, and as the head of what follows.
-    assert.deepEqual(odd(l, 'หลักฐาน: a.go:12'), [1], l)
+  const report = (n, ...lines) => `${lines.join('\n')}\nสรุป: ต้องแก้ ${n} · จดไว้ 3\nตรวจทานแล้ว: security-reviewer\n`
+  const odd = (...lines) => oddLines(report(1, ...lines))
+  for (const l of [level, '[ต้องแก้] (A06, A10 และกติกา "ค่าที่ไม่รู้เป็น null และแสดงว่า ไม่ทราบ")', '**[ต้องแก้]** (A06)', '`[ต้องแก้]` (A01 สิทธิ์ · A06:2025 ออกแบบ)', 'ต้องแก้ (A09 log)', '[ต้องแก้] (A06, A10 ผิดปกติ, สูง)']) {
+    for (const between of [[], [''], ['เกิดเมื่อค้นด้วยชื่อ']]) {
+      assert.deepEqual(odd(point, ...between, l, 'หลักฐาน: a.go:12'), [], l)
+      assert.deepEqual(pointsIn(report(1, point, ...between, l)), ['a.go:12 ผิด'], l)
+      // The last line counts another number of findings than those with one.
+      for (const n of [0, 2]) assert.deepEqual(oddLines(report(n, point, ...between, l)), [2 + between.length], l)
+    }
+    // Under nothing, too far away, and as the head of what follows.
+    assert.deepEqual(odd(l, point), [1], l)
+    assert.deepEqual(odd(point, '', 'ทำได้อย่างไร: ค้น', l), [4], l)
     assert.deepEqual(odd(point, l, 'b.go:3 ใครก็ลบได้'), [2], l)
   }
-  assert.deepEqual(odd(`### ${point}`, '', level), [])
-  assert.deepEqual(odd(point, '', level), [3])
-  for (const above of ['ปิดแล้ว: ต้องแก้ 1: a.go:12', 'จดไว้ 1: a.go:12', 'หลักฐาน: a.go:12', '## ข้อที่พบ']) assert.deepEqual(odd(point, above, level), [3], above)
-  assert.deepEqual(odd(point, level, level), [3], 'the second one is of another finding')
-  for (const more of ['[ต้องแก้] (A06) ใครก็ลบได้', '[ต้องแก้] (A06 ใครก็ลบได้)', '[ต้องแก้] (A06, b.go:3)', '[ต้องแก้] ยอดผิด (A06)', '[ต้องแก้] (สิทธิ์)', '- [ต้องแก้] (A06)', '### ต้องแก้ (A06)', '[ต้องแก้]', '[ต้องแก้ 2] (A06)']) assert.deepEqual(odd(point, more), [2], more)
-  assert.deepEqual(pointsIn(`${point}\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`), ['a.go:12 ผิด'])
+  for (const between of ['ปิดแล้ว: ต้องแก้ 2: a.go:12', 'จดไว้ 1: a.go:12', '[จดไว้] a.go:12', '## ข้อที่พบ', 'b.go:3 ใครก็ลบได้', '2. ใครก็ลบได้', level]) assert.ok(odd(point, between, level).includes(3), between)
+  assert.deepEqual(odd(point, 'ปิดแล้ว: ต้องแก้ 2', '', level), [4])
+  for (const more of ['[ต้องแก้] (A06) ใครก็ลบได้', '[ต้องแก้] (A06 ใครก็ลบได้)', '[ต้องแก้] (A06, b.go:3)', '[ต้องแก้] (A06 และกติกา "b.go:3")', '[ต้องแก้] (A06 และกติกา "ห้ามลบ" ใครก็ลบได้)', '[ต้องแก้] ยอดผิด (A06)', '[ต้องแก้] (สิทธิ์)', '- [ต้องแก้] (A06)', '### ต้องแก้ (A06)', '[ต้องแก้]', '[ต้องแก้ 2] (A06)']) assert.deepEqual(odd(point, more), [2], more)
   const w = await ready(t)
-  // The number of the finding still counts, and a level without one stops with how to write it.
-  w.reviewed(`${point}\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`, ['security-reviewer'])
+  // The finding itself still counts, and a level without one stops with how to write it.
+  w.reviewed(`${point}\n\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`, ['security-reviewer'])
   await stopped(w, (e) => /ยังมีข้อที่ต้องแก้ 1 ข้อ ใน /.test(e.message) && !e.message.includes('รูปแบบ'))
   w.reviewed(`${level}\n${passed}`, ['security-reviewer'])
-  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*บอกระดับ.*ติดใต้/)
+  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*บอกระดับ.*ใต้บรรทัด/)
 })
 
 test('merge/S15 an issue that people still have to check stays open', async (t) => {
@@ -273,7 +277,7 @@ test('merge/S3 the word of the owner is about what the work changes', async (t) 
   assert.notEqual(ask({}, { 20: 'mine', 30: 'more' }), first)
 })
 
-test('merge/S21 the questions for the owner are told and nothing is sent', async (t) => {
+test('merge/S19 the questions for the owner are told and nothing is sent', async (t) => {
   const w = work(t, 'tools/a.mjs')
   w.write('tools/b.mjs', 'x()\n')
   w.commit('two')

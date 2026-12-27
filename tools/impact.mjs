@@ -103,8 +103,6 @@ export function callers(changed, { goFiles, webImports }) {
 }
 
 const featureOf = (f) => /^web\/src\/features\/([^/]+)\//.exec(f)?.[1]
-/** The part of the program that a file belongs to: a module with its tables and its screens, or the tools. */
-export const partOf = (f) => moduleOf(f) ?? featureOf(f) ?? (/^tools\//.test(f) ? 'tools' : undefined)
 
 // The closest folder above the file that is a Go package. Embedded files belong to the package that embeds them.
 function packageOf(file, packages) {

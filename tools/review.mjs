@@ -46,17 +46,23 @@ const isPoint = (l) => /^[\s*_#-]*ต้องแก้ \d+:/.test(l)
  * The numbers of the lines that look like an open finding in another form. Nobody counts those, so the reviewer has to write
  * them again. A line that can be read both ways is one of them: to write a line again is cheap.
  */
-export const oddLines = (report) => linesOf(report ?? '').flatMap((l, i, all) => (!isPoint(l) && !isLevel(all, i) && isLikePoint(l, all[i + 1] ?? '') ? [i + 1] : []))
+export function oddLines(report) {
+  const all = linesOf(report ?? '')
+  const isCounted = openIn(report) === pointLines(report)
+  return all.flatMap((l, i) => (!isPoint(l) && !(isCounted && isLevel(all, i)) && isLikePoint(l, all[i + 1] ?? '') ? [i + 1] : []))
+}
 
-// Only the level and the points of OWASP, such as [ต้องแก้] (A06, A10), with the names that the reviewers are given.
+// Only the level and the points of OWASP, such as [ต้องแก้] (A06, A10), with the names that the reviewers are given, and
+// the rule that is broken between quotes.
 const owasp = '(?:A(?:0\\d|10)(?::20\\d\\d)?(?: (?:สิทธิ์|ตั้งค่า(?:ผิด)?|ไลบรารี(?:และเครื่องมือ)?|(?:การ)?เข้ารหัส|Injection|ออกแบบ(?:พลาด)?|(?:การ)?เข้าใช้|ไฟล์และแพ็กเกจ|ความถูกต้องของข้อมูล|log|ผิดปกติ))?)'
-const levelOnly = new RegExp(`^[\\s*_\`]*\\[?ต้องแก้\\]?[\\s*_\`:]*\\(${owasp}(?:(?:\\s*[,·/]\\s*|\\s+และ\\s*)${owasp})*(?:\\s*[,·]\\s*(?:สูง|กลาง|ต่ำ))?\\)[\\s*_\`.]*$`)
-/** Whether a line is the level of the open finding right above it. What follows must not look like a finding of its own. */
+const levelOnly = new RegExp(`^[\\s*_\`]*\\[?ต้องแก้\\]?[\\s*_\`:]*\\(${owasp}(?:(?:\\s*[,·/]\\s*|\\s+และ\\s*)${owasp})*(?:(?:\\s*[,·]\\s*|\\s+และ\\s*)กติกา\\s*["“][^"“”]+["”])?(?:\\s*[,·]\\s*(?:สูง|กลาง|ต่ำ))?\\)[\\s*_\`.]*$`)
+/** Whether a line is the level of the open finding above it, with at most one line of that finding between the two. What follows must not look like a finding of its own. */
 function isLevel(all, i) {
-  if (!levelOnly.test(all[i])) return false
-  const above = all[i - 1]?.trim() || !/^\s*#/.test(all[i - 2] ?? '') ? all[i - 1] : all[i - 2]
+  if (!levelOnly.test(all[i]) || hasPlace(all[i])) return false
+  const between = all[i - 1] ?? ''
+  const isOther = /^\s*(?:#|\||[*+-]\s|[\p{N}.]+[.)]\s)|^\P{L}*(?:จดไว้|ปิดแล้ว|ต้องแก้)/u.test(between) || startsWithPlace.test(between)
   const next = all.slice(i + 1).find((l) => l.trim()) ?? ''
-  return isPoint(above ?? '') && !startsWithPlace.test(next)
+  return (isPoint(between) || (!isOther && isPoint(all[i - 2] ?? ''))) && !startsWithPlace.test(next)
 }
 
 const startsWithPlace = /^\P{L}*[\w./@-]+\.\w+:\d+/u
