@@ -1,5 +1,5 @@
 import { checkSale, priceLine, rulesVersion, takeLots, whatStops, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { isWhole, lookAt, lotsFor, overrideOf, productFields, refuse, toPrice, unitOf, type Around, type Cart, type CartLine, type Did, type Given, type Seen } from './cart'
+import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -19,6 +19,8 @@ export type Change =
 
 /** Lines are in the order of the cart. */
 export interface CheckedCart {
+  /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted. */
+  cart: Cart
   /** What is to be sold, also with who gave which discount. An approval holds for that too. */
   bill: SaleBill
   checked: CheckedSale
@@ -37,10 +39,10 @@ export interface CheckedCart {
 }
 
 export function checkCart(cart: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
-  const { products: _, person: { id, seesCost, ceiling, sellerPinAt }, ...shop } = around
-  const isSeller = id === cart.sellerId
+  const { products: _, person: { seesCost, ceiling, sellerPinAt }, ...shop } = around
+  const isTheirs = isSeller(cart, around)
   const lots = lotsFor(around.lots, new Set(cart.lines.map((l) => l.productId)), cart.lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? []))
-  const facts: SaleFacts = { ...shop, lots, ...(isSeller ? { seesCost: seesCost === true, ceiling, sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
+  const facts: SaleFacts = { ...shop, lots, ...(isTheirs ? { seesCost: seesCost === true, ceiling, sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
   const bill = billOf(cart, around, facts.seesCost)
   const checked = checkSale(bill, facts)
   const stops = whatStops(bill, facts, approvals)
@@ -50,20 +52,25 @@ export function checkCart(cart: Cart, around: Around, approvals: readonly Approv
     const isMore = its?.totalSatang && its.normal.totalSatang !== null && its.totalSatang > its.normal.totalSatang
     return given && isMore && ![given.by, given.okBy].some((who) => maySetPrice(who, around))
   }).map((l) => l.key)
-  return { bill, checked, stops, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null, isSeller, mayPay: isSeller && !stops.length && !changes.length && !raised.length }
+  return {
+    cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
+    isSeller: isTheirs, mayPay: isTheirs && !stops.length && !changes.length && !raised.length,
+  }
 }
 
 /** shown: the changes that whoever accepts them saw. When something changed again since, that has to be seen first. */
 export function acceptChanges(cart: Cart, around: Around, shown: readonly Change[]): Did {
+  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
   const { changes } = compare(cart, around)
-  if (around.person.id !== cart.sellerId || !isSame(changes, shown)) return refuse(cart, 'changed_again')
+  if (!isSame(changes, shown)) return refuse(cart, 'changed_again')
   const gone = new Set(changes.flatMap((c) => (c.what === 'gone' ? [c.productId] : [])))
   const ok = <How>(given: Given<How> | null) => given && { ...given, okBy: cart.sellerId }
-  const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : lookAt(around, s.productId)!))
-  return { cart: { ...cart, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) }, cleared: [], refused: null }
+  const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : (lookAt(around, s.productId) ?? s)))
+  return did({ ...cart, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
-type LineOfCart = SaleLine & { givenBy: number | null }
+/** unitId: another unit is another sale, also when it is as large and costs the same. */
+type LineOfCart = SaleLine & { unitId: number; givenBy: number | null }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { discountBy: number | null } {
   const lines = cart.lines.map((line): LineOfCart => {
@@ -73,7 +80,7 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { dis
     const its = isHere ? now : cart.seen.find((s) => s.productId === line.productId)!
     const price = toPrice(its, line)
     return {
-      productId: line.productId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
+      productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
       baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, price), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
@@ -115,15 +122,6 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
 }
 
 const fieldsOf = ({ product, topics }: Seen): Record<string, unknown> => ({ ...Object.fromEntries(productFields.map((name) => [name, product[name]])), ...topics })
-const takenBy = (its: Seen, lines: readonly CartLine[]) =>
-  takeLots({ today: its.today, lots: its.lots, lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity * unitOf(its, l)!.factor, picked: l.picked })) })
-/** Other lots that are as good are only shown: other tills sell too, and who is asked all the time stops reading. */
-function isWorse(from: TakenLots, to: TakenLots) {
-  if (to.lines) return to.lines.some((lots, i) => lots.some((l) => l.expiresOn === null) && from.lines?.[i]?.every((l) => l.expiresOn !== null))
-  if (to.why === 'wrong_input') return from.lines !== null || from.why !== to.why
-  const were = !from.lines && from.why === 'short' ? from.short : []
-  return to.short.some((s) => !were.some((w) => w.line === s.line && w.lotId === s.lotId))
-}
 const isShort = (taken: TakenLots) => !taken.lines && taken.why === 'short'
 /** The rule names them by place, whatever the lines are. */
 function wrongOf({ lots, today }: Seen) {
@@ -137,7 +135,7 @@ function maySetPrice(who: number, { staff }: Around) {
   return these.length === 1 && these[0]!.mayExceedDiscount === true
 }
 
-/** Rounded up, so that a profit is below 0 just when gate 14 says that it costs less than it did. */
+/** Rounded up, so that a profit is below 0 just when gate 14 says so. It is not known while the bill has no amount. */
 function costsOf({ lines }: SaleBill, { priced }: CheckedSale): CheckedCart['costs'] {
   return lines.map(({ cost, quantity, baseUnits }, i) => {
     if (!cost || !isWhole(cost.satang, 0) || !isWhole(cost.baseUnits, 1) || !isWhole(baseUnits, 1)) return { costSatang: null, profitSatang: null }

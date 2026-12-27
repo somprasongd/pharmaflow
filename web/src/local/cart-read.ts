@@ -1,4 +1,4 @@
-import { isBillDiscount, isLineDiscount, isObject, isQuantity, isWhole, unitOf, type Cart } from './cart'
+import { isBillDiscount, isLineDiscount, isObject, isQuantity, isWhole, productFields, topicNames, unitFields, unitOf, type Cart } from './cart'
 
 // Reads a cart that was kept (POS-02/S51). One that is not right is never used and never lost: whoever asks gets it back.
 
@@ -19,7 +19,8 @@ const fields = (all: Record<string, Check>): Check => (x) => {
 const id = is((x) => isWhole(x, 1))
 const given = (isHow: (x: unknown) => boolean) => orNull(fields({ how: is(isHow), by: id, okBy: id }))
 
-// What was seen is data of the device, which may be wrong as it is. The rules say so without failing.
+// What was seen is data of the device, which may be wrong as it is. The rules say so without failing. Only its fields are known.
+const only = (names: readonly string[]) => fields(Object.fromEntries(names.map((name) => [name, is(() => true)])))
 const cart = fields({
   version: is((x) => x === 1),
   id: is((x) => typeof x === 'string' && x !== ''),
@@ -30,7 +31,7 @@ const cart = fields({
     picked: orNull(list(fields({ lotId: id, quantity: id }))), newLotExpiresOn: orNull(is((x) => typeof x === 'string')),
   })),
   discount: given(isBillDiscount),
-  seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: is(isObject), product: is(isObject), units: list(is(isObject)), lots: is(Array.isArray) })),
+  seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: only(topicNames), product: only(productFields), units: list(only(unitFields)), lots: is(Array.isArray) })),
 })
 
 export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string; kept: unknown }
@@ -44,6 +45,6 @@ export function readCart(kept: unknown): ReadCart {
 function unlike({ lines, nextKey, seen }: Cart) {
   if (new Set(lines.map((l) => l.key)).size < lines.length) return '.lines'
   if (lines.some((l) => l.key >= nextKey)) return '.nextKey'
-  const isSeen = new Set(seen.map((s) => s.productId)).size === seen.length && lines.every((l) => seen.some((s) => s.productId === l.productId && unitOf(s, l)))
+  const isSeen = new Set(seen.map((s) => s.productId)).size === seen.length && seen.every((s) => lines.some((l) => l.productId === s.productId)) && lines.every((l) => seen.some((s) => s.productId === l.productId && unitOf(s, l)))
   return isSeen ? null : '.seen'
 }

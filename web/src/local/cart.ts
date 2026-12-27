@@ -1,4 +1,4 @@
-import { priceLine, type LineToPrice, type LotInShop, type PickedLot, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice } from '@pharmaflow/rules'
+import { priceLine, takeLots, type LineToPrice, type LotInShop, type PickedLot, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots } from '@pharmaflow/rules'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -32,7 +32,7 @@ export interface CartLine {
   newLotExpiresOn: string | null
 }
 
-const topicNames = ['drugBulkPrice', 'drugItemDiscount', 'drugBillDiscount'] as const
+export const topicNames = ['drugBulkPrice', 'drugItemDiscount', 'drugBillDiscount'] as const
 /** What the device knew about a product when it was put in, or when somebody last accepted what changed. */
 export interface Seen {
   productId: number
@@ -54,15 +54,16 @@ export interface Cart {
   seen: readonly Seen[]
 }
 
-export type Refusal = 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'changed_again'
+/** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another. */
+export type Refusal = 'not_the_seller' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */
 export type Cleared = { key: number; what: Clears; was: CartLine[Clears] } | { key: null; what: 'discount'; was: Cart['discount'] }
-/** refused: nothing changed, and why. */
-export interface Did { cart: Cart; cleared: Cleared[]; refused: Refusal | null }
+/** into: the line on which the one that was changed went, which the screen has to say. refused: nothing changed, and why. */
+export interface Did { cart: Cart; cleared: Cleared[]; into: number | null; refused: Refusal | null }
 
-const did = (cart: Cart, cleared: Cleared[] = []): Did => ({ cart, cleared, refused: null })
-export const refuse = (cart: Cart, refused: Refusal): Did => ({ cart, cleared: [], refused })
+export const did = (cart: Cart, cleared: Cleared[] = []): Did => ({ cart, cleared, into: null, refused: null })
+export const refuse = (cart: Cart, refused: Refusal): Did => ({ cart, cleared: [], into: null, refused })
 
 export const isWhole = (n: unknown, least: number, most = Number.MAX_SAFE_INTEGER): n is number => Number.isSafeInteger(n) && (n as number) >= least && (n as number) <= most
 export const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -72,88 +73,106 @@ const has = (how: object, name: string, least: number, most?: number) => Object.
 export const isLineDiscount = (how: unknown) => isObject(how) && (has(how, 'price', 1) || has(how, 'share', 1, 9999) || has(how, 'off', 1))
 export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'satang', 1) || has(how, 'share', 1, 10_000))
 
-export const newCart = (id: string, sellerId: number): Cart => ({ version: 1, id, sellerId, nextKey: 1, lines: [], discount: null, seen: [] })
+export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [] })
 
 /** Somebody else sells on. What the one before gave stays in that name. */
-export const sellAs = (cart: Cart, sellerId: number): Cart => ({ ...cart, sellerId })
+export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sellerId: person.id })
 
 /** The same again goes on its line, unless somebody gave a price or a lot there. */
 export function addProduct(cart: Cart, around: Around, productId: number, unitId: number, quantity = 1): Did {
+  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
   if (!isQuantity(quantity)) return refuse(cart, 'quantity_wrong')
-  const seen = seenWith(cart, around, productId, unitId)
+  const now = better(cart, around)
+  const seen = seenWith(now, around, productId, unitId)
   if (!seen) return refuse(cart, 'not_here')
-  const same = cart.lines.find((l) => l.productId === productId && l.unitId === unitId && !l.given && !l.picked && l.newLotExpiresOn === null)
-  if (same) return setQuantity(cart, same.key, same.quantity + quantity)
+  const same = plainOf(cart, productId, unitId)
+  if (same) return setQuantity(cart, around, same.key, same.quantity + quantity)
   const line: CartLine = { key: cart.nextKey, productId, unitId, quantity, given: null, picked: null, newLotExpiresOn: null }
   return did({ ...cart, nextKey: cart.nextKey + 1, lines: [...cart.lines, line], seen })
 }
 
 /** A price for one stays, whatever the quantity (POS-02/S9). An amount off the line, lots and a box were for the old one. */
-export function setQuantity(cart: Cart, key: number, quantity: number): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  if (!isQuantity(quantity)) return refuse(cart, 'quantity_wrong')
-  if (quantity === line.quantity) return did(cart)
-  const isMore = quantity > line.quantity
-  return change(cart, line, { quantity }, ['picked', ...(line.given && 'off' in line.given.how ? ['given' as const] : []), ...(isMore ? ['newLotExpiresOn' as const] : [])], !isMore)
+export function setQuantity(cart: Cart, around: Around, key: number, quantity: number): Did {
+  return onLine(cart, around, key, (line, now) => {
+    if (!isQuantity(quantity)) return refuse(now, 'quantity_wrong')
+    if (quantity === line.quantity) return did(now)
+    const isMore = quantity > line.quantity
+    return change(now, line, { quantity }, ['picked', ...(line.given && 'off' in line.given.how ? ['given' as const] : []), ...(isMore ? ['newLotExpiresOn' as const] : [])], !isMore)
+  })
 }
 
+/** Then it goes on the line that has the same already, as when it is added again. */
 export function setUnit(cart: Cart, around: Around, key: number, unitId: number): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  if (line.unitId === unitId) return did(cart)
-  const seen = seenWith(cart, around, line.productId, unitId)
-  return seen ? change({ ...cart, seen }, line, { unitId }, ['given', 'picked', 'newLotExpiresOn'], true) : refuse(cart, 'not_here')
+  return onLine(cart, around, key, (line, now) => {
+    if (line.unitId === unitId) return did(now)
+    const seen = seenWith(now, around, line.productId, unitId)
+    if (!seen) return refuse(now, 'not_here')
+    const [d, same] = [change({ ...now, seen }, line, { unitId }, ['given', 'picked', 'newLotExpiresOn'], true), plainOf(now, line.productId, unitId)]
+    if (!same) return d
+    const quantity = same.quantity + line.quantity
+    if (!isQuantity(quantity)) return refuse(now, 'quantity_wrong')
+    return { ...d, into: same.key, cart: { ...d.cart, lines: d.cart.lines.filter((l) => l.key !== key).map((l) => (l === same ? { ...l, quantity } : l)) } }
+  })
 }
 
-export function removeLine(cart: Cart, key: number): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  const lines = cart.lines.filter((l) => l !== line)
-  return withoutAmount({ ...cart, lines, seen: cart.seen.filter((s) => lines.some((l) => l.productId === s.productId)) }, [])
+export function removeLine(cart: Cart, around: Around, key: number): Did {
+  return onLine(cart, around, key, (line, now) => {
+    const lines = now.lines.filter((l) => l !== line)
+    return withoutAmount({ ...now, lines, seen: now.seen.filter((s) => lines.some((l) => l.productId === s.productId)) }, [])
+  })
 }
 
 /** null: the normal price again. Whether the seller may do so is for the gates. */
 export function setPrice(cart: Cart, around: Around, key: number, how: LineDiscount | null): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  if (how === null) return change(cart, line, { given: null })
-  if (!isLineDiscount(how)) return refuse(cart, 'discount_wrong')
-  const now = lookAt(around, line.productId)
-  if (!now || !unitOf(now, line)) return refuse(cart, 'not_here')
-  if ((overrideOf(how, toPrice(now, line)) ?? 0) < 1) return refuse(cart, 'discount_wrong')
-  return change(cart, line, { given: givenBy(cart, how) })
+  return onLine(cart, around, key, (line, now) => {
+    if (how === null) return change(now, line, { given: null })
+    if (!isLineDiscount(how)) return refuse(now, 'discount_wrong')
+    const here = lookAt(around, line.productId)
+    if (!here || !unitOf(here, line)) return refuse(now, 'not_here')
+    if ((overrideOf(how, toPrice(here, line)) ?? 0) < 1) return refuse(now, 'discount_wrong')
+    return change(now, line, { given: givenBy(now, how) })
+  })
 }
 
-export function setBillDiscount(cart: Cart, how: BillDiscount | null): Did {
+export function setBillDiscount(cart: Cart, around: Around, how: BillDiscount | null): Did {
+  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
   if (how !== null && !isBillDiscount(how)) return refuse(cart, 'discount_wrong')
   return did({ ...cart, discount: how && givenBy(cart, how) })
 }
 
 /** Lots that may not be sold are taken here too: the gates stop them and say why. */
 export function pickLots(cart: Cart, around: Around, key: number, picked: readonly PickedLot[] | null): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  const now = lookAt(around, line.productId)
-  const unit = now && unitOf(now, line)
-  if (!unit) return refuse(cart, 'not_here')
-  if (picked !== null) {
-    const isRight = picked.every((p) => isWhole(p.lotId, 1) && isWhole(p.quantity, 1)) && new Set(picked.map((p) => p.lotId)).size === picked.length
-    if (!isRight || picked.reduce((n, p) => n + p.quantity, 0) !== line.quantity * unit.factor) return refuse(cart, 'lots_wrong')
-  }
-  return change(cart, line, { picked: picked && picked.map(({ lotId, quantity }) => ({ lotId, quantity })) })
+  return onLine(cart, around, key, (line, now) => {
+    const here = lookAt(around, line.productId)
+    const unit = here && unitOf(here, line)
+    if (!unit) return refuse(now, 'not_here')
+    if (picked !== null) {
+      const isRight = picked.every((p) => isWhole(p.lotId, 1) && isWhole(p.quantity, 1)) && new Set(picked.map((p) => p.lotId)).size === picked.length
+      if (!isRight || picked.reduce((n, p) => n + p.quantity, 0) !== line.quantity * unit.factor) return refuse(now, 'lots_wrong')
+    }
+    return change(now, line, { picked: picked && picked.map(({ lotId, quantity }) => ({ lotId, quantity })) })
+  })
 }
 
 /** The last day on the box in hand, such as 2026-12-31. The gates say when it is past or no day. */
-export function setBoxDay(cart: Cart, key: number, newLotExpiresOn: string | null): Did {
-  const line = lineOf(cart, key)
-  if (!line) return refuse(cart, 'no_such_line')
-  if (newLotExpiresOn !== null && typeof newLotExpiresOn !== 'string') return refuse(cart, 'day_wrong')
-  return change(cart, line, { newLotExpiresOn })
+export function setBoxDay(cart: Cart, around: Around, key: number, newLotExpiresOn: string | null): Did {
+  return onLine(cart, around, key, (line, now) => {
+    if (newLotExpiresOn !== null && typeof newLotExpiresOn !== 'string') return refuse(now, 'day_wrong')
+    return change(now, line, { newLotExpiresOn })
+  })
 }
 
-const lineOf = (cart: Cart, key: number) => cart.lines.find((l) => l.key === key)
+export const isSeller = (cart: Cart, { person }: Around) => person.id === cart.sellerId
+const plainOf = ({ lines }: Cart, productId: number, unitId: number) => lines.find((l) => l.productId === productId && l.unitId === unitId && !l.given && !l.picked && l.newLotExpiresOn === null)
 const givenBy = <How>({ sellerId }: Cart, how: How): Given<How> => ({ how, by: sellerId, okBy: sellerId })
+
+/** now: the cart to go on with. */
+function onLine(cart: Cart, around: Around, key: number, act: (line: CartLine, now: Cart) => Did): Did {
+  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
+  const line = cart.lines.find((l) => l.key === key)
+  const d = line ? act(line, better(cart, around)) : refuse(cart, 'no_such_line')
+  return d.refused ? refuse(cart, d.refused) : d
+}
 
 function change(cart: Cart, line: CartLine, to: Partial<CartLine>, clears: Clears[] = [], isLess = false): Did {
   const cleared = clears.flatMap((what): Cleared[] => (line[what] === null ? [] : [{ key: line.key, what, was: line[what] }]))
@@ -184,17 +203,19 @@ export const unitOf = (seen: Pick<Seen, 'units'>, { unitId }: Pick<CartLine, 'un
 // of the rules does not compile until it is here.
 const namesOf = <T>(all: Record<keyof T, true>) => Object.keys(all) as (keyof T)[]
 export const productFields = namesOf<ProductToSell>({ kind: true, needsPharmacist: true, namedLikeDrug: true, isInfantFormula: true, legalClass: true, hasIngredient: true, isForSale: true })
-const unitFields = namesOf<UnitForSale>({ id: true, name: true, factor: true, retiredAt: true, prices: true })
+const priceFields = namesOf<ShopPrice>({ kind: true, minQty: true, satang: true, isTotal: true, isCancelled: true, startsAt: true })
+export const unitFields = namesOf<UnitForSale>({ id: true, name: true, factor: true, retiredAt: true, prices: true })
 const lotFields = namesOf<LotInShop>({ id: true, productId: true, expiresOn: true, sellable: true, quarantined: true, toDestroy: true })
 const pick = <T>(from: T, fields: readonly (keyof T)[]) => Object.fromEntries(fields.map((name) => [name, from[name]])) as T
 
 /** undefined: this device does not have it any more, or not in a form that can be read. */
 export function lookAt(around: Around, productId: number): Seen | undefined {
   const its = around.products.get(productId)
-  if (!isObject(its) || !isObject(its.product) || !Array.isArray(its.units)) return undefined
+  if (!isObject(its) || !isObject(its.product) || !Array.isArray(its.units) || !its.units.every(isObject)) return undefined
   return {
     productId, at: around.at, today: around.today, topics: pick(around, topicNames) as Seen['topics'], product: pick(its.product as unknown as ProductToSell, productFields),
-    units: (its.units as UnitForSale[]).map((u) => pick(u, unitFields)), lots: lotsFor(around.lots, new Set([productId])),
+    units: (its.units as unknown as UnitForSale[]).map((u) => ({ ...pick(u, unitFields), prices: Array.isArray(u.prices) ? (u.prices as ShopPrice[]).map((p) => (isObject(p) ? pick(p, priceFields) : p)) : u.prices })),
+    lots: Array.isArray(around.lots) ? lotsFor(around.lots, new Set([productId])) : [], // the gates say that the list is wrong
   }
 }
 
@@ -222,4 +243,27 @@ export function overrideOf(how: LineDiscount | undefined, line: LineToPrice): nu
   const left = 'share' in how ? total * (whole - BigInt(how.share)) : (total - BigInt(how.off)) * whole
   const each = left <= 0n ? 0n : (left + whole * quantity - 1n) / (whole * quantity)
   return each * quantity < total ? Number(each) : null // rounded up it may be no less than the normal price
+}
+
+export const takenBy = (its: Seen, lines: readonly CartLine[]) =>
+  takeLots({ today: its.today, lots: its.lots, lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity * unitOf(its, l)!.factor, picked: l.picked })) })
+
+/** Other lots that are as good are only shown: other tills sell too, and who is asked all the time stops reading. */
+export function isWorse(from: TakenLots, to: TakenLots) {
+  if (to.lines) return to.lines.some((lots, i) => lots.some((l) => l.expiresOn === null) && from.lines?.[i]?.every((l) => l.expiresOn !== null))
+  if (to.why === 'wrong_input') return from.lines !== null || from.why !== to.why
+  const were = !from.lines && from.why === 'short' ? from.short : []
+  return to.short.some((s) => !were.some((w) => w.line === s.line && w.lotId === s.lotId))
+}
+
+/** With lots that are as good or better as the ones that were seen, so that it is told when they get worse after that. */
+export function better(cart: Cart, around: Around): Cart {
+  const seen = cart.seen.map((s) => {
+    const lines = cart.lines.filter((l) => l.productId === s.productId)
+    const now = lookAt(around, s.productId)
+    if (!now || lines.some((l) => !unitOf(now, l))) return s
+    const [from, to] = [takenBy(s, lines), takenBy(now, lines)]
+    return JSON.stringify(from) === JSON.stringify(to) || isWorse(from, to) ? s : { ...s, lots: now.lots, today: now.today }
+  })
+  return seen.some((s, i) => s !== cart.seen[i]) ? { ...cart, seen } : cart
 }
