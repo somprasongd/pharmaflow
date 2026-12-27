@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, useState } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, mount, press } from '@/ui/testing'
@@ -101,12 +101,13 @@ const saved = async () => { await settle(1_100); await settle() }
 let address: string
 let confirmed: number[]
 let shop = 1
+let mayAdd = false
 function Address() {
   const [search, setSearch] = useState(address)
   const go = (next: string) => { address = next; setSearch(next) }
   const [done, setDone] = useState<number>()
   if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={false} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={mayAdd} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search
@@ -1104,6 +1105,8 @@ const fifty = (from: number, name: string, cannotSellBecause: string[]): Reply =
 
 test('BUY-01/S73 a short word also finds what is not sold here yet, next to many that are', async () => {
   begin(bill())
+  mayAdd = true
+  onTestFinished(() => { mayAdd = false })
   await open('?draft=1')
   replies['GET /api/products'] = [fifty(100, 'Made-up here', []), fifty(200, 'Made-up not yet', ['not_in_shop'])]
   await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Ma')
@@ -1112,6 +1115,12 @@ test('BUY-01/S73 a short word also finds what is not sold here yet, next to many
   const shown = [...document.querySelectorAll('ul button')].map((each) => each.textContent)
   expect([shown.length, shown.filter((each) => each.startsWith('Made-up here')).length, shown.filter((each) => each.startsWith('Made-up not yet')).length]).toEqual([20, 10, 10])
   expect(text()).toContain('แสดง 20 รายการแรก ยังมีอีก')
+  const offers = () => [text()?.includes('พิมพ์เพิ่มก่อน จึงจะเพิ่มสินค้าใหม่ได้'), text()?.includes('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')]
+  expect(offers()).toEqual([true, false])
+  await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Made-up A')
+  await settle(400)
+  await settle()
+  expect(offers()).toEqual([false, true])
 })
 
 test('BUY-01/S74 who cannot go on with a draft that may lack a box is not sent there', async () => {

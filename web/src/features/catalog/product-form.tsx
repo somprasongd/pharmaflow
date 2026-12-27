@@ -29,7 +29,7 @@ type ProductFormProps = {
   onSaved: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onCancel: () => void
   /** A new one with this name was sent and may be there. Without a name: that is known by now. */
-  onMaybe?: (key: string, name?: string) => void
+  onMaybe?: (key: string, sent?: Pick<ProductDetails, 'tradeName' | 'strengthText'>) => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean; /** What was typed is there already, as long as nothing else is changed. */ isSame?: boolean }
@@ -120,7 +120,7 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     setIsUnsure(isUnsure || isUnknown)
     if (isUnknown) {
       setSent((old) => [...old, details])
-      if (!seen) onMaybe?.(nameOf(details), nameOf(details))
+      if (!seen) onMaybe?.(nameOf(details), details)
       void lookAtList()
       return setMessage(seen
         ? { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }

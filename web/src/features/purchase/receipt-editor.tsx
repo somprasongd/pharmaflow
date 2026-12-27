@@ -12,7 +12,6 @@ import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { isLetterCode } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import type { BoxSaid, OpenDraft, View } from './open-draft'
@@ -32,8 +31,6 @@ const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) 
 
 /** The code of one that was chosen and not scanned. Two can have the same name. */
 const picked = ({ id }: ProductToSell) => `สินค้า ${id}`
-/** Not a word, so not the name of a product either. With a / it may be a registration number. */
-const isCode = (typed: string) => /^\d+$/.test(typed) || (isLetterCode(typed) && !typed.includes('/'))
 /** Also what only waits to be sold here, so that nobody adds it again. It has room in the list next to many that are sold here. */
 async function findProducts(q: string, signal: AbortSignal): Promise<Found<ProductToSell>> {
   const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
@@ -98,14 +95,14 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
     setAdded(isFree ? line.key : undefined)
     putLines((lines) => [...lines, line])
   }
-  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now. */
-  function scan(code: string, made?: Made) {
+  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: of one that has none. */
+  function scan(code: string, made?: Made, isElse = false) {
     const isFree = watch(made && scanField)
     void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
       const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
       const { isDone, isUnsure, problem } = resultOf(answer)
       const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
-      if (isUnsure && made?.size) return { kind: 'warn', title: `ไม่ทราบว่าเลข ${code} ผูกกับสินค้าแล้วหรือยัง`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ดูที่หน้ารายการสินค้า ${kept}` }
+      if (isUnsure && made?.size) return { kind: isElse ? 'unknown' : 'warn', title: `ไม่ทราบว่าเลข ${code} ผูกกับสินค้าแล้วหรือยัง`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ${isElse ? 'ถ้ากล่องนี้มีบรรทัดแล้ว กด “ดูแล้ว” ถ้ายังไม่มี ยิงอีกครั้ง' : 'ดูที่หน้ารายการสินค้า'} ${kept}`, isLacking: isElse }
       if (isUnsure) return { kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}`, isLacking: !!made }
       const isMissing = problem.code === 'barcode_not_found'
       if (isMissing && made?.size) return { kind: 'warn', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า`, text: `ครั้งหน้ายิงก็ยังไม่เจอ ผูกได้ที่หน้ารายการสินค้า เปิดสินค้าแล้วกด “ยิงบาร์โค้ด” ที่หน่วยที่ตรงกับกล่อง ${kept}` }
@@ -123,10 +120,10 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
     })
   }
 
-  const adding = useAdding(work, (code, made) => {
+  const adding = useAdding(work, (code, made, isUnsure) => {
     // The word that was searched finds them now.
     setSearches((n) => n + 1)
-    if (code) scan(code, made)
+    if (code) scan(code, made, isUnsure)
   }, scanField)
   // The units that can be chosen may have changed. The server only says so of those that a line has, so they are loaded again with
   // every answer of the draft, and after a page where somebody may have changed them.
@@ -155,7 +152,10 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
   }
   const empties = draft.lines.reduce((n, l) => n + [l.freeQty, l.lineDiscount].filter((each) => !each.trim()).length, draft.billDiscount.trim() ? 0 : 1)
   const needed = neededIn(details)
-  const why = isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : view.finding > 0 ? `รอคำตอบของกล่องที่ยิง ${view.finding} กล่อง` : isIncomplete ? `${view.boxes.some(({ kind }) => kind === 'unknown') ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด' : 'มีกล่องที่ยังไม่มีบรรทัด'} ทำตามคำเตือนด้านบนก่อน` : draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const unknown = view.boxes.filter(({ kind }) => kind === 'unknown')
+  // Those with a name were not scanned.
+  const lacking = unknown.some(({ name }) => !name) ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด' : unknown.length > 0 ? 'มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง' : 'มีกล่องที่ยังไม่มีบรรทัด'
+  const why = isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : view.finding > 0 ? `รอคำตอบของกล่องที่ยิง ${view.finding} กล่อง` : isIncomplete ? `${lacking} ทำตามคำเตือนด้านบนก่อน` : draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
   const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : view.theirs && !isDirty ? 'หยุดไว้ก่อน เพราะมีคนแก้ร่างนี้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
     : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
   return (
@@ -192,11 +192,12 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
           textOf={(one) => [nameOf(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
           onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: nameOf(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
-          renderAfter={(q, isNone) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
+          renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (
               <>
-                {isNone && isCode(q) && <p className="text-sm wrap-anywhere">{q} ไม่ใช่รูปแบบบาร์โค้ดสินค้า ค้นด้วยชื่อบนกล่อง</p>}
-                {mayAdd ? <div><Button variant="outline" size="sm" onClick={() => adding.begin(isCode(q) ? {} : { q })}>{isNone ? 'ไม่มีในร้าน' : 'ไม่มีตัวที่ต้องการ'} เพิ่มสินค้าใหม่</Button></div>
+                {isNone && isCode && <p className="text-sm wrap-anywhere">{q} ไม่ใช่รูปแบบบาร์โค้ดสินค้า ค้นด้วยชื่อบนกล่อง</p>}
+                {mayAdd && isCut ? <p className="text-sm">พิมพ์เพิ่มก่อน จึงจะเพิ่มสินค้าใหม่ได้ ตัวที่ต้องการอาจอยู่ในรายการที่ยังไม่แสดง</p>
+                  : mayAdd ? <div><Button variant="outline" size="sm" onClick={() => adding.begin(isCode ? {} : { q })}>{isNone ? 'ไม่มีในร้าน' : 'ไม่มีตัวที่ต้องการ'} เพิ่มสินค้าใหม่</Button></div>
                   : isNone && <p className="text-sm">ไม่มีในร้าน {whoAdds}เพิ่มก่อน ร่างนี้เก็บไว้ทำต่อได้</p>}
               </>
             ))} />

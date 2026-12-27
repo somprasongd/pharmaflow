@@ -9,12 +9,13 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { useScanField } from '@/ui/scan'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
-import { nameIn, useChoices, usePaused, type ProductSeen } from './queries'
+import { nameIn, useChoices, type ProductSeen } from './queries'
 import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
 export type CentralItemsProps = {
@@ -31,8 +32,8 @@ export type CentralItemsProps = {
   onProducts?: (products: AddedProduct[]) => void
   /** Somebody closed the details of this product, and what it is by then. */
   onSeen?: (id: number, now?: ProductSeen) => void
-  /** This one was sent and may be there. Without a name: what came of it is known by now. */
-  onMaybe?: (key: string, name?: string) => void
+  /** This one was sent and may be there. Without sent: what came of it is known by now. */
+  onMaybe?: (key: string, sent?: Pick<CentralItem, 'tradeName' | 'strengthText'>) => void
   /** Where the focus goes when it closes. Without it: where it was before. */
   focusAfter?: () => HTMLElement | true | null
 }
@@ -45,8 +46,7 @@ const unsure = 'ไม่ทราบว่าคัดลอกแล้วห�
 export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, onMaybe, focusAfter }: CentralItemsProps) {
   const client = useQueryClient()
   const choices = useChoices().data
-  const [typed, setTyped] = useState(start)
-  const q = usePaused(typed)
+  const { q, typed, setTyped, onKeyDown, isCode } = useScanField({ isWords: true, start })
   const [step, setStep] = useState<'pick' | 'check' | 'done'>('pick')
   const [picked, setPicked] = useState<CentralItem[]>([])
   /** What a person typed, by the number of the item. Nothing is suggested: the strength is counted in this unit. */
@@ -151,7 +151,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
       return setStep('done')
     }
     if (isUnknown) {
-      for (const item of picked) onMaybe?.(`${item.id}`, nameOf(item))
+      for (const item of picked) onMaybe?.(`${item.id}`, item)
       setIsUnsure(true)
       return setMessage({ kind: 'unknown', title: unsure, lines: ['กดคัดลอกอีกครั้งได้ ตัวที่เพิ่มไปแล้วจะไม่ถูกเพิ่มซ้ำ และจะบอกว่ามีอยู่แล้ว'] })
     }
@@ -200,7 +200,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
         </DialogHeader>
         <Saving value={busy}>
           <div key={step} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
-            {step === 'pick' && <TextField label="ค้นในฐานกลาง" type="search" autoComplete="off" maxLength={100} hint="ชื่อ ตัวยา หรือเลขทะเบียนเต็ม · เป็นข้อมูลที่มากับโปรแกรม ยังไม่มีเภสัชกรตรวจ" value={typed} onChange={setTyped} error={isSearching ? undefined : wrong} />}
+            {step === 'pick' && <TextField label="ค้นในฐานกลาง" type="search" autoComplete="off" maxLength={100} hint="ชื่อ ตัวยา หรือเลขทะเบียนเต็ม · เป็นข้อมูลที่มากับโปรแกรม ยังไม่มีเภสัชกรตรวจ" value={typed} onChange={setTyped} onKeyDown={onKeyDown} error={isSearching ? undefined : wrong} />}
             {step === 'pick' && scanned && <p className="text-sm wrap-anywhere">เลขที่ยิง {scanned} · ฐานกลางค้นด้วยบาร์โค้ดไม่ได้ ค้นด้วยชื่อหรือเลขทะเบียนบนกล่อง</p>}
             <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">
               {step === 'check' ? `เลือกไว้ ${picked.length} รายการ${empty.length > 0 ? ` ยังไม่มีหน่วยฐาน ${empty.length} รายการ` : ''}`
@@ -210,7 +210,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
 
             {step === 'pick' && (
               <>
-                {notFound && <div><Button onClick={() => setOwn(startWith(q))}>พิมพ์เอง “{q}”</Button></div>}
+                {notFound && (isCode ? <p className="text-sm wrap-anywhere">{q} เป็นรหัส ไม่ใช่ชื่อ ค้นด้วยชื่อหรือเลขทะเบียนบนกล่อง</p> : <div><Button onClick={() => setOwn(startWith(q))}>พิมพ์เอง “{q}”</Button></div>)}
                 <ul className="flex flex-col gap-4 empty:hidden">
                   {found?.map((item) => {
                     const isPicked = picked.some(({ id }) => id === item.id)
