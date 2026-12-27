@@ -47,11 +47,17 @@ func lockReceiver(ctx context.Context, tx *db.Tx) (receiver, error) {
 	if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
 		return receiver{}, err
 	}
-	err := org.LockRights(ctx, tx, org.ViewCost)
-	if err != nil && !errors.Is(err, org.ErrForbidden) {
-		return receiver{}, err
+	seesCost, err := has(ctx, tx, org.ViewCost)
+	return receiver{tx.Actor(), seesCost}, err
+}
+
+// has is org.LockRights for who goes on also without the right.
+func has(ctx context.Context, tx *db.Tx, right org.Right) (bool, error) {
+	err := org.LockRights(ctx, tx, right)
+	if errors.Is(err, org.ErrForbidden) {
+		return false, nil
 	}
-	return receiver{tx.Actor(), err == nil}, nil
+	return err == nil, err
 }
 
 // receipt is one as it is saved.
@@ -59,6 +65,7 @@ type receipt struct {
 	purchasedb.ReadReceiptRow
 	details purchaseapi.GoodsReceiptDetails
 	lines   []purchasedb.ListReceiptLinesRow
+	became  []purchaseapi.GoodsReceiptPriceOutcome // of the new prices. Empty: a draft
 }
 
 func (r receipt) isDraft() bool { return r.Status == string(purchaseapi.ReceiptDraft) }
@@ -84,7 +91,8 @@ func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err e
 		out.details.Lines = append(out.details.Lines, purchaseapi.GoodsReceiptLine{ProductId: l.ProductID, UnitId: l.UnitID, UnitName: l.UnitName, UnitFactor: l.UnitFactor, BaseUnit: l.BaseUnit, Qty: l.Qty, FreeQty: l.FreeQty, UnitPrice: l.UnitPrice, LineTotal: l.LineTotal, LineDiscount: l.LineDiscount,
 			LotNo: l.LotNo, MadeOn: known(l.MadeOn), ExpiresOn: known(l.ExpiresOn)})
 	}
-	return out, nil
+	out.details.NewPrices, out.became, err = readPrices(ctx, r, id)
+	return out, err
 }
 
 // known is nil for an empty text of the database.
@@ -141,7 +149,7 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			out.Costs = &costs
 		}
 		state, err := stateOf(ctx, r, one, who)
-		out.Warnings, out.UnitChanges, out.Checks = state.Warnings, state.UnitChanges, state.Checks
+		out.Warnings, out.UnitChanges, out.Checks, out.UnitPrices, out.StalePrices, out.PriceOutcomes = state.Warnings, state.UnitChanges, state.Checks, state.UnitPrices, state.StalePrices, one.became
 		return err
 	})
 	return out, err
@@ -163,6 +171,9 @@ func stateOf(ctx context.Context, r db.Reader, one receipt, who receiver) (out p
 	v, err := reviewOf(ctx, r, one, all)
 	if err != nil {
 		return out, err
+	}
+	if one.isDraft() {
+		out.UnitPrices, out.StalePrices = v.basis.unitPrices(), v.basis.stale(one.details.NewPrices)
 	}
 	out.Checks, err = v.shown(ctx, r, who)
 	return out, err
@@ -304,7 +315,7 @@ func (s *Service) changeReceipt(ctx context.Context, who db.Actor, id int64, ver
 		if err != nil {
 			return err
 		}
-		if len(wrong) > 0 || !reflect.DeepEqual(now.details, d) { // else it is sent again, because the first answer was lost
+		if len(wrong) > 0 || !reflect.DeepEqual(now.details, inOrder(d)) { // else it is sent again, because the first answer was lost
 			if version != now.Version {
 				return errChanged
 			}
@@ -345,7 +356,10 @@ func save(ctx context.Context, tx *db.Tx, id int64, d purchaseapi.GoodsReceiptDe
 			return err
 		}
 	}
-	return q.DropReceiptLines(ctx, purchasedb.DropReceiptLinesParams{Shop: who.Shop, Receipt: id, Last: last})
+	if err := q.DropReceiptLines(ctx, purchasedb.DropReceiptLinesParams{Shop: who.Shop, Receipt: id, Last: last}); err != nil {
+		return err
+	}
+	return savePrices(ctx, tx, id, d.NewPrices)
 }
 
 func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, version int32) error {
@@ -375,11 +389,15 @@ func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, ve
 
 // confirmReceipt takes the goods into stock in one transaction. Locks: the device, the receipt, its supplier, its products,
 // and then the stock. The supplier, so that of two receipts of one bill the second sees the first. The stock before the
-// checks, so that of two receipts of one product the second is compared with the first.
+// checks, so that of two receipts of one product the second is compared with the first, and sees the prices that it set.
 func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in purchaseapi.GoodsReceiptConfirm) (out purchaseapi.GoodsReceiptConfirmed, err error) {
 	var refusal error // with something written that has to stay
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		me, err := lockReceiver(ctx, tx)
+		if err != nil {
+			return err
+		}
+		setsPrices, err := has(ctx, tx, org.EditPrices)
 		if err != nil {
 			return err
 		}
@@ -400,7 +418,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			return err
 		}
 		if out.IsAgain = again; again {
-			out.ReceiptNo = *now.ReceiptNo
+			out.ReceiptNo, out.PriceOutcomes = *now.ReceiptNo, now.became
 			return nil
 		}
 		units, wrong, err := namesIn(ctx, tx, now.details)
@@ -430,6 +448,9 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err != nil {
 			return err
 		}
+		if stale := checks.basis.stale(now.details.NewPrices); len(stale) > 0 {
+			return otherPrices(now.details, stale)
+		}
 		// Nothing that a person can cause may refuse after this: put it before.
 		if refusal, err = checks.settle(ctx, tx, me); err != nil || refusal != nil {
 			return err
@@ -447,6 +468,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			goods = append(goods, stock.Receipt{Ref: fmt.Sprintf("purchase.goods_receipt_line:%d", l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
 				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
 		}
+		var asks []catalog.Retail
+		if out.PriceOutcomes, asks, err = settlePrices(ctx, tx, id, now.details.NewPrices, setsPrices); err != nil {
+			return err
+		}
 		if out.ReceiptNo, err = q.ConfirmReceipt(ctx, purchasedb.ConfirmReceiptParams{Shop: who.Shop, ID: id, Device: device, VatRegistered: checks.vat.Registered, VatRate: rateOf(now.details, checks.vat), By: who.Staff}); err != nil {
 			return err
 		}
@@ -454,7 +479,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if slices.ContainsFunc(lots, func(l stock.Received) bool { return l.Again }) {
 			return errors.New("purchase: a line of a draft is in stock already")
 		}
-		return err
+		if err != nil || len(asks) == 0 {
+			return err
+		}
+		return catalog.SetRetail(ctx, tx, checks.basis.at, asks)
 	})
 	if err == nil && refusal != nil {
 		return purchaseapi.GoodsReceiptConfirmed{}, refusal
@@ -480,6 +508,11 @@ func namesIn(ctx context.Context, tx *db.Tx, d purchaseapi.GoodsReceiptDetails) 
 			unknown = append(unknown, lineField(i, "productId", "ไม่พบสินค้านี้"))
 		} else if l.UnitId != nil && !slices.ContainsFunc(all, func(u catalog.Unit) bool { return u.Product == l.ProductId && u.ID == *l.UnitId }) {
 			unknown = append(unknown, lineField(i, "unitId", "ไม่พบหน่วยนี้ในสินค้านี้"))
+		}
+	}
+	for i, p := range d.NewPrices {
+		if !slices.ContainsFunc(all, func(u catalog.Unit) bool { return u.Product == p.ProductId && u.ID == p.UnitId }) {
+			unknown = append(unknown, priceField(i, "unitId", "ไม่พบหน่วยนี้ในสินค้าของใบนี้"))
 		}
 	}
 	return all, unknown, nil
@@ -599,5 +632,5 @@ func cleanReceipt(d *purchaseapi.GoodsReceiptDetails) (wrong []problem.Field) {
 		day(at+"madeOn", l.MadeOn)
 		day(at+"expiresOn", l.ExpiresOn)
 	}
-	return wrong
+	return append(wrong, cleanPrices(d)...)
 }

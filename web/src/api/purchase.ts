@@ -1637,7 +1637,7 @@ export const getConfirmGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty: nothing came in, read the receipt again and show unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. The new prices hold from the same moment when the caller has the right edit-prices, and else they are proposed: priceOutcomes says which
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const confirmGoodsReceipt = async (id: number,
@@ -1698,7 +1698,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ConfirmGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptConfirm}
 
     /**
- * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours
+ * The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty: nothing came in, read the receipt again and show unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. The new prices hold from the same moment when the caller has the right edit-prices, and else they are proposed: priceOutcomes says which
  * @summary Take the goods of a draft into stock. Nothing in it changes after that
  */
 export const useConfirmGoodsReceipt = <TError = ProblemResponse,

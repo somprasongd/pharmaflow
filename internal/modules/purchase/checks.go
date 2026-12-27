@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -37,6 +38,7 @@ type basis struct {
 	before []purchasedb.ReceivedBeforeRow
 	units  []catalog.Unit
 	prices []catalog.Retail
+	at     time.Time // when the shop asked those
 	vat    org.VAT
 	times  org.UnusualTimes
 }
@@ -46,7 +48,7 @@ func basisOf(ctx context.Context, r db.Reader, products []int64, units []catalog
 	if b.before, err = purchasedb.New(r).ReceivedBefore(ctx, purchasedb.ReceivedBeforeParams{Shop: r.Actor().Shop, Products: products}); err != nil {
 		return b, err
 	}
-	if b.prices, err = catalog.RetailOf(ctx, r, units); err != nil {
+	if b.prices, b.at, err = catalog.RetailOf(ctx, r, units); err != nil {
 		return b, err
 	}
 	b.times, err = org.UnusualTimesOf(ctx, r)
@@ -114,6 +116,7 @@ func inBase(l purchaseapi.GoodsReceiptLine) (qty int64, known bool) {
 // divided. That fits in int64: a cost is up to 2e9 satang and a line up to 1e6 of the base unit, one receipt has up to 200
 // lines, and nothing is multiplied by more than 20.
 func (b basis) checksOf(d purchaseapi.GoodsReceiptDetails) (bill checked, lines []checked) {
+	b.prices = b.wanted(d.NewPrices)
 	for i, cost := range costsOf(d, b.vat) {
 		lines = append(lines, b.line(d, d.Lines[i], cost))
 	}
@@ -135,7 +138,7 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 		c.rows[0], c.rows[1], c.compared.MostQty = last.LastID, last.MostID, &last.MostQty
 	}
 	if price != nil {
-		c.rows[2], c.compared.PriceSatang, c.compared.PriceFactor = price.ID, &price.Satang, &price.Unit.Factor
+		c.rows[2] = price.ID
 	}
 	isBefore := last.LastQty > 0 && last.IsCostKnown
 	if isBefore {
@@ -144,17 +147,27 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 	qty, isCounted := inBase(l)
 	// What only came free has no cost to compare. More than a lot may hold cannot be confirmed anyway.
 	hasCost := isCounted && qty > 0 && qty <= mostInStock && cost != nil && (*l.Qty > 0 || *cost > 0)
-	now, then, asks, pays := int64(0), int64(0), int64(0), int64(0)
+	now, then, isPriceOdd := int64(0), int64(0), false
 	if hasCost {
 		both := new(big.Int).GCD(nil, nil, big.NewInt(*cost), big.NewInt(qty)).Int64()
 		c.unitCost = fmt.Sprintf("%d/%d", *cost/both, qty/both)
 		now, then = *cost*last.LastQty, last.LastCost*qty
-		if price != nil {
-			asks, pays = price.Satang*qty, *cost*int64(price.Unit.Factor)
+		isOdd := func(p catalog.Retail) bool {
+			asks, pays := p.Satang*qty, *cost*int64(p.Unit.Factor)
+			return asks >= b.times.Markup*pays || pays >= b.times.Loss*asks
+		}
+		isPriceOdd = price != nil && isOdd(*price)
+		for i, p := range b.prices { // somebody typed a new one for another unit just now, and it may be wrong too
+			if !isPriceOdd && isNew(p) && p.Unit.Product == l.ProductId && isOdd(p) {
+				price, isPriceOdd = &b.prices[i], true
+			}
 		}
 	}
+	if price != nil {
+		c.compared.PriceSatang, c.compared.PriceFactor = &price.Satang, &price.Unit.Factor
+	}
 	c.add(purchaseapi.CheckCost, hasCost && isBefore, now != then && (now >= b.times.Cost*then || then >= b.times.Cost*now))
-	c.add(purchaseapi.CheckPrice, hasCost && price != nil, asks >= b.times.Markup*pays || pays >= b.times.Loss*asks)
+	c.add(purchaseapi.CheckPrice, hasCost && price != nil, isPriceOdd)
 
 	all := int64(0) // of this product, in all of its lots
 	for _, o := range d.Lines {
@@ -174,6 +187,11 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 	}
 	c.add(purchaseapi.CheckAmount, isKnown, isKnown && differ(amount, *l.LineTotal, (bought+1)/2))
 	c.seen = text(l.ProductId, l.UnitId, l.Qty, l.FreeQty, l.UnitPrice, l.LineTotal, l.LineDiscount, cost, all, c.rows)
+	for _, p := range b.prices {
+		if isNew(p) && p.Unit.Product == l.ProductId {
+			c.seen += text("", p.Unit.ID, p.Unit.Factor, p.Satang)
+		}
+	}
 	return c
 }
 
@@ -223,7 +241,8 @@ func totalOf(d purchaseapi.GoodsReceiptDetails, vat org.VAT) (sum int64, known b
 // review is what the checks of a receipt say, and who accepted what.
 type review struct {
 	receipt
-	vat      org.VAT // only of a draft
+	vat      org.VAT // only of a draft, as basis
+	basis    basis
 	bill     checked
 	lines    []checked
 	accepted []purchasedb.ListAcceptedRow
@@ -265,11 +284,10 @@ func reviewOf(ctx context.Context, r db.Reader, one receipt, units []catalog.Uni
 	if out.vat, err = org.VATOf(ctx, r); err != nil {
 		return out, err
 	}
-	b, err := basisOf(ctx, r, products, units, out.vat)
-	if err != nil {
+	if out.basis, err = basisOf(ctx, r, products, units, out.vat); err != nil {
 		return out, err
 	}
-	out.bill, out.lines = b.checksOf(one.details)
+	out.bill, out.lines = out.basis.checksOf(one.details)
 	return out, nil
 }
 

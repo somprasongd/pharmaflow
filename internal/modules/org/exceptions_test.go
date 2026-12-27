@@ -16,7 +16,7 @@ var notInTrace = map[string]string{
 	"catalog.product_unit":       "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.product_barcode":    "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.shop_product":       "the page has no kind for products yet. No save has it together with a row of another table. The job with the page of products adds it (#27)",
-	"catalog.product_price":      "the page has no kind for prices yet, and the history of the prices of a product has who and when. No save has it together with a row of another table",
+	"catalog.product_price":      "the page has no kind for prices yet, and the history of the prices of a product has who and when. Only a save that confirms a receipt has it together with rows of other tables, and the page shows none of those",
 
 	"purchase.supplier":         "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
@@ -27,6 +27,8 @@ var notInTrace = map[string]string{
 	"purchase.goods_receipt_accepted": "as purchase.goods_receipt: which check was unusual says something about costs. No save has it together with a row of another table that the page shows",
 
 	"purchase.goods_receipt_told": "as purchase.goods_receipt_accepted",
+
+	"purchase.goods_receipt_price": "as purchase.goods_receipt, and no save has it without a row of that table",
 
 	"stock.lot": "it has the cost, which only who may see costs gets. Nothing changes a lot yet: the job that does (STK-11) decides what the page shows to whom",
 

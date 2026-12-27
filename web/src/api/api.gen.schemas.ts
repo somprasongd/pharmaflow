@@ -1649,6 +1649,24 @@ export interface GoodsReceiptLine {
 }
 
 /**
+ * A new retail price for one of a unit in use of a product in lines, not only of the unit that came. unitName, unitFactor, baseUnit and seenSatang say what the screen showed when it was typed, and never what is now: see stalePrices
+ */
+export interface GoodsReceiptNewPrice {
+  productId: number;
+  unitId: number;
+  unitName: string;
+  unitFactor: number;
+  baseUnit: string;
+  /**
+     * What the shop asked then, from unitPrices. Null: it had no price
+     * @nullable
+     */
+  seenSatang: number | null;
+  /** From 1 to 100000000 */
+  priceSatang: number;
+}
+
+/**
  * Null: not known. Money is in satang, up to 1000000000. A discount of 0 says that there is none, and one that is null makes the costs unknown
  */
 export interface GoodsReceiptDetails {
@@ -1687,6 +1705,38 @@ export interface GoodsReceiptDetails {
   billTotal: number | null;
   /** @maxItems 200 */
   lines: GoodsReceiptLine[];
+  /**
+     * What the shop is to ask once the receipt is confirmed. A draft changes no price. One for a unit, in any order. Not there: none, so a save without it takes away what was there
+     * @maxItems 200
+     */
+  newPrices?: GoodsReceiptNewPrice[];
+}
+
+export interface GoodsReceiptUnitPrice {
+  productId: number;
+  unit: GoodsReceiptUnit;
+  /**
+     * What the shop asks everybody for one of it now. Null: it has no price
+     * @nullable
+     */
+  priceSatang: number | null;
+}
+
+/**
+ * set: the shop asks it since the receipt was confirmed. same: it asked that already. proposed: who confirmed may not set prices, so the shop asks what it asked before, and nobody decided about the new price yet. Say so
+ */
+export type GoodsReceiptPriceResult = typeof GoodsReceiptPriceResult[keyof typeof GoodsReceiptPriceResult];
+
+
+export const GoodsReceiptPriceResult = {
+  PriceSet: 'set',
+  PriceSame: 'same',
+  PriceProposed: 'proposed',
+} as const;
+
+export interface GoodsReceiptPriceOutcome {
+  unitId: number;
+  outcome: GoodsReceiptPriceResult;
 }
 
 export interface GoodsReceiptStart {
@@ -1813,6 +1863,10 @@ export interface GoodsReceiptState {
   warnings: GoodsReceiptWarnings;
   unitChanges: GoodsReceiptUnitChange[];
   checks: GoodsReceiptChecks;
+  /** Of a draft: every unit in use of its products. Not there: none */
+  unitPrices?: GoodsReceiptUnitPrice[];
+  /** Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none */
+  stalePrices?: number[];
 }
 
 export interface GoodsReceiptStarted {
@@ -1877,6 +1931,12 @@ export interface GoodsReceipt {
   /** Never of one that is confirmed */
   unitChanges: GoodsReceiptUnitChange[];
   checks: GoodsReceiptChecks;
+  /** Of a draft: every unit in use of its products. Not there: none */
+  unitPrices?: GoodsReceiptUnitPrice[];
+  /** Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none */
+  stalePrices?: number[];
+  /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
+  priceOutcomes?: GoodsReceiptPriceOutcome[];
 }
 
 export interface GoodsReceiptConfirmed {
@@ -1884,6 +1944,8 @@ export interface GoodsReceiptConfirmed {
   /** true: it was confirmed before, and this request changed nothing */
   isAgain: boolean;
   warnings: GoodsReceiptWarnings;
+  /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
+  priceOutcomes?: GoodsReceiptPriceOutcome[];
 }
 
 export interface GoodsReceiptPage {

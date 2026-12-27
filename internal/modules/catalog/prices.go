@@ -158,51 +158,13 @@ func (s *Service) savePrice(ctx context.Context, who db.Actor, product, unit int
 		if err := q.LockProduct(ctx, product); err != nil { // so nobody gives the unit another factor meanwhile
 			return err
 		}
-		inUse, err := unitsOf(ctx, q, product)
-		if err != nil {
-			return err
-		} else if !slices.ContainsFunc(inUse, func(u catalogdb.ListUnitsRow) bool { return u.ID == unit }) {
-			return errNoUnit
-		} else if in.seen != nil && !in.seen.is(unit, inUse) {
-			return errChanged
-		}
 		now, err := q.Clock(ctx)
 		if err != nil {
 			return err
 		}
-		rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: who.Shop, Units: []int64{unit}, At: now})
-		if err != nil {
+		row, err := nextPrice(ctx, q, who, product, unit, now, in)
+		if err != nil || row == nil {
 			return err
-		}
-		all := prices(rows)
-		next := catalogdb.PricesFromRow{ProductUnitID: unit, PriceType: string(in.kind), MinQty: in.minQty, PriceSatang: in.satang, IsTotal: in.isTotal, IsCancelled: in.cancel, StartsAt: now}
-		is := all.at(now.Time) // what it is compared with
-		if in.startsAt != nil {
-			next.StartsAt = pgtype.Timestamptz{Time: in.startsAt.Truncate(time.Microsecond), Valid: true} // as the database keeps it
-			is = slices.DeleteFunc(slices.Clone(all), func(p catalogdb.PricesFromRow) bool { return !p.StartsAt.Time.Equal(next.StartsAt.Time) })
-		}
-		var there *catalogdb.PricesFromRow
-		if i := slices.IndexFunc(is, func(p catalogdb.PricesFromRow) bool { return samePrice(p, next) }); i >= 0 {
-			there = &is[i]
-		}
-		switch {
-		case there != nil && there.IsCancelled == in.cancel && there.IsTotal == in.isTotal && reflect.DeepEqual(there.PriceSatang, in.satang),
-			there == nil && in.startsAt == nil && in.satang == nil:
-			return nil
-		}
-		last, err := q.LastPrices(ctx, catalogdb.LastPricesParams{Shop: who.Shop, Units: []int64{unit}})
-		if err != nil {
-			return err
-		}
-		switch t := next.StartsAt.Time; {
-		case versionOf(last, unit) != in.version, in.seen != nil && all.beganSince(in.seen.at, now.Time):
-			return errChanged
-		case in.startsAt != nil && (!t.After(now.Time) || t.After(now.Time.AddDate(1, 0, 0))):
-			return problem.Wrong(problem.Field{Name: "startsAt", Message: "ใส่เวลาหลังจากตอนนี้ ไม่เกิน 1 ปี"})
-		case in.cancel && (there == nil || there.IsCancelled):
-			return errNoPrice
-		case all.with(next).tooManySteps(now.Time):
-			return problem.Wrong(problem.Field{Name: "minQty", Message: "หน่วยหนึ่งมีราคาตามจำนวนพร้อมกันได้ไม่เกิน 5 ขั้น รวมที่ตั้งไว้ล่วงหน้า"})
 		}
 		action := priceSet
 		if in.cancel {
@@ -213,9 +175,94 @@ func (s *Service) savePrice(ctx context.Context, who db.Actor, product, unit int
 		if err := audit.Do(ctx, tx, action, ""); err != nil {
 			return err
 		}
-		return q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: unit, PriceType: next.PriceType, MinQty: next.MinQty, PriceSatang: next.PriceSatang, IsTotal: next.IsTotal, IsCancelled: next.IsCancelled,
-			StartsAt: next.StartsAt, By: who.Staff})
+		return q.AddPrice(ctx, *row)
 	})
+}
+
+// nextPrice is the row that makes a change true from now on, or nil when it is so already. It has the rules of every price
+// that somebody sets, wherever they do. The caller locked the product before it asked for the time.
+func nextPrice(ctx context.Context, q *catalogdb.Queries, who db.Actor, product, unit int64, now pgtype.Timestamptz, in wantedPrice) (*catalogdb.AddPriceParams, error) {
+	inUse, err := unitsOf(ctx, q, product)
+	if err != nil {
+		return nil, err
+	} else if !slices.ContainsFunc(inUse, func(u catalogdb.ListUnitsRow) bool { return u.ID == unit }) {
+		return nil, errNoUnit
+	} else if in.seen != nil && !in.seen.is(unit, inUse) {
+		return nil, errChanged
+	}
+	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: who.Shop, Units: []int64{unit}, At: now})
+	if err != nil {
+		return nil, err
+	}
+	all := prices(rows)
+	next := catalogdb.PricesFromRow{ProductUnitID: unit, PriceType: string(in.kind), MinQty: in.minQty, PriceSatang: in.satang, IsTotal: in.isTotal, IsCancelled: in.cancel, StartsAt: now}
+	is := all.at(now.Time) // what it is compared with
+	if in.startsAt != nil {
+		next.StartsAt = pgtype.Timestamptz{Time: in.startsAt.Truncate(time.Microsecond), Valid: true} // as the database keeps it
+		is = slices.DeleteFunc(slices.Clone(all), func(p catalogdb.PricesFromRow) bool { return !p.StartsAt.Time.Equal(next.StartsAt.Time) })
+	}
+	var there *catalogdb.PricesFromRow
+	if i := slices.IndexFunc(is, func(p catalogdb.PricesFromRow) bool { return samePrice(p, next) }); i >= 0 {
+		there = &is[i]
+	}
+	switch {
+	case there != nil && there.IsCancelled == in.cancel && there.IsTotal == in.isTotal && reflect.DeepEqual(there.PriceSatang, in.satang),
+		there == nil && in.startsAt == nil && in.satang == nil:
+		return nil, nil
+	}
+	last, err := q.LastPrices(ctx, catalogdb.LastPricesParams{Shop: who.Shop, Units: []int64{unit}})
+	if err != nil {
+		return nil, err
+	}
+	switch t := next.StartsAt.Time; {
+	case versionOf(last, unit) != in.version, in.seen != nil && all.beganSince(in.seen.at, now.Time):
+		return nil, errChanged
+	case in.startsAt != nil && (!t.After(now.Time) || t.After(now.Time.AddDate(1, 0, 0))):
+		return nil, problem.Wrong(problem.Field{Name: "startsAt", Message: "ใส่เวลาหลังจากตอนนี้ ไม่เกิน 1 ปี"})
+	case in.cancel && (there == nil || there.IsCancelled):
+		return nil, errNoPrice
+	case all.with(next).tooManySteps(now.Time):
+		return nil, problem.Wrong(problem.Field{Name: "minQty", Message: "หน่วยหนึ่งมีราคาตามจำนวนพร้อมกันได้ไม่เกิน 5 ขั้น รวมที่ตั้งไว้ล่วงหน้า"})
+	}
+	return &catalogdb.AddPriceParams{Unit: unit, PriceType: next.PriceType, MinQty: next.MinQty, PriceSatang: next.PriceSatang, IsTotal: next.IsTotal, IsCancelled: next.IsCancelled,
+		StartsAt: next.StartsAt, By: who.Staff}, nil
+}
+
+// WrongRetail says what is wrong with a retail price for one of a unit, or nothing.
+func WrongRetail(satang int64) string {
+	for _, field := range (wantedPrice{kind: catalogapi.PriceRetail, minQty: 1, satang: &satang}).wrong() {
+		return field.Message
+	}
+	return ""
+}
+
+// SetRetail sets what the shop asks for one of each of these units, as savePrice does. The caller called
+// KeepUnits, so savePrice waits, and then took a lock that only one of those who call SetRetail for a product has at a
+// time. After both RetailOf gave at, so nothing began that the caller did not compare. It says with audit.Do what it does.
+func SetRetail(ctx context.Context, tx *db.Tx, at time.Time, wanted []Retail) error {
+	if err := org.LockRights(ctx, tx, org.EditPrices); err != nil {
+		return err
+	}
+	q, who, ids := catalogdb.New(tx), tx.Actor(), make([]int64, len(wanted))
+	for i, w := range wanted {
+		ids[i] = w.Unit.ID
+	}
+	last, err := q.LastPrices(ctx, catalogdb.LastPricesParams{Shop: who.Shop, Units: ids})
+	if err != nil {
+		return err
+	}
+	for _, w := range wanted {
+		row, err := nextPrice(ctx, q, who, w.Unit.Product, w.Unit.ID, pgtype.Timestamptz{Time: at, Valid: true}, wantedPrice{version: versionOf(last, w.Unit.ID), kind: catalogapi.PriceRetail, minQty: 1, satang: &w.Satang})
+		if err != nil {
+			return err
+		} else if row == nil {
+			continue
+		}
+		if err := q.AddPrice(ctx, *row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unitsOf are the units in use of a product that the group has.
@@ -329,19 +376,19 @@ type Retail struct {
 }
 
 // RetailOf gives what the shop of the transaction asks now for those of these units that are in use, the smallest unit
-// first. One without a price is not there.
-func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, err error) {
+// first, and when that was. One without a price is not there.
+func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, at time.Time, err error) {
 	ids, q := make([]int64, len(units)), catalogdb.New(r)
 	for i, u := range units {
 		ids[i] = u.ID
 	}
 	now, err := q.Clock(ctx)
 	if err != nil {
-		return nil, err
+		return nil, at, err
 	}
 	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: r.Actor().Shop, Units: ids, At: now})
 	if err != nil {
-		return nil, err
+		return nil, at, err
 	}
 	for _, p := range prices(rows).at(now.Time) {
 		if u := units[slices.Index(ids, p.ProductUnitID)]; p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && !u.IsRetired {
@@ -351,7 +398,7 @@ func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, err
 	slices.SortFunc(all, func(a, b Retail) int {
 		return cmp.Or(cmp.Compare(a.Unit.Factor, b.Unit.Factor), cmp.Compare(a.Unit.ID, b.Unit.ID))
 	})
-	return all, nil
+	return all, now.Time, nil
 }
 
 // productPrices is what the page with the prices of a product shows, also a unit without any.
