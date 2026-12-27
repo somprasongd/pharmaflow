@@ -188,13 +188,19 @@ func TestLotsOfASale(t *testing.T) {
 		{"one that expired, and there are too few", pieces(2, 3, 1, 3), "expired_when_sold, lot_short"},
 		{"and nothing is left of it", pieces(2, 1, 1, 1), "lot_short, expired_when_sold"},
 		{"one without a known day", pieces(2, 1, 2, 1), "lot_day_unknown"},
-		{"nor of something that is not for the body", pieces(1, 1, 6, 1), ""},
+		{"nor of something for the house", pieces(1, 1, 6, 1), ""},
 		{"one that came after the sale", pieces(2, 1, 3, 1), "lot_received_since"},
 		{"both, as the server chose", pieces(2, 6), "lot_received_since, lot_day_unknown"},
 		{"what is left has expired or is kept apart", pieces(1, 5), "short, short_some_expired, short_some_held"},
 		{"one that is kept apart", pieces(1, 1, 5, 1), "lot_held"},
 		{"one of another product", pieces(1, 1, 1, 1), "lot_of_another_product"},
+		{"a medical supply without a known day", pieces(2, 1, 2, 1), "lot_day_unknown"},
 	} {
+		if i == 9 {
+			if err := dbtest.Exec(t, s.pool, "update catalog.product set kind = 'medical_supply' where id = 2"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		s.record(t, till, byte(i+1), sold(one.line))
 		equal(t, "BIL-01/S42 "+one.what, s.rows(t, fmt.Sprintf("select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '%02x000000-0000-0000-0000-000000000000' and why <> 'bill_no_used' order by c.id", i+1)), one.want)
 	}
