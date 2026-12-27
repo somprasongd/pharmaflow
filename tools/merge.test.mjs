@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { leftToTick, questions, resultOfMain } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { closedBy, openIn, reportOf, review, writeBrief } from './review.mjs'
+import { closedBy, oddLines, openIn, reportOf, review, writeBrief } from './review.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
   const w = work(t)
@@ -50,6 +50,60 @@ test('merge/S2 only a clear last line is a result', () => {
   assert.equal(openIn(passed), 0)
   assert.equal(openIn('**สรุป: ต้องแก้ 3 · จดไว้ 0**\r\n\r\n'), 3)
   for (const text of [undefined, '', 'ผ่าน', 'สรุป: ต้องแก้ 0 · จดไว้ 0\nแต่ยังไม่จบ', 'ไม่ได้สรุป: ต้องแก้ 0 · จดไว้ 0', 'สรุป: ต้องแก้ 0 · จดไว้ 0 แต่ดูไม่ครบ', 'สรุป: ต้องแก้ - · จดไว้ 0']) assert.equal(openIn(text), undefined, text)
+})
+
+test('merge/S16 a finding in another form is not passed over', async (t) => {
+  const w = await ready(t)
+  const forms = ['[ต้องแก้] a.go:12 ผิด', '**[ต้องแก้]** ยอดผิด', '> ต้องแก้ 1: a.go:12 ผิด', '1. ต้องแก้ 1: ผิด', '1. ต้องแก้ a.go:12', '- [ต้องแก้ 1] ผิด', '**ต้องแก้** `a.go:12` ผิด', '- **ต้องแก้ 1** — ผิด',
+    '| ต้องแก้ 1 | ผิด |', '| 1 | ต้องแก้ | a.go:12 | ผิด |', '| a.go:12 | ต้องแก้ | ผิด |', '| **ต้องแก้** | ผิด | a.go:12 |', 'ต้องแก้: tools/a b.mjs:12 ผิด', 'ต้องแก้ 1 : ผิด', 'ต้องแก้ ๑: ผิด', 'ต้องแก้ข้อ 1: ผิด', 'ต้องแก้ 1. ผิด', '+ ต้องแก้ 1: ผิด', '[ต้องแก้] ไม่มีการตรวจสิทธิ์']
+  for (const form of forms) assert.deepEqual(oddLines(`# ผล\n\n${form}\n${passed}`), [3], form)
+  const said = ['ต้องแก้ 1 ปิดแล้ว', '- ต้องแก้ 1 ปิดแล้ว: ดู a.go:12', '**ต้องแก้ 1** ปิดแล้ว', 'ต้องแก้ 1, 2 และ 3 ของรอบก่อนปิดแล้ว', 'ต้องแก้ 2 ข้อของรอบก่อนปิดแล้ว', '| ต้องแก้ 1 | a.go:12 | ปิดแล้ว |', '| ต้องแก้ | จดไว้ |', '| ต้องแก้ | 0 |', '## ต้องแก้', '**ต้องแก้:** ไม่มี', '[ต้องแก้] ไม่มี', 'ข้อ [ต้องแก้] ของรอบก่อน: a.go:12 ปิดแล้ว', 'ปิดแล้ว: ต้องแก้ 1: a.go:12', 'สรุป: ต้องแก้ 0 · จดไว้ 2', 'ต้องแก้ <เลข>: คือรูปแบบ']
+  for (const line of [...said, 'ต้องแก้ 1: a.go:12 ผิด', '- **ต้องแก้ 1:** a.go:12']) assert.deepEqual(oddLines(line), [], line)
+  w.reviewed(`${forms[0]}\n\n${forms[2]}\n${passed}`, ['security-reviewer'])
+  await stopped(w, /:\nsecurity-reviewer: รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1, 3 .*"ต้องแก้ <เลข>: ".* ใน \.verify/)
+  w.reviewed(`${said.join('\n')}\n${passed}`)
+  await w.merge()
+})
+
+test('merge/S15 an issue that people still have to check stays open', async (t) => {
+  const w = await ready(t)
+  const labels = { 5: ['bug'], 6: ['bug', 'needs-pharmacist'], 7: ['Needs-Hardware'], 8: [] }
+  const read = []
+  w.github.issue = (args) => { read.push(args[2]); return JSON.stringify({ labels: (labels[args[2]] ?? assert.fail('no such issue')).map((name) => ({ name })) }) }
+  const say = (text, title = 'Add sale') => w.write('.verify/pr.md', `${title}\n\nWhat it does\n${text}\n`)
+  // Nothing is sent, and GitHub is only asked about issues.
+  const stops = async (why) => {
+    w.calls.length = 0
+    await assert.rejects(w.merge(), why)
+    assert.equal(w.onGitHub('work'), '')
+    assert.ok(w.calls.every((c) => c === 'issue'), w.calls.join())
+  }
+  // A report about the claims comes first, so this is the text that the reviewers were told about.
+  const told = (...text) => { say(...text); w.reviewed() }
+  told('Closes #5 and closes #6')
+  await stops((e) => /#6 .*needs-pharmacist/.test(e.message) && /Part of #6/.test(e.message) && !e.message.includes('#5'))
+  told('Closes https://github.com/somprasongd/pharmaflow/issues/7')
+  await stops(/#7 .*needs-hardware/i)
+  told('', 'Fix #7')
+  await stops(/#7 .*needs-hardware/i)
+  told('Closes #9')
+  await stops(/ป้ายของ issue #9 ไม่ได้: .*no such issue/)
+  for (const answer of ['no', '{}', '{"labels":[{}]}', 'null']) {
+    const { issue } = w.github
+    w.github.issue = () => answer
+    await stops(/ป้ายของ issue #9 ไม่ได้: /)
+    w.github.issue = issue
+  }
+  read.length = 0
+  told('Closes #5\nPart of #6')
+  await w.merge()
+  assert.deepEqual(read, ['5', '5', '6'], 'the labels, and after the merge the boxes')
+
+  const c = await ready(t)
+  c.github.issue = w.github.issue
+  c.git('commit', '--quiet', '--amend', '--message', 'Add sale\n\nResolves #6')
+  await assert.rejects(c.merge(), /#6 .*needs-pharmacist/)
+  assert.equal(c.onGitHub('work'), '')
 })
 
 test('merge/S12 a report counts when its reviewer has closed it', async (t) => {
@@ -224,6 +278,7 @@ test('merge/S11 what the PR says is done is what the reviewers were told', async
   for (const who of ['code-review', 'security-reviewer']) utimesSync(join(w.root, reportOf(review(w.root), who)), new Date(1000), new Date(1000))
   await stopped(w, /code-review: .*เปลี่ยนหลังเขียนผล/)
   w.reviewed()
+  w.github.issue = () => '{"labels":[]}'
   // The same brief again changes nothing.
   writeBrief(w.root, review(w.root))
   await w.merge()

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { boxesOf, soon } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { boxesIn, briefed, callersIn, closedBy, closesIn, closing, issuesIn, openIn, plain, pointLines, reportOf, review } from './review.mjs'
+import { briefed, callersIn, closedBy, closesIn, closing, issuesIn, oddLines, openIn, plain, pointLines, pointsOfIssue, reportOf, review } from './review.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
@@ -31,7 +31,7 @@ function earlier(root, work) {
   return files.filter(([, tree, base]) => same.get(tree + base)).map(([file, tree, base, who]) => ({ file: `.verify/${file}`, tree, base, who, ...resultIn(read(join(root, '.verify', file)), who) }))
 }
 
-const resultIn = (report, who) => ({ open: openIn(report), lines: pointLines(report), closed: closedBy(report, who) })
+const resultIn = (report, who) => ({ open: openIn(report), lines: pointLines(report), odd: oddLines(report), closed: closedBy(report, who) })
 
 // Whether this reviewer is done. Without a report about this code the newest one about the same work counts,
 // if main changed nothing since then that the work changes, uses or is used by.
@@ -43,9 +43,9 @@ function standing(root, work, who, before) {
   const reports = report === undefined ? newest : [{ file, tree: work.tree, ...resultIn(report, who) }]
   const waits = reports.find((r) => !r.closed)
   if (waits) return { problem: `ผู้รีวิวยังตรวจทานไม่จบ ${waits.file} ไม่มีบรรทัดสุดท้าย "${closing(who)}" ให้รอ ${who} ตรวจทานทั้งไฟล์แล้วใส่เอง ห้ามใส่แทน` }
-  const bad = reports.find((r) => r.open !== 0 || r.lines)
+  const bad = reports.find((r) => r.open !== 0 || r.lines || r.odd.length)
   if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
-  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
+  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " และของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>"`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
   return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
@@ -201,11 +201,29 @@ export function resultOfMain(gh) {
   return conclusion === 'success' ? `ผลตรวจล่าสุดของ main ผ่าน: ${which}${running}` : `เตือน: ผลตรวจล่าสุดของ main ไม่ผ่าน (${conclusion}): ${which}${running}\nmerge ต่อได้ แต่ต้องมีคนแก้ main`
 }
 
+// People still have to look at what these are about, and that is written in the issue (ADR 0035).
+const needsPeople = ['needs-pharmacist', 'needs-hardware']
+
+/** Refuses when a merge of this text would close an issue that has to stay open. GitHub reads the commits too. */
+function staysOpen(text, gh) {
+  const wrong = closesIn(text).flatMap((issue) => {
+    let labels
+    try {
+      labels = JSON.parse(gh(['issue', 'view', issue, '--json', 'labels'], soon)).labels.map(({ name }) => name.toLowerCase())
+    } catch (e) {
+      refuse(`อ่านป้ายของ issue #${issue} ไม่ได้: ${plain(e.stderr || e.message)}\nงานนี้จะปิด issue นั้น จึงต้องรู้ก่อนว่าติดป้าย ${needsPeople.join(' หรือ ')} หรือไม่`)
+    }
+    const found = needsPeople.filter((name) => labels.includes(name))
+    return found.length ? [`- #${issue} ติดป้าย ${found.join(' และ ')} ให้ใช้ Part of #${issue}`] : []
+  })
+  if (wrong.length) refuse(`งานนี้จะปิด issue ที่ยังต้องมีบันทึกการตรวจก่อนปิด ให้แก้ใน .verify/pr.md และข้อความ commit:\n${wrong.join('\n')}`)
+}
+
 /** The boxes that the PR says are done and the issue does not. Nobody ticks them here. */
 export function leftToTick(body, gh) {
   const issues = issuesIn(body)
   if (!issues.length) return 'ไม่รู้ว่าเป็นงานของ issue ใด ให้ติ๊กข้อ "เสร็จเมื่อ" เอง'
-  const done = boxesIn(body).filter((b) => b.done).map((b) => b.what)
+  const done = pointsOfIssue(body).filter((b) => b.done).map((b) => b.what)
   const found = issues.map((issue) => ({ issue, boxes: boxesOf(gh, issue) }))
   const lines = found.flatMap(({ issue, boxes }) => {
     if (!boxes) return [`อ่าน issue #${issue} ไม่ได้ ให้เทียบข้อ "เสร็จเมื่อ" เอง`]
@@ -245,6 +263,7 @@ export async function merge(root, options) {
   // Commits, their messages and what the PR will say all become public now.
   const head = git(root, ['rev-parse', 'HEAD'])
   const body = describe(text, work, receiptFor(root, work))
+  staysOpen(`${text.title}\n${body}\n${git(root, ['log', '--format=%B', `${work.base}..${head}`])}`, gh)
   const receipt = await passFor(root, main, [{ file: 'ข้อความ PR', at: '', text: `${text.title}\n${body}` }, { file: 'ชื่อ branch', at: '', text: branch }], does?.publishable ?? publishable)
   if (receipt?.tree !== work.tree || git(root, ['rev-parse', `${head}^{tree}`]) !== work.tree) refuse('โค้ดเปลี่ยนระหว่างตรวจ ให้รันใหม่')
   try {

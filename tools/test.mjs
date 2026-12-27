@@ -11,10 +11,13 @@ const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
 const [name, ...some] = process.argv.slice(2)
 // go test fails on a package that it gets by name when every file in it is for another system. Of ./... it leaves those out.
 const nothingHere = '{{if not (or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles .InvalidGoFiles)}}{{join .IgnoredGoFiles ", "}}{{end}}'
-const found = some.length ? spawnSync('go', ['list', '-e', '-f', `{{.ImportPath}}: ${nothingHere}`, ...some], { cwd: root, encoding: 'utf8' }).stdout.trim().split(/\r?\n/).map((l) => l.split(/: ?/)) : []
+const list = (format, wanted, env = {}) => spawnSync('go', ['list', '-e', '-f', format, ...wanted], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } }).stdout.trim().split(/\r?\n/).filter(Boolean)
+// So they are asked for on each system where the server runs, and are then looked at by name.
+const every = some.length ? some : [...new Set(['windows', 'linux'].flatMap((GOOS) => list('{{.ImportPath}}', ['./...'], { GOOS })))]
+const found = every.length ? list(`{{.ImportPath}}: ${nothingHere}`, every).map((l) => l.split(/: ?/)) : []
 const elsewhere = found.filter(([, files]) => files)
 for (const [path, files] of elsewhere) console.log(`ข้าม แพ็กเกจ ${path} ที่เครื่องนี้ไม่มีไฟล์ให้รัน: ${files}`)
-const packages = elsewhere.length ? found.filter(([, files]) => !files).map(([path]) => path) : some.length ? some : ['./...']
+const packages = !some.length ? ['./...'] : elsewhere.length ? found.filter(([, files]) => !files).map(([path]) => path) : some
 await together([
   ...(packages.length ? [['go', ['test', '-json', ...(name ? [`-skip=^${name}$`] : []), ...packages], { env, read: goResults }]] : []),
   ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web') }]]),
