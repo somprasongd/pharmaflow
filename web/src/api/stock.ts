@@ -20,6 +20,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ExpiringLotPage,
+  ListExpiringLotsParams,
   ProblemResponse,
   ProductLots
 } from './api.gen.schemas';
@@ -169,6 +171,140 @@ export function useListLots<TData = Awaited<ReturnType<typeof listLots>>, TError
   const queryOptions = getListLotsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLots>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listExpiringLotsResponse200 = {
+  data: ExpiringLotPage
+  status: 200
+}
+
+export type listExpiringLotsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listExpiringLotsResponseSuccess = (listExpiringLotsResponse200) & {
+  headers: Headers;
+};
+export type listExpiringLotsResponseError = (listExpiringLotsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listExpiringLotsResponse = (listExpiringLotsResponseSuccess | listExpiringLotsResponseError)
+
+export const getListExpiringLotsUrl = (params: ListExpiringLotsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/expiring-lots?${stringifiedParams}` : `/api/expiring-lots`
+}
+
+/**
+ * @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
+ */
+export const listExpiringLots = async (params: ListExpiringLotsParams, options?: RequestInit): Promise<listExpiringLotsResponse> => {
+
+  const res = await fetch(getListExpiringLotsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listExpiringLotsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listExpiringLotsResponse
+}
+
+
+
+
+
+export const getListExpiringLotsQueryKey = (params?: ListExpiringLotsParams,) => {
+    const queryKey = [
+    `/api/expiring-lots`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listExpiringLots>>, ProblemResponse>;
+    }
+
+
+export const getListExpiringLotsQueryOptions = <TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListExpiringLotsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listExpiringLots>>> = ({ signal }) => listExpiringLots(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
+}
+
+export type ListExpiringLotsQueryResult = NonNullable<Awaited<ReturnType<typeof listExpiringLots>>>
+export type ListExpiringLotsQueryError = ProblemResponse
+
+
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
+export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
+ params: ListExpiringLotsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listExpiringLots>>,
+          TError,
+          Awaited<ReturnType<typeof listExpiringLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
+export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
+ params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listExpiringLots>>,
+          TError,
+          Awaited<ReturnType<typeof listExpiringLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
+export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
+ params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> }
+/** @summary The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock */
+export function useListExpiringLots<TData = Awaited<ReturnType<typeof listExpiringLots>>, TError = ProblemResponse>(
+ params: ListExpiringLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExpiringLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> } {
+
+  const queryOptions = getListExpiringLotsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listExpiringLots>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

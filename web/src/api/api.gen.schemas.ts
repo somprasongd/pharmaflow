@@ -1294,6 +1294,76 @@ export interface ProductLots {
 }
 
 /**
+ * within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
+ */
+export type ExpiryGroup = typeof ExpiryGroup[keyof typeof ExpiryGroup];
+
+
+export const ExpiryGroup = {
+  expired: 'expired',
+  within30: 'within30',
+  within60: 'within60',
+  within90: 'within90',
+  unknown: 'unknown',
+} as const;
+
+/**
+ * How many lots each group has in all
+ */
+export type ExpiringLotPageCounts = {
+  expired: number;
+  within30: number;
+  within60: number;
+  within90: number;
+  unknown: number;
+};
+
+/**
+ * Quantities are in the base unit. Null: not known
+ */
+export interface ExpiringLot {
+  id: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  /**
+     * In this shop: cabinet and shelf, such as A-2
+     * @nullable
+     */
+  storagePlace: string | null;
+  /** @nullable */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31: the last day on which it may be used
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** As in ProductLot */
+  isExpired: boolean;
+  /**
+     * From the Thai day of today to expiresOn. 0: today is the last day. Below 0: over since so many days
+     * @nullable
+     */
+  daysLeft: number | null;
+  sellable: number;
+  quarantined: number;
+  toDestroy: number;
+}
+
+export interface ExpiringLotPage {
+  /** When this was so, by the clock of the server */
+  asOf: string;
+  /** Which lots the group had. Pages with another one do not make one list, also when the counts are the same */
+  version: string;
+  /** How many lots each group has in all */
+  counts: ExpiringLotPageCounts;
+  lots: ExpiringLot[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
+/**
  * What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
  */
 export type ClassSources = typeof ClassSources[keyof typeof ClassSources];
@@ -2001,6 +2071,15 @@ export type FindCentralItemsParams = {
   /**
    * next of the answer before, with the same q
    * @maxLength 30
+   */
+  page?: string;
+};
+
+export type ListExpiringLotsParams = {
+  group: ExpiryGroup;
+  /**
+   * next of the answer before, with the same group
+   * @maxLength 40
    */
   page?: string;
 };

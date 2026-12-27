@@ -244,6 +244,11 @@ select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[
 -- name: ListNamesOf :many
 select p.id, p.trade_name, p.strength_text from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
 
+-- name: ListOnShelf :many
+select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place
+from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = any (sqlc.arg(products)::bigint[]);
+
 -- name: ListUnitsOf :many
 -- Also those that are retired.
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired

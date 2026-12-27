@@ -9,6 +9,7 @@ import { ReceiptsPage } from '@/features/purchase/receipts-page'
 import { ReceivePage } from '@/features/purchase/receive-page'
 import { SuppliersPage } from '@/features/purchase/suppliers-page'
 import { PendingPage, usePending } from '@/features/report/pending-page'
+import { LotsPage } from '@/features/stock/lots-page'
 import type { Adder } from '@/features/purchase/use-adding'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
@@ -55,6 +56,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId }: Ap
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} adder={adderFor(rights)} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
+    if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
