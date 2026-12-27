@@ -10,15 +10,15 @@ import (
 )
 
 // Made up, after more: 6 was closed, 7 is an accountant, 8 works in shop 2 only, 9 is an assistant who may not sell, 10 came in
-// July, 11 is a pharmacist and 14 an owner who may not go over a ceiling, 12 was a pharmacist until somebody took that away in
+// July, 11 is a pharmacist, 14 an owner and 15 both, who may not go over a ceiling, 12 was a pharmacist until somebody took that away in
 // July, and 13 got a right in July.
 const crew = `insert into org.staff (organization_id, name, license_no, active, created_at, updated_at) values (1, 'สมมติ หก', null, false, '2026-01-01Z', '2026-02-01Z'), (1, 'สมมติ เจ็ด', null, true, '2026-01-01Z', '2026-01-01Z'),
 		(1, 'สมมติ แปด', null, true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ เก้า', null, true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบ', null, true, '2026-07-01Z', '2026-07-01Z'),
-		(1, 'สมมติ สิบเอ็ด', 'สมมติ 11', true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบสอง', 'สมมติ 12', true, '2026-01-01Z', '2026-07-01Z'), (1, 'สมมติ สิบสาม', null, true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบสี่', null, true, '2026-01-01Z', '2026-01-01Z');
+		(1, 'สมมติ สิบเอ็ด', 'สมมติ 11', true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบสอง', 'สมมติ 12', true, '2026-01-01Z', '2026-07-01Z'), (1, 'สมมติ สิบสาม', null, true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบสี่', null, true, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ สิบห้า', 'สมมติ 15', true, '2026-01-01Z', '2026-01-01Z');
 	insert into org.staff_shop (shop_id, staff_id, role, updated_at) values (1, 6, 'assistant', '2026-01-01Z'), (1, 7, 'accountant', '2026-01-01Z'), (2, 8, 'owner', '2026-01-01Z'), (1, 9, 'assistant', '2026-01-01Z'),
-		(1, 10, 'assistant', '2026-07-01Z'), (1, 11, 'pharmacist', '2026-01-01Z'), (1, 13, 'assistant', '2026-01-01Z'), (1, 14, 'owner', '2026-01-01Z');
+		(1, 10, 'assistant', '2026-07-01Z'), (1, 11, 'pharmacist', '2026-01-01Z'), (1, 13, 'assistant', '2026-01-01Z'), (1, 14, 'owner', '2026-01-01Z'), (1, 15, 'owner', '2026-01-01Z'), (1, 15, 'pharmacist', '2026-01-01Z');
 	insert into org.staff_permission (shop_id, staff_id, permission, allowed, updated_at) values (1, 9, 'sell', false, '2026-01-01Z'), (1, 11, 'exceed-discount-limit', false, '2026-01-01Z'),
-		(1, 13, 'exceed-discount-limit', true, '2026-07-01Z'), (1, 14, 'exceed-discount-limit', false, '2026-01-01Z')`
+		(1, 13, 'exceed-discount-limit', true, '2026-07-01Z'), (1, 14, 'exceed-discount-limit', false, '2026-01-01Z'), (1, 15, 'exceed-discount-limit', false, '2026-01-01Z')`
 
 func TestWhoSoldAndWhoGave(t *testing.T) {
 	s := setup(t)
@@ -45,7 +45,7 @@ func TestWhoSoldAndWhoGave(t *testing.T) {
 	each := with(sold(set(soaps(1, 1000), 999), set(soaps(1, 1000), 900)), func(b *Bill) {
 		b.Seller, b.Lines[0].OverrideBy, b.Lines[1].OverrideBy = new(int64(1)), new(int64(3)), new(int64(4))
 	})
-	const over = "1:over_ceiling 0:over_ceiling "
+	const over, unproven, both = "1:over_ceiling 0:over_ceiling ", "1:giver_unproven 0:giver_unproven ", "1:over_ceiling 1:giver_unproven 0:over_ceiling 0:giver_unproven "
 	all := []struct {
 		what string
 		bill Bill
@@ -73,19 +73,25 @@ func TestWhoSoldAndWhoGave(t *testing.T) {
 		{"BIL-01/S36 a pharmacist sets a higher price", by(at(1001), 3, 4), "1:price_set "},
 		{"BIL-01/S36 who sold is not named twice", by(at(1001), 6, 6), "1:price_set 0:seller_closed "},
 
-		{"BIL-01/S37 an assistant sells, and a pharmacist gives 5%", by(less(50), 3, 4), ""},
-		{"BIL-01/S37 and 10% as a price", by(at(900), 3, 4), "1:price_set "},
-		{"BIL-01/S37 and more", by(less(101), 3, 4), over},
+		{"BIL-01/S37 an assistant sells, and a pharmacist gives too much", by(less(101), 3, 4), both},
 		{"BIL-01/S37 an owner sells, and an assistant gives", by(less(1), 1, 3), over},
-		{"BIL-01/S37 two who each may", two(1, 50), "1:price_set "},
-		{"BIL-01/S37 one who gives twice", two(4, 50), "1:price_set " + over},
-		{"BIL-01/S37 the second may give nothing", two(3, 1), "1:price_set " + over},
+		{"BIL-01/S37 two who each may", two(1, 50), "1:price_set " + unproven},
+		{"BIL-01/S37 one who gives twice", two(4, 50), "1:price_set " + both},
+		{"BIL-01/S37 the second may give nothing", two(3, 1), "1:price_set " + both},
 		{"BIL-01/S37 only the line of who may not", each, "1:price_set 2:price_set 1:giver_no_right " + over},
 		{"BIL-01/S37 an owner who may not go over a ceiling", by(less(1), 14, 14), over},
+		{"BIL-01/S37 a pharmacist who may not", by(less(100), 11, 11), ""},
+		{"BIL-01/S37 an owner who is a pharmacist too, and may not", by(less(100), 15, 15), ""},
+		{"BIL-01/S37 and more", by(less(101), 15, 15), over},
 
-		{"BIL-01/S38 half of it by an owner, as an assistant says", by(less(500), 3, 1), "1:giver_unproven 0:giver_unproven "},
-		{"BIL-01/S38 as a pharmacist says", by(at(899), 4, 1), "1:price_set 1:giver_unproven 0:giver_unproven "},
-		{"BIL-01/S38 what a pharmacist may give too", by(less(100), 3, 1), ""},
+		{"BIL-01/S38 half of it by an owner, as an assistant says", by(less(500), 3, 1), unproven},
+		{"BIL-01/S38 as a pharmacist says", by(less(200), 4, 1), unproven},
+		{"BIL-01/S38 as a price", by(at(899), 4, 1), "1:price_set " + unproven},
+		{"BIL-01/S38 5% by a pharmacist, as an assistant says", by(less(50), 3, 4), unproven},
+		{"BIL-01/S38 5% by an owner, as a pharmacist says, who may give that", by(less(50), 4, 1), ""},
+		{"BIL-01/S38 a pharmacist gives 10%, and says that another gave 10% more", with(two(11, 90), func(b *Bill) { b.Seller = new(int64(4)) }), "1:price_set " + unproven},
+		{"BIL-01/S38 nobody knows what the seller may give", by(less(1), 5, 1), "0:seller_changed " + unproven},
+		{"BIL-01/S38 nobody says who sold", with(less(1), func(b *Bill) { b.Seller = nil }), "0:seller_unknown " + unproven},
 		{"BIL-01/S38 the owner sells", by(less(500), 1, 1), ""},
 
 		{"BIL-01/S39 the seller was saved since", by(plain(), 5, 5), "0:seller_changed "},
@@ -169,7 +175,8 @@ func TestLotsOfASale(t *testing.T) {
 	s.receive(t, 3, 2, 5, new("2099-12-31"), nil) // came after the sale
 	s.receive(t, 4, 1, 5, new("2026-05-31"), nil)
 	s.receive(t, 5, 1, 5, new("2099-12-31"), nil) // is kept apart
-	if err := dbtest.Exec(t, s.pool, `update stock.lot set created_at = case id when 3 then timestamptz '2026-06-01T10:06:00+07:00' else '2026-01-01Z' end;
+	s.receive(t, 6, 1, 5, nil, nil)
+	if err := dbtest.Exec(t, s.pool, `update catalog.product set kind = 'food' where id = 2; update stock.lot set created_at = case id when 3 then timestamptz '2026-06-01T10:06:00+07:00' else '2026-01-01Z' end;
 		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 5, 'sellable', -5, 'quarantine_in', 'made.up:1', 'สมมติ'), (1, 5, 'quarantined', 5, 'quarantine_in', 'made.up:1', 'สมมติ')`); err != nil {
 		t.Fatal(err)
 	}
@@ -181,9 +188,10 @@ func TestLotsOfASale(t *testing.T) {
 		{"one that expired, and there are too few", pieces(2, 3, 1, 3), "expired_when_sold, lot_short"},
 		{"and nothing is left of it", pieces(2, 1, 1, 1), "lot_short, expired_when_sold"},
 		{"one without a known day", pieces(2, 1, 2, 1), "lot_day_unknown"},
+		{"nor of something that is not for the body", pieces(1, 1, 6, 1), ""},
 		{"one that came after the sale", pieces(2, 1, 3, 1), "lot_received_since"},
 		{"both, as the server chose", pieces(2, 6), "lot_received_since, lot_day_unknown"},
-		{"what is left has expired or is kept apart", pieces(1, 1), "short, short_some_expired, short_some_held"},
+		{"what is left has expired or is kept apart", pieces(1, 5), "short, short_some_expired, short_some_held"},
 		{"one that is kept apart", pieces(1, 1, 5, 1), "lot_held"},
 		{"one of another product", pieces(1, 1, 1, 1), "lot_of_another_product"},
 	} {

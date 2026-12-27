@@ -1012,21 +1012,23 @@ func (q *Queries) ListUnitsForDevice(ctx context.Context) ([]ListUnitsForDeviceR
 }
 
 const listUnitsOf = `-- name: ListUnitsOf :many
-select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
-from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any ($1::bigint[])
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired,
+  (p.kind is null or p.kind in ('drug', 'herbal', 'food', 'supplement') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any ($1::bigint[])
 `
 
 type ListUnitsOfRow struct {
-	ID         int64
-	ProductID  int64
-	Name       string
-	Factor     int32
-	BaseUnit   string
-	ReplacesID *int64
-	IsRetired  bool
+	ID          int64
+	ProductID   int64
+	Name        string
+	Factor      int32
+	BaseUnit    string
+	ReplacesID  *int64
+	IsRetired   bool
+	NeedsExpiry bool
 }
 
-// Also those that are retired.
+// Also those that are retired. needs_expiry: it is a medicine or food, or may be one.
 func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnitsOfRow, error) {
 	rows, err := q.db.Query(ctx, listUnitsOf, products)
 	if err != nil {
@@ -1044,6 +1046,7 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 			&i.BaseUnit,
 			&i.ReplacesID,
 			&i.IsRetired,
+			&i.NeedsExpiry,
 		); err != nil {
 			return nil, err
 		}

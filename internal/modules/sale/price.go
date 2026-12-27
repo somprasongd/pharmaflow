@@ -20,6 +20,7 @@ type atSale struct {
 	ceiling                      *int32 // the largest share that somebody who is not in people gives without approval, in hundredths of a percent. nil: not known, which counts as 0
 	noCeiling                    bool
 	people                       map[int64]limit // by the numbers of who gave a discount or set a price
+	seller                       limit           // over this, what others gave needs a proof
 }
 
 // limit is the largest share that somebody gives without approval, and what is said of more. No why: any share will do, or somebody
@@ -27,6 +28,10 @@ type atSale struct {
 type limit struct {
 	most int64
 	why  string
+}
+
+func (l limit) isOver(less, normal *big.Int) bool {
+	return l.why != "" && new(big.Int).Mul(less, big.NewInt(wholeShare)).Cmp(new(big.Int).Mul(normal, big.NewInt(l.most))) > 0
 }
 
 func (is atSale) limitOf(by int64) limit {
@@ -255,7 +260,7 @@ func shareOut(off, all int64, values, limits []int64) []int64 {
 }
 
 // toApprove says what is over the ceiling of who gave it. With more than one of them, each is asked only for what they took off
-// themselves. What a line gets of off counts here before it is rounded, or a discount of just the ceiling would be over it
+// themselves. When all of it together is over the ceiling of the seller, what others gave needs a proof too. What a line gets of off counts here before it is rounded, or a discount of just the ceiling would be over it
 // where the satang that are left go. So everything is times all, which is the values together.
 func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is atSale) (asks []ask) {
 	times := func(a, b int64) *big.Int { return new(big.Int).Mul(big.NewInt(a), big.NewInt(b)) }
@@ -276,16 +281,21 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 		}
 		return append(parts, part{by, new(big.Int).Set(less), new(big.Int).Set(normal)})
 	}
-	check := func(line int, parts []part) {
+	check := func(line int, parts []part, normal *big.Int) {
+		together, isOthers := new(big.Int), false
 		for _, p := range parts {
-			its := is.limitOf(p.by)
-			if its.why != "" && new(big.Int).Mul(p.less, big.NewInt(wholeShare)).Cmp(new(big.Int).Mul(p.normal, big.NewInt(its.most))) > 0 {
+			if its := is.limitOf(p.by); its.isOver(p.less, p.normal) {
 				asks = append(asks, ask{line, its.why})
 			}
+			together.Add(together, p.less)
+			isOthers = isOthers || p.by != 0 && p.by != amount(b.Seller)
+		}
+		if isOthers && is.seller.isOver(together, normal) {
+			asks = append(asks, ask{line, GiverUnproven})
 		}
 	}
 	all = max(1, all)
-	discountBy, whole := int64(0), []part{}
+	discountBy, whole, ofWhole := int64(0), []part{}, new(big.Int)
 	if b.Discount != nil {
 		discountBy = amount(b.Discount.By)
 	}
@@ -301,11 +311,14 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 		} else {
 			its = add(its, discountBy, share, normal)
 		}
-		check(i+1, its)
+		check(i+1, its, normal)
+		if len(its) > 0 {
+			ofWhole.Add(ofWhole, normal)
+		}
 		for _, p := range its {
 			whole = add(whole, p.by, p.less, p.normal)
 		}
 	}
-	check(0, whole)
+	check(0, whole, ofWhole)
 	return asks
 }

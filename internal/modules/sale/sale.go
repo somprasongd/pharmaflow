@@ -144,7 +144,7 @@ const (
 	GiverClosed    = "giver_closed"     // the same as SellerClosed
 	GiverChanged   = "giver_changed"    // the same as SellerChanged
 	GiverNoRight   = "giver_no_right"   // might not set a price, higher or lower
-	GiverUnproven  = "giver_unproven"   // over what anybody but an owner may give, and only the device of somebody else says that an owner did
+	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part
 	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
 )
 

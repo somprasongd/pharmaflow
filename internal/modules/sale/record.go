@@ -129,8 +129,9 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		return Recorded{}, err
 	}
 	for i, looks := range doubts {
+		needs := slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == goods[i].Product && u.NeedsExpiry })
 		for _, look := range looks {
-			add(true, lines[i], string(look))
+			add(look != stock.LotDayUnknown || needs, lines[i], string(look))
 		}
 	}
 	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: shop, Sale: bill})
