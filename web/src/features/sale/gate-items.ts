@@ -54,7 +54,7 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   function givenOf({ how }: Given<LineDiscount | { satang: number }>, i: number) {
     const [its, line] = [priced?.lines[i], cart.lines[i]]
     const words = 'share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unitName(line!.productId, line!.unitId)}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`
-    if (line) return [`รายการที่ ${i + 1}: ${lineOf(i, false)}`, `${words}${its ? ` · ปกติ ${amountOf(its.normal)} · บิลนี้ ${amountOf(its)}` : ''}`]
+    if (line) return [`รายการที่ ${i + 1}: ${lineOf(i, false)}`, `${words}${its ? ` · ปกติ ${amountOf(its.normal)} · บิลนี้ ${its.totalSatang === null ? 'คิดยอดไม่ได้' : bahtOf(its.totalSatang)}` : ''}`]
     return [`${words}${priced && priced.totalSatang !== null ? ` · เป็นเงิน ${bahtOf(priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0))}` : ''}`]
   }
   /** What was seen, or what there is now. */
