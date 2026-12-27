@@ -1358,7 +1358,7 @@ paths:
       x-permission: receive-goods
       summary: The receipts of this shop, the newest first. No money, and nothing that was discarded
       parameters:
-        - { name: status, in: query, schema: { $ref: "#/components/schemas/GoodsReceiptStatus" }, description: "Without it: both" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/GoodsReceiptStatus" }, description: "Without it: all" }
         - { name: lotIncomplete, in: query, schema: { type: boolean }, description: "true: only with a line whose lot has no number or no last day now" }
         - { name: before, in: query, schema: { type: integer, format: int64 }, description: "next of the answer before, with the same filters" }
       responses:
@@ -1422,7 +1422,7 @@ paths:
             schema: { $ref: "#/components/schemas/GoodsReceiptChange" }
       responses:
         "200":
-          description: Saved, or nothing to save. 409 changed when somebody saved after it was read, and 409 receipt_confirmed when it is no draft any more
+          description: Saved, or nothing to save. 409 changed when somebody saved after it was read, and 409 receipt_confirmed or receipt_voided when it is no draft any more
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GoodsReceiptState" }
@@ -1492,6 +1492,50 @@ paths:
               schema: { $ref: "#/components/schemas/GoodsReceiptState" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/void:
+    get:
+      tags: [purchase]
+      operationId: previewGoodsReceiptVoid
+      x-permission: adjust-stock
+      summary: What voiding a confirmed receipt would do now. Nothing is saved
+      description: 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: As it is now. Somebody may sell some of it before it is voided
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptVoidPreview" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [purchase]
+      operationId: voidGoodsReceipt
+      x-permission: adjust-stock
+      summary: Say that a confirmed receipt does not hold any more, and take all its goods out of stock again
+      description: >-
+        All of it, with what came free and what is kept apart or waits to be destroyed, or nothing. The receipt stays as it was, and does not count any more: as the last cost, as the same bill, or as pending work. What the shop asks does not go back: show prices. The same person may send the same again
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptVoid" }
+      responses:
+        "200":
+          description: It is voided
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptVoided" }
+        "409":
+          description: "Nothing was saved. goods_gone: some of it is not in the shop any more, and short says what. receipt_draft: it is a draft, which can be discarded. receipt_voided: somebody voided it before, and message says who"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptVoidConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/price-proposals:
     get:
       tags: [purchase]
@@ -1515,7 +1559,7 @@ paths:
       x-permission: price-on-receipt
       summary: Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
       description: >-
-        It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. After any 409 nothing changed: read the list again
+        It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. 409 receipt_voided when its receipt was voided. After any 409 nothing changed: read the list again
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2771,8 +2815,9 @@ components:
       description: "incomplete: missing or expiry_unknown"
     GoodsReceiptStatus:
       type: string
-      enum: [draft, confirmed]
-      x-enum-varnames: [ReceiptDraft, ReceiptConfirmed]
+      enum: [draft, confirmed, voided]
+      x-enum-varnames: [ReceiptDraft, ReceiptConfirmed, ReceiptVoided]
+      description: "voided: it was confirmed, and does not hold any more. Its goods are out of stock again"
     TaxMode:
       type: string
       enum: [unknown, none, included, added]
@@ -3062,6 +3107,7 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptLot" }
           x-go-type-skip-optional-pointer: true
           description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
+        voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
         isMoneyHidden: { type: boolean, description: "true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
         costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
         warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
@@ -3082,6 +3128,58 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
           x-go-type-skip-optional-pointer: true
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
+    GoodsReceiptVoiding:
+      type: object
+      required: [at, by, reason]
+      properties:
+        at: { type: string, format: date-time }
+        by: { type: [string, "null"], description: The name of who voided it }
+        reason: { type: string }
+    GoodsReceiptVoid:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, description: Up to 200 characters }
+    GoodsReceiptVoided:
+      type: object
+      required: [isAgain, voided, prices]
+      properties:
+        isAgain: { type: boolean, description: "true: this person voided it before with this reason, and this request changed nothing" }
+        voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
+        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
+    GoodsReceiptVoidPreview:
+      type: object
+      required: [canVoid, short, prices]
+      properties:
+        canVoid: { type: boolean, description: "false: short is not empty" }
+        short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" } }
+        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
+    GoodsReceiptVoidConflict:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" }, x-go-type-skip-optional-pointer: true, description: "Of goods_gone. Not there: another code" }
+    GoodsReceiptSetPrice:
+      type: object
+      description: A price that the receipt changed, when it was confirmed or when its proposal was taken. Voiding does not take it back, so somebody has to look at it
+      required: [productId, unit, beforeSatang, priceSatang]
+      properties:
+        productId: { type: integer, format: int64 }
+        unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
+        beforeSatang: { type: [integer, "null"], format: int64, description: "What the shop asked right before that, and not what a screen showed when it was typed. Null: it had no price" }
+        priceSatang: { type: integer, format: int64 }
+    GoodsReceiptShortLine:
+      type: object
+      description: A line of a receipt of which some is not in the shop any more
+      required: [line, productId, lotNo, missing, unit]
+      properties:
+        line: { type: integer, description: "Of details.lines, counted from 0" }
+        productId: { type: integer, format: int64 }
+        lotNo: { type: [string, "null"], description: "Of the lot now. Null: not known" }
+        missing: { type: integer, format: int32, description: "In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets" }
+        unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
     GoodsReceiptLot:
       type: object
       required: [id, isCorrected]
@@ -3097,7 +3195,7 @@ components:
           description: "Of the supplier. Anything but valid is a warning. Null: no supplier yet"
           oneOf: [{ $ref: "#/components/schemas/LicenseStatus" }, { type: "null" }]
         isSupplierRetired: { type: boolean }
-        sameBills: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptInList" }, description: "Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first" }
+        sameBills: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptInList" }, description: "Every other receipt that this shop confirmed, and did not void, with the same bill number of the same supplier, the newest draft first" }
     GoodsReceiptConfirmed:
       type: object
       required: [receiptNo, isAgain, warnings]

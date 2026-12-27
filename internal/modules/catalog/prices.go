@@ -369,6 +369,26 @@ func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, nex
 	return all, next, now.Time, nil
 }
 
+// RetailBefore gives what the shop asked for one of a unit right before the price that SetRetail added in the transaction
+// that began at added. Nil: it had no price. Not isSet: that transaction added none.
+func RetailBefore(ctx context.Context, r db.Reader, unit int64, added pgtype.Timestamptz) (before *int64, isSet bool, err error) {
+	q, shop := catalogdb.New(r), r.Actor().Shop
+	t, err := q.RetailAdded(ctx, catalogdb.RetailAddedParams{Shop: shop, Unit: unit, Added: added})
+	if db.NoRow(err) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	t.Time = t.Time.Add(-time.Microsecond) // the smallest step of the database
+	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: []int64{unit}, At: t})
+	for _, p := range prices(rows).at(t.Time) {
+		if p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 {
+			before = p.PriceSatang
+		}
+	}
+	return before, true, err
+}
+
 // SetRetail sets what the shop asks for one of each of these units from at on. RetailOf gave at after the caller called
 // KeepUnits, so savePrice waits, and took a lock that only one of those who call SetRetail for a product has at a time. So
 // nobody sets a price between what the caller compared and this. It says with audit.Do what it does.

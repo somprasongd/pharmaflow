@@ -44,7 +44,9 @@ const rest = [
   column.accessor('receivedOn', { header: 'วันที่รับ', cell: ({ getValue }) => formatDate(getValue()) }),
 ]
 const supplier = column.accessor('supplierName', { header: 'ผู้ขาย', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> })
+const numbered = column.columns([column.accessor('receiptNo', { header: 'เลขที่ใบรับ' }), supplier, ...rest])
 const columns = {
   draft: column.columns([column.display({ id: 'name', header: 'ร่าง', cell: ({ row: { original } }) => <span className="wrap-anywhere">{original.supplierName ?? 'ยังไม่ได้เลือกผู้ขาย'}</span> }), ...rest]),
-  confirmed: column.columns([column.accessor('receiptNo', { header: 'เลขที่ใบรับ' }), supplier, ...rest]),
+  confirmed: numbered,
+  voided: numbered,
 }
