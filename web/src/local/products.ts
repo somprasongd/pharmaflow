@@ -15,8 +15,8 @@ export interface SaleProduct {
   strengthText: string | null
   /** Two products may differ in nothing else that is known. */
   dosageForm: string | null
-  /** As the server says it. */
-  cannotSellBecause: readonly CannotSell[]
+  /** As the server says it. needs_update: it says something that this page does not know, so the program has to be renewed first. */
+  cannotSellBecause: readonly (CannotSell | 'needs_update')[]
   /** In the base unit, on the day of the sale: whoever fills this in knows what day it is. */
   stock: { sellable: number; expired: number; keptApart: number } | null
   /** Only for the order. */
@@ -39,7 +39,7 @@ export type Near = 'name' | 'strength_differs' | 'strength_unclear' | 'other_lay
 /** searched: what was typed, or what it is in the other layout of the keyboard when only that finds something. isTooLong: nothing was searched. */
 export interface Found { hits: Hit[]; isMore: boolean; searched: string; isTooLong: boolean }
 
-type Refusal = 'suspended' | 'not_in_shop' | 'barcode_not_confirmed'
+type Refusal = 'needs_update' | 'suspended' | 'not_in_shop' | 'barcode_not_confirmed'
 /** because: why it cannot be added with this barcode. Empty: it can. What else the product lacks is for the gates of the sale. */
 export interface Place { product: SaleProduct; unit: SaleUnit; because: Refusal[] }
 export type Scanned =
@@ -129,7 +129,9 @@ const places = { in: 0, unknown: 1, out: 2 }
 const hitOf = (product: SaleProduct, nearBecause: Near[]): Hit =>
   ({ product, nearBecause, stock: stockOf(product), hasExpired: isSome(product.stock?.expired), hasKeptApart: isSome(product.stock?.keptApart) })
 
-const isStopped = (why: CannotSell) => why === 'suspended' || why === 'not_in_shop'
+const isStopped = (why: CannotSell | 'needs_update') => why === 'suspended' || why === 'not_in_shop'
+/** The search still shows one that needs an update, or it would look as if the shop did not have it. */
+export const isRefused = (why: CannotSell | 'needs_update') => why === 'needs_update' || isStopped(why)
 /** Zeros in front make no other barcode, as in the database (catalog.gtin). */
 const keyOf = (code: string) => (/^(\d{8}|\d{12,14})$/.test(code) ? code.padStart(14, '0') : code.toUpperCase())
 
@@ -152,13 +154,13 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
     // Everything is read before anything is kept, so a product with wrong data leaves nothing behind.
     const [name = '', ...others] = [product.tradeName, product.nameTh ?? '', product.genericName ?? '', ...product.otherNames].map(plainly)
     const strength = plainly(product.strengthText ?? '')
-    const stopped = product.cannotSellBecause.filter(isStopped)
+    const stopped = product.cannotSellBecause.filter(isRefused)
     const found = product.units.flatMap((unit) => [...new Set(unit.barcodes.map(({ barcode }) => keyOf(barcode)))].map((key): [string, Place] => {
       const isConfirmed = unit.barcodes.some((each) => each.isConfirmed && keyOf(each.barcode) === key)
       return [key, { product, unit, because: isConfirmed ? stopped : [...stopped, 'barcode_not_confirmed'] }]
     }))
     indexed.set(product.id, {
-      product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.length > 0, codes: new Set(found.map(([key]) => key)), text: [name, ...others, strength].join('\n'),
+      product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [name, ...others, strength].join('\n'),
       strength: strengthsIn(strength).strengths, inNames: [name, ...others].map((each) => strengthsIn(each).strengths),
     })
     for (const [key, place] of found) byCode.set(key, [...(byCode.get(key) ?? []), place])
