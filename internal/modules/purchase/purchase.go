@@ -37,6 +37,7 @@ const (
 	receiptDiscarded = "goods_receipt.discarded"
 	receiptConfirmed = "goods_receipt.confirmed"
 	receiptVoided    = "goods_receipt.voided"
+	receiptCorrected = "goods_receipt.corrected"
 	receiptAccepted  = "goods_receipt.accepted"
 	receiptTold      = "goods_receipt.told_cost"
 
@@ -59,6 +60,7 @@ var Sentences = map[string]string{
 	receiptDiscarded: "ทิ้งร่างใบรับ",
 	receiptConfirmed: "ยืนยันใบรับ",
 	receiptVoided:    "ยกเลิกใบรับ",
+	receiptCorrected: "แก้ใบรับ: ยกเลิกใบเดิมและเริ่มร่างใหม่",
 	receiptAccepted:  "ยืนยันบรรทัดที่ผิดปกติในร่างใบรับ",
 	receiptTold:      "ยืนยันใบรับไม่ได้ และได้รู้ผลตรวจทุน",
 

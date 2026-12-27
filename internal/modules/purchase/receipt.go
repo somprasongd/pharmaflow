@@ -78,8 +78,10 @@ type receipt struct {
 func (r receipt) isDraft() bool { return r.Status == string(purchaseapi.ReceiptDraft) }
 
 // showsMoney: the amounts of others tell what the goods cost, and those of a confirmed one are the costs of before.
+// So are those of a draft that came in place of a receipt that somebody else typed.
 func (r receipt) showsMoney(who receiver) bool {
-	return who.seesCost || r.isDraft() && r.UpdatedBy == who.Staff
+	isCopied := r.ReplacesID != nil && r.IsOfOthers != nil && *r.IsOfOthers
+	return who.seesCost || r.isDraft() && r.UpdatedBy == who.Staff && !isCopied
 }
 
 func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err error) {
@@ -144,6 +146,9 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			}
 		}
 		if out.Voided, err = one.voiding(ctx, r); err != nil {
+			return err
+		}
+		if out.Replaces, out.ReplacedBy, err = linksOf(ctx, r, id); err != nil {
 			return err
 		}
 		if !one.isDraft() {
@@ -331,6 +336,8 @@ func (s *Service) startReceipt(ctx context.Context, who db.Actor, key [16]byte, 
 			was, err := q.FindStarted(ctx, purchasedb.FindStartedParams{Shop: who.Shop, Key: request})
 			if err != nil {
 				return err
+			} else if was.ReplacesID != nil { // correctReceipt began it, with other details
+				return errOtherRequest
 			} else if was.Status == "discarded" {
 				return errDiscarded
 			}
