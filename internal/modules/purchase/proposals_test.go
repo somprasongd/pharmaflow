@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -108,6 +109,8 @@ func TestPricesThatWait(t *testing.T) {
 			seen[p.Id] = true
 		}
 		before = page.Next
+		rest, err := s.proposals(t.Context(), till.Actor, &page.Proposals[want-1].Id)
+		equal(t, "BUY-01/S80 none of them again", fmt.Sprint(err, len(seen)+len(rest.Proposals)), "<nil> 61")
 		s.declines(t, till.Actor, page.Proposals[want-1].Id, nil) // before the next page
 	}
 	equal(t, "BUY-01/S80 all of them, once", fmt.Sprint(len(seen), before == nil, len(s.waits(t))), "61 true 50")
@@ -247,6 +250,17 @@ func TestPriceIsDecidedAtOnce(t *testing.T) {
 	equal(t, "BUY-01/S86 the page with the prices was first", strings.Join(got, " ")+rows(t, pool, decided), "price_changed price_changed")
 }
 
+// Neither of the two sets a price, so catalog.SetRetail does not look at the right.
+func TestRightToDecideIsTakenAway(t *testing.T) {
+	s, pool, _ := proposing(t, perTablet(200, 250), perBox(2000, 2500))
+	asks(t, pool, 1, "250")
+	asks(t, pool, 2, "2500")
+	waits := s.waits(t)
+	got := bothWait(t, pool, "select from org.staff where id = 3 for no key update; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'price-on-receipt', false)",
+		func() string { return s.takes(t, helper, waits[0]) }, func() string { return s.declines(t, helper, waits[1].Id, nil) })
+	equal(t, "BUY-01/S89 the right is gone", strings.Join(got, " ")+rows(t, pool, decided), "forbidden forbidden")
+}
+
 func TestProposalsOfManyReceipts(t *testing.T) {
 	s, pool := checking(t)
 	asks(t, pool, 1, "200")
@@ -300,18 +314,24 @@ func TestServerCannotChangeADecision(t *testing.T) {
 	s.came(t, till, priced(billOf(boxes(10, 10000)), perBox(2000, 2000))) // row 3 is what the shop asks already
 	was := rows(t, pool, decided)
 	const add = "insert into purchase.goods_receipt_price_decision (price_id, is_taken, created_by) values (%d, true, 1)"
-	for sql, who := range map[string]db.Actor{
-		"update purchase.goods_receipt_price_decision set is_taken = true": till.Actor,
-		"delete from purchase.goods_receipt_price_decision":                till.Actor,
-		fmt.Sprintf(add, waits[0].Id):                                      till.Actor, // twice
-		fmt.Sprintf(add, 3):                                                till.Actor, // not a proposal
-		fmt.Sprintf(add, waits[1].Id):                                      other.Actor,
+	for _, one := range []struct {
+		who      db.Actor
+		sql, why string
+	}{
+		{till.Actor, "update purchase.goods_receipt_price_decision set is_taken = true", "permission denied"},
+		{till.Actor, "delete from purchase.goods_receipt_price_decision", "permission denied"},
+		{till.Actor, fmt.Sprintf(add, waits[0].Id), "goods_receipt_price_decision_once"},
+		{till.Actor, fmt.Sprintf(add, 3), "only a proposed price"},
+		{other.Actor, fmt.Sprintf(add, waits[1].Id), "only a proposed price"},
 	} {
-		if err := s.db.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) error {
-			_, err := tx.Exec(ctx, sql)
+		if err := s.db.Write(t.Context(), one.who, func(ctx context.Context, tx *db.Tx) error {
+			if err := audit.Do(ctx, tx, priceTaken, ""); err != nil { // or the audit log refuses it first
+				return err
+			}
+			_, err := tx.Exec(ctx, one.sql)
 			return err
-		}); err == nil {
-			t.Errorf("BUY-01/S90 it could: %s", sql)
+		}); !strings.Contains(fmt.Sprint(err), one.why) {
+			t.Errorf("BUY-01/S90 %s: %v, want %s", one.sql, err, one.why)
 		}
 	}
 	equal(t, "BUY-01/S90", rows(t, pool, decided), was)
