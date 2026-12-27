@@ -638,7 +638,8 @@ const inRound = async () => {
   confirmed = []
   const show = await mount(<Round key="before"><Address /></Round>)
   await settle()
-  return async () => { await show(<Round key="after"><Address /></Round>); await settle() }
+  let times = 0
+  return async () => { await show(<Round key={`after ${++times}`}><Address /></Round>); await settle() }
 }
 const beforeLock = 'ก่อนล็อกจอมีที่พิมพ์ไว้ในร่างนี้ และอาจยังไม่ได้บันทึก'
 
@@ -687,7 +688,7 @@ test('BUY-01/S25 what was typed during a save is sent once more after the page c
 })
 
 /** What the same keys give when the computer is set to Thai. */
-const inThai = (code: string) => [...code].map((key) => ({ 0: 'จ', 1: 'ๅ', 2: '/', 3: '-', 9: 'ต', A: 'ฤ', F: 'โ', P: 'ญ', '-': 'ข' })[key] ?? key).join('')
+const inThai = (code: string) => [...code].map((key) => ({ '#': '๒', ']': 'ล', E: 'ฎ', 0: 'จ', 1: 'ๅ', 2: '/', 3: '-', 9: 'ต', A: 'ฤ', F: 'โ', P: 'ญ', '-': 'ข' })[key] ?? key).join('')
 const search = 'ยิง Barcode หรือค้นสินค้าที่มีในร้าน'
 /** Holds back the answer about the next box. */
 function heldAnswer() {
@@ -840,4 +841,155 @@ test.each([[20, 'พบ 20 รายการ'], [21, 'แสดง 20 ราย
     const list = [...document.querySelectorAll('ul')].find((each) => each.getAttribute('aria-label') === `ผลของ ${label}`)
     expect([list?.children.length, list?.parentElement?.textContent?.includes(words)]).toEqual([20, true])
   }
+})
+
+const mayLack = 'ก่อนล็อกจอมีกล่องที่ยิงแล้วไม่ทราบผล'
+const seenIt = 'ดูแล้ว: กล่องก่อนล็อกจอ'
+const none: Reply = { status: 404, body: { code: 'barcode_not_found', message: 'ไม่พบ' } }
+/** Whether the browser asks before the page goes away. */
+const asksFirst = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+test('BUY-01/S43 a box that nobody knows holds back the last check of the next person too, until it was seen', async () => {
+  begin(bill())
+  const lock = await inRound()
+  await gun('2000000000022')
+  await type('จำนวนซื้อ', '1', 1)
+  await type('แถม', '0', 1)
+  await saved()
+  await lock()
+  expect([text()?.includes(mayLack), isOff(check), asksFirst()]).toEqual([false, false, false])
+  replies['GET /api/barcode'] = ['no answer']
+  await gun('2000000000039')
+  expect(asksFirst()).toBe(true)
+  for (const _ of ['the next one', 'the one after']) {
+    await lock()
+    expect([text()?.includes(mayLack), text()?.includes('2000000000039'), isOff(check), asksFirst()]).toEqual([true, false, true, true])
+  }
+  await gun('2000000000022')
+  await push('เอาบรรทัด 3. Made-up A ออก')
+  await saved()
+  expect(isOff(check)).toBe(true)
+  await push(seenIt)
+  expect([text()?.includes(mayLack), isOff(check), asksFirst()]).toEqual([false, false, false])
+  await lock()
+  expect([text()?.includes(mayLack), isOff(check)]).toEqual([false, false])
+})
+
+test.each<[string, Reply]>([['nothing', 'no answer'], ['a product', found({})], ['no such code', none]])('BUY-01/S43 locked before the answer, which is %s', async (_, reply) => {
+  begin(bill())
+  const lock = await inRound()
+  const [first, second] = [heldAnswer(), heldAnswer()]
+  await gun('2000000000022')
+  await gun('2000000000039')
+  await push('ดูร่างทั้งหมด')
+  await lock()
+  await first(reply)
+  await push('สมมติ ค้าส่ง')
+  expect([text()?.includes(mayLack), isOff(check), fields('จำนวนซื้อ').length]).toEqual([true, true, 1])
+  await push(seenIt)
+  await second(reply)
+  await lock()
+  expect([text()?.includes(mayLack), isOff(check)]).toEqual([false, false])
+})
+
+test('BUY-01/S39 a box that nobody knows since the last check began holds it back', async () => {
+  begin(bill())
+  await open('?draft=1')
+  const { reply, come } = later()
+  replies['GET /api/goods-receipts/1'] = [reply]
+  await push(check)
+  replies['GET /api/barcode'] = ['no answer']
+  await gun('2000000000039')
+  come(answer(new URL('http://shop.test/api/goods-receipts/1'), undefined, null))
+  await settle()
+  expect([dialog(), isOff(check)]).toEqual([undefined, true])
+  await push('ดูแล้ว: 2000000000039')
+  await push(check)
+  expect(dialog()).toBeDefined()
+})
+
+/** Keys that go down and up again after so many milliseconds. A button acts when Space comes up, if nobody stopped it. */
+async function tap(typed: string[], gap: number, held: number) {
+  clock = Math.max(clock, performance.now()) + 300
+  for (const key of typed) {
+    const target = document.activeElement!
+    const at = (clock += gap)
+    const send = (name: string, timeStamp: number) => target.dispatchEvent(Object.defineProperty(new KeyboardEvent(name, { key, bubbles: true, cancelable: true }), 'timeStamp', { value: timeStamp }))
+    await act(async () => {
+      const isDown = send('keydown', at)
+      if (key === 'Enter' && isDown) (target as HTMLElement).click()
+      if (send('keyup', at + held) && isDown && key === ' ') (target as HTMLElement).click()
+    })
+  }
+  await settle(100)
+}
+
+test('BUY-01/S44 a scanner presses no button with a space, and a person still does', async () => {
+  begin(bill())
+  checksOf = () => ({ unusual: [odd('quantity')] })
+  await open('?draft=1')
+  await gun('2000000000039')
+  let clicks = 0
+  const count = () => { clicks++ }
+  document.addEventListener('click', count)
+  for (const name of ['บรรทัด 1 ถูกต้องแล้ว', 'เอาบรรทัด 1. Made-up A ออก', 'ดูแล้ว: 2000000000039']) {
+    for (const code of ['MADE UP', ' MADE-UP', 'MADE-UP ', '  ']) {
+      button(name).focus()
+      await tap([...code, 'Enter'], 8, 3)
+      await tap([...code], 8, 12)
+    }
+  }
+  expect(clicks).toBe(0)
+  button('ดูร่างทั้งหมด').addEventListener('click', (event) => event.stopPropagation())
+  document.removeEventListener('click', count)
+  document.addEventListener('click', count, true)
+  for (const [key, held] of [[' ', 5], [' ', 120], ['Enter', 5], ['Enter', 120]] as const) {
+    clicks = 0
+    button('ดูร่างทั้งหมด').focus()
+    await tap([key], 0, held)
+    expect([key, held, clicks]).toEqual([key, held, 1])
+  }
+  document.removeEventListener('click', count, true)
+})
+
+test('BUY-01/S45 with a Thai keyboard eight digits in a date are a code', async () => {
+  begin(bill())
+  await open('?draft=1')
+  field('วันหมดอายุ').focus()
+  await gun('00000000')
+  expect(text()).not.toContain('เลข 00000000 ไม่มีในร้าน')
+  await gun(inThai('00000000'))
+  expect(text()).toContain('เลข 00000000 ไม่มีในร้าน')
+})
+
+test.each(['#', ']E0', 'F'])('BUY-01/S45 the scanner sends %s before the digits', async (mark) => {
+  begin(bill())
+  await open('?draft=1')
+  for (const [index, code] of [`${mark}2000000000022`, inThai(`${mark}2000000000022`)].entries()) {
+    field('แถม').focus()
+    await gun(code)
+    expect(fields('จำนวนซื้อ')).toHaveLength(index + 2)
+  }
+})
+
+test('BUY-01/S38 the Shift key before a capital letter is not the end of a code', async () => {
+  begin(bill())
+  await open('?draft=1')
+  const struck = [...inThai('PFA-000123')].flatMap((key, i) => (i < 3 ? ['Shift', key] : [key]))
+  field(search).focus()
+  await strike([...struck, 'Enter'], 5)
+  expect(field(search).value).toBe('PFA-000123')
+  field('จำนวนซื้อ').focus()
+  await strike([...struck, 'Enter'], 5)
+  expect(text()).toContain('เลข PFA-000123 ไม่มีในร้าน')
+})
+
+test('BUY-01/S46 with an old search what is typed after a scan goes to the new line', async () => {
+  begin(bill())
+  await open('?draft=1')
+  await type(search, 'Made-up')
+  field('จำนวนซื้อ').focus()
+  await gun('2000000000022')
+  await strike(['7'], 300)
+  expect(fields('จำนวนซื้อ').map((each) => each.value)).toEqual(['10', '7'])
 })

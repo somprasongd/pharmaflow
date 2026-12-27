@@ -18,6 +18,9 @@ const keyOf = new Map(layouts.flatMap(([english, thai]) => [...thai].map((letter
 /** The last digit of a barcode says whether the others are right. */
 const isChecked = (code: string) => [...code].toReversed().reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0
 
+/** The keys that were pressed. A space for what no key gives. */
+const english = (text: string) => [...text].map((letter) => keyOf.get(letter) ?? ' ').join('')
+
 /** A code that is not all digits. In small letters it may be a word. */
 export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d./_-]{4,}[A-Z\d]$/.test(code)
 
@@ -27,9 +30,21 @@ export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d
  */
 export function codeOf(typed: string, isScan = false) {
   const text = typed.trim()
-  const code = [...text].map((letter) => keyOf.get(letter) ?? ' ').join('')
+  const code = english(text)
   const isSure = isScan ? /^\d{6,}$/.test(code) || isLetterCode(code) : isLikeBarcode(code) && !code.includes(' ') && isChecked(code)
   return isSure ? code : text
+}
+
+/**
+ * The code in keys that came as fast as from a scanner, or undefined when there is none. A scanner may be set to send a few
+ * signs before the digits, such as # or ]E0. With a letter in them the last digit has to be right: it may be another code.
+ */
+export function codeIn(keys: string) {
+  const text = keys.replace(/\s/g, '')
+  const read = /[\u0e00-\u0e7f]/.test(text) ? english(text) : codeOf(text, true)
+  const [, mark = '', digits = ''] = /^(\][A-Z]\d|\D{0,3})(\d+)$/i.exec(read) ?? []
+  if (isLikeBarcode(digits) && (!/[A-Z]/i.test(mark) || isChecked(digits))) return digits
+  return isLetterCode(read) ? read : undefined
 }
 
 export type Keys = { text: string; at: number }
