@@ -328,7 +328,13 @@ test('briefing/S25 the orders for after main came in never compare a version wit
   o.next({ [sale]: lines('// one') })
   for (const who of both) o.reported(who)
   o.main({ [sale]: lines('// fix') }, { [sale]: lines('// one') })
-  assert.deepEqual(same(brief(o.order())), [])
+  const undone = brief(o.order())
+  assert.deepEqual(same(undone), [])
+  assert.match(o.shown(undone, 'เฉพาะของงานนี้'), /^-\/\/ fix$/m)
+  // An order above is only spoken of when there is one.
+  assert.match(undone, /^ส่วนที่เปลี่ยน: ไม่มีไฟล์ใดต่าง/m)
+  assert.ok(!undone.includes('คำสั่งข้างบน'))
+  assert.match(later, /^มีของ main ปนอยู่ในคำสั่งข้างบน/m)
 })
 
 test('briefing/S12 a report about a version that was replaced is named', (t) => {
