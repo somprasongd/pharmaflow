@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -131,31 +132,28 @@ func TestLotCasesThatTheTerminalHasToo(t *testing.T) {
 	}
 }
 
-// wouldTake gives the answer to a bill in the words of the file, and takes nothing.
+// wouldTake gives the answer to a bill in the words of the file, and takes nothing. The file is about a terminal before the
+// sale, which takes nothing when a line is short. Here the sale is over, so the lines that are not short got their goods.
 func (s *Service) wouldTake(t *testing.T, sales []Sale, names map[int64]string) []string {
 	t.Helper()
 	undo := errors.New("only asked")
 	got := make([]string, len(sales))
-	add := func(ref, what string) {
-		i := slices.IndexFunc(sales, func(one Sale) bool { return one.Ref == ref })
-		got[i] = strings.TrimPrefix(got[i]+", "+what, ", ")
-	}
 	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
-		taken, err := s.Take(ctx, tx, sales)
-		if short, ok := errors.AsType[*ShortError](err); ok {
-			for _, one := range short.Lines {
-				add(one.Ref, fmt.Sprint("short ", one.Missing))
-			}
-			for i := range got {
-				if got[i] == "" {
-					got[i] = "enough"
-				}
-			}
-		} else if err != nil {
+		taken, err := s.Take(ctx, tx, time.Now(), sales)
+		if err != nil {
 			return err
 		}
-		for _, one := range taken {
-			add(one.Ref, fmt.Sprint(names[one.Lot], " ", one.Qty))
+		isShort := slices.ContainsFunc(taken, func(one Taken) bool { return len(one.Backorders) > 0 })
+		for i, one := range taken {
+			lots := []string{}
+			for _, l := range one.Lots {
+				lots = append(lots, fmt.Sprint(names[l.Lot], " ", l.Qty))
+			}
+			if got[i] = strings.Join(lots, ", "); len(one.Backorders) > 0 {
+				got[i] = fmt.Sprint("short ", one.Backorders[0].Qty)
+			} else if isShort {
+				got[i] = "enough"
+			}
 		}
 		return undo
 	})

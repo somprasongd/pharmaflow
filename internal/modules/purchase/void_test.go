@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -231,10 +232,12 @@ func TestVoidAtOnce(t *testing.T) {
 
 	s, pool, id = arrived(t)
 	sale := func() string {
-		err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) error {
-			return second(s.stock.Take(ctx, tx, []stock.Sale{{Ref: "sale.made_up:1", Product: 1, Qty: 125}}))
+		var taken []stock.Taken
+		err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) (err error) {
+			taken, err = s.stock.Take(ctx, tx, time.Now(), []stock.Sale{{Ref: "sale.made_up:1", Product: 1, Qty: 125}})
+			return err
 		})
-		if _, is := errors.AsType[*stock.ShortError](err); is {
+		if err == nil && len(taken[0].Backorders) == 1 && taken[0].Backorders[0].Qty == 125 {
 			return "short"
 		}
 		return fmt.Sprint(err)
