@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,50 @@ func TestSendBill(t *testing.T) {
 	equal(t, "BIL-01/S18 the reason and all of it", s.rows(t, "select c.why || ' ' || convert_from(t.body, 'UTF8') from sale.sale_check c, sale.sale_sent t where c.sale_id = 6 and t.why = c.why"), "unknown_fields "+strings.ReplaceAll(more, "\n", ", "))
 	deep := strings.Replace(whole, `"lot": 1,`, `"lot": 1, "shelf": 2,`, 1)
 	equal(t, "BIL-01/S18 in a lot of a line", s.send(t, 1, event(4), "4", deep), `{"result":"recorded","billId":8,"checks":2}`) // and its number is used
+}
+
+// What only differs in a field that this program does not know is another content too.
+func TestOtherFields(t *testing.T) {
+	s := setup(t)
+	plain := body(bill(1))
+	with := func(coupon int) string { return strings.Replace(plain, "{", fmt.Sprintf(`{"coupon":%d,`, coupon), 1) }
+	sends := func(what string, device int64, n int, text, result string) {
+		t.Helper()
+		if got := s.send(t, device, event(n), fmt.Sprint(n), text); !strings.HasPrefix(got, `{"result":"`+result+`"`) {
+			t.Errorf("BIL-01/S15 %s: %s", what, got)
+		}
+	}
+	for i, one := range [][4]string{
+		{"only in the second", plain, with(1), "other_fields " + with(1)},
+		{"only in the first", with(1), plain, "unknown_fields " + with(1) + ", other_fields " + plain},
+		{"in both", with(1), with(2), "unknown_fields " + with(1) + ", other_fields " + with(2)},
+	} {
+		what, first, second, n := one[0], one[1], one[2], i+1
+		sends(what, 1, n, first, "recorded")
+		for range 2 {
+			sends(what, 1, n, first, "same")
+			sends(what+", another device", 2, n, first, "same")
+			sends(what+", other spaces", 1, n, strings.ReplaceAll(first, ",", ", "), "same")
+			sends(what, 1, n, second, "other")
+		}
+		equal(t, "BIL-01/S15 all of each, once, "+what, s.rows(t, "select concat_ws(' ', why, convert_from(body, 'UTF8')) from sale.sale_sent where event_id = '"+event(n)+"' and body is not null order by id"), one[3])
+	}
+	for i := range mostKept - 3 {
+		sends("until it is too much", 1, 1, with(10+i), "other")
+	}
+	equal(t, "BIL-01/S15 BIL-01/S17 one too many", s.send(t, 1, event(1), "1", with(9)), "bill_not_kept")
+	sends("BIL-01/S17 one that is there already", 1, 1, with(10), "other")
+}
+
+func TestManyLinesTakeLittleMemory(t *testing.T) {
+	many := []byte(`{"lines":[` + strings.Repeat("{},", mostBody/3-10) + `{}]}`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, why := understand(many)
+	runtime.ReadMemStats(&after)
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; why != TooMuch || used > 32 {
+		t.Errorf("BIL-01/S16 %s after %d MB", why, used)
+	}
 }
 
 func TestSendAtOnce(t *testing.T) {
@@ -197,21 +242,19 @@ func TestSendWhenSomethingFails(t *testing.T) {
 		}
 	}
 	fail("53100") // the disk is full
-	err := dbtest.Within(t, "the answer", func(ctx context.Context) error {
-		_, err := s.Send(ctx, db.Actor{Shop: 1, Device: 1}, event(1), "1", []byte(text))
-		return err
-	})
-	if _, ok := errors.AsType[*db.Unavailable](err); !ok {
-		t.Errorf("BIL-01/S19 %v", err)
+	if got := s.send(t, 1, event(1), "1", text); !strings.HasPrefix(got, "db: not available") {
+		t.Errorf("BIL-01/S19 %s", got)
 	}
 	equal(t, "BIL-01/S19 nothing is written", s.rows(t, sent), "")
+	text = strings.Replace(text, "{", `{"coupon":1,`, 1)
 	fail("XX000")
 	equal(t, "BIL-01/S19 our own mistake", s.send(t, 1, event(1), "1", text), keptAnswer)
 	equal(t, "BIL-01/S19 all of it is there", s.rows(t, sent), fmt.Sprintf("1 1 failed %d", len(text)))
 	if err := dbtest.Exec(t, s.pool, "drop trigger fail on sale.sale_payment"); err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "BIL-01/S19 sent again when it works", s.send(t, 1, event(1), "1", text), `{"result":"recorded","billId":3,"checks":1}`)
+	equal(t, "BIL-01/S19 sent again when it works", s.send(t, 1, event(1), "1", text), `{"result":"recorded","billId":3,"checks":2}`)
+	equal(t, "BIL-01/S15 BIL-01/S19 and once more", s.send(t, 1, event(1), "1", text), `{"result":"same","billId":3,"checks":2}`)
 }
 
 func TestNumberInOrder(t *testing.T) {

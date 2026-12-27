@@ -26,7 +26,8 @@ func (s *Service) receive(c fiber.Ctx) error {
 	body := []byte{}
 	if from := c.Request().BodyStream(); from != nil {
 		var err error
-		if body, err = io.ReadAll(io.LimitReader(from, mostBody+1)); err != nil {
+		body, err = io.ReadAll(io.LimitReader(from, mostBody+1))
+		if err != nil || len(body) < min(c.Request().Header.ContentLength(), mostBody+1) { // the library does not always say that the line was cut
 			return errSlow
 		}
 		if len(body) > mostBody { // a browser that is still sending would not see the answer

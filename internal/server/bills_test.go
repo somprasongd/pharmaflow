@@ -23,6 +23,7 @@ func TestBillsOfADevice(t *testing.T) {
 	app := server.New("1.2.3", d.App, fstest.MapFS{}, nil)
 	const bills = "/api/bills?seq=1&shop=2&device=2&event=00000000-0000-4000-8000-00000000000"
 	bill := `{"no":"RX-1","soldAt":"2026-12-01T10:15:00+07:00","rulesVersion":1,"shop":{"name":"` + madeUp[0] + `"},"shopId":2,"deviceId":2}`
+	change := func(*http.Request) {} // of the next one
 	asks := func(scenario, token, path, kind, body string, status int, want string) {
 		t.Helper()
 		method := http.MethodPost
@@ -35,6 +36,8 @@ func TestBillsOfADevice(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", kind)
 		req.Header.Set("Cookie", "__Host-pharmaflow="+token)
+		change(req)
+		change = func(*http.Request) {}
 		if got, _, answer := send(t, app, req); got != status || !strings.Contains(answer, want) {
 			t.Errorf("%s %s: %d %s, want %d %s", scenario, path, got, answer, status, want)
 		}
@@ -51,6 +54,14 @@ func TestBillsOfADevice(t *testing.T) {
 	sends("BIL-01/S16", token, "3", `{"`+madeUp[0], 200, `"kept"`)
 	sends("BIL-01/S17", token, "4", strings.Repeat(" ", 300<<10), 409, `"code":"bill_not_kept"`)
 	asks("BIL-01/S14 a type that another web site could send", token, bills+"1", "text/plain", bill, 415, "")
+
+	change = func(r *http.Request) { r.Header.Set("Content-Length", "20000") }
+	sends("BIL-01/S16 the line is cut", token, "6", bill+strings.Repeat(" ", 12000), 503, `"code":"upload_slow"`)
+	if n := dbtest.Rows(t, d.Owner, "select count(*)::text from sale.sale_sent where event_id::text like '%6'"); n != "0" {
+		t.Errorf("BIL-01/S16 a part of a bill is kept: %s", n)
+	}
+	change = func(r *http.Request) { r.ContentLength, r.TransferEncoding = -1, []string{"chunked"} }
+	sends("BIL-01/S16 without a length", token, "1", bill, 200, `{"result":"same"`)
 
 	if err := dbtest.Exec(t, d.Owner, `create function public.fail() returns trigger language plpgsql as $$ begin raise exception '%', new.printed_name; end $$;
 		create trigger fail before insert on sale.sale_line for each row execute function public.fail()`); err != nil {

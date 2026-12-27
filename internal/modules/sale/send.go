@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strconv"
 	"unicode/utf8"
 
@@ -85,9 +86,12 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 			return err
 		}
 		out = Sent{"same", &did.ID, len(did.Checks)}
-		if did.IsOther {
-			out.Result, out.Checks = "other", 1
-		} else if before.IsNew {
+		switch hasOther := !before.IsNew && !isSame(before.First, body, why); {
+		case did.IsOther || hasOther:
+			if out.Result, out.Checks = "other", 1; hasOther { // sale.sale_other has only what a Bill can hold
+				row.Why, row.Body = new(OtherFields), body
+			}
+		case before.IsNew:
 			more := saledb.AddChecksParams{Sale: did.ID}
 			look := func(is bool, reason string) {
 				if is {
@@ -102,13 +106,18 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 					return err
 				}
 			}
-		}
-		if why != "" {
-			row.Why, row.Body = &why, body
+			if why != "" {
+				row.Why, row.Body = &why, body
+			}
 		}
 		return keep(ctx, tx, row)
 	})
 	return out, err
+}
+
+// isSame compares what a Bill has no field for. first is all of what came first, or nil when a Bill could hold it.
+func isSame(first, body []byte, why string) bool {
+	return first == nil && why == "" || first != nil && reflect.DeepEqual(tree(first), tree(body))
 }
 
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
@@ -127,24 +136,24 @@ func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams) error {
 
 // understand reads a bill. why is UnknownFields when it says more than a Bill can hold, and else why it is none.
 func understand(body []byte) (b Bill, why string) {
+	var count struct{ Lines []struct{ Picked []struct{} } } // first, because a Bill of very many lines takes much memory
+	_ = json.Unmarshal(body, &count)                        // what is wrong with it is wrong for a Bill too
+	parts, isShort := len(count.Lines), true
+	for _, l := range count.Lines {
+		parts += len(l.Picked)
+	}
+	if parts > mostParts {
+		return b, TooMuch
+	}
 	if !utf8.Valid(body) || json.Unmarshal(body, &b) != nil {
 		return b, Unreadable
 	}
-	again, err := json.Marshal(b)
-	said, errSaid := tree(body)
-	read, errRead := tree(again)
-	if errors.Join(err, errSaid, errRead) != nil {
-		return b, Unreadable
-	}
-	parts, isShort := len(b.Lines), true
-	for _, l := range b.Lines {
-		parts += len(l.Picked)
-	}
-	isAll, hasMore := compare(said, read, &isShort)
+	again, _ := json.Marshal(b) // of numbers and texts, which cannot fail
+	isAll, hasMore := compare(tree(body), tree(again), &isShort)
 	switch {
 	case !isAll:
 		return b, Unreadable
-	case parts > mostParts || !isShort:
+	case !isShort:
 		return b, TooMuch
 	case hasMore:
 		return b, UnknownFields
@@ -152,10 +161,12 @@ func understand(body []byte) (b Bill, why string) {
 	return b, ""
 }
 
-func tree(text []byte) (all any, err error) {
+// tree is all that a text of JSON says. What is given here could be read before.
+func tree(text []byte) (all any) {
 	d := json.NewDecoder(bytes.NewReader(text))
 	d.UseNumber()
-	return all, d.Decode(&all)
+	_ = d.Decode(&all)
+	return all
 }
 
 // compare looks at what a device said and what a Bill holds of it. isAll: every value came, so none is 0 or empty only

@@ -323,7 +323,8 @@ func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 }
 
 const sentBefore = `-- name: SentBefore :one
-select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $1 and t.device_seq = $2::bigint and t.event_id is distinct from s.event_id) as is_seq_used
+select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $1 and t.device_seq = $2::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = $3::bigint and s.id = $4
 `
 
@@ -337,9 +338,11 @@ type SentBeforeParams struct {
 type SentBeforeRow struct {
 	IsNew     bool
 	IsSeqUsed bool
+	First     []byte
 }
 
-// Whether this transaction made the bill, and whether the device used its number in order for something else.
+// Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+// came first when that said more than a Bill can hold.
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
 		arg.Device,
@@ -348,6 +351,6 @@ func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBef
 		arg.Sale,
 	)
 	var i SentBeforeRow
-	err := row.Scan(&i.IsNew, &i.IsSeqUsed)
+	err := row.Scan(&i.IsNew, &i.IsSeqUsed, &i.First)
 	return i, err
 }

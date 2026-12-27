@@ -15,8 +15,9 @@ create table sale.sale_sent (
   constraint sale_sent_kept check ((why is null) = (body is null))
 );
 create unique index sale_sent_once on sale.sale_sent (shop_id, device_id, event_id) where body is null;
-create unique index sale_sent_kept_once on sale.sale_sent (shop_id, device_id, event_id, device_seq, sha256(body)) nulls not distinct where body is not null;
+create unique index sale_sent_kept_once on sale.sale_sent (shop_id, device_id, event_id, device_seq, why, sha256(body)) nulls not distinct where body is not null;
 create index on sale.sale_sent (shop_id, device_id, device_seq);
+create index on sale.sale_sent (shop_id, event_id) where why = 'unknown_fields';
 create index on sale.sale_other (shop_id, device_id);
 create trigger keep before update or delete on sale.sale_sent for each row execute function sale.keep();
 alter table sale.sale_sent enable row level security;

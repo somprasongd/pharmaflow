@@ -158,8 +158,8 @@ func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
 	})
 }
 
-// refuseFile answers why after the file came in, or sending is over. Only for somebody who unlocked the device: nobody else
-// may keep the server waiting.
+// refuseFile answers why after the file came in, or sending is over. Only for a device that is signed in, also when it is
+// locked: nobody else may keep the server waiting. No operation that takes a file is public.
 func refuseFile(c fiber.Ctx, why error) error {
 	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(sending)); err != nil {
 		return err

@@ -111,10 +111,11 @@ const (
 	UnknownFields  = "unknown_fields"  // it says more than this program knows. sale.sale_sent has all of it
 )
 
-// Why sale.sale_sent has something that is no bill. UnknownFields is there too.
+// Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
 const (
-	Unreadable = "unreadable"  // no JSON of a bill, or it leaves out what would become 0 or an empty text
-	TooMuch    = "too_much"    // more lines, lots or letters than a bill can have
-	EventWrong = "event_wrong" // the device gave no event_id
-	Failed     = "failed"      // it could be read, and this program failed. The log has the cause
+	OtherFields = "other_fields" // the event came before, and what a Bill has no field for was not the same
+	Unreadable  = "unreadable"   // no JSON of a bill, or it leaves out what would become 0 or an empty text
+	TooMuch     = "too_much"     // more lines, lots or letters than a bill can have
+	EventWrong  = "event_wrong"  // the device gave no event_id
+	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
 )

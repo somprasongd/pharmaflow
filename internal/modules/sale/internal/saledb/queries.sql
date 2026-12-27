@@ -47,8 +47,10 @@ where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by
 insert into sale.sale_sent (device_seq, event_id, why, body) values (sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body)) on conflict do nothing;
 
 -- name: SentBefore :one
--- Whether this transaction made the bill, and whether the device used its number in order for something else.
-select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used
+-- Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+-- came first when that said more than a Bill can hold.
+select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 
 -- name: CountKept :one
