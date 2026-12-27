@@ -1375,7 +1375,7 @@ paths:
       x-permission: receive-goods
       summary: Begin a draft. Nothing comes into stock
       description: >-
-        Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
+        Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key. 409 request_reused when the key is of a receipt that was corrected
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each draft }
       requestBody:
@@ -1544,7 +1544,7 @@ paths:
       summary: Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
       description: >-
         The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false.
-        The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. 403 receipt_of_other when the caller may not see costs and somebody else saved the receipt last: nothing was voided
+        The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. A vatRate that nobody typed, and that was filled in when the receipt was confirmed, is null again, so the rate of the shop now holds. 403 receipt_of_other when the caller may not see costs, unless they began the receipt, confirmed it, and nobody else ever saved it or the one that it replaces. Also when that is not known. Nothing was voided then
       parameters:
         - $ref: "#/components/parameters/Id"
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each draft }
@@ -3140,7 +3140,7 @@ components:
         voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
         replaces: { $ref: "#/components/schemas/GoodsReceiptLink" }
         replacedBy: { $ref: "#/components/schemas/GoodsReceiptLink" }
-        isMoneyHidden: { type: boolean, description: "true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
+        isMoneyHidden: { type: boolean, description: "true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last, and that is not in place of a receipt that somebody else typed" }
         costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
         warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
         unitChanges: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptUnitChange" }, description: Never of one that is confirmed }

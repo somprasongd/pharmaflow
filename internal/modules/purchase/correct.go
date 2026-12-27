@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	errOthersReceipt = problem.New(problem.Forbidden, errNotYours.Code, "แก้ใบนี้ไม่ได้ เพราะคนอื่นบันทึกหรือยืนยันไว้ ยังไม่มีอะไรเปลี่ยน ให้คนนั้นหรือคนที่มีสิทธิ์เห็นทุนแก้")
+	errOthersReceipt = problem.New(problem.Forbidden, errNotYours.Code, "แก้ใบนี้ไม่ได้ เพราะมีคนอื่นคีย์หรือยืนยันด้วย หรือไม่ทราบว่าใครคีย์ ร่างใหม่จะแสดงยอดเงินของใบ ยังไม่มีอะไรเปลี่ยน ให้คนที่มีสิทธิ์เห็นทุนแก้ หรือยกเลิกใบแล้วเริ่มใบใหม่")
 	errOtherRequest  = problem.New(problem.Conflict, "request_reused", "คำขอนี้ซ้ำกับงานอื่น ยังไม่มีอะไรเปลี่ยน โหลดใหม่แล้วกดแก้ใบอีกครั้ง")
 )
 
@@ -41,7 +41,9 @@ func (s *Service) correctReceipt(ctx context.Context, who db.Actor, id int64, ke
 			return err
 		} else if was.isDraft() {
 			return errIsDraft
-		} else if !me.seesCost && (was.CreatedBy != who.Staff || was.UpdatedBy != who.Staff) { // the draft will be theirs, and show them its amounts
+		}
+		isOfOthers := was.CreatedBy != who.Staff || was.IsOfOthers == nil || *was.IsOfOthers
+		if !me.seesCost && (isOfOthers || was.UpdatedBy != who.Staff) { // the draft will be theirs, and show them its amounts
 			return errOthersReceipt
 		} else if !ok || reason == nil && !was.isVoided() {
 			return wrongReason()
@@ -61,7 +63,12 @@ func (s *Service) correctReceipt(ctx context.Context, who db.Actor, id int64, ke
 			if err := showLots(ctx, tx, was, &now); err != nil {
 				return err
 			}
-			if draft, err = q.StartReceipt(ctx, purchasedb.StartReceiptParams{Key: request, Replaces: &id, By: who.Staff}); err != nil {
+			if was.IsRateFilled != nil && *was.IsRateFilled { // by confirmReceipt. The draft gets the rate that the shop has then
+				now.Details.VatRate = nil
+			}
+			if draft, err = q.StartReceipt(ctx, purchasedb.StartReceiptParams{Key: request, Replaces: &id, IsOfOthers: isOfOthers, By: who.Staff}); db.NoRow(err) {
+				return errOtherRequest // at the same moment, for another receipt
+			} else if err != nil {
 				return err
 			}
 			if err := save(ctx, tx, draft, now.Details, nil); err != nil {

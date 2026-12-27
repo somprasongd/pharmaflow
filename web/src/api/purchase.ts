@@ -1222,7 +1222,7 @@ export const getStartGoodsReceiptUrl = () => {
 }
 
 /**
- * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key. 409 request_reused when the key is of a receipt that was corrected
  * @summary Begin a draft. Nothing comes into stock
  */
 export const startGoodsReceipt = async (goodsReceiptStart: GoodsReceiptStart, options?: RequestInit): Promise<startGoodsReceiptResponse> => {
@@ -1282,7 +1282,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type StartGoodsReceiptMutationVariables = {data: GoodsReceiptStart}
 
     /**
- * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key. 409 request_reused when the key is of a receipt that was corrected
  * @summary Begin a draft. Nothing comes into stock
  */
 export const useStartGoodsReceipt = <TError = ProblemResponse,
@@ -2102,7 +2102,7 @@ export const getCorrectGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. 403 receipt_of_other when the caller may not see costs and somebody else saved the receipt last: nothing was voided
+ * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. A vatRate that nobody typed, and that was filled in when the receipt was confirmed, is null again, so the rate of the shop now holds. 403 receipt_of_other when the caller may not see costs, unless they began the receipt, confirmed it, and nobody else ever saved it or the one that it replaces. Also when that is not known. Nothing was voided then
  * @summary Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
  */
 export const correctGoodsReceipt = async (id: number,
@@ -2163,7 +2163,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CorrectGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptCorrect}
 
     /**
- * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. 403 receipt_of_other when the caller may not see costs and somebody else saved the receipt last: nothing was voided
+ * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. A vatRate that nobody typed, and that was filled in when the receipt was confirmed, is null again, so the rate of the shop now holds. 403 receipt_of_other when the caller may not see costs, unless they began the receipt, confirmed it, and nobody else ever saved it or the one that it replaces. Also when that is not known. Nothing was voided then
  * @summary Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
  */
 export const useCorrectGoodsReceipt = <TError = GoodsReceiptVoidConflict | ProblemResponse,

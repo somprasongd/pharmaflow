@@ -2277,7 +2277,7 @@ export interface GoodsReceipt {
   voided?: GoodsReceiptVoiding;
   replaces?: GoodsReceiptLink;
   replacedBy?: GoodsReceiptLink;
-  /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
+  /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last, and that is not in place of a receipt that somebody else typed */
   isMoneyHidden: boolean;
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
   costs?: (number | null)[];

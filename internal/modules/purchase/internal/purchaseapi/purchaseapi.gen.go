@@ -186,7 +186,7 @@ type GoodsReceipt struct {
 	Details GoodsReceiptDetails `json:"details"`
 	Id      int64               `json:"id"`
 
-	// IsMoneyHidden true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last
+	// IsMoneyHidden true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last, and that is not in place of a receipt that somebody else typed
 	IsMoneyHidden bool `json:"isMoneyHidden"`
 
 	// Lots Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft

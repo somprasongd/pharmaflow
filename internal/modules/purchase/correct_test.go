@@ -65,7 +65,9 @@ func (s *Service) linked(t *testing.T, id int64) string {
 func TestCorrectReceipt(t *testing.T) {
 	s, pool, id := arrived(t)
 	run(t, pool, `select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason) values (1, 1, 1, 'MADE-UP-NEW', null, '2099-11-30', 'สมมติ')`)
-	was := s.receipt(t, id)
+	typed := bought() // and not what the receipt says now that it is confirmed
+	typed.Lines[0].LotNo, typed.Lines[0].MadeOn, typed.Lines[0].ExpiresOn = new("MADE-UP-NEW"), nil, new("2099-11-30")
+	typed.Lines = append(typed.Lines, free(tablets(5, 0)), productTwo(3, 900))
 	stocked := rows(t, pool, inShop)
 	draft := s.draft(t, 1, bought())
 	for _, one := range []struct {
@@ -95,15 +97,37 @@ func TestCorrectReceipt(t *testing.T) {
 	equal(t, "BUY-05/S14 the trace", rows(t, pool, fmt.Sprintf("select distinct action from platform.audit_log where entity = 'purchase.goods_receipt_void' or entity = 'purchase.goods_receipt' and entity_id = '%d'", next.Draft.Id)), "goods_receipt.corrected")
 	equal(t, "BUY-05/S16 a draft", s.linked(t, id)+" "+s.linked(t, next.Draft.Id), fmt.Sprintf("-|%d draft false| %d voided true|-|", next.Draft.Id, id))
 	now := s.receipt(t, next.Draft.Id)
-	equal(t, "BUY-05/S17 as it was typed, with the lots of now", inJSON(t, now.Details), inJSON(t, was.Details))
+	equal(t, "BUY-05/S17 as it was typed, with the lots of now", inJSON(t, now.Details), inJSON(t, typed))
 	equal(t, "BUY-05/S17 the lot", text(now.Details.Lines[0].LotNo, now.Details.Lines[0].MadeOn, now.Details.Lines[0].ExpiresOn, now.Details.Lines[1].LotNo), "MADE-UP-NEW ? 2099-11-30 ?")
 	equal(t, "BUY-05/S19 sent again", s.corrects(t, till.Actor, id, key, new(why)), fmt.Sprint(next.Draft.Id, " again"))
 	equal(t, "BUY-05/S19 the key of another", s.corrects(t, till.Actor, id, [16]byte{1}, new(why)), "request_reused")
+	equal(t, "BUY-05/S19 to begin another draft", refused(t, second(s.startReceipt(t.Context(), till.Actor, key, bought()))), "request_reused")
 	equal(t, "BUY-05/S18 confirmed again", s.accept(t, till.Actor, next.Draft.Id, 1, 0, now.Checks)+s.confirm(t, till, next.Draft.Id, 1)[:3], "RC-")
 	filter := purchaseapi.ListGoodsReceiptsParams{LotIncomplete: new(true)}
 	page, err := s.goodsReceipts(t.Context(), till.Actor, filter)
 	equal(t, "BUY-05/S18 it lacks a lot again", fmt.Sprint(err, len(page.Receipts), s.counts(t, CountLotIncomplete)), "<nil> 1 1")
 	equal(t, "BUY-05/S16 with a number", s.linked(t, id), fmt.Sprintf("-|%d confirmed true|", next.Draft.Id))
+}
+
+func TestCorrectRateOfVAT(t *testing.T) {
+	for _, one := range []struct {
+		what  string
+		typed *int32
+		isOld bool
+		want  string
+	}{{"nobody typed it", nil, false, "? 10000"}, {"typed", new(int32(500)), false, "500 10190"}, {"nobody knows", nil, true, "1000 9727"}} {
+		s, pool := checking(t)
+		run(t, pool, "update org.legal_entity set vat_rate = 1000 where id = 1") // a mistake
+		d := bought()
+		d.VatRate = one.typed
+		id := s.came(t, till, d)
+		if one.isOld {
+			run(t, pool, "alter table purchase.goods_receipt disable trigger keep_receipt; update purchase.goods_receipt set is_rate_filled = null; alter table purchase.goods_receipt enable trigger keep_receipt")
+		}
+		run(t, pool, "update org.legal_entity set vat_rate = 700 where id = 1")
+		now := s.receipt(t, s.corrected(t, till.Actor, id).Draft.Id)
+		equal(t, "BUY-05/S17 the rate: "+one.what, text(now.Details.VatRate)+" "+said(*now.Costs), one.want)
+	}
 }
 
 func TestCorrectUnknownAndOldUnits(t *testing.T) {
@@ -195,6 +219,18 @@ func TestCorrectLater(t *testing.T) {
 	}
 }
 
+func TestOneKeyForTwoReceipts(t *testing.T) {
+	s, pool, id := arrived(t)
+	other := s.came(t, till, billOf(tablets(1, 100)))
+	run(t, pool, "update org.staff_permission set allowed = true")
+	from := func(who db.Actor, id int64) func() string {
+		return func() string { return s.corrects(t, who, id, [16]byte{9}, new(why)) }
+	}
+	hold := "insert into purchase.goods_receipt (shop_id, request_key, created_by, updated_by) values (1, '09000000-0000-0000-0000-000000000000', 1, 1)"
+	got := bothWait(t, pool, hold, from(till.Actor, id), from(helper, other))
+	equal(t, "BUY-05/S19 one key", strings.Join(got, " ")+rows(t, pool, voided), "request_reused request_reused")
+}
+
 func TestWhoMayCorrect(t *testing.T) {
 	s, pool, id := arrived(t) // the owner typed it
 	equal(t, "BUY-05/S21 another shop", s.corrects(t, other.Actor, id, newKey(), new(why)), "receipt_not_found")
@@ -224,6 +260,41 @@ func TestWhoMayCorrect(t *testing.T) {
 	seen, _ = s.goodsReceipt(t.Context(), assistant, next.Draft.Id)
 	equal(t, "BUY-05/S21 another guess gets no result", refused(t, guess)+odd(seen.Checks)+" "+s.confirm(t, receiver{Actor: helper}, next.Draft.Id, 2), "changed unusual")
 	equal(t, "BUY-05/S21 no cost in the trace", rows(t, pool, "select count(*)::text from platform.audit_log l where concat(l.before, l.after) ~ ': (1[01]000|12345)[,}]'"), 0)
+}
+
+// Who may not see costs any more gets nothing that somebody else typed, whatever came first.
+func TestCorrectAfterTheRightEnds(t *testing.T) {
+	const right = "update org.staff_permission set allowed = %t where permission = 'view-cost'"
+	for _, one := range []struct {
+		what   string
+		begins db.Actor
+		change bool // by the owner, before it is confirmed
+		isOld  bool
+	}{{"changed meanwhile", helper, true, false}, {"in place of what somebody else typed", till.Actor, false, false}, {"nobody knows", helper, false, true}} {
+		s, pool := checking(t)
+		id := s.begin(t, one.begins, billOf(tablets(100, 11111))).Id
+		if one.change {
+			equal(t, one.what, refused(t, second(s.changeReceipt(t.Context(), till.Actor, id, 1, billOf(tablets(100, 22222))))), "")
+		}
+		run(t, pool, fmt.Sprintf(right, true))
+		version := s.receipt(t, id).Version
+		equal(t, one.what, s.confirm(t, receiver{Actor: helper}, id, version)[:3], "RC-")
+		if one.begins == till.Actor {
+			id = s.corrected(t, helper, id).Draft.Id
+			run(t, pool, fmt.Sprintf(right, false))
+			seen, err := s.goodsReceipt(t.Context(), assistant, id)
+			equal(t, "BUY-05/S21 the draft itself", fmt.Sprint(err, seen.IsMoneyHidden, seen.Details.Lines[0].LineTotal == nil), "<nil> true true")
+			equal(t, "BUY-05/S21 the draft itself", s.confirm(t, receiver{Actor: helper}, id, 1), "receipt_of_other")
+			run(t, pool, fmt.Sprintf(right, true))
+			equal(t, one.what, s.confirm(t, receiver{Actor: helper}, id, 1)[:3], "RC-")
+		}
+		if one.isOld {
+			run(t, pool, "alter table purchase.goods_receipt disable trigger keep_receipt; update purchase.goods_receipt set is_of_others = null; alter table purchase.goods_receipt enable trigger keep_receipt")
+		}
+		run(t, pool, fmt.Sprintf(right, false))
+		equal(t, "BUY-05/S21 "+one.what, s.corrects(t, helper, id, newKey(), new(why)), "receipt_of_other")
+		equal(t, "BUY-05/S21 it still holds", s.voids(t, helper, id, why), "")
+	}
 }
 
 func TestReplacesInTheDatabase(t *testing.T) {
