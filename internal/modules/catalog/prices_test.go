@@ -1,8 +1,12 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -593,4 +597,113 @@ func TestPageSaysWhichPricesAreUsed(t *testing.T) {
 	exec(t, d.Owner, "insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'สมมติ', now(), 1, 1)")
 	try("a drug, opened", owner, medicine, "false true 1000 retail 2400 quantity")
 	try("a drug in another shop", branch, medicine, "false false 1000 retail 3000 retail")
+}
+
+// priceCases is test/cases/line-price.json, which the rules of the terminal in packages/rules have to give the same
+// answers to. The file says what each field is.
+type priceCases struct {
+	About        []string
+	StartsAt, At time.Time
+	Groups       []struct {
+		Name    string
+		Product struct {
+			Kind      *string
+			MayBeDrug bool
+		}
+		UnitRetiredAt *time.Time
+		Prices        []struct {
+			Kind                 string
+			MinQty               int32
+			Satang               *int64
+			IsTotal, IsCancelled bool
+			StartsAt             *time.Time
+		}
+		Lines []struct {
+			Name          string
+			Quantity      *int32
+			IsMember      bool
+			DrugBulkPrice *bool
+			At            *time.Time
+			Want          string
+		}
+	}
+}
+
+// readPriceCases refuses a field that this side does not know: it would be left out of the test in silence.
+func readPriceCases(file []byte) (all priceCases, err error) {
+	from := json.NewDecoder(bytes.NewReader(file))
+	from.DisallowUnknownFields()
+	if err := from.Decode(&all); err != nil {
+		return all, err
+	}
+	if len(all.Groups) == 0 {
+		return all, errors.New("no cases")
+	}
+	for _, g := range all.Groups {
+		if len(g.Lines) == 0 {
+			return all, errors.New("no cases")
+		}
+		for _, l := range g.Lines {
+			if l.Quantity == nil {
+				return all, errors.New("no quantity")
+			}
+		}
+	}
+	return all, nil
+}
+
+func TestPriceCasesThatTheTerminalHasToo(t *testing.T) {
+	file, err := os.ReadFile("../../../test/cases/line-price.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := readPriceCases(file)
+	if err != nil {
+		t.Fatalf("POS-02/S8 %v", err)
+	}
+	s, d := setup(t)
+	put := func(sql string, args ...any) {
+		t.Helper()
+		if err := dbtest.Exec(t, d.Owner, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	for i, g := range all.Groups {
+		id, _, unit := strip(t, s, fmt.Sprint("Made-up Strip ", i))
+		put(`update catalog.product set kind = $2::text, kind_by = case when $2 is not null then kind_by end, kind_at = case when $2 is not null then kind_at end,
+			legal_class = case when $2 = 'drug' then 'dangerous' end, needs_pharmacist = $3 where id = $1`, id, g.Product.Kind, g.Product.MayBeDrug)
+		if g.UnitRetiredAt != nil {
+			put("update catalog.product_unit set retired_at = $2, retired_by = 1 where id = $1", unit, g.UnitRetiredAt)
+		}
+		for _, p := range g.Prices {
+			starts := all.StartsAt
+			if p.StartsAt != nil {
+				starts = *p.StartsAt
+			}
+			put(`insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_at, created_by)
+				values (1, $1, $2, $3, $4, $5, $6, $7, $7, 1)`, unit, p.Kind, p.MinQty, p.Satang, p.IsTotal, p.IsCancelled, starts)
+		}
+		for _, l := range g.Lines {
+			put("delete from org.shop_option")
+			if l.DrugBulkPrice != nil {
+				put("insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', $1, case when $1 then 'สมมติ' end, now(), 1, 1)", *l.DrugBulkPrice)
+			}
+			at := all.At
+			if l.At != nil {
+				at = *l.At
+			}
+			if got := costs(t, s, owner, unit, *l.Quantity, l.IsMember, at); got != l.Want {
+				t.Errorf("POS-02/S8 %s: %s: %s, want %s", g.Name, l.Name, got, l.Want)
+			}
+		}
+	}
+}
+
+func TestPriceCasesThatSayNothing(t *testing.T) {
+	for _, file := range []string{"", "{", "{}", `{"groups": []}`, `{"groups": [{"lines": []}]}`, `{"groups": [{"lines": [{}]}]}`, `{"note": ""}`, `{"groups": [{"note": ""}]}`,
+		`{"groups": [{"product": {"type": "drug"}}]}`, `{"groups": [{"prices": [{"min": 1}]}]}`, `{"groups": [{"lines": [{"member": true}]}]}`} {
+		if _, err := readPriceCases([]byte(file)); err == nil {
+			t.Errorf("POS-02/S8 %s is taken for cases", file)
+		}
+	}
 }
