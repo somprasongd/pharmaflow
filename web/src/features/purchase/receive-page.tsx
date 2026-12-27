@@ -99,7 +99,7 @@ function Lacking({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
   if (isGone || (!data && !error)) return null
   const name = data?.details.billNo ? ` บิล ${data.details.billNo}` : data ? ` วันที่รับ ${formatDate(data.details.receivedOn)}` : ''
   const mayNot = data?.isMoneyHidden
-  return <Notice kind="unknown" title={`ร่าง${name} อาจขาดกล่อง`} actions={!mayNot && <Button variant="outline" onClick={() => onOpen(id)}>เปิดร่างที่อาจขาดกล่อง</Button>}>มีกล่องที่ยิงหรือกำลังเพิ่มแล้วไม่ทราบผล {mayNot ? `คุณทำร่างนี้ต่อไม่ได้ ${ofOther} โดยเปิดที่เครื่องนี้` : 'เทียบกล่องจริงกับบรรทัดในร่างก่อนรับเข้า'}</Notice>
+  return <Notice kind="unknown" title={`ร่าง${name} อาจขาดกล่อง`} actions={!mayNot && <Button variant="outline" onClick={() => onOpen(id)}>เปิดร่างที่อาจขาดกล่อง</Button>}>มีกล่องที่ยิงหรือกำลังเพิ่มแล้วไม่ทราบผล {data && mayNot ? `คุณทำร่างนี้ต่อไม่ได้ ${ofOther(data)} โดยเปิดที่เครื่องนี้` : 'เทียบกล่องจริงกับบรรทัดในร่างก่อนรับเข้า'}</Notice>
 }
 
 /** The drafts that were open. They go with the client, so with the lock of the screen. */
@@ -131,7 +131,7 @@ function Loaded({ id, shopId, onOpen, ...rest }: DraftProps & { onOpen: (work: O
       {!data && !error && <p role="status">กำลังโหลด…</p>}
       {data?.status === 'confirmed' && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}>ใบนี้รับเข้าไปแล้ว {data.receiptNo}</Empty>}
       {data?.voided && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}><p className="font-semibold">ใบนี้ถูกยกเลิกแล้ว {data.receiptNo}</p><p className="wrap-anywhere">{voidedText(data.voided)}</p></Empty>}
-      {data?.status === 'draft' && data.isMoneyHidden && <><InPlaceOf draft={data} onOpen={onReceipt} /><Notice kind="block" title="คุณทำร่างนี้ต่อไม่ได้">{data.replaces ? 'มีคนอื่นคีย์ร่างนี้หรือใบเดิม และคุณไม่มีสิทธิ์เห็นทุน ให้คนที่เห็นทุนทำต่อ' : ofOther}</Notice><ReceiptView receipt={data} /></>}
+      {data?.status === 'draft' && data.isMoneyHidden && <><InPlaceOf draft={data} onOpen={onReceipt} /><Notice kind="block" title="คุณทำร่างนี้ต่อไม่ได้">{ofOther(data)}</Notice><ReceiptView receipt={data} /></>}
     </>
   )
 }

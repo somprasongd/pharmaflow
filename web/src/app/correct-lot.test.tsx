@@ -11,11 +11,17 @@ import type { Right } from './menu'
 let lots: Lot[]
 let status: string
 let isRefused: boolean
+/** Somebody voids the receipt before the lot is saved. */
+let isLate: boolean
 const none = { seen: 'made-up', unusual: [], unchecked: [], atConfirm: [] }
 const isIncomplete = () => status === 'confirmed' && lots.some(({ lotNo, expiresOn }) => !lotNo || !expiresOn)
 function answer(method: string, { pathname: path, searchParams }: URL, body: Partial<Lot>): unknown {
   const lot = lots.find(({ id }) => path.startsWith(`/api/lots/${id}`))
   if (lot && method === 'POST' && isRefused) return { code: 'forbidden', message: 'คุณไม่มีสิทธิ์ทำรายการนี้' }
+  if (lot && method === 'POST' && isLate) {
+    status = 'voided'
+    return { code: 'lot_voided', message: 'คำของเซิร์ฟเวอร์', lot }
+  }
   if (lot && method === 'POST') {
     Object.assign(lot, { ...body, version: lot.version + 1 })
     return { lot, isChanged: true, sameLots: [], hasMoreSameLots: false }
@@ -25,19 +31,21 @@ function answer(method: string, { pathname: path, searchParams }: URL, body: Par
   if (path === '/api/goods-receipts') return { receipts: searchParams.has('lotIncomplete') && !isIncomplete() ? [] : [{ id: 1, status, receiptNo: 'RC-1', supplierName: null, billNo: null, receivedOn: '2026-12-01' }] }
   if (path === '/api/goods-receipts/1') return {
     id: 1, version: 1, status, receiptNo: 'RC-1', isMoneyHidden: true, unitChanges: [], warnings: { license: 'valid', isSupplierRetired: false, sameBills: [] }, checks: { bill: none, lines: lots.map(() => none) },
+    ...(status === 'voided' && { voided: { at: '2026-12-27T03:00:00Z', by: 'สมมติ สอง', reason: 'คีย์ผิดบิล' }, replacedBy: { id: 2, status: 'confirmed', receiptNo: 'RC-2' } }),
     ...(status !== 'draft' && { lots: lots.map(({ id, version }) => ({ id, isCorrected: version > 0 })) }),
     details: { supplierId: null, billNo: null, receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: null, billTotal: null, lines: lots.map(({ productId, lotNo, madeOn, expiresOn }) => ({ productId, unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด', qty: 1, freeQty: 0, unitPrice: null, lineTotal: null, lineDiscount: null, lotNo, madeOn, expiresOn })) },
   }
   if (path === '/api/products-to-receive') return { products: [1, 2].map((id) => ({ id, tradeName: `Made-up ${id}`, strengthText: '1 สมมติ', units: [] })) }
-  const unknown = lots.filter(({ expiresOn }) => !expiresOn)
+  const unknown = lots.filter(({ expiresOn }) => !expiresOn && status !== 'voided')
   return { asOf: '2026-12-27T03:00:00Z', version: `${unknown.length}`, counts: { expired: 0, within30: 0, within60: 0, within90: 0, unknown: unknown.length }, lots: unknown.map((one) => ({ ...one, tradeName: `Made-up ${one.productId}`, strengthText: null, baseUnit: 'เม็ด', storagePlace: null, daysLeft: null, sellable: 10, quarantined: 0, toDestroy: 0 })) }
 }
 
 beforeEach(() => {
   status = 'confirmed'
   isRefused = false
+  isLate = false
   lots = [1, 2].map((id) => ({ id: id + 6, productId: id, lotNo: id === 1 ? 'MADE-UP 1' : null, madeOn: null, expiresOn: id === 1 ? '2099-12-31' : null, isExpired: false, receivedAt: '2026-12-01T03:00:00Z', version: id === 1 ? 1 : 0 }))
-  vi.stubGlobal('fetch', async (path: string, { method = 'GET', body }: RequestInit = {}) => new Response(JSON.stringify(answer(method, new URL(path, 'http://localhost'), JSON.parse((body as string | undefined) ?? '{}'))), { status: isRefused && method === 'POST' ? 403 : 200 }))
+  vi.stubGlobal('fetch', async (path: string, { method = 'GET', body }: RequestInit = {}) => new Response(JSON.stringify(answer(method, new URL(path, 'http://localhost'), JSON.parse((body as string | undefined) ?? '{}'))), { status: method !== 'POST' ? 200 : isRefused ? 403 : isLate ? 409 : 200 }))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -140,4 +148,20 @@ test('STK-11/S27 who may still open the page keeps the dialog, and has no button
   expect(find('[role=dialog]').textContent).toContain('ยังไม่ได้บันทึก คุณไม่มีสิทธิ์ทำรายการนี้')
   await push('ไม่ทำ')
   expect([document.querySelector('[role=dialog]'), button('แก้ Lot')]).toEqual([null, undefined])
+})
+
+test.each([['/stock/receipts?receipt=1', 'แก้ Lot 2. Made-up 2', 'ดูใบล่าสุด'], ['/stock/lots?group=unknown', 'แก้ Lot Made-up 2', 'ดูใบที่ยกเลิก'], ['/stock/lots?group=unknown', 'แก้ Lot Made-up 2', 'ไม่ทำ']])('BUY-05/S38 on %s a lot of a receipt that was voided stays as it is: %s, %s', async (path, opener, next) => {
+  await open(path, 'receive-goods')
+  await push(opener)
+  isLate = true
+  await fill()
+  expect(find('[role=dialog]').textContent).toContain('ใบรับของ Lot นี้ถูกยกเลิกแล้ว')
+  expect(button('บันทึก')).toBeUndefined()
+  await push(next)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(location.pathname + location.search).toBe(next === 'ดูใบที่ยกเลิก' ? '/stock/receipts?status=voided' : path)
+  if (next !== 'ดูใบที่ยกเลิก') expect(main()).toContain('แก้ Lot ไม่ได้ เพราะใบรับถูกยกเลิกแล้ว')
+  if (next === 'ไม่ทำ') expect(main()).toContain('ไม่มี Lot ในกลุ่ม')
+  if (next !== 'ดูใบที่ยกเลิก') expect(document.activeElement?.getAttribute('role')).toBe('status')
+  if (next === 'ดูใบล่าสุด') expect([main().includes('สมมติ สอง'), !!button('เปิดใบที่มาแทน RC-2'), button('แก้ Lot')]).toEqual([true, true, undefined])
 })
