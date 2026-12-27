@@ -111,3 +111,46 @@ test('OFF-01/S43 a slow clock that was put right without the server is told unti
   clock.hear(noon)
   expect([other.now().at, clock.now().at, other.off()]).toEqual([noon, noon, null])
 })
+
+test('OFF-01/S61 to look at the time keeps nothing, so a clock that was wrong can be put right', () => {
+  const b = browser(noon + 400 * day)
+  const clock = b.open()
+  expect([clock.peek(), b.kept.size]).toEqual([noon + 400 * day, 0])
+  b.device = noon
+  expect([clock.peek(), clock.now().at]).toEqual([noon, noon])
+})
+
+test('OFF-01/S57 how long the server has said nothing goes on in a page that is opened later, and is not known after the clock was set back', () => {
+  const b = browser(noon - 10 * minute)
+  const clock = b.open()
+  expect(clock.silence()).toBeNull()
+  clock.hear(noon)
+  b.pass(90 * minute)
+  expect([clock.silence(), b.open().silence()]).toEqual([90 * minute, 90 * minute])
+  b.device -= day
+  expect(clock.silence()).toBeNull()
+  const right = browser()
+  const its = right.open()
+  its.hear(noon)
+  right.pass(day)
+  its.now()
+  right.device -= 60 * minute // still after the time that the server said
+  expect(its.silence()).toBeNull()
+})
+
+test('OFF-01/S60 a server whose time goes back by more than five minutes is told, also in a page that is opened later, until it is past it again', () => {
+  const b = browser()
+  const clock = b.open()
+  clock.hear(noon)
+  clock.hear(noon - 5 * minute)
+  expect(clock.wentBack()).toBeNull()
+  clock.hear(noon - day)
+  expect(clock.wentBack()).toBe(day)
+  clock.hear(noon - day + minute)
+  expect(clock.wentBack()).toBe(day - minute)
+  clock.hear(noon + minute)
+  expect(clock.wentBack()).toBeNull()
+  const later = b.open()
+  later.hear(noon - day)
+  expect(later.wentBack()).toBe(day + minute)
+})

@@ -1,6 +1,7 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { SalePage } from '@/features/sale/sale-page'
+import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput } from '@/features/sale/use-sale'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 
@@ -11,7 +12,7 @@ export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}
 /** Its units have the numbers 10 and 11 times its own, and the barcodes 9000000<id>1 for one and 9000000<id>2 for a box. */
 export const codeOf = (id: number, unit: 1 | 2 = 1) => `9000000${`${id}`.padStart(5, '0')}${unit}`
 export const thing = (id: number, tradeName: string, more: Partial<ProductInShop> = {}, prices = [price(4_500)]): ProductInShop => ({
-  id, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: '500 mg', dosageForm: 'เม็ด', cannotSellBecause: [], timesSold: 0,
+  id, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: '500 mg', dosageForm: 'tablet', cannotSellBecause: [], timesSold: 0,
   product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false },
   units: [
     { id: id * 10, name: 'แผง', factor: 1, retiredAt: null, prices, barcodes: [{ barcode: codeOf(id), isConfirmed: true }] },
@@ -42,3 +43,6 @@ export function SaleSample({ count }: { count: number }) {
   const [set] = useState(() => { const rest = many(count); return setOf([...goods, ...rest], [...setOf().lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
   return <main className="h-dvh"><SalePage set={set} shop={shop} person={people[0]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
 }
+
+/** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1, and from what is kept of it. The people are made up. */
+export const TillSample = ({ shopId }: { shopId: number }) => <main className="h-dvh"><TillPage shopId={shopId} person={people[0]!} billId="demo-bill" staffName={staffName} /></main>

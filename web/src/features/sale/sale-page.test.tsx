@@ -72,7 +72,7 @@ test('POS-01/S22 what is found says what is known and what is not', async () => 
   await mount(page())
   const found = async (typed: string) => { await choose(search(), typed); return options().map((each) => each.textContent) }
   const [alpha] = await found('alpha')
-  for (const words of ['Demo Alpha (สมมติ) 500 mg', 'รูปแบบยา เม็ด', 'ขายได้ 100 แผง', '45.00 ต่อแผง']) expect(alpha).toContain(words)
+  for (const words of ['Demo Alpha (สมมติ) 500 mg', 'รูปแบบยา ยาเม็ด', 'ขายได้ 100 แผง', '45.00 ต่อแผง']) expect(alpha).toContain(words)
   expect(alpha).not.toContain('ไม่ใช่ผลตรง')
   expect((await found('beta'))[0]).toMatch(/ความแรงไม่ทราบ.*รูปแบบยา ไม่ทราบ/)
   expect((await found('gamma'))[0]).toMatch(/หมดยังมี Lot หมดอายุและของที่กักไว้/)
@@ -94,8 +94,8 @@ test('POS-01/S23 what cannot be added says why until somebody closes it', async 
     expect([text().includes(why), bill()], why).toEqual([true, nothing])
   }
   await scan(codeOf(99))
-  expect(text()).toContain('Demo Twin Two (สมมติ) 500 mg · แผง · รูปแบบยา เม็ด: เลือกไม่ได้ สาขานี้ยังไม่ได้เปิดขาย')
-  await click(pressed('ใส่ 1 Demo Twin One (สมมติ) 500 mg · แผง · รูปแบบยา เม็ด'))
+  expect(text()).toContain('Demo Twin Two (สมมติ) 500 mg · แผง · รูปแบบยา ยาเม็ด: เลือกไม่ได้ สาขานี้ยังไม่ได้เปิดขาย')
+  await click(pressed('ใส่ 1 Demo Twin One (สมมติ) 500 mg · แผง · รูปแบบยา ยาเม็ด'))
   expect(bill()).toEqual(['Twin 1 ', '45.00'])
   expect(text()).toContain(`ไม่พบ Barcode ${codeOf(7)}`)
   await click(button(`ปิดข้อความ ไม่พบ Barcode ${codeOf(7)}`))
@@ -238,4 +238,16 @@ test('POS-01/S32 new data does not move what somebody is about to choose', async
   await press('ArrowDown')
   await press('Enter')
   expect(bill()).toEqual(one)
+})
+
+const inForm = (id: number, dosageForm: string | null) => thing(id, `Demo Form ${id}`, { dosageForm, units: thing(id, '').units.map((unit) => ({ ...unit, barcodes: [{ barcode: codeOf(99), isConfirmed: true }] })).slice(0, 1) })
+test('OFF-01/S63 the dosage form is said in Thai, one that this page does not know is unknown, and both are found', async () => {
+  await mount(page({ set: setOf([inForm(1, 'eye_drops'), inForm(2, 'something_new'), inForm(3, null)], []) }))
+  await choose(search(), 'demo form')
+  const forms = ['รูปแบบยา ยาหยอดตา', 'รูปแบบยา ไม่ทราบ', 'รูปแบบยา ไม่ทราบ']
+  expect(options().map((each) => /รูปแบบยา [\u0e00-\u0e7f ]+?(?=ขาย|หมด)/.exec(each.textContent)?.[0])).toEqual(forms)
+  await choose(search(), '')
+  await scan(codeOf(99))
+  expect([...document.querySelectorAll('li button')].map((each) => each.textContent.split(' · ')[2])).toEqual(forms)
+  expect(text()).not.toContain('something_new')
 })

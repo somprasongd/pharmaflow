@@ -2,6 +2,7 @@ import type { ShopPrice } from '@pharmaflow/rules'
 import type { Refusal } from '@/local/cart'
 import type { Hit, Near, Place, SaleProduct } from '@/local/products'
 import { bahtOf } from '@/ui/money'
+import { dosageForms } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 
 // What the page to sell on says (test/scenarios/POS-01.md, from S20 on).
@@ -41,3 +42,6 @@ export function priceWords(priced: Priced, unit: string) {
   const { priceSatang, per, from } = priced
   return `${bahtOf(priceSatang)} ต่อ${per > 1 ? ` ${per.toLocaleString('en-US')} ` : ''}${unit}${from === 'quantity' ? ' (ราคาตามจำนวน)' : ''}`
 }
+
+/** A code that this page does not know says nothing to whoever sells. */
+export const formOf = ({ dosageForm }: Pick<SaleProduct, 'dosageForm'>) => `รูปแบบยา ${dosageForms.find(([code]) => code === dosageForm)?.[1] ?? UNKNOWN}`

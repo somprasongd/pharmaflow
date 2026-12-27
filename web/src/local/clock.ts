@@ -26,6 +26,8 @@ function readKept(text: string | null): Kept | null {
 export function saleClock({ keep, device = Date.now, ticks = () => performance.now() }: { keep?: Pick<Storage, 'getItem' | 'setItem'>; device?: () => number; ticks?: () => number } = {}) {
   let mine: Kept = { server: 0, turn: 0, off: 0, used: 0, floor: 0, ahead: 0 }
   let last = { turn: -1, at: 0, tick: 0 }
+  /** The latest time that this page knows the server said, and how far it went back from there. */
+  let [latest, back] = [0, 0]
   // A browser may refuse to keep anything. Then this tab looks after itself.
   const read = () => {
     try { return readKept((keep ?? localStorage).getItem(key)) ?? mine } catch { return mine }
@@ -35,25 +37,31 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     try { (keep ?? localStorage).setItem(key, JSON.stringify(next)) } catch { /* See above. */ }
   }
 
-  /** For SaleFacts. The day may be another one the next time. Without the server it always goes on, in every tab. */
-  function now() {
+  function reckon() {
     const [kept, clock, tick] = [read(), device(), ticks()]
     // Another tab may have heard from the server since, and it may have put the time right.
     const goneOn = last.turn === kept.turn ? last.at + Math.floor(tick - last.tick) : 0
     const byClock = [clock, clock - kept.ahead].filter(isTime)
     const known = [...byClock, kept.used, goneOn].filter(isTime)
-    if (!known.length) return { at: clock, today: thaiDay(clock) }
-    const used = Math.max(...known)
+    const used = known.length ? Math.max(...known) : null
     // Set back: from here on the time goes with the clock as it is now, also in a page that is opened later.
-    write({ ...kept, used, ahead: byClock.includes(used) ? kept.ahead : clock - used })
-    last = { turn: kept.turn, at: used, tick }
-    const at = Math.max(used, kept.floor)
+    const next = used === null ? null : { ...kept, used, ahead: byClock.includes(used) ? kept.ahead : clock - used }
+    return { at: used === null ? clock : Math.max(used, kept.floor), next, tick }
+  }
+  /** For SaleFacts. The day may be another one the next time. Without the server it always goes on, in every tab. */
+  function now() {
+    const { at, next, tick } = reckon()
+    if (next) { write(next); last = { turn: next.turn, at: next.used, tick } }
     return { at, today: thaiDay(at) }
   }
+  /** What now() would say. Nothing is kept of it, so when somebody sees that it is wrong, the clock can still be put right. */
+  const peek = () => reckon().at
   /** Only a time that the server has just said, not one that was kept with the data. */
   function hear(server: number) {
     if (!isTime(server)) return
-    const { used, floor, turn } = read()
+    const { used, floor, turn, server: said } = read()
+    latest = Math.max(latest, said)
+    back = latest - server
     const [before, ahead] = [Math.max(used, floor), device() - server]
     // So far ahead only a wrong clock of the device was, and the time may go back this once.
     write({ server, turn: turn + 1, off: ahead, used: server, floor: before > server + limit ? 0 : before, ahead })
@@ -69,5 +77,13 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     if (setBack > limit) return { is: 'unsure', byMs: setBack }
     return kept.off > limit ? { is: 'fast', byMs: kept.off } : null
   }
-  return { now, hear, off }
+  /** Since the server said a time. Null: it never did, or the clock was set back since. */
+  function silence() {
+    const kept = read()
+    const since = device() - kept.off - kept.server
+    return kept.server && since >= 0 && off()?.is !== 'unsure' ? since : null
+  }
+  /** How far the time of the server went back while this page was open, or since the page before. Until it is past it again. */
+  const wentBack = () => (back > limit ? back : null)
+  return { now, peek, hear, off, silence, wentBack }
 }

@@ -8,7 +8,7 @@ import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
-import { amountOf, whyNot } from './sale-words'
+import { amountOf, formOf, whyNot } from './sale-words'
 import { useSale, type SaleInput, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
 
@@ -59,7 +59,7 @@ function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPic
       <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={choices && (
         <ul className="flex flex-col items-start gap-2">
           {choices.places.map((place) => {
-            const words = `${productName(place.product)} · ${place.unit.name} · รูปแบบยา ${place.product.dosageForm ?? UNKNOWN}`
+            const words = `${productName(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
             return <li key={place.unit.id} className="wrap-anywhere">{place.because.length ? <>{words}: เลือกไม่ได้ {whyNot(place.product, place.because)}</>
               : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick(place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
           })}
