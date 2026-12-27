@@ -42,17 +42,23 @@ func (q *Queries) AddAnswer(ctx context.Context, arg AddAnswerParams) error {
 }
 
 const addDevice = `-- name: AddDevice :one
-insert into org.device (shop_id, code, name, created_by) values (org.shop(), $1, $2, $3) returning id
+insert into org.device (shop_id, code, name, created_by, epoch) values (org.shop(), $1, $2, $3, $4::text) returning id
 `
 
 type AddDeviceParams struct {
-	Code string
-	Name string
-	By   int64
+	Code  string
+	Name  string
+	By    int64
+	Epoch string
 }
 
 func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, addDevice, arg.Code, arg.Name, arg.By)
+	row := q.db.QueryRow(ctx, addDevice,
+		arg.Code,
+		arg.Name,
+		arg.By,
+		arg.Epoch,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -485,6 +491,17 @@ type EndSessionParams struct {
 func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	_, err := q.db.Exec(ctx, endSession, arg.By, arg.Device, arg.Session)
 	return err
+}
+
+const hasDevicesFromBefore = `-- name: HasDevicesFromBefore :one
+select exists (select from org.device d where d.shop_id = org.shop() and d.epoch <> $1::text)
+`
+
+func (q *Queries) HasDevicesFromBefore(ctx context.Context, epoch string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDevicesFromBefore, epoch)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const idleLimits = `-- name: IdleLimits :many

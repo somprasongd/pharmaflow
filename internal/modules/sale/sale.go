@@ -83,9 +83,10 @@ type Picked struct {
 	Qty int32 `json:"qty"` // in the base unit
 }
 
-// Recorded is the same each time that the same bill comes.
+// Recorded is the same each time that the same bill comes, apart from isNew.
 type Recorded struct {
 	ID      int64
+	isNew   bool      // this call made it. Two transactions may begin at the same moment, so no time tells
 	IsOther bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs   []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
 	Checks  []Check   // without BelowCost, which says something about costs
@@ -113,10 +114,17 @@ const (
 	PickedWrong    = "picked_wrong"    // the lots in hand do not make up the line. All of it was taken from those lots
 	OnBoxWrong     = "on_box_wrong"    // no day
 	SeqWrong       = "seq_wrong"       // the device gave no number in order, or one that cannot be
-	SeqUsed        = "seq_used"        // the device gave this number in order to something else before
-	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it, or after the next one
-	SoldLongAgo    = "sold_long_ago"   // before a device could have kept it until it came
-	UnknownFields  = "unknown_fields"  // it says more than this program knows. sale.sale_sent has all of it
+	SeqUsed        = "seq_used"        // the device gave this number in order to something else of the series before
+	SeriesMissing  = "series_missing"  // the device does not say of which series the bill is
+	SeriesUnknown  = "series_unknown"  // this device has no such series, or the server forgot it when it was restored
+	SeriesOther    = "series_other"    // the number of the bill is not of the series that the device says
+	SeriesReplaced = "series_replaced" // the device got another series after this one, before the bill came
+	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it in the series, or after the next one
+	// SoldBeforeSeries: the device says that it sold this before the server gave it the series. Also of what waited while the server was
+	// restored and forgot the series.
+	SoldBeforeSeries = "sold_before_series"
+	SoldLongAgo      = "sold_long_ago"  // before a device could have kept it until it came
+	UnknownFields    = "unknown_fields" // it says more than this program knows. sale.sale_sent has all of it
 )
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides

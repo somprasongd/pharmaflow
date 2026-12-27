@@ -38,8 +38,8 @@ type Sent struct {
 }
 
 // Send takes one bill of the device of who. Without an error the server has all that came. event and seq are as the device
-// wrote them. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
-func (s *Service) Send(ctx context.Context, who db.Actor, event, seq string, body []byte) (Sent, error) {
+// wrote them, and so is series, or empty when it did not say one. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
+func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, body []byte) (Sent, error) {
 	if len(body) > mostBody {
 		return Sent{}, errNotKept
 	}
@@ -47,6 +47,10 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, seq string, bod
 	var row saledb.AddSentParams
 	if n, err := strconv.ParseInt(seq, 10, 64); err == nil && n >= 1 && n <= mostSeq {
 		row.Seq = &n
+	}
+	if series != "" {
+		said := []rune(*text(&series))
+		row.Series = new(string(said[:min(len(said), longestSeries)]))
 	}
 	b, why := understand(body)
 	if row.Event.Scan(event) != nil {
@@ -83,17 +87,17 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 			return err
 		}
 		q := saledb.New(tx)
-		before, err := q.SentBefore(ctx, saledb.SentBeforeParams{Shop: who.Shop, Device: who.Device, Sale: did.ID, Seq: row.Seq})
+		before, err := q.SentBefore(ctx, saledb.SentBeforeParams{Shop: who.Shop, Device: who.Device, Sale: did.ID, Series: row.Series, Seq: row.Seq})
 		if err != nil {
 			return err
 		}
 		out = Sent{"same", &did.ID, len(did.Checks)}
-		switch hasOther := !before.IsNew && !isSame(before.First, body, why); {
+		switch hasOther := !did.isNew && !isSame(before.First, body, why); {
 		case did.IsOther || hasOther:
 			if out.Result, out.Checks = "other", 1; hasOther { // sale.sale_other has only what a Bill can hold
 				row.Why, row.Body = new(OtherFields), body
 			}
-		case before.IsNew:
+		case did.isNew:
 			more := saledb.AddChecksParams{Sale: did.ID}
 			look := func(is bool, reason string) {
 				if is {
@@ -102,9 +106,14 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 			}
 			look(row.Seq == nil, SeqWrong)
 			look(before.IsSeqUsed, SeqUsed)
+			look(row.Series == nil, SeriesMissing)
+			look(row.Series != nil && !before.SeriesGiven.Valid, SeriesUnknown)
+			look(row.Series != nil && !isOfSeries(b.No, *row.Series), SeriesOther)
+			look(before.IsSeriesReplaced, SeriesReplaced)
 			look(why != "", UnknownFields)
 			if at := before.SoldAt.Time; !slices.Contains(did.Checks, Check{0, SoldAtWrong}) {
 				look(before.SoldBefore.Valid && at.Before(before.SoldBefore.Time.Add(-fastClock)) || before.SoldAfter.Valid && at.After(before.SoldAfter.Time.Add(fastClock)), SoldBackwards)
+				look(before.SeriesGiven.Valid && at.Before(before.SeriesGiven.Time.Add(-fastClock)), SoldBeforeSeries)
 				look(at.Before(before.CreatedAt.Time.Add(-longestHeld)), SoldLongAgo)
 			}
 			if out.Result, out.Checks = "recorded", out.Checks+len(more.Whys); len(more.Whys) > 0 {

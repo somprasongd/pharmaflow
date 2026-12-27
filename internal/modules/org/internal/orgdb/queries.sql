@@ -127,7 +127,10 @@ select count(*) from org.device d where d.shop_id = org.shop();
 select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) and d.revoked_at is null;
 
 -- name: AddDevice :one
-insert into org.device (shop_id, code, name, created_by) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by)) returning id;
+insert into org.device (shop_id, code, name, created_by, epoch) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by), sqlc.arg(epoch)::text) returning id;
+
+-- name: HasDevicesFromBefore :one
+select exists (select from org.device d where d.shop_id = org.shop() and d.epoch <> sqlc.arg(epoch)::text);
 
 -- name: DevicesOfDay :one
 -- Those that this owner added, in every shop. After LockPeople. Hours: until fewer than most of them are from the last day. Others: in this shop,

@@ -152,7 +152,9 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	if err := q.AddChecks(ctx, checks); err != nil {
 		return Recorded{}, err
 	}
-	return read(ctx, tx, bill)
+	out, err := read(ctx, tx, bill)
+	out.isNew = true
+	return out, err
 }
 
 // again answers for an event that this shop has already, and keeps what came now when it is not the same bill.

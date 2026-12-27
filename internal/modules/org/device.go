@@ -142,3 +142,9 @@ func DeviceCode(ctx context.Context, r db.Reader) (string, error) {
 	}
 	return row.Code, err
 }
+
+// HasDevicesFromBefore reports whether this shop has a device that another database added, so that this one was restored from a
+// backup since, and may have forgotten what it gave to any device, also to one that is not here any more.
+func HasDevicesFromBefore(ctx context.Context, r db.Reader, now db.Point) (bool, error) {
+	return orgdb.New(r).HasDevicesFromBefore(ctx, now.Epoch)
+}

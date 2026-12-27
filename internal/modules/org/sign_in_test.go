@@ -178,6 +178,15 @@ func TestDevices(t *testing.T) {
 	if codes := rows(t, owner, "select string_agg(code, ' ' order by code) from org.device where shop_id = 1"); times(all, "<nil>") != 10 || codes != "A B C D E F G H I J K" {
 		t.Errorf("SYS-03/S4 %v, codes %s", all, codes)
 	}
+	if err := s.db.Read(t.Context(), db.Actor{Shop: 1, Staff: boss}, func(ctx context.Context, r db.Reader) error {
+		now, err := db.PointOf(ctx, r)
+		if noted := rows(t, owner, "select string_agg(distinct epoch, ' ') from org.device where code <> 'A'"); noted != now.Epoch {
+			t.Errorf("OFF-01/S103 the database that added them is noted as %q, want %q", noted, now.Epoch)
+		}
+		return err
+	}); err != nil {
+		t.Error(err)
+	}
 	for n, want := range map[int64]string{0: "A", 25: "Z", 26: "AA", 51: "AZ", 52: "BA", 701: "ZZ", 702: "AAA"} {
 		if got := deviceCode(n); got != want {
 			t.Errorf("SYS-03/S4 the device after %d is %s, want %s", n, got, want)

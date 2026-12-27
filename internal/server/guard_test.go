@@ -131,8 +131,8 @@ func TestNobodyIsSignedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed, owner := start(t, api.Spec)
-	// An assistant has this right. Without it there is no operation with a right that this one may use.
-	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'receive-goods', false)"); err != nil {
+	// An assistant has these rights. Without them there is no operation with a right that this one may use.
+	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'receive-goods', false), (1, 2, 'sell', false)"); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range all {
