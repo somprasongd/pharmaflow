@@ -23,13 +23,13 @@ export const useReceipt = (id: number, use: 'edit' | 'read') => useQuery({
   gcTime: 0, // opened again, it is as it is then
 })
 
-type ReceiptsPageProps = { title: string; /** Receives goods. Who only pays suppliers gets to see this page when there is something to pay. */ mayReceive: boolean; search: string; onSearch: (search: string) => void }
+type ReceiptsPageProps = { title: string; /** Receives goods. Who only pays suppliers gets to see this page when there is something to pay. */ mayReceive: boolean; search: string; onSearch: (search: string) => void; /** Opens the new prices that wait for a decision. Not there: this person may not decide. */ onDecide?: () => void }
 
-export function ReceiptsPage({ title, mayReceive, search, onSearch }: ReceiptsPageProps) {
+export function ReceiptsPage({ title, mayReceive, search, onSearch, onDecide }: ReceiptsPageProps) {
   const id = idIn(search, 'receipt')
   const lotIncomplete = new URLSearchParams(search).get('lotIncomplete') === 'true'
   if (!mayReceive) return <Page title={title}><Empty><p className="font-semibold">ยังดูใบรับจากหน้านี้ไม่ได้</p><p>ใบรับดูได้เฉพาะคนที่มีสิทธิ์รับเข้า ส่วนยอดค้างจ่ายและการจ่ายผู้ขายยังไม่ได้สร้าง</p></Empty></Page>
-  if (id) return <Page title={title}><One key={id} id={id} onBack={() => onSearch('')} /></Page>
+  if (id) return <Page title={title}><One key={id} id={id} onBack={() => onSearch('')} onDecide={onDecide} /></Page>
   return (
     <Page title={title}>
       <p className="text-md text-muted-foreground">ใบที่รับเข้าแล้ว แก้ไม่ได้ · ยังไม่มียอดค้างจ่ายในโปรแกรมรุ่นนี้</p>
@@ -39,7 +39,7 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch }: ReceiptsPa
   )
 }
 
-function One({ id, onBack }: { id: number; onBack: () => void }) {
+function One({ id, onBack, onDecide }: { id: number; onBack: () => void; onDecide?: () => void }) {
   const { data, error, isFetching, refetch } = useReceipt(id, 'read')
   return (
     <>
@@ -47,6 +47,7 @@ function One({ id, onBack }: { id: number; onBack: () => void }) {
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดใบรับไม่ได้</Notice>}
       {!data && !error && <p role="status">กำลังโหลด…</p>}
       {data && <p role="status" className="font-semibold">{data.status === 'confirmed' ? 'รับเข้าแล้ว ดูได้อย่างเดียว' : 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า'}</p>}
+      {onDecide && data?.priceOutcomes?.some(({ outcome }) => outcome === 'proposed') && <div><Button variant="secondary" onClick={onDecide}>ดูข้อเสนอราคาที่รอตัดสิน</Button></div>}
       {data && <ReceiptView receipt={data} />}
     </>
   )

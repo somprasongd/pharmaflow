@@ -18,12 +18,14 @@ type ConfirmDialogProps = {
   onCancel: () => void
   /** Not at the first field: there is something to read before it. */
   startAtTop?: boolean
+  /** Where the focus goes after it, when what opened it may be gone by then. */
+  focusAfter?: () => HTMLElement | null
   /** The fields to fill in. */
   children?: ReactNode
 }
 
 /** Open for as long as it is rendered. */
-export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่ทำ', onConfirm, onCancel, startAtTop, children }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่ทำ', onConfirm, onCancel, startAtTop, focusAfter, children }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false)
   // The state only changes with the next render, which is too late for a second press.
   const running = useRef(false)
@@ -45,7 +47,7 @@ export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent startAtTop={startAtTop}>
+      <DialogContent startAtTop={startAtTop} finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{title}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
