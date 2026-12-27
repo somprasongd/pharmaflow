@@ -1418,7 +1418,7 @@ export interface LotCorrected {
   lot: Lot;
   /** false: the lot was like that, so its history has nothing new */
   isChanged: boolean;
-  /** Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same */
+  /** Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first, without those of voided receipts. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same */
   sameLots: SameLot[];
   /** There are more than these */
   hasMoreSameLots: boolean;
@@ -2249,6 +2249,19 @@ export interface GoodsReceiptVoiding {
   reason: string;
 }
 
+/**
+ * The voided receipt that this one came in place of, or the one that came in place of this one. Not there: none, or it was discarded
+ */
+export interface GoodsReceiptLink {
+  id: number;
+  status: GoodsReceiptStatus;
+  /**
+     * Null: still a draft
+     * @nullable
+     */
+  receiptNo: string | null;
+}
+
 export interface GoodsReceipt {
   id: number;
   version: number;
@@ -2262,6 +2275,8 @@ export interface GoodsReceipt {
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
   voided?: GoodsReceiptVoiding;
+  replaces?: GoodsReceiptLink;
+  replacedBy?: GoodsReceiptLink;
   /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
   isMoneyHidden: boolean;
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
@@ -2278,9 +2293,9 @@ export interface GoodsReceipt {
   priceOutcomes?: GoodsReceiptPriceOutcome[];
 }
 
-export interface GoodsReceiptVoid {
-  /** Up to 200 characters */
-  reason: string;
+export interface GoodsReceiptCorrect {
+  /** Why it is voided, up to 200 characters. Only for one that is voided already it may be left out */
+  reason?: string;
 }
 
 /**
@@ -2295,6 +2310,23 @@ export interface GoodsReceiptSetPrice {
      */
   beforeSatang: number | null;
   priceSatang: number;
+  /**
+     * What the shop asks now. Null: it has no price, or the unit is not used any more
+     * @nullable
+     */
+  nowSatang: number | null;
+}
+
+export interface GoodsReceiptCorrected {
+  draft: GoodsReceiptStarted;
+  voided: GoodsReceiptVoiding;
+  /** Of the voided receipt */
+  prices: GoodsReceiptSetPrice[];
+}
+
+export interface GoodsReceiptVoid {
+  /** Up to 200 characters */
+  reason: string;
 }
 
 export interface GoodsReceiptVoided {

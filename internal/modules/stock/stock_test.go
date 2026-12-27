@@ -470,5 +470,5 @@ func TestVoidReceived(t *testing.T) {
 	}); err != nil {
 		t.Fatal("BUY-05/S6", err)
 	}
-	equal(t, "BUY-05/S6 a correction waits, and goes on", soon.From(t, "the correction", answer)+has(t, pool), "1 MADE-UP - -")
+	equal(t, "BUY-05/S6 BUY-05/S22 a correction waits, and comes too late", soon.From(t, "the correction", answer)+has(t, pool), "lot_voided 0 -")
 }

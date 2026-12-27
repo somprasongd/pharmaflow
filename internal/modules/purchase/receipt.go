@@ -146,6 +146,9 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 		if out.Voided, err = one.voiding(ctx, r); err != nil {
 			return err
 		}
+		if out.Replaces, out.ReplacedBy, err = linksOf(ctx, r, id); err != nil {
+			return err
+		}
 		if !one.isDraft() {
 			if err := showLots(ctx, r, one, &out); err != nil {
 				return err

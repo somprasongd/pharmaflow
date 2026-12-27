@@ -1176,7 +1176,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LotCorrected" }
         "409":
-          description: "Nothing was saved. changed: somebody corrected it after the version that was sent. lot_expired: the new expiresOn is over, so nobody can sell the lot. Ask the person, and send that day as expiredSeen too. lot_sellable_again: the lot is over, and after this the shop would sell it again, also when expiresOn is cleared. Ask the person, and send the expiresOn that lot has here as sellableAgainSeen too"
+          description: "Nothing was saved. changed: somebody corrected it after the version that was sent. lot_expired: the new expiresOn is over, so nobody can sell the lot. Ask the person, and send that day as expiredSeen too. lot_sellable_again: the lot is over, and after this the shop would sell it again, also when expiresOn is cleared. Ask the person, and send the expiresOn that lot has here as sellableAgainSeen too. lot_voided: the receipt that brought it in is voided, so it stays as it is"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LotConflict" }
@@ -1531,6 +1531,36 @@ paths:
               schema: { $ref: "#/components/schemas/GoodsReceiptVoided" }
         "409":
           description: "Nothing was saved. goods_gone: some of it is not in the shop any more, and short says what. receipt_draft: it is a draft, which can be discarded. receipt_voided: somebody voided it before, and message says who"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptVoidConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/correct:
+    post:
+      tags: [purchase]
+      operationId: correctGoodsReceipt
+      x-permission: adjust-stock
+      summary: Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
+      description: >-
+        The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false.
+        The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. 403 receipt_of_other when the caller may not see costs and somebody else saved the receipt last: nothing was voided
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each draft }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptCorrect" }
+      responses:
+        "200":
+          description: It is voided, and this is in its place
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptCorrected" }
+        "409":
+          description: "Nothing was saved. goods_gone, receipt_draft and receipt_voided: as when it is voided. receipt_discarded: the draft of this Idempotency-Key was thrown away, begin another one with a new key. request_reused: the key is of another request"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GoodsReceiptVoidConflict" }
@@ -2584,7 +2614,7 @@ components:
       properties:
         lot: { $ref: "#/components/schemas/Lot" }
         isChanged: { type: boolean, description: "false: the lot was like that, so its history has nothing new" }
-        sameLots: { type: array, items: { $ref: "#/components/schemas/SameLot" }, description: "Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same" }
+        sameLots: { type: array, items: { $ref: "#/components/schemas/SameLot" }, description: "Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first, without those of voided receipts. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same" }
         hasMoreSameLots: { type: boolean, description: "There are more than these" }
     SameLot:
       type: object
@@ -3108,6 +3138,8 @@ components:
           x-go-type-skip-optional-pointer: true
           description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
         voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
+        replaces: { $ref: "#/components/schemas/GoodsReceiptLink" }
+        replacedBy: { $ref: "#/components/schemas/GoodsReceiptLink" }
         isMoneyHidden: { type: boolean, description: "true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
         costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
         warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
@@ -3128,6 +3160,25 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
           x-go-type-skip-optional-pointer: true
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
+    GoodsReceiptLink:
+      type: object
+      description: "The voided receipt that this one came in place of, or the one that came in place of this one. Not there: none, or it was discarded"
+      required: [id, status, receiptNo]
+      properties:
+        id: { type: integer, format: int64 }
+        status: { $ref: "#/components/schemas/GoodsReceiptStatus" }
+        receiptNo: { type: [string, "null"], description: "Null: still a draft" }
+    GoodsReceiptCorrect:
+      type: object
+      properties:
+        reason: { type: string, description: "Why it is voided, up to 200 characters. Only for one that is voided already it may be left out" }
+    GoodsReceiptCorrected:
+      type: object
+      required: [draft, voided, prices]
+      properties:
+        draft: { $ref: "#/components/schemas/GoodsReceiptStarted" }
+        voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
+        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" }, description: Of the voided receipt }
     GoodsReceiptVoiding:
       type: object
       required: [at, by, reason]
@@ -3164,12 +3215,13 @@ components:
     GoodsReceiptSetPrice:
       type: object
       description: A price that the receipt changed, when it was confirmed or when its proposal was taken. Voiding does not take it back, so somebody has to look at it
-      required: [productId, unit, beforeSatang, priceSatang]
+      required: [productId, unit, beforeSatang, priceSatang, nowSatang]
       properties:
         productId: { type: integer, format: int64 }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
         beforeSatang: { type: [integer, "null"], format: int64, description: "What the shop asked right before that, and not what a screen showed when it was typed. Null: it had no price" }
         priceSatang: { type: integer, format: int64 }
+        nowSatang: { type: [integer, "null"], format: int64, description: "What the shop asks now. Null: it has no price, or the unit is not used any more" }
     GoodsReceiptShortLine:
       type: object
       description: A line of a receipt of which some is not in the shop any more

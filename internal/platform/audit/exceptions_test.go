@@ -328,6 +328,7 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
 	"stock.lot_change.reason":                      "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+	"purchase.goods_receipt.replaces_id":           "a number. The server says it once, when it begins the draft, and may not change it",
 	"purchase.goods_receipt_void.reason":           "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 

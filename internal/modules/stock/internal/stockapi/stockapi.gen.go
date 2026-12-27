@@ -178,7 +178,7 @@ type LotCorrected struct {
 	// Lot Null: not known
 	Lot Lot `json:"lot"`
 
-	// SameLots Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same
+	// SameLots Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first, without those of voided receipts. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same
 	SameLots []SameLot `json:"sameLots"`
 }
 
