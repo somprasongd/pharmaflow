@@ -24,7 +24,7 @@ type AddBillParams struct {
 	Content       []byte
 	BillNo        string
 	SoldAt        pgtype.Timestamptz
-	Seller        int64
+	Seller        *int64
 	Total         *int64
 	ShopName      *string
 	LegalName     *string
@@ -74,7 +74,7 @@ insert into sale.sale_payment (sale_id, amount, tendered, change) values ($1, $2
 
 type AddCashParams struct {
 	Sale     int64
-	Amount   int64
+	Amount   *int64
 	Tendered *int64
 	Change   *int64
 }

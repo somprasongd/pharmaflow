@@ -5,7 +5,7 @@ select pg_advisory_xact_lock(hashtextextended('sale.device ' || sqlc.arg(shop)::
 -- name: AddBill :one
 -- No row: this shop has this event already, also when another device sends it at the same moment.
 insert into sale.sale (event_id, content, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
-values (sqlc.arg(event), sqlc.arg(content), sqlc.arg(bill_no), sqlc.narg(sold_at), sqlc.arg(seller), sqlc.narg(total), sqlc.narg(shop_name), sqlc.narg(legal_name), sqlc.narg(address_short), sqlc.narg(tax_address),
+values (sqlc.arg(event), sqlc.arg(content), sqlc.arg(bill_no), sqlc.narg(sold_at), sqlc.narg(seller), sqlc.narg(total), sqlc.narg(shop_name), sqlc.narg(legal_name), sqlc.narg(address_short), sqlc.narg(tax_address),
   sqlc.narg(phone), sqlc.narg(license_no), sqlc.narg(tax_id), sqlc.narg(tax_branch), sqlc.narg(vat_registered), sqlc.narg(vat_rate))
 on conflict (shop_id, event_id) do nothing
 returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used;
@@ -21,7 +21,7 @@ values (sqlc.arg(sale), sqlc.arg(position), sqlc.narg(product), sqlc.arg(name), 
 insert into sale.sale_line_lot (line_id, lot_id, qty_base, unit_cost) values (sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.narg(unit_cost)::text::numeric);
 
 -- name: AddCash :exec
-insert into sale.sale_payment (sale_id, amount, tendered, change) values (sqlc.arg(sale), sqlc.arg(amount), sqlc.narg(tendered), sqlc.narg(change));
+insert into sale.sale_payment (sale_id, amount, tendered, change) values (sqlc.arg(sale), sqlc.narg(amount), sqlc.narg(tendered), sqlc.narg(change));
 
 -- name: AddChecks :exec
 -- In their order. Line 0: the whole bill. The same reason twice, such as of two lots of a line, is one.

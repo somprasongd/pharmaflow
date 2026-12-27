@@ -1,8 +1,6 @@
 // Package sale looks after the bills that the devices of each shop made: their lines, the lots that they took, what those
 // cost, and how they were paid. The goods are gone when a bill comes, so none is refused. What cannot be right is kept as it
-// was sent, with every reason why somebody has to look (docs/adr/0007-sale-rules-on-terminal.md).
-//
-// How a device sends one, whether prices and rights hold, and the queue of checks come later. What nobody knows is null, never 0.
+// was sent, with every reason why somebody has to look (docs/adr/0007-sale-rules-on-terminal.md). What nobody knows is null.
 package sale
 
 import "github.com/somprasongd/pharmaflow/internal/modules/stock"
@@ -16,7 +14,7 @@ func New(s *stock.Service) *Service { return &Service{s} }
 type Bill struct {
 	No           string    `json:"no"`
 	SoldAt       string    `json:"soldAt"` // by the clock of the device, such as 2026-12-31T09:30:00+07:00
-	Seller       int64     `json:"seller"`
+	Seller       *int64    `json:"seller"`
 	RulesVersion int32     `json:"rulesVersion"` // of packages/rules
 	Shop         Shop      `json:"shop"`
 	Discount     *Discount `json:"discount"` // at the end of the bill. Nil: none
@@ -47,7 +45,7 @@ type Discount struct {
 }
 
 type Cash struct {
-	Amount   int64  `json:"amount"` // what of the bill it pays
+	Amount   *int64 `json:"amount"` // what of the bill it pays
 	Tendered *int64 `json:"tendered"`
 	Change   *int64 `json:"change"`
 }
@@ -93,7 +91,10 @@ const (
 	NumberWrong    = "bill_no_wrong"   // none, or too long to be one
 	NumberUsed     = "bill_no_used"    // by another bill of the same device
 	SoldAtWrong    = "sold_at_wrong"   // no moment, or one that is still to come. The lots were taken as of when the bill came
-	NotPaid        = "not_paid"        // it says nothing about a payment
+	SellerUnknown  = "seller_unknown"  // it does not say who sold
+	TotalUnknown   = "total_unknown"   // the bill or the line does not say its total
+	NotPaid        = "not_paid"        // it says nothing about a payment, or not how much
+	NoLines        = "no_lines"        // it says that nothing was sold
 	ProductUnknown = "product_unknown" // the group has none with this number, so nothing left the stock
 	UnitOther      = "unit_other"      // the product has no such unit, or it holds another number. The device was believed
 	QtyWrong       = "qty_wrong"       // it cannot be one, so nothing left the stock

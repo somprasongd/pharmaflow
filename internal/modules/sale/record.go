@@ -1,12 +1,13 @@
 package sale
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -56,10 +57,14 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	add(len(no) == 0 || len(no) > longestNumber, 0, NumberWrong)
 	add(added.IsNumberUsed && len(no) > 0, 0, NumberUsed)
 	add(!isMoment || at.After(now.Add(fastClock)), 0, SoldAtWrong)
-	if b.Cash == nil {
-		add(true, 0, NotPaid)
-	} else if err := q.AddCash(ctx, saledb.AddCashParams{Sale: bill, Amount: b.Cash.Amount, Tendered: b.Cash.Tendered, Change: b.Cash.Change}); err != nil {
-		return Recorded{}, err
+	add(b.Seller == nil, 0, SellerUnknown)
+	add(b.Total == nil, 0, TotalUnknown)
+	add(b.Cash == nil || b.Cash.Amount == nil, 0, NotPaid)
+	add(len(b.Lines) == 0, 0, NoLines)
+	if b.Cash != nil {
+		if err := q.AddCash(ctx, saledb.AddCashParams{Sale: bill, Amount: b.Cash.Amount, Tendered: b.Cash.Tendered, Change: b.Cash.Change}); err != nil {
+			return Recorded{}, err
+		}
 	}
 
 	products := []int64{}
@@ -86,11 +91,10 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		add(one.Product == nil, line, ProductUnknown)
 		add(one.Product != nil && !slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product && u.ID == l.Unit && u.Factor == l.Factor }), line, UnitOther)
 		add(one.QtyBase == nil, line, QtyWrong)
-		if l.OnBox != nil {
-			if _, isDay := moment(time.DateOnly, *l.OnBox); !isDay {
-				add(true, line, OnBoxWrong)
-				l.OnBox = nil
-			}
+		add(l.Total == nil, line, TotalUnknown)
+		if _, isDay := moment(time.DateOnly, *cmp.Or(l.OnBox, new(""))); l.OnBox != nil && !isDay {
+			add(true, line, OnBoxWrong)
+			l.OnBox = nil
 		}
 		if one.Product != nil && one.QtyBase != nil {
 			picked, isRight := fit(l.Picked, *one.QtyBase)
@@ -129,14 +133,11 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte) (R
 	if err != nil {
 		return Recorded{}, err
 	}
-	// As this program would write it, which may know more fields than the one that kept it.
-	var first Bill
-	err = json.Unmarshal(was.Content, &first)
-	same, failed := json.Marshal(first)
-	if err := errors.Join(err, failed); err != nil {
+	var first, now Bill // as this program reads them, which may know more fields than the one that kept the first
+	if err := errors.Join(json.Unmarshal(was.Content, &first), json.Unmarshal(content, &now)); err != nil {
 		return Recorded{}, err
 	}
-	isOther := !bytes.Equal(same, content)
+	isOther := !reflect.DeepEqual(first, now)
 	if isOther {
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content}); err != nil {
 			return Recorded{}, err

@@ -10,7 +10,7 @@ create table sale.sale (
   content          json not null, -- all that the device sent. json and not jsonb, which refuses some texts
   bill_no          text not null check (char_length(bill_no) <= 100), -- not unique: a device that uses one twice sold twice
   sold_at          timestamptz, -- by the clock of the device
-  seller_id        bigint not null, -- as the device said. No foreign key: there may be nobody with that number
+  seller_id        bigint, -- as the device said. No foreign key: there may be nobody with that number
   total            bigint, -- satang, as the device said, right or wrong
   -- The shop as the device knew it when it sold. Null: not known. vat_rate is in hundredths of a percent.
   shop_name text, legal_name text, address_short text, tax_address text, phone text, license_no text, tax_id text, tax_branch text, vat_registered boolean, vat_rate integer,
@@ -29,12 +29,10 @@ create table sale.sale_line (
   sale_id      bigint not null,
   position     integer not null check (position > 0),
   product_id   bigint references catalog.product, -- null: the group has no such product
-  printed_name text not null,
-  unit_name    text not null,
+  printed_name text not null, unit_name text not null,
   factor       integer not null, qty integer not null, -- how many of the base unit are in one, and how many of the unit, as the device said
   qty_base     integer check (qty_base > 0), -- null: qty and factor cannot be right
-  total        bigint, -- satang, before discount
-  discount     bigint, -- its part of the discount of the bill
+  total bigint, discount bigint, -- satang: before the discount of the bill, and the part of the line in that
   primary key (shop_id, id),
   foreign key (shop_id, sale_id) references sale.sale,
   unique (shop_id, sale_id, position)
@@ -52,12 +50,11 @@ create table sale.sale_line_lot (
   foreign key (shop_id, lot_id) references stock.lot
 );
 
-create table sale.sale_payment (
+create table sale.sale_payment ( -- in cash. PAY-01 adds the other ways
   shop_id  bigint not null default org.shop() references org.shop,
   id       bigint generated always as identity,
   sale_id  bigint not null,
-  method   text not null default 'cash' check (method = 'cash'), -- others come with PAY-01
-  amount bigint not null, tendered bigint, change bigint, -- satang, as the device said
+  amount bigint, tendered bigint, change bigint, -- satang, as the device said
   primary key (shop_id, id),
   foreign key (shop_id, sale_id) references sale.sale
 );
@@ -96,14 +93,18 @@ create table sale.sale_other (
 -- +goose StatementBegin
 create function sale.keep() returns trigger language plpgsql set search_path = '' as $$
 begin
+  if tg_op = 'INSERT' and (select s.created_at from sale.sale s where s.shop_id = new.shop_id and s.id = coalesce((to_jsonb(new) ->> 'sale_id')::bigint,
+    (select l.sale_id from sale.sale_line l where l.shop_id = new.shop_id and l.id = (to_jsonb(new) ->> 'line_id')::bigint))) = now() then
+    return new; -- a part of a bill of this transaction
+  end if;
   raise exception 'a bill stays as it is' using errcode = 'restrict_violation', constraint = 'sale_stays';
 end $$;
 -- +goose StatementEnd
 create trigger keep before update or delete on sale.sale for each row execute function sale.keep();
-create trigger keep before update or delete on sale.sale_line for each row execute function sale.keep();
-create trigger keep before update or delete on sale.sale_line_lot for each row execute function sale.keep();
-create trigger keep before update or delete on sale.sale_payment for each row execute function sale.keep();
-create trigger keep before update or delete on sale.sale_check for each row execute function sale.keep();
+create trigger keep before insert or update or delete on sale.sale_line for each row execute function sale.keep();
+create trigger keep before insert or update or delete on sale.sale_line_lot for each row execute function sale.keep();
+create trigger keep before insert or update or delete on sale.sale_payment for each row execute function sale.keep();
+create trigger keep before insert or update or delete on sale.sale_check for each row execute function sale.keep();
 create trigger keep before update or delete on sale.sale_other for each row execute function sale.keep();
 alter table sale.sale enable row level security;
 alter table sale.sale_line enable row level security;
