@@ -78,6 +78,9 @@ export function priceLine(line: LineToPrice): PricedLine {
 /** Whether the rules for a drug hold for it: also while it may be one. */
 export const isAsDrug = ({ kind, needsPharmacist, namedLikeDrug }: ProductToPrice) => (kind ?? 'drug') === 'drug' || needsPharmacist !== false || namedLikeDrug !== false
 
+/** Whether these rules know it. null is known: nobody said. */
+export const isKnownKind = (kind: ProductToPrice['kind']) => kinds.includes(kind ?? 'drug')
+
 const sourceOf = (p: ShopPrice): Source => (p.kind === 'retail' && p.minQty > 1 ? 'quantity' : p.kind)
 
 /** Those that hold at a time, by quantity. */
@@ -95,7 +98,7 @@ export const isObject = (x: unknown) => typeof x === 'object' && x !== null && !
 // The data comes from a store in the browser, which keeps no types. One wrong price is enough: without it another price
 // would be taken in silence. A kind that these rules do not know may be one of a drug.
 function isRight({ product, prices, quantity, unitRetiredAt, at }: LineToPrice) {
-  return isObject(product) && kinds.includes(product.kind ?? 'drug') && [true, false, null].includes(product.isInfantFormula ?? null) && Array.isArray(prices) && [...prices].every((p: ShopPrice) =>
+  return isObject(product) && isKnownKind(product.kind) && [true, false, null].includes(product.isInfantFormula ?? null) && Array.isArray(prices) && [...prices].every((p: ShopPrice) =>
     isObject(p) && (p.kind === 'retail' || p.kind === 'member') && isWhole(p.minQty, 1) && (p.satang === null || isWhole(p.satang, 1)) && Number.isSafeInteger(p.startsAt) &&
     typeof p.isTotal === 'boolean' && typeof p.isCancelled === 'boolean') &&
     isWhole(quantity, 1) && Number.isSafeInteger(at) && (unitRetiredAt === null || Number.isSafeInteger(unitRetiredAt))

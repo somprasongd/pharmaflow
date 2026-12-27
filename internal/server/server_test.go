@@ -18,6 +18,7 @@ var built = fstest.MapFS{
 	"index.html":       {Data: []byte("<title>PharmaFlow</title>")},
 	"assets/app-1.js":  {Data: []byte("run()")},
 	"assets/style.css": {Data: []byte("body{}")},
+	"sw.js":            {Data: []byte("keep()")},
 }
 
 func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string, string) {
@@ -81,6 +82,31 @@ func TestWhatBrowsersAreTold(t *testing.T) {
 			if got := res.Header.Values(name); len(got) != 1 || got[0] != want {
 				t.Errorf("SYS-03/S69 %s of %s: %q", name, path, got)
 			}
+		}
+	}
+}
+
+func TestTheWorkerOfThePage(t *testing.T) {
+	pool := dbtest.New(t).App
+	for _, c := range []struct {
+		path   string
+		web    fs.FS
+		status int
+		kind   string
+	}{
+		{"/sw.js", built, 200, "javascript"},
+		{"/", built, 200, "text/html"},
+		{"/sale", built, 200, "text/html"},
+		{"/sw.js", fstest.MapFS{"index.html": built["index.html"]}, 404, "text/plain"}, // a browser that has one keeps it
+	} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, c.path, nil)
+		res, err := server.New("1.2.3", pool, c.web, nil).Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if kind := res.Header.Get("Content-Type"); res.StatusCode != c.status || !strings.Contains(kind, c.kind) || res.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("OFF-01/S12 %s: %d %q %q", c.path, res.StatusCode, kind, res.Header.Get("Cache-Control"))
 		}
 	}
 }
