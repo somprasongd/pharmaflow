@@ -14,8 +14,9 @@ function put(field: HTMLInputElement, text: string) {
 
 /**
  * Every scan on the page, wherever the focus is. onScan gets its keys, and what somebody had typed in the search before, which is empty now.
+ * isCovered: something is open over the page. Asked at the scan, and then the focus stays where it is.
  */
-export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (keys: string, before: string) => void) {
+export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: () => boolean, onScan: (keys: string, before: string) => void) {
   const run = useRef<Run>(undefined)
   useEffect(() => {
     // On the document, before any field or button gets the key.
@@ -25,6 +26,8 @@ export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (ke
       const last = run.current && timeStamp - run.current.at < quickestPerson ? run.current : undefined
       const keys = keysWith(last ?? noKeys, event)
       run.current = event.repeat || !keys.text ? undefined : { ...keys, target: last?.target ?? target, before: last?.before ?? field?.value ?? '' }
+      // Nor may a space in it.
+      if (key === ' ' && last && !field) event.preventDefault()
       if (key !== 'Enter' || !last) return
       // A scanner must not press a button, whatever it read. For the fields of the page: useScanGuard.
       if (!field) event.preventDefault()
@@ -38,7 +41,7 @@ export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (ke
       if (field && !isInSearch) put(field, last.before)
       if (search.current) put(search.current, '')
       // What somebody typed there counts first. The field reads it when it loses the focus.
-      if (field && !isInSearch) search.current?.focus()
+      if (field && !isInSearch && !isCovered()) search.current?.focus()
       onScan(last.text, before)
     }
     document.addEventListener('keydown', onKeyDown, true)

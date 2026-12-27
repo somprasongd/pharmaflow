@@ -69,7 +69,7 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
-  /** Missing: this device knows none yet (issue 340), so no code in an answer can be checked. */
+  /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
   codes?: KnownCodes | null | undefined
 }
 

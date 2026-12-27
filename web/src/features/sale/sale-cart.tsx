@@ -1,6 +1,6 @@
 import { Minus, Plus, ScanBarcode, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { removeLine, setQuantity, setUnit, type CartLine } from '@/local/cart'
+import { isWhole, removeLine, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { withDigits } from '@/ui/answers'
 import { IconButton } from '@/ui/button'
 import { Empty } from '@/ui/empty'
@@ -8,7 +8,7 @@ import { Input } from '@/ui/input'
 import { NativeSelect } from '@/ui/native-select'
 import { StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, priceWords } from './sale-words'
+import { amountOf, changeWords, cut, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** onDone: the next thing is a scan or a search again. */
@@ -25,11 +25,18 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
   const name = sale.nameOf(productId)
   const product = around.products.get(productId)
   const units = (product?.units ?? []).filter(({ id, retiredAt }) => id === unitId || retiredAt === null || retiredAt > around.at)
-  const unit = units.find(({ id }) => id === unitId)
+  // What the device does not have any more is still in what was seen.
+  const unit = units.find(({ id }) => id === unitId) ?? sale.cart.seen.find((each) => each.productId === productId)?.units.find(({ id }) => id === unitId)
   const unitName = unit?.name ?? `หน่วย${UNKNOWN}`
   const base = product?.units.find(({ factor }) => factor === 1)?.name ?? 'หน่วยฐาน'
   const charged = priced?.lines[i]
-  const short = taken && !taken.lines && taken.why === 'short' ? taken.short.find((each) => each.line === i) : undefined
+  // No lots come with what is not for sale, so nobody can say whether there is enough.
+  const isForSale = product?.product.isForSale === true
+  const short = isForSale && taken && !taken.lines && taken.why === 'short' ? taken.short.find((each) => each.line === i) : undefined
+  const wrong = short ? result.wrongLots.filter((lot) => !isWhole(lot?.productId, 1) || lot.productId === productId) : []
+  const changes = result.changes.filter((c) => ('key' in c ? c.key === key : c.productId === productId && (!('unitId' in c) || c.unitId === unitId)))
+    .filter((c) => !(c.what === 'product' && c.field === 'isForSale') && !(c.what === 'lots' && (!isForSale || wrong.length)))
+  const because = product ? whyNot(product) : ''
 
   const row = useRef<HTMLLIElement>(null)
   const isLast = said?.line === key
@@ -55,13 +62,16 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
           : <span className="px-1 wrap-anywhere">{unitName}</span>}
         <span className="flex items-center gap-1">
           <IconButton label={`ลด ${name}`} onClick={() => (quantity > 1 ? more(-1) : remove())}><Minus className="size-5" /></IconButton>
-          <Quantity label={`จำนวน ${name}`} value={quantity} onDone={onDone} onSet={(to, typed) => run(`พิมพ์ "${typed}" ยังเป็น ${quantity.toLocaleString('en-US')} ${unitName} · ${name}`, (cart, now) => setQuantity(cart, now, key, to), () => ({ text: `เปลี่ยนจำนวน ${name} เป็น ${to.toLocaleString('en-US')} ${unitName}`, line: key }))} />
+          <Quantity label={`จำนวน ${name}`} value={quantity} onDone={onDone} onSet={(to, typed) => run(`พิมพ์ "${cut(typed)}" ยังเป็น ${quantity.toLocaleString('en-US')} ${unitName} · ${name}`, (cart, now) => setQuantity(cart, now, key, to), () => ({ text: `เปลี่ยนจำนวน ${name} เป็น ${to.toLocaleString('en-US')} ${unitName}`, line: key }))} />
           <IconButton label={`เพิ่ม ${name}`} onClick={() => more(1)}><Plus className="size-5" /></IconButton>
         </span>
         <span className="text-sm text-muted-foreground tabular-nums">{charged && priceWords(charged.normal, unitName)}</span>
         <IconButton label={`เอา ${name} ออก`} className="ml-auto" onClick={remove}><X className="size-5" /></IconButton>
       </div>
-      {short && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="warn">ของไม่พอ</StatusBadge>ในระบบขาด {short.missing.toLocaleString('en-US')} {base}{short.expired > 0 && ` · มี Lot หมดอายุ ${short.expired.toLocaleString('en-US')}`}{short.keptApart > 0 && ` · มีของที่กักไว้ ${short.keptApart.toLocaleString('en-US')}`}</span>}
+      {because && <StatusBadge kind="block">{`ยังรับเงินไม่ได้: ${because}`}</StatusBadge>}
+      {[...new Set(changes.map(changeWords))].map((words) => <StatusBadge key={words} kind="warn">{words}</StatusBadge>)}
+      {wrong.length > 0 && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="unknown">ข้อมูล Lot ผิด</StatusBadge>{UNKNOWN}ว่าของพอหรือไม่ · Lot เลขในระบบ {wrong.map((lot) => lot?.id ?? UNKNOWN).join(', ')}</span>}
+      {short && !wrong.length && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="warn">ของไม่พอ</StatusBadge>ในระบบขาด {short.missing.toLocaleString('en-US')} {base}{short.expired > 0 && ` · มี Lot หมดอายุ ${short.expired.toLocaleString('en-US')}`}{short.keptApart > 0 && ` · มีของที่กักไว้ ${short.keptApart.toLocaleString('en-US')}`}</span>}
     </li>
   )
 }

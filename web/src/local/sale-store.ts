@@ -1,5 +1,6 @@
 import Dexie from 'dexie'
 import { soldFrom, type KeptBill, type LastNumber } from './bill'
+import { drugStore } from './drug-store'
 import { formKey, readChange, readSent, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
 
@@ -27,7 +28,7 @@ const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Sav
 export function saleStore({ db, inOne, onLetGo }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. */
-  const mine = [rows, products, lots]
+  const mine = [rows, products, lots, db.table('drugs')]
   const bills = db.table<KeptBill, string>('bills')
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
@@ -54,6 +55,8 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
   })
 
   return {
+    /** What drugs are checked with. It goes whenever the set to sell with goes, and is kept and read apart from it. */
+    drugs: drugStore({ db, inOne }),
     belongTo,
 
     /** Before the server is asked for all of it. */
@@ -116,10 +119,10 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
       return { is: 'ready', ...kept, lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
-    /** Tells once at the beginning, and whenever a tab kept, changed or cleared the set, or a newer page took the store. Then read again. */
+    /** Tells once at the beginning, and whenever a tab kept, changed or cleared the set or the drugs, or a newer page took the store. Then read again. */
     watch(tell: () => void) {
       // Not liveQuery: that one hears nothing more when the store could not be opened at first.
-      const hear = (parts: object) => { if (Object.keys(parts).some((part) => part === 'all' || part.startsWith(`idb://${db.name}/sale/`))) tell() }
+      const hear = (parts: object) => { if (Object.keys(parts).some((part) => part === 'all' || ['sale', 'drugs'].some((its) => part.startsWith(`idb://${db.name}/${its}/`)))) tell() }
       Dexie.on('storagemutated', hear)
       queueMicrotask(tell)
       const stop = onLetGo(tell)
