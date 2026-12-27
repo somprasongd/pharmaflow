@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GoodsReceiptDetails, GoodsReceiptLine } from '@/api/api.gen.schemas'
+import { mayLack } from '@/features/purchase/open-draft'
 import { Round } from '@/ui/round'
 import { choose, click, mount, press } from '@/ui/testing'
 import { App } from './app'
@@ -12,7 +13,7 @@ type Unit = { id: number; name: string; factor: number; barcode?: string }
 type Made = { id: number; name: string; isInShop: boolean; checkedAt: string | null; units: Unit[]; strength?: string }
 type Reply = { status: number; body?: unknown } | 'no answer'
 let products: Made[]
-let central: { id: number; name: string; productId: number | null }[]
+let central: { id: number; name: string; productId: number | null; strength?: string }[]
 let draft: { version: number; details: GoodsReceiptDetails }
 /** Instead of what the server would say to this path, once each. after: the server does it all the same. */
 let replies: Record<string, (Reply | { after: Reply } | Promise<Reply>)[]>
@@ -42,13 +43,13 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Reply 
   }
   if (path === '/api/products-to-receive') return ok({ products: products.filter(({ id }) => searchParams.get('ids')?.split(',').includes(`${id}`)).map(({ id, name, units }) => ({ id, tradeName: name, strengthText: null, units: units.map((unit) => ({ unitId: unit.id, unitName: unit.name, unitFactor: unit.factor, baseUnit: 'เม็ด' })) })) })
   if (path === '/api/products' && method === 'GET') return ok({ products: products.filter((one) => one.isInShop === (searchParams.get('status') !== 'not_in_shop') && one.name.includes(searchParams.get('q') ?? '')).map(inList) })
-  if (path === '/api/products') return ok({ id: make((body.details as { tradeName: string }).tradeName, { isInShop: false }) })
+  if (path === '/api/products') { const { tradeName, strengthText } = body.details as { tradeName: string; strengthText: string }; return ok({ id: make(tradeName, { isInShop: false, strength: strengthText }) }) }
   if (path === '/api/product-choices') return ok({ dosageForms: [], routes: [], legalClasses: [], strengthUnits: [] })
-  if (path === '/api/central-items') return ok({ items: central.filter(({ name }) => name.includes(searchParams.get('q') ?? '')).map(({ id, name, productId }) => ({ id, kind: 'device', tradeName: name, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, manufacturer: null, registrationNo: null, legalClass: null, registeredClass: null, labelClass: null, classSources: 'unknown', conditionText: null, ingredientsKnown: 'complete', baseUnit: 'เม็ด', productId })) })
+  if (path === '/api/central-items') return ok({ items: central.filter(({ name }) => name.includes(searchParams.get('q') ?? '')).map(({ id, name, productId, strength = null }) => ({ id, kind: 'device', tradeName: name, nameTh: null, genericName: null, strengthText: strength, dosageForm: null, route: null, manufacturer: null, registrationNo: null, legalClass: null, registeredClass: null, labelClass: null, classSources: 'unknown', conditionText: null, ingredientsKnown: 'complete', baseUnit: 'เม็ด', productId })) })
   if (path === '/api/central-items/copy') return ok({ items: (body.items as { id: number }[]).map(({ id }) => {
     const item = central.find((each) => each.id === id)!
     const result = item.productId ? 'already_there' : 'added'
-    item.productId ??= make(item.name, { isInShop: body.sellHere as boolean })
+    item.productId ??= make(item.name, { isInShop: body.sellHere as boolean, strength: item.strength })
     return { id, result, productId: item.productId }
   }) })
   const one = products.find(({ id }) => `${id}` === /^\/api\/products\/(\d+)/.exec(path)?.[1])
@@ -62,6 +63,7 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Reply 
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
+  mayLack.forget(1) // the test before may have left a warning
   products = []
   make('Made-up A', { units: [{ id: 9, name: 'เม็ด', factor: 1 }, { id: 10, name: 'กล่อง', factor: 10, barcode: '2000000000022' }] })
   central = [1, 2, 3].map((id) => ({ id, name: `Sommut ${id}`, productId: null }))
@@ -274,7 +276,7 @@ test.each(['locked', 'left'])('BUY-01/S52 %s while one is added: the draft may l
   await settle(1_200)
   expect(posts('/api/goods-receipts/1/change')).toHaveLength(how === 'locked' ? 0 : 1)
   if (how === 'left') await push('เปิดร่างที่อาจขาดกล่อง')
-  expect([lines().length, isOff(check), ...says(how === 'locked' ? 'ก่อนล็อกจอมีกล่อง' : 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')]).toEqual([how === 'locked' ? 1 : 2, true, true, true])
+  expect([lines().length, isOff(check), ...says(how === 'locked' ? 'ก่อนล็อกจอมีกล่อง' : 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า', how === 'locked' ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด' : 'มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง')]).toEqual([how === 'locked' ? 1 : 2, true, true, true])
   await push('ดูแล้ว')
   expect(says('อาจขาดกล่อง', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')).toEqual([false, false])
 })
@@ -360,4 +362,252 @@ test('BUY-01/S57 without a line the warning stays, and there is no last check', 
   products[1]!.isInShop = false
   await pick('Made-up B 5')
   expect(says(`${notSoldB} 5`, lacking)).toEqual([true, true]) // chosen again, it still has no line
+})
+
+const maybe = (name: string) => `ไม่ทราบว่าเพิ่ม ${name} แล้วหรือยัง`
+
+test.each([['copied', 'searched'], ['copied', 'scanned'], ['typed', 'searched'], ['typed', 'scanned']])('BUY-01/S70 %s without an answer, and then given up: %s', async (how, from) => {
+  await open()
+  if (from === 'scanned') { await scanIn(place, unknown); await push('เพิ่มสินค้านี้') } else { await type(place, 'Sommut'); await push('ไม่มีในร้าน เพิ่มสินค้าใหม่') }
+  if (how === 'copied') {
+    await type('ค้นในฐานกลาง', 'Sommut')
+    replies['POST /api/central-items/copy'] = [{ after: 'no answer' }]
+    await copy('Sommut 1')
+  } else {
+    await push('พิมพ์เอง')
+    await type('ชื่ออังกฤษ', 'Sommut 1')
+    await type('หน่วยฐาน', 'ชิ้น')
+    replies['POST /api/products'] = [{ after: 'no answer' }]
+    await push('เพิ่มสินค้า')
+    await push('ไม่บันทึก')
+    await push('ทิ้งที่พิมพ์ไว้')
+  }
+  await push('ปิด')
+  if (how === 'copied') await push('ทิ้งที่เลือกไว้')
+  expect([dialogs(), lines().length, isOff(check), ...says(maybe('Sommut 1'), `เลข ${unknown} ไม่มีในร้าน`)]).toEqual([0, 1, true, true, from === 'scanned'])
+  expect(document.activeElement).toBe(from === 'scanned' ? buttons('เพิ่มสินค้านี้')[0] : fields(place)[0])
+  while (buttons('ดูแล้ว').length > 0) await push('ดูแล้ว')
+  expect([isOff(check), ...says(maybe('Sommut 1'))]).toEqual([false, false])
+})
+
+test('BUY-01/S70 only those that nobody knows of are said, after some of them were sent again', async () => {
+  await open()
+  await type(place, 'Sommut')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  replies['POST /api/central-items/copy'] = [{ after: 'no answer' }]
+  await copy('Sommut 1', 'Sommut 2')
+  await push('เอาออก Sommut 2')
+  await push('คัดลอก')
+  await push('เสร็จแล้ว')
+  expect([lines(), isOff(check), ...says(maybe('Sommut 2'), maybe('Sommut 1'))]).toEqual([['1. Made-up A', '2. Sommut 1'], true, true, false])
+})
+
+test('BUY-01/S70 one that is not there after all, is not said', async () => {
+  await open()
+  await type(place, 'Sommut')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await push('พิมพ์เอง')
+  await type('ชื่ออังกฤษ', 'Sommut new')
+  await type('หน่วยฐาน', 'ชิ้น')
+  replies['POST /api/products'] = ['no answer']
+  await push('เพิ่มสินค้า')
+  await push('ค้นชื่อนี้ดูก่อน')
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  expect([dialogs(), lines().length, ...says(maybe('Sommut new'), 'มีกล่องที่')]).toEqual([0, 1, false, false])
+})
+
+test.each([['bound', true], ['only looked at', false]])('BUY-01/S71 the number that was scanned and a product that the shop has: %s', async (_, isBound) => {
+  central[0]!.productId = make('Sommut 1')
+  await open()
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut 1')
+  await push('เปิดดูสินค้า')
+  if (isBound) {
+    await push('ยิงบาร์โค้ด')
+    await scanIn('บาร์โค้ด', unknown)
+    await push('เสร็จแล้ว')
+  }
+  await push('ปิด')
+  await push('ปิด')
+  expect([dialogs(), lines(), ...says(`เลข ${unknown} ไม่มีในร้าน`, lacking)]).toEqual([0, isBound ? ['1. Made-up A', '2. Sommut 1'] : ['1. Made-up A'], !isBound, !isBound])
+  expect(fields('หน่วย')[1]?.value).toBe(isBound ? JSON.stringify([20, 'เม็ด', 1, 'เม็ด']) : undefined)
+  expect(document.activeElement).toBe(isBound ? fields('จำนวนซื้อ')[1] : fields(place)[0])
+})
+
+let clock = 0
+/** Keys as fast as from a scanner. Not every one ends with Enter. */
+async function gun(name: string, code: string, end = ['Enter']) {
+  const field = fields(name).at(-1)!
+  field.focus()
+  clock = Math.max(clock, performance.now()) + 300
+  for (const key of [...code, ...end]) {
+    const at = (clock += 5)
+    await act(async () => { field.dispatchEvent(Object.defineProperty(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }), 'timeStamp', { value: at })) })
+    if (key.length === 1) await choose(field, field.value + key)
+  }
+  await found()
+}
+
+test.each([['scanned', '1234567890'], ['scanned', 'MADEUP500'], ['scanned', 'MADEUP(0001) 5'], ['scanned without Enter', 'MADEUP500'], ['typed', '123 456 7890'], ['typed', '(01)08850000000000(17)271231']])('BUY-01/S72 a code that is no barcode of a product is no name, %s: %s', async (how, code) => {
+  await open()
+  if (how === 'typed') await type(place, code)
+  else await gun(place, code, how === 'scanned' ? ['Enter'] : [])
+  expect(says(`${code} ไม่ใช่รูปแบบบาร์โค้ดสินค้า`)).toEqual([true])
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  expect([fields('ค้นในฐานกลาง')[0]?.value, buttons('พิมพ์เอง').map((each) => each.textContent)]).toEqual(['', ['พิมพ์เอง']])
+  if (how === 'typed') await type('ค้นในฐานกลาง', code)
+  else await gun('ค้นในฐานกลาง', code)
+  expect([...says('ไม่พบในฐานกลาง', `${code} เป็นรหัส ไม่ใช่ชื่อ`), ...buttons('พิมพ์เอง').map((each) => each.textContent)]).toEqual([true, true, 'พิมพ์เอง'])
+})
+
+test.each(['MADEUP500', '999'])('BUY-01/S72 a name with digits that a person typed is a name: %s', async (name) => {
+  await open()
+  await type(place, name)
+  expect(says('ไม่ใช่รูปแบบบาร์โค้ดสินค้า')).toEqual([false])
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  expect([fields('ค้นในฐานกลาง')[0]?.value, buttons('พิมพ์เอง “')[0]?.textContent]).toEqual([name, `พิมพ์เอง “${name}”`])
+})
+
+test.each([['sold here', 0], ['not sold here yet', 1]])('BUY-01/S73 no answer about what is %s, and the other one is still seen', async (_, at) => {
+  makeB()
+  await open()
+  replies['GET /api/products'] = [undefined, undefined].map((_none, i) => (i === at ? 'no answer' : { after: ok({ products: [inList(products[1 - at]!)] }) }))
+  await type(place, 'Made-up')
+  expect([buttons('Made-up A').length, buttons('Made-up B').length, buttons('ไม่มี').length, ...says('ที่เห็นยังไม่ครบ', 'ไม่พบ')]).toEqual([at, 1 - at, 0, true, false])
+  await push('ลองใหม่')
+  expect([buttons('Made-up A').length, buttons('Made-up B').length, buttons('ไม่มีตัวที่ต้องการ').length, ...says('ที่เห็นยังไม่ครบ')]).toEqual([1, 1, 1, false])
+  expect(document.activeElement).toBe(fields(place)[0]) // BUY-01/S77
+})
+
+test('BUY-01/S76 once it is known that this shop does not sell it, that is what it says', async () => {
+  makeB()
+  await open()
+  await pick('Made-up B')
+  replies['GET /api/products/2'] = ['no answer']
+  await push('เปิดดูสินค้านี้')
+  await push('ปิด')
+  const isUnknown = 'ไม่ทราบว่าสาขานี้เปิดขาย Made-up B แล้วหรือยัง'
+  expect([says(isUnknown), isOff(check)]).toEqual([[true], true])
+  await push('เปิดดูสินค้านี้')
+  await push('ปิด')
+  expect([...says(isUnknown, notSoldB, lacking), isOff(check)]).toEqual([false, true, true, true])
+})
+
+test('BUY-01/S77 the focus goes to the field to scan in when what had it is gone', async () => {
+  makeB()
+  await open()
+  await scanIn(place, '2000000000046')
+  await push('เปิดดูสินค้านี้')
+  replies['GET /api/products/2'] = ['no answer', 'no answer', 'no answer']
+  await sell()
+  replies['GET /api/barcode'] = ['no answer']
+  await push('ปิด')
+  expect([dialogs(), ...says('ไม่ทราบว่าเลข 2000000000046 คือสินค้าใด')]).toEqual([0, true])
+  expect(document.activeElement).toBe(fields(place)[0])
+  await push('ดูแล้ว')
+  expect(says('ไม่ทราบว่าเลข')).toEqual([false])
+  expect(document.activeElement).toBe(fields(place)[0])
+})
+
+test('BUY-01/S78 BUY-01/S57 another product that is opened from what was copied gets no line', async () => {
+  make('Made-up C', { units: [{ id: 30, name: 'เม็ด', factor: 1, barcode: unknown }] })
+  await open()
+  await type(place, 'Sommut 1')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  await copy('Sommut 1')
+  await push('เปิดดูสินค้า')
+  replies['POST /api/products/3/units/30/barcodes'] = [{ status: 409, body: { code: 'barcode_taken', message: 'ใช้อยู่แล้ว', at: { productId: 2, tradeName: 'Made-up C', unit: 'เม็ด' } } }]
+  await push('ยิงบาร์โค้ด')
+  await scanIn('บาร์โค้ด', unknown)
+  await push('เปิดดู Made-up C')
+  expect(document.querySelectorAll('[role=dialog]')[1]?.textContent).toContain('Made-up C')
+  await push('ปิด')
+  await push('เสร็จแล้ว')
+  expect([dialogs(), lines(), ...says('อยู่ในร่างแล้ว 1 ตัว', lacking)]).toEqual([0, ['1. Made-up A', '2. Sommut 1'], true, false])
+})
+
+test('BUY-01/S75 a unit that goes in a page that was opened from the draft is no choice after it', async () => {
+  await open()
+  await type(place, 'Made-up')
+  await push('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')
+  products[0]!.units.shift()
+  await push('ปิด')
+  expect([...fields('หน่วย')[0]!.querySelectorAll('option')].map((each) => each.textContent).filter((each) => each.includes('('))).toEqual(['กล่อง (10 เม็ด)'])
+})
+
+test.each(['typed', 'copied'])('BUY-01/S70 whoever searches as the warning says finds what is there, also with a strength: %s', async (how) => {
+  central = [1, 2].map((id) => ({ id, name: `Sommut ${id}`, productId: null, strength: `${id}00 mg` }))
+  await open()
+  await type(place, 'Sommut')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  if (how === 'typed') {
+    await push('พิมพ์เอง')
+    await type('ชื่ออังกฤษ', 'Sommut 1')
+    await type('ข้อความความแรงบนกล่อง', '100 mg')
+    await type('หน่วยฐาน', 'ชิ้น')
+    replies['POST /api/products'] = [{ after: 'no answer' }]
+    await push('เพิ่มสินค้า')
+    await push('ไม่บันทึก')
+    await push('ทิ้งที่พิมพ์ไว้')
+  } else {
+    await found()
+    replies['POST /api/central-items/copy'] = [{ after: 'no answer' }]
+    await copy('Sommut 1', 'Sommut 2')
+  }
+  await push('ปิด')
+  if (how === 'copied') await push('ทิ้งที่เลือกไว้')
+  const all = how === 'typed' ? ['Sommut 1'] : ['Sommut 1', 'Sommut 2']
+  expect(says('ไม่ทราบว่าเพิ่ม Sommut 1 100 mg', 'ค้นทีละคำ')).toEqual([true, how === 'copied'])
+  const told = [...text().matchAll(/“(Sommut[^”]*)”/g)].map(([, word]) => word!)
+  expect(told).toEqual(all)
+  for (const word of told) {
+    await type(place, word)
+    expect([buttons(`${word} `).length, buttons('ไม่มีในร้าน').length]).toEqual([1, 0])
+  }
+  await push('Sommut')
+  if (how === 'typed') expect(says(`สาขานี้ยังไม่ได้เปิดขาย ${all[0]}`)).toEqual([true])
+  else expect(lines()).toHaveLength(2)
+})
+
+test('BUY-01/S71 no answer to the second search holds back the last check', async () => {
+  central[0]!.productId = make('Sommut 1')
+  await open()
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  await push('เปิดดูสินค้า')
+  await push('ปิด')
+  await copy('Sommut 2')
+  replies['GET /api/barcode'] = ['no answer']
+  await push('เสร็จแล้ว')
+  const why = 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด'
+  expect([lines(), ...says(`เลข ${unknown}`, why)]).toEqual([['1. Made-up A', '2. Sommut 2'], true, true])
+  await push(`ดูแล้ว: ${unknown}`)
+  expect(says(why)).toEqual([false])
+})
+
+test.each(['may have been added', 'may be sold here'])('BUY-01/S79 nothing was scanned, so the reason beside the last check does not say so: %s', async (what) => {
+  makeB()
+  await open()
+  if (what === 'may be sold here') {
+    await pick('Made-up B')
+    replies['GET /api/products/2'] = ['no answer']
+    await push('เปิดดูสินค้านี้')
+  } else {
+    await type(place, 'Sommut')
+    await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+    await found()
+    replies['POST /api/central-items/copy'] = ['no answer']
+    await copy('Sommut 1')
+  }
+  await push('ปิด')
+  if (what === 'may have been added') await push('ทิ้งที่เลือกไว้')
+  expect([isOff(check), ...says('มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง ทำตามคำเตือนด้านบนก่อน', 'มีกล่องที่ยิง')]).toEqual([true, true, false])
 })

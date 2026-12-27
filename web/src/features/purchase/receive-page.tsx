@@ -96,7 +96,8 @@ function Lacking({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
   useEffect(() => { if (isGone) mayLack.forget(id) }, [isGone, id])
   if (isGone || (!data && !error)) return null
   const name = data?.details.billNo ? ` บิล ${data.details.billNo}` : data ? ` วันที่รับ ${formatDate(data.details.receivedOn)}` : ''
-  return <Notice kind="unknown" title={`ร่าง${name} อาจขาดกล่อง`} actions={<Button variant="outline" onClick={() => onOpen(id)}>เปิดร่างที่อาจขาดกล่อง</Button>}>มีกล่องที่ยิงหรือกำลังเพิ่มแล้วไม่ทราบผล เทียบกล่องจริงกับบรรทัดในร่างก่อนรับเข้า</Notice>
+  const mayNot = data?.isMoneyHidden
+  return <Notice kind="unknown" title={`ร่าง${name} อาจขาดกล่อง`} actions={!mayNot && <Button variant="outline" onClick={() => onOpen(id)}>เปิดร่างที่อาจขาดกล่อง</Button>}>มีกล่องที่ยิงหรือกำลังเพิ่มแล้วไม่ทราบผล {mayNot ? `คุณทำร่างนี้ต่อไม่ได้ ${ofOther} โดยเปิดที่เครื่องนี้` : 'เทียบกล่องจริงกับบรรทัดในร่างก่อนรับเข้า'}</Notice>
 }
 
 /** crypto.randomUUID is only there with https or on this machine, and the shop may use neither. */
