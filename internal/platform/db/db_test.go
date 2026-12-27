@@ -185,6 +185,7 @@ var (
 			insert into sale.sale_payment (shop_id, sale_id, amount, tendered, change) select 1, id, 1, 1, 0 from sale.sale;
 			insert into sale.sale_check (shop_id, sale_id, line_id, why) select 1, sale_id, id, 'short' from sale.sale_line;
 			insert into sale.sale_other (shop_id, sale_id, device_id, content, content_hash, created_by) select 1, id, device_id, '{}', 'x', 1 from sale.sale;`,
+		55: `insert into sale.sale_sent (shop_id, device_id, device_seq, event_id, why, body) select 1, device_id, 1, event_id, 'unreadable', 'x' from sale.sale;`,
 	}
 )
 

@@ -1,0 +1,11 @@
+{
+  "about": ["บิลหนึ่งใบที่มีครบทุกช่องตามที่เครื่องขายส่งให้ POST /api/bills เซิร์ฟเวอร์และเครื่องขายใช้ไฟล์นี้ไฟล์เดียวกัน กติกาอยู่ใน test/scenarios/BIL-01.md · ทุกอย่างเป็นค่าสมมติ · เงินเป็นสตางค์ ค่าที่ไม่รู้เป็น null"],
+  "bill": {
+    "no": "RX-2569-12-A-000001", "soldAt": "2026-12-01T10:15:00+07:00", "seller": 1, "rulesVersion": 4,
+    "shop": { "name": "ร้านสมมติ", "legalName": "บริษัทสมมติ", "addressShort": "ที่อยู่สมมติ", "taxAddress": null, "phone": null, "licenseNo": null, "taxId": null, "taxBranch": null, "vatRegistered": true, "vatRate": 700 },
+    "discount": { "satang": 100, "share": null, "by": 1 }, "total": 1900, "cash": { "amount": 1900, "tendered": 2000, "change": 100 },
+    "lines": [
+      { "product": 1, "name": "ยาสมมติ ก", "unit": 1, "unitName": "เม็ด", "factor": 1, "qty": 2, "from": "retail", "normal": 2000, "override": null, "overrideBy": null, "total": 2000, "discount": 100, "picked": [{ "lot": 1, "qty": 2 }], "onBox": "2099-12-31" }
+    ]
+  }
+}

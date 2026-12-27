@@ -17,6 +17,7 @@ var onDevice = map[string]string{
 	"POST /api/staff/:id/pin":        "who has no PIN cannot unlock. It takes a code from an owner",
 	"POST /api/staff/:id/pin-code":   "it takes the account of an owner, who need not unlock the device for it",
 	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",
+	"POST /api/bills":                "a bill that is made has to reach the server, also when nobody stands there. The answer has no cost and nothing of the bill (BIL-01/S14)",
 }
 
 // Each of these answers anybody who unlocked the device, without a right, and only about themselves, this device or what the shop prints for its customers.

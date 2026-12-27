@@ -1,0 +1,41 @@
+package sale
+
+import (
+	"io"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const arriving = time.Minute // how long a bill may take
+
+var errSlow = problem.New(problem.Unavailable, "upload_slow", "ได้รับบิลไม่ครบในเวลาที่กำหนด ส่งใหม่ภายหลัง")
+
+// Register adds this module's API to the server.
+func (s *Service) Register(r fiber.Router) {
+	r.Post("/api/bills", s.receive) // not generated: what is no JSON has to come in too
+}
+
+func (s *Service) receive(c fiber.Ctx) error {
+	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(arriving)); err != nil {
+		return err
+	}
+	body := []byte{}
+	if from := c.Request().BodyStream(); from != nil {
+		var err error
+		if body, err = io.ReadAll(io.LimitReader(from, mostBody+1)); err != nil {
+			return errSlow
+		}
+		if len(body) > mostBody { // a browser that is still sending would not see the answer
+			_, _ = io.Copy(io.Discard, io.LimitReader(from, 16*mostBody))
+		}
+	}
+	out, err := s.Send(c.Context(), org.CallerOf(c.Context()).Actor, c.Query("event"), c.Query("seq"), body)
+	if err != nil {
+		return err
+	}
+	return c.JSON(out)
+}

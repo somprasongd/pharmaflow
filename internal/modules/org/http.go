@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -41,6 +42,18 @@ func tokenOf(ctx context.Context) string {
 // SignedIn reads which device sent a request, and who unlocked it. False: the device has to sign in.
 func (s *Service) SignedIn(c fiber.Ctx) (Session, bool, error) {
 	return s.find(c.Context(), c.Cookies(cookie))
+}
+
+var errOfRevoked = problem.New(problem.SignedOut, "device_revoked", "เครื่องนี้ถูกเพิกถอนแล้ว บิลที่ยังไม่ได้ส่งอยู่ในเครื่องนี้เท่านั้น อย่าล้างข้อมูลของเครื่อง และแจ้งเจ้าของร้าน")
+
+// Revoked is an error when a request that is not SignedIn comes from a device that was revoked.
+func (s *Service) Revoked(c fiber.Ctx) error {
+	return s.db.Unscoped(c.Context(), "sign-in", func(ctx context.Context, tx *db.Tx) error {
+		if is, err := orgdb.New(tx).IsRevoked(ctx, digest(c.Cookies(cookie))); err != nil || !is {
+			return err
+		}
+		return errOfRevoked
+	})
 }
 
 type signedIn struct{ token string }

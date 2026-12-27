@@ -1,0 +1,228 @@
+package sale
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
+)
+
+func event(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
+
+func body(b any) string {
+	text, _ := json.Marshal(b) // of numbers and texts, which cannot fail
+	return string(text)
+}
+
+// send gives the whole answer as JSON, or the code of the refusal.
+func (s shop) send(t *testing.T, device int64, event, seq, body string) (out string) {
+	t.Helper()
+	err := dbtest.Within(t, "the answer for a bill", func(ctx context.Context) error {
+		answer, err := s.Send(ctx, db.Actor{Shop: 1, Device: device}, event, seq, []byte(body))
+		text, _ := json.Marshal(answer)
+		out = string(text)
+		return err
+	})
+	if p, ok := errors.AsType[*problem.Problem](err); ok {
+		return p.Code
+	} else if err != nil {
+		return err.Error()
+	}
+	return out
+}
+
+const keptAnswer = `{"result":"kept","billId":null,"checks":1}`
+
+// sent is what the server holds of what came: why, and all of it.
+const sent = "select concat_ws(' ', device_id, coalesce(device_seq::text, '-'), why, octet_length(body)) from sale.sale_sent order by id"
+
+func TestSendBill(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 1, 100, new("2099-12-31"), new(int64(500)))
+	text, err := os.ReadFile("../../../test/cases/sent-bill.json")
+	var file struct{ Bill json.RawMessage }
+	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil {
+		t.Fatal(err)
+	}
+	whole := string(file.Bill)
+	first := s.send(t, 1, event(1), "1", whole)
+	equal(t, "BIL-01/S14", first, `{"result":"recorded","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S14 of the device, and nobody is named who sent it", s.rows(t, "select concat_ws(' ', shop_id, device_id, seller_id, coalesce(created_by::text, '-')) from sale.sale"), "1 1 1 -")
+	wrongClock := bill(2, pieces(1, 1))
+	wrongClock.SoldAt = "1999-01-01T00:00:00+07:00"
+	equal(t, "BIL-01/S14 a clock that is wrong", s.send(t, 1, event(2), "2", body(wrongClock)), `{"result":"recorded","billId":2,"checks":1}`)
+
+	equal(t, "BIL-01/S15 again", s.send(t, 1, event(1), "1", whole), `{"result":"same","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S15 again, with its checks", s.send(t, 1, event(2), "2", body(wrongClock)), `{"result":"same","billId":2,"checks":1}`)
+	other := strings.Replace(whole, `"total": 1900`, `"total": 1`, 1)
+	equal(t, "BIL-01/S15 another content", s.send(t, 1, event(1), "1", other), `{"result":"other","billId":1,"checks":1}`)
+	equal(t, "BIL-01/S15 kept", s.rows(t, "select concat_ws(' ', sale_id, content ->> 'total') from sale.sale_other"), "1 1")
+	equal(t, "BIL-01/S15 once", s.rows(t, sent), "1 1, 1 2")
+
+	more := strings.Replace(whole, `"no": "RX-2569-12-A-000001"`, `"no": "RX-2569-12-A-000003", "coupon": {"code": "x"}`, 1)
+	equal(t, "BIL-01/S18", s.send(t, 1, event(3), "3", more), `{"result":"recorded","billId":6,"checks":1}`) // each one that was there took a number
+	equal(t, "BIL-01/S18 again", s.send(t, 1, event(3), "3", more), `{"result":"same","billId":6,"checks":1}`)
+	equal(t, "BIL-01/S18 the reason and all of it", s.rows(t, "select c.why || ' ' || convert_from(t.body, 'UTF8') from sale.sale_check c, sale.sale_sent t where c.sale_id = 6 and t.why = c.why"), "unknown_fields "+strings.ReplaceAll(more, "\n", ", "))
+	deep := strings.Replace(whole, `"lot": 1,`, `"lot": 1, "shelf": 2,`, 1)
+	equal(t, "BIL-01/S18 in a lot of a line", s.send(t, 1, event(4), "4", deep), `{"result":"recorded","billId":8,"checks":2}`) // and its number is used
+}
+
+func TestSendAtOnce(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 1, 9, nil, nil)
+	answers, text := make(chan string, 2), body(bill(1, pieces(1, 1)))
+	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+		if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
+			return err
+		}
+		for range 2 {
+			go func() { answers <- s.send(t, 1, event(1), "1", text) }()
+		}
+		for range 1000 {
+			if s.rows(t, "select count(*)::text from pg_locks where locktype in ('advisory', 'transactionid') and not granted and database is not distinct from (select oid from pg_database where datname = current_database())") == "2" {
+				return nil
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return errors.New("the two do not wait")
+	}); err != nil {
+		t.Fatal("BIL-01/S15 ", err)
+	}
+	both := []string{soon.From(t, "one", answers), soon.From(t, "the other", answers)}
+	slices.Sort(both)
+	equal(t, "BIL-01/S15 at once", strings.Join(both, " "), `{"result":"recorded","billId":1,"checks":0} {"result":"same","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S15 one bill", s.rows(t, count)+"|"+s.rows(t, sent), "1 1 1 1 0 0 2 0|1 1")
+}
+
+func TestWhatCannotBeRead(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 1, 9, nil, nil)
+	good := body(bill(1, pieces(1, 1, 1, 1)))
+	change := func(from, to string) string {
+		if !strings.Contains(good, from) {
+			t.Fatalf("%s is not in %s", from, good)
+		}
+		return strings.Replace(good, from, to, 1)
+	}
+	many := bill(1)
+	for range 501 {
+		many.Lines = append(many.Lines, pieces(1, 1, 1, 1))
+	}
+	want := []string{}
+	for i, one := range []struct{ what, event, body, why string }{
+		{"nothing", "", "", "unreadable"},
+		{"no JSON", "", `{"no": "RX`, "unreadable"},
+		{"more after it", "", good + "{}", "unreadable"},
+		{"not UTF-8", "", change("Made-up", "Made\xffup"), "unreadable"},
+		{"null", "", "null", "unreadable"},
+		{"a list", "", "[]", "unreadable"},
+		{"no quantity", "", change(`"factor":1,"qty":1,`, `"factor":1,`), "unreadable"},
+		{"a quantity that is null", "", change(`"factor":1,"qty":1,`, `"factor":1,"qty":null,`), "unreadable"},
+		{"no factor", "", change(`"factor":1,`, ""), "unreadable"},
+		{"no product", "", change(`"product":1,`, ""), "unreadable"},
+		{"no unit", "", change(`"unit":1,`, ""), "unreadable"},
+		{"no version of the rules", "", change(`"rulesVersion":4,`, ""), "unreadable"},
+		{"no quantity of a lot", "", change(`"lot":1,"qty":1`, `"lot":1`), "unreadable"},
+		{"no name of a line", "", change(`"name":"Made-up",`, ""), "unreadable"},
+		{"half a satang", "", change(`"total":1000`, `"total":1000.5`), "unreadable"},
+		{"too much for a quantity", "", change(`"factor":1,"qty":1,`, `"factor":1,"qty":2147483648,`), "unreadable"},
+		{"too many lines and lots", "", body(many), "too_much"},
+		{"a text that is too long", "", change("Made-up", strings.Repeat("ก", 1001)), "too_much"},
+		{"no event", "none", good, "event_wrong"},
+	} {
+		if one.event == "" {
+			one.event = event(i + 1)
+		}
+		for range 2 {
+			equal(t, "BIL-01/S16 "+one.what, s.send(t, 1, one.event, fmt.Sprint(i+1), one.body), keptAnswer)
+		}
+		want = append(want, fmt.Sprintf("1 %d %s %d", i+1, one.why, len(one.body)))
+	}
+	equal(t, "BIL-01/S16 all of it, once", s.rows(t, sent), strings.Join(want, ", "))
+	equal(t, "BIL-01/S16 no bill", s.rows(t, "select count(*)::text from sale.sale"), "0")
+	equal(t, "BIL-01/S16 repaired, the same event is a bill", s.send(t, 1, event(1), "1", good), `{"result":"recorded","billId":1,"checks":0}`)
+	for _, sql := range []string{"update sale.sale_sent set why = 'x' where id = 1", "delete from sale.sale_sent"} {
+		if err := dbtest.Exec(t, s.pool, sql); db.Violated(err) != "sale_stays" {
+			t.Errorf("BIL-01/S16 %s: %v", sql, err)
+		}
+	}
+	if err := dbtest.Read(t, s.db, branch, func(ctx context.Context, r db.Reader) error {
+		var n int
+		err := r.QueryRow(ctx, "select count(*) from sale.sale_sent").Scan(&n)
+		equal(t, "BIL-01/S16 another shop sees nothing", fmt.Sprint(n), "0")
+		return err
+	}); err != nil {
+		t.Error("BIL-01/S16 ", err)
+	}
+}
+
+func TestTooMuchToKeep(t *testing.T) {
+	s := setup(t)
+	good := body(bill(1, pieces(1, 1)))
+	equal(t, "BIL-01/S17 too large", s.send(t, 1, event(1), "1", good+strings.Repeat(" ", mostBody)), "bill_not_kept")
+	s.send(t, 1, event(1), "1", good)
+	s.send(t, 1, event(1), "1", strings.Replace(good, "1000", "1", 1)) // what does not match is one of the hundred
+	for i := range mostKept - 1 {
+		if got := s.send(t, 1, event(2), "2", fmt.Sprint("x", i)); got != keptAnswer {
+			t.Fatalf("BIL-01/S17 %d: %s", i, got)
+		}
+	}
+	held := s.rows(t, count) + s.rows(t, sent)
+	equal(t, "BIL-01/S17 one more", s.send(t, 1, event(3), "3", "y"), "bill_not_kept")
+	equal(t, "BIL-01/S17 one more that does not match", s.send(t, 1, event(1), "1", strings.Replace(good, "1000", "2", 1)), "bill_not_kept")
+	equal(t, "BIL-01/S17 nothing of it is there", s.rows(t, count)+s.rows(t, sent), held)
+	equal(t, "BIL-01/S17 one that is there already", s.send(t, 1, event(2), "2", "x0"), keptAnswer)
+	equal(t, "BIL-01/S17 another device", s.send(t, 2, event(4), "1", "y"), keptAnswer)
+	equal(t, "BIL-01/S17 a bill that can be read, with more than is known", s.send(t, 1, event(5), "4", strings.Replace(body(bill(2, pieces(1, 1))), "{", `{"x":1,`, 1)), `{"result":"recorded","billId":4,"checks":2}`) // short too
+}
+
+func TestSendWhenSomethingFails(t *testing.T) {
+	s := setup(t)
+	text := body(bill(1))
+	fail := func(code string) {
+		if err := dbtest.Exec(t, s.pool, `create or replace function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up' using errcode = '`+code+`'; end $$;
+			create or replace trigger fail before insert on sale.sale_payment for each row execute function public.fail()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail("53100") // the disk is full
+	err := dbtest.Within(t, "the answer", func(ctx context.Context) error {
+		_, err := s.Send(ctx, db.Actor{Shop: 1, Device: 1}, event(1), "1", []byte(text))
+		return err
+	})
+	if _, ok := errors.AsType[*db.Unavailable](err); !ok {
+		t.Errorf("BIL-01/S19 %v", err)
+	}
+	equal(t, "BIL-01/S19 nothing is written", s.rows(t, sent), "")
+	fail("XX000")
+	equal(t, "BIL-01/S19 our own mistake", s.send(t, 1, event(1), "1", text), keptAnswer)
+	equal(t, "BIL-01/S19 all of it is there", s.rows(t, sent), fmt.Sprintf("1 1 failed %d", len(text)))
+	if err := dbtest.Exec(t, s.pool, "drop trigger fail on sale.sale_payment"); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BIL-01/S19 sent again when it works", s.send(t, 1, event(1), "1", text), `{"result":"recorded","billId":3,"checks":1}`)
+}
+
+func TestNumberInOrder(t *testing.T) {
+	s := setup(t)
+	send := func(n int, seq string) string { return s.send(t, 1, event(n), seq, body(bill(n))) }
+	send(1, "2")
+	s.send(t, 1, event(2), "3", "x")
+	for i, one := range [][2]string{{"4", "1"}, {"2", "2"}, {"3", "2"}, {"", "2"}, {"0", "2"}, {"-1", "2"}, {"x", "2"}, {"1.0", "2"}, {"9007199254740992", "2"}, {"9007199254740991", "1"}} { // one check: no lines
+		equal(t, "BIL-01/S20 "+one[0], send(3+i, one[0]), fmt.Sprintf(`{"result":"recorded","billId":%d,"checks":%s}`, 2+i, one[1]))
+	}
+	equal(t, "BIL-01/S20 the reasons", s.rows(t, "select concat_ws(' ', sale_id, why) from sale.sale_check where why like 'seq%' order by id"), "3 seq_used, 4 seq_used, 5 seq_wrong, 6 seq_wrong, 7 seq_wrong, 8 seq_wrong, 9 seq_wrong, 10 seq_wrong")
+	equal(t, "BIL-01/S20 what is known of each", s.rows(t, "select coalesce(device_seq::text, '-') from sale.sale_sent order by id"), "2, 3, 4, 2, 3, -, -, -, -, -, -, 9007199254740991")
+	equal(t, "BIL-01/S20 the same number from another device", s.send(t, 2, event(20), "2", body(bill(1))), `{"result":"recorded","billId":12,"checks":1}`)
+}

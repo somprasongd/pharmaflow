@@ -33,6 +33,7 @@ type operation struct {
 	method, path, permission string
 	body                     *schema  // of JSON. nil: none
 	file                     []string // the types of a file that it takes instead
+	tellsRevoked             bool     // a device that was revoked hears so, and not only that it has to sign in
 }
 
 var (
@@ -66,8 +67,9 @@ func operations(spec []byte) ([]operation, error) {
 				continue
 			}
 			var o struct {
-				Permission string `yaml:"x-permission"`
-				Body       *struct {
+				Permission   string `yaml:"x-permission"`
+				TellsRevoked bool   `yaml:"x-tells-revoked"`
+				Body         *struct {
 					Required bool                 `yaml:"required"`
 					Content  map[string]mediaType `yaml:"content"`
 				} `yaml:"requestBody"`
@@ -91,7 +93,7 @@ func operations(spec []byte) ([]operation, error) {
 					wrong = append(wrong, fmt.Errorf("openapi.yaml: %s %s: %w", methods[i], path, err))
 				}
 			}
-			all = append(all, operation{methods[i], pattern, o.Permission, body, file})
+			all = append(all, operation{methods[i], pattern, o.Permission, body, file, o.TellsRevoked})
 		}
 	}
 	return all, errors.Join(wrong...)
@@ -126,7 +128,7 @@ func guard(app *fiber.App, all []operation, who signIn, staff *org.Service) {
 				}
 			}
 			if o.permission != public {
-				if err := allow(c, o.permission, who, staff); err != nil {
+				if err := allow(c, o, who, staff); err != nil {
 					if o.file != nil && errors.Is(err, org.ErrForbidden) { // somebody who unlocked the device
 						return refuseFile(c, err)
 					}
@@ -218,10 +220,16 @@ func onlyOurPages(c fiber.Ctx) error {
 }
 
 // allow reads who asks and what they may do now, and gives both to the module.
-func allow(c fiber.Ctx, needs string, who signIn, staff *org.Service) error {
+func allow(c fiber.Ctx, o operation, who signIn, staff *org.Service) error {
+	needs := o.permission
 	at, ok, err := who(c)
 	if err != nil {
 		return err
+	}
+	if !ok && o.tellsRevoked {
+		if err := staff.Revoked(c); err != nil {
+			return err
+		}
 	}
 	if !ok {
 		return problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")

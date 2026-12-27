@@ -158,6 +158,9 @@ where shop_id = org.shop() and ended_at is null and (device_id = sqlc.arg(device
 -- One PIN at a time on a device. Whoever ends the session now waits too, or was first and then there is no row.
 select s.id from org.device_session s where s.shop_id = org.shop() and s.id = sqlc.arg(session) and s.ended_at is null for no key update;
 
+-- name: IsRevoked :one
+select org.is_revoked(sqlc.arg(token_hash)::bytea)::boolean as is_revoked;
+
 -- name: LockSessionOfDevice :one
 -- After LockPeople, like LockSession. Whoever revokes the device waits, or was first and then there is no row.
 select s.id from org.device_session s where s.shop_id = org.shop() and s.device_id = sqlc.arg(device) and s.ended_at is null for no key update;

@@ -4,6 +4,31 @@
  * PharmaFlow
  * OpenAPI spec version: 1
  */
+/**
+ * same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two
+ */
+export type SentBillResult = typeof SentBillResult[keyof typeof SentBillResult];
+
+
+export const SentBillResult = {
+  recorded: 'recorded',
+  same: 'same',
+  other: 'other',
+  kept: 'kept',
+} as const;
+
+export interface SentBill {
+  /** same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two */
+  result: SentBillResult;
+  /**
+     * The bill with this event. Null for kept
+     * @nullable
+     */
+  billId: number | null;
+  /** How many things people have to look at */
+  checks: number;
+}
+
 export interface Health {
   /** Program version */
   version: string;
@@ -2540,5 +2565,12 @@ export type ListGoodsReceiptsParams = {
 export type ListPriceProposalsParams = {
   /** next of the answer before */
   before?: number;
+};
+
+export type SendBillParams = {
+  /** The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent */
+  event: string;
+  /** The number in order of the bill on this device: 1 for the first, and 1 more for each after it */
+  seq: string;
 };
 
