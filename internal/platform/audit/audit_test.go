@@ -705,7 +705,7 @@ func TestStructureShowsOnlyKnownColumns(t *testing.T) {
 	t.Run("SYS-06/S8 a forgotten column", func(t *testing.T) {
 		exec(t, d.Owner, `create table stock.lost (id bigint, shop_id bigint, name text, exp_date date, created_at timestamptz, updated_at timestamptz, updated_by bigint, version bigint);
 			create trigger trace after update on stock.lost for each row execute function platform.trace('name')`)
-		if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, append(slices.Clone(decided), "stock.lost.exp_date")) {
+		if found := inOrder(t, d.Owner, undecided); !slices.Equal(found, slices.Sorted(slices.Values(append(slices.Clone(decided), "stock.lost.exp_date")))) {
 			t.Errorf("got %v", found)
 		}
 		exec(t, d.Owner, "drop table stock.lost")

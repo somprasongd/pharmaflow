@@ -107,8 +107,8 @@ func (q *Queries) Balances(ctx context.Context, arg BalancesParams) ([]BalancesR
 }
 
 const correctLot = `-- name: CorrectLot :exec
-insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason, created_by)
-values ($1, $2, $3, $4::text::date, $5::text::date, $6, $7::bigint)
+insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason)
+values ($1, $2, $3, $4::text::date, $5::text::date, $6)
 `
 
 type CorrectLotParams struct {
@@ -118,10 +118,9 @@ type CorrectLotParams struct {
 	Made    *string
 	Expires *string
 	Reason  string
-	By      int64
 }
 
-// Lock the lot first. The database keeps what it was, and changes the lot.
+// Lock the lot first. The database keeps what it was and who is signed in, and changes the lot.
 func (q *Queries) CorrectLot(ctx context.Context, arg CorrectLotParams) error {
 	_, err := q.db.Exec(ctx, correctLot,
 		arg.Lot,
@@ -130,7 +129,6 @@ func (q *Queries) CorrectLot(ctx context.Context, arg CorrectLotParams) error {
 		arg.Made,
 		arg.Expires,
 		arg.Reason,
-		arg.By,
 	)
 	return err
 }

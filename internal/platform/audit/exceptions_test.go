@@ -16,7 +16,7 @@ var untraced = map[string]string{
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
 	"stock.lot: insert":                          "the row itself says who and when, and the document that it came with does too. Every later change leaves an entry (STK-02/S2)",
-	"stock.lot_change: insert update delete":     "the row itself says who, when, why and what was there before, and the server may only add. The change of stock.lot that it makes leaves an entry (STK-11/S1, S11)",
+	"stock.lot_change: insert":                   "the row itself says who, when, why and what was there before. The change of stock.lot that it makes leaves an entry (STK-11/S11)",
 	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
@@ -242,11 +242,18 @@ var shown = map[string]string{
 	"purchase.goods_receipt_price_decision.price_id": "a number",
 	"purchase.goods_receipt_price_decision.is_taken": "yes or no",
 
-	"stock.lot.product_id": "a number",
-	"stock.lot.lot_no":     "the number on a pack, not about a person",
-	"stock.lot.mfg_date":   "the date on a pack",
-	"stock.lot.exp_date":   "the date on a pack",
-	"stock.lot.unit_cost":  "what the shop paid for one. The page of the trace does not show it (notInTrace of the package org)",
+	"stock.lot.product_id":          "a number",
+	"stock.lot.lot_no":              "the number on a pack, not about a person",
+	"stock.lot.mfg_date":            "the date on a pack",
+	"stock.lot.exp_date":            "the date on a pack",
+	"stock.lot_change.lot_id":       "a number",
+	"stock.lot_change.lot_no":       "the number on a pack, not about a person",
+	"stock.lot_change.mfg_date":     "the date on a pack",
+	"stock.lot_change.exp_date":     "the date on a pack",
+	"stock.lot_change.old_lot_no":   "the number on a pack, not about a person",
+	"stock.lot_change.old_mfg_date": "the date on a pack",
+	"stock.lot_change.old_exp_date": "the date on a pack",
+	"stock.lot.unit_cost":           "what the shop paid for one. The page of the trace does not show it (notInTrace of the package org)",
 }
 
 // The other columns of tables with the trigger, and why an entry holds only the name of the column when one
@@ -319,6 +326,7 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_line.is_cost_unusual": "it says something about the cost before, which not everybody may see (BUY-02/S13). It changes once, and the row keeps it",
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
+	"stock.lot_change.reason":                      "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",

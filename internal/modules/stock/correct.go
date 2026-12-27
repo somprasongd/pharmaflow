@@ -125,10 +125,10 @@ func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stocka
 			if err := allows(ctx, tx, next, now, in.ExpiredSeen); err != nil {
 				return err
 			}
-			if err := audit.Do(ctx, tx, lotCorrected, in.Reason); err != nil {
+			if err := audit.Do(ctx, tx, lotCorrected, ""); err != nil { // the history of the lot has the reason
 				return err
 			}
-			if err := q.CorrectLot(ctx, stockdb.CorrectLotParams{Lot: id, Version: now.Version + 1, LotNo: known(next.lotNo), Made: known(next.made), Expires: known(next.expires), Reason: in.Reason, By: who.Staff}); err != nil {
+			if err := q.CorrectLot(ctx, stockdb.CorrectLotParams{Lot: id, Version: now.Version + 1, LotNo: known(next.lotNo), Made: known(next.made), Expires: known(next.expires), Reason: in.Reason}); err != nil {
 				return err
 			}
 			if now, err = q.ReadLot(ctx, read); err != nil {
@@ -142,8 +142,14 @@ func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stocka
 	return out, err
 }
 
-// allows refuses dates in the wrong order, and a new last day that is over unless the person saw that very day.
+// allows refuses dates in the wrong order, a year that the lot has had since before the database refused it, and a new last
+// day that is over unless the person saw that very day.
 func allows(ctx context.Context, tx *db.Tx, next facts, now stockdb.ReadLotRow, seen *string) error {
+	for _, day := range [][2]string{{"madeOn", next.made}, {"expiresOn", next.expires}} {
+		if day[1] != "" && day[1] < "2000" {
+			return problem.Wrong(problem.Field{Name: day[0], Message: "วันนี้ของล็อตผิดปีอยู่ก่อนแล้ว แก้หรือล้างช่องนี้ด้วย"})
+		}
+	}
 	if next.made != "" && next.expires != "" && next.made > next.expires { // both are such as 2026-12-31
 		field := "expiresOn"
 		if next.expires == now.Expires {

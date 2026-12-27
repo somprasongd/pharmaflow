@@ -89,7 +89,7 @@ func TestCorrectLot(t *testing.T) {
 	equal(t, "STK-11/S1 the history", fmt.Sprint(history, err, out.Lot.Version), "3 สมมติ เจ้าของ สมมติ ดูจากกล่อง: MADE-UP 2 2026-01-01 2099-12-31 > - - 2099-12-31|"+
 		"2 สมมติ คนที่สอง สมมติ ดูจากกล่อง: MADE-UP 1 2026-01-01 2099-12-31 > MADE-UP 2 2026-01-01 2099-12-31|1 สมมติ เจ้าของ สมมติ ดูจากกล่อง: - - - > MADE-UP 1 2026-01-01 2099-12-31|<nil> 3")
 	equal(t, "STK-11/S1 the audit log", rows(t, pool, "select concat_ws(' ', action, entity, entity_id, staff_id, reason, before ->> 'lot_no', after ->> 'lot_no') from platform.audit_log order by id"),
-		"lot.corrected stock.lot 1 1 สมมติ ดูจากกล่อง MADE-UP 1, lot.corrected stock.lot 1 3 สมมติ ดูจากกล่อง MADE-UP 1 MADE-UP 2, lot.corrected stock.lot 1 1 สมมติ ดูจากกล่อง MADE-UP 2")
+		"lot.corrected stock.lot 1 1 MADE-UP 1, lot.corrected stock.lot 1 3 MADE-UP 1 MADE-UP 2, lot.corrected stock.lot 1 1 MADE-UP 2")
 	equal(t, "STK-11/S8 nothing moved", has(t, pool)+" "+moves(t, pool), before+" "+moved)
 }
 
@@ -126,6 +126,11 @@ func TestWrongCorrections(t *testing.T) {
 	}
 	equal(t, "STK-11/S10 the right has ended", s.fixed(t, second, 1, fix(0, "X1", "", "")), "forbidden")
 	equal(t, "STK-11/S3 nothing was saved", changes(t, pool), "0")
+	if _, err := pool.Exec(t.Context(), "alter table stock.lot drop constraint lot_expires_from_2000; update stock.lot set exp_date = '0026-12-31' where id = 1; alter table stock.lot add constraint lot_expires_from_2000 check (exp_date >= '2000-01-01') not valid"); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "STK-11/S3 a year from before the rule", s.fixed(t, owner, 1, fix(0, "X1", "", "")), "invalid expiresOn")
+	equal(t, "STK-11/S3 with the right one", s.fixed(t, owner, 1, fix(0, "X1", "", "2099-12-31")), "1 X1 - 2099-12-31")
 }
 
 func TestExpiredCorrection(t *testing.T) {
@@ -178,18 +183,6 @@ func TestCorrectedBySomebodyElse(t *testing.T) {
 	equal(t, "STK-11/S6 an old version", s.fixed(t, owner, 1, fix(0, "MADE-UP 2", "", "")), "changed 1 MADE-UP 1")
 	equal(t, "STK-11/S6 no such version", s.fixed(t, owner, 1, fix(5, "MADE-UP 2", "", "")), "changed 1 MADE-UP 1")
 	equal(t, "STK-11/S7 once", changes(t, pool), "1")
-}
-
-// waiting returns when so many others wait for a product.
-func waiting(t *testing.T, pool *pgxpool.Pool, want string) error {
-	t.Helper()
-	const waits = "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())"
-	for end := time.Now().Add(20 * time.Second); rows(t, pool, waits) != want; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			return errors.New("nobody waits for the product")
-		}
-	}
-	return nil
 }
 
 func TestCorrectAtOnce(t *testing.T) {

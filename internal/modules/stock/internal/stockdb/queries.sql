@@ -89,9 +89,9 @@ from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id
 select stock.is_expired(sqlc.arg(day)::text::date)::boolean;
 
 -- name: CorrectLot :exec
--- Lock the lot first. The database keeps what it was, and changes the lot.
-insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason, created_by)
-values (sqlc.arg(lot), sqlc.arg(version), sqlc.narg(lot_no), sqlc.narg(made)::text::date, sqlc.narg(expires)::text::date, sqlc.arg(reason), sqlc.arg(by)::bigint);
+-- Lock the lot first. The database keeps what it was and who is signed in, and changes the lot.
+insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason)
+values (sqlc.arg(lot), sqlc.arg(version), sqlc.narg(lot_no), sqlc.narg(made)::text::date, sqlc.narg(expires)::text::date, sqlc.arg(reason));
 
 -- name: ListLotChanges :many
 -- The newest first. version: only the one that made this version.
