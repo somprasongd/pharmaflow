@@ -18,6 +18,7 @@ const alsoRead = {
   'tools/gate.test.mjs': /(^|\/)exceptions_test\.go$/,
   'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum)|internal\/platform\/jobs\/testdata\/.*)$/,
   'tools/gate-memory.test.mjs': /^(package-lock\.json|web\/(package\.json|vite\.config\.ts))$/,
+  'tools/merge.test.mjs': /^\.claude\/(agents\/security-reviewer\.md|skills\/review-change\/SKILL\.md)$/,
   'tools/notices.test.mjs': /^(THIRD-PARTY-NOTICES\.md|go\.(mod|sum))$/,
   'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/,
   'tools/shortcuts.test.mjs': /^\.claude\/settings\.json$/,
