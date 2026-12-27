@@ -13,7 +13,7 @@ const isDrugOrHerbal = (p: ProductToSell) => mayBeDrug(p) || p.kind === 'herbal'
 const notBuilt: [gates: number[], about: (p: ProductToSell) => boolean][] = [
   [[5], mayBeSpecial],
   [[6, 7, 8], mayHaveIngredient],
-  [[9, 26], mayBeControlled],
+  [[26], mayBeControlled],
   // Nothing here says yet what is in a product, so any drug may be tramadol or warfarin.
   [[10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27], mayBeDrug],
 ]

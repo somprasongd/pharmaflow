@@ -1,4 +1,4 @@
-import type { Ask, Finding, NoDiscount } from '@pharmaflow/rules'
+import type { Ask, Finding, Gap, NoDiscount, Topic } from '@pharmaflow/rules'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
 // the rules give a reason that is not here.
@@ -52,6 +52,9 @@ export const reasons: Record<string, Words> = {
   below_cost: ['ขายต่ำกว่าทุน', 'ดูราคาอีกครั้งก่อนรับเงิน'],
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
+  history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', 'ถามคนใช้ยาหรือคนที่มาซื้อแทน ถ้าไม่ได้คำตอบ รับทราบครั้งเดียวแล้วขายต่อได้'],
+  no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
+  no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
 }
 
@@ -75,11 +78,14 @@ const causes: Record<Cause, Words> = {
 
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {
-  5: 'ใบสั่งยาของยาควบคุมพิเศษ', 6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 9: 'ชื่อผู้รับยา', 10: 'ใบสั่งยาครบช่อง ขย.12 หรือไม่', 13: 'วงเงิน Credit',
+  5: 'ใบสั่งยาของยาควบคุมพิเศษ', 6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 10: 'ใบสั่งยาครบช่อง ขย.12 หรือไม่', 13: 'วงเงิน Credit',
   16: 'ทรามาดอล: เลขบัตร อายุ และจำนวนในใบสั่ง', 17: 'ทรามาดอล: อายุผู้ซื้อ', 18: 'ทรามาดอลสูตรผสม: จำนวนต่อครั้งการรักษา', 19: 'ทรามาดอลสูตรเดี่ยว: จำนวนเทียบกับใบสั่ง',
   20: 'ทรามาดอล: ลูกค้าเป็นคลินิกหรือร้านอื่น', 21: 'ทรามาดอลสูตรเดี่ยว: เกิน 20 เม็ดตามใบสั่ง', 22: 'ทรามาดอล: คนเดียวกันซื้อใน 7 วันที่ผ่านมา', 23: 'ทรามาดอล: หน่วยหนึ่งมีกี่เม็ด',
   24: 'INR และอาการของคนใช้วาร์ฟาริน', 25: 'ร้านขายทรามาดอลหรือไม่', 26: 'ยาอันตรายที่จำกัดจำนวนต่อคนต่อครั้ง', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
 }
+
+export const topicsAsked: Record<Topic, string> = { age: 'อายุ', allergies: 'แพ้ยา', conditions: 'โรคหรือภาวะ', g6pd: 'พร่อง G6PD', pregnancy: 'ตั้งครรภ์', breastfeeding: 'ให้นม', medicines: 'ยาที่กินอยู่' }
+export const gapWords: Record<Gap['why'], string> = { not_asked: 'ยังไม่ได้ถาม', unknown: 'ไม่ทราบหรือไม่ตอบ', unmatched: 'มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้' }
 
 /** docs/design/03-screens-permissions.md section 3: whoever may set the class of a drug, in charge of this shop or not. */
 const ofKinds = 'เภสัชกรที่มีสิทธิ์กำหนดประเภทยา ไม่ต้องลงเวรที่สาขานี้'
@@ -99,6 +105,7 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean
   const isApproved = outcome === 'blocked' && !isStop
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
+  if (because === 'history_incomplete' && !isStop) return { group, title, next: '', who: 'คนขายรับทราบแล้ว' }
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }

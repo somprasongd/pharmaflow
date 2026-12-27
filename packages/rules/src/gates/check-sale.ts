@@ -3,8 +3,10 @@
 import { takeLots, type TakenLots } from '../lots/take-lots'
 import { priceBill, type PricedBill } from '../price/bill-discount'
 import { isObject, isWhole } from '../price/line-price'
+import { askedGate } from './asked'
 import { kindGate, notForSale } from './kind'
 import { costGate, discountGate, toldOf } from './money'
+import { namesGate } from './names'
 import { notBuiltGates } from './not-built'
 import { isPharmacistHere, mayDo, pharmacistGates } from './pharmacist'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -35,7 +37,7 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told), ...notBuiltGates(bill, facts)]
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, priced, taken, findings) }
@@ -45,11 +47,14 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
 export function whatStops(bill: SaleBill, facts: SaleFacts, approvals: readonly Approval[]): Finding[] {
   const { findings, seal } = checkSale(bill, facts)
   const ofThis = Array.isArray(approvals) ? (approvals as Approval[]).filter((a) => isObject(a) && seal !== null && a.seal === seal && Array.isArray(a.gates)) : []
-  return findings.filter((f) => f.outcome !== 'warning' && f.by !== null && !ofThis.some((a) => f.outcome === 'blocked' && a.gates.includes(f.gate!) && mayRelease(a.staffId, f.gate, facts)))
+  return findings.filter((f) => f.outcome !== 'warning' && f.by !== null && !ofThis.some((a) => a.gates.includes(f.gate!) && mayRelease(a.staffId, f, bill, facts)))
 }
 
 /** The other gates are not approved: something in the bill or around it has to change. */
-function mayRelease(staffId: number, gate: number | null, facts: SaleFacts) {
+function mayRelease(staffId: number, { gate, outcome, because }: Finding, { sellerId }: SaleBill, facts: SaleFacts) {
+  // Whoever sells saw that not all was asked. The rest of gate 8 has no rules yet, and nobody skips that.
+  if (because === 'history_incomplete') return staffId === sellerId
+  if (outcome !== 'blocked') return false
   if (gate === 4) return isPharmacistHere(staffId, facts)
   return gate === 15 && mayDo(staffId, facts.staff, 'mayExceedDiscount')
 }

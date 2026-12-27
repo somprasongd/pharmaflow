@@ -5,7 +5,7 @@ import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { topics, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
 
 /** One thing that the panel says. count: how many gates it stands for. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number }
@@ -16,6 +16,11 @@ const fromTo = (title: string, from: string, to: string): Item => ({ group: 'cha
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
 /** A lower price of what has no price at all: the normal price is no way on. */
 const causeOf = (line: BillLine): Cause => (line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
+/** Never what somebody answered: others see this screen too. */
+const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof typeof gapWords)[]).flatMap((why) => {
+  const its = gaps.filter((g) => g.why === why)
+  return its.length ? [`${gapWords[why]}: ${its.map(({ topic }) => topicsAsked[topic]).join(' · ')}`] : []
+})
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
@@ -47,7 +52,7 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more }): Item => {
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    return { ...wordsOf(f, isStop(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...about], count: all.length }
+    return { ...wordsOf(f, isStop(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...about], count: all.length }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
