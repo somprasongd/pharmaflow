@@ -151,7 +151,7 @@ func TestSellableAgain(t *testing.T) {
 	wrongWay := cleared(0)
 	wrongWay.ExpiredSeen = &yesterday
 	equal(t, "STK-11/S14 the answer to the other question", s.fixed(t, owner, lot, wrongWay), "lot_sellable_again 0 -")
-	equal(t, "STK-11/S14 nothing was saved", changes(t, pool)+" "+s.take(t, owner, out(1, 2, 1)), "0 short [{sale.sale_line:1 1}]")
+	equal(t, "STK-11/S14 nothing was saved", changes(t, pool)+" "+s.take(t, owner, out(1, 2, 1)), "0 [] short [{sale.sale_line:1 1}]")
 	equal(t, "STK-11/S14 the number and the day it was made", s.fixed(t, owner, lot, fix(0, "X1", "2020-01-01", "")), "1 X1 2020-01-01 "+yesterday)
 	equal(t, "STK-11/S14 over before and after", s.fixed(t, owner, lot, again(fix(1, "", "", before), yesterday)), "lot_expired 1 X1")
 	both := fix(1, "", "", before)
@@ -209,7 +209,7 @@ func TestExpiredCorrection(t *testing.T) {
 	equal(t, "STK-11/S4 another day", s.fixed(t, owner, 1, seen(1, "", yesterday, today)), "lot_expired 1 -")
 	equal(t, "STK-11/S4", s.fixed(t, owner, 1, seen(1, "", yesterday, yesterday)), "2 - - "+yesterday)
 	equal(t, "STK-11/S4 another field", s.fixed(t, owner, 1, fix(2, "MADE-UP", "", "")), "3 MADE-UP - "+yesterday)
-	equal(t, "STK-11/S8 it is not sold any more", s.take(t, owner, out(2, 1, 1)), "short [{sale.sale_line:2 1}]")
+	equal(t, "STK-11/S8 it is not sold any more", s.take(t, owner, out(2, 1, 1)), "[] short [{sale.sale_line:2 1}]")
 	s.stocked(t, in(2, 1, 5, new("2099-06-01")))
 	equal(t, "STK-11/S8 a day ahead", s.fixed(t, owner, 1, again(fix(3, "", "", "2099-07-01"), yesterday)), "4 MADE-UP - 2099-07-01")
 	equal(t, "STK-11/S8 the other one first", s.take(t, owner, out(3, 1, 6)), "[{sale.sale_line:3 2 5} {sale.sale_line:3 1 1}]")
@@ -287,7 +287,7 @@ func TestCorrectWhileGoodsMove(t *testing.T) {
 	version := int32(0)
 	for _, move := range []func(ctx context.Context, tx *db.Tx) error{
 		func(ctx context.Context, tx *db.Tx) error {
-			_, err := s.Take(ctx, tx, []Sale{out(1, 1, 1)})
+			_, err := s.Take(ctx, tx, time.Now(), []Sale{out(1, 1, 1)})
 			return err
 		},
 		func(ctx context.Context, tx *db.Tx) error {

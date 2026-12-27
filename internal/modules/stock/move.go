@@ -21,7 +21,7 @@ type Movement struct {
 	Reason   string // cleaned with org.Detail
 }
 
-// fits says whether goods can go that way for that reason. Only Take sells, so that nothing expired goes out.
+// fits says whether goods can go that way for that reason. Only Take and FillBackorder sell.
 func (m Movement) fits() bool {
 	switch m.Type {
 	case Return:

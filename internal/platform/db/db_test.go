@@ -176,6 +176,8 @@ var (
 		50: `select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason) select 1, id, 1, 'made up again', '2026-01-02', '2099-12-30', 'made up' from stock.lot;`,
 		51: `select set_config('pf.staff_id', '1', true); insert into purchase.goods_receipt_void (shop_id, receipt_id, reason) select 1, id, 'made up' from purchase.goods_receipt where status = 'confirmed';`,
 		52: `insert into purchase.goods_receipt (shop_id, request_key, replaces_id, is_rate_filled, is_of_others, created_by, updated_by) select 1, gen_random_uuid(), receipt_id, false, true, 1, 1 from purchase.goods_receipt_void;`,
+		53: `insert into stock.backorder (shop_id, ref, product_id, qty, why, claimed_lot, box_expires_on, sold_at, created_by) select 1, 'sale.made_up:1', product_id, 5, 'lot_short', id, '2099-12-31', now(), 1 from stock.lot where id in (select lot_id from stock.stock_balance);
+			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, in_hand, look, backorder_id, filled_by, created_by) select 1, claimed_lot, 'sellable', -1, 'sale', ref, true, 'expired_since', id, 'purchase.made_up:2', 1 from stock.backorder;`,
 	}
 )
 
