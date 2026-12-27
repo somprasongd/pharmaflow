@@ -1,0 +1,340 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { rulesVersion } from '@pharmaflow/rules'
+import { afterEach, expect, test, vi } from 'vitest'
+import file from '../../../test/cases/sent-bill.json'
+import { billStore } from './bill-store'
+import { addProduct, newCart, pickLots, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
+import { checkCart, type CheckedCart } from './cart-check'
+import { onDay, type ProductInShop, type SaleSet } from './sale-data'
+import { saleStore, type Asked } from './sale-store'
+import { openStore } from './store'
+
+// Every name and number here is made up.
+const day = 86_400_000
+const noon = Date.parse('2026-12-01T10:15:00+07:00')
+const here = { shopId: 1, deviceId: 7 }
+const code = 'A'
+const price = (satang: number) => ({ kind: 'retail' as const, minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 })
+const unit = (id: number, name: string, factor: number, satang: number) => ({ id, name, factor, retiredAt: null, barcodes: [], prices: [price(satang)] })
+const none = { nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null }
+/** No drug can be paid for yet (packages/rules/src/gates/not-built.ts), and a bill does not say what kind it is. */
+const goods = { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false }
+const products: ProductInShop[] = [
+  { ...none, id: 1, fingerprint: 'made-up-1', tradeName: 'ยาสมมติ ก', product: goods, units: [unit(1, 'เม็ด', 1, 1000)] },
+  { ...none, id: 2, fingerprint: 'made-up-2', tradeName: 'ของสมมติ ข', product: goods, units: [unit(2, 'ชิ้น', 1, 1200), unit(3, 'กล่อง', 10, 9000)] },
+]
+const lot = (id: number, productId: number, sellable: number, expiresOn = '2099-12-31') => ({ id, productId, expiresOn, sellable, quarantined: 0, toDestroy: 0 })
+const set = (more: Partial<SaleSet> = {}): SaleSet => ({
+  ...here, epoch: 'a', position: 5, serverTime: noon, products, lots: [lot(1, 1, 10), lot(2, 2, 30), lot(3, 2, 70, '2100-12-31')], shop: file.bill.shop,
+  settings: { drugBulkPrice: true, drugItemDiscount: true, drugBillDiscount: true, needsShift: false }, ...more,
+})
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+let last = 0
+function open(name = `b${++last}`) {
+  const opened = openStore({ name })
+  const [sale, bills] = [saleStore(opened), billStore(opened)]
+  const ask = async () => (await sale.asking()) as Asked
+  const take = async (more: Partial<SaleSet> = {}, asked?: Asked) => {
+    const its = set(more)
+    expect(await sale.take({ ...its, productCount: its.products.length, lotCount: its.lots.length }, asked ?? await ask())).toEqual({ is: 'saved' })
+  }
+  const kept = async (shopId = 1) => { const is = await sale.read({ shopId }); if (is.is !== 'ready') throw new Error(is.is); return is }
+  const left = async (shopId = 1) => (await kept(shopId)).lots.map((l) => l.sellable)
+  const dump = async () => JSON.stringify(await Promise.all(opened.db.tables.map((t) => t.toArray())))
+  return { name, db: opened.db, sale, bills, ask, take, kept, left, dump }
+}
+type Page = ReturnType<typeof open>
+async function ready() {
+  const page = open()
+  await page.take()
+  expect(await page.bills.learn({ ...here, code }, { seq: 0, no: null })).toEqual({ is: 'known' })
+  return page
+}
+
+const ok = ({ cart, refused }: Did) => { expect(refused).toBeNull(); return cart }
+const things = (n: number) => (cart: Cart, around: Around) => ok(addProduct(cart, around, 2, 2, n))
+/** As a page does it: what it holds, a cart, what was checked and approved, and the money. */
+async function ready2pay(page: Page, event: number, fill = things(1), at = noon) {
+  const its = await page.kept()
+  const around = { ...onDay(its, '2026-12-01'), at, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: at }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: true }], onDuty: [], posts: [], isOnCredit: false }
+  const cart = fill(newCart(uuid(event), around), around)
+  const { checked: { seal } } = checkCart(cart, around)
+  const checked = checkCart(cart, around, [{ seal: seal!, staffId: 1, gates: [15] }])
+  return { set: its, around, checked, tendered: checked.checked.priced?.totalSatang ?? 0 }
+}
+const sell = async (page: Page, event: number, fill = things(1), at = noon) => page.bills.sell(await ready2pay(page, event, fill, at))
+const soldBill = async (...of: Parameters<typeof sell>) => { const is = await sell(...of); if (is.is !== 'sold') throw new Error(JSON.stringify(is)); return is.bill }
+const list = async (page: Page, who = here) => { const all = await page.bills.list(who); if ('is' in all) throw new Error(all.is); return all }
+const numbers = async (page: Page) => (await list(page)).bills.map((b) => [b.seq, b.no])
+const no = (n: number, period = '2569-12') => `RX-${period}-A-${String(n).padStart(6, '0')}`
+afterEach(() => { vi.restoreAllMocks() })
+
+test.each(['add', 'put'] as const)('OFF-01/S90 nothing is left of a sale that fails at %s, and the next one gets its number', async (method) => {
+  const page = await ready()
+  const it = await ready2pay(page, 1)
+  const real = IDBObjectStore.prototype[method]
+  vi.spyOn(IDBObjectStore.prototype, method).mockImplementationOnce(function (this: IDBObjectStore, value) {
+    const request = real.call(this, value)
+    request.addEventListener('success', () => { Object.defineProperty(this.transaction, 'error', { value: new DOMException('', 'QuotaExceededError') }); this.transaction.abort() })
+    return request
+  })
+  expect(await page.bills.sell(it)).toEqual({ is: 'failed', because: 'no_room', error: 'QuotaExceededError' })
+  expect([await numbers(page), await page.left()]).toEqual([[], [10, 30, 70]])
+  expect(await page.bills.sell(it)).toMatchObject({ is: 'sold', isAgain: false, bill: { seq: 1, no: no(1), state: 'waiting' } })
+  expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)]], [10, 29, 70]])
+})
+test('OFF-01/S90 what may not be paid, too little money, a wrong event and lots that are gone write nothing', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1, things(20))
+  const wrong = { ...it, checked: { ...it.checked, bill: { ...it.checked.bill, id: 'bill-1' } } }
+  const before = await page.dump()
+  const all: [object, string][] = [[{ ...it, checked: { ...it.checked, mayPay: false } }, 'may_not_pay'], [wrong, 'bill_wrong'], [{ ...it, around: { ...it.around, at: NaN } }, 'bill_wrong'],
+    ...[23_999, 24_000.5, -1, NaN, '24000', null].map((tendered): [object, string] => [{ ...it, tendered }, 'money_short'])]
+  for (const [one, because] of all) expect(await page.bills.sell(one as typeof it)).toEqual({ is: 'refused', because })
+  expect(await page.dump()).toBe(before)
+  await soldBill(page, 2, things(20))
+  expect(await page.bills.sell(it)).toEqual({ is: 'refused', because: 'lots_changed' })
+  expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)]], [10, 10, 70]])
+})
+test('OFF-01/S90 what was checked before the shop changed one of these products does not finish the sale, and other news does not stop it', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1)
+  const [other, its] = products as [ProductInShop, ProductInShop]
+  const priced = { ...its, units: [unit(2, 'ชิ้น', 1, 1300), its.units[1]!] }
+  const later = lot(2, 2, 30, '2099-06-30')
+  const all: Partial<SaleSet>[] = [{ products: [other, { ...its, cannotSellBecause: ['stopped'] }] }, { products: [other, priced] }, { products: [other], lots: [lot(1, 1, 10)] }, { settings: { ...set().settings, needsShift: true } }, { lots: [lot(1, 1, 10), later] }]
+  for (const [i, more] of all.entries()) {
+    await page.take({ position: 6 + i, ...more })
+    const before = await page.dump()
+    expect(await page.bills.sell(it), String(i)).toEqual({ is: 'refused', because: 'data_changed' })
+    expect(await page.dump()).toBe(before)
+  }
+  const shop = { ...file.bill.shop, phone: '000' }
+  await page.take({ position: 20, shop, products: [{ ...other, cannotSellBecause: ['stopped'], units: [] }, its], lots: [lot(2, 2, 25), lot(4, 2, 5)] })
+  expect(await page.bills.sell(it)).toMatchObject({ is: 'sold', isAgain: false, bill: { no: no(1), content: { total: 1200, shop } } })
+})
+
+test('OFF-01/S91 OFF-01/S92 two tabs at once get numbers one after the other, and the same bill only one', async () => {
+  const one = await ready()
+  const tabs = [one, open(one.name)]
+  const events = Array.from({ length: 10 }, (_, i) => i + 1)
+  const all = await Promise.all(events.map(async (n) => tabs[n % 2]!.bills.sell(await ready2pay(tabs[n % 2]!, n))))
+  expect(all.map((is) => is.is)).toEqual(events.map(() => 'sold'))
+  expect(await numbers(one)).toEqual(events.map((n) => [n, no(n)]))
+  const same = await ready2pay(one, 11)
+  const both = await Promise.all(tabs.map((tab) => tab.bills.sell(same)))
+  expect(both).toMatchObject([{ bill: { no: no(11) } }, { bill: { no: no(11) } }])
+  expect(both.map((is) => is.is === 'sold' && is.isAgain).toSorted()).toEqual([false, true])
+  expect([(await numbers(one)).length, await one.left()]).toEqual([11, [10, 19, 70]])
+})
+test('OFF-01/S92 the same bill again is the one that was kept, also when nothing is left to sell', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1, things(100))
+  const first = await page.bills.sell(it)
+  expect(await page.left()).toEqual([10, 0, 0])
+  expect(await page.bills.sell({ ...it, tendered: 0, checked: { ...it.checked, mayPay: false } })).toEqual({ ...first, isAgain: true })
+  const again = await ready2pay(page, 1, things(100), noon + day) // checked anew, with nothing left
+  expect(await page.bills.sell({ ...again, tendered: 200_000 })).toEqual({ ...first, isAgain: true })
+  expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)]], [10, 0, 0]])
+})
+test('OFF-01/S92 the same bill with other goods, another price or another discount is no sale, and says which bill there is', async () => {
+  const page = await ready()
+  const bill = await soldBill(page, 1, things(2))
+  const before = await page.dump()
+  const two = things(2)
+  const all: ((cart: Cart, around: Around) => Cart)[] = [
+    things(5), (cart, around) => ok(addProduct(two(cart, around), around, 1, 1, 1)), (cart, around) => ok(addProduct(cart, around, 2, 3, 2)), (cart, around) => ok(setPrice(two(cart, around), around, 1, { price: 1100 })),
+    (cart, around) => ok(setBillDiscount(two(cart, around), around, { satang: 100 })), (cart, around) => ok(pickLots(two(cart, around), around, 1, [{ lotId: 3, quantity: 2 }])), (cart, around) => ok(setBoxDay(two(cart, around), around, 1, '2098-01-31')),
+  ]
+  for (const [i, fill] of all.entries()) expect(await sell(page, 1, fill), String(i)).toEqual({ is: 'sold_otherwise', bill })
+  expect(await page.dump()).toBe(before)
+  expect(await sell(page, 1, (cart, around) => ok(pickLots(two(cart, around), around, 1, [{ lotId: 2, quantity: 2 }])))).toEqual({ is: 'sold', bill, isAgain: true })
+})
+
+test('OFF-01/S93 numbers begin anew with the Thai month, go on in a page opened later, and never go back with the clock', async () => {
+  let page = await ready()
+  const steps: [string, string][] = [
+    ['2026-12-31T23:59:59+07:00', no(1)], ['2027-01-01T00:00:00+07:00', no(1, '2570-01')], ['2027-01-31T23:00:00+07:00', no(2, '2570-01')], ['2027-02-01T01:00:00+07:00', no(1, '2570-02')],
+    ['2027-01-15T10:00:00+07:00', no(2, '2570-02')], ['2020-05-15T10:00:00+07:00', no(3, '2570-02')], ['2027-02-02T10:00:00+07:00', no(4, '2570-02')],
+  ]
+  for (const [i, [time, want]] of steps.entries()) {
+    expect(await soldBill(page, i + 1, things(1), Date.parse(time)), time).toMatchObject({ seq: i + 1, no: want, content: { no: want } })
+    page.db.close()
+    page = open(page.name)
+  }
+  expect(await numbers(page)).toEqual(steps.map(([, want], i) => [i + 1, want]))
+})
+
+test('OFF-01/S94 without the last number of the server nothing is sold, and what is newer here counts', async () => {
+  const page = open()
+  await page.take()
+  const unknown = { is: 'refused', because: 'number_unknown' }
+  expect(await sell(page, 1)).toEqual(unknown)
+  const who = { ...here, code }
+  for (const said of [{ seq: 3, no: null }, { seq: 0.5, no: no(3) }, { seq: 3, no: 'RX-1' }, { seq: 3, no: 'RX-2569-12-B-000003' }]) expect(await page.bills.learn(who, said), JSON.stringify(said)).toEqual({ is: 'refused', because: 'wrong' })
+  expect(await page.bills.learn({ ...who, deviceId: 8 }, { seq: 0, no: null })).toEqual({ is: 'refused', because: 'other_till' })
+  expect([await sell(page, 1), await numbers(page)]).toEqual([unknown, []])
+  await page.bills.learn(who, { seq: 40, no: no(37) })
+  expect(await soldBill(page, 1)).toMatchObject({ seq: 41, no: no(38) })
+  await page.bills.learn(who, { seq: 40, no: no(37) }) // an answer from before that sale
+  expect(await soldBill(page, 2)).toMatchObject({ seq: 42, no: no(39) })
+  // Another browser may have been this device since.
+  for (const away of [() => page.bills.signedIn(), async () => { await page.sale.belongTo(null); await page.take() }]) {
+    await away()
+    expect(await sell(page, 3)).toEqual(unknown)
+  }
+  await page.bills.learn(who, { seq: 40, no: no(37) }) // two were not sent
+  expect(await soldBill(page, 3)).toMatchObject({ seq: 43, no: no(40) })
+  await page.bills.learn(who, { seq: 50, no: no(47) })
+  expect(await soldBill(page, 4)).toMatchObject({ seq: 51, no: no(48) })
+})
+
+const whole = (cart: Cart, around: Around) => ok(setBillDiscount(ok(setBoxDay(ok(pickLots(ok(addProduct(cart, around, 1, 1, 2)), around, 1, [{ lotId: 1, quantity: 2 }])), around, 1, '2099-12-31')), around, { satang: 100 }))
+test('OFF-01/S95 a bill is just as the one that the server takes without a reason to look at it', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1, whole)
+  const is = await page.bills.sell({ ...it, tendered: 2000 })
+  const want = { ...file.bill, rulesVersion, soldAt: '2026-12-01T10:15:00.000+07:00' } // the server has no other with this name
+  expect(is).toMatchObject({ is: 'sold', bill: { id: uuid(1), ...here } })
+  expect((await list(page)).bills[0]!.content).toEqual(want)
+})
+test('OFF-01/S95 just enough money, lots that the rule chose, who set a price, a box in hand, and too few', async () => {
+  const page = await ready()
+  const many = await soldBill(page, 1, (cart, around) => ok(setPrice(ok(addProduct(ok(addProduct(cart, around, 2, 3, 4)), around, 1, 1, 1)), around, 1, { price: 8000 })))
+  expect(many.content).toMatchObject({ discount: null, total: 33_000, cash: { amount: 33_000, tendered: 33_000, change: 0 }, lines: [
+    { product: 2, unitName: 'กล่อง', factor: 10, qty: 4, from: 'override', normal: 36_000, override: 8000, overrideBy: 1, total: 32_000, discount: null, picked: [{ lot: 2, qty: 30 }, { lot: 3, qty: 10 }], onBox: null },
+    { product: 1, from: 'retail', normal: 1000, override: null, overrideBy: null, total: 1000, picked: [{ lot: 1, qty: 1 }] }] })
+  expect((await soldBill(page, 2, (cart, around) => ok(setBoxDay(things(1)(cart, around), around, 1, '2098-01-31')))).content.lines).toMatchObject([{ picked: null, onBox: '2098-01-31' }])
+  expect(await page.left()).toEqual([9, 0, 59])
+  const short = await soldBill(page, 3, (cart, around) => ok(addProduct(things(60)(cart, around), around, 1, 1, 2)))
+  expect(short.content.lines).toMatchObject([{ qty: 60, picked: null }, { picked: [{ lot: 1, qty: 2 }] }])
+  expect(await page.left()).toEqual([7, 0, 0])
+  const picked = await soldBill(page, 4, (cart, around) => ok(pickLots(ok(addProduct(cart, around, 1, 1, 15)), around, 1, [{ lotId: 1, quantity: 15 }])))
+  expect(picked).toMatchObject({ content: { lines: [{ qty: 15, picked: [{ lot: 1, qty: 15 }] }] }, took: [{ lotId: 1, quantity: 7 }] })
+  expect(await page.left()).toEqual([0, 0, 0])
+})
+
+/** All that a page gives, with a field that nobody knows yet in each object of it. */
+const salted = <T>(x: T): T => {
+  if (x instanceof Map) return new Map([...x].map(([key, value]) => [key, salted(value)])) as T
+  if (Array.isArray(x)) return x.map(salted) as T
+  return typeof x === 'object' && x ? { ...Object.fromEntries(Object.entries(x).map(([name, value]) => [name, salted(value)])), newField: 'ความลับสมมติ' } as T : x
+}
+const names = (x: unknown): unknown => (Array.isArray(x) ? x.map(names) : typeof x === 'object' && x ? Object.fromEntries(Object.entries(x).map(([name, value]) => [name, names(value)])) : null)
+test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that is kept, nor a field that is new', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1, (cart, around) => {
+    const asked = ok(setNames(whole(cart, around), around, { receiver: 'ผู้รับสมมติ', buyer: 'ผู้ซื้อสมมติ', isForAnother: true }))
+    const allergic = ok(setAnswer(asked, around, 'allergies', { is: 'yes', these: [{ text: 'แพ้สมมติ' }] }))
+    return ok(setAnswer(ok(setAnswer(allergic, around, 'pregnancy', { is: 'yes' })), around, 'age', { is: 'yes', years: 77, months: null }))
+  })
+  expect(it.checked).toMatchObject({ mayPay: true, bill: { answers: { pregnancy: { is: 'yes' } } } })
+  const checked: CheckedCart = { ...it.checked, costs: [{ costSatang: 777, profitSatang: 1 }] }
+  expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
+  const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
+  expect(names(content)).toEqual(names(file.bill))
+  expect(row).toEqual({ id: uuid(1), ...here, seq: 1, no: no(1), state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
+  const all = await page.dump()
+  expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
+  expect(all).not.toContain(JSON.stringify(it.checked.checked.seal).slice(1, -1))
+})
+
+test('OFF-01/S97 what was sold stays off the lots until a set that was asked for after the server had the bill', async () => {
+  const page = await ready()
+  await soldBill(page, 1, things(4))
+  await soldBill(page, 2, things(3))
+  const left = async () => (await page.left())[1]
+  await page.take({ position: 6 })
+  expect(await left()).toBe(23)
+  const early = await page.ask() // on its way while the bill is
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  await page.bills.mark(here, uuid(2), 'stuck', noon)
+  await page.take({ position: 7 }, early)
+  expect(await left()).toBe(23)
+  const later = [lot(1, 1, 10), lot(2, 2, 26), lot(3, 2, 70, '2100-12-31')] // without the four
+  await page.take({ position: 8, lots: later })
+  expect(await left()).toBe(23)
+  await page.bills.mark(here, uuid(1), 'sent', noon) // the same answer once more
+  expect([await left(), (await list(page)).bills.map((b) => b.state)]).toEqual([23, ['settled', 'stuck']])
+  await page.take({ shopId: 2, deviceId: 9 })
+  expect(await page.left(2)).toEqual([10, 30, 70])
+})
+test('OFF-01/S97 a bill that has to be sent again meanwhile, or is of another shop, stays off the lots', async () => {
+  const page = await ready()
+  await soldBill(page, 1, things(4))
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  const early = await page.ask()
+  await page.bills.mark(here, uuid(1), 'waiting', noon)
+  await page.take({ position: 6 }, early)
+  const now = async () => (await list(page)).bills.map((b) => b.state)
+  expect([await now(), await page.left()]).toEqual([['waiting'], [10, 26, 70]])
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  await page.take({ shopId: 2, deviceId: 9 })
+  expect(await now()).toEqual(['sent'])
+})
+
+test('OFF-01/S98 a bill stays with its till and is not deleted before it was sent and 30 days are over', async () => {
+  const page = await ready()
+  const old = await ready2pay(page, 9)
+  for (const n of [1, 2, 3, 4]) await soldBill(page, n)
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  await page.bills.mark(here, uuid(2), 'stuck', noon)
+  await page.take({ position: 6 })
+  const events = async () => (await list(page)).bills.map((b) => b.id)
+  await page.bills.mark(here, uuid(3), 'sent', noon + 30 * day)
+  expect(await events()).toEqual([1, 2, 3, 4].map(uuid))
+  await page.bills.mark(here, uuid(3), 'sent', noon + 30 * day + 1)
+  expect(await events()).toEqual([2, 3, 4].map(uuid))
+  await page.take({ shopId: 2, deviceId: 9 })
+  expect(await page.bills.sell(old)).toEqual({ is: 'refused', because: 'other_till' })
+  expect([(await list(page, { shopId: 2, deviceId: 9 })).bills, await events()]).toEqual([[], [2, 3, 4].map(uuid)])
+})
+test('OFF-01/S98 a bill that was sent long ago stays while the lots still have what it took', async () => {
+  const page = await ready()
+  for (const n of [1, 2]) await soldBill(page, n)
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  await page.bills.mark(here, uuid(2), 'sent', noon + 60 * day)
+  expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)], [2, no(2)]], [10, 28, 70]])
+})
+test('OFF-01/S98 only a bill of this till is marked, and it is told when there is none', async () => {
+  const page = await ready()
+  await soldBill(page, 1)
+  const before = await page.dump()
+  expect(await page.bills.mark(here, uuid(2), 'sent', noon)).toEqual({ is: 'refused', because: 'no_such_bill' })
+  for (const who of [{ ...here, shopId: 2 }, { ...here, deviceId: 8 }]) expect(await page.bills.mark(who, uuid(1), 'sent', noon)).toEqual({ is: 'refused', because: 'other_till' })
+  expect(await page.dump()).toBe(before)
+  expect(await page.bills.mark(here, uuid(1), 'sent', noon)).toEqual({ is: 'marked' })
+})
+test('OFF-01/S98 a damaged number of one bill does not stop the next, unless nobody can tell which it was', async () => {
+  const content = { no: null }
+  const all: [object, object][] = [
+    [{ no: null }, { seq: 4, no: no(4) }], [{ content }, { seq: 4, no: no(4) }], [{ seq: null }, { seq: 4, no: no(4) }], [{ no: null, seq: 'x' }, { seq: 4, no: no(4) }],
+    [{ no: null, content }, { is: 'refused', because: 'unreadable' }], [{ no: null, content, seq: null }, { is: 'refused', because: 'unreadable' }],
+  ]
+  for (const [i, [damage, want]] of all.entries()) {
+    const page = await ready()
+    for (const n of [1, 2, 3]) await soldBill(page, n)
+    await page.db.table('bills').update(uuid(3), damage)
+    await page.bills.signedIn()
+    const learnt = await page.bills.learn({ ...here, code }, { seq: 1, no: no(1) })
+    expect(learnt.is === 'known' ? await soldBill(page, 4) : learnt, String(i)).toMatchObject(want)
+    // Whatever it was, it is before the last one that the server has.
+    if (learnt.is !== 'known' && !('seq' in damage)) expect(await page.bills.learn({ ...here, code }, { seq: 3, no: no(3) })).toEqual({ is: 'known' })
+  }
+})
+test('OFF-01/S98 one bill that cannot be read is told, and hides no other and stops no number', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1)
+  await page.bills.sell(it)
+  await soldBill(page, 2)
+  await page.db.table('bills').update(uuid(1), { content: null, took: 'none' })
+  await page.db.table('bills').add({ id: 'broken' })
+  expect(await list(page)).toMatchObject({ bills: [{ id: uuid(2) }], unreadable: [uuid(1), 'broken'] })
+  expect(await page.bills.sell(it)).toEqual({ is: 'refused', because: 'unreadable' })
+  expect(await soldBill(page, 3)).toMatchObject({ seq: 3, no: no(3) })
+  await page.bills.signedIn()
+  await page.bills.learn({ ...here, code }, { seq: 0, no: null })
+  expect(await soldBill(page, 4)).toMatchObject({ seq: 4, no: no(4) })
+})
