@@ -1,0 +1,107 @@
+// What a bill costs: its lines, the discount at the end of it shared among them, and whether somebody has to approve what
+// the seller gave (docs/design/02-flows-rules.md section 2, steps 2 and 5). Nothing here goes through a fraction.
+import { isObject, isWhole } from './line-price'
+import { chargeLine, noDiscount, type ChargedLine, type LineToCharge, type NoDiscount } from './line-override'
+
+type OfTheBill = 'isMember' | 'at' | 'drugBulkPrice' | 'drugItemDiscount'
+export type LineInBill = Omit<LineToCharge, OfTheBill>
+
+/** Shares are in hundredths of a percent: 750 is 7.5%, and 10000 is all. */
+const whole = 10_000
+
+export interface BillToPrice extends Pick<LineToCharge, OfTheBill> {
+  lines: readonly LineInBill[]
+  /** Whether the shop opened a discount at the end of the bill for drugs. Anything but true counts as closed. */
+  drugBillDiscount: boolean | undefined
+  /** At the end of the bill: an amount, or a share of the lines that may cost less. */
+  discount: { satang: number } | { share: number } | null
+  /** The largest share that this seller gives without approval. null: not known, which counts as 0. */
+  ceiling: number | 'unlimited' | null | undefined
+}
+
+export type BillLine = ChargedLine & {
+  /** Its part of the discount of the bill. null: it has none, because there is no such discount or it may not cost less. */
+  shareSatang: number | null
+  /** Why it has none although the bill has a discount. */
+  noShare: NoDiscount | null
+  /** null: nobody said, so the price of a member or by quantity may be one that it must not have. */
+  isInfantFormula: boolean | null
+}
+
+/** What somebody with the right to do so has to approve. line: which one, from 0. null: the discounts of the whole bill. */
+export interface Ask { line: number | null; why: 'normal_unknown' | 'over_ceiling' }
+
+export type PricedBill = { lines: BillLine[] } & (
+  | { totalSatang: number; ask: Ask[] }
+  /** line: one of the lines has no amount, and says why. */
+  | { totalSatang: null; why: 'wrong_input' | 'line' }
+  | { totalSatang: null; why: 'discount_too_large'; mostSatang: number }
+)
+
+export function priceBill(bill: BillToPrice): PricedBill {
+  if (!isRight(bill)) return { totalSatang: null, why: 'wrong_input', lines: [] }
+  const { isMember, at, drugBulkPrice, drugItemDiscount, drugBillDiscount, discount } = bill
+  const lines = [...bill.lines].map((line): BillLine => ({
+    ...chargeLine({ ...line, isMember, at, drugBulkPrice, drugItemDiscount }), // of what is no line there is no product, which is wrong
+    shareSatang: null, noShare: null, isInfantFormula: line?.product?.isInfantFormula ?? null,
+  }))
+  const amounts = lines.flatMap((l) => (l.totalSatang === null ? [] : [BigInt(l.totalSatang)]))
+  if (amounts.length < lines.length) return { totalSatang: null, why: 'line', lines }
+  const total = sum(amounts)
+  if (!isWhole(Number(total), 0)) return { totalSatang: null, why: 'wrong_input', lines }
+
+  const why = bill.lines.map((line) => noDiscount(line.product, drugBillDiscount))
+  const values = amounts.map((amount, i) => (why[i] ? 0n : amount))
+  const most = sum(values)
+  // A share is rounded down, so that it is never more than the seller said or may give.
+  const off = !discount ? 0n : 'share' in discount ? (most * BigInt(discount.share)) / BigInt(whole) : BigInt(discount.satang)
+  if (off > most || (most === 0n && isAsked(discount))) return { totalSatang: null, why: 'discount_too_large', mostSatang: Number(most), lines }
+
+  const shares = share(off, values)
+  const all = lines.map((l, i): BillLine => (isAsked(discount) ? { ...l, shareSatang: why[i] ? null : Number(shares[i]), noShare: why[i] ?? null } : l))
+  return { totalSatang: Number(total - off), ask: toApprove(all, off, bill.ceiling), lines: all }
+}
+
+/** By value, and exactly off together. The satang that are left go to the largest rests, of two that are the same to the first. */
+function share(off: bigint, values: bigint[]): bigint[] {
+  const most = sum(values) || 1n
+  const shares = values.map((value) => (off * value) / most)
+  const byRest = values.map((value, i) => ({ i, rest: (off * value) % most })).toSorted((a, b) => (a.rest === b.rest ? 0 : a.rest < b.rest ? 1 : -1))
+  const lucky = new Set(byRest.slice(0, Number(off - sum(shares))).map(({ i }) => i))
+  return shares.map((one, i) => (lucky.has(i) ? one + 1n : one))
+}
+
+function toApprove(lines: BillLine[], off: bigint, ceiling: BillToPrice['ceiling']): Ask[] {
+  const isOver = (less: bigint, normal: bigint) => ceiling !== 'unlimited' && less * BigInt(whole) > normal * BigInt(ceiling ?? 0)
+  const ask: Ask[] = []
+  // Only what costs less counts for the whole bill: neither a higher price nor a drug at its full price makes room.
+  let [less, normal] = [off, 0n]
+  for (const [line, l] of lines.entries()) {
+    if (l.totalSatang === null) continue
+    if (l.discountSatang === null || l.normal.totalSatang === null) {
+      ask.push({ line, why: 'normal_unknown' })
+      continue
+    }
+    const [lower, of] = [BigInt(l.discountSatang), BigInt(l.normal.totalSatang)]
+    if (isOver(lower, of)) ask.push({ line, why: 'over_ceiling' })
+    less += lower
+    if (lower || l.shareSatang !== null) normal += of
+  }
+  if (isOver(less, normal)) ask.push({ line: null, why: 'over_ceiling' })
+  return ask
+}
+
+const sum = (all: bigint[]) => all.reduce((a, b) => a + b, 0n)
+
+const isAsked = (discount: BillToPrice['discount']) => discount !== null && ('share' in discount ? discount.share : discount.satang) > 0
+
+const isShare = (n: unknown) => isWhole(n as number, 0) && (n as number) <= whole
+
+// The lines say for themselves when they are not right. The data has no types, as in line-price.ts.
+function isRight(bill: BillToPrice) {
+  if (!isObject(bill) || !Array.isArray(bill.lines)) return false
+  const { discount, ceiling } = bill
+  if (ceiling !== 'unlimited' && !isShare(ceiling ?? 0)) return false
+  if (discount === null) return true
+  return isObject(discount) && Object.keys(discount).length === 1 && ('share' in discount ? isShare(discount.share) : isWhole(discount.satang, 0))
+}

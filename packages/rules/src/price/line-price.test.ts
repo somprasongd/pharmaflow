@@ -62,7 +62,7 @@ describe('POS-02/S8 the cases that the server has too', () => {
 })
 
 const price = (more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang: 1000, isTotal: false, isCancelled: false, startsAt: 0, ...more })
-const sure = { needsPharmacist: false, namedLikeDrug: false }
+const sure = { needsPharmacist: false, namedLikeDrug: false, isInfantFormula: null }
 const buy = (more: Partial<LineToPrice> = {}): LineToPrice => ({ product: { ...sure, kind: 'food' }, unitRetiredAt: null, prices: [price()], quantity: 1, isMember: false, drugBulkPrice: undefined, at: 1000, ...more })
 
 test('POS-02/S1 POS-02/S3 what a line says, and the version of the rules', () => {
