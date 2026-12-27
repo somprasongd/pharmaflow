@@ -1012,21 +1012,23 @@ func (q *Queries) ListUnitsForDevice(ctx context.Context) ([]ListUnitsForDeviceR
 }
 
 const listUnitsOf = `-- name: ListUnitsOf :many
-select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
-from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any ($1::bigint[])
+select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired,
+  (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any ($1::bigint[])
 `
 
 type ListUnitsOfRow struct {
-	ID         int64
-	ProductID  int64
-	Name       string
-	Factor     int32
-	BaseUnit   string
-	ReplacesID *int64
-	IsRetired  bool
+	ID          int64
+	ProductID   int64
+	Name        string
+	Factor      int32
+	BaseUnit    string
+	ReplacesID  *int64
+	IsRetired   bool
+	NeedsExpiry bool
 }
 
-// Also those that are retired.
+// Also those that are retired. needs_expiry: it is a medicine, a medical supply or food, or may be one.
 func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnitsOfRow, error) {
 	rows, err := q.db.Query(ctx, listUnitsOf, products)
 	if err != nil {
@@ -1044,6 +1046,7 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 			&i.BaseUnit,
 			&i.ReplacesID,
 			&i.IsRetired,
+			&i.NeedsExpiry,
 		); err != nil {
 			return nil, err
 		}
@@ -1108,12 +1111,17 @@ func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error 
 }
 
 const pricedUnits = `-- name: PricedUnits :many
-select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, (p.updated_at > $1::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= $1::timestamptz)::boolean as is_retired
-from catalog.product_unit u join catalog.product p on p.id = u.product_id where u.id = any ($2::bigint[])
+select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, coalesce(s.updated_at > $1::timestamptz, false)::boolean as is_shop_changed,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)
+    || case when p.legal_class not in ('general', 'dangerous', 'special') then array['class_without_rule'] end)::text[] as cannot_sell, (p.updated_at > $1::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= $1::timestamptz)::boolean as is_retired
+from catalog.product_unit u join catalog.product p on p.id = u.product_id
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $2::bigint and s.created_at <= $1::timestamptz
+where u.id = any ($3::bigint[])
 `
 
 type PricedUnitsParams struct {
 	At    pgtype.Timestamptz
+	Shop  int64
 	Units []int64
 }
 
@@ -1122,14 +1130,17 @@ type PricedUnitsRow struct {
 	Kind            *string
 	NeedsPharmacist bool
 	NamedLikeDrug   bool
+	IsShopChanged   bool
+	CannotSell      []string
 	IsChanged       bool
 	IsRetired       bool
 }
 
-// What the price of these units goes by, besides the prices. is_retired: at that time. is_changed: somebody saved the
-// product since, and nobody kept what it was.
+// What the price of these units goes by, besides the prices, and why this shop cannot sell them. is_retired: at that time.
+// is_changed: somebody saved the product since, and nobody kept what it was. is_shop_changed: the same of what this shop
+// does with it. The documents say nothing about selling the classes that are not named here.
 func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]PricedUnitsRow, error) {
-	rows, err := q.db.Query(ctx, pricedUnits, arg.At, arg.Units)
+	rows, err := q.db.Query(ctx, pricedUnits, arg.At, arg.Shop, arg.Units)
 	if err != nil {
 		return nil, err
 	}
@@ -1142,6 +1153,8 @@ func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]Pri
 			&i.Kind,
 			&i.NeedsPharmacist,
 			&i.NamedLikeDrug,
+			&i.IsShopChanged,
+			&i.CannotSell,
 			&i.IsChanged,
 			&i.IsRetired,
 		); err != nil {

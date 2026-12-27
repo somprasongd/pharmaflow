@@ -323,34 +323,53 @@ func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 }
 
 const sentBefore = `-- name: SentBefore :one
-select s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $1 and t.device_seq = $2::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+with near as not materialized (
+  select t.device_seq, b.sold_at from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
+  where t.shop_id = $1::bigint and t.device_id = $2 and b.id <> $3
+    and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))
+select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < $4::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
+  (select n.sold_at from near n where n.device_seq > $4::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
+  s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and t.device_seq = $4::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
-from sale.sale s where s.shop_id = $3::bigint and s.id = $4
+from sale.sale s where s.shop_id = $1::bigint and s.id = $3
 `
 
 type SentBeforeParams struct {
-	Device int64
-	Seq    *int64
 	Shop   int64
+	Device int64
 	Sale   int64
+	Seq    *int64
 }
 
 type SentBeforeRow struct {
-	IsNew     bool
-	IsSeqUsed bool
-	First     []byte
+	CreatedAt  pgtype.Timestamptz
+	SoldAt     pgtype.Timestamptz
+	SoldBefore pgtype.Timestamptz
+	SoldAfter  pgtype.Timestamptz
+	IsNew      bool
+	IsSeqUsed  bool
+	First      []byte
 }
 
 // Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
-// came first when that said more than a Bill can hold.
+// came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
+// order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong).
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
-		arg.Device,
-		arg.Seq,
 		arg.Shop,
+		arg.Device,
 		arg.Sale,
+		arg.Seq,
 	)
 	var i SentBeforeRow
-	err := row.Scan(&i.IsNew, &i.IsSeqUsed, &i.First)
+	err := row.Scan(
+		&i.CreatedAt,
+		&i.SoldAt,
+		&i.SoldBefore,
+		&i.SoldAfter,
+		&i.IsNew,
+		&i.IsSeqUsed,
+		&i.First,
+	)
 	return i, err
 }

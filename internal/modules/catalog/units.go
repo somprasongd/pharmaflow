@@ -263,6 +263,7 @@ type Unit struct {
 	Base        string // what the base unit is called: Factor of it are in this one
 	IsRetired   bool
 	Replaces    *int64 // the unit with another factor that it came in place of
+	NeedsExpiry bool   // somebody has to look when nobody knows when a lot of the product expires
 }
 
 // KeepUnits is UnitsOf for who counts in one. Nobody changes a unit until the transaction ends, so who counts in it and who
@@ -278,7 +279,7 @@ func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) ([]Unit, error)
 func UnitsOf(ctx context.Context, r db.Reader, products []int64) (all []Unit, err error) {
 	rows, err := catalogdb.New(r).ListUnitsOf(ctx, products)
 	for _, u := range rows {
-		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired, u.ReplacesID})
+		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired, u.ReplacesID, u.NeedsExpiry})
 	}
 	return all, err
 }
