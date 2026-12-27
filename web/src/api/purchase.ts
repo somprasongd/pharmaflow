@@ -30,6 +30,8 @@ import type {
   GoodsReceiptChange,
   GoodsReceiptConfirm,
   GoodsReceiptConfirmed,
+  GoodsReceiptCorrect,
+  GoodsReceiptCorrected,
   GoodsReceiptPage,
   GoodsReceiptStart,
   GoodsReceiptStarted,
@@ -1220,7 +1222,7 @@ export const getStartGoodsReceiptUrl = () => {
 }
 
 /**
- * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key. 409 request_reused when the key is of a receipt that was corrected
  * @summary Begin a draft. Nothing comes into stock
  */
 export const startGoodsReceipt = async (goodsReceiptStart: GoodsReceiptStart, options?: RequestInit): Promise<startGoodsReceiptResponse> => {
@@ -1280,7 +1282,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type StartGoodsReceiptMutationVariables = {data: GoodsReceiptStart}
 
     /**
- * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key
+ * Send the same Idempotency-Key again when no answer came: that gives the receipt that is there, and saves nothing. 409 receipt_discarded when that was thrown away: begin another one with a new key. 409 request_reused when the key is of a receipt that was corrected
  * @summary Begin a draft. Nothing comes into stock
  */
 export const useStartGoodsReceipt = <TError = ProblemResponse,
@@ -2066,6 +2068,113 @@ export const useVoidGoodsReceipt = <TError = GoodsReceiptVoidConflict | ProblemR
         TContext
       > => {
       return useMutation(getVoidGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type correctGoodsReceiptResponse200 = {
+  data: GoodsReceiptCorrected
+  status: 200
+}
+
+export type correctGoodsReceiptResponse409 = {
+  data: GoodsReceiptVoidConflict
+  status: 409
+}
+
+export type correctGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type correctGoodsReceiptResponseSuccess = (correctGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type correctGoodsReceiptResponseError = (correctGoodsReceiptResponse409 | correctGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type correctGoodsReceiptResponse = (correctGoodsReceiptResponseSuccess | correctGoodsReceiptResponseError)
+
+export const getCorrectGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/correct`
+}
+
+/**
+ * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. A vatRate that nobody typed, and that was filled in when the receipt was confirmed, is null again, so the rate of the shop now holds. 403 receipt_of_other when the caller may not see costs, unless they began the receipt, confirmed it, and nobody else ever saved it or the one that it replaces. Also when that is not known. Nothing was voided then
+ * @summary Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
+ */
+export const correctGoodsReceipt = async (id: number,
+    goodsReceiptCorrect: GoodsReceiptCorrect, options?: RequestInit): Promise<correctGoodsReceiptResponse> => {
+
+  const res = await fetch(getCorrectGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptCorrect)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: correctGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as correctGoodsReceiptResponse
+}
+
+
+
+
+
+export const getCorrectGoodsReceiptMutationKey = () => ['correctGoodsReceipt'] as const;
+
+export const getCorrectGoodsReceiptMutationOptions = <TError = GoodsReceiptVoidConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctGoodsReceipt>>, TError,CorrectGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof correctGoodsReceipt>>, TError,CorrectGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getCorrectGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctGoodsReceipt>>, CorrectGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  correctGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof correctGoodsReceipt>>>
+    export type CorrectGoodsReceiptMutationBody = GoodsReceiptCorrect
+    export type CorrectGoodsReceiptMutationError = GoodsReceiptVoidConflict | ProblemResponse
+    export type CorrectGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptCorrect}
+
+    /**
+ * The caller needs the right receive-goods too. Send the same Idempotency-Key again when no answer came: that gives the draft that is there. One receipt has one draft or receipt in its place until that is discarded: the answer is that one, with isNew false. The draft has the numbers and dates of the lots as they are now, and the rest as it was typed. Nothing that somebody accepted or decided comes along: show state, and let the person look at newPrices again. A vatRate that nobody typed, and that was filled in when the receipt was confirmed, is null again, so the rate of the shop now holds. 403 receipt_of_other when the caller may not see costs, unless they began the receipt, confirmed it, and nobody else ever saved it or the one that it replaces. Also when that is not known. Nothing was voided then
+ * @summary Void a confirmed receipt and begin a draft with the same details in its place, both or nothing. Also for one that is voided already
+ */
+export const useCorrectGoodsReceipt = <TError = GoodsReceiptVoidConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctGoodsReceipt>>, TError,CorrectGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctGoodsReceipt>>,
+        TError,
+        CorrectGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectGoodsReceiptMutationOptions(options), queryClient);
     }
     export type listPriceProposalsResponse200 = {
   data: PriceProposalPage

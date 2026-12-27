@@ -7,7 +7,7 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { saysGenerated } from './claimed.mjs'
 import { parseDiff, weakened } from './guard.mjs'
-import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackages, readWebImports } from './impact.mjs'
+import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackages, readWebCases, readWebImports } from './impact.mjs'
 import { govulncheck } from './pinned.mjs'
 import { publishable } from './publish.mjs'
 import { git, refuse, Refused, root as here, run } from './run.mjs'
@@ -306,7 +306,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   const imports = { goImports: readGoImports(root), webImports: readWebImports(root) }
   const needs = (does?.impact ?? impact)(change.changed, imports)
   const packages = readGoPackages(root)
-  needs.go = goPackages(change.changed, packages)
+  needs.go = goPackages(change.changed, packages, readWebCases(root))
   needs.goNames = namedInGo(packages)
   needs.generate ||= change.changed.some((f) => !f.startsWith('spikes/') && saysGenerated(root, f))
   const diff = git(root, ['diff', '-U0', '--text', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', change.base, change.tree])

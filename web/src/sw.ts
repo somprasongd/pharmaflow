@@ -13,8 +13,8 @@ type Happening = Event & { waitUntil: (work: Promise<unknown>) => void }
 const worker = self as unknown as {
   addEventListener: ((type: 'install' | 'activate', listener: (event: Happening) => void) => void)
     & ((type: 'message', listener: (event: Happening & { data: unknown }) => void) => void)
-    & ((type: 'fetch', listener: (event: Happening & { request: Request; respondWith: (answer: Promise<Response>) => void }) => void) => void)
-  clients: { claim: () => Promise<void>; matchAll: (which: { type: 'window'; includeUncontrolled: boolean }) => Promise<unknown[]> }
+    & ((type: 'fetch', listener: (event: Happening & { request: Request; resultingClientId: string; respondWith: (answer: Promise<Response>) => void }) => void) => void)
+  clients: { claim: () => Promise<void>; matchAll: (which: { type: 'window'; includeUncontrolled: boolean }) => Promise<{ id: string }[]> }
   location: Location
   registration: ServiceWorkerRegistration
   skipWaiting: () => Promise<void>
@@ -26,7 +26,7 @@ const ours = 'page '
 // The page names its scripts and styles by their hash, so its own hash is that of the whole version.
 const name = `${ours}${page}`
 
-worker.addEventListener('install', (event) => { event.waitUntil(page ? keep() : worker.skipWaiting()) })
+worker.addEventListener('install', (event) => { event.waitUntil(page ? navigator.locks.request(ours, keep) : worker.skipWaiting()) })
 worker.addEventListener('activate', (event) => { event.waitUntil(page ? takeOver() : stop()) })
 worker.addEventListener('message', (event) => { if (event.data === 'take over') event.waitUntil(worker.skipWaiting()) })
 
@@ -53,16 +53,19 @@ async function fill() {
 }
 
 let repairing: Promise<void> | undefined
-/** At most once a minute: a full disk, or a server of another version, must not cost all files on every page. */
-function repair() {
-  return repairing ??= fill().then(mark).catch(() => {}).then(() => { setTimeout(() => { repairing = undefined }, 60_000) })
+/** At most once a minute while this worker runs, and only when somebody opens something: a full disk, or a server of another version, must not cost all files on every page. */
+function repair(opened?: string) {
+  return repairing ??= fill().then(mark).catch(() => {}).then(async () => {
+    setTimeout(() => { repairing = undefined }, 60_000)
+    if (opened !== undefined) await forget(0, opened)
+  }).catch(() => {})
 }
 
 const older = async () => (await caches.keys()).filter((each) => each.startsWith(ours) && each !== name)
 
 /** On the kept page of a version: the highest number came into use last. A version that never did has none. */
 const use = 'use'
-const useOf = async (each: string) => Number((await (await caches.open(each)).match('/', { ignoreVary: true }))?.headers.get(use)) || 0
+const useOf = async (each: string) => Number(/^\d{1,9}$/.exec((await (await caches.open(each)).match('/', { ignoreVary: true }))?.headers.get(use) ?? '')?.[0] ?? 0)
 async function mark() {
   const last = Math.max(0, ...await Promise.all((await older()).map(useOf)))
   const body = await useOf(name) > last ? undefined : await bodyIn(name, '/')
@@ -70,20 +73,27 @@ async function mark() {
 }
 
 async function takeOver() {
-  await mark().then(forget).catch(() => {})
+  await mark().catch(() => {})
+  // One window is the one where somebody pressed.
+  await forget(1).catch(() => {})
   // Also the page of the first visit, so that the next version waits for it.
   await worker.clients.claim()
 }
 
-async function forget() {
+/** Drops what no tab needs, unless more windows are open than most. The one that is being opened now does not count. */
+async function forget(most: number, opened?: string) {
   const windows = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  // Tabs of older versions still load fonts. One window is the one where somebody pressed. The version before stays also
-  // then, for a page that is just being opened.
-  if (windows.length > 1) return
-  const old = await older()
-  const uses = await Promise.all(old.map(useOf))
-  const before = uses.lastIndexOf(Math.max(...uses))
-  await Promise.all(old.filter((_, i) => i !== before).map((each) => caches.delete(each)))
+  // Tabs of older versions still load fonts.
+  if (windows.filter(({ id }) => id !== opened).length > most) return
+  // Never while another version is loaded or waits: its files have no use yet, and look like those that nobody needs.
+  await navigator.locks.request(ours, { ifAvailable: true }, async (lock) => {
+    if (!lock || worker.registration.installing || worker.registration.waiting) return
+    const old = await older()
+    const uses = await Promise.all(old.map(useOf))
+    // The version before stays, for a page that is just being opened.
+    const before = uses.lastIndexOf(Math.max(...uses))
+    await Promise.all(old.filter((_, i) => i !== before).map((each) => caches.delete(each)))
+  })
 }
 
 async function stop() {
@@ -91,9 +101,9 @@ async function stop() {
   await worker.registration.unregister()
 }
 
-/** What a file must be. The build names fonts and pictures by their hash, so this knows also those of another version. */
+/** What a file must be. The build names files by their hash, so this knows also the fonts and pictures of another version. */
 function hashFor(path: string) {
-  const named = /-([\w-]{43})\.\w+$/.exec(path)?.[1]
+  const named = /-([\w-]{43})\.(?:woff2?|svg)$/.exec(path)?.[1]
   return files[path] ?? (named && `sha256-${named.replaceAll('-', '+').replaceAll('_', '/')}=`)
 }
 
@@ -127,6 +137,17 @@ async function open(request: Request) {
   })
 }
 
+/**
+ * The script of a page of another version, which was opened just when this version took over. When the server has it no
+ * more the page would stay empty, so it is opened again and gets this version: once, and never when somebody works in it.
+ */
+async function script(request: Request, path: string) {
+  const answer = await fetch(request).catch(() => undefined)
+  if (answer?.ok) return answer
+  const code = `if (document.readyState !== 'complete' && sessionStorage.getItem('pharmaflow-again') !== '${path}') { sessionStorage.setItem('pharmaflow-again', '${path}'); location.reload() }`
+  return new Response(code, { headers: { ...PAGE_HEADERS, 'Content-Type': types.js! } })
+}
+
 worker.addEventListener('fetch', (event) => {
   const { request } = event
   const { origin, pathname } = new URL(request.url)
@@ -136,7 +157,9 @@ worker.addEventListener('fetch', (event) => {
   // Pages are routed in the browser, and none has a dot in its last part: that is a file.
   const isPage = request.mode === 'navigate'
   if (isPage ? /\.[^/]*$/.test(pathname) : !pathname.startsWith('/assets/')) return
-  const answer = isPage ? open(request) : kept(pathname).then((here) => here ?? fetch(request))
+  const isOldScript = request.destination === 'script' && !files[pathname] && /^[\w/.-]+$/.test(pathname)
+  const answer = isPage ? open(request) : kept(pathname).then((here) => here ?? (isOldScript ? script(request, pathname) : fetch(request)))
   event.respondWith(answer)
-  event.waitUntil(answer.then(repair, repair))
+  const after = () => repair(isPage ? event.resultingClientId ?? '' : undefined)
+  event.waitUntil(answer.then(after, after))
 })

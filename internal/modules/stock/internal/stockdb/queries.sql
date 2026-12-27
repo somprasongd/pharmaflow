@@ -85,6 +85,11 @@ select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.mf
   (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version
 from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = sqlc.arg(id);
 
+-- name: IsLotVoided :one
+-- Whether the document that brought it in does not hold any more.
+select exists (select from stock.stock_movement m join stock.stock_movement v on v.shop_id = m.shop_id and v.ref = m.ref and v.type = 'void'
+  where m.shop_id = sqlc.arg(shop)::bigint and m.lot_id = sqlc.arg(lot) and m.type = 'receive');
+
 -- name: IsExpired :one
 select stock.is_expired(sqlc.arg(day)::text::date)::boolean;
 
@@ -100,9 +105,12 @@ select c.version, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.mfg_date::t
 from stock.lot_change c where c.shop_id = sqlc.arg(shop)::bigint and c.lot_id = sqlc.arg(lot) and (sqlc.narg(before)::integer is null or c.version < sqlc.narg(before)::integer) order by c.version desc limit sqlc.arg(most)::integer;
 
 -- name: SameLots :many
--- Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first.
+-- Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first. Not those
+-- of a line that was voided: it says nothing any more.
 select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
-from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and l.id <> sqlc.arg(but) and lower(replace(l.lot_no, ' ', '')) = lower(replace(sqlc.arg(lot_no)::text, ' ', '')) order by l.id desc limit sqlc.arg(most)::integer;
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and l.id <> sqlc.arg(but) and lower(replace(l.lot_no, ' ', '')) = lower(replace(sqlc.arg(lot_no)::text, ' ', ''))
+  and not exists (select from stock.stock_movement m join stock.stock_movement v on v.shop_id = m.shop_id and v.ref = m.ref and v.type = 'void' where m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive')
+order by l.id desc limit sqlc.arg(most)::integer;
 
 -- name: LotsOfLines :many
 -- The lot that each of these lines of documents brought in, as it is now.

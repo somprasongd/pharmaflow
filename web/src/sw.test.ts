@@ -17,6 +17,10 @@ let server: Record<string, string> | 'down'
 let asked: string[]
 let kept: Map<string, Map<string, Response>>
 let windows: number
+/** What the browser does with other versions while the worker of this one works. */
+let registration: { installing?: string; waiting?: string }
+/** The server answers after this. */
+let held: Promise<unknown> | undefined
 /** How many files still fit on the disk. */
 let room: number
 afterEach(() => vi.unstubAllGlobals())
@@ -24,6 +28,7 @@ afterEach(() => vi.unstubAllGlobals())
 const pathOf = (request: string | Request) => (typeof request === 'string' ? request : new URL(request.url).pathname)
 async function answer(request: string | Request, { integrity }: RequestInit = {}) {
   asked.push(pathOf(request))
+  await held
   if (server === 'down') throw new TypeError('Failed to fetch')
   // As internal/server does: a file that is gone is no page, and every other address is one.
   const path = pathOf(request)
@@ -55,6 +60,8 @@ function start(files: Record<string, string> | 'down' = filesOf(1)) {
   asked = []
   kept = new Map()
   windows = 1
+  registration = {}
+  held = undefined
   room = Infinity
 }
 /** The worker of a version. Its list is what the build writes. */
@@ -66,8 +73,8 @@ async function worker(files: Record<string, string>, headers: Record<string, str
     location: new URL('/sw.js', home),
     addEventListener: (type: string, listener: (event: object) => void) => { listeners.set(type, listener) },
     skipWaiting: note('takes over'),
-    registration: { unregister: note('unregisters') },
-    clients: { claim: note('claims'), matchAll: async () => Array.from({ length: windows }) },
+    registration: { get installing() { return registration.installing }, get waiting() { return registration.waiting }, unregister: note('unregisters') },
+    clients: { claim: note('claims'), matchAll: async () => Array.from({ length: windows }, (_, id) => ({ id: `${id}` })) },
   }
   vi.stubGlobal('self', scope)
   vi.stubGlobal('caches', caches)
@@ -85,7 +92,7 @@ async function worker(files: Record<string, string>, headers: Record<string, str
     await Promise.all(waits)
     return response
   }
-  const ask = (address: string, init: { mode?: string; method?: string } = {}) => send('fetch', { request: { url: new URL(address, home).href, method: 'GET', mode: 'no-cors', ...init } })
+  const ask = (address: string, init: { mode?: string; method?: string; destination?: string } = {}) => send('fetch', { request: { url: new URL(address, home).href, method: 'GET', mode: 'no-cors', ...init } })
   const get = async (...request: Parameters<typeof ask>) => {
     const response = await ask(...request)
     return response?.ok ? response.text() : response?.status
@@ -332,4 +339,123 @@ test('OFF-01/S17 only the headers are new: the next worker sends them, and loads
   await next.activate()
   expect(asked).toEqual([])
   expect((await next.ask('/', { mode: 'navigate' }))!.headers.get('Content-Security-Policy')).toBe("default-src 'self'")
+})
+
+test('OFF-01/S13 files that cannot be kept are not asked for more than once a minute, also when pages are opened all the time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  start()
+  const it = await using(1)
+  cacheOf(1).delete(font)
+  room = 0
+  asked = []
+  for (let i = 0; i < 5; i++) await it.open('/')
+  expect(asked).toEqual([font])
+  await vi.advanceTimersByTimeAsync(60_000)
+  await it.open('/')
+  expect(asked).toEqual([font, font])
+  vi.useRealTimers()
+})
+
+test('OFF-01/S14 another version gives fonts and pictures only, also when a name fits what is in it', async () => {
+  start()
+  const it = await using(1)
+  const bad = ['js', 'css', 'mjs', 'html'].map((kind) => named('mark', 'evil=1').replace('svg', kind))
+  kept.set('page of nobody', new Map(bad.map((path) => [path, new Response('evil=1')])))
+  for (const path of bad) expect(await it.get(path)).toBe(404)
+})
+
+/** Version one is in use, two waits, and the browser has just found three. */
+async function threeVersions() {
+  start()
+  await using(1)
+  server = filesOf(2)
+  const two = await worker(filesOf(2))
+  await two.install()
+  server = filesOf(3)
+  return { two, three: await worker(filesOf(3)) }
+}
+
+test('OFF-01/S24 two takes over while three is loaded: three is whole, and opens without a server', async () => {
+  const { two, three } = await threeVersions()
+  let go!: () => void
+  held = new Promise<void>((ready) => { go = ready })
+  registration = { installing: 'three' }
+  const isKept = three.install()
+  await vi.waitFor(() => expect(asked.at(-1)).toBe(mark(3)))
+  await two.activate()
+  go()
+  await isKept
+  registration = { waiting: 'three' }
+  windows = 0
+  await two.open('/')
+  expect(keptFiles()).toEqual([all(1), all(2), all(3)])
+  server = 'down'
+  registration = {}
+  await three.activate()
+  expect(await three.open('/')).toBe(page(3))
+  expect(keptFiles()).toEqual([all(2), all(3)])
+})
+
+test('OFF-01/S24 two takes over and the load of three fails: nothing of three stays', async () => {
+  const { two, three } = await threeVersions()
+  registration = { installing: 'three' }
+  server = { ...filesOf(3), '/': page(4) }
+  await Promise.all([two.activate(), expect(three.install()).rejects.toThrow(TypeError)])
+  registration = {}
+  server = 'down'
+  expect(await two.open('/')).toBe(page(2))
+  expect(keptFiles()).toEqual([all(1), all(2)])
+})
+
+test('OFF-01/S24 three was here before, and is taken again while old versions go', async () => {
+  start()
+  for (const version of [3, 1]) { server = filesOf(version); await using(version) }
+  server = filesOf(2)
+  const two = await worker(filesOf(2))
+  await two.install()
+  server = filesOf(3)
+  const three = await worker(filesOf(3))
+  // The browser finds it just after the worker of two has seen that there is none.
+  let isKept: Promise<unknown> | undefined
+  registration = { get installing() { isKept ??= three.install(); return undefined } }
+  await two.activate()
+  await isKept
+  expect((await Promise.all(all(3).map((path) => cacheOf(3)?.has(path)))).every(Boolean)).toBe(true)
+})
+
+test('OFF-01/S24 what stayed for other tabs goes when the program is opened with no other tab', async () => {
+  start()
+  windows = 3
+  for (const version of [1, 2, 3]) { server = filesOf(version); await using(version) }
+  const it = await worker(filesOf(3))
+  windows = 1
+  await it.open('/')
+  expect(kept.size).toBe(3)
+  windows = 0
+  await (await worker(filesOf(3))).open('/')
+  expect(keptFiles()).toEqual([all(2), all(3)])
+})
+
+test('OFF-01/S24 the disk is so full that not even the use of a version can be noted: old versions go all the same', async () => {
+  const { two } = await threeVersions()
+  kept.set('page 0', new Map())
+  room = 0
+  await two.activate()
+  expect(keptFiles()).toEqual([all(1), all(2)])
+})
+
+test.each([['has it no more', () => { server = filesOf(2) }], ['does not answer', () => { server = 'down' }]])('OFF-01/S23 a page of the version before asks for its script when the server %s: it is loaded again, once', async (_what, change) => {
+  start()
+  await using(1)
+  server = filesOf(2)
+  const it = await using(2)
+  change()
+  const script = await it.get('/assets/app-1.js', { destination: 'script' })
+  const reload = vi.fn()
+  const session = new Map<string, string>()
+  const run = (readyState: string) => new Function('document', 'location', 'sessionStorage', String(script))({ readyState }, { reload }, { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value) })
+  run('complete')
+  expect(reload).not.toHaveBeenCalled()
+  for (let i = 0; i < 3; i++) run('interactive')
+  expect(reload).toHaveBeenCalledTimes(1)
 })

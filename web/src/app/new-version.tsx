@@ -32,7 +32,9 @@ export function NewVersion({ children }: { children?: ReactNode }) {
     const over = new AbortController()
     const { signal } = over
     let waited = 0
+    /** How many times in a row it failed, and how many times to ask again soon. */
     let tries = 0
+    let soon = 0
     let wasOther = false
     // Without one this page came from the server, and the first worker is no news, also when another tab started it.
     let hadOne = !!workers?.controller
@@ -48,8 +50,10 @@ export function NewVersion({ children }: { children?: ReactNode }) {
       const isOtherNow = isOtherVersion()
       // The browser gets a minute to find and keep the version of the server.
       setOther(isOtherNow && wasOther && !registration.current?.installing)
-      // After a failure twice in a minute, then every hour: a full disk stays full.
-      if (++waited >= (tries === 1 || tries === 2 ? 1 : hour) || (isOtherNow && !wasOther)) void ask()
+      if (++waited >= (soon ? 1 : hour)) {
+        soon = Math.max(0, soon - 1)
+        void ask()
+      } else if (isOtherNow && !wasOther) void ask()
       wasOther = isOtherNow
     }, minute)
     askNow.current = () => { void ask() }
@@ -68,19 +72,28 @@ export function NewVersion({ children }: { children?: ReactNode }) {
         if (here && here !== before && !signal.aborted) follow(here)
       } catch {
         // The browser may refuse, or the server may be down. Then the version that is here stays.
-        if (!before?.active) tries++
+        if (!before?.active) fail()
       }
+    }
+
+    /** Twice in the next two minutes, then every hour, whatever comes of it: a full disk stays full. */
+    function fail() {
+      if (++tries === 1) soon = 2
     }
 
     function follow(here: ServiceWorkerRegistration) {
       registration.current = here
       const tell = () => { if (here.waiting && here.active) setNew(true) }
+      let next: ServiceWorker | null = null
       const watch = () => {
-        const next = here.installing
+        // The browser tells of it again when it was there already.
+        if (!here.installing || here.installing === next) return
+        const it = next = here.installing
         let isKept = false
-        next?.addEventListener('statechange', () => {
-          isKept ||= next.state !== 'redundant'
-          tries = isKept ? 0 : tries + 1
+        it.addEventListener('statechange', () => {
+          isKept ||= it.state !== 'redundant'
+          if (isKept) tries = soon = 0
+          else fail()
           setFailed(tries)
           tell()
         }, { signal })

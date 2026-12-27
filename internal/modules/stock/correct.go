@@ -22,6 +22,7 @@ var Sentences = map[string]string{lotCorrected: "แก้เลข Lot หร�
 var (
 	errLotChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้ล็อตนี้ไปก่อน ยังไม่ได้บันทึก ตรวจค่าตอนนี้แล้วแก้อีกครั้ง")
 	errLotExpired    = problem.New(problem.Conflict, "lot_expired", "วันหมดอายุที่ใส่ผ่านไปแล้ว ยังไม่ได้บันทึก ถ้าบันทึก จะขายล็อตนี้ไม่ได้ ตรวจกับกล่องแล้วยืนยันวันนี้อีกครั้ง")
+	errLotVoided     = problem.New(problem.Conflict, "lot_voided", "ล็อตนี้มาจากใบรับที่ยกเลิกไปแล้ว แก้ไม่ได้ ถ้าเริ่มร่างใหม่จากใบนั้นแล้ว ให้แก้ในร่าง")
 	errSellableAgain = problem.New(problem.Conflict, "lot_sellable_again", "ล็อตนี้หมดอายุแล้ว ยังไม่ได้บันทึก ถ้าบันทึก ล็อตนี้จะกลับมาขายได้ ตรวจกับกล่องแล้วยืนยันวันหมดอายุเดิมอีกครั้ง")
 )
 
@@ -87,7 +88,7 @@ func clean(in *stockapi.LotCorrection) (wrong []problem.Field) {
 }
 
 // correct changes the number and dates of a lot. Locks as everybody who moves the product: the product, and then the lot. The
-// lot comes too with errLotChanged, errLotExpired and errSellableAgain, as it is now.
+// lot comes too with errLotChanged, errLotVoided, errLotExpired and errSellableAgain, as it is now.
 func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stockapi.LotCorrection) (out stockapi.LotCorrected, err error) {
 	wrong := clean(&in)
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
@@ -123,6 +124,11 @@ func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stocka
 				return errLotChanged
 			}
 		} else if out.IsChanged = next != factsOf(now); out.IsChanged {
+			if isVoided, err := q.IsLotVoided(ctx, stockdb.IsLotVoidedParams{Shop: who.Shop, Lot: id}); err != nil {
+				return err
+			} else if isVoided {
+				return errLotVoided
+			}
 			if err := allows(ctx, tx, next, now, in); err != nil {
 				return err
 			}
