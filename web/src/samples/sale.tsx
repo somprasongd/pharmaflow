@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput } from '@/features/sale/use-sale'
+import type { CheckPin } from '@/local/approve'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 
 // The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products.
@@ -32,8 +33,17 @@ export const setOf = (products = goods, lots = [lot(1, 1), lot(2, 2), lot(3, 3, 
   shop: { name: 'ร้านสมมติ', legalName: 'สมมติ จำกัด', addressShort: null, taxAddress: null, phone: null, licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null },
 })
 export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].map((id) => ({ id, mayDispense: false, mayExceedDiscount: id === 2 })) }
+/** With a drug that needs a pharmacist, and 3 who is the one in charge of this shop and not on duty yet. */
+export const drug = thing(10, 'Demo Drug A (สมมติ)', { product: { ...goods[0]!.product, kind: 'drug', legalClass: 'dangerous', hasIngredient: true } })
+export const withDrug = (first = 100) => setOf([...goods, drug], [...setOf().lots, lot(101, 10, { sellable: first }), lot(102, 10, { expiresOn: '2099-06-30' })])
+export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
+/** Of this page alone. Everybody has the PIN 246810 here, 111111 starts a pause, and 000000 cannot be checked. */
+export const demoPin: CheckPin = async (_, pin) => {
+  await new Promise((done) => setTimeout(done, 600))
+  return pin === '000000' ? 'cannot' : pin === '246810' ? 'right' : pin === '111111' ? { pausedSeconds: 30 } : 'wrong'
+}
 export const people = [1, 2].map((id) => ({ id, seesCost: false, ceiling: 0, sellerPinAt: null }))
-export const staffName = (id: number) => ['', 'คนขายสมมติ', 'เจ้าของสมมติ'][id] ?? null
+export const staffName = (id: number) => ['', 'คนขายสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? null
 
 /** The clock of the device, that stands still. */
 export const clock: SaleInput['clock'] = { now: () => ({ at: Date.UTC(2026, 11, 24, 8), today: '2026-12-24' }) }
@@ -41,8 +51,8 @@ export const clock: SaleInput['clock'] = { now: () => ({ at: Date.UTC(2026, 11, 
 const many = (count: number) => Array.from({ length: Math.max(0, count - goods.length) }, (_, i) => thing(i + 100, `Demo Item ${i + 100} (สมมติ)`, { genericName: `fakecillin ${i % 50}`, nameTh: `ของสมมติ ${i + 100}` }))
 
 export function SaleSample({ count }: { count: number }) {
-  const [set] = useState(() => { const rest = many(count); return setOf([...goods, ...rest], [...setOf().lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
-  return <main className="h-dvh"><SalePage set={set} shop={shop} person={people[0]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
+  const [set] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...rest], [...first.lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  return <main className="h-dvh"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={people[0]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
 }
 
 /** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1, and from what is kept of it. The people are made up. */

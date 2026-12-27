@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Problem } from '@/api/api.gen.schemas'
-import { Notice } from '@/ui/notice'
+import { Notice } from './notice'
 
 export type Refusal = Pick<Problem, 'code' | 'message' | 'fields' | 'retryAfterSeconds'>
 /** Nobody knows whether the server did it. */

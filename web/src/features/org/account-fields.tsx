@@ -1,5 +1,5 @@
+import { wrongWith, type Refusal } from '@/ui/attempt'
 import { TextField } from '@/ui/form-fields'
-import { wrongWith, type Refusal } from './attempt'
 
 type Account = { login: string; password: string }
 

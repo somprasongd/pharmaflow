@@ -1,7 +1,8 @@
-import { priceLine } from '@pharmaflow/rules'
+import { priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState } from 'react'
+import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, type Around, type Cart, type Did } from '@/local/cart'
-import { checkCart } from '@/local/cart-check'
+import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
@@ -21,6 +22,8 @@ export interface SaleInput {
   /** For a new bill. No other bill has it. */
   billId: string
   staffName: (id: number) => string | null
+  /** Missing: a PIN cannot be checked here yet (issue 304), so nobody can confirm a bill. */
+  checkPin?: CheckPin | undefined
 }
 
 /** What was put in, taken out or put together last. key: its line. */
@@ -28,18 +31,39 @@ interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { places: readonly Place[]; quantity: number } }
 type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products'>
-interface State { cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number }
+interface State {
+  cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number
+  /** Of this bill as it is now, with the lots of then. They have the answers about health in them: never keep or log them. */
+  approvals: readonly (Approval & Pick<CheckedCart['checked'], 'taken'>)[]
+  /** Why the last ones do not count any more. */
+  lost: Lost | null
+  /** Pharmacists who went on duty here with a PIN. It ends with this page: nothing keeps it yet. */
+  onDuty: readonly number[]
+  /** When each person last gave a PIN here for a bill of their own. It ends with this page too. */
+  pins: Readonly<Record<number, number>>
+}
+/** With what people did here with their PIN. */
+const withState = <Its extends Around>(its: Its, { onDuty, pins }: Pick<State, 'onDuty' | 'pins'>) => withPins(withDuty(its, onDuty), pins)
 
+const unusedNote = (typed: string) => `ไม่ได้ใช้ "${typed}" ที่พิมพ์ค้างไว้`
 const tell = (state: State, trouble: Omit<Trouble, 'id'>): State => ({ ...state, nextId: state.nextId + 1, troubles: [{ ...trouble, id: state.nextId }, ...state.troubles] })
 
 /** Every line looks through all lots there are, which takes too long in a shop with thousands. adds: a product that is not in the cart yet. */
 const withLotsOf = <Its extends Around>(its: Its, { lines }: Cart, adds: number[] = []): Its =>
   ({ ...its, lots: lotsFor(its.lots, new Set([...adds, ...lines.map((l) => l.productId)]), lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? [])) })
 
-/** The lots that are shown now are seen, so that it is told when they get worse. A bill with nothing in it is anybody's. */
-function settle(now: State, its: Now): State {
-  const next = !now.cart.lines.length && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : checkCart(now.cart, withLotsOf(its, now.cart)).cart
-  return next === now.cart ? now : { ...now, cart: next }
+/**
+ * The lots that are shown now are seen, so that it is told when they get worse. A bill with nothing in it is anybody's.
+ * An approval goes as soon as the bill is not what was approved, and does not come back when it is so again.
+ */
+function settle(now: State, its: Now, isEdit = false): State {
+  const isEmpty = !now.cart.lines.length
+  const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
+  const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
+  const approvals = isEmpty ? [] : now.approvals.filter((a) => a.seal === checked.seal)
+  const gone = now.approvals.find((a) => !approvals.includes(a))
+  const lost = isEmpty ? null : gone ? (isEdit ? 'bill' : lostBy(gone.taken, checked.taken)) : now.lost
+  return next === now.cart && !gone && lost === now.lost ? now : { ...now, cart: next, approvals: gone ? approvals : now.approvals, lost }
 }
 
 export function useSale({ set, shop, person, clock, billId }: SaleInput) {
@@ -52,8 +76,8 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
   const around = useMemo((): Now => ({ ...day, ...shop, person, at: time.at, isOnCredit: false }), [day, shop, person, time.at])
   // One after the other, each with the cart of the one before, also when two scans come before the page is drawn again.
   const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, (): State =>
-    settle({ cart: newCart(billId, around), said: null, troubles: [], nextId: 1 }, around))
-  const { cart } = state
+    settle({ cart: newCart(billId, around), said: null, troubles: [], nextId: 1, approvals: [], lost: null, onDuty: [], pins: {} }, around))
+  const { cart, approvals, onDuty, pins } = state
 
   useEffect(() => act((now) => settle(now, around)), [around])
   const lookAgain = useEffectEvent(() => setTime(look()))
@@ -74,7 +98,7 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
     act((before) => {
       const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
       if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
-      const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
+      const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its, true)
       return note ? tell(next, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : next
     })
   }
@@ -91,7 +115,7 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
 
   /** unused: what somebody typed before a scan, and nobody can tell what for. */
   function take(entry: Entry, unused = '') {
-    const note = unused && `ไม่ได้ใช้ "${unused}" ที่พิมพ์ค้างไว้`
+    const note = unused && unusedNote(unused)
     const warn = (trouble: Omit<Trouble, 'id'>) => act((now) => tell(now, { ...trouble, text: [trouble.text, note].filter(Boolean).join(' · ') }))
     if (entry.is === 'wrong_quantity') return warn({ kind: 'warn', title: 'ยังไม่ได้ใส่ เพราะอ่านจำนวนหน้า * ไม่ได้', text: `อ่านได้ ${entry.typed} จำนวนต้องเป็น 1 ถึง 9,999` })
     const scanned = catalogue.scan(entry.is === 'code' ? entry.code : entry.words)
@@ -112,7 +136,31 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
   }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
-  const result = useMemo(() => checkCart(cart, withLotsOf(around, cart)), [cart, around])
+  const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
+  const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
+
+  /** Whoever sells saw these changes. */
+  function accept(shown: readonly Change[]) {
+    const { refused } = acceptChanges(cart, forBill(around), shown)
+    if (!refused) run('', (its, now) => acceptChanges(its, now, shown))
+    return refused
+  }
+  /** The PIN of this person was right, for what the panel showed when they began with it. */
+  function approve(staffId: number, shown: CheckedCart): Approved {
+    const now = look()
+    const its = { ...around, at: now.at, today: now.today }
+    setTime(now)
+    const did = approveAs(cart, forBill(its), staffId, shown, approvals)
+    const { goesOnDuty, approval, refused } = did
+    if (!refused) act((before) => settle({
+      ...before, lost: null, pins: staffId === cart.sellerId ? { ...before.pins, [staffId]: now.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
+    }, its))
+    return did
+  }
+  const approvers = () => approversOf(cart, forBill(around), result, approvals)
+
+  /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. */
+  const refuseScan = (_: string, before: string) => act((now) => tell(now, { kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะแผงตรวจก่อนรับเงินเปิดอยู่ ปิดแผงแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` }))
   /** keys: of a scanner. before: what stood in the search. */
   function takeScan(keys: string, before: string) {
     const whole = readEntry(before + keys, true)
@@ -120,6 +168,6 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, around, catalogue, result, run, add, take, takeScan, offerOf, nameOf, close }
+  return { ...state, around, catalogue, result, run, add, take, takeScan, refuseScan, offerOf, nameOf, close, accept, approve, approvers, lookAgain: () => setTime(look()) }
 }
 export type Sale = ReturnType<typeof useSale>

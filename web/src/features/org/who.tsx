@@ -2,15 +2,15 @@ import { ChevronLeft, LogOut } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PersonToUnlock } from '@/api/api.gen.schemas'
 import { setPin, signOutDevice, unlockDevice, useGetLockScreen } from '@/api/org'
+import { inTime, noAnswer, useAttempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
-import { inTime, noAnswer, useAttempt } from './attempt'
+import { PinPad } from '@/ui/pin-pad'
 import { Avatar } from './avatar'
 import { useLeftAlone } from './left-alone'
 import { NewPin } from './new-pin'
 import { GiveCode, OwnerDialog } from './owner-dialog'
-import { PinPad } from './pin-pad'
 
 type WhoProps = {
   /** Somebody unlocked it, or the device left the shop. */

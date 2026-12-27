@@ -1,10 +1,10 @@
 import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { changeMyPin } from '@/api/org'
+import { inTime, noAnswer, useAttempt, type Attempt, type Refusal } from '@/ui/attempt'
 import { IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { inTime, noAnswer, useAttempt, type Attempt, type Refusal } from './attempt'
-import { PinPad } from './pin-pad'
+import { PinPad } from '@/ui/pin-pad'
 
 type NewPinProps = {
   attempt: Attempt
@@ -18,21 +18,27 @@ export function NewPin({ attempt, proof, onSend }: NewPinProps) {
   const [step, setStep] = useState(0)
   const typed = useRef({ proof: '', pin: '' })
 
-  async function next(digits: string) {
+  function next(digits: string) {
     const { proof: shown, pin } = typed.current
     if (step === 0) {
       typed.current.proof = digits
-      return setStep(1)
+      setStep(1)
+      return
     }
     if (step === 1) {
       typed.current.pin = digits
-      return setStep(2)
+      setStep(2)
+      return
     }
     typed.current.pin = ''
     if (digits !== pin) {
       attempt.setRefusal({ code: '', message: 'PIN ใหม่สองครั้งไม่ตรงกัน ตั้งใหม่อีกครั้ง' })
-      return setStep(1)
+      setStep(1)
+      return
     }
+    return send(shown, pin)
+  }
+  async function send(shown: string, pin: string) {
     const refused = await onSend(shown, pin)
     const isProofGood = !!refused?.fields?.length && refused.fields.every(({ field }) => field === 'newPin')
     if (!isProofGood) typed.current.proof = ''
