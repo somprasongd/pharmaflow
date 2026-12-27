@@ -36,8 +36,13 @@ function casesOf(raw: unknown) {
     return some(group.bills).map((b) => {
       const { name, lines, want } = known(b, ['name', 'lines', 'want'])
       const bill = some(lines).map((l) => {
-        const { product, quantity } = known(l, ['product', 'quantity'])
-        return { productId: productId(product), quantity, picked: null } as LineToTake
+        const { product, quantity, picked } = known(l, ['product', 'quantity'], ['picked'])
+        const inHand = picked === undefined ? null : some(picked).map((p) => {
+          const { lot, quantity } = known(p, ['lot', 'quantity'])
+          if (!names.includes(lot)) throw new Error('no cases: a lot that is not there')
+          return { lotId: names.indexOf(lot) + 1, quantity }
+        })
+        return { productId: productId(product), quantity, picked: inHand } as LineToTake
       })
       return { name: `${group.name}: ${name}`, bill: { lines: bill, lots, today }, names, want: some(want) }
     })
@@ -64,6 +69,7 @@ describe('POS-02/S25 the cases that the server has too', () => {
     const { expiresInDays: _, ...noDay } = lot!
     const of = (more: object) => ({ ...file, groups: [{ ...group, ...more }] })
     for (const wrong of [{}, { ...file, groups: [] }, { ...file, note: '' }, of({ note: '' }), of({ bills: [] }), of({ bills: [{ ...bill, lines: [] }] }), of({ bills: [{ ...bill, want: [] }] }), of({ bills: [{ ...bill, lines: [{ product: 'x' }] }] }),
+      ...[[], null, [{ lot: 'Z', quantity: 1 }], [{ lot: 'A' }]].map((picked) => of({ bills: [{ ...bill, lines: [{ product: 'x', quantity: 1, picked }] }] })),
       of({ lots: [noDay] }), of({ lots: [{ ...lot, expiresInDays: null }] }), of({ lots: [{ ...lot, held: 1 }] })]) {
       expect(() => casesOf(wrong), JSON.stringify(wrong).slice(0, 200)).toThrow(/^(no cases|fields that nobody knows)/)
     }
