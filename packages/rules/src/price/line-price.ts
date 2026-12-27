@@ -15,9 +15,10 @@ export interface ShopPrice {
   startsAt: number
 }
 
+// A test in internal/modules/catalog reads this line, and compares it with the database.
 const kinds = ['drug', 'herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other'] as const
 
-/** As the server has it. Each of the last two alone makes it priced as a drug, and so does what is not sent. */
+/** As the server has it. needsPharmacist or namedLikeDrug alone makes it priced as a drug, and so does what is not sent. */
 export interface ProductToPrice {
   /** null: nobody said. */
   kind: (typeof kinds)[number] | null
@@ -25,6 +26,8 @@ export interface ProductToPrice {
   needsPharmacist: boolean
   /** They say it is no drug, but a drug has its name. */
   namedLikeDrug: boolean
+  /** Formula for infants: the law lets nobody pay less for it, whatever the shop opened. null: nobody said, which is not no. */
+  isInfantFormula: boolean | null
 }
 
 export interface LineToPrice {
@@ -39,7 +42,7 @@ export interface LineToPrice {
   at: number
 }
 
-type Source = 'retail' | 'member' | 'quantity'
+export type Source = 'retail' | 'member' | 'quantity'
 
 /** priceSatang for each per of the unit is what the shop set, and from says which price that is. */
 export type PricedLine =
@@ -50,9 +53,10 @@ export type PricedLine =
 export function priceLine(line: LineToPrice): PricedLine {
   if (!isRight(line)) return { totalSatang: null, why: 'wrong_input' }
   // What nobody said counts as a drug, and as closed. No topic lets members pay less for a drug.
-  const { kind, needsPharmacist, namedLikeDrug } = line.product
-  const asDrug = (kind ?? 'drug') === 'drug' || needsPharmacist !== false || namedLikeDrug !== false
-  const allowed: [Source, boolean][] = [['retail', true], ['member', line.isMember === true && !asDrug], ['quantity', !asDrug || line.drugBulkPrice === true]]
+  // The server does not know formula for infants yet. What may be it costs what the server says.
+  const asDrug = isAsDrug(line.product)
+  const mayBeLess = line.product.isInfantFormula !== true
+  const allowed: [Source, boolean][] = [['retail', true], ['member', mayBeLess && line.isMember === true && !asDrug], ['quantity', mayBeLess && (!asDrug || line.drugBulkPrice === true)]]
 
   const now = line.unitRetiredAt !== null && line.unitRetiredAt <= line.at ? [] : pricesAt(line.prices, line.at)
   let best: { satang: number; per: number; from: Source } | undefined
@@ -71,6 +75,9 @@ export function priceLine(line: LineToPrice): PricedLine {
   return { totalSatang: total, priceSatang: best.satang, per: best.per, from: best.from }
 }
 
+/** Whether the rules for a drug hold for it: also while it may be one. */
+export const isAsDrug = ({ kind, needsPharmacist, namedLikeDrug }: ProductToPrice) => (kind ?? 'drug') === 'drug' || needsPharmacist !== false || namedLikeDrug !== false
+
 const sourceOf = (p: ShopPrice): Source => (p.kind === 'retail' && p.minQty > 1 ? 'quantity' : p.kind)
 
 /** Those that hold at a time, by quantity. */
@@ -81,14 +88,14 @@ function pricesAt(all: readonly ShopPrice[], at: number) {
   return [...now.values()].flatMap((p) => (p.satang === null ? [] : [{ ...p, satang: p.satang }])).toSorted((a, b) => a.minQty - b.minQty)
 }
 
-const isWhole = (n: number, least: number) => Number.isSafeInteger(n) && n >= least
+export const isWhole = (n: number, least: number) => Number.isSafeInteger(n) && n >= least
 
-const isObject = (x: unknown) => typeof x === 'object' && x !== null && !Array.isArray(x)
+export const isObject = (x: unknown) => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 // The data comes from a store in the browser, which keeps no types. One wrong price is enough: without it another price
 // would be taken in silence. A kind that these rules do not know may be one of a drug.
 function isRight({ product, prices, quantity, unitRetiredAt, at }: LineToPrice) {
-  return isObject(product) && kinds.includes(product.kind ?? 'drug') && Array.isArray(prices) && [...prices].every((p: ShopPrice) =>
+  return isObject(product) && kinds.includes(product.kind ?? 'drug') && [true, false, null].includes(product.isInfantFormula ?? null) && Array.isArray(prices) && [...prices].every((p: ShopPrice) =>
     isObject(p) && (p.kind === 'retail' || p.kind === 'member') && isWhole(p.minQty, 1) && (p.satang === null || isWhole(p.satang, 1)) && Number.isSafeInteger(p.startsAt) &&
     typeof p.isTotal === 'boolean' && typeof p.isCancelled === 'boolean') &&
     isWhole(quantity, 1) && Number.isSafeInteger(at) && (unitRetiredAt === null || Number.isSafeInteger(unitRetiredAt))
