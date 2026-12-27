@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { build, parseAst, type Rolldown } from 'vite'
 import { expect, test, vi } from 'vitest'
 
@@ -16,6 +17,19 @@ test('ui/S15 the sample page and the tests are not in the app that shops get', (
   expect(output.map((file) => file.fileName).filter((name) => name.endsWith('.html'))).toEqual(['index.html'])
   // A class that only the sample page has, and one that only a test names.
   for (const file of output) expect(textOf(file)).not.toMatch(/\.samples\b|\.text-red-600\b/)
+})
+
+test('OFF-01/S1 the worker has every file of this build with its hash, and needs no other file', () => {
+  const worker = output.find((file) => file.fileName === 'sw.js')
+  if (worker?.type !== 'chunk') throw new Error('no sw.js')
+  const files = output.filter((file) => file !== worker).map((file) => [
+    file.fileName === 'index.html' ? '/' : `/${file.fileName}`,
+    `sha256-${createHash('sha256').update(file.type === 'asset' ? file.source : file.code).digest('base64')}`,
+  ] as const)
+  expect(['.js', '.css', '.woff2', '.svg'].filter((kind) => !files.some(([path]) => path.endsWith(kind)))).toEqual([])
+  const listed = [...worker.code.matchAll(/["'`]?(\/[^"'`:{},]*)["'`]?:["'`](sha256-[^"'`]+)["'`]/g)].map(([, path, hash]) => [path, hash])
+  expect(listed.toSorted()).toEqual(files.toSorted())
+  expect([worker.imports, worker.dynamicImports, worker.exports]).toEqual([[], [], []])
 })
 
 test('ui/S12 the style sheet and the page that shops get load only their own files', () => {

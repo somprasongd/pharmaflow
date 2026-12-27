@@ -85,9 +85,15 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	}
 	// In the contract, but no module serves it.
 	app.All("/api/*", func(fiber.Ctx) error { return errNotFound })
+	// Browsers keep the page with web/src/sw.ts. Nothing on the way may keep them from the next version.
+	fresh := func(c fiber.Ctx) error { c.Set(fiber.HeaderCacheControl, "no-cache"); return c.Next() }
+	app.Get("/", fresh)
+	app.Get("/sw.js", fresh)
 	app.Use(static.New("", static.Config{FS: web}))
 	// A page from before an upgrade may ask for a file that is gone. It must not get a page instead.
-	app.Get("/assets/*", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNotFound) })
+	gone := func(c fiber.Ctx) error { return c.SendStatus(http.StatusNotFound) }
+	app.Get("/assets/*", gone)
+	app.Get("/sw.js", gone)
 	// Pages are routed in the browser, so every other address gets the same file.
 	app.Get("/*", func(c fiber.Ctx) error {
 		page, err := fs.ReadFile(web, "index.html")
@@ -126,7 +132,7 @@ func numbered(c fiber.Ctx) error {
 }
 
 // pageMay is what the page needs: its own files and this server. The build puts no script, style or picture into the page
-// itself (web/src/app/build.test.ts).
+// itself (web/src/app/build.test.ts). Browsers keep the page with this rule until a file of the page changes.
 const pageMay = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // onlyFromHere tells the browser to load nothing from elsewhere, to show the program in no frame, to take every file for

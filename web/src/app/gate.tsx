@@ -215,7 +215,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       )
       case 'no-answer': return (
         <Covered title="ติดต่อเซิร์ฟเวอร์ไม่ได้" action="ลองใหม่" onAction={() => { setState((now) => go(now, { at: 'asking' })); void askAgain() }}>
-          จึงไม่รู้ว่าใครใช้เครื่องนี้อยู่ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่
+          จึงไม่รู้ว่าใครใช้เครื่องนี้อยู่ และยังขายหรือดูข้อมูลไม่ได้ หน้านี้ไม่ได้แปลว่าถูกออกจากระบบ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่ แล้วกดลองใหม่
         </Covered>
       )
       default: return <p role="status">กำลังตรวจการเข้าใช้…</p>
