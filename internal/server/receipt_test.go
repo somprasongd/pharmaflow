@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
@@ -167,6 +169,24 @@ func TestReceiptChecksThroughHTTP(t *testing.T) {
 	says("BUY-02/S9 it goes on", at(1, boss, ""), "POST", one+"/confirm", `{"version":1,"sameBills":[]}`, 200, `"receiptNo":"RC-`, false)
 }
 
+// waiting goes on when so many requests wait for a lock. None of them may have an answer yet.
+func waiting(t *testing.T, owner *pgxpool.Pool, answers chan string, n int) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var now int
+		if err := owner.QueryRow(t.Context(), "select count(distinct l.pid) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()").Scan(&now); err != nil {
+			t.Fatal(err)
+		}
+		if now == n {
+			return
+		}
+		if len(answers) > 0 || time.Now().After(end) {
+			t.Errorf("%d wait, want %d", now, n)
+			return
+		}
+	}
+}
+
 func TestBaseUnitOfReceivedGoods(t *testing.T) {
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
@@ -205,30 +225,14 @@ func TestBaseUnitOfReceivedGoods(t *testing.T) {
 		t.Fatal(err)
 	}
 	answers := make(chan string, 2)
-	waiting := func(n int) {
-		t.Helper()
-		for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			var now int
-			if err := owner.QueryRow(t.Context(), "select count(distinct l.pid) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()").Scan(&now); err != nil {
-				t.Fatal(err)
-			}
-			if now == n {
-				return
-			}
-			if len(answers) > 0 || time.Now().After(end) {
-				t.Errorf("BUY-01/S18 %d wait, want %d", now, n)
-				return
-			}
-		}
-	}
 	ask := func(who *client, path, body string) {
 		status, text := c.send(t, who, "POST", path, body)
 		answers <- fmt.Sprint(path, " ", status, " ", text)
 	}
 	go ask(at(1, boss, ""), confirm, `{"version":2,"sameBills":[]}`)
-	waiting(1)
+	waiting(t, owner, answers, 1)
 	go ask(in(2, 4), product, rename(2, "เม็ด", "ขวด")) // from another shop: one person does one thing at a time
-	waiting(2)
+	waiting(t, owner, answers, 2)
 	if err := hold.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -240,4 +244,80 @@ func TestBaseUnitOfReceivedGoods(t *testing.T) {
 	exec("insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) select shop_id, lot_id, status, -qty, 'sale', 'sale.made_up:1' from stock.stock_balance")
 	says("BUY-01/S17 all of it is gone", c.as(boss), product, rename(2, "เม็ด", "ขวด"), http.StatusConflict, `"unit_in_use"`)
 	says("BUY-01/S17 something else", c.as(boss), product, strings.Replace(rename(2, "เม็ด", "แผง"), "Made-up Tab", "Made-up Other", 1), http.StatusNoContent, "")
+}
+
+// Each request stops at something that the test holds, after it took the lock of the product. The other one waits for that.
+func TestPriceOfReceiptAndOfThePageAtOnce(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, text := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, text)
+	}
+	exec(madeUpGoods)
+	exec(fmt.Sprintf("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, %d, 'edit-prices', true)", helper))
+	readAt := time.Now().Add(time.Minute).UTC().Format(time.RFC3339) // after all that is set here, so that only the version tells
+	for i, one := range []struct {
+		scenario, hold string
+		isPageFirst    bool
+		receipt, page  string // the answers
+		prices         string
+	}{
+		{"BUY-01/S69 the receipt was first", "select from purchase.goods_receipt_line for update", false, `200 {"isAgain":false,"priceOutcomes":[{"outcome":"set","unitId":2}]`, `409 {"code":"changed"`, "6000000"},
+		{"BUY-01/S69 the page was first", "lock table catalog.product_price in share mode", true, `409 {"code":"price_changed"`, "204 ", "6000000 7000000"},
+	} {
+		seen, version := "null", 0
+		if i > 0 {
+			seen, version = "6000000", 1
+		}
+		typed := fmt.Sprintf(`[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","seenSatang":%s,"priceSatang":%d}]`, seen, 6000000+i)
+		bill := strings.Replace(strings.Replace(madeUpBill, "MADE-UP 1", fmt.Sprint("MADE-UP ", i), 1), `"lines"`, `"newPrices":`+typed+`,"lines"`, 1)
+		if status, text := c.send(t, at(1, boss, fmt.Sprintf("00000000-0000-4000-8000-%012d", i)), "POST", "/api/goods-receipts", `{"details":`+bill+`}`); status != http.StatusOK {
+			t.Fatal(status, text)
+		}
+		hold, err := owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = hold.Rollback(context.WithoutCancel(t.Context())) }()
+		if _, err := hold.Exec(t.Context(), one.hold); err != nil {
+			t.Fatal(err)
+		}
+		receipt, page := make(chan string, 1), make(chan string, 1)
+		ask := func(answer chan string, who *client, path, body string) {
+			status, text := c.send(t, who, "POST", path, body)
+			answer <- fmt.Sprint(status, " ", text)
+		}
+		confirm := func() {
+			ask(receipt, at(1, boss, ""), fmt.Sprintf("/api/goods-receipts/%d/confirm", i+1), `{"version":1,"sameBills":[],"seenPrices":`+typed+`}`)
+		}
+		set := func() {
+			ask(page, in(1, helper), "/api/products/1/units/2/prices", fmt.Sprintf(`{"version":%d,"readAt":%q,"unit":"กล่อง","baseUnit":"เม็ด","priceType":"retail","minQty":1,"priceSatang":7000000,"isTotal":false}`, version, readAt))
+		}
+		first, second, answers := confirm, set, receipt
+		if one.isPageFirst {
+			first, second, answers = set, confirm, page
+		}
+		go first()
+		waiting(t, owner, answers, 1)
+		go second()
+		waiting(t, owner, answers, 2)
+		if err := hold.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := soon.From(t, "the receipt", receipt); !strings.HasPrefix(got, one.receipt) {
+			t.Errorf("%s: the receipt %s", one.scenario, got)
+		}
+		if got := soon.From(t, "the page", page); !strings.HasPrefix(got, one.page) {
+			t.Errorf("%s: the page %s", one.scenario, got)
+		}
+		var prices string
+		if err := owner.QueryRow(t.Context(), "select string_agg(price_satang::text, ' ' order by id) from catalog.product_price").Scan(&prices); err != nil || prices != one.prices {
+			t.Errorf("%s: %s %v, want %s", one.scenario, prices, err, one.prices)
+		}
+	}
 }
