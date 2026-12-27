@@ -48,7 +48,7 @@ test('BUY-01/S30 a confirmed receipt is only to read, with what is not known and
   await click(document.querySelector('tbody button')!)
   await settle()
   expect(address).toBe('?receipt=1')
-  for (const said of ['1. Made-up A', '123.45', 'ทุนทั้งบรรทัด', 'สมมติ หนึ่ง ยืนยันว่าถูกต้องเมื่อ', 'ยังแก้ Lot หลังรับเข้าไม่ได้']) expect(text()).toContain(said)
+  for (const said of ['1. Made-up A', '123.45', 'ทุนทั้งบรรทัด', 'สมมติ หนึ่ง ยืนยันว่าถูกต้องเมื่อ', 'รับเข้าแล้ว ดูได้อย่างเดียว']) expect(text()).toContain(said)
   expect(document.querySelector('tbody')?.textContent).toContain('ไม่ทราบ')
   expect(document.querySelector('input')).toBeNull()
 })
@@ -61,10 +61,10 @@ test('BUY-01/S30 who may not see costs is told that, and not that the money is n
   expect(document.querySelector('thead')?.textContent).not.toContain('ยอด')
 })
 
-test('BUY-01/S32 the pending work opens only the receipts without a lot, and says that it cannot be put right yet', async () => {
+test('BUY-01/S32 the pending work opens only the receipts without a lot, and says where that is put right', async () => {
   await open('?lotIncomplete=true')
   expect(asked).toEqual(['/api/goods-receipts?status=confirmed&lotIncomplete=true'])
-  expect(text()).toContain('ยังเติมหลังรับเข้าไม่ได้')
+  expect(text()).toContain('เปิดใบแล้วเติมที่บรรทัดนั้น')
 })
 
 test('BUY-01/S30 who only pays suppliers is told why there is nothing, and nothing is asked', async () => {
