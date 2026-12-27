@@ -1,0 +1,87 @@
+// What the gates before payment read and say (docs/design/02-flows-rules.md section 1). Every fact may be missing, as the
+// data comes from a store in the browser. What nobody knows never counts as fine.
+import type { BillToTake, PickedLot } from '../lots/take-lots'
+import type { BillToPrice, LineInBill } from '../price/bill-discount'
+import type { ProductToPrice } from '../price/line-price'
+
+export interface ProductToSell extends ProductToPrice {
+  /** The code of drugref.legal_class, such as general, dangerous or special. null: nobody said, or it is no drug. */
+  legalClass: string | null
+}
+
+export interface SaleLine extends LineInBill {
+  productId: number
+  product: ProductToSell
+  /** How many of the base unit are in one of the unit that is sold. */
+  baseUnits: number
+  /** What the seller has in hand, in the base unit. null: the rule chooses. */
+  picked: readonly PickedLot[] | null
+  /** The last day on the box in hand, which is of a lot that nobody received yet. null: nobody said. */
+  newLotExpiresOn: string | null
+  /** So many satang for so many of the base unit. null: not known, or this device may not know it. */
+  cost: { satang: number; baseUnits: number } | null
+}
+
+/** What people chose. An approval holds for all of it, also for fields that are not here yet. */
+export interface SaleBill {
+  /** Made when the bill begins (event_id in docs/design/06-offline-printing.md). The printed number comes only after payment. */
+  id: string
+  rulesVersion: number
+  sellerId: number
+  /** Who gets the drug. null: nobody said. */
+  receiver: string | null
+  isMember: boolean
+  discount: BillToPrice['discount']
+  lines: readonly SaleLine[]
+}
+
+/** The rights of docs/design/03-screens-permissions.md section 3 in this shop, now. Only true counts. */
+export interface Staff { id: number; mayDispense: boolean; mayExceedDiscount: boolean }
+
+/** Who is the pharmacist in charge of this shop, or stands in: the rows of pharmacist_post that hold. Days are Thai days. */
+export interface Post { staffId: number; type: 'in_charge' | 'substitute'; startsOn: string; endsOn: string | null; notifiedOn: string | null }
+
+/** What is so around the bill now, whatever people chose. */
+export interface SaleFacts extends Pick<BillToTake, 'lots' | 'today'>, Pick<BillToPrice, 'at' | 'ceiling' | 'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount'> {
+  /** The shop can turn gate 1 off. Only false does. */
+  needsShift: boolean | undefined
+  isShiftOpen: boolean | null
+  staff: readonly Staff[]
+  /** When the seller last gave a PIN on this device, in milliseconds since 1970. */
+  sellerPinAt: number | null
+  /** Pharmacists on duty on this device. Empty: nobody. null: not known. */
+  onDuty: readonly number[] | null
+  posts: readonly Post[] | null
+  /** Whether whoever sees the screen may see costs. Only true counts. */
+  seesCost: boolean
+  isOnCredit: boolean | undefined
+}
+
+/** seller: whoever sells puts it right. pharmacist: one in charge of this shop, on duty here. nobody: it cannot be skipped. */
+export type ReleasedBy = 'seller' | 'pharmacist' | 'owner_or_pharmacist' | 'nobody'
+
+type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null }
+
+export interface Finding extends Told {
+  /** Its number in the document. null: the bill as a whole cannot be read. */
+  gate: number | null
+  /** Which ones, from 0. Empty: the whole bill. */
+  lines: number[]
+}
+
+/** by null: it is only told. */
+export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
+
+/** The same thing about more lines is said once. */
+export function perLine(gate: number, all: readonly (readonly Told[])[]): Finding[] {
+  const found = new Map<string, Finding>()
+  for (const [line, told] of all.entries()) {
+    for (const one of told) {
+      const key = `${one.because} ${one.by}`
+      const is = found.get(key) ?? { gate, ...one, lines: [] }
+      is.lines.push(line)
+      found.set(key, is)
+    }
+  }
+  return [...found.values()]
+}
