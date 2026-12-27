@@ -134,8 +134,8 @@ export class OpenDraft {
   say(said: BoxSaid, before = this.view.boxes.find(({ code }) => code === said.code)) {
     this.#show({ boxes: [{ ...said, isLacking: said.isLacking || (said.kind !== 'warn' && before?.isLacking) }, ...this.view.boxes.filter(({ code }) => code !== said.code)] })
   }
-  /** Where it stands, so that nothing moves. */
-  lacks(code: string) { this.#show({ boxes: this.view.boxes.map((each) => (each.code === code ? { ...each, isLacking: true } : each)) }) }
+  /** Where it stands, so that nothing moves. now: what is known of it by now. */
+  lacks(code: string, now?: Partial<BoxSaid>) { this.#show({ boxes: this.view.boxes.map((each) => (each.code === code ? { ...each, ...now, isLacking: true } : each)) }) }
   boxSeen(code: string) { this.#show({ boxes: this.view.boxes.filter((each) => each.code !== code) }) }
 
   /** Somebody looks at it, or at the list that it is in. */
