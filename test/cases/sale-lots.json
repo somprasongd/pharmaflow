@@ -1,0 +1,59 @@
+{
+  "about": [
+    "กรณีทดสอบการเลือกล็อตที่จะขาย ใช้ไฟล์เดียวกันทั้งเครื่องขายและการตัดล็อตจริงที่เซิร์ฟเวอร์ กติกาอยู่ใน test/scenarios/STK-01.md และ POS-02.md · ทุกอย่างเป็นค่าสมมติ",
+    "แต่ละกลุ่มคือล็อตที่มีในร้าน (lots) เรียงตามที่รับเข้า แล้วลองขายหลายบิล (bills) · ทุกบิลเริ่มจากของชุดเดิม ไม่ต่อจากบิลก่อน",
+    "lots: lot คือชื่อที่ใช้เรียกล็อตในกลุ่มนี้ · product คือสินค้า · expiresInDays คืออีกกี่วันถึงวันสุดท้ายที่ใช้ได้ 0 คือวันนี้ -1 คือเมื่อวาน และ \"unknown\" คือไม่รู้วันหมดอายุ ต้องบอกทุกล็อต",
+    "lots: sellable คือจำนวนที่ขายได้ ต้องบอกทุกล็อต · quarantined คือจำนวนที่กักไว้ และ toDestroy คือจำนวนที่รอทำลาย ไม่ใส่คือไม่มี · จำนวนทุกช่องเป็นหน่วยฐาน เช่น เม็ด และแต่ละล็อตต้องมีของอย่างน้อย 1",
+    "bills: lines คือสินค้าและจำนวนของแต่ละบรรทัด",
+    "want คือผลที่ต้องได้ หนึ่งข้อความต่อหนึ่งบรรทัดของบิล เช่น \"C 5, B 2\" คือตัดล็อต C 5 หน่วยก่อน แล้วล็อต B 2 หน่วย · ถ้าของไม่พอแม้บรรทัดเดียวจะไม่ตัดเลยทั้งบิล บรรทัดที่ขาดเขียน \"short 2\" คือขาด 2 หน่วย และบรรทัดที่พอเขียน \"enough\""
+  ],
+  "groups": [
+    {
+      "name": "ลำดับที่ตัด",
+      "lots": [
+        { "lot": "A", "product": "ยาสมมติ ก", "expiresInDays": "unknown", "sellable": 5 },
+        { "lot": "B", "product": "ยาสมมติ ก", "expiresInDays": 90, "sellable": 5 },
+        { "lot": "C", "product": "ยาสมมติ ก", "expiresInDays": 0, "sellable": 5 },
+        { "lot": "D", "product": "ยาสมมติ ก", "expiresInDays": -1, "sellable": 5 },
+        { "lot": "E", "product": "ยาสมมติ ก", "expiresInDays": 90, "sellable": 5 }
+      ],
+      "bills": [
+        { "name": "POS-02/S20 หมดอายุก่อนออกก่อน แล้วต่อล็อตถัดไป", "lines": [{ "product": "ยาสมมติ ก", "quantity": 7 }], "want": ["C 5, B 2"] },
+        { "name": "POS-02/S20 พอดีหนึ่งล็อต", "lines": [{ "product": "ยาสมมติ ก", "quantity": 5 }], "want": ["C 5"] },
+        { "name": "POS-02/S20 วันเดียวกันใช้ล็อตที่รับก่อน และไม่รู้วันเป็นลำดับสุดท้าย", "lines": [{ "product": "ยาสมมติ ก", "quantity": 17 }], "want": ["C 5, B 5, E 5, A 2"] },
+        { "name": "POS-02/S20 สินค้าเดียวกันสามบรรทัดไม่ใช้ของชิ้นเดียวกัน", "lines": [{ "product": "ยาสมมติ ก", "quantity": 4 }, { "product": "ยาสมมติ ก", "quantity": 4 }, { "product": "ยาสมมติ ก", "quantity": 4 }], "want": ["C 4", "C 1, B 3", "B 2, E 2"] },
+        { "name": "POS-02/S21 ขายหมดทุกล็อตที่ขายได้ ไม่แตะล็อตที่หมดอายุเมื่อวาน", "lines": [{ "product": "ยาสมมติ ก", "quantity": 20 }], "want": ["C 5, B 5, E 5, A 5"] },
+        { "name": "POS-02/S22 ขาดหนึ่ง แม้มีล็อตที่หมดอายุแล้ว", "lines": [{ "product": "ยาสมมติ ก", "quantity": 21 }], "want": ["short 1"] },
+        { "name": "POS-02/S22 สองบรรทัดรวมกันแล้วไม่พอ", "lines": [{ "product": "ยาสมมติ ก", "quantity": 15 }, { "product": "ยาสมมติ ก", "quantity": 7 }], "want": ["enough", "short 2"] },
+        { "name": "POS-02/S22 บรรทัดแรกใช้หมด บรรทัดหลังจึงขาดทั้งบรรทัด", "lines": [{ "product": "ยาสมมติ ก", "quantity": 23 }, { "product": "ยาสมมติ ก", "quantity": 4 }], "want": ["short 3", "short 4"] }
+      ]
+    },
+    {
+      "name": "ของที่กักไว้และรอทำลาย",
+      "lots": [
+        { "lot": "A", "product": "ยาสมมติ ข", "expiresInDays": 5, "sellable": 0, "toDestroy": 5 },
+        { "lot": "B", "product": "ยาสมมติ ข", "expiresInDays": 10, "sellable": 2, "quarantined": 3 },
+        { "lot": "C", "product": "ยาสมมติ ข", "expiresInDays": 20, "sellable": 4, "quarantined": 1, "toDestroy": 1 }
+      ],
+      "bills": [
+        { "name": "POS-02/S21 ใช้เฉพาะส่วนที่ขายได้ของล็อต", "lines": [{ "product": "ยาสมมติ ข", "quantity": 3 }], "want": ["B 2, C 1"] },
+        { "name": "POS-02/S22 ของที่กักไม่ช่วยให้พอ", "lines": [{ "product": "ยาสมมติ ข", "quantity": 7 }], "want": ["short 1"] }
+      ]
+    },
+    {
+      "name": "หลายสินค้าในบิลเดียว",
+      "lots": [
+        { "lot": "A", "product": "ยาสมมติ ค", "expiresInDays": 60, "sellable": 3 },
+        { "lot": "B", "product": "ยาสมมติ ง", "expiresInDays": 30, "sellable": 3 },
+        { "lot": "C", "product": "ยาสมมติ ค", "expiresInDays": 30, "sellable": 3 },
+        { "lot": "D", "product": "ยาสมมติ จ", "expiresInDays": -1, "sellable": 8 },
+        { "lot": "E", "product": "ยาสมมติ ฉ", "expiresInDays": 30, "sellable": 0, "quarantined": 8 }
+      ],
+      "bills": [
+        { "name": "POS-02/S20 แต่ละสินค้าใช้ล็อตของตัวเอง", "lines": [{ "product": "ยาสมมติ ค", "quantity": 4 }, { "product": "ยาสมมติ ง", "quantity": 3 }, { "product": "ยาสมมติ ค", "quantity": 1 }], "want": ["C 3, A 1", "B 3", "A 1"] },
+        { "name": "POS-02/S22 สินค้าหนึ่งขาด อีกสินค้าก็ไม่ตัด", "lines": [{ "product": "ยาสมมติ ค", "quantity": 4 }, { "product": "ยาสมมติ ง", "quantity": 4 }], "want": ["enough", "short 1"] },
+        { "name": "POS-02/S22 เหลือแต่ของหมดอายุ เหลือแต่ของกัก และไม่มีเลย", "lines": [{ "product": "ยาสมมติ จ", "quantity": 2 }, { "product": "ยาสมมติ ฉ", "quantity": 3 }, { "product": "ยาสมมติ ช", "quantity": 1 }], "want": ["short 2", "short 3", "short 1"] }
+      ]
+    }
+  ]
+}
