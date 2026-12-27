@@ -28,8 +28,8 @@ const goods = `insert into catalog.product (organization_id, trade_name) values 
 	insert into purchase.supplier (organization_id, name) values (1, 'สมมติ ค้าส่ง')`
 
 var (
-	till  = receiver{db.Actor{Shop: 1, Staff: 1, Device: 1}, true}
-	other = receiver{db.Actor{Shop: 2, Staff: 2, Device: 3}, true}
+	till  = receiver{db.Actor{Shop: 1, Staff: 1, Device: 1}, true, true}
+	other = receiver{db.Actor{Shop: 2, Staff: 2, Device: 3}, true, true}
 )
 
 func receiving(t *testing.T) (*Service, *pgxpool.Pool) {

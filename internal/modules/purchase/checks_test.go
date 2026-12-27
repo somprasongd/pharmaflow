@@ -323,7 +323,7 @@ func TestTwoOfOneProductAtOnce(t *testing.T) {
 	one, two := s.begin(t, till.Actor, low), s.begin(t, helper, high)
 	equal(t, "BUY-02/S12 before", odd(one.State.Checks)+odd(two.State.Checks), "")
 	got := bothWait(t, pool, "select pg_advisory_xact_lock(hashtextextended('stock.product 1 1', 0))",
-		func() string { return s.confirm(t, till, one.Id, 1) }, func() string { return s.confirm(t, receiver{helper, false}, two.Id, 1) })
+		func() string { return s.confirm(t, till, one.Id, 1) }, func() string { return s.confirm(t, receiver{helper, false, false}, two.Id, 1) })
 	equal(t, "BUY-02/S12 at the same moment "+got[0]+" "+got[1], (got[0] == "unusual") != (got[1] == "unusual"), true)
 	equal(t, "BUY-02/S12 one came in", rows(t, pool, "select count(*)::text from stock.lot"), 2)
 }
@@ -457,7 +457,7 @@ func (d *goingOn) confirm(t *testing.T, who receiver) string {
 	return ""
 }
 
-var assistant = receiver{helper, false}
+var assistant = receiver{helper, false, false}
 
 // tomorrow makes every answer a day older, also of confirmed receipts, which nobody else can change.
 const tomorrow = "alter table purchase.goods_receipt_told disable trigger keep_receipt_told; update purchase.goods_receipt_told set created_at = created_at - interval '24 hours'; alter table purchase.goods_receipt_told enable trigger keep_receipt_told"
@@ -628,7 +628,7 @@ func TestAcceptedIsNothingElse(t *testing.T) {
 
 	run(t, pool, `insert into org.staff (organization_id, name) values (1, 'สมมติ ผู้ช่วยสอง'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'owner');
 		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'view-cost', false)`)
-	second := receiver{db.Actor{Shop: 1, Staff: 4, Device: 2}, false}
+	second := receiver{db.Actor{Shop: 1, Staff: 4, Device: 2}, false, false}
 	theirs := &goingOn{s, s.begin(t, second.Actor, billOf(tablets(100, 90000))).Id, 1}
 	equal(t, "BUY-02/S16 nobody told the second one", odd(theirs.read(t, second))+fmt.Sprint(theirs.read(t, second).Lines[0].AtConfirm), "[cost]")
 	equal(t, "BUY-02/S16 the second one asks", theirs.confirm(t, second), "บรรทัด 1 (ทุนเทียบครั้งก่อน)")

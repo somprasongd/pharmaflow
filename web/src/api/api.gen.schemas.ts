@@ -1776,10 +1776,22 @@ export interface GoodsReceiptDetails {
   /** @maxItems 200 */
   lines: GoodsReceiptLine[];
   /**
-     * What the person proposes that the shop asks. It changes no price. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away
+     * What the person proposes that the shop asks. It changes no price before the receipt is confirmed: see seenPrices of GoodsReceiptConfirm. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away
      * @maxItems 200
      */
   newPrices?: GoodsReceiptNewPrice[];
+}
+
+/**
+ * The next price that somebody set for later. It begins then, also when the receipt sets another one now. Not there: none, or the caller has no right price-on-receipt
+ */
+export interface GoodsReceiptNextPrice {
+  startsAt: string;
+  /**
+     * Null: from then on it has no price
+     * @nullable
+     */
+  priceSatang: number | null;
 }
 
 export interface GoodsReceiptUnitPrice {
@@ -1790,6 +1802,7 @@ export interface GoodsReceiptUnitPrice {
      * @nullable
      */
   priceSatang: number | null;
+  next?: GoodsReceiptNextPrice;
 }
 
 /**
@@ -1803,12 +1816,13 @@ export interface GoodsReceiptStalePrice {
 }
 
 /**
- * same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+ * set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
  */
 export type GoodsReceiptPriceResult = typeof GoodsReceiptPriceResult[keyof typeof GoodsReceiptPriceResult];
 
 
 export const GoodsReceiptPriceResult = {
+  PriceSet: 'set',
   PriceSame: 'same',
   PriceProposed: 'proposed',
 } as const;
@@ -1873,6 +1887,14 @@ export const GoodsReceiptCheck = {
   CheckChanged: 'changed',
 } as const;
 
+export interface GoodsReceiptUnusualPrice {
+  unit: GoodsReceiptUnit;
+  /** For one of the unit */
+  priceSatang: number;
+  /** true: one of newPrices. false: what the shop asks now */
+  isNew: boolean;
+}
+
 export interface GoodsReceiptUnusual {
   check: GoodsReceiptCheck;
   /**
@@ -1882,6 +1904,8 @@ export interface GoodsReceiptUnusual {
   acceptedBy: string | null;
   /** @nullable */
   acceptedAt: string | null;
+  /** Of price in a draft: every price that is unusual. Show them all: who accepts the line accepts them all */
+  prices?: GoodsReceiptUnusualPrice[];
 }
 
 /**
@@ -1985,6 +2009,11 @@ export interface GoodsReceiptConfirm {
      * @maxItems 1000
      */
   sameBills: number[];
+  /**
+     * All of newPrices of the receipt as the screen showed them to who confirms, in any order. Not there: a page that did not show them, so none of them holds
+     * @maxItems 200
+     */
+  seenPrices?: GoodsReceiptNewPrice[];
 }
 
 export interface GoodsReceiptVersion {
