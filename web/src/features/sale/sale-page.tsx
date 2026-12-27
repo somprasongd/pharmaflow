@@ -1,6 +1,5 @@
 import { X } from 'lucide-react'
 import { useRef } from 'react'
-import { addProduct } from '@/local/cart'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
@@ -21,7 +20,7 @@ export function SalePage(props: SaleInput) {
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
-  useScans(search, sale.takeScan, sale.miss)
+  useScans(search, sale.takeScan)
 
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0
@@ -32,20 +31,13 @@ export function SalePage(props: SaleInput) {
         <SaleSearch
           {...sale} input={search} onCode={sale.take}
           onPick={({ product }, quantity) => {
-            const offer = sale.offerOf(product, quantity)
             goBack()
             // Without a unit the cart refuses it, and says so.
-            sale.add(product, offer?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
+            sale.add(product, sale.offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
           }}
         />
         {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(place, quantity) => { keepFocus(); sale.close(trouble.id); sale.add(place.product, place.unit, quantity) }} />)}</div>}
-        <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 empty:hidden">
-          {said && <><span className="min-w-0 font-semibold wrap-anywhere">{said.text}</span>{said.undo && <Button variant="outline" size="sm" onClick={() => {
-            const { productId, unitId, quantity } = said.undo!
-            keepFocus()
-            sale.run(sale.nameOf(productId), (its, now) => addProduct(its, now, productId, unitId, quantity), (did) => ({ text: `เอา ${sale.nameOf(productId)} กลับมาแล้ว`, line: did.into ?? did.cart.lines.find((l) => l.productId === productId && l.unitId === unitId)?.key ?? null }), productId)
-          }}>เอากลับ</Button>}</>}
-        </div>
+        <p role="status" className="shrink-0 font-semibold wrap-anywhere empty:hidden">{said?.text}</p>
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} onDone={goBack} onRemove={keepFocus} /></div>
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">

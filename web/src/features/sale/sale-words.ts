@@ -1,5 +1,5 @@
 import type { ShopPrice } from '@pharmaflow/rules'
-import type { Cleared, Refusal } from '@/local/cart'
+import type { Refusal } from '@/local/cart'
 import type { Hit, Near, Place, SaleProduct } from '@/local/products'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
@@ -32,9 +32,6 @@ export const refusals: Record<Refusal, string> = {
   day_wrong: 'วันบนกล่องใช้ไม่ได้',
   changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
 }
-
-const cleared: Record<Cleared['what'], string> = { given: 'ราคาหรือส่วนลดของบรรทัด', picked: 'Lot ที่เลือกไว้', newLotExpiresOn: 'วันหมดอายุบนกล่อง', discount: 'ส่วนลดท้ายบิล' }
-export const clearedWords = (all: readonly Cleared[]) => `${all.map(({ what }) => cleared[what]).join(' · ')} ถูกล้าง เพราะตะกร้าเปลี่ยน`
 
 /** What PricedLine and the line of a bill have in common. */
 type Priced = { totalSatang: number; priceSatang: number; per: ShopPrice['minQty']; from: string } | { totalSatang: null }

@@ -3,8 +3,6 @@ import { useState } from 'react'
 import { SalePage } from '@/features/sale/sale-page'
 import type { SaleInput } from '@/features/sale/use-sale'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
-import { Button } from '@/ui/button'
-import { ConfirmDialog } from '@/ui/confirm-dialog'
 
 // The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products.
 
@@ -35,24 +33,12 @@ export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].ma
 export const people = [1, 2].map((id) => ({ id, seesCost: false, ceiling: 0, sellerPinAt: null }))
 export const staffName = (id: number) => ['', 'คนขายสมมติ', 'เจ้าของสมมติ'][id] ?? null
 
-/** The clock of the device, that stands still. off: what is wrong with it. */
-export const clockWith = (off: ReturnType<SaleInput['clock']['off']> = null): SaleInput['clock'] => ({ now: () => ({ at: Date.UTC(2026, 11, 24, 8), today: '2026-12-24' }), off: () => off })
-const clock = clockWith()
+/** The clock of the device, that stands still. */
+export const clock: SaleInput['clock'] = { now: () => ({ at: Date.UTC(2026, 11, 24, 8), today: '2026-12-24' }) }
 
 const many = (count: number) => Array.from({ length: Math.max(0, count - goods.length) }, (_, i) => thing(i + 100, `Demo Item ${i + 100} (สมมติ)`, { genericName: `fakecillin ${i % 50}`, nameTh: `ของสมมติ ${i + 100}` }))
 
 export function SaleSample({ count }: { count: number }) {
   const [set] = useState(() => { const rest = many(count); return setOf([...goods, ...rest], [...setOf().lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
-  const [who, setWho] = useState(0)
-  const [isOpen, setIsOpen] = useState(false)
-  return (
-    <div className="flex h-dvh flex-col">
-      <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-border p-2">
-        <Button size="sm" variant="outline" onClick={() => setWho(1 - who)}>เปลี่ยนคน</Button>
-        <Button size="sm" variant="outline" onClick={() => setIsOpen(true)}>เปิดกล่อง</Button>
-      </div>
-      <main className="min-h-0 flex-1"><SalePage set={set} shop={shop} person={people[who]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
-      {isOpen && <ConfirmDialog title="กล่องตัวอย่าง" confirm="ปิด" onConfirm={async () => setIsOpen(false)} onCancel={() => setIsOpen(false)} />}
-    </div>
-  )
+  return <main className="h-dvh"><SalePage set={set} shop={shop} person={people[0]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
 }

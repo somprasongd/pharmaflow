@@ -24,10 +24,8 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
   const { priced, taken } = result.checked
   const name = sale.nameOf(productId)
   const product = around.products.get(productId)
-  // What the device does not have any more is still in what was seen.
-  const seen = sale.cart.seen.find((each) => each.productId === productId)?.units ?? []
   const units = (product?.units ?? []).filter(({ id, retiredAt }) => id === unitId || retiredAt === null || retiredAt > around.at)
-  const unit = units.find(({ id }) => id === unitId) ?? seen.find(({ id }) => id === unitId)
+  const unit = units.find(({ id }) => id === unitId)
   const unitName = unit?.name ?? `หน่วย${UNKNOWN}`
   const base = product?.units.find(({ factor }) => factor === 1)?.name ?? 'หน่วยฐาน'
   const charged = priced?.lines[i]
@@ -39,7 +37,7 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
 
   const remove = () => {
     onRemove()
-    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว`, line: null, undo: { productId, unitId, quantity } }))
+    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว`, line: null }))
   }
   /** From the cart as it is then: two presses may come before the page is drawn again. */
   const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by))

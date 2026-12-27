@@ -14,9 +14,8 @@ function put(field: HTMLInputElement, text: string) {
 
 /**
  * Every scan on the page, wherever the focus is. onScan gets its keys, and what somebody had typed in the search before, which is empty now.
- * onMissed: a dialog was open, so nothing took it. In a field of the dialog it stands where everybody sees it.
  */
-export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (keys: string, before: string) => void, onMissed: (keys: string) => void) {
+export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (keys: string, before: string) => void) {
   const run = useRef<Run>(undefined)
   useEffect(() => {
     // On the document, before any field or button gets the key.
@@ -30,13 +29,6 @@ export function useScans(search: RefObject<HTMLInputElement | null>, onScan: (ke
       // A scanner must not press a button, whatever it read. For the fields of the page: useScanGuard.
       if (!field) event.preventDefault()
       const isCode = readEntry(last.text, true).is !== 'words'
-      const dialog = document.querySelector('[role=dialog]')
-      if (dialog) {
-        if (!isCode || (field && dialog.contains(field))) return
-        // The focus may still be behind the dialog.
-        if (field) { event.preventDefault(); event.stopPropagation(); put(field, last.before) }
-        return onMissed(last.text)
-      }
       const isInSearch = last.target === search.current
       // Words that came this fast stay in the search. Anywhere else they are what is left of a code.
       if (!isCode && (isInSearch || last.text.length < 4)) return

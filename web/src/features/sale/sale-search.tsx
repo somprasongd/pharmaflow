@@ -36,10 +36,15 @@ export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }
   const shown = typed && last
   const entry = useMemo(() => entryOf(catalogue, shown), [catalogue, shown])
   const found = useMemo(() => (entry.is === 'words' && entry.words ? catalogue.search(entry.words, most) : null), [catalogue, entry])
-  const hits = found?.hits ?? []
-  const [moved, setMoved] = useState<{ on: typeof found; to: number }>()
-  // One that is only near may be another drug, so nobody gets it without going there.
-  const at = moved && moved.on === found ? moved.to : hits[0]?.nearBecause.length === 0 ? 0 : -1
+  // As the list was when the word came. New data for the same word neither moves the rows nor chooses another product.
+  const [list, setList] = useState<{ word: string; order: readonly number[]; chosen?: number }>({ word: '', order: [] })
+  if (list.word !== shown) {
+    // One that is only near may be another drug, so nobody gets it without going there. The others come first.
+    setList({ word: shown, order: found?.hits.map(({ product }) => product.id) ?? [], chosen: found?.hits.find(({ nearBecause }) => !nearBecause.length)?.product.id })
+  }
+  const place = ({ product }: Hit) => (list.order.includes(product.id) ? list.order.indexOf(product.id) : most)
+  const hits = (found?.hits ?? []).toSorted((a, b) => place(a) - place(b))
+  const at = hits.findIndex(({ product }) => product.id === list.chosen)
   const quantity = entry.is === 'wrong_quantity' ? null : entry.quantity
 
   const pick = (hit: Hit, count: number) => { setTyped(''); onPick(hit, count) }
@@ -50,7 +55,7 @@ export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }
       event.preventDefault()
       if (!hits.length) return
       const to = Math.max(0, Math.min(hits.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))
-      setMoved({ on: found, to })
+      setList({ ...list, chosen: hits[to]!.product.id })
       document.getElementById(`${id}${to}`)?.scrollIntoView({ block: 'nearest' })
     }
     if (event.key !== 'Enter') return
@@ -66,7 +71,7 @@ export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }
 
   const status = entry.is === 'wrong_quantity' ? 'จำนวนหน้า * ต้องเป็น 1 ถึง 9,999' : entry.is === 'code' ? `กด Enter เพื่อใส่ Barcode ${entry.code}`
     : !found ? 'ยิงหรือพิมพ์ชื่อสินค้าต่อ' : found.isTooLong ? 'คำค้นยาวเกินไป' : !hits.length ? `ไม่มี "${entry.words}" ในสินค้าของร้าน`
-      : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? ' มีแต่ผลใกล้เคียง กดลูกศรลงเพื่อเลือก' : ''}`
+      : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? `${hits[0]!.nearBecause.length ? ' มีแต่ผลใกล้เคียง' : ''} กดลูกศรลงเพื่อเลือก` : ''}`
   return (
     <div className="flex min-h-0 flex-col gap-1 *:shrink-0">
       <FieldLabel htmlFor={id}>ค้นหาหรือยิง Barcode</FieldLabel>

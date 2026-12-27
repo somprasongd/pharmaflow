@@ -7,7 +7,7 @@ import { readEntry, type Entry } from '@/local/entry'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet } from '@/local/sale-data'
 import { productName, UNKNOWN } from '@/ui/unknown'
-import { clearedWords, refusals, whyNot } from './sale-words'
+import { refusals, whyNot } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -17,22 +17,18 @@ export interface SaleInput {
   /** Who is at this device now, with their rights. */
   person: Around['person']
   /** One for the whole program, which hears from the server. */
-  clock: Pick<ReturnType<typeof saleClock>, 'now' | 'off'>
+  clock: Pick<ReturnType<typeof saleClock>, 'now'>
   /** For a new bill. No other bill has it. */
   billId: string
-  /** A bill that was kept, as when the screen was locked. Only read at the start. */
-  kept?: Cart | null
-  /** With every new cart, to keep it. */
-  onCart?: (cart: Cart) => void
   staffName: (id: number) => string | null
 }
 
 /** What was put in, taken out or put together last. key: its line. */
-interface Said { text: string; line: number | null; undo?: { productId: number; unitId: number; quantity: number } }
+interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { places: readonly Place[]; quantity: number } }
 type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products'>
-interface State { cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number; /** Also of what this device does not have any more. */ names: ReadonlyMap<number, string> }
+interface State { cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number }
 
 const tell = (state: State, trouble: Omit<Trouble, 'id'>): State => ({ ...state, nextId: state.nextId + 1, troubles: [{ ...trouble, id: state.nextId }, ...state.troubles] })
 
@@ -42,49 +38,55 @@ const withLotsOf = <Its extends Around>(its: Its, { lines }: Cart, adds: number[
 
 /** The lots that are shown now are seen, so that it is told when they get worse. A bill with nothing in it is anybody's. */
 function settle(now: State, its: Now): State {
-  const known = now.cart.lines.flatMap(({ productId }) => { const product = its.products.get(productId); return product ? [[productId, productName(product)] as const] : [] })
-  const isNew = known.some(([id, name]) => now.names.get(id) !== name)
   const next = !now.cart.lines.length && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : checkCart(now.cart, withLotsOf(its, now.cart)).cart
-  return next === now.cart && !isNew ? now : { ...now, cart: next, names: isNew ? new Map([...now.names, ...known]) : now.names }
+  return next === now.cart ? now : { ...now, cart: next }
 }
 
-export function useSale({ set, shop, person, clock, billId, kept, onCart }: SaleInput) {
-  const look = () => ({ ...clock.now(), off: clock.off() })
+export function useSale({ set, shop, person, clock, billId }: SaleInput) {
+  const look = () => ({ ...clock.now(), set })
   const [time, setTime] = useState(look)
+  // New data never counts with an older time.
+  if (time.set !== set) setTime(look())
   const day = useMemo(() => onDay(set, time.today), [set, time.today])
   const catalogue = useMemo(() => catalogueOf(day.products.values()), [day])
   const around = useMemo((): Now => ({ ...day, ...shop, person, at: time.at, isOnCredit: false }), [day, shop, person, time.at])
   // One after the other, each with the cart of the one before, also when two scans come before the page is drawn again.
   const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, (): State =>
-    settle({ cart: kept ?? newCart(billId, around), said: null, troubles: [], nextId: 1, names: new Map() }, around))
-  const { cart, names } = state
+    settle({ cart: newCart(billId, around), said: null, troubles: [], nextId: 1 }, around))
+  const { cart } = state
 
   useEffect(() => act((now) => settle(now, around)), [around])
-  const keep = useEffectEvent((its: Cart) => onCart?.(its))
-  useEffect(() => keep(cart), [cart])
+  const lookAgain = useEffectEvent(() => setTime(look()))
+  // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
+  useEffect(() => {
+    const again = () => lookAgain()
+    const timer = setInterval(again, 15_000)
+    document.addEventListener('visibilitychange', again)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again) }
+  }, [])
 
-  /** what: for the refusal, such as the name of the product. said: of the cart after it. adds: the product that comes in. */
-  function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number) {
+  /** what: for the refusal, such as the name of the product. said: of the cart after it. adds: the product that comes in. note: to be told either way. */
+  function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number, note = '') {
     // A price may have begun since the page looked last.
     const now = look()
     const its = { ...around, at: now.at, today: now.today }
     setTime(now)
     act((before) => {
       const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
-      if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: what })
-      const after = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
-      return did.cleared.length ? tell(after, { kind: 'warn', title: clearedWords(did.cleared), text: what }) : after
+      if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
+      const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
+      return note ? tell(next, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : next
     })
   }
 
-  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? productName(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
+  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? productName(product) : `สินค้าเลข ${productId} ชื่อ${UNKNOWN}` }
 
-  function add(product: Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText'>, unit: { id: number; name: string }, quantity: number) {
+  function add(product: Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText'>, unit: { id: number; name: string }, quantity: number, note?: string) {
     const what = `${productName(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
     run(what, (its, now) => addProduct(its, now, product.id, unit.id, quantity), (did, before) => {
       const line = did.cart.lines.find((l) => l !== before.lines.find(({ key }) => key === l.key))
       return { text: `ใส่ ${what}${line && line.quantity !== quantity ? ` · ในบิลเป็น ${line.quantity.toLocaleString('en-US')} ${unit.name}` : ''}`, line: line?.key ?? null }
-    }, product.id)
+    }, product.id, note)
   }
 
   /** unused: what somebody typed before a scan, and nobody can tell what for. */
@@ -98,8 +100,7 @@ export function useSale({ set, shop, person, clock, billId, kept, onCart }: Sale
     if (scanned.is === 'choose') return warn({ kind: 'warn', title: 'Barcode นี้มีหลายรายการ เลือกให้ตรงกับของในมือ', choices: { places: scanned.places, quantity } })
     const { product, unit, because } = scanned.place
     if (scanned.is === 'refused') return warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${productName(product)} (${unit.name})`, text: whyNot(product, because) })
-    add(product, unit, quantity)
-    if (note) warn({ kind: 'warn', title: `ใส่ ${productName(product)} จำนวน ${quantity.toLocaleString('en-US')}` })
+    add(product, unit, quantity, note)
   }
 
   /** What a product costs that somebody found by its name: in its smallest unit that has a price. The seller changes it in the cart. */
@@ -111,16 +112,14 @@ export function useSale({ set, shop, person, clock, billId, kept, onCart }: Sale
   }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
-  const miss = (keys: string) => act((now) => tell(now, { kind: 'warn', title: `ยิง ${keys} ขณะมีกล่องเปิดอยู่`, text: 'ยังไม่ได้ใส่ในบิล ปิดกล่องแล้วยิงใหม่' }))
   const result = useMemo(() => checkCart(cart, withLotsOf(around, cart)), [cart, around])
   /** keys: of a scanner. before: what stood in the search. */
   function takeScan(keys: string, before: string) {
     const whole = readEntry(before + keys, true)
     // A quantity that waits there is for what comes next, wherever the focus is. Or the scanner stopped for a moment in the middle.
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
-    if (isWhole) take(whole)
-    else take(readEntry(keys, true), before.trim())
+    take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, around, catalogue, off: time.off, result, run, add, take, takeScan, offerOf, nameOf, close, miss }
+  return { ...state, around, catalogue, result, run, add, take, takeScan, offerOf, nameOf, close }
 }
 export type Sale = ReturnType<typeof useSale>
