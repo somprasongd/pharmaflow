@@ -77,6 +77,10 @@ test.each([
   expect([new Set(of(false)), new Set(of(true)), hits.length]).toEqual([new Set(same), new Set(near), same.length + near.length])
 })
 
+test.each([['1/2 mg', '2 mg', true], ['1-1/2 mg', '1/2 mg', true], ['1/2 mg', '1/2 mg', false], ['5/160 mg', '160 mg', false]])('POS-01/S6 the strength %s for %s is near: %s', (strengthText, typed, isNear) => {
+  expect(catalogueOf([product('Sham', { strengthText })]).search(`sham ${typed}`).hits).toMatchObject([{ isNear }])
+})
+
 test.each([
   [{ sellable: 3, expired: 2, keptApart: 1 }, 'in', true, true], [{ sellable: 0, expired: 0, keptApart: 0 }, 'out', false, false],
   [{ sellable: 0, expired: 2, keptApart: 0 }, 'out', true, false], [{ sellable: 0, expired: 0, keptApart: 1 }, 'out', false, true], [null, 'unknown', null, null],

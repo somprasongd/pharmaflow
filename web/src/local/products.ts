@@ -97,12 +97,16 @@ function isLike(text: string, word: string) {
 
 interface Indexed { product: SaleProduct; name: string; text: string; strength: string }
 
+/** 1/2 mg is not 2 mg, and 5/160 mg is two strengths. */
+const fraction = /(?<!\d)[1-9]\/([2-9]|10)(?!\d)/
+
 /** Undefined: it is not what was typed. */
 function matchOf({ text, strength }: Indexed, words: Word[]): 'same' | 'near' | undefined {
   let isNamed = false
   let isNear = false
   for (const { text: word, whole, unit } of words) {
-    if (whole ? whole.test(text) : text.includes(word)) isNamed ||= unit === undefined
+    if (unit !== undefined && fraction.test(strength) && strength !== word) isNear = true
+    else if (whole ? whole.test(text) : text.includes(word)) isNamed ||= unit === undefined
     else if (unit !== undefined) {
       // Another strength is another drug. Without one, or in other units, nobody can tell.
       if (unit ? [...strength.matchAll(/\d([a-z%]+)/g)].some(([, its]) => its === unit) : /\d/.test(strength)) return undefined
