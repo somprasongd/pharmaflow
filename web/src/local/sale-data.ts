@@ -35,8 +35,9 @@ export interface SaleSet extends SetInfo { products: readonly ProductInShop[]; l
 /** Only what is new or not the same any more since the position from. The settings are always all there. */
 export interface SaleChange extends SaleSet { from: number; goneProducts: readonly number[]; goneLots: readonly number[] }
 
-/** Has numbers and the name of the product, and never what was there instead. where: such as .units.0.prices.1.satang */
-export interface Wrong { what: 'set' | 'product' | 'lot'; id: number | null; name: string | null; because: 'not_right' | 'twice' | 'no_such_product'; where: string }
+/** Has numbers and the name of the product, and never what was there instead. where: such as .units.0.prices.1.satang. not_all: it is
+ *  not as many as the server said. */
+export interface Wrong { what: 'set' | 'product' | 'lot'; id: number | null; name: string | null; because: 'not_right' | 'twice' | 'no_such_product' | 'not_all'; where: string }
 
 class NotRight extends Error {
   constructor(readonly where: string) { super('not right') }
@@ -91,7 +92,11 @@ export function timed(x: unknown): unknown {
   if (!isObject(x)) return x
   return Object.fromEntries(Object.entries(x).map(([name, value]) => [name, names.has(name) && typeof value === 'string' ? timeOf(value) : timed(value)]))
 }
-const timeOf = (said: string) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(said) ? Date.parse(said) : NaN)
+function timeOf(said: string) {
+  const [parsed, day] = [/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(said) ? Date.parse(said) : NaN, said.slice(0, 10)]
+  // A browser reads 30 February as 2 March.
+  return !Number.isNaN(parsed) && new Date(day).toISOString().startsWith(day) ? parsed : NaN
+}
 
 export type Checked<T> = { data: T; wrong: null } | { data: null; wrong: Wrong[] }
 
@@ -99,6 +104,16 @@ export type Checked<T> = { data: T; wrong: null } | { data: null; wrong: Wrong[]
 export function readSet(x: unknown): Checked<SaleSet> {
   const checked = readAll(x, fields({ ...info, products: anything, lots: anything }))
   return checked.data ? together(checked.data) : checked
+}
+/** What GET /api/sale-set sent, as it came. A set that lost something on the way is not taken for all of it. */
+export function readSent(x: unknown): Checked<SaleSet> {
+  const checked = readSet(timed(x))
+  if (!checked.data) return checked
+  const { productCount, lotCount } = x as Record<string, unknown>
+  const wrong: Wrong[] = []
+  if (productCount !== checked.data.products.length) wrong.push({ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' })
+  if (lotCount !== checked.data.lots.length) wrong.push({ what: 'set', id: null, name: null, because: 'not_all', where: '.lotCount' })
+  return wrong.length ? { data: null, wrong } : checked
 }
 /** Whether it fits what is kept is only known together with that. */
 export const readChange = (x: unknown): Checked<SaleChange> =>

@@ -1,21 +1,26 @@
 import Dexie from 'dexie'
-import { formKey, readChange, readSet, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { formKey, readChange, readSent, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
 
 /** broken: something of it is gone, so all of it has to be asked for again. */
 export type Kept = ({ is: 'ready' } & SaleSet) | { is: 'none' | 'other' | 'broken' } | Failed
-/** needs_all: a change does not go on from what is here. other_till: this browser is not that device any more. older: there is a later one. */
-export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'other_till' | 'older' } | { is: 'refused'; because: 'wrong'; wrong: Wrong[] } | Failed
+/** needs_all: a change does not go on from what is here. other_till: this browser is not that device any more. older: there is a later
+ *  one. unclear: another tab kept one of another epoch meanwhile, and nothing tells which is newer. Then ask again. */
+export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'other_till' | 'older' | 'unclear' } | { is: 'refused'; because: 'wrong'; wrong: Wrong[] } | Failed
 
 type Lot = SaleSet['lots'][number]
 /** With how many there have to be, so that half of it is never taken for all. */
 type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number }
 type TillRow = Till & { key: 'till' }
+type Point = Pick<SetInfo, 'epoch' | 'position' | 'serverTime'>
+/** What was here when the server was asked. */
+export interface Asked { till: Till | null; point: Point | null }
 
 const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
-const refused = (because: 'needs_all' | 'other_till' | 'older'): Saved => ({ is: 'refused', because })
+const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime
+const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
 export function saleStore({ db, inOne, onLetGo }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
@@ -34,24 +39,42 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
     return is.products === itsProducts.length && is.lots === itsLots.length ? { ...rest, products: itsProducts, lots: itsLots } : 'broken'
   }
 
+  /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and what still comes for
+   *  the one before is not kept. was: whose it was when the server was asked. Nothing is done when that is not so any more. */
+  const belongTo = (who: Till | null, was?: Till | null) => inOne('rw', mine, async (): Promise<Saved> => {
+    const now = await till()
+    if (isSame(now, who)) return { is: 'saved' }
+    if (was !== undefined && !isSame(now, was)) return refused('other_till')
+    await clear()
+    if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })
+    return { is: 'saved' }
+  })
+
   return {
-    /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and what still comes for the one before is not kept. */
-    belongTo: (who: Till | null) => inOne('rw', mine, async () => {
-      if (!isSame(await till(), who)) {
-        await clear()
-        if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })
-      }
-      return { is: 'saved' as const }
+    belongTo,
+
+    /** Before the server is asked for all of it. */
+    asking: () => inOne('r', mine, async (): Promise<Asked> => {
+      const [whose = null, kept = null] = await Promise.all([till(), info()])
+      return { till: whose, point: kept }
     }),
 
-    /** given: a SaleSet as it came. */
-    async replace(given: unknown): Promise<Saved> {
-      const { data: set, wrong } = readSet(given)
+    /** sent: what the server answered, as it came. It says whose browser this is, too. */
+    async take(sent: unknown, asked: Asked): Promise<Saved> {
+      const { data: set, wrong } = readSent(sent)
       if (!set) return { is: 'refused', because: 'wrong', wrong }
+      // By itself, so that what is there of another shop goes even when there is no room for this.
+      const belongs = await belongTo(set, asked.till)
+      if (belongs.is !== 'saved') return belongs
       return inOne('rw', mine, async (): Promise<Saved> => {
         if (!isSame(await till(), set)) return refused('other_till')
         const kept = await info()
-        if (kept?.epoch === set.epoch && set.position < kept.position) return refused('older')
+        // When nothing was kept since the server was asked, this is the newer one, whatever the numbers say: the database or its
+        // clock may have been put back. Otherwise the position says it, and with the same one the time of the server.
+        if (kept && !isSamePoint(kept, asked.point)) {
+          if (kept.epoch !== set.epoch) return refused('unclear')
+          if ((set.position - kept.position || set.serverTime - kept.serverTime) < 0) return refused('older')
+        }
         await Promise.all([products.clear(), lots.clear(), rows.where('key').notEqual('till').delete()]) // also one in another form
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
@@ -78,10 +101,10 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
       })
     },
 
-    /** who: whoever this browser is signed in as. */
-    read: (who: Till): Promise<Kept> => inOne('r', mine, async (): Promise<Kept> => {
+    /** who: whoever this browser is signed in as. A page knows its shop, and only the server says which device it is. */
+    read: (who: Pick<Till, 'shopId'> & Partial<Till>): Promise<Kept> => inOne('r', mine, async (): Promise<Kept> => {
       const is = await till()
-      if (is && !isSame(is, who)) return { is: 'other' }
+      if (is && !isSame(is, { ...is, ...who })) return { is: 'other' }
       const kept = await all()
       return typeof kept === 'string' ? { is: kept } : { is: 'ready', ...kept }
     }),
