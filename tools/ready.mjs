@@ -48,7 +48,7 @@ function size(root) {
   const files = quietly(() => git(root, ['diff', '--numstat', '--no-renames', '-z', main, 'HEAD']))?.split('\0').filter(Boolean).map((l) => l.split('\t'))
   if (!files) return 'นับไม่ได้'
   const added = files.filter(([, , f]) => !isMade(f)).reduce((sum, [n]) => sum + (Number(n) || 0), 0)
-  return `เพิ่ม ${added.toLocaleString('en')} บรรทัด ไม่นับไฟล์ที่สร้างอัตโนมัติ${added > 1000 ? ' · เตือน: เกิน 1,000 บรรทัด งานหนึ่งควรเล็กกว่านี้ (เอกสาร 11 ข้อ 2)' : ''}`
+  return `เพิ่ม ${added.toLocaleString('en')} บรรทัด ไม่นับไฟล์ที่สร้างอัตโนมัติ${added > 800 ? ' · เตือน: เกิน 800 บรรทัด ให้แบ่งงานตามเอกสาร 11 ข้อ 2' : ''}`
 }
 
 // Each line of what others wrote, so that none of it looks like a heading or a line of this file.
