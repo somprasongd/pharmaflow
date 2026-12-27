@@ -17,7 +17,7 @@ import { ProductForm } from './product-form'
 import { nameIn, useChoices, usePaused, type ProductSeen } from './queries'
 import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
-type CentralItemsProps = {
+export type CentralItemsProps = {
   mayEdit: boolean
   mayClassify: boolean
   mayPrice?: boolean
@@ -178,7 +178,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
   /** What was taken, or came of it, is not lost because one was typed. */
   function added(id: number, details: ProductDetails, asConfirmed: boolean) {
     if (picked.length === 0 && !isUnsure && step !== 'done') return onAdded(id, details, asConfirmed)
-    onProducts?.([{ id, name: details.tradeName, isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
+    onProducts?.([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
     setOwn(undefined)
     setOpened({ row: justTyped(id, details), done: { text: typedWords, asConfirmed } })
     void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
@@ -285,7 +285,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={added} />}
-        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row) => setOpened({ row })} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row, now) => { onSeen?.(opened.row.id, now); setOpened({ row }) }} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
         {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>

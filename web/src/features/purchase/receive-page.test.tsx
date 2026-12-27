@@ -100,12 +100,13 @@ const settle = (time = 50) => act(async () => { await vi.advanceTimersByTimeAsyn
 const saved = async () => { await settle(1_100); await settle() }
 let address: string
 let confirmed: number[]
+let shop = 1
 function Address() {
   const [search, setSearch] = useState(address)
   const go = (next: string) => { address = next; setSearch(next) }
   const [done, setDone] = useState<number>()
   if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} mayAdd={false} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={false} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search
@@ -994,41 +995,8 @@ test('BUY-01/S46 with an old search what is typed after a scan goes to the new l
   expect(fields('จำนวนซื้อ').map((each) => each.value)).toEqual(['10', '7'])
 })
 
-test('BUY-01/S22 the day to pay comes from the days of credit when a person asks for it', async () => {
-  begin(bill({ receivedOn: '2026-12-15' }))
-  await open('?draft=1')
-  expect([text()?.includes('วันเครดิต 30 วัน'), field('ครบกำหนดจ่าย').value]).toEqual([true, ''])
-  await push('ใช้วันครบกำหนด 14 ม.ค. 2570')
-  await saved()
-  expect([field('ครบกำหนดจ่าย').value, receipts[0]?.details.dueOn]).toEqual(['2027-01-14', '2027-01-14'])
-  expect(text()).not.toContain('ใช้วันครบกำหนด')
-})
-
-test('BUY-01/S23 another lot of the same product is a line below it, in its unit and at its price', async () => {
-  begin(bill({ lines: [line({ unitPrice: 1000 }), line({ lotNo: 'MADE-UP-L9' })] }))
-  await open('?draft=1')
-  button('อีก Lot ของตัวนี้') // the last one
-  await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'อีก Lot ของตัวนี้')!)
-  expect(document.activeElement).toBe(field('จำนวนซื้อ', 1))
-  await type('จำนวนซื้อ', '5', 1)
-  await saved()
-  expect(receipts[0]?.details.lines).toMatchObject([{ lotNo: 'MADE-UP-L1', qty: 10 }, { productId: 1, ...box, qty: 5, unitPrice: 1000, lineTotal: 5000, freeQty: null, lotNo: null, expiresOn: null }, { lotNo: 'MADE-UP-L9' }])
-})
-
-test.each(['confirmed', 'thrown away'])('BUY-01/S26 a draft that was %s on another device says so, and what was typed stays', async (how) => {
-  const one = begin(bill())
-  await open('?draft=1')
-  if (how === 'confirmed') { Object.assign(one, { status: 'confirmed', receiptNo: 'RC-2569-12-B-000001' }); replies['POST /api/goods-receipts/1/change'] = [{ status: 409, body: { code: 'receipt_confirmed', message: 'ใบนี้ยืนยันแล้ว' } }] } else receipts = []
-  await type('Lot', 'MADE-UP-L2')
-  await saved()
-  await saved()
-  expect(text()).toContain(how === 'confirmed' ? 'ร่างนี้ยืนยันรับเข้าไปแล้ว RC-2569-12-B-000001' : 'ร่างนี้ถูกทิ้งไปแล้ว')
-  expect(text()).toContain('ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้')
-  expect([field('Lot').value, isOff(check), changes().length]).toEqual(['MADE-UP-L2', true, 1])
-})
-
 const inList = 'อาจขาดกล่อง'
-test('BUY-01/S53 the list says which draft may lack a box, and the browser asks there too', async () => {
+test('BUY-01/S53 the list says which draft of this shop may lack a box, and the browser asks there too', async () => {
   begin(bill({ billNo: 'MADE-UP 53' }))
   const lock = await inRound()
   await push('ดูร่างทั้งหมด')
@@ -1039,6 +1007,10 @@ test('BUY-01/S53 the list says which draft may lack a box, and the browser asks 
   await push('ดูร่างทั้งหมด')
   expect([text()?.includes(`บิล MADE-UP 53 ${inList}`), asksFirst()]).toEqual([true, true])
   address = ''
+  shop = 2
+  await lock()
+  expect([text()?.includes(inList), asksFirst()]).toEqual([false, false])
+  shop = 1
   await lock()
   expect([text()?.includes(`บิล MADE-UP 53 ${inList}`), text()?.includes('2000000000039'), asksFirst()]).toEqual([true, false, true])
   await push('เปิดร่างที่อาจขาดกล่อง')

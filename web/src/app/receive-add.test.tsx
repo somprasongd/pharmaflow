@@ -9,7 +9,7 @@ import type { Right } from './menu'
 
 // The draft of a receipt with the pages that add a product, together as in the program. Every product and number here is made up.
 type Unit = { id: number; name: string; factor: number; barcode?: string }
-type Made = { id: number; name: string; isInShop: boolean; checkedAt: string | null; units: Unit[] }
+type Made = { id: number; name: string; isInShop: boolean; checkedAt: string | null; units: Unit[]; strength?: string }
 type Reply = { status: number; body?: unknown } | 'no answer'
 let products: Made[]
 let central: { id: number; name: string; productId: number | null }[]
@@ -25,11 +25,9 @@ function make(name: string, rest: Partial<Made> = {}) {
   return id
 }
 const cannot = (one: Made) => (one.isInShop ? [] : ['not_in_shop'])
-const inList = (one: Made) => ({ id: one.id, tradeName: one.name, nameTh: null, genericName: null, strengthText: null, kind: 'device', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: one.isInShop, cannotSellBecause: cannot(one), isChecked: !!one.checkedAt })
+const inList = (one: Made) => ({ id: one.id, tradeName: one.name, nameTh: null, genericName: null, strengthText: one.strength ?? null, kind: 'device', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: one.isInShop, cannotSellBecause: cannot(one), isChecked: !!one.checkedAt })
 const refused = (status: number, code: string, message: string): Reply => ({ status, body: { code, message } })
-
 const ok = (body: unknown): Reply => ({ status: 200, body })
-
 function answer(method: string, url: URL, body: Record<string, unknown>): Reply {
   const { pathname: path, searchParams } = url
   if (path === '/api/pending') return ok([])
@@ -120,6 +118,8 @@ const lines = () => [...document.querySelectorAll('main section h3')].map((each)
 const unknown = '2000000000039'
 const check = 'ตรวจครั้งสุดท้ายและรับเข้า'
 const isOff = (name: string) => !!buttons(name).at(-1)?.hasAttribute('data-disabled')
+/** Why the last check waits. */
+const lacking = 'มีกล่องที่ยังไม่มีบรรทัด'
 /** Copies these from the dialog that is open. */
 async function copy(...names: string[]) {
   for (const name of names) await tick(name)
@@ -234,7 +234,8 @@ test('BUY-01/S50 no answer and then the same again: one product, one line', asyn
   replies['POST /api/central-items/copy'] = [{ status: 200, body: { items: [{ id: 1, result: 'already_there', productId: 2 }] } }]
   await copy('Sommut 1')
   await push('เสร็จแล้ว')
-  expect(lines()).toHaveLength(2)
+  expect([lines().length, ...says('Sommut 1 มีบรรทัดในร่างอยู่ก่อนแล้ว', lacking)]).toEqual([2, true, true])
+  expect(document.activeElement).toBe(fields(place)[0])
 })
 
 test('BUY-01/S50 the right goes while one is added', async () => {
@@ -273,30 +274,90 @@ test.each(['locked', 'left'])('BUY-01/S52 %s while one is added: the draft may l
   await settle(1_200)
   expect(posts('/api/goods-receipts/1/change')).toHaveLength(how === 'locked' ? 0 : 1)
   if (how === 'left') await push('เปิดร่างที่อาจขาดกล่อง')
-  expect([lines().length, isOff(check), ...says('กล่อง')]).toEqual([how === 'locked' ? 1 : 2, true, true])
+  expect([lines().length, isOff(check), ...says(how === 'locked' ? 'ก่อนล็อกจอมีกล่อง' : 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')]).toEqual([how === 'locked' ? 1 : 2, true, true, true])
   await push('ดูแล้ว')
   expect(says('อาจขาดกล่อง', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')).toEqual([false, false])
 })
 
+const notSoldB = 'สาขานี้ยังไม่ได้เปิดขาย Made-up B'
+const makeB = (rest: Partial<Made> = {}) => make('Made-up B', { isInShop: false, units: [{ id: 20, name: 'เม็ด', factor: 1, barcode: '2000000000046' }, { id: 21, name: 'กล่อง', factor: 10 }], ...rest })
+async function pick(name: string) { await type(place, 'Made-up B'); await push(name) }
+async function sell() { await push('เปิดขายในสาขานี้'); await push('เปิดขายในสาขานี้') }
+
 test.each([['searched', true], ['scanned', true], ['searched', false], ['scanned', false]])('BUY-01/S56 a product that this shop does not sell yet, %s, who may open it: %s', async (how, mayEdit) => {
-  make('Made-up B', { isInShop: false, units: [{ id: 20, name: 'เม็ด', factor: 1, barcode: '2000000000046' }] })
+  makeB()
   await open(mayEdit ? editor : ['receive-goods'])
   if (how === 'scanned') await scanIn(place, '2000000000046')
   else {
     await type(place, 'Made-up')
     expect([buttons('Made-up A').length, buttons('Made-up B').length]).toEqual([1, 1]) // also next to one that is sold here
-    await type(place, 'Made-up B')
     expect([buttons('ไม่มีในร้าน').length, ...says('สาขานี้ยังไม่ได้เปิดขาย')]).toEqual([0, true])
-    await push('Made-up B')
+    await pick('Made-up B')
   }
   expect([lines().length, buttons('เปิดดูสินค้านี้').length, ...says('สาขานี้ยังไม่ได้เปิดขาย Made-up B', 'ให้เจ้าของ เภสัชกร')]).toEqual([1, mayEdit ? 1 : 0, true, !mayEdit])
   if (!mayEdit) return
   await push('เปิดดูสินค้านี้')
-  await push('เปิดขายในสาขานี้')
-  await push('เปิดขายในสาขานี้')
+  await sell()
   await push('ปิด')
   await settle()
   expect([dialogs(), lines(), ...says('สาขานี้ยังไม่ได้เปิดขาย Made-up B', 'ยังไม่ตรวจ: Made-up B')]).toEqual([0, ['1. Made-up A', '2. Made-up B'], false, true])
   expect(document.activeElement).toBe(fields('หน่วย')[1])
   expect(fields('หน่วย')[1]?.value !== '').toBe(how === 'scanned')
+})
+
+test('BUY-01/S57 only what was meant to be added gets a line, whatever else is opened from there', async () => {
+  makeB()
+  make('Made-up C', { units: [{ id: 30, name: 'เม็ด', factor: 1, barcode: unknown }] })
+  await open()
+  await pick('Made-up B')
+  await push('เปิดดูสินค้านี้')
+  await sell()
+  replies['POST /api/products/2/units/21/barcodes'] = [{ status: 409, body: { code: 'barcode_taken', message: 'ใช้อยู่แล้ว', at: { productId: 3, tradeName: 'Made-up C', unit: 'เม็ด' } } }]
+  await push('ยิงบาร์โค้ด')
+  await scanIn('บาร์โค้ด', unknown)
+  await push('เปิดดู Made-up C')
+  await push('ปิด')
+  expect([dialogs(), lines(), ...says(notSoldB, 'อยู่ในร่างแล้ว 1 ตัว', lacking)]).toEqual([0, ['1. Made-up A', '2. Made-up B'], false, true, false])
+})
+
+test.each([['scanned', 20], ['searched', null], ['scanned, and a person was faster', 21]])('BUY-01/S57 a product that has a line already gets another one for this box: %s', async (how, unitId) => {
+  makeB()
+  draft.details.lines = [{ ...line, productId: 2, unitId: 21, lotNo: 'MADE-UP-L2' }]
+  await open()
+  await (how === 'searched' ? pick('Made-up B') : scanIn(place, '2000000000046'))
+  await push('เปิดดูสินค้านี้')
+  await sell()
+  let come: (() => void) | undefined
+  if (unitId === 21) replies['GET /api/barcode'] = [new Promise<Reply>((done) => { come = () => done(answer('GET', new URL('http://shop.test/api/barcode?code=2000000000046'), {})) })]
+  await push('ปิด')
+  if (unitId === 21) await type('หน่วย', JSON.stringify([21, 'กล่อง', 10, 'เม็ด']))
+  come?.()
+  await settle(1_100)
+  expect(draft.details.lines).toMatchObject([{ unitId: 21, qty: 10, lotNo: 'MADE-UP-L2' }, { productId: 2, unitId, qty: null, lotNo: null }])
+  expect(says(notSoldB)).toEqual([false])
+})
+
+test('BUY-01/S57 without a line the warning stays, and there is no last check', async () => {
+  makeB({ strength: '5' })
+  makeB({ strength: '10', units: [] })
+  await open()
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await push('ปิด')
+  expect(says(`เลข ${unknown} ไม่มีในร้าน`, lacking)).toEqual([true, true])
+  await push('ดูแล้ว')
+  await pick('Made-up B 5')
+  await pick('Made-up B 10')
+  expect(says(`${notSoldB} 5`, `${notSoldB} 10`, lacking)).toEqual([true, true, false])
+  await push('เปิดดูสินค้านี้') // the first one that was chosen
+  await push('ปิด')
+  expect(says(`${notSoldB} 5`, `${notSoldB} 10`, lacking)).toEqual([true, true, true])
+  await push('เปิดดูสินค้านี้')
+  replies['GET /api/products/2'] = ['no answer', 'no answer']
+  await sell()
+  await push('ปิด')
+  expect([lines().length, ...says(`${notSoldB} 5`, `${notSoldB} 10`, 'ไม่ทราบว่าสาขานี้เปิดขาย Made-up B 5')]).toEqual([1, false, true, true])
+  products[1]!.isInShop = false
+  await pick('Made-up B 5')
+  expect(says(`${notSoldB} 5`, lacking)).toEqual([true, true]) // chosen again, it still has no line
 })

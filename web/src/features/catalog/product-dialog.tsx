@@ -34,9 +34,8 @@ type ProductDialogProps = {
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
   focusAfter: () => HTMLElement | true | null
-  /** Shows another product instead. */
-  onOpen: (row: ProductToSell) => void
-  /** now: the product, when it is known how it is by now. */
+  /** Shows another product instead. now: this one, when it is known how it is by now. */
+  onOpen: (row: ProductToSell, now?: ProductSeen) => void
   onClose: (now?: ProductSeen) => void
 }
 type Ask = { form: 'shop' | 'suspend' | 'confirm' } | UnitAsk
@@ -153,7 +152,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
     const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
     if (!isWanted()) return undefined
     if (answer?.status !== 200) return 'เปิดดูไม่ได้ ลองอีกครั้ง หรือยิงเลขนี้ที่ช่องค้นในหน้ารายการ'
-    onOpen(answer.data.product)
+    onOpen(answer.data.product, known())
     return undefined
   }
 
@@ -179,10 +178,11 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
     said.current?.focus()
   }
 
+  const known = () => (isSending || isStale || isFetching ? undefined : product)
   /** The server may have been slower than the list that was loaded then. */
   function onClose() {
     if (mustLook) void lookAtList()
-    leave(isStale || isFetching ? undefined : product)
+    leave(known())
   }
 
   const isStale = !isReader && (mustLook || !!error)

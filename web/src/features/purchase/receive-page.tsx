@@ -16,16 +16,16 @@ import { ReceiptList } from './receipt-list'
 import { ReceiptView } from './receipt-view'
 import { idIn, useReceipt } from './receipts-page'
 
-type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder'> & { title: string; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
+type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder'> & { title: string; /** What is remembered of a draft is for this one. */ shopId: number | undefined; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
 
 /** Who opens it may receive goods. The draft that is open stands in the address. */
-export function ReceivePage({ title, search, onSearch, onConfirmed, ...rest }: ReceivePageProps) {
+export function ReceivePage({ title, search, shopId, onSearch, onConfirmed, ...rest }: ReceivePageProps) {
   const id = idIn(search, 'draft')
   const client = useQueryClient()
   const toList = () => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onSearch('') }
   return (
     <Page title={title}>
-      {id ? <Draft key={id} id={id} {...rest} onBack={toList} onConfirmed={() => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onConfirmed(id) }} /> : <Drafts onOpen={(draft) => onSearch(`?draft=${draft}`)} />}
+      {id ? <Draft key={id} id={id} shopId={shopId} {...rest} onBack={toList} onConfirmed={() => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onConfirmed(id) }} /> : <Drafts shopId={shopId} onOpen={(draft) => onSearch(`?draft=${draft}`)} />}
     </Page>
   )
 }
@@ -34,18 +34,19 @@ export function ReceivePage({ title, search, onSearch, onConfirmed, ...rest }: R
 const today = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10)
 const nothing = (): GoodsReceiptDetails => ({ supplierId: null, billNo: null, receivedOn: today(), dueOn: null, taxMode: 'unknown', vatRate: null, billDiscount: null, billTotal: null, lines: [] })
 
-function Drafts({ onOpen }: { onOpen: (id: number) => void }) {
+function Drafts({ shopId, onOpen }: { shopId: number | undefined; onOpen: (id: number) => void }) {
   const client = useQueryClient()
   const [left] = useState(() => [...opened.get(client)?.values() ?? []].filter((work) => work.isLeft))
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ title: string; isUnsure: boolean }>()
-  const lacking = useSyncExternalStore(mayLack.subscribe, mayLack.get, mayLack.get)
+  const lacking = useSyncExternalStore(mayLack.subscribe, mayLack.get, mayLack.get).filter((each) => each.shopId === shopId)
+  const isLacking = lacking.length > 0
   // The page itself is closed or loaded again.
   useEffect(() => {
-    const ask = (event: BeforeUnloadEvent) => { if (mayLack.get().length > 0 || left.some((work) => work.isLeft)) event.preventDefault() }
+    const ask = (event: BeforeUnloadEvent) => { if (isLacking || left.some((work) => work.isLeft)) event.preventDefault() }
     addEventListener('beforeunload', ask)
     return () => removeEventListener('beforeunload', ask)
-  }, [left])
+  }, [left, isLacking])
   /** Somebody went to another page, or to another draft. */
   const isGone = useRef(false)
   useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
@@ -74,7 +75,7 @@ function Drafts({ onOpen }: { onOpen: (id: number) => void }) {
       <div><Button busy={busy} onClick={() => void start()}><Plus className="size-5" />เริ่มรับเข้าใบใหม่</Button></div>
       {said && <Notice kind={said.isUnsure ? 'unknown' : 'block'} title={said.title}>{said.isUnsure ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ กดอีกครั้งได้ จะได้ใบเดียว' : 'ลองอีกครั้ง'}</Notice>}
       {left.map((work) => <Left key={work.view.seen.id} work={work} onOpen={onOpen} />)}
-      {lacking.map((id) => <Lacking key={id} id={id} onOpen={onOpen} />)}
+      {lacking.map(({ id }) => <Lacking key={id} id={id} onOpen={onOpen} />)}
       <ReceiptList label="ร่างที่ยังไม่ได้รับเข้า" status="draft" empty="ไม่มีร่างค้างอยู่" onOpen={onOpen} />
     </>
   )
@@ -107,22 +108,23 @@ function newKey() {
 /** The drafts that were open. They go with the client, so with the lock of the screen. */
 const opened = new WeakMap<QueryClient, Map<number, OpenDraft>>()
 
-function Draft({ id, ...rest }: EditorProps & { id: number }) {
+type DraftProps = EditorProps & { id: number; shopId: number | undefined }
+function Draft({ id, shopId, ...rest }: DraftProps) {
   const client = useQueryClient()
   const [all] = useState(() => opened.get(client) ?? new Map<number, OpenDraft>())
   opened.set(client, all)
   const [kept] = useState(() => { const one = all.get(id); return one?.isKept ? one : undefined })
   const keep = useCallback((work: OpenDraft) => { all.set(id, work) }, [all, id])
   if (kept) return <ReceiptEditor work={kept} {...rest} />
-  return <Loaded id={id} onOpen={keep} {...rest} />
+  return <Loaded id={id} shopId={shopId} onOpen={keep} {...rest} />
 }
 
-function Loaded({ id, onOpen, ...rest }: EditorProps & { id: number; onOpen: (work: OpenDraft) => void }) {
+function Loaded({ id, shopId, onOpen, ...rest }: DraftProps & { onOpen: (work: OpenDraft) => void }) {
   const { onBack, onConfirmed } = rest
   const { data, error, isFetching, refetch } = useReceipt(id, 'edit')
   const client = useQueryClient()
   const [work, setWork] = useState<OpenDraft>()
-  if (!work && data?.status === 'draft' && !data.isMoneyHidden) setWork(new OpenDraft(data, () => isRoundOver(client)))
+  if (!work && data?.status === 'draft' && !data.isMoneyHidden) setWork(new OpenDraft(data, () => isRoundOver(client), shopId))
   useEffect(() => { if (work) onOpen(work) }, [work, onOpen])
   if (work) return <ReceiptEditor work={work} {...rest} />
   return (

@@ -1,14 +1,11 @@
 import { useRef, useState } from 'react'
 import type { ProductToSell } from '@/api/api.gen.schemas'
-import { justTyped, notBound, typedWords, type AddedProduct } from './central-copy'
-import { CentralItems } from './central-items'
+import { justTyped, nameOf, notBound, typedWords, type AddedProduct } from './central-copy'
+import { CentralItems, type CentralItemsProps } from './central-items'
 import { ProductDialog, type Done } from './product-dialog'
 import type { ProductSeen } from './queries'
 
-type AddProductsProps = {
-  mayEdit: boolean
-  mayClassify: boolean
-  mayPrice: boolean
+type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'mayPrice'> & {
   /** What somebody searched for before. */
   q?: string
   /** What somebody scanned, and no product has. Nothing binds it but a scan in the page of the product. */
@@ -17,7 +14,8 @@ type AddProductsProps = {
   product?: ProductToSell
   /** At once, and each only once. */
   onAdded: (ids: number[]) => void
-  onClose: (added: AddedProduct[]) => void
+  /** isUnsure: nobody knows whether this shop sells the product by now. */
+  onClose: (added: AddedProduct[], isUnsure: boolean) => void
   focusAfter: () => HTMLElement | true | null
 }
 
@@ -25,6 +23,7 @@ type AddProductsProps = {
 export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ...rights }: AddProductsProps) {
   const [open, setOpen] = useState<{ row: ProductToSell; done?: Done } | undefined>(product && { row: product })
   const added = useRef(new Map<number, AddedProduct>())
+  const isUnsure = useRef(false)
 
   function add(some: AddedProduct[]) {
     const ids = some.map(({ id }) => id).filter((id) => !added.current.has(id))
@@ -34,15 +33,18 @@ export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ..
   /** Somebody looked at it and may have changed it. Without now nobody knows what it is. */
   function seen(id: number, now?: ProductSeen) {
     const before = added.current.get(id)
-    if (before) add([{ id, name: now?.details.tradeName ?? before.name, isSoldHere: now && !!now.shop, isChecked: now && !!now.checkedAt }])
-    else if (product && now?.shop) add([{ id, name: now.details.tradeName, isSoldHere: true, isChecked: !!now.checkedAt }])
+    if (before) add([{ id, name: now ? nameOf(now.details) : before.name, isSoldHere: now && !!now.shop, isChecked: now && !!now.checkedAt }])
+    else if (id === product?.id) { // and no other one that was opened from there
+      isUnsure.current = !now
+      if (now?.shop) add([{ id, name: nameOf(now.details), isSoldHere: true, isChecked: !!now.checkedAt }])
+    }
   }
-  const close = () => onClose([...added.current.values()])
+  const close = () => onClose([...added.current.values()], isUnsure.current)
 
-  if (open) return <ProductDialog key={open.row.id} row={open.row} begunWith={open.done} isCurrent={false} {...rights} focusAfter={focusAfter} onOpen={(row) => setOpen({ row })} onClose={(now) => { seen(open.row.id, now); close() }} />
+  if (open) return <ProductDialog key={open.row.id} row={open.row} begunWith={open.done} isCurrent={false} {...rights} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
   return (
     <CentralItems {...rights} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onClose={close} onAdded={(id, details, asConfirmed) => {
-      add([{ id, name: details.tradeName, isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
+      add([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
       setOpen({ row: justTyped(id, details), done: { text: [typedWords, code && notBound(code)].filter(Boolean).join(' · '), asConfirmed } })
     }} />
   )

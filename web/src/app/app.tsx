@@ -18,7 +18,7 @@ import { menuFor, pageAt, type Right } from './menu'
 import { Shell } from './shell'
 
 /** person: their menu, for the bar. */
-type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode }
+type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number }
 
 export function App(props: AppProps) {
   return <AppView path={usePath()} search={useSearch()} {...props} />
@@ -35,7 +35,7 @@ export function linkTo(address: string) {
   return { href, onClick: (event: MouseEvent) => { follow(event, href) } }
 }
 
-export function AppView({ path: typed, search = '', rights, person }: AppProps & { path: string; search?: string }) {
+export function AppView({ path: typed, search = '', rights, person, shopId }: AppProps & { path: string; search?: string }) {
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
@@ -52,7 +52,7 @@ export function AppView({ path: typed, search = '', rights, person }: AppProps &
     if (path === '/') return <SystemStatus />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
-    if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} adder={adderFor(rights)} />
+    if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} adder={adderFor(rights)} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />

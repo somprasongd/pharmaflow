@@ -6,7 +6,7 @@ import { UNKNOWN } from '@/ui/unknown'
 /** The server takes no more in one request. */
 export const mostAtOnce = 50
 
-export const nameOf = ({ tradeName, strengthText }: CentralItem) => [tradeName, strengthText].filter(Boolean).join(' ')
+export const nameOf = ({ tradeName, strengthText }: Pick<CentralItem, 'tradeName' | 'strengthText'>) => [tradeName, strengthText].filter(Boolean).join(' ')
 /** What the warnings cannot do with it. Whoever copies it has to know that before. */
 const cannotCheck: Partial<Record<CentralItem['ingredientsKnown'], string>> = { partial: 'จะตรวจคำเตือนได้ไม่ครบ', unknown: 'จะตรวจคำเตือนไม่ได้' }
 /** What to look at before it is copied. What the central data does not know is written out. */
