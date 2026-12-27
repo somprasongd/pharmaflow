@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { GoodsReceipt, GoodsReceiptShortLine } from '@/api/api.gen.schemas'
+import type { GoodsReceipt, GoodsReceiptSetPrice, GoodsReceiptShortLine } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, find, mount, press, scan } from '@/ui/testing'
 import { App } from './app'
@@ -11,6 +11,8 @@ import type { Right } from './menu'
 type Reply = { status: number; body?: unknown } | 'no answer'
 let receipts: GoodsReceipt[]
 let short: GoodsReceiptShortLine[]
+/** What the receipt set the shop asks for since. */
+let prices: GoodsReceiptSetPrice[]
 /** Instead of what the server would say, once each. after: it does it all the same. */
 let replies: Record<string, (Reply | { after: Reply } | Promise<Reply>)[]>
 let sent: { path: string; key: string | null; body: { reason?: string } }[]
@@ -36,13 +38,13 @@ function answer(method: string, url: URL, reason?: string): Reply {
   const [, id, what] = /^\/api\/goods-receipts\/(\d+)\/?(\w*)/.exec(url.pathname) ?? []
   const it = receipts.find((each) => `${each.id}` === id)
   if (it && !what) return { status: 200, body: it }
-  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices: [] } }
+  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices } }
   if (it) {
     if (!it.voided && short.length) return refuse('goods_gone', 409, { short })
     const isAgain = !!it.voided
     if (isAgain && reason && it.voided?.reason !== reason) return refuse('receipt_voided')
     if (!isAgain) Object.assign(it, { status: 'voided', voided: { ...voided, reason } })
-    if (what === 'void') return { status: 200, body: { isAgain, voided: it.voided, prices: [] } }
+    if (what === 'void') return { status: 200, body: { isAgain, voided: it.voided, prices } }
     const isNew = !it.replacedBy
     const draft = it.replacedBy ?? linkOf(replaced(it))
     return { status: 200, body: { draft: { ...draft, isNew, state: {} }, voided: it.voided, prices: [] } }
@@ -57,6 +59,7 @@ function answer(method: string, url: URL, reason?: string): Reply {
 beforeEach(() => {
   receipts = [one(1)]
   short = []
+  prices = []
   replies = {}
   sent = []
   shopRate = 700
@@ -117,7 +120,8 @@ test('BUY-05/S25 only who may adjust stock is offered to void or correct, and on
 
 test('BUY-05/S26 BUY-05/S31 BUY-05/S32 it says what leaves the stock first, needs a reason, and then shows who voided it and why', async () => {
   receipts[0]!.priceOutcomes = [{ unitId: 2, outcome: 'proposed' }]
-  replies['GET /api/goods-receipts/1/void'] = [refuse('busy', 503), { status: 200, body: { canVoid: true, short, prices: [{ productId: 1, unitId: 2 }] } }]
+  replies['GET /api/goods-receipts/1/void'] = [refuse('busy', 503)]
+  prices = [{ productId: 1, unit: box, beforeSatang: 10000, priceSatang: 12000, nowSatang: 12000 }]
   await open('/stock/receipts?receipt=1', [...both, 'price-on-receipt'])
   expect(button('ดูข้อเสนอราคาที่รอตัดสิน')).toBeDefined()
   await push('ยกเลิกใบ')
@@ -336,4 +340,59 @@ test.each(['a link', 'a page that was open'])('BUY-05/S35 a draft that came in a
   expect(main()).not.toContain('รับเข้าไปแล้ว')
   await push('เปิดใบรับ')
   expect(location.pathname + location.search).toBe('/stock/receipts?receipt=1')
+})
+
+const listed = (within: Element) => [...within.querySelectorAll('li')].map((each) => each.textContent).filter((each) => each.includes('ใบนี้ตั้ง'))
+test('BUY-05/S37 the prices that it set are there before and after: what each was, what it set and what is asked now', async () => {
+  const price = (productId: number, beforeSatang: number | null, nowSatang: number | null) => ({ productId, unit: box, beforeSatang, priceSatang: 12000, nowSatang })
+  prices = [price(1, 10000, 12000), price(2, null, 13050), { ...price(2, 900, null), unit: { ...box, unitId: 1, unitName: 'เม็ด', unitFactor: 1 } }]
+  await open('/stock/receipts?receipt=1')
+  await begin('ยกเลิกใบ')
+  const says = [
+    'Made-up 1 1 สมมติ · กล่อง (10 เม็ด): ก่อนใบนี้ 100.00 · ใบนี้ตั้ง 120.00 · ตอนนี้ 120.00', 'Made-up 2 1 สมมติ · กล่อง (10 เม็ด): ก่อนใบนี้ ยังไม่ตั้ง · ใบนี้ตั้ง 120.00 · ตอนนี้ 130.50 (เปลี่ยนหลังจากใบนี้ตั้ง)',
+    'Made-up 2 1 สมมติ · เม็ด: ก่อนใบนี้ 9.00 · ใบนี้ตั้ง 120.00 · ตอนนี้ ไม่มีราคา หรือเลิกใช้หน่วยนี้แล้ว',
+  ]
+  expect(listed(dialog()!)).toEqual(says)
+  await push(voidIt)
+  expect(dialog()).toBeNull()
+  expect(listed(find('main'))).toEqual(says)
+})
+
+test('BUY-05/S40 nothing can be sent before the products have their names', async () => {
+  replies['GET /api/products-to-receive'] = [refuse('busy', 503), refuse('busy', 503)]
+  await open('/stock/receipts?receipt=1')
+  await push('ยกเลิกใบ')
+  expect([dialog()?.textContent.includes('โหลดชื่อสินค้าไม่ได้'), button(voidIt)]).toEqual([true, undefined])
+  await push('ลองใหม่')
+  expect(dialog()?.textContent).toContain('1. Made-up 1 1 สมมติ')
+  expect(button(voidIt)).toBeDefined()
+})
+
+test('BUY-05/S41 the page of a receipt follows the right to see costs at once, and what was typed stays', async () => {
+  const now = await open('/stock/receipts?receipt=1', [...both, 'view-cost'])
+  expect(main()).toContain('987.00')
+  await begin('ยกเลิกใบ')
+  const late: { come?: (reply: Reply) => void } = {}
+  replies['GET /api/goods-receipts/1'] = [new Promise<Reply>((done) => { late.come = done })]
+  await now(both)
+  expect(document.body.textContent).not.toContain('987')
+  expect(main()).toContain('ไม่แสดงราคา')
+  late.come?.({ status: 200, body: { ...receipts[0], isMoneyHidden: true } })
+  await settle()
+  expect(document.body.textContent).not.toContain('987')
+  expect(why().value).toBe('คีย์ผิด')
+  await now([...both, 'view-cost'])
+  expect(main()).toContain('987.00')
+})
+
+test('BUY-05/S42 whoever may not go on with a draft in place of a receipt is told what is known, and not who saved it last', async () => {
+  receipts = [one(1, { status: 'voided', voided })]
+  const draft = replaced(receipts[0]!)
+  await open('/stock/receive?draft=2')
+  draft.isMoneyHidden = true
+  replies['POST /api/goods-receipts/2/change'] = [refuse('receipt_of_other', 403)]
+  await choose([...document.querySelectorAll('input')].find(({ value }) => value === 'MADE-UP 1')!, 'MADE-UP 9')
+  await act(async () => { await new Promise((done) => setTimeout(done, 1_200)) })
+  expect(main()).toContain('มีคนอื่นคีย์ร่างนี้หรือใบเดิม')
+  expect(main()).not.toContain('บันทึกร่างนี้ล่าสุด')
 })

@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import type { GoodsReceipt, GoodsReceiptLink, GoodsReceiptStatus } from '@/api/api.gen.schemas'
-import { getGetGoodsReceiptQueryKey } from '@/api/purchase'
+import type { GoodsReceipt, GoodsReceiptLink, GoodsReceiptSetPrice, GoodsReceiptStatus } from '@/api/api.gen.schemas'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { CheckboxField, RadioField } from '@/ui/form-fields'
@@ -10,8 +9,8 @@ import { Page } from '@/ui/page'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { voidedText } from './receipt-draft'
 import { ReceiptList } from './receipt-list'
-import { ReceiptView, useReceipt, type LotEditor } from './receipt-view'
-import { VoidReceipt, type VoidCame } from './void-receipt'
+import { receiptKey, ReceiptView, useProducts, useReceipt, type LotEditor } from './receipt-view'
+import { SetPrices, VoidReceipt, type VoidCame } from './void-receipt'
 
 /** The number of a receipt in the address. Anybody can type one there. */
 export const idIn = (search: string, name: string) => { const typed = new URLSearchParams(search).get(name) ?? ''; return /^[1-9]\d{0,14}$/.test(typed) ? Number(typed) : undefined }
@@ -22,6 +21,8 @@ type ReceiptsPageProps = {
   mayReceive: boolean
   /** May take goods out of stock again. */
   mayVoid?: boolean
+  /** What is loaded is for who has this right, or has not. */
+  seesCosts?: boolean
   search: string
   onSearch: (search: string) => void
   /** Opens the new prices that wait for a decision. Not there: this person may not decide. */
@@ -55,23 +56,27 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch, ...rest }: R
 
 const says = { draft: 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า', confirmed: 'รับเข้าแล้ว ดูได้อย่างเดียว', voided: 'ใบนี้ถูกยกเลิกแล้ว ของออกจากสต็อกแล้ว ดูได้อย่างเดียว' }
 
-type OneProps = { id: number; onBack: () => void; onOpen: (id: number) => void } & Pick<ReceiptsPageProps, 'mayVoid' | 'onDecide' | 'onDraft' | 'lotEditor'>
-function One({ id, onBack, onOpen, mayVoid = false, onDecide, onDraft = onOpen, lotEditor }: OneProps) {
+type OneProps = { id: number; onBack: () => void; onOpen: (id: number) => void } & Pick<ReceiptsPageProps, 'mayVoid' | 'seesCosts' | 'onDecide' | 'onDraft' | 'lotEditor'>
+function One({ id, onBack, onOpen, mayVoid = false, seesCosts, onDecide, onDraft = onOpen, lotEditor }: OneProps) {
   const client = useQueryClient()
-  const { data, error, isFetching, refetch } = useReceipt(id, 'read')
+  const { data, error, isFetching, refetch } = useReceipt(id, 'read', true, seesCosts)
   const [asking, setAsking] = useState<'void' | 'correct'>()
   const [said, setSaid] = useState<string>()
+  /** What the receipt that was voided just now had set. Later the server says it no more. */
+  const [prices, setPrices] = useState<GoodsReceiptSetPrice[]>([])
+  const { nameOf } = useProducts(data?.details.lines.map(({ productId }) => productId) ?? [])
   const place = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(place)
   const key = useRef<string>(undefined)
   const [wasLost, setWasLost] = useState(false)
   const ask = (what: typeof asking) => { keepFocus(); setSaid(undefined); setAsking(what) }
-  function close({ said: what, now, isLost }: VoidCame) {
+  function close({ said: what, now, isLost, prices: set = [] }: VoidCame) {
+    setPrices(set)
     if (isLost) setWasLost(true)
     setAsking(undefined)
     setSaid(what)
     // It holds also when the receipt cannot be loaded again.
-    if (now) client.setQueryData<GoodsReceipt>([...getGetGoodsReceiptQueryKey(id), 'read'], (was) => was && { ...was, ...now })
+    if (now) client.setQueryData<GoodsReceipt>(receiptKey(id, 'read', seesCosts), (was) => was && { ...was, ...now })
   }
   const linked = ({ id: other, status, receiptNo }: GoodsReceiptLink, draft: string, text: string) => <Button variant="outline" onClick={() => (status === 'draft' ? onDraft(other) : onOpen(other))}>{status === 'draft' ? draft : `${text} ${receiptNo ?? ''}`}</Button>
   const isConfirmed = data?.status === 'confirmed'
@@ -86,6 +91,7 @@ function One({ id, onBack, onOpen, mayVoid = false, onDecide, onDraft = onOpen, 
         {data?.replaces && linked(data.replaces, 'เปิดใบเดิม', 'เปิดใบเดิม')}
       </div>
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
+      <SetPrices prices={prices} nameOf={nameOf} />
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดใบรับไม่ได้'}</Notice>}
       {!data && !error && <p role="status">กำลังโหลด…</p>}
       {data?.voided && <div className="flex flex-wrap items-center gap-2"><StatusBadge kind="warn">ยกเลิกแล้ว</StatusBadge><p className="min-w-0 wrap-anywhere">{voidedText(data.voided)}</p></div>}
