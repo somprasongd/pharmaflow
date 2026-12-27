@@ -1,0 +1,236 @@
+{
+  "about": [
+    "กรณีทดสอบราคาของหนึ่งบรรทัดในบิล ใช้ไฟล์เดียวกันทั้งเครื่องขายและเซิร์ฟเวอร์ กติกาอยู่ใน docs/design/02-flows-rules.md ข้อ 2 · ทุกอย่างเป็นค่าสมมติ",
+    "แต่ละกลุ่มคือสินค้าหนึ่งอย่าง (product) กับราคาที่ร้านตั้งไว้ตามลำดับที่ตั้ง (prices) แล้วลองซื้อหลายแบบ (lines)",
+    "product: kind คือประเภท เช่น food อาหาร, drug ยา, null ยังไม่ระบุ · needsPharmacist คือรอเภสัชกรยืนยัน · namedLikeDrug คือบอกว่าไม่ใช่ยาแต่ชื่อเหมือนยา · ต้องใส่ครบทั้งสามช่อง",
+    "prices: kind คือ retail ปลีก หรือ member สมาชิก · minQty คือซื้อตั้งแต่กี่หน่วย ราคาปลีกที่มากกว่า 1 คือราคาซื้อมาก · satang คือราคาเป็นสตางค์ 12000 คือ 120 บาท และ null คือเลิกใช้ราคานั้น · ใส่ 0 ไม่ได้ เพราะร้านตั้งราคา 0 ไม่ได้",
+    "prices: isTotal คือราคารวมของทั้ง minQty หน่วย ไม่ใส่คือราคาต่อหน่วย · startsAt คือเริ่มใช้เมื่อใด ไม่ใส่คือตาม startsAt ด้านล่าง · isCancelled คือยกเลิกราคาที่ตั้งล่วงหน้าของเวลานั้น",
+    "lines: quantity ซื้อกี่หน่วย · isMember เป็นสมาชิก · drugBulkPrice ร้านเปิดเรื่องราคาซื้อมากใช้กับยาหรือไม่ ไม่ใส่คือไม่รู้ · at คิดราคา ณ เวลาใด ไม่ใส่คือตาม at ด้านล่าง",
+    "want คือผลที่ต้องได้: ยอดของบรรทัดเป็นสตางค์ แล้วบอกว่ามาจากราคาปลีก (retail) ซื้อมาก (quantity) หรือสมาชิก (member) แล้วบอกราคาที่ร้านตั้งต่อกี่หน่วย เช่น 10000 for 3 คือ 3 หน่วย 100 บาท · unknown คือไม่ทราบราคา ซึ่งไม่ใช่ 0"
+  ],
+  "startsAt": "2026-01-01T00:00:00+07:00",
+  "at": "2026-06-15T10:00:00+07:00",
+  "groups": [
+    {
+      "name": "POS-02/S2 มีครบทั้งปลีก ซื้อมาก และสมาชิก",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 12000 },
+        { "kind": "retail", "minQty": 10, "satang": 11000 },
+        { "kind": "retail", "minQty": 20, "satang": 10000 },
+        { "kind": "member", "minQty": 1, "satang": 11500 }
+      ],
+      "lines": [
+        { "name": "ซื้อหนึ่ง", "quantity": 1, "want": "12000 retail, 12000 for 1" },
+        { "name": "ขาดอีกหนึ่งจะถึงขั้น", "quantity": 9, "want": "108000 retail, 12000 for 1" },
+        { "name": "ถึงขั้นแรกพอดี", "quantity": 10, "want": "110000 quantity, 11000 for 1" },
+        { "name": "ถึงขั้นที่สอง", "quantity": 20, "want": "200000 quantity, 10000 for 1" },
+        { "name": "สมาชิกซื้อน้อย", "quantity": 2, "isMember": true, "want": "23000 member, 11500 for 1" },
+        { "name": "สมาชิกซื้อถึงขั้นที่ถูกกว่า", "quantity": 10, "isMember": true, "want": "110000 quantity, 11000 for 1" },
+        { "name": "ไม่ได้ซื้อ", "quantity": 0, "want": "unknown" },
+        { "name": "จำนวนติดลบ", "quantity": -1, "want": "unknown" }
+      ]
+    },
+    {
+      "name": "POS-02/S2 ทุกราคาเท่ากัน",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "member", "minQty": 1, "satang": 5000 },
+        { "kind": "retail", "minQty": 2, "satang": 5000 },
+        { "kind": "retail", "minQty": 1, "satang": 5000 }
+      ],
+      "lines": [{ "name": "บอกว่ามาจากปลีก", "quantity": 2, "isMember": true, "want": "10000 retail, 5000 for 1" }]
+    },
+    {
+      "name": "POS-02/S2 สมาชิกเท่ากับซื้อมาก และถูกกว่าปลีก",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 6000 },
+        { "kind": "retail", "minQty": 2, "satang": 5000 },
+        { "kind": "member", "minQty": 1, "satang": 5000 }
+      ],
+      "lines": [
+        { "name": "บอกว่ามาจากสมาชิก", "quantity": 2, "isMember": true, "want": "10000 member, 5000 for 1" },
+        { "name": "ไม่ใช่สมาชิก", "quantity": 2, "want": "10000 quantity, 5000 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S2 ราคาสมาชิกหรือซื้อมากแพงกว่าปลีก",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 4000 },
+        { "kind": "retail", "minQty": 3, "satang": 4500 },
+        { "kind": "member", "minQty": 1, "satang": 4200 }
+      ],
+      "lines": [{ "name": "ใช้ปลีก", "quantity": 3, "isMember": true, "want": "12000 retail, 4000 for 1" }]
+    },
+    {
+      "name": "POS-02/S3 3 ชิ้น 100 บาท ชิ้นละ 40 บาท",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 4000 },
+        { "kind": "retail", "minQty": 3, "satang": 10000, "isTotal": true }
+      ],
+      "lines": [
+        { "name": "2 ชิ้น ยังเป็นราคาปลีก", "quantity": 2, "want": "8000 retail, 4000 for 1" },
+        { "name": "3 ชิ้น", "quantity": 3, "want": "10000 quantity, 10000 for 3" },
+        { "name": "4 ชิ้น เฉลี่ยแล้วปัดลง", "quantity": 4, "want": "13333 quantity, 10000 for 3" },
+        { "name": "5 ชิ้น เฉลี่ยแล้วปัดขึ้น", "quantity": 5, "want": "16667 quantity, 10000 for 3" },
+        { "name": "6 ชิ้น", "quantity": 6, "want": "20000 quantity, 10000 for 3" }
+      ]
+    },
+    {
+      "name": "POS-02/S3 ราคารวมเทียบกับราคาอื่นต่อหนึ่งหน่วย",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 3334 },
+        { "kind": "retail", "minQty": 3, "satang": 10000, "isTotal": true },
+        { "kind": "retail", "minQty": 4, "satang": 13330, "isTotal": true },
+        { "kind": "member", "minQty": 1, "satang": 3333 }
+      ],
+      "lines": [
+        { "name": "ถูกกว่าปลีกไม่ถึงหนึ่งสตางค์ต่อหน่วย", "quantity": 3, "want": "10000 quantity, 10000 for 3" },
+        { "name": "สมาชิกถูกกว่าราคารวม", "quantity": 3, "isMember": true, "want": "9999 member, 3333 for 1" },
+        { "name": "ขั้นถัดไปถูกกว่า และครึ่งสตางค์ปัดขึ้น", "quantity": 5, "isMember": true, "want": "16663 quantity, 13330 for 4" }
+      ]
+    },
+    {
+      "name": "POS-02/S3 สองขั้นที่เฉลี่ยแล้วเท่ากัน",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 6, "satang": 20000, "isTotal": true },
+        { "kind": "retail", "minQty": 3, "satang": 10000, "isTotal": true }
+      ],
+      "lines": [{ "name": "บอกขั้นที่จำนวนน้อยกว่า", "quantity": 6, "want": "20000 quantity, 10000 for 3" }]
+    },
+    {
+      "name": "POS-02/S4 ตั้งล่วงหน้า เลิกใช้ และยกเลิก",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 1, "satang": 1300, "startsAt": "2026-07-01T00:00:00+07:00" },
+        { "kind": "retail", "minQty": 1, "satang": 1200, "startsAt": "2026-07-01T00:00:00+07:00" },
+        { "kind": "retail", "minQty": 1, "satang": 900, "startsAt": "2026-08-01T00:00:00+07:00" },
+        { "kind": "retail", "minQty": 1, "satang": null, "isCancelled": true, "startsAt": "2026-08-01T00:00:00+07:00" },
+        { "kind": "retail", "minQty": 1, "satang": null, "startsAt": "2026-09-01T00:00:00+07:00" },
+        { "kind": "member", "minQty": 1, "satang": 800, "startsAt": "2026-10-01T00:00:00+07:00" }
+      ],
+      "lines": [
+        { "name": "ก่อนมีราคาแรก", "quantity": 1, "at": "2025-12-31T23:59:59+07:00", "want": "unknown" },
+        { "name": "ก่อนราคาใหม่เริ่มหนึ่งวินาที", "quantity": 1, "at": "2026-06-30T23:59:59+07:00", "want": "1000 retail, 1000 for 1" },
+        { "name": "วินาทีที่ราคาใหม่เริ่ม ใช้ที่ตั้งครั้งหลังสุด", "quantity": 1, "at": "2026-07-01T00:00:00+07:00", "want": "1200 retail, 1200 for 1" },
+        { "name": "ราคาล่วงหน้าที่ยกเลิกแล้วไม่ถูกใช้", "quantity": 1, "at": "2026-08-15T10:00:00+07:00", "want": "1200 retail, 1200 for 1" },
+        { "name": "เลิกใช้แล้ว ไม่กลับไปใช้ราคาเก่า", "quantity": 1, "at": "2026-09-01T00:00:00+07:00", "want": "unknown" },
+        { "name": "เหลือแต่ราคาสมาชิก คนซื้อเป็นสมาชิก", "quantity": 1, "isMember": true, "at": "2026-10-01T00:00:00+07:00", "want": "800 member, 800 for 1" },
+        { "name": "เหลือแต่ราคาสมาชิก คนซื้อไม่ใช่สมาชิก", "quantity": 1, "at": "2026-10-01T00:00:00+07:00", "want": "unknown" }
+      ]
+    },
+    {
+      "name": "POS-02/S5 ไม่มีราคาเลย",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [],
+      "lines": [{ "name": "ไม่ทราบ ไม่ใช่ 0", "quantity": 1, "isMember": true, "want": "unknown" }]
+    },
+    {
+      "name": "POS-02/S5 มีแต่ราคาซื้อมาก",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [{ "kind": "retail", "minQty": 3, "satang": 900 }],
+      "lines": [
+        { "name": "ซื้อไม่ถึงขั้น", "quantity": 2, "want": "unknown" },
+        { "name": "ซื้อถึงขั้น", "quantity": 3, "want": "2700 quantity, 900 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S5 หน่วยถูกเลิกใช้",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "unitRetiredAt": "2026-06-10T09:00:00+07:00",
+      "prices": [{ "kind": "retail", "minQty": 1, "satang": 1000 }],
+      "lines": [
+        { "name": "ก่อนเลิกใช้", "quantity": 1, "at": "2026-06-10T08:59:59+07:00", "want": "1000 retail, 1000 for 1" },
+        { "name": "ตั้งแต่วินาทีที่เลิกใช้", "quantity": 1, "at": "2026-06-10T09:00:00+07:00", "want": "unknown" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 ยา",
+      "product": { "kind": "drug", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 3, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ปิดอยู่", "quantity": 3, "isMember": true, "drugBulkPrice": false, "want": "3000 retail, 1000 for 1" },
+        { "name": "ไม่รู้ว่าเปิดหรือปิด", "quantity": 3, "isMember": true, "want": "3000 retail, 1000 for 1" },
+        { "name": "เปิดแล้ว ใช้ราคาซื้อมาก ไม่ใช้ราคาสมาชิก", "quantity": 3, "isMember": true, "drugBulkPrice": true, "want": "2400 quantity, 800 for 1" },
+        { "name": "เปิดแล้ว แต่ซื้อไม่ถึงขั้น", "quantity": 2, "isMember": true, "drugBulkPrice": true, "want": "2000 retail, 1000 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 ยาที่ไม่มีราคาปลีก",
+      "product": { "kind": "drug", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 2, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ปิดอยู่ ไม่ทราบราคา", "quantity": 2, "isMember": true, "drugBulkPrice": false, "want": "unknown" },
+        { "name": "เปิดแล้ว ใช้ราคาซื้อมาก", "quantity": 2, "isMember": true, "drugBulkPrice": true, "want": "1600 quantity, 800 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 สินค้าที่ยังไม่ระบุประเภท",
+      "product": { "kind": null, "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 3, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ปิดอยู่", "quantity": 3, "isMember": true, "drugBulkPrice": false, "want": "3000 retail, 1000 for 1" },
+        { "name": "ไม่รู้ว่าเปิดหรือปิด", "quantity": 3, "isMember": true, "want": "3000 retail, 1000 for 1" },
+        { "name": "เปิดแล้ว", "quantity": 3, "isMember": true, "drugBulkPrice": true, "want": "2400 quantity, 800 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 อาหารที่รอเภสัชกรเพราะอาจเป็นยา",
+      "product": { "kind": "food", "needsPharmacist": true, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 3, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ปิดอยู่", "quantity": 3, "isMember": true, "drugBulkPrice": false, "want": "3000 retail, 1000 for 1" },
+        { "name": "ไม่รู้ว่าเปิดหรือปิด", "quantity": 3, "isMember": true, "want": "3000 retail, 1000 for 1" },
+        { "name": "เปิดแล้ว", "quantity": 3, "isMember": true, "drugBulkPrice": true, "want": "2400 quantity, 800 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 อาหารที่ชื่อเหมือนยา",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": true },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 3, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ปิดอยู่", "quantity": 3, "isMember": true, "drugBulkPrice": false, "want": "3000 retail, 1000 for 1" },
+        { "name": "ไม่รู้ว่าเปิดหรือปิด", "quantity": 3, "isMember": true, "want": "3000 retail, 1000 for 1" },
+        { "name": "เปิดแล้ว", "quantity": 3, "isMember": true, "drugBulkPrice": true, "want": "2400 quantity, 800 for 1" }
+      ]
+    },
+    {
+      "name": "POS-02/S7 เภสัชกรยืนยันแล้วว่าไม่ใช่ยา",
+      "product": { "kind": "food", "needsPharmacist": false, "namedLikeDrug": false },
+      "prices": [
+        { "kind": "retail", "minQty": 1, "satang": 1000 },
+        { "kind": "retail", "minQty": 3, "satang": 800 },
+        { "kind": "member", "minQty": 1, "satang": 500 }
+      ],
+      "lines": [
+        { "name": "ใช้ราคาสมาชิกได้แม้ตัวเลือกของยาปิด", "quantity": 3, "isMember": true, "drugBulkPrice": false, "want": "1500 member, 500 for 1" },
+        { "name": "ใช้ราคาซื้อมากได้แม้ตัวเลือกของยาปิด", "quantity": 3, "drugBulkPrice": false, "want": "2400 quantity, 800 for 1" }
+      ]
+    }
+  ]
+}

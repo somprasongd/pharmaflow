@@ -18,6 +18,7 @@ const alsoRead = {
   'tools/gate.test.mjs': /(^|\/)exceptions_test\.go$/,
   'tools/gate-lint.test.mjs': /^(\.golangci\.yml|go\.(mod|sum)|internal\/platform\/jobs\/testdata\/.*)$/,
   'tools/gate-memory.test.mjs': /^(package-lock\.json|web\/(package\.json|vite\.config\.ts))$/,
+  'tools/gate-rules.test.mjs': /^(package-lock\.json|packages\/rules\/(\.oxlintrc|tsconfig)\.json)$/,
   'tools/merge.test.mjs': /^\.claude\/(agents\/security-reviewer\.md|skills\/review-change\/SKILL\.md)$/,
   'tools/notices.test.mjs': /^(THIRD-PARTY-NOTICES\.md|go\.(mod|sum))$/,
   'tools/prove.test.mjs': /^(package-lock|web\/tsconfig)\.json$/,
@@ -52,6 +53,9 @@ export function checks(root) {
     { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...']) },
     { name: 'ชนิดของโค้ดเว็บ', reads: web, run: () => node('web', bin('typescript', 'tsc'), '--noEmit')() },
     { name: 'lint โค้ดเว็บ', reads: web, run: () => node('web', bin('oxlint'), '--config', '.oxlintrc.json', '--deny-warnings', 'src')() },
+    // The two steps above allow what a screen may use. The rules of a sale know no screen, network, database or clock.
+    { name: 'ชนิดของกติกาขาย', reads: web, run: () => node('packages/rules', bin('typescript', 'tsc'), '--noEmit')() },
+    { name: 'lint กติกาขาย', reads: web, run: () => node('packages/rules', bin('oxlint'), '--config', '.oxlintrc.json', '--deny-warnings', 'src')() },
     // Also reads every document that DESIGN.md links to.
     { name: 'DESIGN.md', run: node('.', 'design-system/lint.mjs') },
     ...globSync('tools/*.test.mjs', { cwd: root }).sort().map((file) => file.replaceAll('\\', '/')).map((file) => ({
