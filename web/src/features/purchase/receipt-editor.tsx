@@ -12,7 +12,7 @@ import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { UNKNOWN } from '@/ui/unknown'
+import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import type { BoxSaid, OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
@@ -24,7 +24,7 @@ import { useProducts, useSupplier } from './receipt-view'
 import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
-import { hadLine, nameOf, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
+import { hadLine, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
@@ -196,8 +196,8 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
         </section>
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
-          textOf={(one) => [nameOf(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
-          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: nameOf(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
+          textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
+          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: productName(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (
