@@ -25,7 +25,7 @@ function answer(method: string, { pathname: path, searchParams }: URL, body: Par
   if (path === '/api/goods-receipts') return { receipts: searchParams.has('lotIncomplete') && !isIncomplete() ? [] : [{ id: 1, status, receiptNo: 'RC-1', supplierName: null, billNo: null, receivedOn: '2026-12-01' }] }
   if (path === '/api/goods-receipts/1') return {
     id: 1, version: 1, status, receiptNo: 'RC-1', isMoneyHidden: true, unitChanges: [], warnings: { license: 'valid', isSupplierRetired: false, sameBills: [] }, checks: { bill: none, lines: lots.map(() => none) },
-    ...(status === 'confirmed' && { lots: lots.map(({ id, version }) => ({ id, isCorrected: version > 0 })) }),
+    ...(status !== 'draft' && { lots: lots.map(({ id, version }) => ({ id, isCorrected: version > 0 })) }),
     details: { supplierId: null, billNo: null, receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: null, billTotal: null, lines: lots.map(({ productId, lotNo, madeOn, expiresOn }) => ({ productId, unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด', qty: 1, freeQty: 0, unitPrice: null, lineTotal: null, lineDiscount: null, lotNo, madeOn, expiresOn })) },
   }
   if (path === '/api/products-to-receive') return { products: [1, 2].map((id) => ({ id, tradeName: `Made-up ${id}`, strengthText: '1 สมมติ', units: [] })) }
@@ -94,6 +94,14 @@ test('STK-11/S17 a draft has nothing in stock to correct', async () => {
   await open('/stock/receipts?receipt=1', 'receive-goods')
   expect(main()).toContain('Made-up 1')
   expect(button('แก้ Lot')).toBeUndefined()
+})
+
+test('BUY-05/S11 a receipt that was voided is only to read, its lots too', async () => {
+  status = 'voided'
+  await open('/stock/receipts?receipt=1', 'receive-goods')
+  expect(main()).toContain('ใบนี้ถูกยกเลิกแล้ว')
+  expect(main()).toContain('MADE-UP 1')
+  for (const name of ['แก้ Lot', 'เติมบรรทัด']) expect(button(name)).toBeUndefined()
 })
 
 test('STK-11/S29 the page of what expires corrects a lot too, and shows what is so then', async () => {

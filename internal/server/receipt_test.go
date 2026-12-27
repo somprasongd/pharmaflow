@@ -361,3 +361,47 @@ func TestNextPriceInReceiptNeedsItsRight(t *testing.T) {
 		}
 	}
 }
+
+func TestVoidReceiptThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const one, void, reason = "/api/goods-receipts/1", "/api/goods-receipts/1/void", "สมมติ คีย์ผิดใบ"
+	const rights = "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 2, 'adjust-stock', true)"
+	send := `{"reason":"` + reason + `"}`
+	const seen = `[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","seenSatang":null,"priceSatang":7000000}]`
+	bill := strings.Replace(madeUpBill, `"lines"`, `"newPrices":`+seen+`,"lines"`, 1)
+	move := func(qty, ref int) string {
+		return fmt.Sprintf("insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', %d, 'adjust', 'stock.made_up:%d', 'x')", qty, ref)
+	}
+	for _, step := range []struct {
+		scenario, change   string
+		who                *client
+		method, path, body string
+		status             int
+		want               string
+	}{
+		{"a product", "", c.as(boss), "POST", "/api/products", madeUpDrug, 201, ""},
+		{"a draft", madeUpGoods, at(1, helper, firstKey), "POST", "/api/goods-receipts", `{"details":` + bill + `}`, 200, ""},
+		{"S2 a draft", "", at(1, boss, ""), "POST", void, send, 409, `"receipt_draft"`},
+		{"confirmed by the owner", "", at(1, boss, ""), "POST", one + "/confirm", `{"version":1,"sameBills":[],"seenPrices":` + seen + `}`, 200, `"outcome":"set"`},
+		{"S10 only receives goods", "", at(1, helper, ""), "GET", void, "", 403, `"forbidden"`},
+		{"S10 only receives goods", "", at(1, helper, ""), "POST", void, send, 403, `"forbidden"`},
+		{"S10 another shop", "", at(2, 4, ""), "GET", void, "", 404, `"receipt_not_found"`},
+		{"S10 another shop", "", at(2, 4, ""), "POST", void, send, 404, `"receipt_not_found"`},
+		{"S2 no reason", rights, at(1, helper, ""), "POST", void, `{"reason":" "}`, 422, `"field":"reason"`},
+		{"S5 S12", move(-23, 1), at(1, helper, ""), "GET", void, "", 200, `{"canVoid":false,"prices":[{"beforeSatang":null,"priceSatang":7000000,`},
+		{"S5", "", at(1, helper, ""), "POST", void, send, 409, `"short":[{"line":0,"lotNo":null,"missing":23,"productId":1,"unit":{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}}]}`},
+		{"S1 S9", move(23, 2), at(1, helper, ""), "POST", void, send, 200, `{"isAgain":false,"prices":[{"beforeSatang":null,"priceSatang":7000000,"productId":1,`},
+		{"S7 S10", "", at(1, boss, ""), "POST", void, send, 409, `สมมติ ผู้ช่วย`},
+		{"S1 S10 no cost", "", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":true`},
+		{"S1 who and why", "", at(1, helper, ""), "GET", one, "", 200, `"by":"สมมติ ผู้ช่วย","reason":"` + reason + `"}`},
+		{"S8 near expiry", "", at(1, helper, ""), "GET", "/api/expiring-lots?group=unknown", "", 200, `"lots":[]`},
+	} {
+		if _, err := owner.Exec(t.Context(), step.change); err != nil {
+			t.Fatal(err)
+		}
+		status, body := c.send(t, step.who, step.method, step.path, step.body)
+		if status != step.status || !strings.Contains(body, step.want) || money.MatchString(body) || strings.Contains(body, `"costs"`) {
+			t.Errorf("BUY-05/%s: %d %s", step.scenario, status, body)
+		}
+	}
+}

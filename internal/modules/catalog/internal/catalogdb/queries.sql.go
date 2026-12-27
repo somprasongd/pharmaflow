@@ -1230,6 +1230,24 @@ func (q *Queries) RenameUnit(ctx context.Context, arg RenameUnitParams) error {
 	return err
 }
 
+const retailAdded = `-- name: RetailAdded :one
+select p.starts_at from catalog.product_price p where p.shop_id = $1::bigint and p.product_unit_id = $2 and p.price_type = 'retail' and p.min_qty = 1 and p.created_at = $3
+`
+
+type RetailAddedParams struct {
+	Shop  int64
+	Unit  int64
+	Added pgtype.Timestamptz
+}
+
+// When the price began that a transaction added for one of a unit. created_at is when that transaction began.
+func (q *Queries) RetailAdded(ctx context.Context, arg RetailAddedParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, retailAdded, arg.Shop, arg.Unit, arg.Added)
+	var starts_at pgtype.Timestamptz
+	err := row.Scan(&starts_at)
+	return starts_at, err
+}
+
 const retireUnit = `-- name: RetireUnit :exec
 update catalog.product_unit u set retired_at = now(), retired_by = $1::bigint, updated_at = now(), updated_by = $1::bigint where u.id = $2
 `

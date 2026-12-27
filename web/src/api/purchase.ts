@@ -35,6 +35,10 @@ import type {
   GoodsReceiptStarted,
   GoodsReceiptState,
   GoodsReceiptVersion,
+  GoodsReceiptVoid,
+  GoodsReceiptVoidConflict,
+  GoodsReceiptVoidPreview,
+  GoodsReceiptVoided,
   ListGoodsReceiptsParams,
   ListPriceProposalsParams,
   ListSuppliersParams,
@@ -1816,6 +1820,253 @@ export const useAcceptGoodsReceiptLine = <TError = ProblemResponse,
       > => {
       return useMutation(getAcceptGoodsReceiptLineMutationOptions(options), queryClient);
     }
+    export type previewGoodsReceiptVoidResponse200 = {
+  data: GoodsReceiptVoidPreview
+  status: 200
+}
+
+export type previewGoodsReceiptVoidResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewGoodsReceiptVoidResponseSuccess = (previewGoodsReceiptVoidResponse200) & {
+  headers: Headers;
+};
+export type previewGoodsReceiptVoidResponseError = (previewGoodsReceiptVoidResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewGoodsReceiptVoidResponse = (previewGoodsReceiptVoidResponseSuccess | previewGoodsReceiptVoidResponseError)
+
+export const getPreviewGoodsReceiptVoidUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/void`
+}
+
+/**
+ * 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+ * @summary What voiding a confirmed receipt would do now. Nothing is saved
+ */
+export const previewGoodsReceiptVoid = async (id: number, options?: RequestInit): Promise<previewGoodsReceiptVoidResponse> => {
+
+  const res = await fetch(getPreviewGoodsReceiptVoidUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: previewGoodsReceiptVoidResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as previewGoodsReceiptVoidResponse
+}
+
+
+
+
+
+export const getPreviewGoodsReceiptVoidQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/goods-receipts/${id}/void`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, ProblemResponse>;
+    }
+
+
+export const getPreviewGoodsReceiptVoidQueryOptions = <TData = Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPreviewGoodsReceiptVoidQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>> = ({ signal }) => previewGoodsReceiptVoid(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> }
+}
+
+export type PreviewGoodsReceiptVoidQueryResult = NonNullable<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>>
+export type PreviewGoodsReceiptVoidQueryError = ProblemResponse
+
+
+/**
+ * 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+ * @summary What voiding a confirmed receipt would do now. Nothing is saved
+ */
+export function usePreviewGoodsReceiptVoid<TData = Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewGoodsReceiptVoid>>,
+          TError,
+          Awaited<ReturnType<typeof previewGoodsReceiptVoid>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> }
+/**
+ * 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+ * @summary What voiding a confirmed receipt would do now. Nothing is saved
+ */
+export function usePreviewGoodsReceiptVoid<TData = Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewGoodsReceiptVoid>>,
+          TError,
+          Awaited<ReturnType<typeof previewGoodsReceiptVoid>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> }
+/**
+ * 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+ * @summary What voiding a confirmed receipt would do now. Nothing is saved
+ */
+export function usePreviewGoodsReceiptVoid<TData = Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> }
+/**
+ * 409 receipt_draft for a draft, and 409 receipt_voided when it is voided already
+ * @summary What voiding a confirmed receipt would do now. Nothing is saved
+ */
+export function usePreviewGoodsReceiptVoid<TData = Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> } {
+
+  const queryOptions = getPreviewGoodsReceiptVoidQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewGoodsReceiptVoid>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type voidGoodsReceiptResponse200 = {
+  data: GoodsReceiptVoided
+  status: 200
+}
+
+export type voidGoodsReceiptResponse409 = {
+  data: GoodsReceiptVoidConflict
+  status: 409
+}
+
+export type voidGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type voidGoodsReceiptResponseSuccess = (voidGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type voidGoodsReceiptResponseError = (voidGoodsReceiptResponse409 | voidGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type voidGoodsReceiptResponse = (voidGoodsReceiptResponseSuccess | voidGoodsReceiptResponseError)
+
+export const getVoidGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/void`
+}
+
+/**
+ * All of it, with what came free and what is kept apart or waits to be destroyed, or nothing. The receipt stays as it was, and does not count any more: as the last cost, as the same bill, or as pending work. What the shop asks does not go back: show prices. The same person may send the same again
+ * @summary Say that a confirmed receipt does not hold any more, and take all its goods out of stock again
+ */
+export const voidGoodsReceipt = async (id: number,
+    goodsReceiptVoid: GoodsReceiptVoid, options?: RequestInit): Promise<voidGoodsReceiptResponse> => {
+
+  const res = await fetch(getVoidGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptVoid)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: voidGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as voidGoodsReceiptResponse
+}
+
+
+
+
+
+export const getVoidGoodsReceiptMutationKey = () => ['voidGoodsReceipt'] as const;
+
+export const getVoidGoodsReceiptMutationOptions = <TError = GoodsReceiptVoidConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidGoodsReceipt>>, TError,VoidGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof voidGoodsReceipt>>, TError,VoidGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getVoidGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidGoodsReceipt>>, VoidGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  voidGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof voidGoodsReceipt>>>
+    export type VoidGoodsReceiptMutationBody = GoodsReceiptVoid
+    export type VoidGoodsReceiptMutationError = GoodsReceiptVoidConflict | ProblemResponse
+    export type VoidGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptVoid}
+
+    /**
+ * All of it, with what came free and what is kept apart or waits to be destroyed, or nothing. The receipt stays as it was, and does not count any more: as the last cost, as the same bill, or as pending work. What the shop asks does not go back: show prices. The same person may send the same again
+ * @summary Say that a confirmed receipt does not hold any more, and take all its goods out of stock again
+ */
+export const useVoidGoodsReceipt = <TError = GoodsReceiptVoidConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidGoodsReceipt>>, TError,VoidGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidGoodsReceipt>>,
+        TError,
+        VoidGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoidGoodsReceiptMutationOptions(options), queryClient);
+    }
     export type listPriceProposalsResponse200 = {
   data: PriceProposalPage
   status: 200
@@ -1978,7 +2229,7 @@ export const getDecidePriceProposalUrl = (id: number,) => {
 }
 
 /**
- * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. After any 409 nothing changed: read the list again
+ * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. 409 receipt_voided when its receipt was voided. After any 409 nothing changed: read the list again
  * @summary Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
  */
 export const decidePriceProposal = async (id: number,
@@ -2039,7 +2290,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type DecidePriceProposalMutationVariables = {id: number;data: PriceDecision}
 
     /**
- * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. After any 409 nothing changed: read the list again
+ * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. 409 receipt_voided when its receipt was voided. After any 409 nothing changed: read the list again
  * @summary Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
  */
 export const useDecidePriceProposal = <TError = ProblemResponse,

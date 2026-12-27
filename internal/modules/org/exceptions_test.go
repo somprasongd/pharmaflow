@@ -32,6 +32,8 @@ var notInTrace = map[string]string{
 
 	"purchase.goods_receipt_price_decision": "the page has no kind for prices yet, as catalog.product_price, which is the only other table in a save with it. The page of the proposals decides what it shows (#274)",
 
+	"purchase.goods_receipt_void": "the page has no kind for receipts yet, as purchase.goods_receipt. No save has it together with a row of another table, and the receipt shows who, when and why (#257)",
+
 	"stock.lot":        "it has the cost, which only who may see costs gets, and the page has no kind for lots. Only a correction changes one (STK-11), no save has that together with a row of another table, and GET /api/lots/{id} shows its whole history to who receives goods. The job with the page of lots decides what this page shows (#255)",
 	"stock.lot_change": "what each lot was before. The server only adds to it, which leaves no entry: one says that the owner of the database changed or removed the history",
 
