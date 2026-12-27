@@ -244,7 +244,7 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 	for i, l := range lines {
 		ids[i] = l.Unit
 	}
-	units, err := unitsToPrice(ctx, r, at, ids)
+	units, err := UnitsToPrice(ctx, r, at, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -252,8 +252,9 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 	return PriceLines(units, lines, isMember, bulk), err
 }
 
-// unitsToPrice asks the database as often for one unit as for a thousand. One that is not there has no entry.
-func unitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (map[int64]ToPrice, error) {
+// UnitsToPrice is what the prices of these units went by at a time, in the shop of the transaction. It asks the database
+// as often for one unit as for a thousand. One that is not there has no entry.
+func UnitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (map[int64]ToPrice, error) {
 	q, when := catalogdb.New(r), pgtype.Timestamptz{Time: at, Valid: true}
 	units, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: when})
 	if err != nil {
@@ -276,7 +277,7 @@ func unitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (
 }
 
 func toPrice(u catalogdb.PricedUnitsRow) ToPrice {
-	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired}
+	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired, IsChanged: u.IsChanged}
 }
 
 // Retail is what the shop asks everybody for one of a unit.

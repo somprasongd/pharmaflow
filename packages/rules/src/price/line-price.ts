@@ -1,5 +1,5 @@
 // What a line costs before any discount (docs/design/02-flows-rules.md section 2, step 1). The server has the same rule in
-// internal/modules/catalog/prices.go, and test/cases/line-price.json holds for both.
+// internal/modules/catalog/line_price.go, and test/cases/line-price.json holds for both.
 
 /** One price of a unit in a shop. Times are milliseconds since 1970. */
 export interface ShopPrice {
@@ -53,7 +53,7 @@ export type PricedLine =
 export function priceLine(line: LineToPrice): PricedLine {
   if (!isRight(line)) return { totalSatang: null, why: 'wrong_input' }
   // What nobody said counts as a drug, and as closed. No topic lets members pay less for a drug.
-  // The server does not know formula for infants yet. What may be it costs what the server says.
+  // No product says yet that it is formula for infants. What may be it has the other prices too, as on the server.
   const asDrug = isAsDrug(line.product)
   const mayBeLess = line.product.isInfantFormula !== true
   const allowed: [Source, boolean][] = [['retail', true], ['member', mayBeLess && line.isMember === true && !asDrug], ['quantity', mayBeLess && (!asDrug || line.drugBulkPrice === true)]]

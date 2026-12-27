@@ -1108,7 +1108,7 @@ func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error 
 }
 
 const pricedUnits = `-- name: PricedUnits :many
-select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, (u.retired_at is not null and u.retired_at <= $1::timestamptz)::boolean as is_retired
+select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, (p.updated_at > $1::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= $1::timestamptz)::boolean as is_retired
 from catalog.product_unit u join catalog.product p on p.id = u.product_id where u.id = any ($2::bigint[])
 `
 
@@ -1122,10 +1122,12 @@ type PricedUnitsRow struct {
 	Kind            *string
 	NeedsPharmacist bool
 	NamedLikeDrug   bool
+	IsChanged       bool
 	IsRetired       bool
 }
 
-// What the price of these units goes by, besides the prices. is_retired: at that time.
+// What the price of these units goes by, besides the prices. is_retired: at that time. is_changed: somebody saved the
+// product since, and nobody kept what it was.
 func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]PricedUnitsRow, error) {
 	rows, err := q.db.Query(ctx, pricedUnits, arg.At, arg.Units)
 	if err != nil {
@@ -1140,6 +1142,7 @@ func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]Pri
 			&i.Kind,
 			&i.NeedsPharmacist,
 			&i.NamedLikeDrug,
+			&i.IsChanged,
 			&i.IsRetired,
 		); err != nil {
 			return nil, err

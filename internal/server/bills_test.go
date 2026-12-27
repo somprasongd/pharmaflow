@@ -46,7 +46,7 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Helper()
 		asks(scenario, token, bills+event, "application/vnd.pharmaflow.bill+json", bill, status, want)
 	}
-	sends("BIL-01/S14 locked", token, "1", bill, 200, `{"result":"recorded","billId":1,"checks":5}`)
+	sends("BIL-01/S14 locked", token, "1", bill, 200, `{"result":"recorded","billId":1,"checks":7}`)
 	if got := dbtest.Rows(t, d.Owner, "select concat_ws(' ', shop_id, device_id) from sale.sale"); got != "1 1" {
 		t.Errorf("BIL-01/S14 the bill is of %s", got)
 	}

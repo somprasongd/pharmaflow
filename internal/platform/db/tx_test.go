@@ -443,3 +443,31 @@ func TestIsolationIsSaid(t *testing.T) {
 		t.Error("db/S28", err)
 	}
 }
+
+func TestTry(t *testing.T) {
+	d, pools := setup(t)
+	add := func(ctx context.Context, tx *db.Tx, sql string) error {
+		_, err := tx.Exec(ctx, sql)
+		return err
+	}
+	if err := d.Write(t.Context(), one, func(ctx context.Context, tx *db.Tx) error {
+		if err := add(ctx, tx, "insert into stock.box values (1, 10, 0)"); err != nil {
+			return err
+		}
+		failed, err := tx.Try(ctx, func() error {
+			return errors.Join(add(ctx, tx, "insert into stock.box values (1, 11, 0)"), add(ctx, tx, "select 1 / 0"))
+		})
+		if failed == nil || err != nil {
+			t.Errorf("db/S29 a statement that fails: %v, %v", failed, err)
+		}
+		if failed, err := tx.Try(ctx, func() error { return add(ctx, tx, "insert into stock.box values (1, 12, 0)") }); failed != nil || err != nil {
+			t.Errorf("db/S29 one that does not: %v, %v", failed, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(list(t, pools.Owner, "select id::text from stock.box where id >= 10 order by id"), " "); got != "10 12" {
+		t.Errorf("db/S29 kept %q, want 10 and 12", got)
+	}
+}

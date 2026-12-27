@@ -129,6 +129,23 @@ func marked(err error) error {
 	return err
 }
 
+// Try runs fn, whose failure must not take away what the transaction did before. failed is why fn failed, and what it did
+// is undone. The caller goes on unless err says that the transaction itself is lost, and then it returns err.
+func (t *Tx) Try(ctx context.Context, fn func() error) (failed, err error) {
+	on, ok := t.queries.(pgx.Tx)
+	if !ok {
+		return nil, errors.New("db: this is no transaction")
+	}
+	point, err := on.Begin(ctx) // a savepoint
+	if err != nil {
+		return nil, err
+	}
+	if failed = fn(); failed != nil {
+		return failed, point.Rollback(ctx)
+	}
+	return nil, point.Commit(ctx)
+}
+
 // NoRow reports whether a query for one row found none.
 func NoRow(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
