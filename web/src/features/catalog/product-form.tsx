@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { IngredientPicker } from './ingredient-picker'
+import { nameOf } from './central-copy'
 import { barcodesToScan, clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, unitsChanged, warningOf } from './product-draft'
 import { hasField, ProductFields, wrongFields, type Errors } from './product-fields'
 import { loadProduct, useChoices, type ProductSeen } from './queries'
@@ -27,11 +28,13 @@ type ProductFormProps = {
   /** The number of the product, what was sent, and whether that was sent as confirmed. Only the server says whether it is. */
   onSaved: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onCancel: () => void
+  /** A new one with this name was sent and may be there. Without a name: that is known by now. */
+  onMaybe?: (key: string, name?: string) => void
 }
 /** mustLook: nobody knows what the server has now, so nothing is sent until somebody has looked. */
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; mustLook?: boolean; /** Only true until this person may confirm again. */ noRight?: boolean; /** What was typed is there already, as long as nothing else is changed. */ isSame?: boolean }
 
-export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel }: ProductFormProps) {
+export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onCancel, onMaybe }: ProductFormProps) {
   const client = useQueryClient()
   const choices = useChoices()
   const [seen, setSeen] = useState(product)
@@ -47,8 +50,8 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   const running = useRef(false)
   /** Something was sent, and nobody knows yet whether the server did it. */
   const [isUnsure, setIsUnsure] = useState(false)
-  /** The name that was sent, which may be there now. */
-  const sentName = useRef('')
+  /** What was sent last, which may be there now. */
+  const last = useRef(blank)
   const form = useRef<HTMLFormElement>(null)
   const said = useRef<HTMLDivElement>(null)
   const isDirty = isChanged(draft, seen?.details ?? blank)
@@ -106,16 +109,18 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
     const details = clean(draft)
     setErrors({})
     setMessage(undefined)
-    sentName.current = details.tradeName
+    last.current = details
     setIsUnsure(true)
     // Just what the form said above the button.
     const answer = await (seen ? changeProduct(seen.id, { version: seen.version, confirm, details }, { signal: inTime() }) : addProduct({ confirm, details }, { signal: inTime() })).catch(() => undefined)
     const { isDone, isUnsure: isUnknown, problem } = resultOf(answer)
+    if (!seen && isDone) onMaybe?.(nameOf(details))
     if (answer && isDone) return onSaved(seen?.id ?? (answer.data as { id: number }).id, details, confirm)
     // A refusal says nothing about what was sent before it.
     setIsUnsure(isUnsure || isUnknown)
     if (isUnknown) {
       setSent((old) => [...old, details])
+      if (!seen) onMaybe?.(nameOf(details), nameOf(details))
       void lookAtList()
       return setMessage(seen
         ? { kind: 'unknown', title: unsure, lines: ['ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก'], mustLook: true }
@@ -144,11 +149,14 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
         const isSame = [seen.details, ...sent].some((each) => isChanged(draft, each))
         return setMessage({ kind: 'warn', isSame, title: 'โหลดค่าตอนนี้แล้ว ตรวจก่อน แล้วกดบันทึก', lines: [...unitsChanged(seen, now), ...lines] })
       }
-      const q = searchFor(sentName.current)
+      const q = searchFor(last.current.tradeName)
       // Also what this shop does not sell yet: a new product is there.
       const pages = await Promise.all([loaded(listProducts({ q }, { signal: inTime() })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal: inTime() }))])
       const found = pages.flatMap(({ products }) => products)
-      if (found.length === 0) setIsUnsure(false)
+      if (found.length === 0) {
+        setIsUnsure(false)
+        onMaybe?.(nameOf(last.current))
+      }
       setMessage(found.length === 0
         ? { kind: 'warn', title: 'ไม่พบชื่อนี้', lines: ['ถ้ายังต้องการเพิ่ม ให้กดเพิ่มสินค้าอีกครั้ง'] }
         : { kind: 'warn', title: `พบชื่อที่ตรงหรือคล้าย ${found.length} รายการ${pages.some(({ next }) => next) ? 'แรก' : ''}`, lines: [...found.map(lineOf), 'ถ้าตัวที่เพิ่งเพิ่มอยู่ในนี้แล้ว ให้ปิดฟอร์มนี้ ไม่ต้องเพิ่มอีก'] })

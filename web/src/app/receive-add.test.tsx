@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GoodsReceiptDetails, GoodsReceiptLine } from '@/api/api.gen.schemas'
+import { mayLack } from '@/features/purchase/open-draft'
 import { Round } from '@/ui/round'
 import { choose, click, mount, press } from '@/ui/testing'
 import { App } from './app'
@@ -62,6 +63,7 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Reply 
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
+  mayLack.forget(1) // the test before may have left a warning
   products = []
   make('Made-up A', { units: [{ id: 9, name: 'เม็ด', factor: 1 }, { id: 10, name: 'กล่อง', factor: 10, barcode: '2000000000022' }] })
   central = [1, 2, 3].map((id) => ({ id, name: `Sommut ${id}`, productId: null }))
@@ -360,4 +362,155 @@ test('BUY-01/S57 without a line the warning stays, and there is no last check', 
   products[1]!.isInShop = false
   await pick('Made-up B 5')
   expect(says(`${notSoldB} 5`, lacking)).toEqual([true, true]) // chosen again, it still has no line
+})
+
+const maybe = (name: string) => `ไม่ทราบว่าเพิ่ม ${name} แล้วหรือยัง`
+
+test.each([['copied', 'searched'], ['copied', 'scanned'], ['typed', 'searched'], ['typed', 'scanned']])('BUY-01/S70 %s without an answer, and then given up: %s', async (how, from) => {
+  await open()
+  if (from === 'scanned') { await scanIn(place, unknown); await push('เพิ่มสินค้านี้') } else { await type(place, 'Sommut'); await push('ไม่มีในร้าน เพิ่มสินค้าใหม่') }
+  if (how === 'copied') {
+    await type('ค้นในฐานกลาง', 'Sommut')
+    replies['POST /api/central-items/copy'] = [{ after: 'no answer' }]
+    await copy('Sommut 1')
+  } else {
+    await push('พิมพ์เอง')
+    await type('ชื่ออังกฤษ', 'Sommut 1')
+    await type('หน่วยฐาน', 'ชิ้น')
+    replies['POST /api/products'] = [{ after: 'no answer' }]
+    await push('เพิ่มสินค้า')
+    await push('ไม่บันทึก')
+    await push('ทิ้งที่พิมพ์ไว้')
+  }
+  await push('ปิด')
+  if (how === 'copied') await push('ทิ้งที่เลือกไว้')
+  expect([dialogs(), lines().length, isOff(check), ...says(maybe('Sommut 1'), `เลข ${unknown} ไม่มีในร้าน`)]).toEqual([0, 1, true, true, from === 'scanned'])
+  expect(document.activeElement).toBe(from === 'scanned' ? buttons('เพิ่มสินค้านี้')[0] : fields(place)[0])
+  while (buttons('ดูแล้ว').length > 0) await push('ดูแล้ว')
+  expect([isOff(check), ...says(maybe('Sommut 1'))]).toEqual([false, false])
+})
+
+test('BUY-01/S70 only those that nobody knows of are said, after some of them were sent again', async () => {
+  await open()
+  await type(place, 'Sommut')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  replies['POST /api/central-items/copy'] = [{ after: 'no answer' }]
+  await copy('Sommut 1', 'Sommut 2')
+  await push('เอาออก Sommut 2')
+  await push('คัดลอก')
+  await push('เสร็จแล้ว')
+  expect([lines(), isOff(check), ...says(maybe('Sommut 2'), maybe('Sommut 1'))]).toEqual([['1. Made-up A', '2. Sommut 1'], true, true, false])
+})
+
+test('BUY-01/S70 one that is not there after all, is not said', async () => {
+  await open()
+  await type(place, 'Sommut')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await push('พิมพ์เอง')
+  await type('ชื่ออังกฤษ', 'Sommut new')
+  await type('หน่วยฐาน', 'ชิ้น')
+  replies['POST /api/products'] = ['no answer']
+  await push('เพิ่มสินค้า')
+  await push('ค้นชื่อนี้ดูก่อน')
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('ปิด')
+  expect([dialogs(), lines().length, ...says(maybe('Sommut new'), 'มีกล่องที่')]).toEqual([0, 1, false, false])
+})
+
+test.each([['bound', true], ['only looked at', false]])('BUY-01/S71 the number that was scanned and a product that the shop has: %s', async (_, isBound) => {
+  central[0]!.productId = make('Sommut 1')
+  await open()
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut 1')
+  await push('เปิดดูสินค้า')
+  if (isBound) {
+    await push('ยิงบาร์โค้ด')
+    await scanIn('บาร์โค้ด', unknown)
+    await push('เสร็จแล้ว')
+  }
+  await push('ปิด')
+  await push('ปิด')
+  expect([dialogs(), lines(), ...says(`เลข ${unknown} ไม่มีในร้าน`, lacking)]).toEqual([0, isBound ? ['1. Made-up A', '2. Sommut 1'] : ['1. Made-up A'], !isBound, !isBound])
+  expect(fields('หน่วย')[1]?.value).toBe(isBound ? JSON.stringify([20, 'เม็ด', 1, 'เม็ด']) : undefined)
+  expect(document.activeElement).toBe(isBound ? fields('จำนวนซื้อ')[1] : fields(place)[0])
+})
+
+test.each(['1234567890', 'MADEUP-0001'])('BUY-01/S72 a code that is no barcode of a product is no name: %s', async (code) => {
+  await open()
+  await scanIn(place, code)
+  await found()
+  expect(says(`${code} ไม่ใช่รูปแบบบาร์โค้ดสินค้า`)).toEqual([true])
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  expect([fields('ค้นในฐานกลาง')[0]?.value, buttons('พิมพ์เอง').map((each) => each.textContent)]).toEqual(['', ['พิมพ์เอง']])
+})
+
+test.each([['sold here', 0], ['not sold here yet', 1]])('BUY-01/S73 the search for what is %s fails: the other one is still seen', async (_, at) => {
+  makeB()
+  await open()
+  replies['GET /api/products'] = [undefined, undefined].map((_none, i) => (i === at ? 'no answer' : { after: ok({ products: [inList(products[1 - at]!)] }) }))
+  await type(place, 'Made-up')
+  expect([buttons('Made-up A').length, buttons('Made-up B').length, buttons('ไม่มี').length, ...says('ที่เห็นยังไม่ครบ', 'ไม่พบ')]).toEqual([at, 1 - at, 0, true, false])
+  await push('ลองใหม่')
+  expect([buttons('Made-up A').length, buttons('Made-up B').length, buttons('ไม่มีตัวที่ต้องการ').length, ...says('ที่เห็นยังไม่ครบ')]).toEqual([1, 1, 1, false])
+})
+
+test('BUY-01/S76 once it is known that this shop does not sell it, that is what it says', async () => {
+  makeB()
+  await open()
+  await pick('Made-up B')
+  replies['GET /api/products/2'] = ['no answer']
+  await push('เปิดดูสินค้านี้')
+  await push('ปิด')
+  const isUnknown = 'ไม่ทราบว่าสาขานี้เปิดขาย Made-up B แล้วหรือยัง'
+  expect([says(isUnknown), isOff(check)]).toEqual([[true], true])
+  await push('เปิดดูสินค้านี้')
+  await push('ปิด')
+  expect([...says(isUnknown, notSoldB, lacking), isOff(check)]).toEqual([false, true, true, true])
+})
+
+test('BUY-01/S77 the focus goes to the field to scan in when what had it is gone', async () => {
+  makeB()
+  await open()
+  await scanIn(place, '2000000000046')
+  await push('เปิดดูสินค้านี้')
+  replies['GET /api/products/2'] = ['no answer', 'no answer', 'no answer']
+  await sell()
+  replies['GET /api/barcode'] = ['no answer']
+  await push('ปิด')
+  expect([dialogs(), ...says('ไม่ทราบว่าเลข 2000000000046 คือสินค้าใด')]).toEqual([0, true])
+  expect(document.activeElement).toBe(fields(place)[0])
+  await push('ดูแล้ว')
+  expect(says('ไม่ทราบว่าเลข')).toEqual([false])
+  expect(document.activeElement).toBe(fields(place)[0])
+})
+
+test('BUY-01/S78 BUY-01/S57 another product that is opened from what was copied gets no line', async () => {
+  make('Made-up C', { units: [{ id: 30, name: 'เม็ด', factor: 1, barcode: unknown }] })
+  await open()
+  await type(place, 'Sommut 1')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  await copy('Sommut 1')
+  await push('เปิดดูสินค้า')
+  replies['POST /api/products/3/units/30/barcodes'] = [{ status: 409, body: { code: 'barcode_taken', message: 'ใช้อยู่แล้ว', at: { productId: 2, tradeName: 'Made-up C', unit: 'เม็ด' } } }]
+  await push('ยิงบาร์โค้ด')
+  await scanIn('บาร์โค้ด', unknown)
+  await push('เปิดดู Made-up C')
+  expect(document.querySelectorAll('[role=dialog]')[1]?.textContent).toContain('Made-up C')
+  await push('ปิด')
+  await push('เสร็จแล้ว')
+  expect([dialogs(), lines(), ...says('อยู่ในร่างแล้ว 1 ตัว', lacking)]).toEqual([0, ['1. Made-up A', '2. Sommut 1'], true, false])
+})
+
+test('BUY-01/S75 a unit that goes in a page that was opened from the draft is no choice after it', async () => {
+  await open()
+  await type(place, 'Made-up')
+  await push('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')
+  products[0]!.units.shift()
+  await push('ปิด')
+  expect([...fields('หน่วย')[0]!.querySelectorAll('option')].map((each) => each.textContent).filter((each) => each.includes('('))).toEqual(['กล่อง (10 เม็ด)'])
 })

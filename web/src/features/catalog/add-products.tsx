@@ -14,8 +14,11 @@ type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'may
   product?: ProductToSell
   /** At once, and each only once. */
   onAdded: (ids: number[]) => void
-  /** isUnsure: nobody knows whether this shop sells the product by now. */
-  onClose: (added: AddedProduct[], isUnsure: boolean) => void
+  /**
+   * isUnsure: nobody knows whether this shop sells the product by now, or whether somebody bound the number to one that was
+   * there. maybe: the names of those that were sent and may be there, because no answer came.
+   */
+  onClose: (added: AddedProduct[], isUnsure: boolean, maybe: string[]) => void
   focusAfter: () => HTMLElement | true | null
 }
 
@@ -24,6 +27,7 @@ export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ..
   const [open, setOpen] = useState<{ row: ProductToSell; done?: Done } | undefined>(product && { row: product })
   const added = useRef(new Map<number, AddedProduct>())
   const isUnsure = useRef(false)
+  const maybe = useRef(new Map<string, string>())
 
   function add(some: AddedProduct[]) {
     const ids = some.map(({ id }) => id).filter((id) => !added.current.has(id))
@@ -37,13 +41,13 @@ export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ..
     else if (id === product?.id) { // and no other one that was opened from there
       isUnsure.current = !now
       if (now?.shop) add([{ id, name: nameOf(now.details), isSoldHere: true, isChecked: !!now.checkedAt }])
-    }
+    } else if (!product) isUnsure.current = true
   }
-  const close = () => onClose([...added.current.values()], isUnsure.current)
+  const close = () => onClose([...added.current.values()], isUnsure.current, [...maybe.current.values()])
 
   if (open) return <ProductDialog key={open.row.id} row={open.row} begunWith={open.done} isCurrent={false} {...rights} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
   return (
-    <CentralItems {...rights} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onClose={close} onAdded={(id, details, asConfirmed) => {
+    <CentralItems {...rights} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onMaybe={(key, name) => { if (name) maybe.current.set(key, name); else maybe.current.delete(key) }} onClose={close} onAdded={(id, details, asConfirmed) => {
       add([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
       setOpen({ row: justTyped(id, details), done: { text: [typedWords, code && notBound(code)].filter(Boolean).join(' · '), asConfirmed } })
     }} />

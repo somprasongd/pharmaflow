@@ -12,8 +12,11 @@ type Asked = { q?: string; code?: string; product?: ProductToSell }
 type Page = Asked & {
   /** As soon as they are there. */
   onAdded: (ids: number[]) => void
-  /** isUnsure: nobody knows whether this shop sells the product by now. */
-  onClose: (added: Added[], isUnsure: boolean) => void
+  /**
+   * isUnsure: nobody knows whether this shop sells the product by now, or whether the number that was scanned has one.
+   * maybe: the names of those that were sent and may be there, because no answer came.
+   */
+  onClose: (added: Added[], isUnsure: boolean, maybe: string[]) => void
   focusAfter: () => HTMLElement | true | null
 }
 export type Adder = (page: Page) => ReactNode
@@ -21,6 +24,10 @@ export type Adder = (page: Page) => ReactNode
 export type Made = ReadonlyMap<number, string>
 /** The code of what is said of a product that had a line before. */
 export const hadLine = (id: number) => `มีบรรทัดแล้ว ${id}`
+
+export const nameOf = ({ tradeName, strengthText }: ProductToSell) => [tradeName, strengthText].filter(Boolean).join(' ')
+/** Of a product that this shop does not sell yet. */
+export const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${nameOf(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
 
 export const whoAdds = 'ให้เจ้าของ เภสัชกร หรือคนที่มีสิทธิ์แก้ทะเบียนสินค้า'
 const left: BoxSaid = { code: 'ที่กำลังเพิ่ม', kind: 'unknown', title: 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า ใบนี้อาจขาดกล่อง', text: 'เทียบกล่องจริงกับบรรทัดในใบนี้ ยิงหรือค้นตัวที่ขาด แล้วกด “ดูแล้ว”' }
@@ -47,6 +54,7 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
     release.current = work.hold()
     const made = new Map<number, string>()
     let isDone = false
+    const opener = document.activeElement
     setPage({
       ...asked,
       onAdded: (ids) => {
@@ -56,14 +64,15 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
         for (const { productId, key } of lines) made.set(productId, key)
         if (lines.length > 0) work.change({ ...draft, lines: [...draft.lines, ...lines] })
       },
-      onClose: (added, isUnsure) => {
+      onClose: (added, isUnsure, maybe) => {
         isDone = added.length > 0
         // At once, so that the new line is there when the page goes and the focus with it.
         flushSync(() => {
-          if (isDone || (isUnsure && asked.code)) onDone(asked.code, made)
+          if (isDone || maybe.length > 0 || (isUnsure && asked.code)) onDone(isDone || isUnsure ? asked.code : undefined, made)
           if (box && !asked.code && isDone) work.boxSeen(box.code)
           else if (box && !asked.code && isUnsure) work.say({ ...box, kind: 'unknown', title: `ไม่ทราบว่าสาขานี้เปิดขาย ${box.name} แล้วหรือยัง`, text: 'ยังไม่ได้เพิ่มบรรทัด เปิดดูอีกครั้ง', isLacking: true })
-          else if (box && !isDone && !isUnsure) work.lacks(box.code)
+          else if (box && !isDone && !isUnsure) work.lacks(box.code, box.kind === 'unknown' && box.product ? notSold(box.product) : undefined)
+          if (maybe.length > 0) work.say(maybeOf(maybe.join(', ')))
           if (made.size > 0) work.say(saidOf(added.filter(({ id }) => made.has(id))))
           for (const { id, name } of added) if (!made.has(id)) work.say({ code: hadLine(id), name, kind: 'block', title: `${name} มีบรรทัดในร่างอยู่ก่อนแล้ว จึงยังไม่ได้เพิ่มบรรทัดใหม่`, text: 'ถ้าเป็นกล่องใหม่ กด “อีก Lot ของตัวนี้” ที่บรรทัดเดิม', isLacking: true })
         })
@@ -71,11 +80,15 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
         release.current = undefined
         setPage(undefined)
       },
-      focusAfter: () => document.querySelector<HTMLElement>(`[data-line="${[...made.values()][0]}"] select`) ?? ((isDone && search()) || true),
+      focusAfter: () => document.querySelector<HTMLElement>(`[data-line="${[...made.values()][0]}"] select`) ?? (((isDone || !opener?.isConnected) && search()) || true),
     })
   }
   return { begin, page }
 }
+
+const maybeOf = (names: string): BoxSaid => ({
+  code: `อาจเพิ่มแล้ว ${names}`, name: names, kind: 'unknown', title: `ไม่ทราบว่าเพิ่ม ${names} แล้วหรือยัง`, text: 'ส่งไปแล้วไม่ได้คำตอบ อาจเพิ่มไปแล้วแต่ยังไม่มีบรรทัดในร่าง ค้นชื่อนี้ก่อนเพิ่มอีกครั้ง ถ้าเจอให้เลือก แล้วกด “ดูแล้ว”', isLacking: true,
+})
 
 function saidOf(added: Added[]): BoxSaid {
   const names = (which: (one: Added) => boolean) => added.filter(which).map(({ name }) => name).join(', ')

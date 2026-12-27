@@ -12,6 +12,7 @@ import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { isLetterCode } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import type { BoxSaid, OpenDraft, View } from './open-draft'
@@ -20,20 +21,28 @@ import { ConfirmReceipt } from './receipt-confirm'
 import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
 import { useProducts, useSupplier } from './receipt-view'
-import { SearchPick } from './search-pick'
+import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
-import { hadLine, useAdding, whoAdds, type Adder, type Made } from './use-adding'
+import { hadLine, nameOf, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
 
-const nameOf = ({ tradeName, strengthText }: ProductToSell) => [tradeName, strengthText].filter(Boolean).join(' ')
 /** The code of one that was chosen and not scanned. Two can have the same name. */
 const picked = ({ id }: ProductToSell) => `สินค้า ${id}`
-/** Of a product that this shop does not sell yet. */
-const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${nameOf(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
+/** Not a word, so not the name of a product either. With a / it may be a registration number. */
+const isCode = (typed: string) => /^\d+$/.test(typed) || (isLetterCode(typed) && !typed.includes('/'))
+/** Also what only waits to be sold here, so that nobody adds it again. It has room in the list next to many that are sold here. */
+async function findProducts(q: string, signal: AbortSignal): Promise<Found<ProductToSell>> {
+  const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
+  if (here.status === 'rejected' && waiting.status === 'rejected') throw here.reason
+  const [sold, others] = [here, waiting].map((each) => (each.status === 'fulfilled' ? each.value.products : [])) as [ProductToSell[], ProductToSell[]]
+  const room = most - Math.min(others.length, most / 2)
+  const lacks = here.status === 'rejected' ? 'ค้นตัวที่สาขานี้ขายอยู่ไม่ได้' : waiting.status === 'rejected' ? 'ค้นตัวที่สาขานี้ยังไม่ได้เปิดขายไม่ได้' : undefined
+  return { items: [...sold.slice(0, room), ...others, ...sold.slice(room)], lacks }
+}
 
 export type EditorProps = {
   /** May add products, and says that this shop sells one. */
@@ -54,6 +63,9 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
   const [searches, setSearches] = useState(0)
   const status = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(status)
+  const scanField = () => search.current?.querySelector('input')
+  // Just above what is said of the boxes, so the page does not go away from there.
+  const keepAtScan = useFocusKept({ get current() { return scanField() ?? null } })
   const { isDirty, isSaved, isIncomplete } = work
   const { details, wrong } = detailsOf(draft)
   const isOver = message?.stops === 'over'
@@ -88,7 +100,7 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
   }
   /** made: after something was added, the key of the new line of each product. The number may be of one of them by now. */
   function scan(code: string, made?: Made) {
-    const isFree = watch()
+    const isFree = watch(made && scanField)
     void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
       const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
       const { isDone, isUnsure, problem } = resultOf(answer)
@@ -114,13 +126,18 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
   const adding = useAdding(work, (code, made) => {
     // The word that was searched finds them now.
     setSearches((n) => n + 1)
-    void products.refetch()
     if (code) scan(code, made)
-  }, () => search.current?.querySelector('input'))
-  // The units that can be chosen were loaded before they changed.
-  const changedUnits = JSON.stringify([...view.unitChanges.values()])
+  }, scanField)
+  // The units that can be chosen may have changed. The server only says so of those that a line has, so they are loaded again with
+  // every answer of the draft, and after a page where somebody may have changed them.
   const { refetch } = products
-  useEffect(() => { if (changedUnits !== '[]') void refetch() }, [changedUnits, refetch])
+  const isAdding = !!adding.page
+  const last = useRef({ seen, isAdding })
+  useEffect(() => {
+    const isOld = last.current.seen !== seen || (last.current.isAdding && !isAdding)
+    last.current = { seen, isAdding }
+    if (isOld && work.view.draft.lines.length > 0) void refetch()
+  }, [seen, isAdding, work, refetch])
 
   // It may have been scanned far from where this is said.
   const newest = view.boxes[0]?.code
@@ -171,20 +188,24 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
           {isSaved && <Warnings of={seen.warnings} />}
         </section>
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
-          /* Also what only waits to be sold here, so that nobody adds it again. */
-          ask={async (q, signal) => (await Promise.all([{ q }, { q, status: 'not_in_shop' as const }].map((which) => loaded(listProducts(which, { signal }))))).flatMap((each) => each.products)}
+          ask={findProducts}
           textOf={(one) => [nameOf(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
           onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: nameOf(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, isNone) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
-            : mayAdd ? <div><Button variant="outline" size="sm" onClick={() => adding.begin({ q })}>{isNone ? 'ไม่มีในร้าน' : 'ไม่มีตัวที่ต้องการ'} เพิ่มสินค้าใหม่</Button></div>
-            : isNone && <p className="text-sm">ไม่มีในร้าน {whoAdds}เพิ่มก่อน ร่างนี้เก็บไว้ทำต่อได้</p>)} />
+            : (
+              <>
+                {isNone && isCode(q) && <p className="text-sm wrap-anywhere">{q} ไม่ใช่รูปแบบบาร์โค้ดสินค้า ค้นด้วยชื่อบนกล่อง</p>}
+                {mayAdd ? <div><Button variant="outline" size="sm" onClick={() => adding.begin(isCode(q) ? {} : { q })}>{isNone ? 'ไม่มีในร้าน' : 'ไม่มีตัวที่ต้องการ'} เพิ่มสินค้าใหม่</Button></div>
+                  : isNone && <p className="text-sm">ไม่มีในร้าน {whoAdds}เพิ่มก่อน ร่างนี้เก็บไว้ทำต่อได้</p>}
+              </>
+            ))} />
         {view.boxes.map((box) => { const { code, kind, title, text, isMissing, product, name = code } = box; return (
           <Notice key={code} kind={kind} title={title} actions={(
             <>
               {mayAdd && isMissing && <Button variant="outline" size="sm" onClick={() => adding.begin({ code }, box)}>เพิ่มสินค้านี้</Button>}
               {mayAdd && product && <Button variant="outline" size="sm" onClick={() => adding.begin({ product, ...(code !== picked(product) && { code }) }, box)}>เปิดดูสินค้านี้</Button>}
-              <Button variant="outline" size="sm" aria-label={`ดูแล้ว: ${name || 'กล่องก่อนล็อกจอ'}`} onClick={() => { keepFocus(); work.boxSeen(code) }}>ดูแล้ว</Button>
+              <Button variant="outline" size="sm" aria-label={`ดูแล้ว: ${name || 'กล่องก่อนล็อกจอ'}`} onClick={() => { keepAtScan(); work.boxSeen(code) }}>ดูแล้ว</Button>
             </>
           )}>{text}{(isMissing || product) && !mayAdd && ` · ${whoAdds}${product ? 'เปิดขาย' : 'เพิ่ม'}ก่อน ร่างนี้เก็บไว้ทำต่อได้`}{product && mayAdd && kind === 'block' && ' · เปิดดูแล้วกด “เปิดขายในสาขานี้” จึงจะได้บรรทัด'}</Notice>
         ) })}
@@ -266,7 +287,7 @@ function SupplierPick({ id, error, receivedOn, dueOn, onPick, onDue }: SupplierP
       )}
       {(id === null || isChanging) && (
         <SearchPick label="ค้นผู้ขายด้วยชื่อ" name="suppliers" isFirst={isChanging} keyOf={({ id: each }: SupplierInList) => each} textOf={({ name }) => name} onPick={(one) => pick(one.id)}
-          ask={async (q, signal) => (await loaded(listSuppliers({ q }, { signal }))).suppliers}
+          ask={async (q, signal) => ({ items: (await loaded(listSuppliers({ q }, { signal }))).suppliers })}
           renderAfter={(q) => <div><Button variant="outline" size="sm" onClick={() => setAdding(q)}>เพิ่มผู้ขายใหม่ชื่อ “{q}”</Button></div>} />
       )}
       {error && <p role="alert" className="text-sm">{error}</p>}
