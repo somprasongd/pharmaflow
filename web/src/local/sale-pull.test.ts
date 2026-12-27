@@ -3,7 +3,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { every, keepSaleData, type Held } from './sale-pull'
-import { saleStore } from './sale-store'
+import type { SaleSet } from './sale-data'
+import { saleStore, type Kept } from './sale-store'
 import { openStore } from './store'
 
 const mine = { shopId: file.set.shopId }
@@ -72,6 +73,8 @@ test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays
   for (const [said, told] of [
     [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => new Response('<html>', { status: 502 }), { is: 'no_answer' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
     [async () => answer(sent(6, { productCount: 99 })), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] }],
+    [async () => answer({}), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '.shopId' }] }],
+    [async () => new Response(`${'['.repeat(200_000)}${']'.repeat(200_000)}`), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] }],
   ] as const) {
     server.mockReset()
     server.mockImplementation(said)
@@ -199,4 +202,127 @@ test('OFF-01/S55 half a set is not given, and all of it comes back', async () =>
   say(answer(sent(5)))
   await its.see(5, saved)
   expect(its.told.at(-1)!.store).toBeNull()
+})
+
+/** The store cannot be opened any more, until the mocks are restored. */
+function breakStore({ db }: ReturnType<typeof tab>) {
+  db.close({ disableAutoOpen: false })
+  vi.spyOn(indexedDB, 'open').mockImplementation(no('QuotaExceededError'))
+}
+const pause = () => new Promise((done) => setTimeout(done, 40))
+const down = async () => { throw new TypeError('net') }
+const ways: [string, (its: ReturnType<typeof tab>) => void, object][] = [
+  ['the rest of the answer is wrong', () => {}, { products: 7 }], ['nothing can be cleared', () => { vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(no('UnknownError')) }, {}],
+  ['the store cannot be opened', breakStore, {}],
+]
+test.each(ways.flatMap(([way, breaks, more]) => [{ shopId: 77 }, { deviceId: 99 }].map((who) => [Object.keys(who)[0], way, breaks, { ...more, ...who }] as const)))('OFF-01/S54 another %s, and %s: the set before is not given any more, there or in a page that is opened later', async (_, __, breaks, more) => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await its.see(5, saved)
+  breaks(its)
+  server.mockImplementation(async () => answer(sent(6, more)))
+  dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(its.now().at).toBeNull())
+  await pause()
+  expect(its.now()).not.toEqual({ at: null, pull: saved })
+  its.stop()
+  vi.restoreAllMocks()
+  server.mockImplementation(down)
+  const later = tab()
+  await later.see(null, { is: 'no_answer' })
+  await pause()
+  expect([later.told.some(({ set }) => set), await later.db.table('products').count(), localStorage.length]).toEqual([false, 0, 0])
+})
+
+test('OFF-01/S54 the store breaks as an old device hears late that it was revoked: the set of the new one stays, also in a page that is opened later', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const [one, other] = [tab(), tab()]
+  await one.see(5, saved)
+  await other.see(5, saved)
+  server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
+  const late = waiting()
+  dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(one.now().at).toBe(6))
+  breakStore(one)
+  late(revoked())
+  await vi.waitFor(() => expect(localStorage.length).toBe(1))
+  await pause()
+  expect(one.now().at).toBe(6)
+  one.stop()
+  other.stop()
+  vi.restoreAllMocks()
+  server.mockImplementation(down)
+  const later = tab()
+  await later.see(6, { is: 'no_answer' })
+  expect([await later.db.table('products').count(), localStorage.length]).toEqual([5, 0])
+})
+
+test('OFF-01/S54 nothing can be marked or cleared: this tab still does not sell from it', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await its.see(5, saved)
+  vi.stubGlobal('localStorage', { getItem: no('SecurityError'), setItem: no('SecurityError'), removeItem: no('SecurityError') })
+  vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(no('UnknownError'))
+  server.mockImplementation(async () => revoked())
+  dispatchEvent(new Event('online'))
+  await its.see(null, { is: 'revoked', left: { is: 'failed', because: 'storage', error: 'UnknownError' } })
+  await pause()
+  expect(its.now().at).toBeNull()
+})
+
+/** A store that answers as it is told. */
+function madeUp(more: Partial<ReturnType<typeof saleStore>>) {
+  const told: Held[] = []
+  const whole = { ...saleStore(openStore({ name: `p${last}` })), ...more }
+  stops.push(keepSaleData({ store: whole, shopId: 1, tell: (now) => told.push(now) }))
+  return told
+}
+test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: async () => ({ till: null, point: null }) }]])('OFF-01/S54 while others are always first it asks once more, not again and again, and says so: %s', async (_, said, more) => {
+  const first = { is: 'refused' as const, because: 'other_till' as const }
+  server.mockImplementation(async () => said())
+  const told = madeUp({ asking: async () => ({ till: { shopId: 1, deviceId: 7 }, point: null }), belongTo: async () => first, take: async () => first, ...more })
+  await vi.waitFor(() => expect(told.at(-1)!.pull).toEqual(first))
+  await pause()
+  expect(server).toHaveBeenCalledTimes(2)
+})
+test('OFF-01/S55 what was read earlier and comes later does not take the place of what was read since', async () => {
+  const answers: ((kept: Kept) => void)[] = []
+  let again!: () => void
+  server.mockImplementation(down)
+  const told = madeUp({ read: () => new Promise((done) => { answers.push(done) }), watch: (tell) => { again = tell; tell(); return () => {} } })
+  again()
+  answers[1]!({ is: 'none' })
+  answers[0]!({ is: 'ready', ...(sent(5) as never as SaleSet) })
+  await pause()
+  expect(told.some(({ set }) => set)).toBe(false)
+})
+
+test('OFF-01/S55 a store that comes back without the net gives the set, and it is not read again and again', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const first = tab()
+  await first.see(5, saved)
+  first.stop()
+  breakStore(first)
+  server.mockImplementation(down)
+  const its = tab()
+  await its.see(null, { is: 'no_answer' })
+  expect(its.told.at(-1)!.store).toMatchObject({ because: 'no_room' })
+  vi.restoreAllMocks()
+  await pause()
+  const reads = vi.spyOn(IDBObjectStore.prototype, 'getAll')
+  vi.advanceTimersByTime(every)
+  await vi.waitFor(() => expect(its.told.at(-1)).toMatchObject({ set: { position: 5 }, store: null }))
+  await pause()
+  const count = reads.mock.calls.length
+  vi.advanceTimersByTime(every)
+  await pause()
+  expect([count, reads.mock.calls.length]).toEqual([2, 2]) // products and lots
+})
+test('OFF-01/S55 a set of another shop is told apart from none', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  await tab().see(5, saved)
+  server.mockImplementation(down)
+  const its = tab(77)
+  await its.see(null, { is: 'no_answer' })
+  await vi.waitFor(() => expect(its.told.at(-1)!.store).toEqual({ is: 'other' }))
 })

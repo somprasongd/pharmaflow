@@ -18,7 +18,7 @@ type Point = Pick<SetInfo, 'epoch' | 'position' | 'serverTime'>
 /** What was here when the server was asked. */
 export interface Asked { till: Till | null; point: Point | null }
 
-const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
+export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 

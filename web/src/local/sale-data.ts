@@ -12,6 +12,8 @@ import { isRefused, type SaleProduct, type SaleUnit } from './products'
 /** The number of this form goes up whenever something in it is new or means something else. What was kept in another one is not used. */
 export const formKey = 'set 1'
 export interface Till { shopId: number; deviceId: number }
+/** Null: it does not say which. */
+export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.shopId, 1) && isWhole(x.deviceId, 1) ? { shopId: x.shopId, deviceId: x.deviceId } : null)
 
 export interface UnitInShop extends SaleUnit, UnitForSale {}
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
@@ -107,7 +109,9 @@ export function readSet(x: unknown): Checked<SaleSet> {
 }
 /** What GET /api/sale-set sent, as it came. A set that lost something on the way is not taken for all of it. */
 export function readSent(x: unknown): Checked<SaleSet> {
-  const checked = readSet(timed(x))
+  let checked: Checked<SaleSet>
+  // Lists in lists without an end are too much for it.
+  try { checked = readSet(timed(x)) } catch { return { data: null, wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] } }
   if (!checked.data) return checked
   const { productCount, lotCount } = x as Record<string, unknown>
   const wrong: Wrong[] = []
