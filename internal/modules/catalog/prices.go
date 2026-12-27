@@ -19,7 +19,7 @@ import (
 
 const (
 	mostSteps     = 5
-	mostSatang    = 100_000_000 // a million baht: a barcode that was scanned into the wrong field is more
+	MostSatang    = 100_000_000 // a million baht: a barcode that was scanned into the wrong field is more
 	pricesOnAPage = 100
 )
 
@@ -135,7 +135,7 @@ func (w wantedPrice) wrong() (all []problem.Field) {
 	} else if w.kind == catalogapi.PriceMember && w.minQty > 1 {
 		all = append(all, problem.Field{Name: "minQty", Message: "ราคาสมาชิกไม่มีขั้นตามจำนวน ใส่ 1"})
 	}
-	if w.satang != nil && (*w.satang < 1 || *w.satang > mostSatang) {
+	if w.satang != nil && (*w.satang < 1 || *w.satang > MostSatang) {
 		all = append(all, problem.Field{Name: "priceSatang", Message: "ใส่ราคามากกว่า 0 ไม่เกิน 1,000,000 บาท ถ้าไม่มีราคาให้เลิกใช้ราคานี้แทน"})
 	}
 	if w.isTotal && (w.minQty == 1 || w.satang == nil) {

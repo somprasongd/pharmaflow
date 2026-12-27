@@ -111,6 +111,26 @@ on conflict (shop_id, receipt_id, position) do update set product_id = excluded.
 -- Those after the last one of a draft that got shorter.
 delete from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = sqlc.arg(receipt) and l.position > sqlc.arg(last)::integer;
 
+-- name: ListReceiptPrices :many
+select p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, coalesce(p.outcome, '')::text as outcome
+from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) order by p.unit_id;
+
+-- name: SaveReceiptPrice :exec
+-- updated_by stays who typed it when somebody else saves the rest of the draft.
+insert into purchase.goods_receipt_price as p (receipt_id, product_id, unit_id, unit_name, unit_factor, base_unit, seen_satang, price_satang, created_by, updated_by)
+values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit), sqlc.arg(unit_name), sqlc.arg(unit_factor), sqlc.arg(base_unit), sqlc.narg(seen), sqlc.arg(price), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (shop_id, receipt_id, unit_id) do update set unit_name = excluded.unit_name, unit_factor = excluded.unit_factor, base_unit = excluded.base_unit,
+  seen_satang = excluded.seen_satang, price_satang = excluded.price_satang, updated_at = now(), updated_by = excluded.updated_by
+where (p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang) is distinct from (excluded.unit_name, excluded.unit_factor, excluded.base_unit, excluded.seen_satang, excluded.price_satang);
+
+-- name: DropReceiptPrices :exec
+-- Those that a draft does not have any more.
+delete from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) and p.unit_id <> all (sqlc.arg(but)::bigint[]);
+
+-- name: SettleReceiptPrice :exec
+-- What became of it when the receipt was confirmed. Who typed it stays.
+update purchase.goods_receipt_price p set outcome = sqlc.arg(outcome)::text where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) and p.unit_id = sqlc.arg(unit);
+
 -- name: DiscardReceipt :exec
 update purchase.goods_receipt r set status = 'discarded', updated_at = now(), updated_by = sqlc.arg(by)::bigint where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
