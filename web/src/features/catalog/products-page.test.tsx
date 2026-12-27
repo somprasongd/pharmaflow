@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { CannotSell, Product, ProductDetails, ProductInShop } from '@/api/api.gen.schemas'
 import { choose, click, find, mount, press } from '@/ui/testing'
 import { ProductsPage } from './products-page'
+import { kinds } from './words'
 
 // Every product here is made up.
 type Reply = { status: number; body?: unknown } | 'no answer'
@@ -138,11 +139,11 @@ test('PRD-01/S42 the search says that it also takes a strength', async () => {
   expect(search().labels?.[0]?.textContent).toContain('ความแรง')
 })
 
-test('PRD-01/S44 a drug or herbal whose strength is not known says so, and other things do not', async () => {
-  products = [made(1), made(2, {}, { kind: 'herbal' }), made(3, {}, { kind: 'household', legalClass: null }), made(4, {}, { strengthText: '5 mg' })]
+test.each([null, ...kinds.map(([kind]) => kind)])('PRD-01/S44 a product of the kind %s whose strength is not known says so', async (kind) => {
+  products = [made(1, {}, { kind, legalClass: null }), made(2, {}, { kind, legalClass: null, strengthText: '5 mg' })]
   await open()
-  for (const name of ['Sommut 1 ความแรงไม่ทราบ', 'Sommut 2 ความแรงไม่ทราบ', 'Sommut 4 5 mg']) expect(document.body.textContent).toContain(name)
-  expect(document.body.textContent).not.toMatch(/Sommut [34][^S]*ความแรงไม่ทราบ/)
+  expect(text()).toContain('Sommut 1 ความแรงไม่ทราบ')
+  expect(text()).toContain('Sommut 2 5 mg')
 })
 
 test('PRD-01/S18 filters ask the server, and more pages come after what is there', async () => {

@@ -187,7 +187,7 @@ test('BUY-01/S22 BUY-01/S23 BUY-01/S25 a supplier by name, a box by its barcode,
   await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Made-up')
   await settle(400)
   await settle()
-  await push('Made-up A')
+  await push('Made-up A ความแรงไม่ทราบ')
   expect(fields('หน่วย').map((each) => each.value)).toEqual([JSON.stringify([2, 'กล่อง', 10, 'เม็ด']), ''])
   await push('ดูบิลแล้ว ไม่มีแถมและส่วนลดอื่น ใส่ 0')
   await saved()
@@ -236,7 +236,7 @@ test.each([['เก็บตามจอนี้ แทนของคนอื
   await type('เลขที่บิลผู้ขาย', 'MINE')
   await saved()
   expect(text()).toContain('เลขที่บิลผู้ขาย: คนอื่นบันทึก THEIRS จอนี้ MINE')
-  expect(text()).toContain('บรรทัด 1: Made-up A ซื้อ คนอื่นบันทึก 7 จอนี้ 10เลือกก่อน')
+  expect(text()).toContain('บรรทัด 1: Made-up A ความแรงไม่ทราบ ซื้อ คนอื่นบันทึก 7 จอนี้ 10เลือกก่อน')
   await type('Lot', 'MADE-UP-L2')
   await saved()
   expect(one.details.billNo).toBe('THEIRS')
@@ -590,7 +590,7 @@ test('BUY-01/S36 a box is scanned with the focus nowhere, on a button and after 
   expect(document.activeElement).not.toBe(document.body)
   await gun('2000000000039')
   expect(text()).toContain('เลข 2000000000039 ไม่มีในร้าน')
-  await push('เอาบรรทัด 3. Made-up A ออก')
+  await push('เอาบรรทัด 3. Made-up A ความแรงไม่ทราบ ออก')
   await gun('2000000000022')
   expect(fields('จำนวนซื้อ')).toHaveLength(3)
   button('ดูร่างทั้งหมด').focus()
@@ -788,10 +788,10 @@ test('BUY-01/S39 BUY-01/S40 a box that nobody knows is scanned again or seen, an
   await type('แถม', '0', 1)
   await type(search, 'Made-up')
   await saved()
-  await push('Made-up A')
+  await push('Made-up A ความแรงไม่ทราบ')
   expect(text()).toContain('ไม่ทราบว่าเลข 2000000000039 คือสินค้าใด')
   expect(text()).toContain('ยังไม่มีใครยืนยันเลข 2000000000022 กับกล่องจริง')
-  await push('เอาบรรทัด 3. Made-up A ออก')
+  await push('เอาบรรทัด 3. Made-up A ความแรงไม่ทราบ ออก')
   await saved()
   expect([isOff(check), text()?.includes('มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')]).toEqual([true, true])
   await gun('2000000000039')
@@ -868,7 +868,7 @@ test('BUY-01/S43 a box that nobody knows holds back the last check of the next p
     expect([text()?.includes(mayLack), text()?.includes('2000000000039'), isOff(check), asksFirst()]).toEqual([true, false, true, true])
   }
   await gun('2000000000022')
-  await push('เอาบรรทัด 3. Made-up A ออก')
+  await push('เอาบรรทัด 3. Made-up A ความแรงไม่ทราบ ออก')
   await saved()
   expect(isOff(check)).toBe(true)
   await push(seenIt)
@@ -934,7 +934,7 @@ test('BUY-01/S44 a scanner presses no button with a space, and a person still do
   let clicks = 0
   const count = () => { clicks++ }
   document.addEventListener('click', count)
-  for (const name of ['บรรทัด 1 ถูกต้องแล้ว', 'เอาบรรทัด 1. Made-up A ออก', 'ดูแล้ว: 2000000000039']) {
+  for (const name of ['บรรทัด 1 ถูกต้องแล้ว', 'เอาบรรทัด 1. Made-up A ความแรงไม่ทราบ ออก', 'ดูแล้ว: 2000000000039']) {
     for (const code of ['MADE UP', ' MADE-UP', 'MADE-UP ', '  ']) {
       button(name).focus()
       await tap([...code, 'Enter'], 8, 3)
@@ -1103,18 +1103,16 @@ test.each(['confirmed', 'thrown away'])('BUY-01/S26 a draft that was %s on anoth
 
 const fifty = (from: number, name: string, cannotSellBecause: string[]): Reply => ({ status: 200, body: { products: Array.from({ length: 50 }, (_, i) => ({ id: from + i, tradeName: `${name} ${i}`, strengthText: null, nameTh: null, genericName: null, cannotSellBecause })) } })
 
-test('PRD-01/S44 a drug whose strength is not known says so where it is found and in its line, and other things do not', async () => {
-  begin(bill({ lines: [] }))
+test('PRD-01/S44 a product whose strength is not known says so where it is found and in its line, of any kind and before any search', async () => {
+  begin(bill())
   await open('?draft=1')
-  for (const [kind, name] of [['household', 'Made-up A'], ['drug', 'Made-up A ความแรงไม่ทราบ']]) {
+  expect(text()).toContain('1. Made-up A ความแรงไม่ทราบ')
+  for (const kind of [null, 'drug', 'supplement', 'household']) {
     replies['GET /api/products'] = [{ status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, nameTh: null, genericName: null, kind, cannotSellBecause: [] }] } }]
     await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', `Made-up ${kind}`)
     await settle(400)
     await settle()
-    expect([...document.querySelectorAll('ul button')].map((each) => each.textContent)).toEqual([name])
-    await push(name ?? '')
-    expect(text()).toContain(`1. ${name}`)
-    expect(text()?.includes('ความแรงไม่ทราบ')).toBe(kind === 'drug')
+    expect([...document.querySelectorAll('ul button')].map((each) => each.textContent)).toEqual(['Made-up A ความแรงไม่ทราบ'])
   }
 })
 

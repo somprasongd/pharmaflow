@@ -4,8 +4,10 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 )
@@ -16,7 +18,7 @@ import (
 type strength struct {
 	number, unit, percent string // percent: such as w/v
 	per, perUnit          string
-	isBroken              bool // it may be more than one number: 1,5 or 50-100
+	isBroken              bool // it may be more than one number: 1,5 or 50-100 or 1/2
 	isJoined              bool // to the next one: 500/125 mg
 	start                 int  // in the text
 }
@@ -68,6 +70,13 @@ func numberOf(text string) (string, bool) {
 	return strings.TrimSuffix(whole+"."+strings.TrimRight(part, "0"), "."), true
 }
 
+// isFraction says whether a/b may be one number. 5/160 mg is two strengths, and so is 5/10 mg, which nobody writes for a half.
+func isFraction(a, b string) bool {
+	x, errX := strconv.ParseInt(a, 10, 8)
+	y, errY := strconv.ParseInt(b, 10, 8)
+	return errX == nil && errY == nil && 0 < x && x < y && y <= 10 && new(big.Int).GCD(nil, nil, big.NewInt(x), big.NewInt(y)).Int64() == 1
+}
+
 // strengthsIn takes the strengths out of a text of plainly. words are the rest of it, and numbers every number, also in B12.
 func strengthsIn(text string) (found []strength, words, numbers []string) {
 	all, left, used := pieces.FindAllStringIndex(text, -1), []byte(text), 0 // pieces before used belong to a strength
@@ -93,11 +102,19 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 		number, isPlain := numberOf(at(i))
 		numbers = append(numbers, number)
 		next := i + 1
-		for at(next) == "-" && isNumber(next+1) {
-			number, isPlain, next = number+"-"+at(next+1), false, next+2
+		for at(next) == "-" && isNumber(next+1) || next == i+1 && at(next) == "/" && at(next+2) != "/" && isFraction(at(i), at(next+1)) {
+			isPlain, next = false, next+2
+		}
+		if next > i+1 {
+			number = strings.ReplaceAll(text[all[i][0]:all[next-1][1]], " ", "")
 		}
 		s := strength{number: number, isBroken: !isPlain, unit: strengthUnits[at(next)], start: all[i][0]}
 		if number == "0" || s.unit == "" && (isWord(next) && isGlued(next) || i > used && isGlued(i) && at(i - 1)[0] >= 'a' && at(i - 1)[0] <= 'z') {
+			for ; i+1 < next; i++ { // each piece is read once, however long the text is
+				if isNumber(i + 1) {
+					numbers = append(numbers, at(i+1))
+				}
+			}
 			continue // nothing has a strength of 0, and 3D and B12 are names
 		}
 		if s.unit != "" {
@@ -125,7 +142,9 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 			}
 		}
 		s.isJoined = (at(next) == "/" || at(next) == "+") && isNumber(next+1)
-		copy(left[all[i][0]:all[next-1][1]], strings.Repeat(" ", len(text)))
+		for n := all[i][0]; n < all[next-1][1]; n++ {
+			left[n] = ' '
+		}
 		found, used, i = append(found, s), next, next-1
 	}
 	for i := len(found) - 2; i >= 0; i-- {
@@ -162,7 +181,7 @@ func (s strength) is(p strength) verdict {
 		return alike
 	case s.isBroken || p.isBroken || p.unit == "" && s.unit != "":
 		return unclear
-	case s.unit == "":
+	case s.unit == "" && sizes[p.unit].sort != "volume":
 		return different
 	}
 	sort, size := sizeOf(s.number, s.unit)
@@ -180,11 +199,7 @@ func (s strength) is(p strength) verdict {
 	case pSort == "%" && sort == "weight" && perSort != "":
 		size.Quo(size, per)
 		wanted.Mul(wanted, percentOf(perSort))
-	case sort == "%" && pSort == "weight", pSort == "%" && sort == "weight":
-		return different
-	case sort == "weight" && pSort == "volume", sort == "volume" && pSort == "weight":
-		return different
-	default:
+	default: // 60 ml may only be how much is in the bottle
 		return unclear
 	}
 	if size.Cmp(wanted) == 0 {
@@ -214,18 +229,21 @@ func percentOf(sort string) *big.Rat {
 
 // compare says whether a product has all strengths that were typed, or whether nobody can tell. words were typed too.
 func compare(typed []strength, words []string, p catalogdb.FindByStrengthRow) (isSame, isMaybe bool) {
-	text, names := "", plainly(p.Names)
+	// Of a long one nobody can tell the strength, and the names of the product come before those of its ingredients.
+	text, toRead, names := "", "", plainly(p.Names)
 	if p.StrengthText != nil {
-		text = plainly(*p.StrengthText)
+		if text = plainly(*p.StrengthText); utf8.RuneCountInString(text) <= 200 {
+			toRead = text
+		}
 	}
-	strengths, _, inText := strengthsIn(text)
+	strengths, _, inText := strengthsIn(toRead)
 	for i, word := range words {
 		if !slices.Contains(p.Found, int64(i+1)) && !strings.Contains(names, word) && !isIn(word, text, inText) {
 			return false, false
 		}
 	}
-	named, _, numbers := strengthsIn(names)
-	isDrug := p.Kind == nil || *p.Kind == "drug" || *p.Kind == "herbal"
+	named, _, numbers := strengthsIn(string([]rune(names)[:min(600, utf8.RuneCountInString(names))]))
+	mayHaveOne := text != "" || p.Kind == nil || slices.Contains([]string{"drug", "herbal", "supplement"}, *p.Kind)
 	isSame = true
 	for _, one := range typed {
 		best := unclear
@@ -235,8 +253,8 @@ func compare(typed []strength, words []string, p catalogdb.FindByStrengthRow) (i
 		if one.unit == "" && slices.Contains(numbers, one.number) || slices.ContainsFunc(named, func(s strength) bool { return one.is(s) == same }) {
 			best = same
 		}
-		// Without a name everything would be shown. A number alone may be a part of the name, so then only what may be a drug is.
-		if best == different || best != same && len(words) == 0 || best == unclear && one.unit == "" && !isDrug {
+		// Without a name everything would be shown. A number alone may be a part of the name, so then only what may have a strength is.
+		if best == different || best != same && len(words) == 0 || best == unclear && one.unit == "" && !mayHaveOne {
 			return false, false
 		}
 		isSame = isSame && best == same

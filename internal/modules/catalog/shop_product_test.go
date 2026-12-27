@@ -100,7 +100,7 @@ func TestSearchByStrength(t *testing.T) {
 	if got, _ := copied(t, s, owner, true, ptr("ขวด"), item("SYRUP")); got != "added" {
 		t.Fatal(got)
 	}
-	for name, strength := range map[string]string{"Zed": "500 mg", "Big Zed": "1,000 mg", "Zed Cream": "0.5 %", "Zed Mini": "1.5 mg", "Pair Zed": "500 mg + 125 mg", "Zed Drops": "10 mcg/mL", "Slash Zed": "875/125 mg"} {
+	for name, strength := range map[string]string{"Zed": "500 mg", "Big Zed": "1,000 mg", "Qed Cream": "0.5 %", "Zed Mini": "1.5 mg", "Pair Zed": "500 mg + 125 mg", "Zed Drops": "10 mcg/mL", "Slash Zed": "875/125 mg"} {
 		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
 	}
 	add(t, s, owner, false, strong("Waiting Zed", "500 mg"))
@@ -110,11 +110,11 @@ func TestSearchByStrength(t *testing.T) {
 		"Pair Zed":      {"zed 500 mg + 125 mg", "zed 500/125 mg", "zed 500 mg/125 mg", "pair 125 mg", "pair 500 mg 125 mg"},
 		"Slash Zed":     {"zed 875 mg", "zed 125 mg 875 mg", "zed 875/125 mg", "zed 875 mg + 125 mg", "zed 875 mg/125 mg", "zed 875+125mg"},
 		"Copied Zed":    {"zed 250 mg/5 ml", "zed 250mg/5ml", "zed 250 mg / 5 ML", "zed 250 mg/", "copied 5 ml", "copied 250"},
-		"Zed Cream":     {"zed 0.5 %", "zed 0.5%", "zed .5%", "zed 0.50 %", "zed 0.5% w/w", "zed 0.5 % w/"},
+		"Qed Cream":     {"qed 0.5 %", "qed 0.5%", "qed .5%", "qed 0.50 %", "qed 0.5% w/w", "qed 0.5 % w/"},
 		"Zed Mini":      {"zed 1.5 mg", "zed 1.5mg"},
 		"Big Zed":       {"zed 1000 mg", "zed 1,000mg"},
 		"Zed Drops":     {"zed 10 mcg/ml", "zed 10mcg/1 ml"},
-		"":              {"zed 5 mg", "zed 50 mg", "zed 00 mg", "zed 500 mcg", "zed 0.5 mg", "zed 1 %", "zed 250 mg/15 ml", "other 500 mg"},
+		"":              {"zed 5 mg", "zed 50 mg", "zed 00 mg", "zed 500 mcg", "zed 0.5 mg", "qed 1 %", "zed 250 mg/15 ml", "other 500 mg"},
 	} {
 		for _, typed := range all {
 			if got := found(t, s, owner, q(typed)); got != want {
@@ -128,7 +128,7 @@ func TestSearchByStrength(t *testing.T) {
 		t.Errorf("PRD-01/S36 not in this shop: %q", got)
 	}
 	inShop(t, s, owner, add(t, s, owner, false, strong("Zed Unknown", "")))
-	for typed, want := range map[string]string{"zed unk": "Zed Unknown", "zed": "Zed, Zed Cream, Zed Drops, Zed Mini, Zed Unknown, Big Zed, Copied Zed, Pair Zed, Slash Zed"} {
+	for typed, want := range map[string]string{"zed unk": "Zed Unknown", "zed": "Zed, Zed Drops, Zed Mini, Zed Unknown, Big Zed, Copied Zed, Pair Zed, Slash Zed"} {
 		if got := found(t, s, owner, q(typed)); got != want {
 			t.Errorf("PRD-01/S38 %q finds %q, want %q", typed, got, want)
 		}
@@ -152,15 +152,18 @@ func TestWhatTheScreenShowsIsFound(t *testing.T) {
 
 func TestStrengthThatNobodyKnows(t *testing.T) {
 	s, _ := setup(t)
-	for _, one := range [][2]string{{"Zed B 12", ""}, {"Zed B 6", ""}, {"A Zed B", "500 mg"}, {"Zed B 12 Other", "250 mg"}, {"Thing", ""}, {"Qed", "strong"}, {"Qed Half", "0.5 g"}, {"Qed Other", "60 mg"}, {"Qed Range", "50-100 mg"}, {"Qed Bare", "500"}} {
+	for _, one := range [][2]string{{"Zed B 12", ""}, {"Zed B 6", ""}, {"A Zed B", "500 mg"}, {"Zed B 12 Other", "250 mg"}, {"Thing", ""}, {"Qed", "strong"}, {"Qed Half", "0.5 g"}, {"Qed Other", "60 mg"}, {"Qed Range", "50-100 mg"}, {"Qed Bare", "500"}, {"Qed Bottle", "60 ml"}, {"Qed Cream", "0.5 %"}, {"Long", "5 mg " + strings.Repeat("x", 200)}} {
 		inShop(t, s, owner, add(t, s, owner, false, strong(one[0], one[1])))
 	}
 	pill := drug()
 	pill.TradeName = "Pill Zed"
 	inShop(t, s, owner, add(t, s, owner, false, pill))
+	pill.TradeName, pill.Kind, pill.LegalClass = "Extra Qed", ptr("supplement"), nil
+	inShop(t, s, owner, add(t, s, owner, false, pill))
 	for typed, want := range map[string]string{
 		"zed 500 mg": "A Zed B, Zed B 12, Zed B 6, Pill Zed", "zed 500mg/5 ml": "Zed B 12, Zed B 6, A Zed B, Pill Zed", "zed b 12 500 mg": "Zed B 12", "500 mg": "A Zed B",
-		"zed 500": "A Zed B, Pill Zed", "zed 7": "Pill Zed", "other 500 mg": "", "qed 500 mg": "Qed, Qed Bare, Qed Half, Qed Range", "qed 500 mcg": "Qed, Qed Bare, Qed Range",
+		"zed 500": "A Zed B, Pill Zed", "zed 7": "Pill Zed", "other 500 mg": "", "qed 500 mg": "Qed, Qed Bare, Qed Bottle, Qed Cream, Qed Half, Qed Range, Extra Qed", "qed 500 mcg": "Qed, Qed Bare, Qed Bottle, Qed Cream, Qed Range, Extra Qed",
+		"qed 7": "Qed, Qed Bottle, Qed Range, Extra Qed", "long 7 mg": "Long",
 	} {
 		if got := found(t, s, owner, q(typed)); got != want {
 			t.Errorf("PRD-01/S40 %q finds %q, want %q", typed, got, want)
@@ -197,9 +200,10 @@ func TestThaiUnits(t *testing.T) {
 		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
 	}
 	for want, all := range map[string][]string{
-		"Zed Latin, Zed Thai, Zed Boxes": {"zed 250 มก.", "zed 250มก", "zed 250 มก./5 มล.", "zed 250มก/5มล", "zed 250 mg/5 ml", "zed 5 มล"},
-		"Zed Gram, Zed Tube, Zed Boxes":  {"zed 15 ก.", "zed 15ก", "zed 15 g", "zed 15 gm"},
-		"Zed Boxes":                      {"zed 15 กล่อง", "zed 250 มคก."}, // nobody can tell how much is in 15 boxes
+		"Zed Latin, Zed Thai, Zed Boxes":                     {"zed 250 มก.", "zed 250มก", "zed 250 มก./5 มล.", "zed 250มก/5มล", "zed 250 mg/5 ml"},
+		"Zed Latin, Zed Thai, Zed Boxes, Zed Gram, Zed Tube": {"zed 5 มล"}, "Zed Tube": {"zed tube 0.1%"}, // nor whether 15 g is what is in the tube
+		"Zed Gram, Zed Tube, Zed Boxes": {"zed 15 ก.", "zed 15ก", "zed 15 g", "zed 15 gm"},
+		"Zed Boxes":                     {"zed 15 กล่อง", "zed 250 มคก."}, // nobody can tell how much is in 15 boxes
 	} {
 		for _, typed := range all {
 			if got := found(t, s, owner, q(typed)); got != want {
@@ -216,11 +220,26 @@ func TestStrengthIsNoOtherNumber(t *testing.T) {
 	}
 	for typed, want := range map[string]string{
 		"zed 5 mg": "Zed 5 mg, Zed Two, Zed Whole, A Zed, Zed 1.5 mg, Zed 25 mg, Zed Comma", "zed 0.5 mg": "Zed Point, Zed 25 mg, Zed 5 mg, Zed Comma", "zed 1,5 mg": "Zed Comma, Zed, Zed 1.5 mg, Zed 25 mg, Zed 500, Zed 5 mg, Zed Fifteen, Zed Half, Zed Point, Zed Two, Zed Whole, A Zed",
-		"zed 5": "Zed 5 mg, Zed Two, Zed Whole, A Zed, Zed 500, Zed 1.5 mg, Zed 25 mg",
+		"zed 5": "Zed 5 mg, Zed Two, Zed Whole, A Zed, Zed 500, Zed 1.5 mg, Zed 25 mg, Zed Comma",
 		"5 mg":  "A Zed, Zed 5 mg, Zed Two, Zed Whole, Zed 1.5 mg, Zed 25 mg",
 	} {
 		if got := found(t, s, owner, q(typed)); got != want {
 			t.Errorf("PRD-01/S37 PRD-01/S38 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestFractionIsNeitherNumber(t *testing.T) {
+	s, _ := setup(t)
+	for name, strength := range map[string]string{"Zed Half": "1/2 mg", "Zed Sign": "½ mg", "Zed One": "1 mg", "Zed Pair": "5/160 mg"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"zed 1 mg": "Zed One, Zed Half, Zed Sign", "zed 2 mg": "Zed Half, Zed Sign", "zed 1/2 mg": "Zed Half, Zed One, Zed Pair, Zed Sign",
+		"zed 5 mg": "Zed Pair, Zed Half, Zed Sign", "zed 160 mg": "Zed Pair, Zed Half, Zed Sign",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S37 %q finds %q, want %q", typed, got, want)
 		}
 	}
 }

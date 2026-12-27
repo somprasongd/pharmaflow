@@ -1,7 +1,5 @@
 /** What to show for a value nobody knows. Never a zero, never an empty space. */
 export const UNKNOWN = 'ไม่ทราบ'
 
-type Named = { tradeName: string; strengthText: string | null; kind?: string | null }
-/** A product with its strength. Only of a drug or herbal is a missing one said: other things may have none. */
-export const productName = ({ tradeName, strengthText, kind }: Named) =>
-  [tradeName, strengthText || ((kind === 'drug' || kind === 'herbal') && `ความแรง${UNKNOWN}`)].filter(Boolean).join(' ')
+/** A product with its strength, also when nobody knows it: a search for a strength shows those too, of any kind. */
+export const productName = ({ tradeName, strengthText }: { tradeName: string; strengthText: string | null }) => `${tradeName} ${strengthText ?? `ความแรง${UNKNOWN}`}`
