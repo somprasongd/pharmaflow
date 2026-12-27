@@ -41,6 +41,9 @@ async function everything() {
     shown.push(...onThePage())
     await press('Escape')
   }
+  await click(button('ช่องใส่ PIN'))
+  shown.push(...onThePage())
+  await press('Escape')
   await click(button('กล่องบันทึกช้า 3 วินาที'))
   await act(async () => document.querySelector<HTMLButtonElement>('[role=dialog] [type=submit]')?.click())
   return [...shown, ...onThePage()]

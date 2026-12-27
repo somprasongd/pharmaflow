@@ -1,10 +1,10 @@
 import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { changeMyPin } from '@/api/org'
+import { inTime, noAnswer, useAttempt, type Attempt, type Refusal } from '@/ui/attempt'
 import { IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { inTime, noAnswer, useAttempt, type Attempt, type Refusal } from './attempt'
-import { PinPad } from './pin-pad'
+import { PinPad } from '@/ui/pin-pad'
 
 type NewPinProps = {
   attempt: Attempt

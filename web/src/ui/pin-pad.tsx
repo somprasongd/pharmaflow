@@ -1,10 +1,9 @@
 import { Delete } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@/ui/button'
 import { Countdown, type Attempt } from './attempt'
+import { Button } from './button'
+import { quickestPerson } from './dialog'
 
-/** In milliseconds. A scanner that works as a keyboard is faster between two keys, a person is slower. */
-const quickestPerson = 50
 const modifiers = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']
 
 type PinPadProps = {

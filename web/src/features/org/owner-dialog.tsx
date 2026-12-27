@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import type { OwnerAccount, PersonToUnlock, PinCode } from '@/api/api.gen.schemas'
 import { issuePinCode, liftPinPause } from '@/api/org'
+import { inTime, noAnswer, Refused, useAttempt, wrongWith } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { TextField } from '@/ui/form-fields'
 import { AccountFields } from './account-fields'
-import { inTime, noAnswer, Refused, useAttempt, wrongWith } from './attempt'
 
 type OwnerDialogProps<Answer> = {
   title: string
