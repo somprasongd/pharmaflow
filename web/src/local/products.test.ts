@@ -6,11 +6,11 @@ import { catalogueOf, type SaleProduct } from './products'
 const [one, two, three, four] = ['2000000000022', '2000000000039', '2000000000046', '2000000000053']
 let last = 0
 const product = (tradeName: string, more: Partial<SaleProduct> = {}): SaleProduct => ({
-  id: ++last, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: null, cannotSellBecause: [],
+  id: ++last, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [],
   stock: { sellable: 5, expired: 0, keptApart: 0 }, timesSold: 0, units: [], ...more,
 })
 const unit = (name: string, barcode: string, isConfirmed = true, id = 1) => ({ id, name, factor: 1, barcodes: [{ barcode, isConfirmed }] })
-const found = (products: SaleProduct[], typed: string) => catalogueOf(products).search(typed).hits.map(({ product: { tradeName }, isNear }) => (isNear ? `~${tradeName}` : tradeName))
+const found = (products: SaleProduct[], typed: string) => catalogueOf(products).search(typed).hits.map(({ product: { tradeName }, nearBecause }) => (nearBecause.length ? `~${tradeName}` : tradeName))
 
 const madeup = product('Madeupol', { nameTh: 'ยาสมมติน้ำแก้ว', genericName: 'fakecillin', otherNames: ['Old Sham', 'ชื่อเดิมสมมติ'] })
 const other = product('Shamvita B12', { nameTh: 'ของสมมติ' })
@@ -27,19 +27,21 @@ test.each([
 ])('POS-01/S2 the other layout: %s', (typed, name, searched) => {
   const products = [product('Fadeless'), product('B20 Sham'), madeup, other]
   const { hits, searched: read } = catalogueOf(products).search(typed)
-  expect([hits.map((hit) => hit.product.tradeName), hits.some((hit) => hit.isNear), read]).toEqual([[name], false, searched])
+  expect([hits.map((hit) => hit.product.tradeName), hits.map((hit) => hit.nearBecause), read]).toEqual([[name], [['other_layout']], searched])
 })
-test('POS-01/S2 what stands there is searched first', () => {
+test('POS-01/S2 what stands there comes first, also when it is only near, and one letter finds nothing', () => {
   const { hits, searched } = catalogueOf([product('กำไลสมมติ'), product('deco sham')]).search('กำ') // the keys of de
   expect([hits.map((hit) => hit.product.tradeName), searched]).toEqual([['กำไลสมมติ'], 'กำ'])
+  expect(found([product('o sham'), product('d sham')], 'นม')).toEqual([]) // o and a comma
+  expect(found([product('o sham'), product('d sham')], 'กบ')).toEqual([])
 })
 
 test.each([
   ['madeupox', ['~Madeupol']], ['nadeupol', ['~Madeupol']], ['madupol', ['~Madeupol']], ['madeeupol', ['~Madeupol']], ['madueupol', ['~Madeupol']],
   ['maedupol', ['~Madeupol']], ['madepuol', ['~Madeupol']], ['madeuplo', ['~Madeupol']], ['ยาสมนติ', ['~Madeupol']], ['madeu', ['Madeupol']],
-  ['madex', []], ['nadeupox', []], ['madxxpol', []], ['shamvita b13', []], ['shamvitab12', ['~Shamvita B12']],
+  ['madex', []], ['nadeupox', []], ['madxxpol', []], ['shamvita b13', []], ['xb123457', []], ['shamvitab12', ['Shamvita B12']],
 ])('POS-01/S3 %s finds %j', (typed, names) => {
-  expect(found([madeup, other], typed)).toEqual(names)
+  expect(found([madeup, other, product('XB123456')], typed)).toEqual(names)
 })
 test('POS-01/S3 a wrong letter on the wrong keyboard', () => {
   expect(found([madeup, other], 'ทฟกำีนส')).toEqual(['~Madeupol']) // madeuol
@@ -66,24 +68,59 @@ test('POS-01/S5 the order, whatever order they came in', () => {
   expect(catalogueOf(products).search('shamexa', 8).isMore).toBe(false)
 })
 
-const strengths = ['5 mg', '25 mg', '500 mg', '1.5 mg', null, '5 มก.', '250 mg/5 ml', '1,000 mg'].map((strengthText) => product('Shamstrong', { strengthText }))
+// What the hits of sham and a strength say: '' is exactly it.
+const same = '', unclear = 'strength_unclear', differs = 'strength_differs'
 test.each([
-  ['shamstrong', ['5 mg', '25 mg', '500 mg', '1.5 mg', null, '5 มก.', '250 mg/5 ml', '1,000 mg'], []], ['shamstrong 5 mg', ['5 mg', '5 มก.'], [null]], ['Shamstrong 5มก.', ['5 mg', '5 มก.'], [null]],
-  ['shamstrong500', ['500 mg'], [null]], ['shamstrong 1000mg', ['1,000 mg'], [null]], ['shamstrong 250mg/5ml', ['250 mg/5 ml'], [null]],
-  ['shamstrong 0.5 g', [], ['5 mg', '25 mg', '500 mg', '1.5 mg', null, '5 มก.', '250 mg/5 ml', '1,000 mg']], ['25mg', ['25 mg'], []], ['shamstrong 7', [], [null]],
-])('POS-01/S6 %s: these are it %j, these may be %j', (typed, same, near) => {
-  const { hits } = catalogueOf(strengths).search(typed)
-  const of = (isNear: boolean) => hits.filter((hit) => hit.isNear === isNear).map((hit) => hit.product.strengthText)
-  expect([new Set(of(false)), new Set(of(true)), hits.length]).toEqual([new Set(same), new Set(near), same.length + near.length])
+  ['0.5 mg', [['.5', same], ['0.5', same], ['.5 mg', same], ['0.50mg', same], ['500 mcg', same], ['0.5 mcg', differs], ['5 mg', differs]]],
+  ['.5 mg', [['0.5 mg', same], ['.5mg', same], ['5 mg', differs], ['5', differs]]],
+  ['2.5 mg', [['.5 mg', differs], ['.5', differs], ['5 mg', differs], ['2.5', same], ['2·5 mg', same], ['25 mg', differs]]],
+  ['10.5 mg', [['.5 mg', differs], ['0.5', differs]]], ['1.25 mg', [['.25 mg', differs], ['.25', differs], ['25', differs]]],
+  ['2·5 mg', [['5 mg', differs], ['5', differs], ['2.5 mg', same]]],
+  ['1/2 mg', [['2 mg', unclear], ['2', unclear], ['1 mg', unclear], ['1/2 mg', same], ['½ mg', same], ['0.5 mg', unclear]]],
+  ['1⁄2 mg', [['2 mg', unclear], ['1/2 mg', same]]], ['½ mg', [['2 mg', unclear], ['1/2 mg', same]]], ['1½ mg', [['1/2 mg', unclear], ['12 mg', unclear], ['1 1/2 mg', same]]], ['1-1/2 mg', [['1/2 mg', unclear]]],
+  ['1 500 mg', [['500 mg', unclear], ['500', unclear], ['1500 mg', unclear]]], ['1,500 mg', [['1500 mg', same], ['1500', same], ['500 mg', differs], ['500', differs]]], ['1,5 mg', [['5 mg', unclear], ['15 mg', unclear]]],
+  ['5-10 mg', [['10 mg', unclear], ['5', unclear], ['5–10 mg', same]]],
+  ['400 mg + 80 mg', [['400/80', same], ['400/80 mg', same], ['400mg/80mg', same], ['400+80', same], ['400', same], ['400 mg', unclear], ['80/400', unclear], ['800/160', differs]]],
+  ['875/125 mg', [['875 mg + 125 mg', same], ['875 mg', unclear]]], ['5/160 mg', [['160', same], ['160 mg', unclear], ['60', differs]]],
+  ['100 mg/ml', [['100 mg/1 mL', same], ['100mg/ml', same], ['100', same], ['100 mg', unclear], ['100 mg/5 ml', unclear]]], ['100 mg/1 mL', [['100 mg/ml', same]]],
+  ['250 mg/5 mL', [['250/5', same], ['250mg/5ml', same], ['250 mg', unclear], ['5', unclear], ['5 mg', differs], ['60 ml', unclear]]],
+  ['500 mg', [['500มก.', same], ['500 mcg', differs], ['0.5 g', same], ['500', same], ['500m', unclear], ['50', differs], ['5 %', unclear], ['500 mg/tab', unclear]]], ['500 มก.', [['500mg', same]]], ['1 gram', [['1000 mg', same], ['1 g', same]]],
+  ['500 mcg', [['500 mg', differs], ['0.5 mg', same]]], ['0.1 %', [['0.1%', same], ['.1%', same], ['1%', differs], ['0.1% w/w', same], ['0.1 mg', unclear]]], ['0.1 % w/w', [['0.1%', same], ['0.1% w/v', unclear]]],
+  ['5 ~ 10 mg', [['10 mg', unclear], ['5', unclear]]], ['5 to 10 mg', [['10 mg', unclear]]], ['10^6 iu', [['6 iu', unclear]]], ['1:1000', [['1000', unclear]]], ['5 mg/vial', [['5 mg', unclear]]], ['1. 5 mg', [['5 mg', unclear]]],
+  ['5/2.5 mg', [['5', same], ['2.5', same]]], ['5/10 mg', [['5', same], ['10/5 mg', unclear], ['10/5', unclear], ['5 mg + 10 mg', same]]], ['2.5/10 mg', [['2.5', same]]], ['3/4 mg', [['4', unclear]]], ['25 mcg/h', [['25', same], ['25 mcg/hr', same], ['25 mcg', unclear]]],
+  ['5 mg (as 6 mg salt)', [['5 mg (as 6 mg salt)', same], ['5 mg', unclear]]], ['500mg 10', [['500 mg 10', same], ['500 mg', same], ['1 mg 10', differs]]],
+  [null, [['5 mg', unclear], ['5', unclear]]], ['made up', [['5 mg', unclear]]],
+] as const)('POS-01/S6 the strength %s', (strengthText, typed) => {
+  const catalogue = catalogueOf([product('Sham', { strengthText })])
+  expect(typed.map(([q]) => [q, ...catalogue.search(`sham ${q}`).hits.map((hit) => hit.nearBecause.join())])).toEqual(typed)
 })
-
-test.each([['1/2 mg', '2 mg', true], ['1-1/2 mg', '1/2 mg', true], ['1/2 mg', '1/2 mg', false], ['5/160 mg', '160 mg', false]])('POS-01/S6 the strength %s for %s is near: %s', (strengthText, typed, isNear) => {
-  expect(catalogueOf([product('Sham', { strengthText })]).search(`sham ${typed}`).hits).toMatchObject([{ isNear }])
+test.each([
+  ['Sham 1/2 mg', '2 mg', unclear], ['Sham 1/2 mg', '1/2 mg', same], ['Sham 1 1/2 GR.', '2 gr', unclear], ['Sham 1 1/2 GR.', '1 gr', unclear], ['Sham 2.5 mg', '.5 mg', differs], ['Sham 500 mg', '500 mg', same], ['Sham500', '500', same], ['Sham 500', '500 mg', unclear],
+  ['Sham 250 mg 60 ml', '250 mg', same], ['Sham 3m', '3m', same], ['Sham 3m', '3', unclear], ['Sham no.5', '5', unclear], ['Sham 1. 5 mg', '1.5 mg', unclear], ['Sham 3', '3', same], ['Sham 3', '5', unclear],
+])('POS-01/S6 the strength in the name %s, and %s', (name, typed, because) => {
+  expect(catalogueOf([product(name)]).search(`sham ${typed}`).hits.map((hit) => hit.nearBecause.join())).toEqual([because])
+})
+test('POS-01/S6 the name does not count against the strength, but may say how much is in the bottle', () => {
+  const catalogue = catalogueOf([product('Sham 5 mg 60 ml', { strengthText: '10 mg' }), product('Sham 5 mg', { strengthText: '10' })])
+  expect(['5 mg', '10 mg', '60 ml'].map((q) => catalogue.search(`sham ${q}`).hits.map((hit) => [hit.product.strengthText, hit.nearBecause.join()]))).toEqual([
+    [['10', unclear], ['10 mg', differs]], [['10 mg', same], ['10', unclear]], [['10 mg', same], ['10', unclear]],
+  ])
+})
+test('POS-01/S6 the right strength comes first, though it is out and sold less', () => {
+  const right = product('Sham', { strengthText: '0.5 mg', dosageForm: 'made-up form', stock: { sellable: 0, expired: 0, keptApart: 0 } })
+  const all = [product('Sham', { strengthText: '2.5 mg', timesSold: 9 }), product('Sham', { timesSold: 99 }), right]
+  const { hits } = catalogueOf(all).search('sham .5 mg')
+  expect([hits.length, hits[0]?.product, hits.map((hit) => hit.nearBecause.length)]).toEqual([3, right, [0, 1, 1]])
+  // The same on the wrong keyboard, where all are near: the fewer reasons the better.
+  expect(catalogueOf(all).search('ห้ฟท จใถ ทเ').hits.map((hit) => [hit.product === right, hit.nearBecause.length])).toEqual([[true, 1], [false, 2], [false, 2]])
+  // Without a name only what has the strength, or it as a part.
+  expect(catalogueOf([...all, product('Sham', { strengthText: '0.5 mg + 5 mg' })]).search('.5 mg').hits.map((hit) => hit.product.strengthText)).toEqual(['0.5 mg', '0.5 mg + 5 mg'])
 })
 
 test.each([
   [{ sellable: 3, expired: 2, keptApart: 1 }, 'in', true, true], [{ sellable: 0, expired: 0, keptApart: 0 }, 'out', false, false],
   [{ sellable: 0, expired: 2, keptApart: 0 }, 'out', true, false], [{ sellable: 0, expired: 0, keptApart: 1 }, 'out', false, true], [null, 'unknown', null, null],
+  [{ sellable: NaN, expired: 0, keptApart: 0 }, 'unknown', false, false],
 ] as const)('POS-01/S7 stock %j is %s', (stock, is, hasExpired, hasKeptApart) => {
   expect(catalogueOf([product('Sham', { stock })]).search('sham').hits).toMatchObject([{ stock: is, hasExpired, hasKeptApart }])
 })
@@ -101,7 +138,7 @@ test.each([[one, true], [`0${two}`, true], ['2000 0000 0002 2', true], ['/จจ
 
 test('POS-01/S10 a barcode is a product and a unit', () => {
   const catalogue = catalogueOf([box, product('Coded Sham', { units: [unit('bag', 'PFA-000123')] })])
-  for (const [code, name, of] of [[one, 'Box Sham', 'strip'], [two, 'Box Sham', 'box'], [`0${two}`, 'Box Sham', 'box'], ['PFA-000123', 'Coded Sham', 'bag']] as const)
+  for (const [code, name, of] of [[one, 'Box Sham', 'strip'], [two, 'Box Sham', 'box'], [`0${two}`, 'Box Sham', 'box'], ['PFA-000123', 'Coded Sham', 'bag'], ['pfa-000123', 'Coded Sham', 'bag']] as const)
     expect(catalogue.scan(code)).toMatchObject({ is: 'found', place: { product: { tradeName: name }, unit: { name: of }, because: [] } })
 })
 
@@ -138,13 +175,39 @@ test('POS-01/S15 some products change', () => {
   expect([one, two, three, four].map((code) => catalogue.scan(code).is)).toEqual(['unknown', 'unknown', 'found', 'found'])
 })
 
+test('POS-01/S15 a number of two products stays with the other one, and an object that somebody changed leaves nothing behind', () => {
+  const [a, b] = [product('A Sham', { units: [unit('box', one)] }), product('B Sham', { units: [unit('box', one)] })]
+  const catalogue = catalogueOf([a, b])
+  catalogue.change([], [a.id])
+  expect(catalogue.scan(one)).toMatchObject({ is: 'found', place: { product: { id: b.id } } })
+  b.units = [unit('box', two)]
+  catalogue.change([b])
+  expect([catalogue.scan(one).is, catalogue.scan(two).is]).toEqual(['unknown', 'found'])
+})
+test('POS-01/S17 a product with wrong data is left out and named, and the others are there', () => {
+  const bad = (['cannotSellBecause', 'otherNames', 'units', 'tradeName'] as const).map((field) => ({ ...product('Bad Sham'), [field]: undefined }) as unknown as SaleProduct)
+  const catalogue = catalogueOf([...bad, null as unknown as SaleProduct, box])
+  expect(catalogue.wrong).toEqual([...bad, null])
+  expect(catalogue.search('sham').hits.map((hit) => hit.product)).toEqual([box])
+  // What it was before does not hold any more.
+  const gone = { ...box, units: undefined } as unknown as SaleProduct
+  expect(catalogue.change([gone, madeup])).toEqual([gone])
+  expect([catalogue.scan(one).is, found([madeup], 'madeup'), catalogue.search('madeup').hits.length]).toEqual(['unknown', ['Madeupol'], 1])
+})
+test('POS-01/S18 a text that is too long finds nothing and says so', () => {
+  const catalogue = catalogueOf([product('m'.repeat(300))])
+  expect(catalogue.search('m'.repeat(100))).toMatchObject({ hits: [{}], isTooLong: false })
+  for (const typed of ['m'.repeat(101), '1'.repeat(40_000)]) expect(catalogue.search(typed)).toMatchObject({ hits: [], isTooLong: true })
+  expect(catalogue.search('1'.repeat(100)).hits).toEqual([])
+})
+
 test('POS-01/S16 ten thousand products are read once', () => {
   let reads = 0
   const products = Array.from({ length: 10_000 }, (_, i) => Object.defineProperty(product('', { units: i === 7_000 ? [unit('box', one)] : [] }), 'tradeName', { get: () => { reads++; return `Sham number${String.fromCharCode(97 + (i % 26), 97 + (Math.floor(i / 26) % 26), 97 + Math.floor(i / 676))}` } }))
   const catalogue = catalogueOf(products)
   const before = reads
   const { hits } = catalogue.search('sham numberabc') // and those with one other letter
-  expect([hits[0]?.product.id, hits.filter((hit) => !hit.isNear).length, catalogue.search('sham').isMore]).toEqual([products[26 + 2 * 676]?.id, 1, true])
+  expect([hits[0]?.product.id, hits.filter((hit) => !hit.nearBecause.length).length, catalogue.search('sham').isMore]).toEqual([products[26 + 2 * 676]?.id, 1, true])
   expect(catalogue.scan(one)).toMatchObject({ is: 'found', place: { product: { id: products[7_000]?.id } } })
   expect([before, reads]).toEqual([10_000, 10_000])
 })

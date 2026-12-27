@@ -16,13 +16,17 @@ const beforeStar = /^[\d.,+\-\s]*(?=\*)/
 
 /** isScan: what stands there, or what comes after the *, came from a scanner. */
 export function readEntry(typed: string, isScan = false): Entry {
-  // The * of a Thai keyboard is ๕, and the digits before it are letters. Thai digits are never digits of its keys.
-  const [keys = '', number = ''] = /^([^\s*๕]+)๕/.exec(typed.trim()) ?? []
-  const text = /^[\d.,+-]+$/.test(english(number)) ? `${english(number)}*${typed.trim().slice(keys.length)}` : typed.trim()
+  // The * of a Thai keyboard is ๕, and the digits before it are letters, or digits when they came of the keys at the side.
+  const [, keys = '', after = ''] = /^([^\s*๕]+)๕(.*)$/s.exec(typed.trim()) ?? []
+  const number = [english(keys), keys].find((each) => /^[\d.,+-]*\d[\d.,+-]*$/.test(each))
+  const text = number ? `${number}*${after}` : typed.trim()
   const before = beforeStar.exec(withDigits(text))?.[0]
   const rest = before === undefined ? text : text.slice(before.length + 1).trim()
   // Four digits at most: a barcode has eight or more, and what a scanner sent only half of has too many too.
   if (before !== undefined && (!/^[1-9]\d{0,3}$/.test(before.trim()) || beforeStar.test(withDigits(rest)))) return { is: 'wrong_quantity', typed }
+  // Another ๕ before a code may be a *, or a 5. Nobody can tell how many that is.
+  const last = rest.slice(rest.lastIndexOf('๕') + 1)
+  if (last !== rest && (isScan ? codeIn(last) : isNumber(codeOf(last)))) return { is: 'wrong_quantity', typed }
   const quantity = before === undefined ? 1 : Number(before)
   const scanned = isScan ? codeIn(rest) : undefined
   const code = scanned ?? codeOf(rest, isScan)
