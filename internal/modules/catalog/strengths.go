@@ -101,9 +101,11 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 		}
 		number, isPlain := numberOf(at(i))
 		numbers = append(numbers, number)
-		next := i + 1
-		for at(next) == "-" && isNumber(next+1) || next == i+1 && at(next) == "/" && at(next+2) != "/" && isFraction(at(i), at(next+1)) {
-			isPlain, next = false, next+2
+		next, isWhole := i+1, false // isWhole: a - came before, so 1/2 goes with it in 1-1/2, whatever follows
+		// The numbers after the first one of 1/2/3 mg are strengths too.
+		isListed := at(i-1) == "/" && used == i-1 && len(found) > 0 && found[len(found)-1].unit == "" && !found[len(found)-1].isBroken
+		for at(next) == "-" && isNumber(next+1) || at(next) == "/" && isFraction(at(next-1), at(next+1)) && (isWhole || next == i+1 && !isListed && at(next+2) != "/") {
+			isPlain, isWhole, next = false, at(next) == "-", next+2
 		}
 		if next > i+1 {
 			number = strings.ReplaceAll(text[all[i][0]:all[next-1][1]], " ", "")
@@ -247,8 +249,15 @@ func compare(typed []strength, words []string, p catalogdb.FindByStrengthRow) (i
 	isSame = true
 	for _, one := range typed {
 		best := unclear
+		isUnread := false // a strength of the same sort is broken, so the others do not say that it is different
+		wanted, _ := sizeOf(one.number, one.unit)
 		for _, s := range strengths {
 			best = max(best, one.is(s))
+			sort, _ := sizeOf(s.number, s.unit)
+			isUnread = isUnread || s.isBroken && (one.unit == "" || sort == wanted)
+		}
+		if best == different && isUnread {
+			best = unclear
 		}
 		if one.unit == "" && slices.Contains(numbers, one.number) || slices.ContainsFunc(named, func(s strength) bool { return one.is(s) == same }) {
 			best = same

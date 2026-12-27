@@ -278,7 +278,7 @@ test.each(['locked', 'left'])('BUY-01/S52 %s while one is added: the draft may l
   if (how === 'left') await push('เปิดร่างที่อาจขาดกล่อง')
   expect([lines().length, isOff(check), ...says(how === 'locked' ? 'ก่อนล็อกจอมีกล่อง' : 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า', how === 'locked' ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด' : 'มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง')]).toEqual([how === 'locked' ? 1 : 2, true, true, true])
   await push('ดูแล้ว')
-  expect(says('อาจขาดกล่อง', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด')).toEqual([false, false])
+  expect(says('อาจขาดกล่อง', 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด', 'มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง')).toEqual([false, false, false])
 })
 
 const notSoldB = 'สาขานี้ยังไม่ได้เปิดขาย Made-up B'
@@ -610,4 +610,102 @@ test.each(['may have been added', 'may be sold here'])('BUY-01/S79 nothing was s
   await push('ปิด')
   if (what === 'may have been added') await push('ทิ้งที่เลือกไว้')
   expect([isOff(check), ...says('มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง ทำตามคำเตือนด้านบนก่อน', 'มีกล่องที่ยิง')]).toEqual([true, true, false])
+})
+
+/** Scans a number that nothing has, and copies the first of the central data. How the round goes on is up to the test. */
+async function copyForBox(...others: string[]) {
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  await copy('Sommut 1', ...others)
+}
+const isBox = 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด'
+const refuse2 = { status: 200, body: { items: [{ id: 1, result: 'added', productId: 2 }, { id: 2, result: 'cannot_copy', productId: null }] } }
+
+test.each<[string, () => Promise<void>]>([
+  ['one that was there was looked at', async () => {
+    central[1]!.productId = make('Sommut 2')
+    await copyForBox()
+    await push('เพิ่มอีก')
+    await type('ค้นในฐานกลาง', 'Sommut')
+    await push('เปิดดูสินค้า')
+    await push('ปิด')
+  }],
+  ['one was not taken', async () => {
+    make('Sommut 1')
+    replies['POST /api/central-items/copy'] = [refuse2]
+    await copyForBox('Sommut 2')
+  }],
+  ['one was chosen and left', async () => {
+    await copyForBox()
+    await push('เพิ่มอีก')
+    await type('ค้นในฐานกลาง', 'Sommut')
+    await tick('Sommut 2')
+  }],
+  ['nobody knows of one', async () => {
+    await copyForBox()
+    await push('เพิ่มอีก')
+    await type('ค้นในฐานกลาง', 'Sommut')
+    replies['POST /api/central-items/copy'] = ['no answer']
+    await copy('Sommut 2')
+  }],
+  ['one had a line before', async () => {
+    replies['POST /api/central-items/copy'] = [{ status: 200, body: { items: [{ id: 1, result: 'added', productId: make('Sommut 1') }, { id: 2, result: 'already_there', productId: 1 }] } }]
+    await copyForBox('Sommut 2')
+  }],
+])('BUY-01/S121 the number is still of no product, and %s: the last check waits for the box', async (_, goOn) => {
+  await open()
+  await goOn()
+  await push('ปิด')
+  if (buttons('ทิ้งที่เลือกไว้').length > 0) await push('ทิ้งที่เลือกไว้')
+  for (const name of ['อาจเพิ่มแล้ว', 'Sommut 2']) if (buttons(`ดูแล้ว: ${name}`).length > 0) await push(`ดูแล้ว: ${name}`)
+  for (const each of buttons('ดูแล้ว: ')) if (!each.getAttribute('aria-label')?.includes(unknown)) { await click(each); await settle() }
+  expect([dialogs(), isOff(check), ...says(`เลข ${unknown} ยังไม่ได้ผูกกับสินค้า`, isBox)]).toEqual([0, true, true, true])
+  await scanIn(place, unknown)
+  expect(says(`เลข ${unknown} ไม่มีในร้าน`, lacking)).toEqual([true, true])
+  products[0]!.units[0]!.barcode = unknown // somebody bound it meanwhile
+  const before = lines().length
+  await scanIn(place, unknown)
+  expect([lines().length - before, ...says(unknown, lacking, isBox)]).toEqual([1, false, false, false])
+})
+
+test('BUY-01/S121 who has looked at the box goes on, and nothing waits when all that was chosen has a line', async () => {
+  make('Sommut 1')
+  await open()
+  replies['POST /api/central-items/copy'] = [refuse2]
+  await copyForBox('Sommut 2')
+  await push('ปิด')
+  expect(says(isBox)).toEqual([true])
+  await push(`ดูแล้ว: ${unknown}`)
+  expect(says(unknown, isBox, lacking)).toEqual([false, false, false])
+  central = [3, 4].map((id) => ({ id, name: `Sommut ${id}`, productId: null }))
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  replies['POST /api/central-items/copy'] = [{ status: 200, body: { items: [{ id: 3, result: 'cannot_copy', productId: null }] } }]
+  await copy('Sommut 3')
+  await push('เพิ่มอีก')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  await copy('Sommut 3', 'Sommut 4')
+  await push('ปิด')
+  expect([lines().length, ...says(`เลข ${unknown} ยังไม่ได้ผูกกับสินค้า`, isBox, lacking)]).toEqual([4, true, false, false])
+})
+
+test('BUY-01/S122 what is sold here since the search is found as that, and nothing that was typed is lost', async () => {
+  makeB()
+  central[0] = { id: 1, name: 'Made-up B', productId: 2 }
+  await open()
+  await type('Lot', 'MADE-UP-L2')
+  await type(place, 'Made-up B')
+  expect(says(notSoldB, 'Made-up B ความแรงไม่ทราบ · สาขานี้ยังไม่ได้เปิดขาย')).toEqual([false, true])
+  await push('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')
+  await found()
+  await push('เปิดดูสินค้า')
+  await sell()
+  await push('ปิด')
+  await push('ปิด')
+  expect([dialogs(), fields(place)[0]?.value, fields('Lot')[0]?.value, ...says('สาขานี้ยังไม่ได้เปิดขาย')]).toEqual([0, 'Made-up B', 'MADE-UP-L2', false])
+  expect(document.activeElement).not.toBe(document.body)
+  await push('Made-up B')
+  expect(lines()).toEqual(['1. Made-up A', '2. Made-up B'])
 })

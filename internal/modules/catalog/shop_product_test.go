@@ -244,6 +244,29 @@ func TestFractionIsNeitherNumber(t *testing.T) {
 	}
 }
 
+func TestSeveralNumbersWithSlashes(t *testing.T) {
+	s, _ := setup(t)
+	for name, strength := range map[string]string{"Zed Three": "1/2/3 mg", "Zed Four": "1 / 2 / 5 / 10 mg", "Zed Mixed": "1-1/2 mg", "Zed Mixed Pair": "1-1/2/5 mg", "Zed Two": "2 mg", "Zed 2/3/4 mg": "", "Zed Of": "500 mg/1/2 ml"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"1 mg": "Zed Four, Zed Three", "2 mg": "Zed 2/3/4 mg, Zed Four, Zed Three, Zed Two", "3 mg": "Zed 2/3/4 mg, Zed Three", "1/2/3 mg": "Zed Three", "10 mg": "Zed Four", "4 mg": "Zed 2/3/4 mg",
+		"three 3 mg": "Zed Three", "three 4 mg": "", "three 1/2/3 mg": "Zed Three", "four 5 mg": "Zed Four",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S45 %q finds %q, want %q", typed, got, want)
+		}
+	}
+	for typed, want := range map[string]string{
+		"zed 2 mg": "Zed 2/3/4 mg, Zed Four, Zed Three, Zed Two, Zed Mixed, Zed Mixed Pair", "mixed 1 mg": "Zed Mixed, Zed Mixed Pair", "mixed 1-1/2 mg": "Zed Mixed, Zed Mixed Pair", "1-1/2 mg": "Zed Mixed, Zed Mixed Pair", "pair 2": "Zed Mixed Pair", "of 2 ml": "Zed Of", "pair 5 mg": "Zed Mixed Pair",
+		"2 ml": "",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S46 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
 func TestListOfAShop(t *testing.T) {
 	s, _ := setup(t)
 	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0,

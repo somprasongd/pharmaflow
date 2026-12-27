@@ -34,6 +34,8 @@ export type CentralItemsProps = {
   onSeen?: (id: number, now?: ProductSeen) => void
   /** This one was sent and may be there. Without sent: what came of it is known by now. */
   onMaybe?: (key: string, sent?: Pick<CentralItem, 'tradeName' | 'strengthText'>) => void
+  /** Somebody chose these, and by now they are left out or not. */
+  onLeftOut?: (ids: number[], isLeftOut: boolean) => void
   /** Where the focus goes when it closes. Without it: where it was before. */
   focusAfter?: () => HTMLElement | true | null
 }
@@ -43,7 +45,7 @@ const noUnit = 'ใส่หน่วยเล็กที่สุดที่�
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
 /** Adds products: copies of what comes with the program, or else one that somebody types. */
-export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, onMaybe, focusAfter }: CentralItemsProps) {
+export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, onMaybe, onLeftOut, focusAfter }: CentralItemsProps) {
   const client = useQueryClient()
   const choices = useChoices().data
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField({ isWords: true, start })
@@ -142,7 +144,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
       void client.invalidateQueries({ queryKey: getFindCentralItemsQueryKey() })
     }
     if (answer?.status === 200) {
-      for (const { id } of answer.data.items) onMaybe?.(`${id}`)
+      for (const { id, productId } of answer.data.items) { onMaybe?.(`${id}`); onLeftOut?.([id], !productId) }
       onProducts?.(answer.data.items.flatMap(({ id, result, productId }) => { const item = picked.find((each) => each.id === id); return item && productId ? [{ id: productId, name: nameOf(item), ...(result === 'added' && { isSoldHere: sellHere, isChecked: false }) }] : [] }))
       setCopied({ wasUnsure: isUnsure, rows: answer.data.items.flatMap((each) => { const item = picked.find(({ id }) => id === each.id); return item ? [{ ...each, item }] : [] }) })
       setPicked([])
@@ -290,7 +292,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onMaybe={onMaybe} onCancel={() => setOwn(undefined)} onSaved={added} />}
         {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row, now) => { onSeen?.(opened.row.id, now); setOpened({ row }) }} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
-        {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
+        {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={() => { onLeftOut?.(picked.map(({ id }) => id), true); onClose() }} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>
   )

@@ -53,6 +53,7 @@ export type EditorProps = {
 }
 
 export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed }: EditorProps & { work: OpenDraft }) {
+  const client = useQueryClient()
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
   const products = useProducts(draft.lines.map(({ productId }) => productId))
@@ -98,7 +99,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
     setAdded(isFree ? line.key : undefined)
     putLines((lines) => [...lines, line])
   }
-  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: of one that has none. */
+  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: the box may be of one that has none. */
   function scan(code: string, made?: Made, isElse = false) {
     const isFree = watch(made && scanField)
     void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
@@ -108,6 +109,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
       if (isUnsure && made?.size) return { kind: isElse ? 'unknown' : 'warn', title: `ไม่ทราบว่าเลข ${code} ผูกกับสินค้าแล้วหรือยัง`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ${isElse ? 'ถ้ากล่องนี้มีบรรทัดแล้ว กด “ดูแล้ว” ถ้ายังไม่มี ยิงอีกครั้ง' : 'ดูที่หน้ารายการสินค้า'} ${kept}`, isLacking: isElse }
       if (isUnsure) return { kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}`, isLacking: !!made }
       const isMissing = problem.code === 'barcode_not_found'
+      if (isMissing && made?.size && isElse) return { kind: 'unknown', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า กล่องนี้อาจยังไม่มีบรรทัด`, text: `มีตัวที่เปิดดูหรือเลือกไว้แต่ไม่ได้บรรทัดใหม่ ถ้ากล่องนี้มีบรรทัดแล้ว กด “ดูแล้ว” ถ้ายังไม่มี ยิงอีกครั้งหรือค้นด้วยชื่อ ${kept}`, isLacking: true }
       if (isMissing && made?.size) return { kind: 'warn', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า`, text: `ครั้งหน้ายิงก็ยังไม่เจอ ผูกได้ที่หน้ารายการสินค้า เปิดสินค้าแล้วกด “ยิงบาร์โค้ด” ที่หน่วยที่ตรงกับกล่อง ${kept}` }
       if (!answer || !isDone) return { kind: 'block', title: isMissing ? `เลข ${code} ไม่มีในร้าน` : `${code}: ${problem.fields?.[0]?.message ?? problem.message}`, text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อได้ ${kept}`, isMissing, isLacking: !!made }
       const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
@@ -123,10 +125,10 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
     })
   }
 
-  const adding = useAdding(work, (code, made, isUnsure) => {
+  const adding = useAdding(work, (code, made, isElse) => {
     // The word that was searched finds them now.
     setSearches((n) => n + 1)
-    if (code) scan(code, made, isUnsure)
+    if (code) scan(code, made, isElse)
   }, scanField)
   // The units that can be chosen may have changed. The server only says so of those that a line has, so they are loaded again with
   // every answer of the draft, and after a page where somebody may have changed them.
@@ -135,9 +137,11 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
   const last = useRef({ seen, isAdding })
   useEffect(() => {
     const isOld = last.current.seen !== seen || (last.current.isAdding && !isAdding)
+    // What was found before may be sold here by now. The word that was searched stays, unless it was for what was added.
+    if (last.current.isAdding && !isAdding) void client.invalidateQueries({ queryKey: ['search', 'products'] })
     last.current = { seen, isAdding }
     if (isOld && work.view.draft.lines.length > 0) void refetch()
-  }, [seen, isAdding, work, refetch])
+  }, [seen, isAdding, work, refetch, client])
 
   // It may have been scanned far from where this is said.
   const newest = view.boxes[0]?.code

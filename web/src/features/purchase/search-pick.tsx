@@ -54,7 +54,7 @@ export function SearchPick<Item>({ label, name, ask, keyOf, textOf, onPick, onEn
       {isCurrent && (error ?? lacks) && <Notice kind="unknown" title={error?.message ?? lacks ?? ''} actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>{error ? 'จึงไม่ทราบว่ามีหรือไม่' : 'ที่เห็นยังไม่ครบ อย่าเพิ่งเพิ่มเป็นสินค้าใหม่'}</Notice>}
       {isCurrent && items.length > 0 && (
         <ul aria-label={`ผลของ ${label}`} className="flex max-h-80 flex-col overflow-y-auto rounded-md border border-border bg-card">
-          {items.slice(0, most).map((item) => <li key={keyOf(item)}><Button variant="ghost" className="h-auto min-h-control w-full justify-start py-2 text-left whitespace-normal! wrap-anywhere" onClick={() => { setTyped(''); onPick(item) }}>{textOf(item)}</Button></li>)}
+          {items.slice(0, most).map((item) => <li key={keyOf(item)}><Button variant="ghost" className="h-auto! min-h-control w-full justify-start py-2 text-left whitespace-normal! wrap-anywhere" onClick={() => { setTyped(''); onPick(item) }}>{textOf(item)}</Button></li>)}
         </ul>
       )}
       {isCurrent && data && !lacks && renderAfter?.(q, { isNone: items.length === 0, isCut: items.length > most, isCode })}
