@@ -10,12 +10,14 @@ type PinPadProps = {
   label: string
   length?: number
   attempt: Attempt
+  /** The digits on the page cannot be pressed yet: a second press on what was there before may come. */
+  isResting?: boolean
   /** At the last digit. The digits are gone from here when it ends. */
   onFull: (digits: string) => Promise<void>
 }
 
 /** For a PIN or a code. The page shows only how many digits there are. */
-export function PinPad({ label, length = 6, attempt, onFull }: PinPadProps) {
+export function PinPad({ label, length = 6, attempt, isResting = false, onFull }: PinPadProps) {
   const digits = useRef('')
   const [count, setCount] = useState(0)
   const lastKey = useRef(-Infinity)
@@ -77,8 +79,8 @@ export function PinPad({ label, length = 6, attempt, onFull }: PinPadProps) {
         <Countdown seconds={secondsLeft} />
       </div>
       <div className="grid w-full max-w-[18rem] grid-cols-3 gap-2">
-        {[...'123456789'].map((digit) => <Button key={digit} variant="outline" size="lg" busy={isOff} onClick={() => void add(digit)}>{digit}</Button>)}
-        <Button variant="outline" size="lg" className="col-start-2" busy={isOff} onClick={() => void add('0')}>0</Button>
+        {[...'123456789'].map((digit) => <Button key={digit} variant="outline" size="lg" busy={isOff || isResting} onClick={() => void add(digit)}>{digit}</Button>)}
+        <Button variant="outline" size="lg" className="col-start-2" busy={isOff || isResting} onClick={() => void add('0')}>0</Button>
         <Button variant="ghost" size="lg" busy={isOff} aria-label="ลบ" title="ลบ" onClick={remove}><Delete className="size-6" /></Button>
       </div>
     </div>

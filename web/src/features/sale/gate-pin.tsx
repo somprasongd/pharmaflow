@@ -1,0 +1,84 @@
+import { useEffect, useRef } from 'react'
+import { waiting, type Approver, type CheckPin, type Lost, type PinAnswer } from '@/local/approve'
+import type { CheckedCart } from '@/local/cart-check'
+import { inTime, useAttempt, type Refusal } from '@/ui/attempt'
+import { Button } from '@/ui/button'
+import { PinPad } from '@/ui/pin-pad'
+import { itemsOf, type Names } from './gate-items'
+
+// Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
+
+export const lostWords: Record<Lost, string> = {
+  bill: 'มีการแก้บิล', lots: 'Lot ที่จะตัดเปลี่ยนไป เช่น เครื่องอื่นขายไปก่อน', around: 'ข้อมูลของร้าน เวลา หรือเภสัชกรที่ลงเวรเปลี่ยนไป',
+}
+
+type ChooseProps = Pick<Names, 'staffName'> & { result: CheckedCart; approvers: readonly Approver[]; canCheck: boolean; busy: boolean; status: string; onChoose: (approver: Approver) => void }
+
+/** Only those whose PIN helps, and otherwise why there is nobody. */
+export function Choose({ result: { stops, isSeller }, approvers, staffName, canCheck, busy, status, onChoose }: ChooseProps) {
+  if (!isSeller) return null
+  if (!canCheck) return <p>เครื่องนี้ยังตรวจ PIN ที่หน้าขายไม่ได้ จึงยังยืนยันบิลนี้ไม่ได้</p>
+  const isForNobody = (gate: number) => waiting(stops, gate).length > 0 && !approvers.some((a) => waiting(a.confirms, gate).length)
+  return (
+    <>
+      {isForNobody(4) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
+      {isForNobody(15) && <p>ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้</p>}
+      <div className="flex flex-wrap gap-2">
+        {approvers.map((a) => <Button key={a.staffId} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={busy} aria-describedby={status} onClick={() => onChoose(a)}>{`ใส่ PIN ของ ${staffName(a.staffId)}`}</Button>)}
+      </div>
+    </>
+  )
+}
+
+const cannot: Refusal = { code: '', message: 'ตรวจ PIN ไม่ได้ จึงยังไม่ได้ยืนยัน ลองอีกครั้ง' }
+/** undefined: it is right. Whatever is not known here is not. */
+function refusalOf(answer: PinAnswer): Refusal | undefined {
+  if (answer === 'right') return undefined
+  if (answer === 'wrong') return { code: 'wrong_pin', message: 'PIN ไม่ถูกต้อง' }
+  const seconds = typeof answer === 'object' && answer ? answer.pausedSeconds : 0
+  return seconds > 0 ? { code: 'pin_paused', message: 'ใส่ PIN ผิดหลายครั้ง จึงพักไว้ก่อน', retryAfterSeconds: seconds } : cannot
+}
+
+type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckPin; isResting: boolean; onRight: () => void }
+
+/** Nothing of the PIN stays when this goes, and an answer that comes after that is not heard. */
+export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, isTwice, isNotAll }, checkPin, isResting, onRight, ...names }: EnterPinProps) {
+  const attempt = useAttempt()
+  const leaving = useRef<AbortController>(undefined)
+  useEffect(() => () => leaving.current?.abort(), [])
+  // The page may have been drawn again while the answer was on its way.
+  const latest = useRef(onRight)
+  useEffect(() => { latest.current = onRight })
+  const pad = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (attempt.refusal) pad.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.refusal])
+
+  async function send(pin: string) {
+    leaving.current = new AbortController()
+    const [left, late] = [leaving.current.signal, inTime().signal]
+    let isRight = false
+    await attempt.send(async () => {
+      const answer = await checkPin(staffId, pin, AbortSignal.any([left, late])).catch(() => 'cannot' as const)
+      const refusal = late.aborted ? cannot : refusalOf(answer)
+      isRight = !refusal
+      return { status: refusal ? 403 : 204, data: refusal }
+    })
+    if (isRight && !left.aborted) latest.current()
+  }
+
+  const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], changes: [], raised: [], wrongLots: [] }, names)
+  const name = names.staffName(staffId)
+  // Beside each other where there is room, so that all digits are seen without scrolling.
+  return (
+    <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_18rem]">
+      <section className="flex flex-col gap-2">
+        <h3 className="font-semibold">{isTwice ? `${name} ใส่ PIN เพื่อลงเวร แล้วดูผลใหม่ก่อนยืนยันอีกครั้ง` : `${name} กำลังยืนยันบิลนี้ตามที่เห็น`}</h3>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">
+          {goesOnDuty && <li>ลงเวรเภสัชกรที่เครื่องนี้</li>}
+          {!isTwice && items.map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)}
+        </ul>
+        <p className="text-sm">{isTwice ? 'ผลตรวจจะเปลี่ยนเมื่อลงเวร' : 'แก้บิลหลังจากนี้ต้องยืนยันใหม่'}{isNotAll && ' · ยังมีข้ออื่นที่กั้นอยู่ ใส่ PIN แล้วยังรับเงินไม่ได้'}</p>
+      </section>
+      <div ref={pad}><PinPad label={`PIN 6 หลักของ ${name}`} attempt={attempt} isResting={isResting} onFull={send} /></div>
+    </div>
+  )
+}

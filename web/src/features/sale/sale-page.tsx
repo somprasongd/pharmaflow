@@ -1,11 +1,12 @@
 import { X } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
+import { GatePanel } from './gate-panel'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, whyNot } from './sale-words'
@@ -20,7 +21,8 @@ export function SalePage({ onGone, ...props }: SaleInput & { /** The page went a
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
-  useScans(search, sale.takeScan)
+  const [isChecking, setChecking] = useState(false)
+  useScans(search, isChecking ? sale.refuseScan : sale.takeScan)
   const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
   useEffect(() => () => tellGone(), [])
 
@@ -49,7 +51,14 @@ export function SalePage({ onGone, ...props }: SaleInput & { /** The page went a
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
+        {cart.lines.length > 0 && <Button variant="action" onClick={() => { sale.lookAgain(); setChecking(true) }}>ตรวจก่อนรับเงิน</Button>}
       </section>
+      {isChecking && (
+        <GatePanel
+          person={props.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} checkPin={props.checkPin} productName={sale.nameOf} staffName={(id) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`}
+          onAccept={sale.accept} onApprove={sale.approve} onClose={() => setChecking(false)}
+        />
+      )}
     </div>
   )
 }

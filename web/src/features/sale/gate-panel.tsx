@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { contentOf, lostBy, type Approved, type Approver, type CheckPin, type Lost } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { Button, IconButton } from '@/ui/button'
@@ -9,6 +10,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { itemsOf, type Names } from './gate-items'
+import { Choose, EnterPin, lostWords } from './gate-pin'
 import type { Group } from './gate-words'
 
 type GatePanelProps = Names & {
@@ -18,8 +20,16 @@ type GatePanelProps = Names & {
   result: CheckedCart
   /** Somebody accepts these changes, which are the ones on the screen: acceptChanges. Returns its refusal. */
   onAccept: (shown: readonly Change[]) => Refusal | null
-  /** Only when nothing stops the bill, and what is on the screen is the latest. */
-  onPay: () => void
+  /** Of the same result: approversOf. */
+  approvers?: readonly Approver[]
+  /** Why an approval that there was does not count any more. */
+  lost?: Lost | null
+  /** Missing: nobody can confirm anything here. */
+  checkPin?: CheckPin | undefined
+  /** The PIN of this person was right, for what is on the screen: approveAs. */
+  onApprove?: (staffId: number, shown: CheckedCart) => Approved
+  /** Only when nothing stops the bill, and what is on the screen is the latest. Missing: there is no page to pay on yet. */
+  onPay?: () => void
   onClose: () => void
 }
 
@@ -33,30 +43,51 @@ export function GatePanel(props: GatePanelProps) {
   return <Panel key={`${props.person} ${props.result.costs === null}`} {...props} />
 }
 
-/** All of a result that is shown or acted on. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
-const contentOf = ({ checked: { seal, findings }, stops, changes, raised, wrongLots, isSeller, mayPay }: CheckedCart) => JSON.stringify([seal, findings, stops, changes, raised, wrongLots, isSeller, mayPay])
+/** In milliseconds. Longer than two presses that somebody meant as one: who confirms a bill stands for it. */
+const rest = 700
+const none: readonly Approver[] = []
 
-function Panel({ result, productName, staffName, onAccept, onPay, onClose }: GatePanelProps) {
-  const [shown, setShown] = useState(result)
+function Panel({ result, approvers = none, lost = null, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
+  const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost })
+  /** Who is giving a PIN now, for what is shown. */
+  const [asked, setAsked] = useState<Approver>()
+  /** Why a PIN did not confirm the bill. */
+  const [told, setTold] = useState<{ title: string; text: string }>()
   /** The result with which somebody accepted. Only the next one is from that press, so only that does not wait for another. */
   const [accepted, setAccepted] = useState<CheckedCart>()
   const [isRefused, setIsRefused] = useState(false)
   const status = useId()
   const list = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(list)
+  // Whatever was scrolled to is not there any more.
+  const step = useRef(asked)
+  useEffect(() => {
+    if (step.current !== asked && list.current) list.current.scrollTop = 0
+    step.current = asked
+  }, [asked])
 
-  const content = contentOf(shown)
-  const isOld = contentOf(result) !== content
+  const content = contentOf(shown) + JSON.stringify(then.approvers)
+  const isOld = contentOf(result) + JSON.stringify(approvers) !== content
   if (accepted && accepted !== result) {
     setAccepted(undefined)
     if (isOld) showNew()
   }
+  // At once and for good, also when it is as it was again before the answer comes.
+  if (asked && isOld) {
+    setAsked(undefined)
+    tellChanged()
+  }
+  function tellChanged() {
+    setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${lostWords[lostBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
+  }
   function showNew() {
-    setShown(result)
+    setShown({ shown: result, approvers, lost })
     setIsRefused(false)
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
-  const isReady = usePaused(content) === content && !isOld
+  const view = `${content}${asked?.staffId ?? ''}`
+  const isReady = usePaused(view) === view && !isOld
+  const isRested = usePaused(view, rest) === view && !isOld
 
   function accept() {
     keepFocus()
@@ -65,17 +96,35 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
     setIsRefused(!!refused)
   }
 
+  function ask(approver?: Approver) {
+    keepFocus()
+    setTold(undefined)
+    setAsked(approver)
+  }
+  function approve(staffId: number) {
+    const did = onApprove?.(staffId, shown)
+    setAsked(undefined)
+    if (!did || did.refused === 'not_allowed') return setTold({ title: 'ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว', text: 'ให้คนที่มีสิทธิ์ยืนยัน' })
+    if (did.refused) return tellChanged()
+    setAccepted(result)
+    if (!did.approval) setTold({ title: 'ลงเวรแล้ว แต่ยังไม่ได้ยืนยันบิล', text: 'ผลตรวจเปลี่ยนไปเมื่อลงเวร ดูผลใหม่ข้างล่าง แล้วใส่ PIN อีกครั้งถ้ายังมีข้อที่รอ' })
+  }
+
   const items = itemsOf(shown, { productName, staffName })
   const its = groups.map(([group, title, kind]) => {
     const all = items.filter((item) => item.group === group)
     return { group, title, kind, all, count: all.reduce((n, { count }) => n + count, 0) }
   }).filter(({ count }) => count)
+  // It matters only while somebody still has to confirm.
+  const before = then.lost ? { title: `การยืนยันเดิมใช้ไม่ได้แล้ว เพราะ ${lostWords[then.lost]}`, text: 'ต้องยืนยันใหม่' } : undefined
+  const said = !asked && its.some(({ group }) => group === 'waits') ? (told ?? before) : undefined
   const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...its.map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent startAtTop className="sm:max-w-[38rem]">
+      {/* No field is in here. Without this Chrome writes what is typed, such as the rest of a PIN, in the field behind that had the caret last. */}
+      <DialogContent startAtTop className="sm:max-w-[38rem]" onBeforeInput={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ตรวจก่อนรับเงิน</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
@@ -86,8 +135,10 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
           {isOld && <Button variant="secondary" size="sm" onClick={() => { keepFocus(); showNew() }}>ดูผลใหม่</Button>}
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
+          {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} isResting={!isRested} onRight={() => approve(asked.staffId)} productName={productName} staffName={staffName} />}
+          {said && <Notice kind="warn" title={said.title}>{said.text}</Notice>}
           {its.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
-          {its.map(({ group, title, kind, all, count }) => (
+          {!asked && its.map(({ group, title, kind, all, count }) => (
             <section key={group} className="flex flex-col gap-2">
               <h3 className="font-semibold">{title} {count} ข้อ</h3>
               {all.map((item, i) => (
@@ -97,13 +148,15 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
                   {item.who && <p>{item.who}</p>}
                 </Notice>
               ))}
+              {group === 'waits' && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
               {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
             </section>
           ))}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>
-          {shown.mayPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={onPay}>ไปรับเงิน {bahtOf(total)}</Button>}
+          {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
+          {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
+          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={onPay}>ไปรับเงิน {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
