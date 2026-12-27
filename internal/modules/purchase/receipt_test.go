@@ -426,8 +426,8 @@ func TestReceiptShowsLotsAsTheyAre(t *testing.T) {
 		}
 		return text
 	}
-	incomplete := func() string {
-		page, err := s.goodsReceipts(t.Context(), till.Actor, purchaseapi.ListGoodsReceiptsParams{LotIncomplete: new(true), Status: new(purchaseapi.ReceiptConfirmed)})
+	incomplete := func() string { // how many the filter shows, the pending work, and that of another shop
+		page, err := s.goodsReceipts(t.Context(), till.Actor, purchaseapi.ListGoodsReceiptsParams{LotIncomplete: new(true)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -443,18 +443,18 @@ func TestReceiptShowsLotsAsTheyAre(t *testing.T) {
 		return fmt.Sprint(len(page.Receipts), pending, elsewhere)
 	}
 	equal(t, "STK-11/S12 a draft", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 - - - ")
-	equal(t, "STK-11/S13 a draft", incomplete(), "0 0 0")
+	equal(t, "STK-11/S13 a draft is no pending work", incomplete(), "1 0 0")
 	s.confirm(t, till, id, 1)
 	lines := rows(t, pool, "select l::text from purchase.goods_receipt_line l order by id")
 	equal(t, "STK-11/S12 as it came in", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 1 false - - - 2 false ")
 	equal(t, "STK-11/S13 one lacks something", incomplete(), "1 1 0")
 	correct := func(version int, no, expires string) {
-		run(t, pool, fmt.Sprintf("insert into stock.lot_change (shop_id, lot_id, version, lot_no, exp_date, reason, created_by) values (1, 2, %d, %s, %s, 'สมมติ', 1)", version, no, expires))
+		run(t, pool, fmt.Sprintf("select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason) values (1, 2, %d, %s, '2026-02-0%[1]d', %[3]s, 'สมมติ')", version, no, expires))
 	}
 	correct(1, "'MADE-UP-L2'", "null")
 	equal(t, "STK-11/S13 still no last day", incomplete(), "1 1 0")
 	correct(2, "'MADE-UP-L2'", "'2099-11-30'")
-	equal(t, "STK-11/S12", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 1 false MADE-UP-L2 - 2099-11-30 2 true ")
+	equal(t, "STK-11/S12", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 1 false MADE-UP-L2 2026-02-02 2099-11-30 2 true ")
 	equal(t, "STK-11/S12 the receipt itself stays", rows(t, pool, "select l::text from purchase.goods_receipt_line l order by id"), lines)
 	equal(t, "STK-11/S13 nothing to do", incomplete(), "0 0 0")
 	correct(3, "null", "'2099-11-30'")

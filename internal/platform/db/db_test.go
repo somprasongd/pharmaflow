@@ -160,6 +160,7 @@ var (
 				values (1, 'made up', '0999999999999', 'made up', 'made up', 'made up', 30, 'made up', 'made up', now(), 1, 1, 1);
 			insert into purchase.supplier_license (organization_id, supplier_id, license_no, expires_on, retired_at, retired_by, created_by, updated_by) select 1, id, 'made up', '2099-12-31', now(), 1, 1, 1 from purchase.supplier;
 			insert into purchase.supplier_change (organization_id, supplier_id, name, tax_id, phone, contact, address, created_by) select 1, id, 'made up before', '0999999999999', 'made up', 'made up', 'made up', 1 from purchase.supplier;`,
+		44: `insert into stock.lot (shop_id, product_id, mfg_date, exp_date, created_by, updated_by) select 1, min(id), '0025-01-01', '0026-12-31', 1, 1 from catalog.product;`,
 		45: `insert into purchase.goods_receipt (shop_id, request_key, supplier_id, bill_no, received_date, due_date, tax_mode, vat_rate, bill_discount, created_by, updated_by)
 				select 1, gen_random_uuid(), min(id), 'made up', '2026-01-01', '2026-01-31', 'included', 700, 100, 1, 1 from purchase.supplier;
 			insert into purchase.goods_receipt_line (shop_id, receipt_id, position, product_id, unit_id, unit_name, unit_factor, base_unit, qty, free_qty, line_total, line_discount, cost_net, lot_no, mfg_date, exp_date, created_by, updated_by)
@@ -172,7 +173,7 @@ var (
 		48: `insert into purchase.goods_receipt_price (shop_id, receipt_id, product_id, unit_id, unit_name, unit_factor, base_unit, seen_satang, price_satang, outcome, created_by, updated_by)
 			select 1, r.id, u.product_id, u.id, u.name, u.factor, 'made up', 1000, 1200, 'proposed', 1, 1 from purchase.goods_receipt r, (select * from catalog.product_unit order by id limit 1) u where r.status = 'draft';`,
 		49: `insert into purchase.goods_receipt_price_decision (shop_id, price_id, is_taken, reason, created_by) select 1, id, false, 'made up', 1 from purchase.goods_receipt_price;`,
-		50: `insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason, created_by) select 1, id, 1, 'made up again', '2026-01-02', '2099-12-30', 'made up', 1 from stock.lot;`,
+		50: `select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason) select 1, id, 1, 'made up again', '2026-01-02', '2099-12-30', 'made up' from stock.lot;`,
 	}
 )
 
