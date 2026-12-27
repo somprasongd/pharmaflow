@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -40,7 +41,20 @@ type shop struct {
 	pool, app *pgxpool.Pool
 }
 
+// known is what the server knows of the time of every sale here: one of each unit costs 10 baht, for whoever buys it.
+const known = `update catalog.product set updated_at = '2026-01-01Z'; update org.staff set updated_at = '2026-01-01Z'; update org.staff_shop set updated_at = '2026-01-01Z';
+	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select s, u, 'retail', 1, 1000, '2026-01-01Z', '2026-01-01Z', s from generate_series(1, 2) s, generate_series(1, 3) u`
+
 func setup(t *testing.T) shop {
+	t.Helper()
+	s := empty(t)
+	if err := dbtest.Exec(t, s.pool, known); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func empty(t *testing.T) shop {
 	t.Helper()
 	d := dbtest.New(t)
 	if err := dbtest.Exec(t, d.Owner, people); err != nil {
@@ -89,7 +103,7 @@ func (s shop) record(t *testing.T, who db.Actor, event byte, b Bill) string {
 
 // pieces is a line in the base unit, with lots in hand as lot and quantity in turn.
 func pieces(product int64, qty int32, lots ...int32) Line {
-	l := Line{Product: product, Name: "Made-up", Unit: 1, UnitName: "เม็ด", Factor: 1, Qty: qty, Total: new(int64(qty) * 100)}
+	l := Line{Product: product, Name: "Made-up", Unit: 1, UnitName: "เม็ด", Factor: 1, Qty: qty, From: catalog.FromRetail, Normal: new(int64(qty) * 1000), Total: new(int64(qty) * 1000)}
 	if product == 2 {
 		l.Unit, l.UnitName = 3, "ชิ้น"
 	}
@@ -100,7 +114,19 @@ func pieces(product int64, qty int32, lots ...int32) Line {
 }
 
 func bill(no int, lines ...Line) Bill {
-	return Bill{No: fmt.Sprintf("RX-2569-12-A-%06d", no), SoldAt: time.Now().Format(time.RFC3339), Seller: new(int64(1)), RulesVersion: 4, Total: new(int64(1000)), Cash: &Cash{new(int64(1000)), new(int64(2000)), new(int64(1000))}, Lines: lines}
+	return Bill{No: fmt.Sprintf("RX-2569-12-A-%06d", no), SoldAt: time.Now().Format(time.RFC3339), Seller: new(int64(1)), RulesVersion: rulesVersion, Shop: Shop{Name: new("one"), LegalName: new("a")}, Total: sum(lines), Cash: &Cash{new(int64(1000)), new(int64(2000)), new(int64(1000))}, Lines: lines}
+}
+
+// sum is what the bill of these lines comes to, or 10 baht without any.
+func sum(lines []Line) *int64 {
+	total := int64(0)
+	for _, l := range lines {
+		total += amount(l.Total) - amount(l.Discount)
+	}
+	if len(lines) == 0 {
+		total = 1000
+	}
+	return &total
 }
 
 // left is how many of each lot there are, and count how many rows each table has.
@@ -128,7 +154,7 @@ func TestRecordBill(t *testing.T) {
 	equal(t, "BIL-01/S1 nothing is left of it", s.rows(t, count), before)
 
 	first := s.record(t, till, 1, b)
-	equal(t, "BIL-01/S1 BIL-01/S11", first[strings.Index(first, ","):], `,"IsOther":false,"Costs":["83.33333",null,"0",null],"Checks":[{"Line":4,"Why":"short"}]}`)
+	equal(t, "BIL-01/S1 BIL-01/S11", first[strings.Index(first, ","):], `,"IsOther":false,"Costs":["83.33333",null,"0",null],"Checks":[{"Line":4,"Why":"short"}],"Below":null}`)
 	equal(t, "BIL-01/S1 the lots and their costs", s.rows(t, "select concat_ws(' ', l.position, t.lot_id, t.qty_base, coalesce(t.unit_cost::float8::text, '?')) from sale.sale_line_lot t join sale.sale_line l on l.id = t.line_id order by l.position, t.lot_id"),
 		"1 1 10 8.333333, 2 1 2 8.333333, 2 2 2 ?, 3 3 2 0, 4 3 3 0")
 
@@ -141,7 +167,7 @@ func TestRecordBill(t *testing.T) {
 	b.Total = new(int64(1))
 	equal(t, "BIL-01/S3", s.record(t, till, 1, b), strings.Replace(first, "false", "true", 1))
 	equal(t, "BIL-01/S3 again", s.record(t, till, 1, b), strings.Replace(first, "false", "true", 1))
-	equal(t, "BIL-01/S3 what came first stays, and the other is kept once", s.rows(t, "select concat_ws(' ', s.total, o.content ->> 'total', o.device_id, o.created_by) from sale.sale s left join sale.sale_other o on o.sale_id = s.id"), "1000 1 1 1")
+	equal(t, "BIL-01/S3 what came first stays, and the other is kept once", s.rows(t, "select concat_ws(' ', s.total, o.content ->> 'total', o.device_id, o.created_by) from sale.sale s left join sale.sale_other o on o.sale_id = s.id"), "11000 1 1 1")
 	equal(t, "BIL-01/S1 BIL-01/S3 nothing moved again", s.rows(t, left), "1 0, 2 3, 3 0, 4 9")
 }
 
@@ -186,34 +212,36 @@ func TestBillThatCannotBeRight(t *testing.T) {
 		want   string // the reasons
 		took   string // from each lot
 	}{
-		{"BIL-01/S5 fewer than the line", func(b *Bill) { b.Lines[0] = pieces(1, 6, 1, 2) }, "1:picked_wrong", "1 6"},
-		{"BIL-01/S5 more than the line", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, 9) }, "1:picked_wrong", "1 3"},
-		{"BIL-01/S5 a lot twice", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, 1, 1, 2) }, "1:picked_wrong", "1 3"},
-		{"BIL-01/S5 less than nothing of a lot", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, -1) }, "1:picked_wrong", "1 3"},
+		{"BIL-01/S5 fewer than the line", func(b *Bill) { b.Lines[0] = pieces(1, 6, 1, 2) }, "1:picked_wrong, 0:shop_other", "1 6"},
+		{"BIL-01/S5 more than the line", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, 9) }, "1:picked_wrong, 0:shop_other", "1 3"},
+		{"BIL-01/S5 a lot twice", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, 1, 1, 2) }, "1:picked_wrong, 0:shop_other", "1 3"},
+		{"BIL-01/S5 less than nothing of a lot", func(b *Bill) { b.Lines[0] = pieces(1, 3, 1, -1) }, "1:picked_wrong, 0:shop_other", "1 3"},
 		{"BIL-01/S5 more than can be, and nothing", func(b *Bill) {
 			b.Lines = []Line{{Product: 1, Unit: 2, Factor: 10, Qty: 1<<31 - 1, Total: new(int64(1))}, pieces(1, 0)}
-		}, "1:qty_wrong, 2:qty_wrong", ""},
-		{"BIL-01/S6 no such day", func(b *Bill) { b.Lines[0].OnBox = new("2027-02-30") }, "1:on_box_wrong", "2 1"},
-		{"BIL-01/S6 too few digits", func(b *Bill) { b.Lines[0].OnBox = new("2027-2-3") }, "1:on_box_wrong", "2 1"},
-		{"BIL-01/S6 a Buddhist year", func(b *Bill) { b.Lines[0].OnBox = new("2570-01-31") }, "1:on_box_wrong", "2 1"},
+		}, "1:qty_wrong, 2:qty_wrong, 0:shop_other, 1:line_total_other, 0:no_total", ""},
+		{"BIL-01/S6 no such day", func(b *Bill) { b.Lines[0].OnBox = new("2027-02-30") }, "1:on_box_wrong, 0:shop_other", "2 1"},
+		{"BIL-01/S6 too few digits", func(b *Bill) { b.Lines[0].OnBox = new("2027-2-3") }, "1:on_box_wrong, 0:shop_other", "2 1"},
+		{"BIL-01/S6 a Buddhist year", func(b *Bill) { b.Lines[0].OnBox = new("2570-01-31") }, "1:on_box_wrong, 0:shop_other", "2 1"},
 		{"BIL-01/S7 still to come", func(b *Bill) { b.SoldAt = "2399-01-01T10:00:00+07:00" }, "0:sold_at_wrong", "2 1"}, // when both lots have expired
-		{"BIL-01/S7 a clock that is a little fast", func(b *Bill) { b.SoldAt = time.Now().Add(time.Minute).Format(time.RFC3339) }, "", "2 1"},
-		{"BIL-01/S7 before the lot expired", func(b *Bill) { b.SoldAt, b.Lines[0] = day(-2)+"T10:00:00+07:00", pieces(2, 1) }, "1:expired_since", "3 1"},
-		{"BIL-01/S8 no such product, and no total", func(b *Bill) { b.Lines = append(b.Lines, Line{Product: 99, Factor: 1, Qty: 1}) }, "2:product_unknown, 2:total_unknown", "2 1"},
-		{"BIL-01/S8 a unit that holds another number", func(b *Bill) { b.Lines[0].Unit = 2 }, "1:unit_other", "2 1"},
-		{"BIL-01/S8 nobody knows how much was paid", func(b *Bill) { b.Cash = &Cash{} }, "0:not_paid", "2 1"},
-		{"BIL-01/S7 BIL-01/S8 BIL-01/S9 nothing at all", func(b *Bill) { *b = Bill{} }, "0:bill_no_wrong, 0:sold_at_wrong, 0:seller_unknown, 0:total_unknown, 0:not_paid, 0:no_lines", ""},
-		{"BIL-01/S9 a number twice", func(b *Bill) { b.No = "RX-2569-12-A-000001" }, "0:bill_no_used", "2 1"},
-		{"BIL-01/S9 a number that is too long", func(b *Bill) { b.No = strings.Repeat("เลข", 5000) }, "0:bill_no_wrong", "2 1"},
+		{"BIL-01/S7 a clock that is a little fast", func(b *Bill) { b.SoldAt = time.Now().Add(time.Minute).Format(time.RFC3339) }, "0:shop_other", "2 1"},
+		{"BIL-01/S7 before the lot expired", func(b *Bill) { b.SoldAt, b.Lines[0] = day(-2)+"T10:00:00+07:00", pieces(2, 1) }, "1:expired_since, 0:shop_other", "3 1"},
+		{"BIL-01/S8 no such product, and no total", func(b *Bill) { b.Lines = append(b.Lines, Line{Product: 99, Factor: 1, Qty: 1}) }, "2:product_unknown, 2:total_unknown, 0:shop_other, 0:no_total", "2 1"},
+		{"BIL-01/S8 a unit that holds another number", func(b *Bill) { b.Lines[0].Unit = 2 }, "1:unit_other, 0:shop_other, 0:no_total", "2 1"},
+		{"BIL-01/S8 nobody knows how much was paid", func(b *Bill) { b.Cash = &Cash{} }, "0:not_paid, 0:shop_other", "2 1"},
+		{"BIL-01/S7 BIL-01/S8 BIL-01/S9 nothing at all", func(b *Bill) { *b = Bill{} }, "0:bill_no_wrong, 0:sold_at_wrong, 0:seller_unknown, 0:total_unknown, 0:not_paid, 0:no_lines, 0:rules_other", ""},
+		{"BIL-01/S9 a number twice", func(b *Bill) { b.No = "RX-2569-12-A-000001" }, "0:bill_no_used, 0:shop_other", "2 1"},
+		{"BIL-01/S9 a number that is too long", func(b *Bill) { b.No = strings.Repeat("เลข", 5000) }, "0:bill_no_wrong, 0:shop_other", "2 1"},
 		{"BIL-01/S5 BIL-01/S6 BIL-01/S8 all at once", func(b *Bill) {
 			b.Seller, b.Cash, b.Lines[0] = nil, nil, pieces(1, 101, 1, 200)
 			b.Lines[0].OnBox = new("x")
-		}, "0:seller_unknown, 0:not_paid, 1:on_box_wrong, 1:picked_wrong, 1:lot_short", "1 85"},
+		}, "0:seller_unknown, 0:not_paid, 1:on_box_wrong, 1:picked_wrong, 1:lot_short, 0:shop_other", "1 85"},
 	} {
 		no := i + 1
 		b := bill(no, pieces(1, 1))
-		b.Shop.Name = new("one\x00")
-		one.change(&b)
+		b.Shop.Name = new("one\x00") // so the shop is another one too
+		if one.change(&b); b.Total != nil {
+			b.Total = sum(b.Lines)
+		}
 		got := s.record(t, till, byte(no), b)
 		mine := fmt.Sprintf("where s.event_id = '%02x000000-0000-0000-0000-000000000000'", no)
 		equal(t, one.what+": "+got, s.rows(t, "select coalesce(l.position, 0) || ':' || c.why from sale.sale_check c join sale.sale s on s.id = c.sale_id left join sale.sale_line l on l.id = c.line_id "+mine+" order by c.id"), one.want)
@@ -245,7 +273,9 @@ func TestBillStays(t *testing.T) {
 	equal(t, "BIL-01/S1 BIL-01/S13 the line", s.rows(t, "select to_jsonb(l)::text from sale.sale_line l"), `{"id": 1, "qty": 3, "total": 22, "factor": 10, "sale_id": 1, "shop_id": 1, "discount": 23, "position": 1, "qty_base": 30, "unit_name": "กล่อง", "product_id": 1, "printed_name": "Made-up"}`)
 	equal(t, "BIL-01/S1 BIL-01/S13 the cash", s.rows(t, "select to_jsonb(p)::text from sale.sale_payment p"), `{"id": 1, "amount": 16, "change": 18, "sale_id": 1, "shop_id": 1, "tendered": 17}`)
 	equal(t, "BIL-01/S6 a day on the box that is one", s.rows(t, "select box_expires_on::text from stock.backorder"), "2099-01-31")
-	s.record(t, branch, 1, bill(1, pieces(1, 1))) // the event of the other shop, and this one has no goods
+	of := bill(1, pieces(1, 1)) // with the shop as it is after the changes above
+	of.Shop = Shop{Name: new("new"), LegalName: new("new"), Phone: new("99"), VATRegistered: new(false)}
+	s.record(t, branch, 1, of) // the event of the other shop, and this one has no goods
 	var seen string
 	if err := dbtest.Read(t, s.db, branch, func(ctx context.Context, r db.Reader) error { return r.QueryRow(ctx, count).Scan(&seen) }); err != nil {
 		t.Fatal(err)

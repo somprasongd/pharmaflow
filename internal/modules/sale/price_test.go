@@ -290,6 +290,21 @@ func TestBillsThatAreWrong(t *testing.T) {
 	}
 }
 
+func TestPricesThatAreNone(t *testing.T) {
+	is := soap(100)
+	price := func(change func(*catalog.ToPrice), lines ...Line) string {
+		one := catalog.ToPrice{Kind: new("food"), Prices: []catalog.Price{{MinQty: 1, Satang: 100}, {MinQty: 3, Satang: 1, IsTotal: true}}}
+		change(&one)
+		is.units[1] = one
+		return answer(Bill{Lines: lines}, is)
+	}
+	one := Line{Unit: 1, Qty: 1}
+	equal(t, "BIL-01/S24 less than a satang for a line", price(func(*catalog.ToPrice) {}, one, one, one), "1 quantity, unknown, unknown, unknown")
+	equal(t, "BIL-01/S24 a kind that nobody knows", price(func(u *catalog.ToPrice) { u.Kind = new("tobacco") }, one), "unknown, unknown")
+	equal(t, "BIL-01/S24 food that may be formula for infants has a price by quantity", price(func(*catalog.ToPrice) {}, Line{Unit: 1, Qty: 3}), "1 quantity, 1")
+	equal(t, "BIL-01/S24 formula for infants has none", price(func(u *catalog.ToPrice) { u.InfantFormula = new(true) }, Line{Unit: 1, Qty: 3}), "300 retail, 300")
+}
+
 func TestOrderOfTheLines(t *testing.T) {
 	is := soap(4000)
 	is.units[1] = catalog.ToPrice{Kind: new("household"), InfantFormula: new(false), Prices: []catalog.Price{{MinQty: 3, Satang: 10_000, IsTotal: true}}}

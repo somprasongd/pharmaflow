@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -56,9 +57,14 @@ func TestSendBill(t *testing.T) {
 	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil {
 		t.Fatal(err)
 	}
-	whole := string(file.Bill)
+	if err := dbtest.Exec(t, s.pool, `update org.shop set name = 'ร้านสมมติ', address_short = 'ที่อยู่สมมติ' where id = 1; update org.legal_entity set name = 'บริษัทสมมติ', vat_registered = true, vat_rate = 700 where id = 1;
+		update catalog.product set kind = 'drug', kind_by = 1, kind_at = '2026-01-01Z' where id = 1;
+		insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bill_discount', true, 'เหตุสมมติ', '2026-02-01Z', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	whole := regexp.MustCompile(`"rulesVersion": \d+`).ReplaceAllString(string(file.Bill), fmt.Sprintf(`"rulesVersion": %d`, rulesVersion)) // the file has an older one
 	first := s.send(t, 1, event(1), "1", whole)
-	equal(t, "BIL-01/S14", first, `{"result":"recorded","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S14 BIL-01/S26", first, `{"result":"recorded","billId":1,"checks":0}`)
 	equal(t, "BIL-01/S14 of the device, and nobody is named who sent it", s.rows(t, "select concat_ws(' ', shop_id, device_id, seller_id, coalesce(created_by::text, '-')) from sale.sale"), "1 1 1 -")
 	wrongClock := bill(2, pieces(1, 1))
 	wrongClock.SoldAt = "1999-01-01T00:00:00+07:00"
@@ -177,7 +183,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 		{"no factor", "", change(`"factor":1,`, ""), "unreadable"},
 		{"no product", "", change(`"product":1,`, ""), "unreadable"},
 		{"no unit", "", change(`"unit":1,`, ""), "unreadable"},
-		{"no version of the rules", "", change(`"rulesVersion":4,`, ""), "unreadable"},
+		{"no version of the rules", "", change(fmt.Sprintf(`"rulesVersion":%d,`, rulesVersion), ""), "unreadable"},
 		{"no quantity of a lot", "", change(`"lot":1,"qty":1`, `"lot":1`), "unreadable"},
 		{"no name of a line", "", change(`"name":"Made-up",`, ""), "unreadable"},
 		{"half a satang", "", change(`"total":1000`, `"total":1000.5`), "unreadable"},

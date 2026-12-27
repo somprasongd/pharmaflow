@@ -55,7 +55,7 @@ func (s shop) set(t *testing.T, who db.Actor) (out saleapi.SaleSet) {
 
 func stocked(t *testing.T) shop {
 	t.Helper()
-	s := setup(t)
+	s := empty(t)
 	if err := dbtest.Exec(t, s.pool, goods); err != nil {
 		t.Fatal(err)
 	}

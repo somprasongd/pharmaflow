@@ -6,6 +6,9 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -216,4 +219,17 @@ type VAT struct {
 func VATOf(ctx context.Context, r db.Reader) (VAT, error) {
 	row, err := orgdb.New(r).ReadLegalEntity(ctx)
 	return VAT{row.VatRegistered, row.VatRate}, err
+}
+
+// Then is what the shop knows of a time that is over, for a module that looks again at what was done then.
+type Then = orgdb.AtTimeRow
+
+// AtTime tells what the shop of the transaction was at a time, whether one of the topics was opened or closed since, and
+// what this person was there. It asks the database once.
+func AtTime(ctx context.Context, r db.Reader, at time.Time, staff *int64, topics ...Topic) (Then, error) {
+	keys := make([]string, len(topics))
+	for i, one := range topics {
+		keys[i] = string(one)
+	}
+	return orgdb.New(r).AtTime(ctx, orgdb.AtTimeParams{At: pgtype.Timestamptz{Time: at, Valid: true}, Staff: staff, Topics: keys})
 }

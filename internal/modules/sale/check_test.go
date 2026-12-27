@@ -1,0 +1,235 @@
+package sale
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+)
+
+// Made up, after known: product 1 is a drug and 2 is none. One of product 2 is 8 baht for whoever buys 3, and so is one of
+// product 1, which no drug may use. A box of product 1 was 10 baht, 15 from July 2026, and has no price from October on.
+// 3 is an assistant, 4 a pharmacist until June 2026, and 5 an owner whom somebody saved in July.
+const more = `update catalog.product set kind = 'drug', needs_pharmacist = false, legal_class = 'dangerous', kind_by = 1, kind_at = '2026-01-01Z' where id = 1;
+	update catalog.product set kind = 'household', needs_pharmacist = false, kind_by = 1, kind_at = '2026-01-01Z' where id = 2;
+	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) values (1, 1, 'retail', 3, 800, '2026-01-01Z', '2026-01-01Z', 1), (1, 3, 'retail', 3, 800, '2026-01-01Z', '2026-01-01Z', 1),
+		(1, 2, 'retail', 1, 1500, '2026-07-01Z', '2026-01-01Z', 1), (1, 2, 'retail', 1, null, '2026-10-01Z', '2026-01-01Z', 1);
+	insert into org.staff (organization_id, name, license_no, updated_at) values (1, 'สมมติ ผู้ช่วย', null, '2026-01-01Z'), (1, 'สมมติ เภสัชกร', 'สมมติ 9', '2026-01-01Z'), (1, 'สมมติ เพิ่งแก้', null, '2026-07-01Z');
+	insert into org.staff_shop (shop_id, staff_id, role, valid_until, updated_at) values (1, 3, 'assistant', null, '2026-01-01Z'), (1, 4, 'pharmacist', '2026-06-30', '2026-01-01Z'), (1, 5, 'owner', null, '2026-01-01Z')`
+
+const june = "2026-06-01T10:00:00+07:00"
+
+// sold is a bill of June 2026 that the owner made.
+func sold(lines ...Line) Bill {
+	b := bill(1, lines...)
+	b.SoldAt = june
+	return b
+}
+
+// soaps is a line of product 2 for so much each, from the price by quantity when it is not 10 baht.
+func soaps(qty int32, each int64) Line {
+	l := pieces(2, qty)
+	if l.Normal, l.Total = new(int64(qty)*each), new(int64(qty)*each); each != 1000 {
+		l.From = catalog.FromQuantity
+	}
+	return l
+}
+
+func box() Line {
+	l := pieces(1, 1)
+	l.Unit, l.UnitName, l.Factor = 2, "กล่อง", 10
+	return l
+}
+
+// set is the line when somebody sets another price for one.
+func set(l Line, each int64) Line {
+	l.From, l.Override, l.OverrideBy, l.Total = fromOverride, &each, new(int64(1)), new(int64(l.Qty)*each)
+	return l
+}
+
+// off gives the bill a discount in satang, with these parts for its lines.
+func off(b Bill, satang int64, parts ...int64) Bill {
+	b.Discount = &Discount{Satang: &satang, By: b.Seller}
+	for i, part := range parts {
+		b.Lines[i].Discount = new(part)
+	}
+	b.Total = sum(b.Lines)
+	return b
+}
+
+func with(b Bill, change func(*Bill)) Bill {
+	change(&b)
+	return b
+}
+
+// reasons are those of a new bill, for whoever may not see costs. There are too few goods here, so short is left out.
+func (s shop) reasons(t *testing.T, event byte, b Bill) (all string) {
+	t.Helper()
+	var is Recorded
+	if text := s.record(t, till, event, b); json.Unmarshal([]byte(text), &is) != nil {
+		return text
+	}
+	for _, c := range is.Checks {
+		if c.Why != "short" && c.Why != NumberUsed {
+			all += fmt.Sprintf("%d:%s ", c.Line, c.Why)
+		}
+	}
+	return all
+}
+
+func TestBillThatIsNotWhatItCosts(t *testing.T) {
+	s := setup(t)
+	if err := dbtest.Exec(t, s.pool, more); err != nil {
+		t.Fatal(err)
+	}
+	by := func(seller int64) func(*Bill) { return func(b *Bill) { b.Seller = &seller } }
+	total := func(satang int64) func(*Bill) { return func(b *Bill) { b.Total = &satang } }
+	at := func(when string) func(*Bill) { return func(b *Bill) { b.SoldAt = when } }
+	member, normal, factor := soaps(1, 1000), soaps(1, 1000), soaps(1, 1000)
+	member.From, normal.Normal, factor.Factor = catalog.FromMember, new(int64(900)), 2
+	stranger := pieces(1, 1) // product 1 in the unit of product 2
+	stranger.Unit = 3
+	for i, one := range []struct {
+		what string
+		bill Bill
+		want string
+	}{
+		{"BIL-01/S26 as it was sold", sold(box(), pieces(1, 4), soaps(2, 800), soaps(1, 800)), ""},
+		{"BIL-01/S26 the price of another day", with(sold(box()), at("2026-07-02T10:00:00+07:00")), "1:line_total_other 0:total_other "},
+		{"BIL-01/S27 only the bill", with(sold(box(), soaps(1, 1000)), total(1)), "0:total_other "},
+		{"BIL-01/S27 only the line", with(sold(soaps(1, 1000), soaps(1, 900)), total(2000)), "2:line_total_other "},
+		{"BIL-01/S27 the price before it was set", sold(set(normal, 1000)), "1:price_set 1:line_total_other "},
+		{"BIL-01/S27 the parts of a discount", off(sold(soaps(1, 1000), soaps(1, 1000)), 100, 100, 0), "1:discount_other 2:discount_other "},
+		{"BIL-01/S27 the right parts", off(sold(soaps(1, 1000), soaps(1, 1000)), 100, 50, 50), ""},
+		{"BIL-01/S27 a price for members", sold(member), "1:member_price 1:line_total_other "},
+		{"BIL-01/S27 a drug for less", sold(set(pieces(1, 1), 900)), "1:price_set 1:no_discount 0:no_total "},
+		{"BIL-01/S27 a discount for a drug", off(sold(pieces(1, 1)), 100, 100), "0:discount_too_large "},
+		{"BIL-01/S28 no price then", with(sold(box()), at("2026-10-02T10:00:00+07:00")), "1:no_price 0:no_total "},
+		{"BIL-01/S28 a unit of another product does not count", sold(soaps(2, 1000), stranger, factor), "2:unit_other 3:unit_other 0:no_total "},
+		{"BIL-01/S28 nobody knows when", with(sold(set(soaps(1, 1000), 1)), at("x")), "0:sold_at_wrong 1:price_set "},
+		{"BIL-01/S29 older rules", with(sold(box()), func(b *Bill) { b.RulesVersion-- }), "0:rules_other "},
+		{"BIL-01/S29 newer rules, and other amounts", with(sold(soaps(1, 900)), func(b *Bill) { b.RulesVersion++ }), "0:rules_other 1:amount_by_rules 0:amount_by_rules "},
+		{"BIL-01/S30 an owner", sold(set(soaps(1, 1000), 1)), "1:price_set "},
+		{"BIL-01/S30 a pharmacist at the ceiling", with(sold(set(soaps(1, 1000), 900)), by(4)), "1:price_set "},
+		{"BIL-01/S30 a pharmacist over it", with(sold(set(soaps(1, 1000), 899)), by(4)), "1:price_set 1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 a pharmacist on the day after the last", with(with(off(sold(soaps(1, 1000)), 1, 1), by(4)), at("2026-07-01T00:30:00+07:00")), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 an assistant", with(off(sold(soaps(1, 1000)), 1, 1), by(3)), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 somebody who was saved since", with(off(sold(soaps(1, 1000)), 1, 1), by(5)), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 nobody", with(off(sold(soaps(1, 1000)), 1, 1), by(99)), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S32 another shop", with(sold(box()), func(b *Bill) { b.Shop.TaxID = new("0999999999999") }), "0:shop_other "},
+		{"BIL-01/S32 another VAT", with(sold(box()), func(b *Bill) { b.Shop.VATRegistered, b.Shop.VATRate = new(true), new(int32(700)) }), "0:vat_other "},
+	} {
+		equal(t, one.what, s.reasons(t, byte(i+1), one.bill), one.want)
+	}
+	equal(t, "BIL-01/S27 every one is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) - count(c)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "24 0")
+
+	first := s.record(t, till, 1, sold(box(), pieces(1, 4), soaps(2, 800), soaps(1, 800)))
+	if err := dbtest.Exec(t, s.pool, `update catalog.product set updated_at = '2026-06-02Z' where id = 1; update org.shop set updated_at = '2026-06-02Z' where id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BIL-01/S26 sent again after a change", s.record(t, till, 1, sold(box(), pieces(1, 4), soaps(2, 800), soaps(1, 800))), first)
+	b := with(sold(pieces(1, 1), soaps(1, 900)), total(1))
+	equal(t, "BIL-01/S28 BIL-01/S32 saved since", s.reasons(t, 101, b), "0:shop_changed 1:product_changed 2:line_total_other 0:no_total ")
+	if err := dbtest.Exec(t, s.pool, `update catalog.product set updated_at = '2026-06-01Z' where id = 1; update org.shop set updated_at = null where id = 1; update org.legal_entity set updated_at = '2026-06-02Z' where id = 1;
+		insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', '2026-06-02Z', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BIL-01/S28 BIL-01/S32 a topic was opened since", s.reasons(t, 102, b), "0:shop_changed 1:topic_changed 2:line_total_other 0:no_total ")
+	bulk := pieces(1, 3)
+	bulk.From, bulk.Normal, bulk.Total = catalog.FromQuantity, new(int64(2400)), new(int64(2400))
+	equal(t, "BIL-01/S26 and it is open", s.reasons(t, 103, with(sold(bulk), at("2026-06-03T10:00:00+07:00"))), "")
+}
+
+func TestBelowCost(t *testing.T) {
+	s := setup(t)
+	if err := dbtest.Exec(t, s.pool, more); err != nil {
+		t.Fatal(err)
+	}
+	s.receive(t, 1, 2, 10, nil, new(int64(9990))) // 9.99 baht for each
+	s.receive(t, 2, 1, 1, nil, new(int64(1001)))
+	for i, one := range []struct {
+		what  string
+		bill  Bill
+		want  string
+		below []int32
+	}{
+		{"at a satang more", sold(soaps(1, 1000)), "", nil},
+		{"after a discount", off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2), "", []int32{1, 2}},
+		{"by a price that somebody set", sold(soaps(1, 1000), set(soaps(1, 1000), 998)), "2:price_set ", []int32{2}},
+		{"the device says it is more", with(off(sold(soaps(1, 1000)), 4), func(b *Bill) { b.Total = new(int64(996)) }), "1:discount_other ", []int32{1}},
+		{"a part has no known cost", sold(set(pieces(1, 2), 1)), "1:price_set 1:no_discount 0:no_total ", nil},
+	} {
+		var is Recorded
+		got := s.reasons(t, byte(i+1), one.bill)
+		_ = json.Unmarshal([]byte(s.record(t, till, byte(i+1), one.bill)), &is) // the second time it was there
+		equal(t, "BIL-01/S31 "+one.what, got, one.want)
+		if !slices.Equal(is.Below, one.below) {
+			t.Errorf("BIL-01/S31 %s: %v, want %v", one.what, is.Below, one.below)
+		}
+	}
+	low := off(sold(soaps(1, 1000)), 4, 4)
+	low.No = "RX-2569-12-A-000099"
+	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":11,"checks":0}`)
+	equal(t, "BIL-01/S31 and it is kept", s.rows(t, "select why from sale.sale_check where sale_id = 11"), BelowCost)
+}
+
+func TestCompareThatFails(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 5, nil, nil)
+	if err := dbtest.Exec(t, s.pool, "revoke select on catalog.product_price from pharmaflow_app"); err != nil {
+		t.Fatal(err)
+	}
+	b := sold(set(soaps(1, 1000), 900))
+	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":2}`)
+	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "price_set, check_failed|1 4")
+	if _, err := look(t.Context(), nil, time.Now(), b, nil, nil); err == nil {
+		t.Error("BIL-01/S33 a mistake of the program ends it")
+	}
+}
+
+func TestCompareAsksOnce(t *testing.T) {
+	s := setup(t)
+	conf, asked := s.app.Config(), &counter{}
+	conf.ConnConfig.Tracer = asked
+	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	asks := func(lines int) (n int) {
+		b := sold(slices.Repeat([]Line{pieces(1, 1), soaps(1, 1000), box()}, lines)...)
+		if err := dbtest.Write(t, db.New(pool), till, func(ctx context.Context, tx *db.Tx) error {
+			before := asked.n
+			_, err := lookAgain(ctx, tx, time.Now(), b, nil, make([]string, len(b.Lines)))
+			n = asked.n - before
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	asks(1) // the first use of a connection may ask more
+	if one, many := asks(1), asks(100); one != many || one > 5 {
+		t.Errorf("BIL-01/S33 %d statements for 3 lines, and %d for 300", one, many)
+	}
+}
+
+func TestRulesOfTheTerminal(t *testing.T) {
+	code, err := os.ReadFile("../../../packages/rules/src/index.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	if there := regexp.MustCompile(`(?m)^export const rulesVersion = (\d+)$`).FindSubmatch(code); there == nil || string(there[1]) != fmt.Sprint(rulesVersion) {
+		t.Errorf("BIL-01/S29 packages/rules has version %s and check.go %d: when priceBill gives the same prices, write that number there too", there, rulesVersion)
+	}
+}

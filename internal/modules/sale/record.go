@@ -76,6 +76,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		return Recorded{}, err
 	}
 	goods, lines := []stock.Sale{}, []int64{} // of each of the goods
+	ids := []int64{0}                         // of the whole bill, and then of each line
 	for i, l := range b.Lines {
 		one := saledb.AddLineParams{Sale: bill, Position: int32(i + 1), Name: *text(&l.Name), UnitName: *text(&l.UnitName), Factor: l.Factor, Qty: l.Qty, Total: l.Total, Discount: l.Discount}
 		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }) {
@@ -88,8 +89,9 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		if err != nil {
 			return Recorded{}, err
 		}
+		ids = append(ids, line)
 		add(one.Product == nil, line, ProductUnknown)
-		add(one.Product != nil && !slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product && u.ID == l.Unit && u.Factor == l.Factor }), line, UnitOther)
+		add(one.Product != nil && !isUnitOf(units, l), line, UnitOther)
 		add(one.QtyBase == nil, line, QtyWrong)
 		add(l.Total == nil, line, TotalUnknown)
 		if _, isDay := moment(time.DateOnly, *cmp.Or(l.OnBox, new(""))); l.OnBox != nil && !isDay {
@@ -102,6 +104,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 			goods, lines = append(goods, stock.Sale{Ref: fmt.Sprintf("sale.sale_line:%d", line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
 		}
 	}
+	soldAt := at
 	if !isMoment || at.After(now) { // a day that is still to come would make good lots look expired
 		at = now
 	}
@@ -119,6 +122,21 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		for _, lacks := range t.Backorders {
 			add(true, lines[i], string(lacks.Why))
 		}
+	}
+	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: shop, Sale: bill})
+	if err != nil {
+		return Recorded{}, err
+	}
+	found := said(b, costs)
+	if isMoment && !soldAt.After(now.Add(fastClock)) {
+		more, err := lookAgain(ctx, tx, at, b, units, costs)
+		if err != nil {
+			return Recorded{}, err
+		}
+		found = append(found, more...)
+	}
+	for _, c := range found {
+		add(true, ids[c.line], c.why)
 	}
 	if err := q.AddChecks(ctx, checks); err != nil {
 		return Recorded{}, err
@@ -161,7 +179,11 @@ func read(ctx context.Context, r db.Reader, bill int64) (Recorded, error) {
 	}
 	checks, err := q.ListChecks(ctx, saledb.ListChecksParams{Shop: r.Actor().Shop, Sale: bill})
 	for _, c := range checks {
-		out.Checks = append(out.Checks, Check(c))
+		if c.Why == BelowCost {
+			out.Below = append(out.Below, c.Line)
+		} else {
+			out.Checks = append(out.Checks, Check(c))
+		}
 	}
 	return out, err
 }

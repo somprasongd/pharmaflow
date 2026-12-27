@@ -24,6 +24,9 @@ func TestKindsThatTheTerminalKnows(t *testing.T) {
 	if list == nil {
 		t.Fatalf("POS-02/S18 no list of kinds in %s", rules)
 	}
+	if wrong := kindsThatDiffer(quoted(check), kinds); wrong != "" {
+		t.Errorf("POS-02/S18 the kinds of a product in the database and in line_price.go differ: %s", wrong)
+	}
 	if wrong := kindsThatDiffer(quoted(check), quoted(list[1])); wrong != "" {
 		t.Errorf("POS-02/S18 the kinds of a product in the database and in %s differ: %s", rules, wrong)
 	}
