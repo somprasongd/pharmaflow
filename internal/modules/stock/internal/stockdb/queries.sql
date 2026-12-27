@@ -78,3 +78,15 @@ from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and exists (select fro
 
 -- name: HasMoved :one
 select stock.has_moved(sqlc.arg(product))::boolean;
+
+-- name: LotsOfLines :many
+-- The lot that each of these lines of documents brought in, as it is now.
+select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
+  (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version
+from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where m.shop_id = sqlc.arg(shop)::bigint and m.type = 'receive' and m.ref = any (sqlc.arg(refs)::text[]);
+
+-- name: IncompleteLines :many
+-- The numbers of the lines of one kind of document whose lot has no number or no last day.
+select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'
+where l.shop_id = sqlc.arg(shop)::bigint and (l.lot_no is null or l.exp_date is null) and split_part(m.ref, ':', 1) = sqlc.arg(kind)::text;

@@ -384,7 +384,7 @@ func TestUnitIsWhatThePersonSaw(t *testing.T) {
 		equal(t, what+", seen", fmt.Sprint(changes(state.UnitChanges), state.Version, err), "3 <nil>")
 		equal(t, what+", goes on", strings.HasPrefix(s.confirm(t, till, before, 3), "RC-"), true)
 		equal(t, what+", as it was seen", rows(t, pool, "select string_agg(qty_delta::text, ' ' order by id) from stock.stock_movement"), one.in)
-		run(t, pool, "truncate stock.stock_balance, stock.stock_movement, stock.lot")
+		run(t, pool, "truncate stock.stock_balance, stock.stock_movement, stock.lot_change, stock.lot")
 	}
 
 	d := bought()
@@ -404,4 +404,59 @@ func (s *Service) unitsNow(t *testing.T, pool *pgxpool.Pool) []purchaseapi.Goods
 	t.Helper()
 	base := rows(t, pool, "select name from catalog.product_unit where id = 1")
 	return []purchaseapi.GoodsReceiptUnitChange{{Line: 0, Now: unitOf(2, rows(t, pool, "select name from catalog.product_unit where id = 2"), 10, base)}, {Line: 1, Now: unitOf(1, base, 1, base)}}
+}
+
+func TestReceiptShowsLotsAsTheyAre(t *testing.T) {
+	s, pool := receiving(t)
+	d := bought()
+	d.Lines = append(d.Lines, pieces())
+	id := s.draft(t, 1, d)
+	shown := func() (text string) {
+		one := s.receipt(t, id)
+		for i, l := range one.Details.Lines {
+			for _, value := range []*string{l.LotNo, l.MadeOn, l.ExpiresOn} {
+				if value == nil {
+					value = new("-")
+				}
+				text += *value + " "
+			}
+			if one.Lots != nil {
+				text += fmt.Sprint(one.Lots[i].Id, " ", one.Lots[i].IsCorrected, " ")
+			}
+		}
+		return text
+	}
+	incomplete := func() string {
+		page, err := s.goodsReceipts(t.Context(), till.Actor, purchaseapi.ListGoodsReceiptsParams{LotIncomplete: new(true), Status: new(purchaseapi.ReceiptConfirmed)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pending, elsewhere int64
+		for who, n := range map[db.Actor]*int64{till.Actor: &pending, other.Actor: &elsewhere} {
+			if err := s.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) (err error) {
+				*n, err = CountLotIncomplete(ctx, r)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return fmt.Sprint(len(page.Receipts), pending, elsewhere)
+	}
+	equal(t, "STK-11/S12 a draft", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 - - - ")
+	equal(t, "STK-11/S13 a draft", incomplete(), "0 0 0")
+	s.confirm(t, till, id, 1)
+	lines := rows(t, pool, "select l::text from purchase.goods_receipt_line l order by id")
+	equal(t, "STK-11/S12 as it came in", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 1 false - - - 2 false ")
+	equal(t, "STK-11/S13 one lacks something", incomplete(), "1 1 0")
+	correct := func(version int, no, expires string) {
+		run(t, pool, fmt.Sprintf("insert into stock.lot_change (shop_id, lot_id, version, lot_no, exp_date, reason, created_by) values (1, 2, %d, %s, %s, 'สมมติ', 1)", version, no, expires))
+	}
+	correct(1, "'MADE-UP-L2'", "null")
+	equal(t, "STK-11/S13 still no last day", incomplete(), "1 1 0")
+	correct(2, "'MADE-UP-L2'", "'2099-11-30'")
+	equal(t, "STK-11/S12", shown(), "MADE-UP-L1 2026-01-01 2099-12-31 1 false MADE-UP-L2 - 2099-11-30 2 true ")
+	equal(t, "STK-11/S12 the receipt itself stays", rows(t, pool, "select l::text from purchase.goods_receipt_line l order by id"), lines)
+	equal(t, "STK-11/S13 nothing to do", incomplete(), "0 0 0")
+	correct(3, "null", "'2099-11-30'")
+	equal(t, "STK-11/S13 cleared again", incomplete(), "1 1 0")
 }

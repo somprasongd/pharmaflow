@@ -16,6 +16,7 @@ var untraced = map[string]string{
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
 	"stock.lot: insert":                          "the row itself says who and when, and the document that it came with does too. Every later change leaves an entry (STK-02/S2)",
+	"stock.lot_change: insert update delete":     "the row itself says who, when, why and what was there before, and the server may only add. The change of stock.lot that it makes leaves an entry (STK-11/S1, S11)",
 	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
