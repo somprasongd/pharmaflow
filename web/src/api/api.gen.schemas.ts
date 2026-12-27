@@ -2089,6 +2089,13 @@ export interface GoodsReceiptVersion {
   version: number;
 }
 
+export interface GoodsReceiptLot {
+  /** As in ProductLot */
+  id: number;
+  /** Whether somebody corrected it after it came in */
+  isCorrected: boolean;
+}
+
 export interface GoodsReceipt {
   id: number;
   version: number;
@@ -2099,6 +2106,8 @@ export interface GoodsReceipt {
      */
   receiptNo: string | null;
   details: GoodsReceiptDetails;
+  /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
+  lots?: GoodsReceiptLot[];
   /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
   isMoneyHidden: boolean;
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
@@ -2272,7 +2281,7 @@ export type ListSuppliersParams = {
 export type ListGoodsReceiptsParams = {
   /** Without it: both */
   status?: GoodsReceiptStatus;
-  /** true: only with a line that has no lot number or no last day */
+  /** true: only with a line whose lot has no number or no last day now */
   lotIncomplete?: boolean;
   /** next of the answer before, with the same filters */
   before?: number;

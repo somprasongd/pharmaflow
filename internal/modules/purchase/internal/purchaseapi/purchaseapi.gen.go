@@ -186,6 +186,9 @@ type GoodsReceipt struct {
 	// IsMoneyHidden true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last
 	IsMoneyHidden bool `json:"isMoneyHidden"`
 
+	// Lots Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft
+	Lots []GoodsReceiptLot `json:"lots,omitempty"`
+
 	// PriceOutcomes What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none
 	PriceOutcomes []GoodsReceiptPriceOutcome `json:"priceOutcomes,omitempty"`
 
@@ -371,6 +374,15 @@ type GoodsReceiptLine struct {
 
 	// UnitPrice Of one of the unit, before lineDiscount. Only to check lineTotal with
 	UnitPrice *int64 `json:"unitPrice"`
+}
+
+// GoodsReceiptLot defines model for GoodsReceiptLot.
+type GoodsReceiptLot struct {
+	// Id As in ProductLot
+	Id int64 `json:"id"`
+
+	// IsCorrected Whether somebody corrected it after it came in
+	IsCorrected bool `json:"isCorrected"`
 }
 
 // GoodsReceiptNewPrice A new retail price for one of a unit in use of a product in lines, not only of the unit that came. unitName, unitFactor, baseUnit and seenSatang say what the screen showed when it was typed, and never what is now: see stalePrices
@@ -756,7 +768,7 @@ type ListGoodsReceiptsParams struct {
 	// Status Without it: both
 	Status *GoodsReceiptStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// LotIncomplete true: only with a line that has no lot number or no last day
+	// LotIncomplete true: only with a line whose lot has no number or no last day now
 	LotIncomplete *bool `form:"lotIncomplete,omitempty" json:"lotIncomplete,omitempty"`
 
 	// Before next of the answer before, with the same filters

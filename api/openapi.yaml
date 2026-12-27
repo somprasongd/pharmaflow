@@ -1310,7 +1310,7 @@ paths:
       summary: The receipts of this shop, the newest first. No money, and nothing that was discarded
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/GoodsReceiptStatus" }, description: "Without it: both" }
-        - { name: lotIncomplete, in: query, schema: { type: boolean }, description: "true: only with a line that has no lot number or no last day" }
+        - { name: lotIncomplete, in: query, schema: { type: boolean }, description: "true: only with a line whose lot has no number or no last day now" }
         - { name: before, in: query, schema: { type: integer, format: int64 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -2924,6 +2924,11 @@ components:
         status: { $ref: "#/components/schemas/GoodsReceiptStatus" }
         receiptNo: { type: [string, "null"], description: "Such as RC-2569-12-A-000001. Null: a draft" }
         details: { $ref: "#/components/schemas/GoodsReceiptDetails" }
+        lots:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptLot" }
+          x-go-type-skip-optional-pointer: true
+          description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
         isMoneyHidden: { type: boolean, description: "true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last" }
         costs: { type: array, items: { type: [integer, "null"], format: int64 }, description: "Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs" }
         warnings: { $ref: "#/components/schemas/GoodsReceiptWarnings" }
@@ -2944,6 +2949,12 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
           x-go-type-skip-optional-pointer: true
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
+    GoodsReceiptLot:
+      type: object
+      required: [id, isCorrected]
+      properties:
+        id: { type: integer, format: int64, description: As in ProductLot }
+        isCorrected: { type: boolean, description: Whether somebody corrected it after it came in }
     GoodsReceiptWarnings:
       type: object
       description: What to look at, as it is now. None of it stops anything once the person has seen it
