@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { nothingAsked, topics } from '@pharmaflow/rules'
 import { act } from 'react'
 import { expect, test, vi } from 'vitest'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
@@ -38,7 +39,8 @@ test('POS-02/S52 everything that stops the bill is there at once, in words: what
 })
 test('POS-02/S52 only what the rules take an approval for waits for somebody, and once approved it does not', async () => {
   const around = shopWith({ isShiftOpen: false, person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] })
-  const cart = setPrice(sellAs(manyLines, around), around, 1, { price: 5_000 }).cart
+  // Asked everything: what was not asked is POS-05/S3.
+  const cart = { ...setPrice(sellAs(manyLines, around), around, 1, { price: 5_000 }).cart, answers: { ...nothingAsked, ...Object.fromEntries(topics.map((topic) => [topic, { is: 'none' }])), age: { is: 'yes' as const, years: 30, months: null } } }
   const { checked, stops } = checkCart(cart, around)
   const approved = checkCart(cart, around, [{ seal: checked.seal!, staffId: 3, gates: checked.findings.map((f) => f.gate!) }])
   const released = stops.filter((s) => !approved.stops.some((left) => JSON.stringify(left) === JSON.stringify(s)))
@@ -325,8 +327,13 @@ test('POS-05/S10 what was not asked and a missing name are in words that say wha
 
   await show(checkCart(words, now, [{ seal: result.checked.seal!, staffId: 2, gates: [8] }]))
   await click(button('ดูผลใหม่')!)
-  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}คนขายรับทราบแล้ว`))
+  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}รับทราบแล้ว`))
   await show(checkCart(setNames(words, now, { receiver: null, buyer: null, isForAnother: null }).cart, now))
   await click(button('ดูผลใหม่')!)
   expect(under('เตือน 1 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
+})
+test('POS-05/S10 with herbs alone it says what was not asked, and that nobody has to press anything', async () => {
+  const now = shopWith({ goods: [thing(5, { kind: 'herbal' })], lots: [lot(51, 5)] })
+  await open(checkCart(cartOf(now, [[5, 1]]), now))
+  expect(under('ตรวจไม่ได้')).toMatch(/ซักประวัติยังไม่ครบ.*ยังไม่ได้ถาม: อายุ · แพ้ยา.*ทางไปต่อ: ถามคนใช้ยาหรือคนที่มาซื้อแทนไม่ต้องรับทราบ/)
 })

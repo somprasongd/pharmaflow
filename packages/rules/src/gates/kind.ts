@@ -9,6 +9,8 @@ const isClass = (p: ProductToSell, ...these: string[]) => isSettled(p) && these.
 
 export const mayBeDrug = (p: ProductToSell) => isAsDrug(p) || !isKnownKind(p.kind) || p.legalClass !== null
 
+export const isDrugOrHerbal = (p: ProductToSell) => mayBeDrug(p) || p.kind === 'herbal'
+
 /** A dangerous or specially controlled drug, or what may be one. */
 export const mayBeControlled = (p: ProductToSell) => mayBeDrug(p) && !isClass(p, 'general')
 

@@ -50,8 +50,9 @@ function casesOf(raw: unknown) {
   })
   if (!(all.bills as Raw[]).length) throw new Error('no cases')
   return (all.bills as Raw[]).map((b) => {
-    const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, seesCost = false, ceiling = 'unlimited', discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers } =
-      known(b, ['name', 'lines', 'want'], ['seller', 'onDuty', 'shift', 'pinMinutes', 'seesCost', 'ceiling', 'discount', 'receiver', 'buyer', 'forAnother', 'answers'])
+    const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, seesCost = false, ceiling = 'unlimited', discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers, approved = [], left } =
+      known(b, ['name', 'lines', 'want'], ['seller', 'onDuty', 'shift', 'pinMinutes', 'seesCost', 'ceiling', 'discount', 'receiver', 'buyer', 'forAnother', 'answers', 'approved', 'left'])
+    if ((left === undefined) !== !(approved as Raw[]).length) throw new Error('no cases')
     oneOf(['open', 'closed', 'unknown', 'off'], shift)
     if (!(lines as Raw[]).length || !(want as string[]).length) throw new Error('no cases')
     const bill = {
@@ -66,7 +67,11 @@ function casesOf(raw: unknown) {
       staff: hired.map((h) => h.staff), posts: hired.flatMap((h) => h.posts), onDuty: onDuty === 'unknown' ? null : (onDuty as string[]).map((n) => oneOf(people, n)),
       sellerPinAt: at - (pinMinutes as number) * 60_000, seesCost, isOnCredit: false, codes, ceiling, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
     } as unknown as SaleFacts
-    return { name: name as string, bill, facts, want: want as string[] }
+    const approvals = (approved as Raw[]).map((a): Approval => {
+      const { by, gates, answers: then = answers } = known(a, ['by', 'gates'], ['answers'])
+      return { seal: checkSale({ ...bill, answers: answered(then) }, facts).seal!, staffId: oneOf(people, by), gates: gates as number[] }
+    })
+    return { name: name as string, bill, facts, want: want as string[], approvals, left: left as string[] | undefined }
   })
 }
 
@@ -85,7 +90,10 @@ const theCase = (words: string) => structuredClone(cases.find((c) => c.name.incl
 
 // Each name says what it is for: also POS-02/S28, POS-02/S29, POS-02/S30, POS-02/S31 and POS-02/S34.
 describe('POS-02/S37 the cases of the file', () => {
-  test.each(cases)('$name', ({ name, bill, facts, want }) => expect([name, ...said(checkSale(bill, facts))]).toEqual([name, ...want]))
+  test.each(cases)('$name', ({ name, bill, facts, want, approvals, left }) => {
+    expect([name, ...said(checkSale(bill, facts))]).toEqual([name, ...want])
+    if (left) expect([name, ...said({ ...checkSale(bill, facts), findings: whatStops(bill, facts, approvals) })]).toEqual([name, ...left])
+  })
 
   test('POS-02/S37 a file that does not say what to test', () => {
     const [bill] = file.bills
@@ -312,11 +320,12 @@ describe('what the patient was asked', () => {
 
   test('POS-05/S3 whoever sells says once that it was seen, and that skips nothing else', () => {
     const bill = { ...general.bill, sellerId: assistant, answers: nothingAsked }
-    const { seal, findings } = checkSale(bill, general.facts)
-    const press = (staffId: number, gates = [8], its = bill) => whatStops(its, general.facts, [{ seal: seal!, staffId, gates }]).filter((f) => f.because !== 'not_built').map((f) => f.because)
+    const facts = { ...general.facts, onDuty: [pharmacist] }
+    const { seal, findings } = checkSale(bill, facts)
+    const press = (staffId: number, gates = [8], its = bill) => whatStops(its, facts, [{ seal: seal!, staffId, gates }]).filter((f) => f.because !== 'not_built').map((f) => f.because)
     expect(findings.filter((f) => f.gaps)).toEqual([{ gate: 8, outcome: 'unknown', because: 'history_incomplete', by: 'seller', lines: [1], gaps: topics.map((topic) => ({ topic, why: 'not_asked' })) }])
-    expect([press(assistant), press(assistant, [4]), press(pharmacist), press(99)]).toEqual([[], ...Array.from({ length: 3 }, () => ['history_incomplete'])])
-    expect(whatStops(bill, general.facts, [{ seal: seal!, staffId: assistant, gates: [6, 7, 8] }]).map((f) => f.gate).slice(0, 4)).toEqual([6, 7, 8, 10])
+    expect([press(assistant), press(pharmacist), press(assistant, [4]), press(pharmacist, [4]), press(elsewhere), press(offDuty), press(99)]).toEqual([[], [], ...Array.from({ length: 5 }, () => ['history_incomplete'])])
+    expect(whatStops(bill, facts, [{ seal: seal!, staffId: assistant, gates: [6, 7, 8] }]).map((f) => f.gate).slice(0, 4)).toEqual([6, 7, 8, 10])
     expect(press(assistant, [8], { ...bill, answers: { ...nothingAsked, g6pd: { is: 'none' } } })).toEqual(['history_incomplete'])
   })
 })

@@ -7,6 +7,7 @@ type Words = [title: string, next: string, isNotOfTheCart?: true]
 const readBox = 'ดูวันหมดอายุบนกล่องที่หยิบ แล้วใส่ในตะกร้า ส่วนที่ขาดเป็นค้างรับเข้า'
 const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
 const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
+const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
 const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
@@ -52,7 +53,7 @@ export const reasons: Record<string, Words> = {
   below_cost: ['ขายต่ำกว่าทุน', 'ดูราคาอีกครั้งก่อนรับเงิน'],
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
-  history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', 'ถามคนใช้ยาหรือคนที่มาซื้อแทน ถ้าไม่ได้คำตอบ รับทราบครั้งเดียวแล้วขายต่อได้'],
+  history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ถ้าไม่ได้คำตอบ รับทราบครั้งเดียวแล้วขายต่อได้`],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
@@ -105,7 +106,7 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean
   const isApproved = outcome === 'blocked' && !isStop
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
-  if (because === 'history_incomplete' && !isStop) return { group, title, next: '', who: 'คนขายรับทราบแล้ว' }
+  if (because === 'history_incomplete' && !isStop) return { group, title, next: by ? '' : ask, who: by ? 'รับทราบแล้ว' : 'ไม่ต้องรับทราบ' }
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
