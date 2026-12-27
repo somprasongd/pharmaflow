@@ -56,11 +56,11 @@ function Paper({ group, sheet: { shop, asOf, unknown, lots } }: { group: ExpiryG
         <tr>
           <th colSpan={7} className="pb-2 text-left">
             <span className="block text-xl">ใบเดินเก็บ · {nameOf(group)}</span>
-            <span className="block">สาขา {shop} · ทั้งหมด {lots.length} Lot · พิมพ์เมื่อ {formatDateTime(asOf)}</span>
+            <span className="block">สาขา: {shop} · ทั้งหมด {lots.length} Lot · พิมพ์เมื่อ {formatDateTime(asOf)}</span>
             {group !== 'unknown' && unknown > 0 && <span className="block">มีอีก {unknown} Lot ที่ไม่ทราบวันหมดอายุ ไม่อยู่ในใบนี้</span>}
           </th>
         </tr>
-        <tr>{['ที่', 'สินค้า', 'Lot', 'วันหมดอายุ', 'ที่เก็บ', 'จำนวนในระบบ', 'นับได้'].map((name) => <th key={name} scope="col" className={cell}>{name}</th>)}</tr>
+        <tr>{['ที่', 'สินค้า', 'Lot', 'หมดอายุ', 'ที่เก็บ', 'จำนวนในระบบ', 'นับได้'].map((name) => <th key={name} scope="col" className={cell}>{name}</th>)}</tr>
       </thead>
       <tbody>
         {lots.map((lot, at) => (
@@ -68,9 +68,9 @@ function Paper({ group, sheet: { shop, asOf, unknown, lots } }: { group: ExpiryG
             <td className={cell}>{at + 1}</td>
             <th scope="row" className={cell}>{lot.tradeName}<span className="block font-normal">ความแรง {lot.strengthText ?? UNKNOWN}</span></th>
             <td className={cell}>{lot.lotNo ?? UNKNOWN}</td>
-            <td className={cell}>{formatDate(lot.expiresOn)}<span className="block">{daysText(lot)}</span></td>
-            <td className={cell}>{lot.storagePlace ?? UNKNOWN}</td>
-            <td className={cell}>{quantities(lot).map((each) => <span key={each} className="block">{each}</span>)}</td>
+            <td className={`whitespace-nowrap ${cell}`}>{formatDate(lot.expiresOn)}<span className="block">{daysText(lot)}</span></td>
+            <td className={cell}>{lot.storagePlace ?? <span className="whitespace-nowrap">{UNKNOWN}</span>}</td>
+            <td className={`whitespace-nowrap ${cell}`}>{quantities(lot).map((each) => <span key={each} className="block">{each}</span>)}</td>
             <td className={`w-24 ${cell}`} />
           </tr>
         ))}

@@ -41,7 +41,7 @@ export function LotsPage({ title, search, onSearch }: { title: string; search: s
       </RadioCards>
       {group === 'unknown' && !!counts?.unknown && <Notice kind="unknown" title="อาจหมดอายุแล้ว">ไม่มีวันหมดอายุในระบบ ให้ดูที่กล่อง โปรแกรมรุ่นนี้ยังเติมวันหมดอายุหลังรับเข้าไม่ได้</Notice>}
       <CountSheet key={group} group={group} count={counts?.[group]} />
-      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground">{!rows ? !error && 'กำลังโหลด…' : `${nameOf(group)} แสดง ${rows.length} Lot ${isMore ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
+      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!rows ? !error && 'กำลังโหลด…' : `${nameOf(group)} แสดง ${rows.length} Lot ${isMore ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
       {rows?.length === 0 && !error && <Empty><p>ไม่มี Lot ในกลุ่ม “{nameOf(group)}”</p>{group !== 'unknown' && !!counts?.unknown && <p>แต่มี {counts.unknown} Lot ที่ไม่ทราบวันหมดอายุ ซึ่งอาจหมดอายุแล้ว</p>}</Empty>}
       {!!rows?.length && <DataTable label={`Lot ${nameOf(group)}`} columns={columns} rows={rows} rowKey={({ id }) => `${id}`} />}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใกล้หมดอายุหรือไม่'}</Notice>}
@@ -54,7 +54,7 @@ const column = columnsOf<ExpiringLot>()
 const columns = column.columns([
   column.accessor('tradeName', { header: 'สินค้า', cell: ({ row: { original } }) => <span className="wrap-anywhere">{original.tradeName}<span className="block text-sm font-normal text-muted-foreground">ความแรง {original.strengthText ?? UNKNOWN}</span></span> }),
   column.accessor('lotNo', { header: 'Lot', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
-  column.display({ id: 'expires', header: 'วันหมดอายุ', cell: ({ row: { original } }) => { const days = daysText(original); return days ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 max-md:justify-end">{formatDate(original.expiresOn)}<StatusBadge kind="warn">{days}</StatusBadge></span> : <StatusBadge kind="unknown">{UNKNOWN}</StatusBadge> } }),
-  column.display({ id: 'qty', header: 'จำนวน', cell: ({ row: { original } }) => quantities(original).map((each) => <span key={each} className="block tabular-nums">{each}</span>) }),
+  column.display({ id: 'expires', header: 'หมดอายุ', cell: ({ row: { original } }) => { const days = daysText(original); return days ? <span className="inline-flex flex-col items-start gap-1 whitespace-nowrap max-md:items-end">{formatDate(original.expiresOn)}<StatusBadge kind="warn">{days}</StatusBadge></span> : <StatusBadge kind="unknown">{UNKNOWN}</StatusBadge> } }),
+  column.display({ id: 'qty', header: 'จำนวน', cell: ({ row: { original } }) => quantities(original).map((each) => <span key={each} className="block tabular-nums md:whitespace-nowrap">{each}</span>) }),
   column.accessor('storagePlace', { header: 'ที่เก็บ' }),
 ])

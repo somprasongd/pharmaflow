@@ -69,7 +69,7 @@ test('STK-04/S8 the page begins with 30 days, and always says how many lots have
 
 test('STK-04/S5 what is not known says so', async () => {
   await open('?group=unknown')
-  expect([...document.querySelectorAll('tbody tr > *')].map((each) => each.textContent)).toEqual(['Made-up Zความแรง ไม่ทราบ', 'Lotไม่ทราบ', 'วันหมดอายุไม่ทราบ', 'จำนวนขายได้ 1,200 เม็ด', 'ที่เก็บไม่ทราบ'])
+  expect([...document.querySelectorAll('tbody tr > *')].map((each) => each.textContent)).toEqual(['Made-up Zความแรง ไม่ทราบ', 'Lotไม่ทราบ', 'หมดอายุไม่ทราบ', 'จำนวนขายได้ 1,200 เม็ด', 'ที่เก็บไม่ทราบ'])
   expect(screen()).toContain('อาจหมดอายุแล้ว')
 })
 
@@ -101,7 +101,7 @@ test('STK-04/S10 the paper has every lot of the group, with room for what somebo
   await press('พิมพ์ไปเดินเก็บ')
   expect(asked).toEqual(['group=within30', 'group=within30', 'group=within30&page=made-up.1'])
   expect(print).toHaveBeenCalledOnce()
-  for (const said of ['ใบเดินเก็บ · ภายใน 30 วัน', 'สาขา สาขาสมมติ', 'ทั้งหมด 2 Lot', '1 ม.ค. 2570 00:30', 'มีอีก 4 Lot ที่ไม่ทราบวันหมดอายุ']) expect(paper()).toContain(said)
+  for (const said of ['ใบเดินเก็บ · ภายใน 30 วัน', 'สาขา: สาขาสมมติ', 'ทั้งหมด 2 Lot', '1 ม.ค. 2570 00:30', 'มีอีก 4 Lot ที่ไม่ทราบวันหมดอายุ']) expect(paper()).toContain(said)
   const rows = [...document.querySelectorAll('.paper tbody tr')].map((row) => [...row.children].map((each) => each.textContent))
   expect(rows.map((row) => [row[0], row[2], row.at(-1)])).toEqual([['1', 'MADE-UP-1', ''], ['2', 'MADE-UP-2', '']])
 })
