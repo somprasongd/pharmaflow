@@ -16,16 +16,36 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-func byUnit(a, b purchaseapi.GoodsReceiptNewPrice) int { return cmp.Compare(a.UnitId, b.UnitId) }
+func pricesOf(d purchaseapi.GoodsReceiptDetails) []purchaseapi.GoodsReceiptNewPrice {
+	if d.NewPrices == nil {
+		return nil
+	}
+	return *d.NewPrices
+}
 
 // inOrder gives the new prices the order in which the database gives them back.
 func inOrder(d purchaseapi.GoodsReceiptDetails) purchaseapi.GoodsReceiptDetails {
-	d.NewPrices = slices.Clone(d.NewPrices)
-	slices.SortFunc(d.NewPrices, byUnit)
+	all := slices.Clone(pricesOf(d))
+	slices.SortFunc(all, func(a, b purchaseapi.GoodsReceiptNewPrice) int { return cmp.Compare(a.UnitId, b.UnitId) })
+	d.NewPrices = orNone(all)
 	return d
 }
 
-func readPrices(ctx context.Context, r db.Reader, receipt int64) (all []purchaseapi.GoodsReceiptNewPrice, became []purchaseapi.GoodsReceiptPriceOutcome, err error) {
+// keptPrices is the new prices of was for the products that d still has. Who sends d may have a page that knows no new prices.
+func keptPrices(d, was purchaseapi.GoodsReceiptDetails) *[]purchaseapi.GoodsReceiptNewPrice {
+	products := productsOf(d)
+	return orNone(slices.DeleteFunc(slices.Clone(pricesOf(was)), func(p purchaseapi.GoodsReceiptNewPrice) bool { return !slices.Contains(products, p.ProductId) }))
+}
+
+func orNone(all []purchaseapi.GoodsReceiptNewPrice) *[]purchaseapi.GoodsReceiptNewPrice {
+	if len(all) == 0 {
+		return nil
+	}
+	return &all
+}
+
+func readPrices(ctx context.Context, r db.Reader, receipt int64) (_ *[]purchaseapi.GoodsReceiptNewPrice, became []purchaseapi.GoodsReceiptPriceOutcome, err error) {
+	all := []purchaseapi.GoodsReceiptNewPrice{}
 	rows, err := purchasedb.New(r).ListReceiptPrices(ctx, purchasedb.ListReceiptPricesParams{Shop: r.Actor().Shop, Receipt: receipt})
 	for _, p := range rows {
 		all = append(all, purchaseapi.GoodsReceiptNewPrice{ProductId: p.ProductID, UnitId: p.UnitID, UnitName: p.UnitName, UnitFactor: p.UnitFactor, BaseUnit: p.BaseUnit, SeenSatang: p.SeenSatang, PriceSatang: p.PriceSatang})
@@ -33,7 +53,7 @@ func readPrices(ctx context.Context, r db.Reader, receipt int64) (all []purchase
 			became = append(became, purchaseapi.GoodsReceiptPriceOutcome{UnitId: p.UnitID, Outcome: purchaseapi.GoodsReceiptPriceResult(p.Outcome)})
 		}
 	}
-	return all, became, err
+	return orNone(all), became, err
 }
 
 func priceField(price int, name, message string) problem.Field {
@@ -42,21 +62,24 @@ func priceField(price int, name, message string) problem.Field {
 
 // cleanPrices is the part of cleanReceipt about the new prices.
 func cleanPrices(d *purchaseapi.GoodsReceiptDetails) (wrong []problem.Field) {
-	d.NewPrices = append([]purchaseapi.GoodsReceiptNewPrice(nil), d.NewPrices...)
-	for i := range d.NewPrices {
-		p := &d.NewPrices[i]
+	all := slices.Clone(pricesOf(*d))
+	if d.NewPrices != nil {
+		d.NewPrices = &all
+	}
+	for i := range all {
+		p := &all[i]
 		name, okName := org.Detail(&p.UnitName, 50)
 		base, okBase := org.Detail(&p.BaseUnit, 50)
 		if !okName || !okBase || name == nil || base == nil || p.UnitFactor < 1 {
 			wrong = append(wrong, priceField(i, "unitId", "ส่งชื่อหน่วย จำนวนต่อหน่วย และหน่วยฐานที่จอแสดงมาด้วย"))
-		} else if p.UnitName, p.BaseUnit = *name, *base; slices.ContainsFunc(d.NewPrices[:i], func(o purchaseapi.GoodsReceiptNewPrice) bool { return o.UnitId == p.UnitId }) {
+		} else if p.UnitName, p.BaseUnit = *name, *base; slices.ContainsFunc(all[:i], func(o purchaseapi.GoodsReceiptNewPrice) bool { return o.UnitId == p.UnitId }) {
 			wrong = append(wrong, priceField(i, "unitId", "หน่วยนี้มีราคาใหม่แล้ว ใส่ได้หน่วยละราคาเดียว"))
 		}
 		if p.SeenSatang != nil && *p.SeenSatang < 1 {
 			wrong = append(wrong, priceField(i, "seenSatang", "ส่งราคาตอนนี้ที่จอแสดง หรือเว้นว่างถ้ายังไม่มีราคา"))
 		}
-		if says := catalog.WrongRetail(p.PriceSatang); says != "" {
-			wrong = append(wrong, priceField(i, "priceSatang", says))
+		if p.PriceSatang < 1 || p.PriceSatang > catalog.MostSatang {
+			wrong = append(wrong, priceField(i, "priceSatang", fmt.Sprintf("ใส่ราคาใหม่มากกว่า 0 ไม่เกิน %d บาท ถ้าไม่เสนอราคาใหม่ของหน่วยนี้ให้เอาออกจากใบ", catalog.MostSatang/100)))
 		}
 	}
 	return wrong
@@ -97,68 +120,55 @@ func (b basis) unitPrices() (all []purchaseapi.GoodsReceiptUnitPrice) {
 	return all
 }
 
-// stale is the units of the new prices that somebody typed next to another price or unit than there is now.
-func (b basis) stale(typed []purchaseapi.GoodsReceiptNewPrice) (units []int64) {
+// stale is the new prices that somebody typed next to another price or unit than there is now.
+func (b basis) stale(typed []purchaseapi.GoodsReceiptNewPrice) (all []purchaseapi.GoodsReceiptStalePrice) {
 	for _, p := range typed {
 		now := unitNow(b.units, p.UnitId)
 		if now == nil || *now != unitOfPrice(p) || !reflect.DeepEqual(b.asked(p.UnitId), p.SeenSatang) {
-			units = append(units, p.UnitId)
+			all = append(all, purchaseapi.GoodsReceiptStalePrice{UnitId: p.UnitId, UnitNow: now})
 		}
 	}
-	return units
+	return all
 }
 
 func unitOfPrice(p purchaseapi.GoodsReceiptNewPrice) purchaseapi.GoodsReceiptUnit {
 	return purchaseapi.GoodsReceiptUnit{UnitId: p.UnitId, UnitName: p.UnitName, UnitFactor: p.UnitFactor, BaseUnit: p.BaseUnit}
 }
 
-// otherPrices is the refusal for those that are stale.
-func otherPrices(d purchaseapi.GoodsReceiptDetails, stale []int64) error {
-	names := []string{}
-	for _, p := range d.NewPrices {
-		if slices.Contains(stale, p.UnitId) {
-			names = append(names, fmt.Sprintf("บรรทัด %d หน่วย %s", 1+slices.Index(productsOf(d), p.ProductId), unitText(unitOfPrice(p))))
+// otherPrices is the refusal for those that are stale. It says what to do about each: the same again would be refused again.
+func otherPrices(d purchaseapi.GoodsReceiptDetails, stale []purchaseapi.GoodsReceiptStalePrice) error {
+	says := []string{}
+	for _, p := range pricesOf(d) {
+		i := slices.IndexFunc(stale, func(s purchaseapi.GoodsReceiptStalePrice) bool { return s.UnitId == p.UnitId })
+		if i < 0 {
+			continue
 		}
+		was, now, what := unitOfPrice(p), stale[i].UnitNow, "ราคาตอนนี้เปลี่ยนไปแล้ว"
+		switch {
+		case now == nil:
+			what = "เลิกใช้แล้ว ให้เอาราคาใหม่ของหน่วยนี้ออก"
+		case now.UnitId != was.UnitId:
+			what = "มี " + unitText(*now) + " มาแทน ให้เอาราคาใหม่ของหน่วยเดิมออก แล้วใส่ที่หน่วยใหม่ถ้ายังต้องการ"
+		case *now != was:
+			what = "ตอนนี้เป็น " + unitText(*now)
+		}
+		says = append(says, fmt.Sprintf("บรรทัด %d หน่วย %s %s", 1+slices.Index(productsOf(d), p.ProductId), unitText(was), what))
 	}
-	return problem.New(problem.Conflict, "price_changed", "ราคาขายหรือหน่วยเปลี่ยนไปหลังจากคีย์ราคาขายใหม่: "+strings.Join(names, " · ")+" ยังไม่มีอะไรเข้าสต็อก ดูราคาตอนนี้แล้วบันทึกราคาใหม่อีกครั้ง")
+	return problem.New(problem.Conflict, "price_changed", "ราคาขายหรือหน่วยเปลี่ยนไปหลังจากคีย์ราคาขายใหม่: "+strings.Join(says, " · ")+" · ยังไม่มีอะไรเข้าสต็อก ดูราคาและหน่วยตอนนี้ แก้ราคาใหม่ แล้วบันทึกร่างอีกครั้ง")
 }
 
-// wanted is what the shop would ask with the new prices, whoever has to say yes to them.
-func (b basis) wanted(typed []purchaseapi.GoodsReceiptNewPrice) []catalog.Retail {
-	all := slices.DeleteFunc(slices.Clone(b.prices), func(p catalog.Retail) bool {
-		return slices.ContainsFunc(typed, func(n purchaseapi.GoodsReceiptNewPrice) bool { return n.UnitId == p.Unit.ID })
-	})
-	for _, p := range typed {
-		all = append(all, retailOf(p))
-	}
-	slices.SortFunc(all, func(a, b catalog.Retail) int {
-		return cmp.Or(cmp.Compare(a.Unit.Factor, b.Unit.Factor), cmp.Compare(a.Unit.ID, b.Unit.ID))
-	})
-	return all
-}
-
-func retailOf(p purchaseapi.GoodsReceiptNewPrice) catalog.Retail {
-	return catalog.Retail{Unit: catalog.Unit{ID: p.UnitId, Product: p.ProductId, Name: p.UnitName, Factor: p.UnitFactor, Base: p.BaseUnit}, Satang: p.PriceSatang}
-}
-
-// isNew: no row says so yet.
-func isNew(p catalog.Retail) bool { return p.ID == 0 }
-
-// settlePrices writes down what becomes of each new price of a receipt that is being confirmed, and gives those that the
-// caller has to set. None of them is stale.
-func settlePrices(ctx context.Context, tx *db.Tx, receipt int64, typed []purchaseapi.GoodsReceiptNewPrice, setsPrices bool) (became []purchaseapi.GoodsReceiptPriceOutcome, asks []catalog.Retail, err error) {
+// settlePrices writes down what becomes of each new price of a receipt that is being confirmed. None of them is stale, so
+// what the person saw is what the shop asks. It sets no price.
+func settlePrices(ctx context.Context, tx *db.Tx, receipt int64, typed []purchaseapi.GoodsReceiptNewPrice) (became []purchaseapi.GoodsReceiptPriceOutcome, err error) {
 	for _, p := range typed {
 		outcome := purchaseapi.PriceProposed
 		if p.SeenSatang != nil && *p.SeenSatang == p.PriceSatang {
 			outcome = purchaseapi.PriceSame
-		} else if setsPrices {
-			outcome = purchaseapi.PriceSet
-			asks = append(asks, retailOf(p))
 		}
 		if err := purchasedb.New(tx).SettleReceiptPrice(ctx, purchasedb.SettleReceiptPriceParams{Shop: tx.Actor().Shop, Receipt: receipt, Unit: p.UnitId, Outcome: string(outcome)}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		became = append(became, purchaseapi.GoodsReceiptPriceOutcome{UnitId: p.UnitId, Outcome: outcome})
 	}
-	return became, asks, nil
+	return became, nil
 }

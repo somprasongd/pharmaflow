@@ -105,7 +105,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S20 no ids", at(1, helper, ""), "GET", "/api/products-to-receive?ids=x", "", 422, `"field":"ids"`, false},
 		{"BUY-01/S58 a new price", at(1, helper, "00000000-0000-4000-8000-000000000003"), "POST", list, strings.Replace(begin, `"lines"`, `"newPrices":[{"productId":1,"unitId":1,"unitName":"เม็ด","unitFactor":1,"baseUnit":"เม็ด","seenSatang":null,"priceSatang":500000}],"lines"`, 1), 200, `{"id":4,"isNew":true,`, false},
 		{"BUY-01/S58 read again", at(1, helper, ""), "GET", "/api/goods-receipts/4", "", 200, `"newPrices":[{"baseUnit":"เม็ด","priceSatang":500000,"productId":1,"seenSatang":null,"unitFactor":1,"unitId":1,"unitName":"เม็ด"}]`, true},
-		{"BUY-01/S63 an assistant confirms it", at(1, helper, ""), "POST", "/api/goods-receipts/4/confirm", `{"version":1,"sameBills":[3]}`, 200, `"priceOutcomes":[{"outcome":"proposed","unitId":1}]`, false},
+		{"BUY-01/S60 an assistant confirms it", at(1, helper, ""), "POST", "/api/goods-receipts/4/confirm", `{"version":1,"sameBills":[3]}`, 200, `"priceOutcomes":[{"outcome":"proposed","unitId":1}]`, false},
 		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},
 	} {
 		status, body := c.send(t, step.who, step.method, step.path, step.body)

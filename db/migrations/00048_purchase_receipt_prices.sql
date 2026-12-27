@@ -1,7 +1,8 @@
 -- +goose Up
--- What the shop is to ask for one of a unit once a goods receipt is confirmed (BUY-01, docs/design/02 section 4). The unit is
--- any one in use of a product of the receipt. unit_name, unit_factor, base_unit and seen_satang are what the person saw who
--- typed the price: when that is not so any more, the receipt cannot be confirmed until somebody has seen what is.
+-- What somebody who keyed a goods receipt proposes that the shop asks for one of a unit (BUY-01, docs/design/02 section 4).
+-- Confirming the receipt changes no price. The unit is any one in use of a product of the receipt. unit_name, unit_factor,
+-- base_unit and seen_satang are what the person saw who typed the price: when that is not so any more, the receipt cannot be
+-- confirmed until somebody has seen what is.
 create table purchase.goods_receipt_price (
   shop_id      bigint not null default org.shop() references org.shop,
   id           bigint generated always as identity,
@@ -13,8 +14,9 @@ create table purchase.goods_receipt_price (
   base_unit    text not null check (org.is_detail(base_unit, 50)),
   seen_satang  bigint check (seen_satang > 0), -- null: the shop asked nothing yet
   price_satang bigint not null check (price_satang between 1 and 100000000),
-  -- Null: a draft. set: the shop asks it since then. same: it did already. proposed: who confirmed may not set prices, and
-  -- nobody decided yet. A decision comes in a row of its own, because nothing in a confirmed receipt changes.
+  -- Null: a draft. same: the shop asked it already. proposed: nobody decided yet. A decision comes in a row of its own,
+  -- because nothing in a confirmed receipt changes. set is for a price that is set in the same transaction (#266): nothing
+  -- writes it yet.
   outcome      text check (outcome in ('set', 'same', 'proposed')),
   created_at   timestamptz not null default now(),
   created_by   bigint not null references org.staff,

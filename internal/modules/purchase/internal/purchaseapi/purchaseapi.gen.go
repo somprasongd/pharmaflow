@@ -52,7 +52,6 @@ func (e GoodsReceiptCheck) Valid() bool {
 const (
 	PriceProposed GoodsReceiptPriceResult = "proposed"
 	PriceSame     GoodsReceiptPriceResult = "same"
-	PriceSet      GoodsReceiptPriceResult = "set"
 )
 
 // Valid indicates whether the value is a known member of the GoodsReceiptPriceResult enum.
@@ -61,8 +60,6 @@ func (e GoodsReceiptPriceResult) Valid() bool {
 	case PriceProposed:
 		return true
 	case PriceSame:
-		return true
-	case PriceSet:
 		return true
 	default:
 		return false
@@ -192,9 +189,9 @@ type GoodsReceipt struct {
 	// ReceiptNo Such as RC-2569-12-A-000001. Null: a draft
 	ReceiptNo *string `json:"receiptNo"`
 
-	// StalePrices Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none
-	StalePrices []int64            `json:"stalePrices,omitempty"`
-	Status      GoodsReceiptStatus `json:"status"`
+	// StalePrices Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none
+	StalePrices []GoodsReceiptStalePrice `json:"stalePrices,omitempty"`
+	Status      GoodsReceiptStatus       `json:"status"`
 
 	// UnitChanges Never of one that is confirmed
 	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
@@ -310,8 +307,8 @@ type GoodsReceiptDetails struct {
 	DueOn *string            `json:"dueOn"`
 	Lines []GoodsReceiptLine `json:"lines"`
 
-	// NewPrices What the shop is to ask once the receipt is confirmed. A draft changes no price. One for a unit, in any order. Not there: none, so a save without it takes away what was there
-	NewPrices []GoodsReceiptNewPrice `json:"newPrices,omitempty"`
+	// NewPrices What the person proposes that the shop asks. It changes no price. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away
+	NewPrices *[]GoodsReceiptNewPrice `json:"newPrices,omitempty"`
 
 	// ReceivedOn Such as 2026-12-31
 	ReceivedOn *string `json:"receivedOn"`
@@ -394,13 +391,22 @@ type GoodsReceiptPage struct {
 
 // GoodsReceiptPriceOutcome defines model for GoodsReceiptPriceOutcome.
 type GoodsReceiptPriceOutcome struct {
-	// Outcome set: the shop asks it since the receipt was confirmed. same: it asked that already. proposed: who confirmed may not set prices, so the shop asks what it asked before, and nobody decided about the new price yet. Say so
+	// Outcome same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
 	Outcome GoodsReceiptPriceResult `json:"outcome"`
 	UnitId  int64                   `json:"unitId"`
 }
 
-// GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: it asked that already. proposed: who confirmed may not set prices, so the shop asks what it asked before, and nobody decided about the new price yet. Say so
+// GoodsReceiptPriceResult same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
 type GoodsReceiptPriceResult string
+
+// GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
+type GoodsReceiptStalePrice struct {
+	// UnitId As in newPrices
+	UnitId int64 `json:"unitId"`
+
+	// UnitNow The same unit, or the one that came in its place. Null: it is not used any more, so the price can only be taken out
+	UnitNow *GoodsReceiptUnit `json:"unitNow"`
+}
 
 // GoodsReceiptStart defines model for GoodsReceiptStart.
 type GoodsReceiptStart struct {
@@ -425,8 +431,8 @@ type GoodsReceiptState struct {
 	// Checks What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
 	Checks GoodsReceiptChecks `json:"checks"`
 
-	// StalePrices Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none
-	StalePrices []int64                  `json:"stalePrices,omitempty"`
+	// StalePrices Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none
+	StalePrices []GoodsReceiptStalePrice `json:"stalePrices,omitempty"`
 	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
 
 	// UnitPrices Of a draft: every unit in use of its products. Not there: none

@@ -1387,7 +1387,7 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty: nothing came in, read the receipt again and show unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. The new prices hold from the same moment when the caller has the right edit-prices, and else they are proposed: priceOutcomes says which
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty: nothing came in, read the receipt again and show unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. No new price holds because of this, whoever confirms: priceOutcomes says which wait for a decision
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2572,8 +2572,7 @@ components:
           type: array
           maxItems: 200
           items: { $ref: "#/components/schemas/GoodsReceiptNewPrice" }
-          x-go-type-skip-optional-pointer: true
-          description: "What the shop is to ask once the receipt is confirmed. A draft changes no price. One for a unit, in any order. Not there: none, so a save without it takes away what was there"
+          description: "What the person proposes that the shop asks. It changes no price. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away"
     GoodsReceiptNewPrice:
       type: object
       description: "A new retail price for one of a unit in use of a product in lines, not only of the unit that came. unitName, unitFactor, baseUnit and seenSatang say what the screen showed when it was typed, and never what is now: see stalePrices"
@@ -2593,6 +2592,15 @@ components:
         productId: { type: integer, format: int64 }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
         priceSatang: { type: [integer, "null"], format: int64, description: "What the shop asks everybody for one of it now. Null: it has no price" }
+    GoodsReceiptStalePrice:
+      type: object
+      description: "When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one"
+      required: [unitId, unitNow]
+      properties:
+        unitId: { type: integer, format: int64, description: "As in newPrices" }
+        unitNow:
+          description: "The same unit, or the one that came in its place. Null: it is not used any more, so the price can only be taken out"
+          oneOf: [{ $ref: "#/components/schemas/GoodsReceiptUnit" }, { type: "null" }]
     GoodsReceiptPriceOutcome:
       type: object
       required: [unitId, outcome]
@@ -2601,11 +2609,11 @@ components:
         outcome: { $ref: "#/components/schemas/GoodsReceiptPriceResult" }
     GoodsReceiptPriceResult:
       type: string
-      enum: [set, same, proposed]
-      x-enum-varnames: [PriceSet, PriceSame, PriceProposed]
+      enum: [same, proposed]
+      x-enum-varnames: [PriceSame, PriceProposed]
       description: >-
-        set: the shop asks it since the receipt was confirmed. same: it asked that already. proposed: who confirmed may
-        not set prices, so the shop asks what it asked before, and nobody decided about the new price yet. Say so
+        same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new
+        price yet. Say so
     GoodsReceiptLine:
       type: object
       description: One lot of one product. Another lot of it is another line
@@ -2653,9 +2661,9 @@ components:
           description: "Of a draft: every unit in use of its products. Not there: none"
         stalePrices:
           type: array
-          items: { type: integer, format: int64 }
+          items: { $ref: "#/components/schemas/GoodsReceiptStalePrice" }
           x-go-type-skip-optional-pointer: true
-          description: "Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none"
+          description: "Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none"
     GoodsReceiptChecks:
       type: object
       description: What was compared before the goods come in. A receipt with something unusual that nobody accepted cannot be confirmed
@@ -2764,9 +2772,9 @@ components:
           description: "Of a draft: every unit in use of its products. Not there: none"
         stalePrices:
           type: array
-          items: { type: integer, format: int64 }
+          items: { $ref: "#/components/schemas/GoodsReceiptStalePrice" }
           x-go-type-skip-optional-pointer: true
-          description: "Of a draft: the unitId of each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. When the person has seen unitPrices, send the price again with what that says. Not there: none"
+          description: "Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none"
         priceOutcomes:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
