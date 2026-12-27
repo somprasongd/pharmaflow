@@ -70,6 +70,14 @@ async function open(first: Reply) {
   return show
 }
 
+test('OFF-01/S6 without the server the page says so, and shows neither the sign-in page nor the program', async () => {
+  await open('no answer')
+  expect(title()).toBe('ติดต่อเซิร์ฟเวอร์ไม่ได้')
+  expect(document.body.textContent).toContain('ยังขายหรือดูข้อมูลไม่ได้')
+  expect(document.body.textContent).toContain('ไม่ได้แปลว่าถูกออกจากระบบ')
+  expect(document.querySelectorAll('input, nav, a')).toHaveLength(0)
+})
+
 test.each([[signedOut, 'เข้าใช้ร้าน'], [locked, 'ใครใช้เครื่องนี้'], [is(me()), 'งานของ สมมติ หนึ่ง'], ['no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้'], [{ status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }, 'ติดต่อเซิร์ฟเวอร์ไม่ได้']] as [Reply, string][])('SYS-03/S48 the server says what to show (%#)', async (reply, expected) => {
   await open(reply)
   expect(title()).toBe(expected)
