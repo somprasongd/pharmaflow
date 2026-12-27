@@ -25,6 +25,7 @@ import type {
 
 import type {
   ExpiringLotPage,
+  GetLotParams,
   ListExpiringLotsParams,
   LotConflict,
   LotCorrected,
@@ -361,20 +362,29 @@ export type getLotResponseError = (getLotResponseDefault) & {
 
 export type getLotResponse = (getLotResponseSuccess | getLotResponseError)
 
-export const getGetLotUrl = (id: number,) => {
+export const getGetLotUrl = (id: number,
+    params?: GetLotParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/lots/${id}`
+  return stringifiedParams.length > 0 ? `/api/lots/${id}?${stringifiedParams}` : `/api/lots/${id}`
 }
 
 /**
- * @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost
+ * @summary A lot of this shop as it is now, and what was corrected since it came in. No cost
  */
-export const getLot = async (id: number, options?: RequestInit): Promise<getLotResponse> => {
+export const getLot = async (id: number,
+    params?: GetLotParams, options?: RequestInit): Promise<getLotResponse> => {
 
-  const res = await fetch(getGetLotUrl(id),
+  const res = await fetch(getGetLotUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -394,24 +404,26 @@ export const getLot = async (id: number, options?: RequestInit): Promise<getLotR
 
 
 
-export const getGetLotQueryKey = (id: number,) => {
+export const getGetLotQueryKey = (id: number,
+    params?: GetLotParams,) => {
     const queryKey = [
-    `/api/lots/${id}`
+    `/api/lots/${id}`, ...(params ? [params] : [])
     ] as const;
     return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getLot>>, ProblemResponse>;
     }
 
 
-export const getGetLotQueryOptions = <TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+export const getGetLotQueryOptions = <TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(id: number,
+    params?: GetLotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
 ) => {
 
 const {query: queryOptions, fetch: fetchOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetLotQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetLotQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLot>>> = ({ signal }) => getLot(id, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLot>>> = ({ signal }) => getLot(id,params, { signal, ...fetchOptions });
 
 
 
@@ -424,9 +436,10 @@ export type GetLotQueryResult = NonNullable<Awaited<ReturnType<typeof getLot>>>
 export type GetLotQueryError = ProblemResponse
 
 
-/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+/** @summary A lot of this shop as it is now, and what was corrected since it came in. No cost */
 export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
- id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
+ id: number,
+    params: undefined |  GetLotParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getLot>>,
           TError,
@@ -435,9 +448,10 @@ export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = P
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
-/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+/** @summary A lot of this shop as it is now, and what was corrected since it came in. No cost */
 export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
+ id: number,
+    params?: GetLotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getLot>>,
           TError,
@@ -446,18 +460,20 @@ export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = P
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
-/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+/** @summary A lot of this shop as it is now, and what was corrected since it came in. No cost */
 export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+ id: number,
+    params?: GetLotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> }
-/** @summary A lot of this shop as it is now, and everything that was corrected since it came in. No cost */
+/** @summary A lot of this shop as it is now, and what was corrected since it came in. No cost */
 export function useGetLot<TData = Awaited<ReturnType<typeof getLot>>, TError = ProblemResponse>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
+ id: number,
+    params?: GetLotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLot>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> } {
 
-  const queryOptions = getGetLotQueryOptions(id,options)
+  const queryOptions = getGetLotQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLot>>, TError> };
 
@@ -502,7 +518,7 @@ export const getCorrectLotUrl = (id: number,) => {
 }
 
 /**
- * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once
+ * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once. When somebody corrected the lot after that, the answer is 200 too, but lot has what they saved: its version is then more than one above the version that was sent. Show it as the lot now, not as what this person saved
  * @summary Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
  */
 export const correctLot = async (id: number,
@@ -563,7 +579,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CorrectLotMutationVariables = {id: number;data: LotCorrection}
 
     /**
- * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once
+ * Quantities and costs do not change, and lots never become one. When no answer came, send the same again: it is saved once. When somebody corrected the lot after that, the answer is 200 too, but lot has what they saved: its version is then more than one above the version that was sent. Show it as the lot now, not as what this person saved
  * @summary Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
  */
 export const useCorrectLot = <TError = LotConflict | ProblemResponse,

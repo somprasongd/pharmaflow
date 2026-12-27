@@ -20,11 +20,12 @@ const lotCorrected = "lot.corrected"
 var Sentences = map[string]string{lotCorrected: "แก้เลข Lot หรือวันของล็อต"}
 
 var (
-	errLotChanged = problem.New(problem.Conflict, "changed", "มีคนแก้ล็อตนี้ไปก่อน ยังไม่ได้บันทึก ตรวจค่าตอนนี้แล้วแก้อีกครั้ง")
-	errLotExpired = problem.New(problem.Conflict, "lot_expired", "วันหมดอายุที่ใส่ผ่านไปแล้ว ยังไม่ได้บันทึก ถ้าบันทึก จะขายล็อตนี้ไม่ได้ ตรวจกับกล่องแล้วยืนยันวันนี้อีกครั้ง")
+	errLotChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้ล็อตนี้ไปก่อน ยังไม่ได้บันทึก ตรวจค่าตอนนี้แล้วแก้อีกครั้ง")
+	errLotExpired    = problem.New(problem.Conflict, "lot_expired", "วันหมดอายุที่ใส่ผ่านไปแล้ว ยังไม่ได้บันทึก ถ้าบันทึก จะขายล็อตนี้ไม่ได้ ตรวจกับกล่องแล้วยืนยันวันนี้อีกครั้ง")
+	errSellableAgain = problem.New(problem.Conflict, "lot_sellable_again", "ล็อตนี้หมดอายุแล้ว ยังไม่ได้บันทึก ถ้าบันทึก ล็อตนี้จะกลับมาขายได้ ตรวจกับกล่องแล้วยืนยันวันหมดอายุเดิมอีกครั้ง")
 )
 
-const mostSame = 50
+const mostSame, changesOnPage = 50, 50
 
 // facts are what a correction may change. Empty: not known.
 type facts struct{ lotNo, made, expires string }
@@ -86,7 +87,7 @@ func clean(in *stockapi.LotCorrection) (wrong []problem.Field) {
 }
 
 // correct changes the number and dates of a lot. Locks as everybody who moves the product: the product, and then the lot. The
-// lot comes too with errLotChanged and errLotExpired, as it is now.
+// lot comes too with errLotChanged, errLotExpired and errSellableAgain, as it is now.
 func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stockapi.LotCorrection) (out stockapi.LotCorrected, err error) {
 	wrong := clean(&in)
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
@@ -122,7 +123,7 @@ func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stocka
 				return errLotChanged
 			}
 		} else if out.IsChanged = next != factsOf(now); out.IsChanged {
-			if err := allows(ctx, tx, next, now, in.ExpiredSeen); err != nil {
+			if err := allows(ctx, tx, next, now, in); err != nil {
 				return err
 			}
 			if err := audit.Do(ctx, tx, lotCorrected, ""); err != nil { // the history of the lot has the reason
@@ -136,18 +137,18 @@ func (s *Service) correct(ctx context.Context, who db.Actor, id int64, in stocka
 			}
 			out.Lot = lotOf(now)
 		}
-		out.SameLots, err = sameLots(ctx, tx, now)
+		out.SameLots, out.HasMoreSameLots, err = sameLots(ctx, tx, now)
 		return err
 	})
 	return out, err
 }
 
-// allows refuses dates in the wrong order, a year that the lot has had since before the database refused it, and a new last
-// day that is over unless the person saw that very day.
-func allows(ctx context.Context, tx *db.Tx, next facts, now stockdb.ReadLotRow, seen *string) error {
+// allows refuses dates in the wrong order, and a year that the lot has had since before the database refused it. Unless the
+// person saw that very day, it also refuses a new last day that is over, and to sell again what was over on the old one.
+func allows(ctx context.Context, tx *db.Tx, next facts, now stockdb.ReadLotRow, in stockapi.LotCorrection) error {
 	for _, day := range [][2]string{{"madeOn", next.made}, {"expiresOn", next.expires}} {
 		if day[1] != "" && day[1] < "2000" {
-			return problem.Wrong(problem.Field{Name: day[0], Message: "วันนี้ของล็อตผิดปีอยู่ก่อนแล้ว แก้หรือล้างช่องนี้ด้วย"})
+			return problem.Wrong(problem.Field{Name: day[0], Message: "วันนี้ของล็อตผิดปีอยู่ก่อนแล้ว ใส่วันที่ถูกจากกล่องด้วย"})
 		}
 	}
 	if next.made != "" && next.expires != "" && next.made > next.expires { // both are such as 2026-12-31
@@ -157,20 +158,28 @@ func allows(ctx context.Context, tx *db.Tx, next facts, now stockdb.ReadLotRow, 
 		}
 		return problem.Wrong(problem.Field{Name: field, Message: "วันหมดอายุอยู่ก่อนวันผลิต"})
 	}
-	if next.expires == "" || next.expires == now.Expires || seen != nil && *seen == next.expires {
+	if next.expires == now.Expires {
 		return nil
 	}
-	isOver, err := stockdb.New(tx).IsExpired(ctx, next.expires)
-	if err == nil && isOver {
-		return errLotExpired
+	isOver := false
+	if next.expires != "" {
+		var err error
+		if isOver, err = stockdb.New(tx).IsExpired(ctx, next.expires); err != nil {
+			return err
+		}
 	}
-	return err
+	if isOver && (in.ExpiredSeen == nil || *in.ExpiredSeen != next.expires) {
+		return errLotExpired
+	} else if !isOver && now.IsExpired && (in.SellableAgainSeen == nil || *in.SellableAgainSeen != now.Expires) {
+		return errSellableAgain
+	}
+	return nil
 }
 
 // sentBefore says whether this person saved this very request already, and the answer was lost.
 func sentBefore(ctx context.Context, tx *db.Tx, id int64, in stockapi.LotCorrection) (bool, error) {
-	was, err := stockdb.New(tx).ListLotChanges(ctx, stockdb.ListLotChangesParams{Shop: tx.Actor().Shop, Lot: id, Version: new(in.Version + 1)})
-	if err != nil || len(was) == 0 {
+	was, err := stockdb.New(tx).ListLotChanges(ctx, stockdb.ListLotChangesParams{Shop: tx.Actor().Shop, Lot: id, Before: new(in.Version + 2), Most: 1})
+	if err != nil || len(was) == 0 || was[0].Version != in.Version+1 {
 		return false, err
 	}
 	c := was[0]
@@ -181,12 +190,15 @@ func lotOf(l stockdb.ReadLotRow) stockapi.Lot {
 	return stockapi.Lot{Id: l.ID, ProductId: l.ProductID, LotNo: known(l.LotNo), MadeOn: known(l.Made), ExpiresOn: known(l.Expires), IsExpired: l.IsExpired, ReceivedAt: l.CreatedAt.Time, Version: l.Version}
 }
 
-func sameLots(ctx context.Context, r db.Reader, l stockdb.ReadLotRow) ([]stockapi.SameLot, error) {
-	same := []stockapi.SameLot{}
+func sameLots(ctx context.Context, r db.Reader, l stockdb.ReadLotRow) (same []stockapi.SameLot, hasMore bool, err error) {
+	same = []stockapi.SameLot{}
 	if l.LotNo == "" {
-		return same, nil
+		return same, false, nil
 	}
-	rows, err := stockdb.New(r).SameLots(ctx, stockdb.SameLotsParams{Shop: r.Actor().Shop, Product: l.ProductID, But: l.ID, LotNo: l.LotNo, Most: mostSame})
+	rows, err := stockdb.New(r).SameLots(ctx, stockdb.SameLotsParams{Shop: r.Actor().Shop, Product: l.ProductID, But: l.ID, LotNo: l.LotNo, Most: mostSame + 1})
+	if hasMore = len(rows) > mostSame; hasMore {
+		rows = rows[:mostSame]
+	}
 	for _, row := range rows {
 		one := stockapi.SameLot{Id: row.ID, LotNo: row.LotNo, ExpiresOn: known(row.Expires), ReceivedAt: row.CreatedAt.Time}
 		if row.Expires != "" && l.Expires != "" {
@@ -194,10 +206,11 @@ func sameLots(ctx context.Context, r db.Reader, l stockdb.ReadLotRow) ([]stockap
 		}
 		same = append(same, one)
 	}
-	return same, err
+	return same, hasMore, err
 }
 
-func (s *Service) lot(ctx context.Context, who db.Actor, id int64) (out stockapi.LotWithHistory, err error) {
+// lot is a lot and one page of its history: what was corrected before that version, or the last of all.
+func (s *Service) lot(ctx context.Context, who db.Actor, id int64, before *int32) (out stockapi.LotWithHistory, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := stockdb.New(r)
 		now, err := q.ReadLot(ctx, stockdb.ReadLotParams{Shop: who.Shop, ID: id})
@@ -206,11 +219,15 @@ func (s *Service) lot(ctx context.Context, who db.Actor, id int64) (out stockapi
 		} else if err != nil {
 			return err
 		}
-		rows, err := q.ListLotChanges(ctx, stockdb.ListLotChangesParams{Shop: who.Shop, Lot: id})
+		rows, err := q.ListLotChanges(ctx, stockdb.ListLotChangesParams{Shop: who.Shop, Lot: id, Before: before, Most: changesOnPage + 1})
 		if err != nil {
 			return err
 		}
 		out = stockapi.LotWithHistory{Lot: lotOf(now), Changes: []stockapi.LotChange{}}
+		if len(rows) > changesOnPage {
+			rows = rows[:changesOnPage]
+			out.Next = &rows[changesOnPage-1].Version
+		}
 		names := map[int64]*string{}
 		for _, c := range rows {
 			if _, ok := names[c.CreatedBy]; !ok {

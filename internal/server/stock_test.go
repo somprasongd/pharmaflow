@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +92,8 @@ func TestExpiringLotsThroughHTTP(t *testing.T) {
 	}
 }
 
+var times = regexp.MustCompile(`"(at|receivedAt)":"[^"]*"`)
+
 func TestCorrectLotThroughHTTP(t *testing.T) {
 	dir := t.TempDir()
 	done := log.Open(dir)
@@ -124,13 +127,16 @@ func TestCorrectLotThroughHTTP(t *testing.T) {
 		{"S5", c.as(helper), "POST", fix, body(`,"lotNo":"MADE-UP-2"`), 200, `"sameLots":[{"expiresOn":"2099-12-31","id":2,"isExpiryDifferent":null,"lotNo":"MADE-UP-2",`},
 		{"S6", c.as(boss), "POST", fix, body(`,"lotNo":"X1"`), 409, `{"code":"changed","lot":{"expiresOn":null,"id":1,"isExpired":false,"lotNo":"MADE-UP-2",`},
 		{"S1 the history", c.as(helper), "GET", one, "", 200, `{"changes":[{` + other + `,"at":`},
+		{"S14", c.as(helper), "POST", "/api/lots/3/correct", body(`,"clear":["expiresOn"]`), 409, `{"code":"lot_sellable_again","lot":{"expiresOn":"2020-12-31","id":3,"isExpired":true,`},
+		{"S14 seen", c.as(helper), "POST", "/api/lots/3/correct", body(`,"clear":["expiresOn"],"sellableAgainSeen":"2020-12-31"`), 200, `"isChanged":true,"lot":{"expiresOn":null,"id":3,"isExpired":false,`},
+		{"S15", c.as(helper), "GET", one + "?before=1", "", 200, `{"changes":[],"lot":{`},
 	} {
 		status, got := c.send(t, step.who, step.method, step.path, step.body)
 		if status != step.status || !strings.Contains(got, step.want) {
 			t.Errorf("STK-11/%s: %d %s, want %d %s", step.scenario, status, got, step.status, step.want)
 		}
-		for _, cost := range []string{"cost", "Cost", "33.33", "1250"} {
-			if strings.Contains(got, cost) {
+		for _, cost := range []string{"cost", "Cost", "33.33", "1250"} { // a time may have the same digits
+			if strings.Contains(times.ReplaceAllString(got, ""), cost) {
 				t.Errorf("STK-11/S10 %s: a cost: %s", step.scenario, got)
 			}
 		}
@@ -139,7 +145,11 @@ func TestCorrectLotThroughHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if status, got := c.send(t, c.as(boss), "POST", "/api/lots/2/correct", body(`,"lotNo":"X1"`)); status != http.StatusInternalServerError || strings.Contains(got, reason) {
-		t.Errorf("STK-11/S10 it fails: %d %s", status, got)
+		t.Errorf("STK-11/S10 the database refused: %d %s", status, got)
+	}
+	var left string
+	if err := owner.QueryRow(t.Context(), "select concat_ws(' ', lot_no, (select count(*) from stock.lot_change where lot_id = 2), (select count(*) from platform.audit_log where entity = 'stock.lot' and entity_id = 2)) from stock.lot where id = 2").Scan(&left); err != nil || left != "MADE-UP-2 0 0" {
+		t.Errorf("STK-11/S10 after that: %s %v", left, err)
 	}
 	done()
 	written := ""

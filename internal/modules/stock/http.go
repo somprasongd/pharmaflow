@@ -54,13 +54,13 @@ func (h handlers) ListExpiringLots(ctx context.Context, r stockapi.ListExpiringL
 }
 
 func (h handlers) GetLot(ctx context.Context, r stockapi.GetLotRequestObject) (stockapi.GetLotResponseObject, error) {
-	out, err := h.s.lot(ctx, org.CallerOf(ctx).Actor, r.Id)
+	out, err := h.s.lot(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.Before)
 	return stockapi.GetLot200JSONResponse(out), err
 }
 
 func (h handlers) CorrectLot(ctx context.Context, r stockapi.CorrectLotRequestObject) (stockapi.CorrectLotResponseObject, error) {
 	out, err := h.s.correct(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
-	for _, conflict := range []*problem.Problem{errLotChanged, errLotExpired} { // a problem never says what somebody typed, such as a lot number
+	for _, conflict := range []*problem.Problem{errLotChanged, errLotExpired, errSellableAgain} { // a problem never says what somebody typed, such as a lot number
 		if errors.Is(err, conflict) {
 			return stockapi.CorrectLot409JSONResponse{Code: conflict.Code, Message: conflict.Message, Lot: out.Lot}, nil
 		}

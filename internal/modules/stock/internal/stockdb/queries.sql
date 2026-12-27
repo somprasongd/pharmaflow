@@ -94,15 +94,15 @@ insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reaso
 values (sqlc.arg(lot), sqlc.arg(version), sqlc.narg(lot_no), sqlc.narg(made)::text::date, sqlc.narg(expires)::text::date, sqlc.arg(reason));
 
 -- name: ListLotChanges :many
--- The newest first. version: only the one that made this version.
+-- The newest first, before that version when there is one.
 select c.version, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.mfg_date::text, '')::text as made, coalesce(c.exp_date::text, '')::text as expires,
   coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_mfg_date::text, '')::text as old_made, coalesce(c.old_exp_date::text, '')::text as old_expires, c.reason, c.created_at, c.created_by
-from stock.lot_change c where c.shop_id = sqlc.arg(shop)::bigint and c.lot_id = sqlc.arg(lot) and (sqlc.narg(version)::integer is null or c.version = sqlc.narg(version)::integer) order by c.version desc;
+from stock.lot_change c where c.shop_id = sqlc.arg(shop)::bigint and c.lot_id = sqlc.arg(lot) and (sqlc.narg(before)::integer is null or c.version < sqlc.narg(before)::integer) order by c.version desc limit sqlc.arg(most)::integer;
 
 -- name: SameLots :many
--- Other lots of the product with this number, also those with nothing left, the newest first.
+-- Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first.
 select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
-from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and l.id <> sqlc.arg(but) and lower(l.lot_no) = lower(sqlc.arg(lot_no)::text) order by l.id desc limit sqlc.arg(most)::integer;
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and l.id <> sqlc.arg(but) and lower(replace(l.lot_no, ' ', '')) = lower(replace(sqlc.arg(lot_no)::text, ' ', '')) order by l.id desc limit sqlc.arg(most)::integer;
 
 -- name: LotsOfLines :many
 -- The lot that each of these lines of documents brought in, as it is now.

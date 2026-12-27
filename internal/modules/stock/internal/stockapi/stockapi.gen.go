@@ -169,19 +169,22 @@ type LotConflict struct {
 
 // LotCorrected defines model for LotCorrected.
 type LotCorrected struct {
+	// HasMoreSameLots There are more than these
+	HasMoreSameLots bool `json:"hasMoreSameLots"`
+
 	// IsChanged false: the lot was like that, so its history has nothing new
 	IsChanged bool `json:"isChanged"`
 
 	// Lot Null: not known
 	Lot Lot `json:"lot"`
 
-	// SameLots Up to 50 other lots of the product in this shop with the same number, the newest first. Tell the person: they stay apart
+	// SameLots Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same
 	SameLots []SameLot `json:"sameLots"`
 }
 
 // LotCorrection A field that is null or not there stays as it is. Only clear makes one not known
 type LotCorrection struct {
-	// Clear What nobody knows any more, though the lot has something there
+	// Clear What nobody knows any more, though the lot has something there. A lot without expiresOn can be sold, after the others
 	Clear []LotField `json:"clear,omitempty"`
 
 	// ExpiredSeen The same day as expiresOn, when the person said that it is right though it is over
@@ -198,6 +201,9 @@ type LotCorrection struct {
 
 	// Reason Why, up to 200 characters
 	Reason string `json:"reason"`
+
+	// SellableAgainSeen The expiresOn that the lot has now and that is over, when the person said that the shop may sell the lot again
+	SellableAgainSeen *string `json:"sellableAgainSeen"`
 
 	// Version Of the lot that the person saw
 	Version int32 `json:"version"`
@@ -221,11 +227,14 @@ type LotValues struct {
 
 // LotWithHistory defines model for LotWithHistory.
 type LotWithHistory struct {
-	// Changes Every one, the newest first
+	// Changes The newest first, up to 50
 	Changes []LotChange `json:"changes"`
 
 	// Lot Null: not known
 	Lot Lot `json:"lot"`
+
+	// Next before of the next page. Not there: this was the last
+	Next *int32 `json:"next,omitempty"`
 }
 
 // Problem defines model for Problem.
@@ -296,6 +305,12 @@ type ListExpiringLotsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// GetLotParams defines parameters for GetLot.
+type GetLotParams struct {
+	// Before next of the answer before
+	Before *int32 `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // CorrectLotJSONRequestBody defines body for CorrectLot for application/json ContentType.
 type CorrectLotJSONRequestBody = LotCorrection
 
@@ -304,9 +319,9 @@ type ServerInterface interface {
 	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(c fiber.Ctx, params ListExpiringLotsParams) error
-	// GetLot A lot of this shop as it is now, and everything that was corrected since it came in. No cost
+	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
-	GetLot(c fiber.Ctx, id Id) error
+	GetLot(c fiber.Ctx, id Id, params GetLotParams) error
 	// CorrectLot Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
 	// (POST /api/lots/{id}/correct)
 	CorrectLot(c fiber.Ctx, id Id) error
@@ -382,8 +397,24 @@ func (siw *ServerInterfaceWrapper) GetLot(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLotParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.GetLot(c, id)
+		return siw.Handler.GetLot(c, id, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -520,7 +551,8 @@ func (response ListExpiringLotsdefaultJSONResponse) VisitListExpiringLotsRespons
 }
 
 type GetLotRequestObject struct {
-	Id Id `json:"id"`
+	Id     Id `json:"id"`
+	Params GetLotParams
 }
 
 type GetLotResponseObject interface {
@@ -621,7 +653,7 @@ type StrictServerInterface interface {
 	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(ctx context.Context, request ListExpiringLotsRequestObject) (ListExpiringLotsResponseObject, error)
-	// GetLot A lot of this shop as it is now, and everything that was corrected since it came in. No cost
+	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
 	GetLot(ctx context.Context, request GetLotRequestObject) (GetLotResponseObject, error)
 	// CorrectLot Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
@@ -681,10 +713,11 @@ func (sh *strictHandler) ListExpiringLots(ctx fiber.Ctx, params ListExpiringLots
 }
 
 // GetLot operation middleware
-func (sh *strictHandler) GetLot(ctx fiber.Ctx, id Id) error {
+func (sh *strictHandler) GetLot(ctx fiber.Ctx, id Id, params GetLotParams) error {
 	var request GetLotRequestObject
 
 	request.Id = id
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request any) (any, error) {
 		return sh.ssi.GetLot(ctx.Context(), request.(GetLotRequestObject))

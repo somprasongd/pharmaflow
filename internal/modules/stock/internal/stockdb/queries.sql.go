@@ -313,13 +313,14 @@ func (q *Queries) ListExpiring(ctx context.Context, arg ListExpiringParams) ([]L
 const listLotChanges = `-- name: ListLotChanges :many
 select c.version, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.mfg_date::text, '')::text as made, coalesce(c.exp_date::text, '')::text as expires,
   coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_mfg_date::text, '')::text as old_made, coalesce(c.old_exp_date::text, '')::text as old_expires, c.reason, c.created_at, c.created_by
-from stock.lot_change c where c.shop_id = $1::bigint and c.lot_id = $2 and ($3::integer is null or c.version = $3::integer) order by c.version desc
+from stock.lot_change c where c.shop_id = $1::bigint and c.lot_id = $2 and ($3::integer is null or c.version < $3::integer) order by c.version desc limit $4::integer
 `
 
 type ListLotChangesParams struct {
-	Shop    int64
-	Lot     int64
-	Version *int32
+	Shop   int64
+	Lot    int64
+	Before *int32
+	Most   int32
 }
 
 type ListLotChangesRow struct {
@@ -335,9 +336,14 @@ type ListLotChangesRow struct {
 	CreatedBy  int64
 }
 
-// The newest first. version: only the one that made this version.
+// The newest first, before that version when there is one.
 func (q *Queries) ListLotChanges(ctx context.Context, arg ListLotChangesParams) ([]ListLotChangesRow, error) {
-	rows, err := q.db.Query(ctx, listLotChanges, arg.Shop, arg.Lot, arg.Version)
+	rows, err := q.db.Query(ctx, listLotChanges,
+		arg.Shop,
+		arg.Lot,
+		arg.Before,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -674,7 +680,7 @@ func (q *Queries) ReadLot(ctx context.Context, arg ReadLotParams) (ReadLotRow, e
 
 const sameLots = `-- name: SameLots :many
 select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
-from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and l.id <> $3 and lower(l.lot_no) = lower($4::text) order by l.id desc limit $5::integer
+from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and l.id <> $3 and lower(replace(l.lot_no, ' ', '')) = lower(replace($4::text, ' ', '')) order by l.id desc limit $5::integer
 `
 
 type SameLotsParams struct {
@@ -692,7 +698,7 @@ type SameLotsRow struct {
 	CreatedAt pgtype.Timestamptz
 }
 
-// Other lots of the product with this number, also those with nothing left, the newest first.
+// Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first.
 func (q *Queries) SameLots(ctx context.Context, arg SameLotsParams) ([]SameLotsRow, error) {
 	rows, err := q.db.Query(ctx, sameLots,
 		arg.Shop,

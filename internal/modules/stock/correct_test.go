@@ -78,7 +78,7 @@ func TestCorrectLot(t *testing.T) {
 	equal(t, "STK-11/S2 only one field", s.fixed(t, second, 1, fix(1, "MADE-UP 2", "", "")), "2 MADE-UP 2 2026-01-01 2099-12-31")
 	equal(t, "STK-11/S2 clear", s.fixed(t, owner, 1, fix(2, "", "", "", stockapi.LotNumber, stockapi.LotMade)), "3 - - 2099-12-31")
 	equal(t, "STK-11/S7 nothing new", s.fixed(t, owner, 1, fix(3, "", "", "2099-12-31", stockapi.LotMade)), "3 - - 2099-12-31 same")
-	out, err := s.lot(t.Context(), owner, 1)
+	out, err := s.lot(t.Context(), owner, 1, nil)
 	history := ""
 	for _, c := range out.Changes {
 		if time.Since(c.At).Abs() > time.Minute {
@@ -97,7 +97,8 @@ func TestWrongCorrections(t *testing.T) {
 	s, pool := correcting(t)
 	made := in(2, 1, 1, nil)
 	made.Made = new("2026-06-01")
-	s.stocked(t, made)
+	over := in(3, 1, 1, new("2099-12-31"))
+	s.stocked(t, made, over)
 	blank, long := fix(0, "", "", "2099-01-01"), fix(0, strings.Repeat("ก", 51), "", "")
 	blank.Reason, blank.LotNo, long.Reason = " - ", new(""), strings.Repeat("ก", 201)
 	for name, one := range map[string]struct {
@@ -105,32 +106,93 @@ func TestWrongCorrections(t *testing.T) {
 		in   stockapi.LotCorrection
 		want string
 	}{
-		"S3 no reason, and S2 a blank number":      {1, blank, "invalid reason lotNo"},
-		"S3 too long":                              {1, long, "invalid reason lotNo"},
-		"S3 nothing to read":                       {1, fix(0, "...", "", ""), "invalid lotNo"},
-		"S3 not a day":                             {1, fix(0, "", "31/12/2026", "2026-02-30"), "invalid madeOn expiresOn"},
-		"S3 Buddhist years":                        {1, fix(0, "", "2569-01-01", "2570-01-01"), "invalid madeOn expiresOn"},
-		"S3 the wrong way round":                   {1, fix(0, "", "2099-02-01", "2099-01-31"), "invalid expiresOn"},
-		"S3 before the day that was there":         {2, fix(0, "", "", "2026-05-31"), "invalid expiresOn"},
-		"S2 a new value and clear":                 {1, fix(0, "X1", "", "", stockapi.LotNumber), "invalid clear.0"},
-		"S2 clear what is not there to be cleared": {1, fix(0, "", "", "", "unitCost"), "invalid clear.0"},
-		"S10 no such lot":                          {99, fix(0, "X1", "", ""), "lot_not_found"},
+		"S3 no reason, and S2 a blank number":       {1, blank, "invalid reason lotNo"},
+		"S3 too long":                               {1, long, "invalid reason lotNo"},
+		"S3 nothing to read":                        {1, fix(0, "...", "", ""), "invalid lotNo"},
+		"S3 not a day":                              {1, fix(0, "", "31/12/2026", "2026-02-30"), "invalid madeOn expiresOn"},
+		"S3 Buddhist years":                         {1, fix(0, "", "2569-01-01", "2570-01-01"), "invalid madeOn expiresOn"},
+		"S3 the wrong way round":                    {1, fix(0, "", "2099-02-01", "2099-01-31"), "invalid expiresOn"},
+		"S3 before the day that was there":          {2, fix(0, "", "", "2026-05-31"), "invalid expiresOn"},
+		"S3 made after the last day that was there": {3, fix(0, "", "2100-01-01", ""), "invalid madeOn"},
+		"S2 a new value and clear":                  {1, fix(0, "X1", "", "", stockapi.LotNumber), "invalid clear.0"},
+		"S2 clear what is not there to be cleared":  {1, fix(0, "", "", "", "unitCost"), "invalid clear.0"},
+		"S10 no such lot":                           {99, fix(0, "X1", "", ""), "lot_not_found"},
 	} {
 		equal(t, "STK-11/"+name, s.fixed(t, owner, one.lot, one.in), one.want)
 	}
 	equal(t, "STK-11/S10 of another shop", s.fixed(t, branch, 1, fix(0, "X1", "", "")), "lot_not_found")
-	_, err := s.lot(t.Context(), branch, 1)
+	_, err := s.lot(t.Context(), branch, 1, nil)
 	equal(t, "STK-11/S10 read by another shop", said(err), said(ErrNoLot))
 	if _, err := pool.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'receive-goods', false)"); err != nil {
 		t.Fatal(err)
 	}
 	equal(t, "STK-11/S10 the right has ended", s.fixed(t, second, 1, fix(0, "X1", "", "")), "forbidden")
 	equal(t, "STK-11/S3 nothing was saved", changes(t, pool), "0")
-	if _, err := pool.Exec(t.Context(), "alter table stock.lot drop constraint lot_expires_from_2000; update stock.lot set exp_date = '0026-12-31' where id = 1; alter table stock.lot add constraint lot_expires_from_2000 check (exp_date >= '2000-01-01') not valid"); err != nil {
+}
+
+// again is a correction that says that the lot may be sold again though it was over on day.
+func again(in stockapi.LotCorrection, day string) stockapi.LotCorrection {
+	in.SellableAgainSeen = &day
+	return in
+}
+
+func TestSellableAgain(t *testing.T) {
+	s, pool := correcting(t)
+	yesterday, today, before := *day(t, pool, -1), *day(t, pool, 0), *day(t, pool, -2)
+	s.stocked(t, in(2, 2, 5, &yesterday), in(3, 2, 5, &yesterday))
+	const lot = 2
+	cleared := func(version int32) stockapi.LotCorrection { return fix(version, "", "", "", stockapi.LotExpires) }
+	for name, one := range map[string]stockapi.LotCorrection{
+		"cleared": cleared(0), "a day ahead": fix(0, "", "", "2099-12-31"), "today": fix(0, "", "", today), "with a number": fix(0, "X1", "", "2099-12-31"),
+		"another day": again(cleared(0), before), "the new day": again(fix(0, "", "", "2099-12-31"), "2099-12-31"),
+	} {
+		equal(t, "STK-11/S14 "+name, s.fixed(t, owner, lot, one), "lot_sellable_again 0 -")
+	}
+	wrongWay := cleared(0)
+	wrongWay.ExpiredSeen = &yesterday
+	equal(t, "STK-11/S14 the answer to the other question", s.fixed(t, owner, lot, wrongWay), "lot_sellable_again 0 -")
+	equal(t, "STK-11/S14 nothing was saved", changes(t, pool)+" "+s.take(t, owner, out(1, 2, 1)), "0 short [{sale.sale_line:1 1}]")
+	equal(t, "STK-11/S14 the number and the day it was made", s.fixed(t, owner, lot, fix(0, "X1", "2020-01-01", "")), "1 X1 2020-01-01 "+yesterday)
+	equal(t, "STK-11/S14 over before and after", s.fixed(t, owner, lot, again(fix(1, "", "", before), yesterday)), "lot_expired 1 X1")
+	both := fix(1, "", "", before)
+	both.ExpiredSeen = &before
+	equal(t, "STK-11/S14 over before and after, seen", s.fixed(t, owner, lot, both), "2 X1 2020-01-01 "+before)
+	equal(t, "STK-11/S14 somebody corrected it first", s.fixed(t, owner, lot, again(cleared(1), yesterday)), "changed 2 X1")
+	equal(t, "STK-11/S14 the day before that", s.fixed(t, owner, lot, again(cleared(2), yesterday)), "lot_sellable_again 2 X1")
+	for range 2 {
+		equal(t, "STK-11/S14 seen, and sent again", s.fixed(t, owner, lot, again(cleared(2), before)), "3 X1 2020-01-01 -")
+	}
+	equal(t, "STK-11/S14 once, and it is sold", changes(t, pool)+" "+s.take(t, owner, out(2, 2, 1)), "3 [{sale.sale_line:2 2 1}]")
+
+	const old = 3
+	if _, err := pool.Exec(t.Context(), "alter table stock.lot drop constraint lot_expires_from_2000; update stock.lot set exp_date = '0026-12-31' where id = 3; alter table stock.lot add constraint lot_expires_from_2000 check (exp_date >= '2000-01-01') not valid"); err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "STK-11/S3 a year from before the rule", s.fixed(t, owner, 1, fix(0, "X1", "", "")), "invalid expiresOn")
-	equal(t, "STK-11/S3 with the right one", s.fixed(t, owner, 1, fix(0, "X1", "", "2099-12-31")), "1 X1 - 2099-12-31")
+	equal(t, "STK-11/S3 a year from before the rule", s.fixed(t, owner, old, fix(0, "X1", "", "")), "invalid expiresOn")
+	equal(t, "STK-11/S14 cleared, from before the rule", s.fixed(t, owner, old, cleared(0)), "lot_sellable_again 0 -")
+	equal(t, "STK-11/S14 the right day, from before the rule", s.fixed(t, owner, old, fix(0, "X1", "", "2099-12-31")), "lot_sellable_again 0 -")
+	equal(t, "STK-11/S14 seen, from before the rule", s.fixed(t, owner, old, again(fix(0, "X1", "", "2099-12-31"), "0026-12-31")), "1 X1 - 2099-12-31 like 2 ?")
+}
+
+func TestLongHistoryOfLot(t *testing.T) {
+	s, pool := correcting(t)
+	if _, err := pool.Exec(t.Context(), "select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, reason) select 1, 1, i, 'X' || i, 'สมมติ' from generate_series(1, 51) i"); err != nil {
+		t.Fatal(err)
+	}
+	page := func(before *int32) string {
+		out, err := s.lot(t.Context(), owner, 1, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := "the last"
+		if out.Next != nil {
+			next = fmt.Sprint("next ", *out.Next)
+		}
+		return fmt.Sprint(out.Lot.Version, ": ", len(out.Changes), " from ", out.Changes[0].Version, ", ", next)
+	}
+	equal(t, "STK-11/S15", page(nil), "51: 50 from 51, next 2")
+	equal(t, "STK-11/S15 the next page", page(new(int32(2))), "51: 1 from 1, the last")
+	equal(t, "STK-11/S15 just as many", page(new(int32(51))), "51: 50 from 50, the last")
 }
 
 func TestExpiredCorrection(t *testing.T) {
@@ -149,7 +211,7 @@ func TestExpiredCorrection(t *testing.T) {
 	equal(t, "STK-11/S4 another field", s.fixed(t, owner, 1, fix(2, "MADE-UP", "", "")), "3 MADE-UP - "+yesterday)
 	equal(t, "STK-11/S8 it is not sold any more", s.take(t, owner, out(2, 1, 1)), "short [{sale.sale_line:2 1}]")
 	s.stocked(t, in(2, 1, 5, new("2099-06-01")))
-	s.fixed(t, owner, 1, fix(3, "", "", "2099-07-01"))
+	equal(t, "STK-11/S8 a day ahead", s.fixed(t, owner, 1, again(fix(3, "", "", "2099-07-01"), yesterday)), "4 MADE-UP - 2099-07-01")
 	equal(t, "STK-11/S8 the other one first", s.take(t, owner, out(3, 1, 6)), "[{sale.sale_line:3 2 5} {sale.sale_line:3 1 1}]")
 }
 
@@ -159,7 +221,7 @@ func TestSameLotNumber(t *testing.T) {
 		product int64
 		no      string
 		expires *string
-	}{{1, "made-up 7", new("2099-12-31")}, {1, "MADE-UP 7", new("2099-11-30")}, {1, "MADE-UP 7", nil}, {1, "MADE-UP 70", nil}, {2, "MADE-UP 7", nil}} {
+	}{{1, "made-up 7", new("2099-12-31")}, {1, "MADE-UP 7", new("2099-11-30")}, {1, "MADE-UP 7", nil}, {1, "MADE-UP 70", nil}, {1, "made -UP7", nil}, {2, "MADE-UP 7", nil}} {
 		r := in(i+2, one.product, 1, one.expires)
 		r.LotNo = &one.no
 		s.stocked(t, r)
@@ -170,8 +232,20 @@ func TestSameLotNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := has(t, pool)
-	equal(t, "STK-11/S5", s.fixed(t, owner, 1, fix(0, "MADE-UP 7", "", "2099-12-31")), "1 MADE-UP 7 - 2099-12-31 like 4 ? like 3 true like 2 false")
+	equal(t, "STK-11/S5", s.fixed(t, owner, 1, fix(0, "MADE-UP 7", "", "2099-12-31")), "1 MADE-UP 7 - 2099-12-31 like 6 ? like 4 ? like 3 true like 2 false")
 	equal(t, "STK-11/S5 they stay apart", has(t, pool), before)
+	many := []Receipt{}
+	for i := range mostSame + 1 {
+		r := in(20+i, 2, 1, nil)
+		r.LotNo = new("MADE-UP 8")
+		many = append(many, r)
+	}
+	s.stocked(t, many[1:]...)
+	for i, want := range []string{"50 false", "50 true"} {
+		answer, err := s.correct(t.Context(), owner, 7, fix(int32(i), "MADE-UP 8", "", fmt.Sprintf("2099-12-1%d", i)))
+		equal(t, "STK-11/S5 as many as it shows, and one more", fmt.Sprint(len(answer.SameLots), " ", answer.HasMoreSameLots, err), want+" <nil>")
+		s.stocked(t, many[0])
+	}
 }
 
 func TestCorrectedBySomebodyElse(t *testing.T) {
@@ -182,7 +256,12 @@ func TestCorrectedBySomebodyElse(t *testing.T) {
 	equal(t, "STK-11/S6 the same by another person", s.fixed(t, second, 1, first), "changed 1 MADE-UP 1")
 	equal(t, "STK-11/S6 an old version", s.fixed(t, owner, 1, fix(0, "MADE-UP 2", "", "")), "changed 1 MADE-UP 1")
 	equal(t, "STK-11/S6 no such version", s.fixed(t, owner, 1, fix(5, "MADE-UP 2", "", "")), "changed 1 MADE-UP 1")
+	reason := first
+	reason.Reason = "สมมติ อย่างอื่น"
+	equal(t, "STK-11/S7 another reason", s.fixed(t, owner, 1, reason), "changed 1 MADE-UP 1")
 	equal(t, "STK-11/S7 once", changes(t, pool), "1")
+	s.fixed(t, second, 1, fix(1, "MADE-UP 2", "", ""))
+	equal(t, "STK-11/S7 sent again after somebody else", s.fixed(t, owner, 1, first)+", "+changes(t, pool), "2 MADE-UP 2 - 2099-12-31, 2")
 }
 
 func TestCorrectAtOnce(t *testing.T) {

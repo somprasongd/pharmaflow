@@ -1346,8 +1346,10 @@ export interface LotChange {
 
 export interface LotWithHistory {
   lot: Lot;
-  /** Every one, the newest first */
+  /** The newest first, up to 50 */
   changes: LotChange[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
 }
 
 export type LotField = typeof LotField[keyof typeof LotField];
@@ -1383,7 +1385,7 @@ export interface LotCorrection {
      */
   expiresOn?: string | null;
   /**
-     * What nobody knows any more, though the lot has something there
+     * What nobody knows any more, though the lot has something there. A lot without expiresOn can be sold, after the others
      * @maxItems 3
      */
   clear?: LotField[];
@@ -1392,6 +1394,11 @@ export interface LotCorrection {
      * @nullable
      */
   expiredSeen?: string | null;
+  /**
+     * The expiresOn that the lot has now and that is over, when the person said that the shop may sell the lot again
+     * @nullable
+     */
+  sellableAgainSeen?: string | null;
 }
 
 export interface SameLot {
@@ -1411,8 +1418,10 @@ export interface LotCorrected {
   lot: Lot;
   /** false: the lot was like that, so its history has nothing new */
   isChanged: boolean;
-  /** Up to 50 other lots of the product in this shop with the same number, the newest first. Tell the person: they stay apart */
+  /** Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same */
   sameLots: SameLot[];
+  /** There are more than these */
+  hasMoreSameLots: boolean;
 }
 
 export interface LotConflict {
@@ -2389,6 +2398,11 @@ export type ListExpiringLotsParams = {
    * @maxLength 40
    */
   page?: string;
+};
+
+export type GetLotParams = {
+  /** next of the answer before */
+  before?: number;
 };
 
 export type ListSuppliersParams = {
