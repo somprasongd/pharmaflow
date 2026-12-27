@@ -19,7 +19,10 @@ export interface PickedLot { lotId: number; quantity: number }
 export interface LineToTake {
   productId: number
   quantity: number
-  /** What the seller has in hand, for the whole quantity. null: nobody said, so the rule chooses. */
+  /**
+   * What the seller has in hand, for the whole quantity. null: nobody said, so the rule chooses. The server cannot take
+   * these lots yet (issue 41): stock.Take always chooses for itself.
+   */
   picked: readonly PickedLot[] | null
 }
 
@@ -33,7 +36,10 @@ export interface BillToTake {
 /** expiresOn null: nobody knows whether it has expired, so the seller has to look. */
 export interface TakenLot extends PickedLot { expiresOn: string | null }
 
-/** What a line lacks, and what else there is of its product, or of the lot that somebody picked. Both 0: nothing at all. */
+/**
+ * What a line lacks, and what else there is of its product, or of the lot that somebody picked. Both 0: nothing has expired
+ * or is kept apart. There may still be some that can be sold, only not enough.
+ */
 export interface ShortLine {
   /** Which one, from 0. */
   line: number
@@ -98,7 +104,7 @@ function firstToExpire(a: LotInShop, b: LotInShop) {
 const isCount = (n: number, least: number) => isWhole(n, least) && n < 2 ** 31
 
 /** A day that there is, in a Christian year. As one, 2569 would never expire. */
-function isDay(day: unknown) {
+export function isDay(day: unknown) {
   const [, year, month, date] = (typeof day === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(day)) || []
   const y = Number(year)
   const february = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28
@@ -106,16 +112,23 @@ function isDay(day: unknown) {
   return y < 2400 && Number(date) >= 1 && Number(date) <= days
 }
 
+/** Counts days, so that two of them can be taken from each other. It has no clock and no time zone. */
+export function dayNumber(day: string) {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number]
+  const [year, month] = m > 2 ? [y, m - 3] : [y - 1, m + 9] // a year that begins in March has the odd day last
+  return 365 * year + Math.floor(year / 4) - Math.floor(year / 100) + Math.floor(year / 400) + Math.floor((153 * month + 2) / 5) + d
+}
+
 // The data comes from a store in the browser, which keeps no types. A lot whose day was not sent is not one whose day
 // nobody knows.
-const isLot = (lot: LotInShop) =>
+export const isLot = (lot: LotInShop) =>
   isObject(lot) && isWhole(lot.id, 1) && isWhole(lot.productId, 1) && (lot.expiresOn === null || isDay(lot.expiresOn)) && isCount(lot.sellable, 0) && isCount(lot.quarantined, 0) && isCount(lot.toDestroy, 0)
 
 // A clock that is wrong would let through what has expired: 1970 is what a computer says that lost its time.
 const isRight = (bill: BillToTake) =>
   isObject(bill) && isDay(bill.today) && bill.today >= '2000' && Array.isArray(bill.lots) && Array.isArray(bill.lines) && [...bill.lines].every(isLine)
 
-const isLine = (line: LineToTake) =>
+export const isLine = (line: LineToTake) =>
   isObject(line) && isWhole(line.productId, 1) && isCount(line.quantity, 1) && (line.picked === null || (Array.isArray(line.picked) && isPicked([...line.picked], line.quantity)))
 
 const isPicked = (all: PickedLot[], quantity: number) =>
