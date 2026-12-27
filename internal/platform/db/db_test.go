@@ -171,6 +171,7 @@ var (
 			insert into purchase.goods_receipt_told (shop_id, receipt_id, product_id, unit_costs, created_by) select 1, receipt_id, product_id, '108/1', 1 from purchase.goods_receipt_line where unit_price is not null;`,
 		48: `insert into purchase.goods_receipt_price (shop_id, receipt_id, product_id, unit_id, unit_name, unit_factor, base_unit, seen_satang, price_satang, outcome, created_by, updated_by)
 			select 1, r.id, u.product_id, u.id, u.name, u.factor, 'made up', 1000, 1200, 'proposed', 1, 1 from purchase.goods_receipt r, (select * from catalog.product_unit order by id limit 1) u where r.status = 'draft';`,
+		49: `insert into purchase.goods_receipt_price_decision (shop_id, price_id, is_taken, reason, created_by) select 1, id, false, 'made up', 1 from purchase.goods_receipt_price;`,
 	}
 )
 

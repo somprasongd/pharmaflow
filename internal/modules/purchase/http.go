@@ -107,3 +107,12 @@ func (h handlers) AcceptGoodsReceiptLine(ctx context.Context, r purchaseapi.Acce
 	state, err := h.s.acceptLine(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 	return purchaseapi.AcceptGoodsReceiptLine200JSONResponse(state), err
 }
+
+func (h handlers) ListPriceProposals(ctx context.Context, r purchaseapi.ListPriceProposalsRequestObject) (purchaseapi.ListPriceProposalsResponseObject, error) {
+	page, err := h.s.proposals(ctx, org.CallerOf(ctx).Actor, r.Params.Before)
+	return purchaseapi.ListPriceProposals200JSONResponse(page), err
+}
+
+func (h handlers) DecidePriceProposal(ctx context.Context, r purchaseapi.DecidePriceProposalRequestObject) (purchaseapi.DecidePriceProposalResponseObject, error) {
+	return purchaseapi.DecidePriceProposal204Response{}, h.s.decide(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+}

@@ -106,14 +106,22 @@ func (b basis) asked(unit int64) *int64 {
 	return nil
 }
 
+// nextOf is what somebody set for later. Nil: nothing.
+func (b basis) nextOf(unit int64) *purchaseapi.GoodsReceiptNextPrice {
+	if i := slices.IndexFunc(b.next, func(n catalog.NextRetail) bool { return n.Unit == unit }); i >= 0 {
+		return &purchaseapi.GoodsReceiptNextPrice{StartsAt: b.next[i].StartsAt, PriceSatang: b.next[i].Satang}
+	}
+	return nil
+}
+
 // unitPrices is every unit in use with what the shop asks for it, also to who may not set prices: customers see it too.
 // They do not see what comes next.
 func (b basis) unitPrices(withNext bool) (all []purchaseapi.GoodsReceiptUnitPrice) {
 	for _, u := range b.units {
 		if !u.IsRetired {
 			one := purchaseapi.GoodsReceiptUnitPrice{ProductId: u.Product, PriceSatang: b.asked(u.ID), Unit: purchaseapi.GoodsReceiptUnit{UnitId: u.ID, UnitName: u.Name, UnitFactor: u.Factor, BaseUnit: u.Base}}
-			if i := slices.IndexFunc(b.next, func(n catalog.NextRetail) bool { return n.Unit == u.ID }); i >= 0 && withNext {
-				one.Next = &purchaseapi.GoodsReceiptNextPrice{StartsAt: b.next[i].StartsAt, PriceSatang: b.next[i].Satang}
+			if withNext {
+				one.Next = b.nextOf(u.ID)
 			}
 			all = append(all, one)
 		}
@@ -170,7 +178,7 @@ func sawPrices(seen []purchaseapi.GoodsReceiptNewPrice, d purchaseapi.GoodsRecei
 func otherSeen(d purchaseapi.GoodsReceiptDetails) error {
 	says := []string{}
 	for _, p := range pricesOf(d) {
-		says = append(says, fmt.Sprintf("%s %d.%02d บาท", placeOf(d, p), p.PriceSatang/100, p.PriceSatang%100))
+		says = append(says, placeOf(d, p)+" "+baht(p.PriceSatang))
 	}
 	if len(says) == 0 {
 		says = append(says, "ไม่มีราคาขายใหม่")
