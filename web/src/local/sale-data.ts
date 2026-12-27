@@ -10,7 +10,7 @@ import { isRefused, type SaleProduct, type SaleUnit } from './products'
 // is sent all the same is never kept.
 
 /** The number of this form goes up whenever something in it is new or means something else. What was kept in another one is not used. */
-export const formKey = 'set 1'
+export const formKey = 'set 2'
 export interface Till { shopId: number; deviceId: number }
 /** Null: it does not say which. */
 export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.shopId, 1) && isWhole(x.deviceId, 1) ? { shopId: x.shopId, deviceId: x.deviceId } : null)
@@ -20,10 +20,19 @@ export interface UnitInShop extends SaleUnit, UnitForSale {}
 export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units' | 'cannotSellBecause'> {
   /** As a newer server says it, this and the kind may be ones that this page does not know. Then onDay says needs_update, and whether it is for sale. */
   cannotSellBecause: readonly string[]
+  /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
+  fingerprint: string
   product: Omit<ProductToSell, 'isForSale' | 'kind'> & { kind: string | null }
   units: readonly UnitInShop[]
 }
 export type SaleSettings = Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null>
+
+/** For the receipt, and for shop in the bill, which has the same names. The server checks the bill against it. */
+export interface ShopInSet extends Record<'name' | 'legalName' | 'addressShort' | 'taxAddress' | 'phone' | 'licenseNo' | 'taxId' | 'taxBranch', string | null> {
+  vatRegistered: boolean | null
+  /** In hundredths of a percent. */
+  vatRate: number | null
+}
 
 export interface SetInfo extends Till {
   /** Another one after the database of the server was restored. */
@@ -32,6 +41,7 @@ export interface SetInfo extends Till {
   position: number
   serverTime: number
   settings: SaleSettings
+  shop: ShopInSet
 }
 export interface SaleSet extends SetInfo { products: readonly ProductInShop[]; lots: readonly LotInShop[] }
 /** Only what is new or not the same any more since the position from. The settings are always all there. */
@@ -76,7 +86,7 @@ const isReason = (why: string): why is CannotSell => Object.values<string>(Canno
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
 const product = fields<ProductInShop>({
-  id, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text),
+  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text),
   cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
@@ -84,7 +94,8 @@ const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: 
 const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
-const info = { shopId: id, deviceId: id, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }) }
+const info = { shopId: id, deviceId: id, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }),
+  shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 
 const names = new Set(['serverTime', 'retiredAt', 'startsAt'])

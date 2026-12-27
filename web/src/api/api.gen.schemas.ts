@@ -7,13 +7,43 @@
 /**
  * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
  */
-export type SaleSetSettings = {
+export interface SettingsInSet {
   drugBulkPrice: boolean;
   drugItemDiscount: boolean;
   drugBillDiscount: boolean;
   /** @nullable */
   needsShift: boolean | null;
-};
+}
+
+/**
+ * What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
+ */
+export interface ShopInSet {
+  name: string;
+  legalName: string;
+  /** @nullable */
+  addressShort: string | null;
+  /** @nullable */
+  taxAddress: string | null;
+  /** @nullable */
+  phone: string | null;
+  /** @nullable */
+  licenseNo: string | null;
+  /**
+     * Null too when the legal entity is not registered for VAT: it may be the number of the ID card of a person
+     * @nullable
+     */
+  taxId: string | null;
+  /** @nullable */
+  taxBranch: string | null;
+  /** @nullable */
+  vatRegistered: boolean | null;
+  /**
+     * In hundredths of a percent: 700 is 7%
+     * @nullable
+     */
+  vatRate: number | null;
+}
 
 /**
  * not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
@@ -99,6 +129,8 @@ export interface ProductInSet {
   nameTh: string | null;
   /** @nullable */
   genericName: string | null;
+  /** Another one whenever anything of the product or of its lots is another. It says nothing else, and is about 16 letters */
+  fingerprint: string;
   /** What is in it, by which GET /api/products finds it too */
   otherNames: string[];
   /** @nullable */
@@ -148,11 +180,48 @@ export interface SaleSet {
   /** How many products there have to be, so that a part is never taken for all */
   productCount: number;
   lotCount: number;
-  /** The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet */
-  settings: SaleSetSettings;
+  settings: SettingsInSet;
+  shop: ShopInSet;
   products: ProductInSet[];
   /** Each with something left of what this shop sells, the first to expire first */
   lots: LotInSet[];
+}
+
+export interface KeptProduct {
+  id: number;
+  /** As it came with the product */
+  fingerprint: string;
+}
+
+export interface KeptSet {
+  /**
+     * All that the device has, or none
+     * @maxItems 20000
+     */
+  products: KeptProduct[];
+}
+
+/**
+ * The same as SaleSet, but for products and lots
+ */
+export interface SaleSetChanges {
+  shopId: number;
+  deviceId: number;
+  epoch: string;
+  position: number;
+  serverTime: string;
+  /** Of the whole set, not of what is here */
+  productCount: number;
+  /** Of the whole set too */
+  lotCount: number;
+  settings: SettingsInSet;
+  shop: ShopInSet;
+  /** Those that are new or not the same any more */
+  products: ProductInSet[];
+  /** All lots of those products, also when only the product changed */
+  lots: LotInSet[];
+  /** What the device has and the set does not */
+  goneProducts: number[];
 }
 
 /**

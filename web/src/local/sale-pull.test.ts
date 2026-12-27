@@ -63,7 +63,7 @@ test('OFF-01/S53 it asks at the beginning, every five minutes and when the net i
   vi.advanceTimersByTime(every * 3)
   await new Promise((done) => setTimeout(done, 20))
   expect([server.mock.calls.length, its.told.length, server.mock.calls[3]![1]!.signal!.aborted, vi.getTimerCount()]).toEqual([4, length, true, 0])
-  expect(await its.db.table('sale').get('set 1')).toMatchObject({ position: 7 })
+  expect(await its.db.table('sale').get('set 2')).toMatchObject({ position: 7 })
 })
 
 test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays, and it asks no more often', async () => {

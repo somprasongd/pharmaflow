@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/oapi-codegen/runtime"
 )
 
 // Defines values for CannotSell.
@@ -77,6 +78,19 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// KeptProduct defines model for KeptProduct.
+type KeptProduct struct {
+	// Fingerprint As it came with the product
+	Fingerprint string `json:"fingerprint"`
+	Id          int64  `json:"id"`
+}
+
+// KeptSet defines model for KeptSet.
+type KeptSet struct {
+	// Products All that the device has, or none
+	Products []KeptProduct `json:"products"`
+}
+
 // LotInSet defines model for LotInSet.
 type LotInSet struct {
 	// ExpiresOn The last day on which it may be used, such as 2026-12-31
@@ -133,7 +147,10 @@ type ProductInSet struct {
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 
 	// DosageForm A code of GET /api/product-choices
-	DosageForm  *string `json:"dosageForm"`
+	DosageForm *string `json:"dosageForm"`
+
+	// Fingerprint Another one whenever anything of the product or of its lots is another. It says nothing else, and is about 16 letters
+	Fingerprint string  `json:"fingerprint"`
 	GenericName *string `json:"genericName"`
 	Id          int64   `json:"id"`
 	NameTh      *string `json:"nameTh"`
@@ -184,13 +201,67 @@ type SaleSet struct {
 	ServerTime   time.Time      `json:"serverTime"`
 
 	// Settings The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
-	Settings struct {
-		DrugBillDiscount bool  `json:"drugBillDiscount"`
-		DrugBulkPrice    bool  `json:"drugBulkPrice"`
-		DrugItemDiscount bool  `json:"drugItemDiscount"`
-		NeedsShift       *bool `json:"needsShift"`
-	} `json:"settings"`
-	ShopId int64 `json:"shopId"`
+	Settings SettingsInSet `json:"settings"`
+
+	// Shop What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
+	Shop   ShopInSet `json:"shop"`
+	ShopId int64     `json:"shopId"`
+}
+
+// SaleSetChanges The same as SaleSet, but for products and lots
+type SaleSetChanges struct {
+	DeviceId int64  `json:"deviceId"`
+	Epoch    string `json:"epoch"`
+
+	// GoneProducts What the device has and the set does not
+	GoneProducts []int64 `json:"goneProducts"`
+
+	// LotCount Of the whole set too
+	LotCount int64 `json:"lotCount"`
+
+	// Lots All lots of those products, also when only the product changed
+	Lots     []LotInSet `json:"lots"`
+	Position int64      `json:"position"`
+
+	// ProductCount Of the whole set, not of what is here
+	ProductCount int64 `json:"productCount"`
+
+	// Products Those that are new or not the same any more
+	Products   []ProductInSet `json:"products"`
+	ServerTime time.Time      `json:"serverTime"`
+
+	// Settings The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
+	Settings SettingsInSet `json:"settings"`
+
+	// Shop What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
+	Shop   ShopInSet `json:"shop"`
+	ShopId int64     `json:"shopId"`
+}
+
+// SettingsInSet The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
+type SettingsInSet struct {
+	DrugBillDiscount bool  `json:"drugBillDiscount"`
+	DrugBulkPrice    bool  `json:"drugBulkPrice"`
+	DrugItemDiscount bool  `json:"drugItemDiscount"`
+	NeedsShift       *bool `json:"needsShift"`
+}
+
+// ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
+type ShopInSet struct {
+	AddressShort *string `json:"addressShort"`
+	LegalName    string  `json:"legalName"`
+	LicenseNo    *string `json:"licenseNo"`
+	Name         string  `json:"name"`
+	Phone        *string `json:"phone"`
+	TaxAddress   *string `json:"taxAddress"`
+	TaxBranch    *string `json:"taxBranch"`
+
+	// TaxId Null too when the legal entity is not registered for VAT: it may be the number of the ID card of a person
+	TaxId *string `json:"taxId"`
+
+	// VatRate In hundredths of a percent: 700 is 7%
+	VatRate       *int32 `json:"vatRate"`
+	VatRegistered *bool  `json:"vatRegistered"`
 }
 
 // UnitInSet defines model for UnitInSet.
@@ -205,11 +276,17 @@ type UnitInSet struct {
 	RetiredAt *time.Time   `json:"retiredAt"`
 }
 
+// GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
+type GetSaleSetChangesJSONRequestBody = KeptSet
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
+	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
+	// (POST /api/sale-set/changes)
+	GetSaleSetChanges(c fiber.Ctx) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -226,6 +303,24 @@ func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetSaleSet(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetSaleSetChanges operation middleware
+func (siw *ServerInterfaceWrapper) GetSaleSetChanges(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetSaleSetChanges(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -264,6 +359,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/sale-set", wrapper.GetSaleSet)
 
+	router.Post(options.BaseURL+"/api/sale-set/changes", wrapper.GetSaleSetChanges)
+
 }
 
 type ProblemJSONResponse Problem
@@ -296,11 +393,43 @@ func (response GetSaleSetdefaultJSONResponse) VisitGetSaleSetResponse(ctx fiber.
 	return ctx.JSON(&response.Body)
 }
 
+type GetSaleSetChangesRequestObject struct {
+	Body *GetSaleSetChangesJSONRequestBody
+}
+
+type GetSaleSetChangesResponseObject interface {
+	VisitGetSaleSetChangesResponse(ctx fiber.Ctx) error
+}
+
+type GetSaleSetChanges200JSONResponse SaleSetChanges
+
+func (response GetSaleSetChanges200JSONResponse) VisitGetSaleSetChangesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetSaleSetChangesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSaleSetChangesdefaultJSONResponse) VisitGetSaleSetChangesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
+	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
+	// (POST /api/sale-set/changes)
+	GetSaleSetChanges(ctx context.Context, request GetSaleSetChangesRequestObject) (GetSaleSetChangesResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -341,6 +470,45 @@ func (sh *strictHandler) GetSaleSet(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(GetSaleSetResponseObject); ok {
 		if err := validResponse.VisitGetSaleSetResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetSaleSetChanges operation middleware
+func (sh *strictHandler) GetSaleSetChanges(ctx fiber.Ctx) error {
+	var request GetSaleSetChangesRequestObject
+
+	var body GetSaleSetChangesJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetSaleSetChanges(ctx.Context(), request.(GetSaleSetChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSaleSetChanges")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetSaleSetChangesResponseObject); ok {
+		if err := validResponse.VisitGetSaleSetChangesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

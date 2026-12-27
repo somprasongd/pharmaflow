@@ -19,6 +19,7 @@ var onDevice = map[string]string{
 	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",
 	"POST /api/bills":                "a bill that is made has to reach the server, also when nobody stands there. The answer has no cost and nothing of the bill (BIL-01/S14)",
 	"GET /api/sale-set":              "a device has to have what it sells with before somebody unlocks it. No cost, and nothing about anybody (OFF-01/S45, S48)",
+	"POST /api/sale-set/changes":     "the same, but only what is not as the device has it. It writes nothing (OFF-01/S75)",
 }
 
 // Each of these answers anybody who unlocked the device, without a right, and only about themselves, this device or what the shop prints for its customers.

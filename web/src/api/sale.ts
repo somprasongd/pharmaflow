@@ -5,23 +5,29 @@
  * OpenAPI spec version: 1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
+  KeptSet,
   ProblemResponse,
-  SaleSet
+  SaleSet,
+  SaleSetChanges
 } from './api.gen.schemas';
 
 
@@ -34,6 +40,26 @@ export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
 
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -191,3 +217,104 @@ export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TE
 
 
 
+export type getSaleSetChangesResponse200 = {
+  data: SaleSetChanges
+  status: 200
+}
+
+export type getSaleSetChangesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSaleSetChangesResponseSuccess = (getSaleSetChangesResponse200) & {
+  headers: Headers;
+};
+export type getSaleSetChangesResponseError = (getSaleSetChangesResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSaleSetChangesResponse = (getSaleSetChangesResponseSuccess | getSaleSetChangesResponseError)
+
+export const getGetSaleSetChangesUrl = () => {
+
+
+
+
+  return `/api/sale-set/changes`
+}
+
+/**
+ * The device says what it has, and the server compares that with what is there now, in one view of the data. So nothing is left out, whatever happened meanwhile. Take out of exactly that set the products in goneProducts and the lots of those and of the products in the answer, and put in what is here: that is the whole set, with productCount products and lotCount lots. What the device says wrongly it gets again. 422: a product is there twice, or there are too many. Then ask for the whole set. 429 sale_set_busy, also for the whole set: this device is asking already.
+ * @summary What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
+ */
+export const getSaleSetChanges = async (keptSet: KeptSet, options?: RequestInit): Promise<getSaleSetChangesResponse> => {
+
+  const res = await fetch(getGetSaleSetChangesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(keptSet)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSaleSetChangesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSaleSetChangesResponse
+}
+
+
+
+
+
+export const getGetSaleSetChangesMutationKey = () => ['getSaleSetChanges'] as const;
+
+export const getGetSaleSetChangesMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getSaleSetChanges>>, TError,GetSaleSetChangesMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof getSaleSetChanges>>, TError,GetSaleSetChangesMutationVariables, TContext> => {
+
+const mutationKey = getGetSaleSetChangesMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof getSaleSetChanges>>, GetSaleSetChangesMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  getSaleSetChanges(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GetSaleSetChangesMutationResult = NonNullable<Awaited<ReturnType<typeof getSaleSetChanges>>>
+    export type GetSaleSetChangesMutationBody = KeptSet
+    export type GetSaleSetChangesMutationError = ProblemResponse
+    export type GetSaleSetChangesMutationVariables = {data: KeptSet}
+
+    /**
+ * The device says what it has, and the server compares that with what is there now, in one view of the data. So nothing is left out, whatever happened meanwhile. Take out of exactly that set the products in goneProducts and the lots of those and of the products in the answer, and put in what is here: that is the whole set, with productCount products and lotCount lots. What the device says wrongly it gets again. 422: a product is there twice, or there are too many. Then ask for the whole set. 429 sale_set_busy, also for the whole set: this device is asking already.
+ * @summary What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
+ */
+export const useGetSaleSetChanges = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getSaleSetChanges>>, TError,GetSaleSetChangesMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof getSaleSetChanges>>,
+        TError,
+        GetSaleSetChangesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGetSaleSetChangesMutationOptions(options), queryClient);
+    }

@@ -1651,6 +1651,32 @@ paths:
               schema: { $ref: "#/components/schemas/SaleSet" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/sale-set/changes:
+    post:
+      tags: [sale]
+      operationId: getSaleSetChanges
+      x-permission: device
+      x-tells-revoked: true
+      summary: What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
+      description: >-
+        The device says what it has, and the server compares that with what is there now, in one view of the data. So nothing is left out,
+        whatever happened meanwhile. Take out of exactly that set the products in goneProducts and the lots of those and of the products in
+        the answer, and put in what is here: that is the whole set, with productCount products and lotCount lots. What the device says
+        wrongly it gets again. 422: a product is there twice, or there are too many. Then ask for the whole set. 429
+        sale_set_busy, also for the whole set: this device is asking already.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KeptSet" }
+      responses:
+        "200":
+          description: What changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SaleSetChanges" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -1673,7 +1699,7 @@ components:
     SaleSet:
       type: object
       description: "web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey"
-      required: [shopId, deviceId, epoch, position, serverTime, productCount, lotCount, settings, products, lots]
+      required: [shopId, deviceId, epoch, position, serverTime, productCount, lotCount, settings, shop, products, lots]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
@@ -1682,25 +1708,71 @@ components:
         serverTime: { type: string, format: date-time }
         productCount: { type: integer, format: int64, description: "How many products there have to be, so that a part is never taken for all" }
         lotCount: { type: integer, format: int64 }
-        settings:
-          type: object
-          description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-          required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift]
-          properties:
-            drugBulkPrice: { type: boolean }
-            drugItemDiscount: { type: boolean }
-            drugBillDiscount: { type: boolean }
-            needsShift: { type: [boolean, "null"] }
+        settings: { $ref: "#/components/schemas/SettingsInSet" }
+        shop: { $ref: "#/components/schemas/ShopInSet" }
         products: { type: array, items: { $ref: "#/components/schemas/ProductInSet" } }
         lots: { type: array, items: { $ref: "#/components/schemas/LotInSet" }, description: "Each with something left of what this shop sells, the first to expire first" }
+    SettingsInSet:
+      type: object
+      description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift]
+      properties:
+        drugBulkPrice: { type: boolean }
+        drugItemDiscount: { type: boolean }
+        drugBillDiscount: { type: boolean }
+        needsShift: { type: [boolean, "null"] }
+    ShopInSet:
+      type: object
+      description: "What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown"
+      required: [name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate]
+      properties:
+        name: { type: string }
+        legalName: { type: string }
+        addressShort: { type: [string, "null"] }
+        taxAddress: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        licenseNo: { type: [string, "null"] }
+        taxId: { type: [string, "null"], description: "Null too when the legal entity is not registered for VAT: it may be the number of the ID card of a person" }
+        taxBranch: { type: [string, "null"] }
+        vatRegistered: { type: [boolean, "null"] }
+        vatRate: { type: [integer, "null"], format: int32, description: "In hundredths of a percent: 700 is 7%" }
+    KeptSet:
+      type: object
+      required: [products]
+      properties:
+        products: { type: array, maxItems: 20000, items: { $ref: "#/components/schemas/KeptProduct" }, description: "All that the device has, or none" }
+    KeptProduct:
+      type: object
+      required: [id, fingerprint]
+      properties:
+        id: { type: integer, format: int64 }
+        fingerprint: { type: string, description: "As it came with the product" }
+    SaleSetChanges:
+      type: object
+      description: "The same as SaleSet, but for products and lots"
+      required: [shopId, deviceId, epoch, position, serverTime, productCount, lotCount, settings, shop, products, lots, goneProducts]
+      properties:
+        shopId: { type: integer, format: int64 }
+        deviceId: { type: integer, format: int64 }
+        epoch: { type: string }
+        position: { type: integer, format: int64 }
+        serverTime: { type: string, format: date-time }
+        productCount: { type: integer, format: int64, description: "Of the whole set, not of what is here" }
+        lotCount: { type: integer, format: int64, description: "Of the whole set too" }
+        settings: { $ref: "#/components/schemas/SettingsInSet" }
+        shop: { $ref: "#/components/schemas/ShopInSet" }
+        products: { type: array, items: { $ref: "#/components/schemas/ProductInSet" }, description: "Those that are new or not the same any more" }
+        lots: { type: array, items: { $ref: "#/components/schemas/LotInSet" }, description: "All lots of those products, also when only the product changed" }
+        goneProducts: { type: array, items: { type: integer, format: int64 }, description: "What the device has and the set does not" }
     ProductInSet:
       type: object
-      required: [id, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, cannotSellBecause, timesSold, product, units]
+      required: [id, fingerprint, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, cannotSellBecause, timesSold, product, units]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
         nameTh: { type: [string, "null"] }
         genericName: { type: [string, "null"] }
+        fingerprint: { type: string, description: "Another one whenever anything of the product or of its lots is another. It says nothing else, and is about 16 letters" }
         otherNames: { type: array, items: { type: string }, description: "What is in it, by which GET /api/products finds it too" }
         strengthText: { type: [string, "null"] }
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }

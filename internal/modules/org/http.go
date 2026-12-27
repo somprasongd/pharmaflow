@@ -381,10 +381,7 @@ func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (o
 	}
 	a, e := d.shop, d.entity
 	out := orgapi.GetShop200JSONResponse{Printed: orgapi.ShopPrinted{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress, Phone: a.Phone,
-		LicenseNo: a.LicenseNo, TaxBranch: a.TaxBranch, LegalName: e.Name, VatRegistered: e.VatRegistered, VatRate: e.VatRate}}
-	if e.VatRegistered != nil && *e.VatRegistered {
-		out.Printed.TaxId = e.TaxID
-	}
+		LicenseNo: a.LicenseNo, TaxBranch: a.TaxBranch, LegalName: e.Name, VatRegistered: e.VatRegistered, VatRate: e.VatRate, TaxId: printed(a, e).TaxID}}
 	logo, err := h.s.logo(ctx, who.Actor)
 	if err != nil {
 		return nil, err
