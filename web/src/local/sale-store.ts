@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { readChange, readSet, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { formKey, readChange, readSet, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
@@ -11,22 +11,21 @@ export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'o
 
 type Lot = SaleSet['lots'][number]
 /** With how many there have to be, so that half of it is never taken for all. */
-type InfoRow = SetInfo & { key: 'set'; products: number; lots: number }
+type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number }
 type TillRow = Till & { key: 'till' }
 
 const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 const refused = (because: 'needs_all' | 'other_till' | 'older'): Saved => ({ is: 'refused', because })
-const numbersOf = (all: readonly { id: number }[]) => all.map(({ id }) => id)
 
-export function saleStore({ db, table, inOne, onLetGo }: Store) {
-  const [rows, products, lots] = [table<InfoRow | TillRow, string>('sale'), table<ProductInShop>('products'), table<Lot>('lots')]
+export function saleStore({ db, inOne, onLetGo }: Store) {
+  const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. */
   const mine = [rows, products, lots]
   const till = () => rows.get('till') as Promise<TillRow | undefined>
-  const info = () => rows.get('set') as Promise<InfoRow | undefined>
+  const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const clear = () => Promise.all(mine.map((each) => each.clear()))
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet) =>
-    rows.put({ key: 'set', shopId, deviceId, epoch, position, serverTime, settings, products: ofProducts, lots: ofLots })
+    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, products: ofProducts, lots: ofLots })
 
   async function all(): Promise<SaleSet | 'none' | 'broken'> {
     const [is, itsProducts, itsLots] = await Promise.all([info(), products.toArray(), lots.toArray()])
@@ -36,10 +35,7 @@ export function saleStore({ db, table, inOne, onLetGo }: Store) {
   }
 
   return {
-    /**
-     * Whose browser this is now. When it is another shop or device than before, or null as when it was revoked, the data goes
-     * that was here. What is still on its way for the one before is not kept any more.
-     */
+    /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and what still comes for the one before is not kept. */
     belongTo: (who: Till | null) => inOne('rw', mine, async () => {
       if (!isSame(await till(), who)) {
         await clear()
@@ -53,11 +49,10 @@ export function saleStore({ db, table, inOne, onLetGo }: Store) {
       const { data: set, wrong } = readSet(given)
       if (!set) return { is: 'refused', because: 'wrong', wrong }
       return inOne('rw', mine, async (): Promise<Saved> => {
-        const is = await till()
-        if (!is || !isSame(is, set)) return refused('other_till')
+        if (!isSame(await till(), set)) return refused('other_till')
         const kept = await info()
         if (kept?.epoch === set.epoch && set.position < kept.position) return refused('older')
-        await Promise.all([products.clear(), lots.clear()])
+        await Promise.all([products.clear(), lots.clear(), rows.where('key').notEqual('till').delete()]) // also one in another form
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
         await noteInfo(set)
@@ -70,8 +65,7 @@ export function saleStore({ db, table, inOne, onLetGo }: Store) {
       const { data: its, wrong } = readChange(given)
       if (!its) return { is: 'refused', because: 'wrong', wrong }
       return inOne('rw', mine, async (): Promise<Saved> => {
-        const is = await till()
-        if (!is || !isSame(is, its)) return refused('other_till')
+        if (!isSame(await till(), its)) return refused('other_till')
         const kept = await all()
         if (typeof kept === 'string' || kept.epoch !== its.epoch || kept.position !== its.from || its.position < its.from) return refused('needs_all')
         const next = together({ ...its, products: merged(kept.products, its.products, its.goneProducts), lots: merged(kept.lots, its.lots, its.goneLots) })
@@ -105,6 +99,6 @@ export function saleStore({ db, table, inOne, onLetGo }: Store) {
 }
 
 function merged<T extends { id: number }>(kept: readonly T[], changed: readonly T[], gone: readonly number[]) {
-  const without = new Set([...gone, ...numbersOf(changed)])
+  const without = new Set([...gone, ...changed.map(({ id }) => id)])
   return [...kept.filter(({ id }) => !without.has(id)), ...changed]
 }

@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
 import { catalogueOf } from './products'
-import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
+import { onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore } from './sale-store'
 import { openStore, versions } from './store'
 
@@ -34,11 +34,11 @@ async function filled(options = {}) {
 }
 afterEach(() => { vi.restoreAllMocks() })
 
-test('OFF-01/S27 OFF-01/S30 a whole set takes the place of the one before, and comes back as it was', async () => {
+test('OFF-01/S27 OFF-01/S28 OFF-01/S30 a whole set takes the place of the one before, and comes back as it was', async () => {
   const store = open()
   expect(await store.read(here)).toEqual({ is: 'none' })
   await store.belongTo(here)
-  expect(await store.read(here)).toEqual({ is: 'none' })
+  expect([await store.read(here), await store.change(change())]).toEqual([{ is: 'none' }, { is: 'refused', because: 'needs_all' }])
   await store.replace(set())
   expect(await store.read(here)).toEqual(all(set()))
   const next = set({ position: 9, serverTime: noon + 1, products: [product(3)], lots: [] })
@@ -56,9 +56,6 @@ test('OFF-01/S28 only what changed goes on from the same place, or all has to be
   expect(await store.read(here)).toEqual(now)
   for (const more of [{ from: 5 }, { from: 7, position: 8 }, { from: 6, epoch: 'b' }]) expect(await store.change(change(more))).toEqual({ is: 'refused', because: 'needs_all' })
   expect(await store.read(here)).toEqual(now)
-  const empty = open()
-  await empty.belongTo(here)
-  expect(await empty.change(change())).toEqual({ is: 'refused', because: 'needs_all' })
 })
 
 const [wrongUnit, right] = [(more: object) => set({ products: [product(1, { units: [{ ...product(1).units[0]!, ...more }] })], lots: [] }), product(1)]
@@ -72,7 +69,7 @@ test.each<[string, unknown, object]>([
   ['a price of 0', wrongUnit({ prices: [price(0)] }), about(1, '.units.0.prices.0.satang')],
   ['a barcode that is confirmed as text', wrongUnit({ barcodes: [{ barcode: '2000000000022', isConfirmed: 'false' }] }), about(1, '.units.0.barcodes.0.isConfirmed')],
   ['a field that was not sent', set({ products: [{ ...right, dosageForm: undefined } as never], lots: [] }), about(1, '.dosageForm')],
-  ['a kind that nobody knows', set({ products: [{ ...right, product: { ...right.product, kind: 'sham' } } as never], lots: [] }), about(1, '.product.kind')],
+  ['a kind that is no text', set({ products: [{ ...right, product: { ...right.product, kind: 7 } } as never], lots: [] }), about(1, '.product.kind')],
   ['a day that there is not', set({ lots: [lot(1, 1, { expiresOn: '2026-02-30' })] }), about(1, '.expiresOn', 'not_right', 'lot')],
   ['less than nothing', set({ lots: [lot(1, 1, { sellable: -1 })] }), about(1, '.sellable', 'not_right', 'lot')],
   ['a time that is text', set({ serverTime: '2026-06-15' as never }), about(null, '.serverTime', 'not_right', 'set')],
@@ -122,20 +119,16 @@ test.each([['another shop', { shopId: 2, deviceId: 7 }], ['another device', { sh
   expect(await Promise.all(['products', 'lots', 'bills'].map((name) => store.db.table(name).toArray()))).toEqual([[], [], [{ id: 'b1' }]])
 })
 
-test.each(['at once', 'while it writes', 'at the end'])('OFF-01/S27 OFF-01/S32 no room %s: it is told, and the set before stays', async (when) => {
+test.each([['at once', 'add'], ['while it writes', 'add'], ['at the end', 'put']] as const)('OFF-01/S27 OFF-01/S32 no room %s: it is told, and the set before stays', async (when, method) => {
   const store = await filled()
+  const real = IDBObjectStore.prototype[method]
   const full = new DOMException('', 'QuotaExceededError')
-  const { add, put } = IDBObjectStore.prototype
-  const fail = (transaction: IDBTransaction) => { Object.defineProperty(transaction, 'error', { value: full }); transaction.abort() }
-  if (when !== 'at the end') vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value) {
+  vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (this: IDBObjectStore, value) {
     if (when === 'at once' && value.id === 4) throw full
-    const request = add.call(this, value)
-    if (value.id === 4) fail(this.transaction) // the request only says that it was aborted
-    return request
-  })
-  else vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value) {
-    const request = put.call(this, value)
-    request.addEventListener('success', () => fail(this.transaction))
+    const request = real.call(this, value)
+    const fail = () => { Object.defineProperty(this.transaction, 'error', { value: full }); this.transaction.abort() }
+    if (method === 'put') request.addEventListener('success', fail)
+    else if (value.id === 4) fail() // the request only says that it was aborted
     return request
   })
   expect(await store.replace(set({ position: 9, products: [product(3), product(4)], lots: [] }))).toEqual({ is: 'failed', because: 'no_room', error: 'QuotaExceededError' })
@@ -200,15 +193,31 @@ test('OFF-01/S35 what can be sold goes by the day of the sale, and one that is n
   expect(stock('2026-06-16')).toEqual([{ sellable: 8, expired: 5, keptApart: 3 }, none, null])
   expect(stock('1970-01-01')).toEqual([null, null, null])
 })
-test('OFF-01/S35 the same data is for the search and for the cart, and a price begins at the time of the sale', async () => {
-  const kept = await (await filled()).read(here)
-  if (kept.is !== 'ready') throw new Error(kept.is)
-  const data = onDay(kept, '2026-06-15')
-  const place = catalogueOf(data.products.values()).search('madeupol 1').hits[0]!.product
-  const around: Around = { ...data, at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: false }], onDuty: [], posts: [], isOnCredit: false }
+const aroundOf = (data: ReturnType<typeof onDay>): Around => ({ ...data, at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: false }], onDuty: [], posts: [], isOnCredit: false })
+test('OFF-01/S35 the same data is for the search and for the cart, and a price begins at the time of the sale', () => {
+  const data = onDay(readSet(set()).data!, '2026-06-15')
+  const [place, around] = [catalogueOf(data.products.values()).search('madeupol 1').hits[0]!.product, aroundOf(data)]
   const { cart } = addProduct(newCart('c', around), around, place.id, place.units[0]!.id)
   expect(checkCart(cart, around)).toMatchObject({ mayPay: true, stops: [], checked: { priced: { totalSatang: 1000 } } })
   expect(checkCart(cart, { ...around, at: noon + day }).checked.priced?.totalSatang).toBe(900)
-  expect(priceLine({ product: { ...place, ...data.products.get(1)!.product }, unitRetiredAt: null, prices: kept.products[0]!.units[0]!.prices, quantity: 1, isMember: false, drugBulkPrice: data.drugBulkPrice, at: noon })).toMatchObject({ totalSatang: 1000 })
+  expect(priceLine({ product: { ...place, ...data.products.get(1)!.product }, unitRetiredAt: null, prices: set().products[0]!.units[0]!.prices, quantity: 1, isMember: false, drugBulkPrice: data.drugBulkPrice, at: noon })).toMatchObject({ totalSatang: 1000 })
   expect([data.drugBulkPrice, data.needsShift]).toEqual([undefined, false])
+})
+
+test.each([['a kind', { product: { ...right.product, kind: 'sham' } }], ['a reason', { cannotSellBecause: ['sham'] }]])('OFF-01/S40 %s that this page does not know: only that product cannot be sold, and it is told why', (_, more) => {
+  const data = onDay(readSet(set({ products: [product(1, more), product(2, { units: [{ ...product(2).units[0]!, barcodes: [] }] })] })).data!, '2026-06-15')
+  const [found, around] = [catalogueOf(data.products.values()), aroundOf(data)]
+  expect(found.scan('2000000000022')).toMatchObject({ is: 'refused', place: { because: ['needs_update'] } })
+  expect(found.search('madeupol').hits.map((hit) => hit.product.cannotSellBecause)).toEqual(expect.arrayContaining([['needs_update'], []]))
+  const [one, two] = [1, 2].map((id) => checkCart(addProduct(newCart('c', around), around, id, id * 10).cart, around))
+  expect([one!.mayPay, one!.stops.some((s) => s.because === 'not_for_sale' && s.by === 'nobody'), two!.mayPay]).toEqual([false, true, true])
+})
+test('OFF-01/S41 a set in another form counts as none, and any whole set takes its place', async () => {
+  const store = await filled()
+  const rows = store.db.table('sale')
+  await rows.put({ ...await rows.get('set 1'), key: 'set 0' })
+  await rows.delete('set 1')
+  expect([await store.read(here), await store.change(change())]).toEqual([{ is: 'none' }, { is: 'refused', because: 'needs_all' }])
+  expect([await store.replace(set({ position: 1 })), await store.read(here)]).toEqual([{ is: 'saved' }, all(set({ position: 1 }))])
+  expect(await rows.toCollection().primaryKeys()).toEqual(['set 1', 'till'])
 })

@@ -2,19 +2,22 @@ import { takeLots, type LotInShop, type ProductToSell, type ShopPrice } from '@p
 import { CannotSell } from '@/api/api.gen.schemas'
 import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
 import { isTime } from './clock'
-import { isStopped, type SaleProduct, type SaleUnit } from './products'
+import { isRefused, type SaleProduct, type SaleUnit } from './products'
 
 // What a device keeps to sell without the server, and how it has to look (test/scenarios/OFF-01.md, from S27 on). Issue 301
 // sends it in this form. There is no cost in it: the server checks that when it takes the bill. Times are milliseconds since
 // 1970, and null is not known. A field that is not here is left out, so a cost that is sent all the same is never kept.
 
+/** The number of this form goes up whenever something in it is new or means something else. What was kept in another one is not used. */
+export const formKey = 'set 1'
 export interface Till { shopId: number; deviceId: number }
 
 export interface UnitInShop extends SaleUnit, UnitForSale {}
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
-export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units'> {
-  /** Whether it is for sale is in cannotSellBecause. */
-  product: Omit<ProductToSell, 'isForSale'>
+export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units' | 'cannotSellBecause'> {
+  /** As a newer server says it, this and the kind may be ones that this page does not know. Then onDay says needs_update, and whether it is for sale. */
+  cannotSellBecause: readonly string[]
+  product: Omit<ProductToSell, 'isForSale' | 'kind'> & { kind: string | null }
   units: readonly UnitInShop[]
 }
 export type SaleSettings = Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null>
@@ -54,7 +57,6 @@ const fields = <T>(all: { [Name in keyof T]-?: Read<T[Name]> }): Read<T> => (x) 
   const from = is<Record<string, unknown>>(isObject)(x)
   return Object.fromEntries(Object.entries<Read<unknown>>(all).map(([name, read]) => [name, at(name, from[name], read)])) as T
 }
-const oneOf = <T extends string>(all: Record<T, unknown>) => is<T>((x) => typeof x === 'string' && Object.hasOwn(all, x))
 
 const id = is<number>((x) => isWhole(x, 1))
 const text = is<string>((x) => typeof x === 'string' && x.trim() !== '')
@@ -65,21 +67,20 @@ const most = 2 ** 31 - 1
 const count = is<number>((x) => isWhole(x, 0, most))
 
 const kinds: Record<NonNullable<ProductToSell['kind']>, true> = { drug: true, herbal: true, medical_supply: true, supplement: true, food: true, cosmetic: true, household: true, other: true }
-const reasons = Object.fromEntries(Object.values(CannotSell).map((why) => [why, true])) as Record<CannotSell, true>
+const isReason = (why: string): why is CannotSell => Object.values<string>(CannotSell).includes(why)
 
-const price = fields<ShopPrice>({ kind: oneOf({ retail: true, member: true }), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
+const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
 const product = fields<ProductInShop>({
   id, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text),
-  cannotSellBecause: list(oneOf(reasons)), timesSold: orNull(count), units: list(unit),
-  product: fields({ kind: orNull(oneOf(kinds)), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
+  cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
+  product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
 const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: day, lots: [], lines: [] }).lines !== null
 const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
-const till = { shopId: id, deviceId: id }
-const info = { ...till, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }) }
+const info = { shopId: id, deviceId: id, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }) }
 const anything = list((x) => x)
 
 export type Checked<T> = { data: T; wrong: null } | { data: null; wrong: Wrong[] }
@@ -139,8 +140,12 @@ export function onDay({ settings, products, lots }: Pick<SaleSet, 'settings' | '
   return {
     today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
     products: new Map(products.map((p): [number, ProductOnDay] => {
-      const isForSale = !p.cannotSellBecause.some(isStopped)
-      return [p.id, { ...p, product: { ...p.product, isForSale }, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]
+      const isKnown = p.cannotSellBecause.every(isReason) && (p.product.kind === null || Object.hasOwn(kinds, p.product.kind))
+      const why: SaleProduct['cannotSellBecause'] = [...p.cannotSellBecause.filter(isReason), ...(isKnown ? [] : ['needs_update' as const])]
+      const isForSale = !why.some(isRefused)
+      // The rules stop a kind that they do not know, and count it as one that may be a drug.
+      const toSell = { ...p.product, kind: p.product.kind as ProductToSell['kind'], isForSale }
+      return [p.id, { ...p, cannotSellBecause: why, product: toSell, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]
     })),
   }
 }

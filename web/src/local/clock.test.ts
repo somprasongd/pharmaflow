@@ -24,14 +24,7 @@ test('OFF-01/S36 the time never goes before that of the server or one that was u
   b.device = Date.UTC(1970, 0, 2)
   expect([other.now().at, b.open().now()]).toEqual([noon + 4 * minute, { at: noon + 4 * minute, today: '2026-06-15' }])
 })
-test('OFF-01/S36 a page that stays open does not stop at the time of the server when the device is a day behind', () => {
-  const b = browser(noon - day)
-  const clock = b.open()
-  clock.hear(noon)
-  b.pass(day)
-  expect(clock.now()).toEqual({ at: noon + day, today: '2026-06-16' })
-})
-test.each(['', '{', 'null', '{"server":"x","used":null}', `{"server":0,"used":${Date.UTC(2569, 0)},"off":0}`])('OFF-01/S36 what was kept and is wrong counts as nothing: %s', (kept) => {
+test.each(['', '{', 'null', '{"server":"x","used":null}', `{"server":0,"turn":0,"off":0,"used":${Date.UTC(2569, 0)},"floor":0,"ahead":0}`])('OFF-01/S36 what was kept and is wrong counts as nothing: %s', (kept) => {
   const b = browser()
   b.kept.set('pharmaflow-sale-clock', kept)
   expect([b.open().now().at, b.open().off()]).toEqual([noon, null])
@@ -59,11 +52,8 @@ test('OFF-01/S38 more than five minutes from the server is told, and whether it 
   const offWhen = (server: number) => { b.open().hear(server); return b.open().off() }
   expect([noon - 5 * minute, noon + 5 * minute].map(offWhen)).toEqual([null, null])
   expect([noon - 5 * minute - 1, noon + 5 * minute + 1].map(offWhen)).toEqual([{ is: 'fast', byMs: 5 * minute + 1 }, { is: 'slow', byMs: 5 * minute + 1 }])
-})
-test('OFF-01/S38 without the server a device that is before what the server said is slow', () => {
-  const b = browser()
   b.open().hear(noon)
-  b.device = noon - day
+  b.device = noon - day // and now without the server
   expect(b.open().off()).toEqual({ is: 'slow', byMs: day })
 })
 
@@ -84,4 +74,40 @@ test('OFF-01/S39 a little ahead it waits, and what is no time is not taken', () 
   clock.hear(noon)
   for (const wrong of [0, Number.NaN, noon + 0.5, Date.UTC(2569, 5)]) clock.hear(wrong)
   expect(clock.now().at).toBe(noon + minute)
+})
+
+test.each([10 * minute, day])('OFF-01/S36 OFF-01/S42 %d ms behind and without the server, every tab goes past midnight, also after opening again', (slow) => {
+  const b = browser(noon - slow)
+  const [first, second, third] = [b.open(), b.open(), b.open()]
+  first.hear(noon)
+  b.pass(minute)
+  second.hear(noon + minute)
+  b.pass(13 * 60 * minute)
+  const right = { at: noon + 781 * minute, today: '2026-06-16' }
+  expect([first, third, b.open(), second].map((clock) => clock.now())).toEqual([right, right, right, right])
+})
+test('OFF-01/S43 set back without the server the time goes on from the last one, in a new page too, and that is told', () => {
+  const b = browser()
+  b.open().hear(noon)
+  b.pass(2 * day)
+  b.open().now()
+  b.device = noon + minute
+  const clock = b.open()
+  expect([clock.off(), clock.now().today]).toEqual([{ is: 'unsure', byMs: 2 * day - minute }, '2026-06-17'])
+  b.pass(day)
+  expect([clock.now().at, clock.off()?.is]).toEqual([noon + 3 * day, 'unsure'])
+  b.pass(day)
+  expect([b.open().now().at, b.open().off()?.is]).toEqual([noon + 4 * day, 'unsure'])
+  clock.hear(noon + 2 * day + minute) // the clock was right after all
+  b.pass(minute)
+  expect([b.open().now().at, clock.now().at, clock.off()]).toEqual([noon + 2 * day + 2 * minute, noon + 2 * day + 2 * minute, null])
+})
+test('OFF-01/S43 a slow clock that was put right without the server is told until the server says the time, and then every tab is right', () => {
+  const b = browser(noon - day)
+  const [clock, other] = [b.open(), b.open()]
+  clock.hear(noon)
+  b.device = noon
+  expect([clock.now().at, other.now().at, clock.off()]).toEqual([noon + day, noon + day, { is: 'slow', byMs: day }])
+  clock.hear(noon)
+  expect([other.now().at, clock.now().at, other.off()]).toEqual([noon, noon, null])
 })

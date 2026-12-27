@@ -1,31 +1,31 @@
 import { isObject, isWhole } from './cart'
 
-// The time by which a device sells (test/scenarios/OFF-01.md, from S36 on). The clock of the device may be wrong or set back,
-// and then what has expired would look good again. So the time is the latest of what is known: too late stops a good lot, and
-// too early sells a bad one.
+// The time by which a device sells (test/scenarios/OFF-01.md, from S36 on). The clock of the device may be wrong or set back.
+// So the time is the latest of what is known: too late stops a good lot, and too early sells one that has expired.
 
-/** server: the time it said last. used: the latest time that was given. off: how far the device was ahead of the server then. */
-interface Kept { server: number; used: number; off: number }
+// server: the time it said last, and turn: how often it did. off: how far the device was ahead of it then. used: the latest time
+// since. floor: one from before that, a little later, which is waited for. ahead: as off, until the clock is set back.
+interface Kept { server: number; turn: number; off: number; used: number; floor: number; ahead: number }
 
 /** As far as the server lets the time of a bill be from its own. */
 const limit = 5 * 60_000
 const key = 'pharmaflow-sale-clock'
-const [first, last] = [Date.UTC(2000), Date.UTC(2400)]
+const [first, end] = [Date.UTC(2000), Date.UTC(2400)]
 /** A time at which something can be sold: not 1970, and no Buddhist year. As the rules have it for a day. */
-export const isTime = (x: unknown): x is number => isWhole(x, first, last - 1)
+export const isTime = (x: unknown): x is number => isWhole(x, first, end - 1)
 /** Thailand has no summer time. */
 export const thaiDay = (at: number) => new Date(at + 7 * 3_600_000).toISOString().slice(0, 10)
 
 function readKept(text: string | null): Kept | null {
   const kept: unknown = JSON.parse(text ?? 'null')
-  return isObject(kept) && isTime(kept.used) && (kept.server === 0 || isTime(kept.server)) && Number.isSafeInteger(kept.off) ? (kept as unknown as Kept) : null
+  const isRight = isObject(kept) && isTime(kept.used) && [kept.server, kept.floor].every((x) => x === 0 || isTime(x)) && [kept.turn, kept.off, kept.ahead].every(Number.isSafeInteger)
+  return isRight ? (kept as unknown as Kept) : null
 }
 
-interface Parts { keep?: Pick<Storage, 'getItem' | 'setItem'>; device?: () => number; ticks?: () => number }
 /** One for each page. All tabs share what is kept. ticks: goes on evenly while the page is open, whatever somebody sets. */
-export function saleClock({ keep, device = Date.now, ticks = () => performance.now() }: Parts = {}) {
-  let mine: Kept = { server: 0, used: 0, off: 0 }
-  let heard = { server: 0, tick: 0 }
+export function saleClock({ keep, device = Date.now, ticks = () => performance.now() }: { keep?: Pick<Storage, 'getItem' | 'setItem'>; device?: () => number; ticks?: () => number } = {}) {
+  let mine: Kept = { server: 0, turn: 0, off: 0, used: 0, floor: 0, ahead: 0 }
+  let last = { turn: -1, at: 0, tick: 0 }
   // A browser may refuse to keep anything. Then this tab looks after itself.
   const read = () => {
     try { return readKept((keep ?? localStorage).getItem(key)) ?? mine } catch { return mine }
@@ -35,29 +35,38 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     try { (keep ?? localStorage).setItem(key, JSON.stringify(next)) } catch { /* See above. */ }
   }
 
-  /** For SaleFacts. The day may be another one the next time. */
+  /** For SaleFacts. The day may be another one the next time. Without the server it always goes on, in every tab. */
   function now() {
-    const kept = read()
-    // Another tab may have heard from the server since, and it may have put its clock right.
-    const goneOn = heard.server === kept.server ? heard.server + Math.floor(ticks() - heard.tick) : 0
-    const known = [device(), kept.used, goneOn].filter(isTime)
-    const at = known.length ? Math.max(...known) : device()
-    if (at !== kept.used && isTime(at)) write({ ...kept, used: at })
+    const [kept, clock, tick] = [read(), device(), ticks()]
+    // Another tab may have heard from the server since, and it may have put the time right.
+    const goneOn = last.turn === kept.turn ? last.at + Math.floor(tick - last.tick) : 0
+    const byClock = [clock, clock - kept.ahead].filter(isTime)
+    const known = [...byClock, kept.used, goneOn].filter(isTime)
+    if (!known.length) return { at: clock, today: thaiDay(clock) }
+    const used = Math.max(...known)
+    // Set back: from here on the time goes with the clock as it is now, also in a page that is opened later.
+    write({ ...kept, used, ahead: byClock.includes(used) ? kept.ahead : clock - used })
+    last = { turn: kept.turn, at: used, tick }
+    const at = Math.max(used, kept.floor)
     return { at, today: thaiDay(at) }
   }
   /** Only a time that the server has just said, not one that was kept with the data. */
   function hear(server: number) {
     if (!isTime(server)) return
-    const { used } = read()
+    const { used, floor, turn } = read()
+    const [before, ahead] = [Math.max(used, floor), device() - server]
     // So far ahead only a wrong clock of the device was, and the time may go back this once.
-    write({ server, used: used > server + limit ? server : Math.max(used, server), off: device() - server })
-    heard = { server, tick: ticks() }
+    write({ server, turn: turn + 1, off: ahead, used: server, floor: before > server + limit ? 0 : before, ahead })
+    last = { turn: turn + 1, at: server, tick: ticks() }
   }
-  /** What to tell the people: the clock of the device has to be put right. null: nothing is known to be wrong. */
-  function off(): { is: 'fast' | 'slow'; byMs: number } | null {
+  /** What to tell the people. slow and fast: until the server says a time again, so also when somebody has put the clock right
+   *  since. unsure: it was set back, and nobody can tell which time is right. */
+  function off(): { is: 'fast' | 'slow' | 'unsure'; byMs: number } | null {
     const kept = read()
-    const behind = Math.max(kept.server - device(), -kept.off)
-    if (behind > limit) return { is: 'slow', byMs: behind }
+    const setBack = Math.max(kept.used - device(), -kept.ahead)
+    const slow = Math.max(kept.server - device(), -kept.off)
+    if (slow > limit) return { is: 'slow', byMs: Math.max(slow, setBack) }
+    if (setBack > limit) return { is: 'unsure', byMs: setBack }
     return kept.off > limit ? { is: 'fast', byMs: kept.off } : null
   }
   return { now, hear, off }

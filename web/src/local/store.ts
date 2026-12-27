@@ -3,10 +3,8 @@ import Dexie, { type Table } from 'dexie'
 // The one place on this device that lasts (docs/adr/0010-react-pwa.md). What was sold and not sent will be in here too, so a
 // store is never deleted or made anew because something does not fit.
 
-/**
- * One for each time that the tables changed, and an old one is never touched. A table that is not named stays as it is. A page
- * of any earlier version may be open or come back: it lets go, and does not write any more.
- */
+/** One for each time that the tables changed, and an old one is never touched. A table that is not named stays as it is. A page
+ *  of any earlier version may be open or come back: it lets go, and does not write any more. */
 export const versions: readonly Record<string, string | null>[] = [{ sale: 'key', products: 'id', lots: 'id' }]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
@@ -19,8 +17,6 @@ const onlyMine = {
     return indexedDB.open(name, version)
   },
   databases: () => indexedDB.databases(),
-  deleteDatabase: (name: string) => indexedDB.deleteDatabase(name),
-  cmp: (a: unknown, b: unknown) => indexedDB.cmp(a, b),
 }
 
 /** Of the error and of those in it: which one says what happened depends on where it happened. */
@@ -30,16 +26,7 @@ function namesIn(e: unknown): string[] {
   return [String(name), ...namesIn(inner), ...(Array.isArray(failures) ? namesIn(failures[0]) : [])]
 }
 
-export interface Store {
-  db: Dexie
-  table: <T, Key = number>(name: string) => Table<T, Key>
-  /** All that act does is kept, or nothing. Every use of the store goes through here, and always ends with an answer. */
-  inOne: <T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>) => Promise<T | Failed>
-  /** When a newer page needs the store. */
-  onLetGo: (tell: () => void) => () => void
-}
-
-export function openStore({ name = 'pharmaflow', versions: all = versions, wait = 10_000 }: { name?: string; versions?: typeof versions; wait?: number } = {}): Store {
+export function openStore({ name = 'pharmaflow', versions: all = versions, wait = 10_000 }: { name?: string; versions?: typeof versions; wait?: number } = {}) {
   // strict: what was kept is on the disk, also when the power goes. No cache: it shows what is not kept yet.
   const db = new Dexie(name, { indexedDB: onlyMine, chromeTransactionDurability: 'strict', cache: 'disabled' })
   for (const [i, tables] of all.entries()) db.version(i + 1).stores(tables)
@@ -59,6 +46,7 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
     const tooLong = new Promise<never>((_, no) => { timer = setTimeout(() => no(new DOMException('', 'TimeoutError')), wait) })
     try { await Promise.race([db.open(), tooLong]) } finally { clearTimeout(timer) }
   }
+  /** All that act does is kept, or nothing. Every use of the store goes through here, and always ends with an answer. */
   async function inOne<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>): Promise<T | Failed> {
     let its: IDBTransaction | undefined
     try {
@@ -80,7 +68,9 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
     }
   }
   return {
-    db, inOne, table: (of) => db.table(of),
-    onLetGo(tell) { listeners.add(tell); return () => { listeners.delete(tell) } },
+    db, inOne,
+    /** When a newer page needs the store. */
+    onLetGo(tell: () => void) { listeners.add(tell); return () => { listeners.delete(tell) } },
   }
 }
+export type Store = ReturnType<typeof openStore>
