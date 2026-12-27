@@ -36,8 +36,11 @@ import type {
   GoodsReceiptState,
   GoodsReceiptVersion,
   ListGoodsReceiptsParams,
+  ListPriceProposalsParams,
   ListSuppliersParams,
   Nothing,
+  PriceDecision,
+  PriceProposalPage,
   ProblemResponse,
   Supplier,
   SupplierAdd,
@@ -1812,4 +1815,240 @@ export const useAcceptGoodsReceiptLine = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getAcceptGoodsReceiptLineMutationOptions(options), queryClient);
+    }
+    export type listPriceProposalsResponse200 = {
+  data: PriceProposalPage
+  status: 200
+}
+
+export type listPriceProposalsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listPriceProposalsResponseSuccess = (listPriceProposalsResponse200) & {
+  headers: Headers;
+};
+export type listPriceProposalsResponseError = (listPriceProposalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listPriceProposalsResponse = (listPriceProposalsResponseSuccess | listPriceProposalsResponseError)
+
+export const getListPriceProposalsUrl = (params?: ListPriceProposalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/price-proposals?${stringifiedParams}` : `/api/price-proposals`
+}
+
+/**
+ * @summary New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first
+ */
+export const listPriceProposals = async (params?: ListPriceProposalsParams, options?: RequestInit): Promise<listPriceProposalsResponse> => {
+
+  const res = await fetch(getListPriceProposalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listPriceProposalsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listPriceProposalsResponse
+}
+
+
+
+
+
+export const getListPriceProposalsQueryKey = (params?: ListPriceProposalsParams,) => {
+    const queryKey = [
+    `/api/price-proposals`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPriceProposals>>, ProblemResponse>;
+    }
+
+
+export const getListPriceProposalsQueryOptions = <TData = Awaited<ReturnType<typeof listPriceProposals>>, TError = ProblemResponse>(params?: ListPriceProposalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPriceProposalsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPriceProposals>>> = ({ signal }) => listPriceProposals(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> }
+}
+
+export type ListPriceProposalsQueryResult = NonNullable<Awaited<ReturnType<typeof listPriceProposals>>>
+export type ListPriceProposalsQueryError = ProblemResponse
+
+
+/** @summary New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first */
+export function useListPriceProposals<TData = Awaited<ReturnType<typeof listPriceProposals>>, TError = ProblemResponse>(
+ params: undefined |  ListPriceProposalsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPriceProposals>>,
+          TError,
+          Awaited<ReturnType<typeof listPriceProposals>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> }
+/** @summary New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first */
+export function useListPriceProposals<TData = Awaited<ReturnType<typeof listPriceProposals>>, TError = ProblemResponse>(
+ params?: ListPriceProposalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPriceProposals>>,
+          TError,
+          Awaited<ReturnType<typeof listPriceProposals>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> }
+/** @summary New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first */
+export function useListPriceProposals<TData = Awaited<ReturnType<typeof listPriceProposals>>, TError = ProblemResponse>(
+ params?: ListPriceProposalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> }
+/** @summary New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first */
+export function useListPriceProposals<TData = Awaited<ReturnType<typeof listPriceProposals>>, TError = ProblemResponse>(
+ params?: ListPriceProposalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPriceProposals>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> } {
+
+  const queryOptions = getListPriceProposalsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPriceProposals>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type decidePriceProposalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type decidePriceProposalResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type decidePriceProposalResponseSuccess = (decidePriceProposalResponse204) & {
+  headers: Headers;
+};
+export type decidePriceProposalResponseError = (decidePriceProposalResponseDefault) & {
+  headers: Headers;
+};
+
+export type decidePriceProposalResponse = (decidePriceProposalResponseSuccess | decidePriceProposalResponseError)
+
+export const getDecidePriceProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/price-proposals/${id}/decide`
+}
+
+/**
+ * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. After any 409 nothing changed: read the list again
+ * @summary Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
+ */
+export const decidePriceProposal = async (id: number,
+    priceDecision: PriceDecision, options?: RequestInit): Promise<decidePriceProposalResponse> => {
+
+  const res = await fetch(getDecidePriceProposalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(priceDecision)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: decidePriceProposalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as decidePriceProposalResponse
+}
+
+
+
+
+
+export const getDecidePriceProposalMutationKey = () => ['decidePriceProposal'] as const;
+
+export const getDecidePriceProposalMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decidePriceProposal>>, TError,DecidePriceProposalMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof decidePriceProposal>>, TError,DecidePriceProposalMutationVariables, TContext> => {
+
+const mutationKey = getDecidePriceProposalMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decidePriceProposal>>, DecidePriceProposalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  decidePriceProposal(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecidePriceProposalMutationResult = NonNullable<Awaited<ReturnType<typeof decidePriceProposal>>>
+    export type DecidePriceProposalMutationBody = PriceDecision
+    export type DecidePriceProposalMutationError = ProblemResponse
+    export type DecidePriceProposalMutationVariables = {id: number;data: PriceDecision}
+
+    /**
+ * It says nothing about other proposals for the same unit. The same person may send the same again. 409 price_decided when it was decided otherwise or by somebody else. When it is taken: 409 price_changed when seen is not what is now, and 409 unit_changed when unitNow is not unit, so that it can only be declined. After any 409 nothing changed: read the list again
+ * @summary Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
+ */
+export const useDecidePriceProposal = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decidePriceProposal>>, TError,DecidePriceProposalMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decidePriceProposal>>,
+        TError,
+        DecidePriceProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecidePriceProposalMutationOptions(options), queryClient);
     }

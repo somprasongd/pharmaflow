@@ -1805,6 +1805,74 @@ export interface GoodsReceiptUnitPrice {
   next?: GoodsReceiptNextPrice;
 }
 
+export interface PriceProposal {
+  id: number;
+  receiptId: number;
+  receiptNo: string;
+  /** When the receipt was confirmed */
+  proposedAt: string;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  unit: GoodsReceiptUnit;
+  /** unit as it is now, or the one that came in its place. Null: it is not used any more. When it is not the same as unit, the price can only be declined */
+  unitNow: GoodsReceiptUnit | null;
+  /**
+     * What the shop asked when the price was typed. Null: it had no price
+     * @nullable
+     */
+  thenSatang: number | null;
+  /**
+     * What the shop asks now for one of unit. Null: it has no price
+     * @nullable
+     */
+  nowSatang: number | null;
+  /** What it is to ask */
+  priceSatang: number;
+  next?: GoodsReceiptNextPrice;
+  /**
+     * Whether priceSatang is far from what the goods of the receipt cost, by the limits of the shop. Warn when true. It does not say which way. Null: nobody can tell, so do not show it as fine
+     * @nullable
+     */
+  isUnusual: boolean | null;
+  /**
+     * The name of who typed a price for this unit in the receipt first
+     * @nullable
+     */
+  keyedBy: string | null;
+  /**
+     * The name of who last changed it
+     * @nullable
+     */
+  savedBy: string | null;
+}
+
+export interface PriceProposalPage {
+  proposals: PriceProposal[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
+}
+
+/**
+ * What the screen showed about the proposal. A price that is taken needs it
+ */
+export interface PriceProposalSeen {
+  /** @nullable */
+  nowSatang: number | null;
+  priceSatang: number;
+  /** @nullable */
+  isUnusual: boolean | null;
+}
+
+export interface PriceDecision {
+  /** false: the price is declined */
+  isTaken: boolean;
+  seen?: PriceProposalSeen;
+  /** Why it was declined, up to 200 characters. Only then, and it may be left out */
+  reason?: string;
+}
+
 /**
  * When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
  */
@@ -1816,7 +1884,7 @@ export interface GoodsReceiptStalePrice {
 }
 
 /**
- * set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+ * set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the receipt changed nothing about what the shop asks, and the new price waits for a decision (GET /api/price-proposals). Say so. It stays proposed here after that
  */
 export type GoodsReceiptPriceResult = typeof GoodsReceiptPriceResult[keyof typeof GoodsReceiptPriceResult];
 
@@ -2207,6 +2275,11 @@ export type ListGoodsReceiptsParams = {
   /** true: only with a line that has no lot number or no last day */
   lotIncomplete?: boolean;
   /** next of the answer before, with the same filters */
+  before?: number;
+};
+
+export type ListPriceProposalsParams = {
+  /** next of the answer before */
   before?: number;
 };
 

@@ -202,3 +202,34 @@ insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, cre
 -- Receipts that are confirmed with a line without a lot number or a last day.
 select count(distinct l.receipt_id) from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
 where l.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and (l.lot_no is null or l.exp_date is null);
+
+-- name: ListProposals :many
+-- New prices of confirmed receipts that nobody decided about, those of the receipt confirmed last first. before: the last one
+-- of the page before, decided meanwhile or not. one: only that one.
+select p.id, p.receipt_id, p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, p.created_by, p.updated_by, r.receipt_no::text as receipt_no, r.confirmed_at
+from purchase.goods_receipt_price p join purchase.goods_receipt r on r.shop_id = p.shop_id and r.id = p.receipt_id
+where p.shop_id = sqlc.arg(shop)::bigint and p.outcome = 'proposed' and (sqlc.narg(one)::bigint is null or p.id = sqlc.narg(one)::bigint)
+  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and (sqlc.narg(before)::bigint is null or (r.confirmed_at, p.id) < (select b.confirmed_at, sqlc.narg(before)::bigint from purchase.goods_receipt_price x
+    join purchase.goods_receipt b on b.shop_id = x.shop_id and b.id = x.receipt_id where x.shop_id = sqlc.arg(shop)::bigint and x.id = sqlc.narg(before)::bigint))
+order by r.confirmed_at desc, p.id desc limit sqlc.arg(most)::integer;
+
+-- name: CountProposals :one
+select count(*) from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.outcome = 'proposed'
+  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id);
+
+-- name: ListPaid :many
+-- What each line of these receipts cost with what came free, in the base unit. cost_net null: not known. What only came free
+-- has no cost to compare a price with.
+select l.receipt_id, l.product_id, l.cost_net, ((l.qty + l.free_qty)::bigint * l.unit_factor)::bigint as qty from purchase.goods_receipt_line l
+where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = any (sqlc.arg(receipts)::bigint[]) and (l.qty > 0 or l.cost_net > 0);
+
+-- name: ProductOfProposal :one
+-- Also of one that somebody decided about.
+select p.product_id from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.id = sqlc.arg(id) and p.outcome = 'proposed';
+
+-- name: ReadDecision :one
+select d.is_taken, d.reason, d.created_by from purchase.goods_receipt_price_decision d where d.shop_id = sqlc.arg(shop)::bigint and d.price_id = sqlc.arg(price);
+
+-- name: Decide :exec
+insert into purchase.goods_receipt_price_decision (price_id, is_taken, reason, created_by) values (sqlc.arg(price), sqlc.arg(is_taken), sqlc.narg(reason), sqlc.arg(by)::bigint);
