@@ -107,11 +107,15 @@ func (b basis) asked(unit int64) *int64 {
 }
 
 // unitPrices is every unit in use with what the shop asks for it, also to who may not set prices: customers see it too.
-func (b basis) unitPrices() (all []purchaseapi.GoodsReceiptUnitPrice) {
+// They do not see what comes next.
+func (b basis) unitPrices(withNext bool) (all []purchaseapi.GoodsReceiptUnitPrice) {
 	for _, u := range b.units {
 		if !u.IsRetired {
-			all = append(all, purchaseapi.GoodsReceiptUnitPrice{ProductId: u.Product, PriceSatang: b.asked(u.ID),
-				Unit: purchaseapi.GoodsReceiptUnit{UnitId: u.ID, UnitName: u.Name, UnitFactor: u.Factor, BaseUnit: u.Base}})
+			one := purchaseapi.GoodsReceiptUnitPrice{ProductId: u.Product, PriceSatang: b.asked(u.ID), Unit: purchaseapi.GoodsReceiptUnit{UnitId: u.ID, UnitName: u.Name, UnitFactor: u.Factor, BaseUnit: u.Base}}
+			if i := slices.IndexFunc(b.next, func(n catalog.NextRetail) bool { return n.Unit == u.ID }); i >= 0 && withNext {
+				one.Next = &purchaseapi.GoodsReceiptNextPrice{StartsAt: b.next[i].StartsAt, PriceSatang: b.next[i].Satang}
+			}
+			all = append(all, one)
 		}
 	}
 	slices.SortFunc(all, func(a, b purchaseapi.GoodsReceiptUnitPrice) int {
@@ -152,23 +156,47 @@ func otherPrices(d purchaseapi.GoodsReceiptDetails, stale []purchaseapi.GoodsRec
 		case *now != was:
 			what = "ตอนนี้เป็น " + unitText(*now)
 		}
-		says = append(says, fmt.Sprintf("บรรทัด %d หน่วย %s %s", 1+slices.Index(productsOf(d), p.ProductId), unitText(was), what))
+		says = append(says, placeOf(d, p)+" "+what)
 	}
 	return problem.New(problem.Conflict, "price_changed", "ราคาขายหรือหน่วยเปลี่ยนไปหลังจากคีย์ราคาขายใหม่: "+strings.Join(says, " · ")+" · ยังไม่มีอะไรเข้าสต็อก ดูราคาและหน่วยตอนนี้ แก้ราคาใหม่ แล้วบันทึกร่างอีกครั้ง")
 }
 
-// settlePrices writes down what becomes of each new price of a receipt that is being confirmed. None of them is stale, so
-// what the person saw is what the shop asks. It sets no price.
-func settlePrices(ctx context.Context, tx *db.Tx, receipt int64, typed []purchaseapi.GoodsReceiptNewPrice) (became []purchaseapi.GoodsReceiptPriceOutcome, err error) {
+// sawPrices tells whether who confirms saw the new prices as they are in the receipt.
+func sawPrices(seen []purchaseapi.GoodsReceiptNewPrice, d purchaseapi.GoodsReceiptDetails) bool {
+	return reflect.DeepEqual(inOrder(purchaseapi.GoodsReceiptDetails{NewPrices: &seen}).NewPrices, d.NewPrices)
+}
+
+// otherSeen is the refusal for who saw other ones. It says what they are now.
+func otherSeen(d purchaseapi.GoodsReceiptDetails) error {
+	says := []string{}
+	for _, p := range pricesOf(d) {
+		says = append(says, fmt.Sprintf("%s %d.%02d บาท", placeOf(d, p), p.PriceSatang/100, p.PriceSatang%100))
+	}
+	if len(says) == 0 {
+		says = append(says, "ไม่มีราคาขายใหม่")
+	}
+	return problem.New(problem.Conflict, "price_changed", "ราคาขายใหม่ในใบนี้ไม่ตรงกับที่เปิดดูอยู่ ตอนนี้ในใบเป็น: "+strings.Join(says, " · ")+" · ยังไม่มีอะไรเข้าสต็อก โหลดใหม่ ตรวจราคา แล้วค่อยยืนยัน")
+}
+
+func placeOf(d purchaseapi.GoodsReceiptDetails, p purchaseapi.GoodsReceiptNewPrice) string {
+	return fmt.Sprintf("บรรทัด %d หน่วย %s", 1+slices.Index(productsOf(d), p.ProductId), unitText(unitOfPrice(p)))
+}
+
+// settlePrices writes down what becomes of each new price of a receipt that is being confirmed, and gives those that the
+// caller has to set. None of them is stale, so what the person saw is what the shop asks.
+func settlePrices(ctx context.Context, tx *db.Tx, receipt int64, typed []purchaseapi.GoodsReceiptNewPrice, sets bool) (became []purchaseapi.GoodsReceiptPriceOutcome, asks []catalog.Retail, err error) {
 	for _, p := range typed {
 		outcome := purchaseapi.PriceProposed
 		if p.SeenSatang != nil && *p.SeenSatang == p.PriceSatang {
 			outcome = purchaseapi.PriceSame
+		} else if sets {
+			outcome = purchaseapi.PriceSet
+			asks = append(asks, catalog.Retail{Unit: catalog.Unit{ID: p.UnitId}, Satang: p.PriceSatang})
 		}
 		if err := purchasedb.New(tx).SettleReceiptPrice(ctx, purchasedb.SettleReceiptPriceParams{Shop: tx.Actor().Shop, Receipt: receipt, Unit: p.UnitId, Outcome: string(outcome)}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		became = append(became, purchaseapi.GoodsReceiptPriceOutcome{UnitId: p.UnitId, Outcome: outcome})
 	}
-	return became, nil
+	return became, asks, nil
 }

@@ -1404,7 +1404,7 @@ paths:
       x-permission: receive-goods
       summary: Take the goods of a draft into stock. Nothing in it changes after that
       description: >-
-        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty: nothing came in, read the receipt again and show unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. No new price holds because of this, whoever confirms: priceOutcomes says which wait for a decision
+        The same request twice, also at the same moment, confirms once. 422 names every field of the draft that has to be known first, such as details.lines.0.qty, and each line in unitChanges as its unitId. 409 same_bill when another receipt has this bill and is not in sameBills: nothing came in, read the receipt again and show the warning. 409 price_changed when stalePrices is not empty, or when seenPrices is there and is not newPrices of the receipt: nothing came in, read the receipt again and show newPrices next to unitPrices. 409 unusual when a check found something that nobody accepted: read the receipt again and show checks. Only then does who may not see costs get to know whether a cost is unusual: for the unit costs that they typed, and for no others of that product in the next 24 hours. The new prices hold from the same moment when seenPrices is there and the caller has the right price-on-receipt. Else they change nothing: priceOutcomes says which wait for a decision
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2630,7 +2630,7 @@ components:
           type: array
           maxItems: 200
           items: { $ref: "#/components/schemas/GoodsReceiptNewPrice" }
-          description: "What the person proposes that the shop asks. It changes no price. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away"
+          description: "What the person proposes that the shop asks. It changes no price before the receipt is confirmed: see seenPrices of GoodsReceiptConfirm. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away"
     GoodsReceiptNewPrice:
       type: object
       description: "A new retail price for one of a unit in use of a product in lines, not only of the unit that came. unitName, unitFactor, baseUnit and seenSatang say what the screen showed when it was typed, and never what is now: see stalePrices"
@@ -2650,6 +2650,14 @@ components:
         productId: { type: integer, format: int64 }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
         priceSatang: { type: [integer, "null"], format: int64, description: "What the shop asks everybody for one of it now. Null: it has no price" }
+        next: { $ref: "#/components/schemas/GoodsReceiptNextPrice" }
+    GoodsReceiptNextPrice:
+      type: object
+      description: "The next price that somebody set for later. It begins then, also when the receipt sets another one now. Not there: none, or the caller has no right price-on-receipt"
+      required: [startsAt, priceSatang]
+      properties:
+        startsAt: { type: string, format: date-time }
+        priceSatang: { type: [integer, "null"], format: int64, description: "Null: from then on it has no price" }
     GoodsReceiptStalePrice:
       type: object
       description: "When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one"
@@ -2667,10 +2675,10 @@ components:
         outcome: { $ref: "#/components/schemas/GoodsReceiptPriceResult" }
     GoodsReceiptPriceResult:
       type: string
-      enum: [same, proposed]
-      x-enum-varnames: [PriceSame, PriceProposed]
+      enum: [set, same, proposed]
+      x-enum-varnames: [PriceSet, PriceSame, PriceProposed]
       description: >-
-        same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new
+        set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new
         price yet. Say so
     GoodsReceiptLine:
       type: object
@@ -2754,6 +2762,18 @@ components:
         check: { $ref: "#/components/schemas/GoodsReceiptCheck" }
         acceptedBy: { type: [string, "null"], description: "The name. Null: nobody yet" }
         acceptedAt: { type: [string, "null"], format: date-time }
+        prices:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptUnusualPrice" }
+          x-go-type-skip-optional-pointer: true
+          description: "Of price in a draft: every price that is unusual. Show them all: who accepts the line accepts them all"
+    GoodsReceiptUnusualPrice:
+      type: object
+      required: [unit, priceSatang, isNew]
+      properties:
+        unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
+        priceSatang: { type: integer, format: int64, description: "For one of the unit" }
+        isNew: { type: boolean, description: "true: one of newPrices. false: what the shop asks now" }
     GoodsReceiptCompared:
       type: object
       description: "The numbers that a line of a draft was compared with. Null: there is none. Not there without the right to see costs"
@@ -2804,6 +2824,11 @@ components:
       properties:
         version: { type: integer, format: int32, description: Of GoodsReceipt }
         sameBills: { type: array, maxItems: 1000, items: { type: integer, format: int64 }, description: "The ids in sameBills of GoodsReceiptWarnings that the person saw" }
+        seenPrices:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/GoodsReceiptNewPrice" }
+          description: "All of newPrices of the receipt as the screen showed them to who confirms, in any order. Not there: a page that did not show them, so none of them holds"
     GoodsReceiptVersion:
       type: object
       required: [version]

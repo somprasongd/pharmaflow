@@ -38,7 +38,8 @@ var (
 // receiver is who works on receipts. Who may not see costs gets no money but what they typed themselves.
 type receiver struct {
 	db.Actor
-	seesCost bool
+	seesCost   bool
+	setsPrices bool // when a receipt is confirmed
 }
 
 // lockReceiver is org.LockRights for who works on receipts. It asks again whether they see costs: that may have ended after
@@ -47,11 +48,21 @@ func lockReceiver(ctx context.Context, tx *db.Tx) (receiver, error) {
 	if err := org.LockRights(ctx, tx, org.ReceiveGoods); err != nil {
 		return receiver{}, err
 	}
-	err := org.LockRights(ctx, tx, org.ViewCost)
-	if err != nil && !errors.Is(err, org.ErrForbidden) {
+	seesCost, err := has(ctx, tx, org.ViewCost)
+	if err != nil {
 		return receiver{}, err
 	}
-	return receiver{tx.Actor(), err == nil}, nil
+	setsPrices, err := has(ctx, tx, org.PriceOnReceipt)
+	return receiver{tx.Actor(), seesCost, setsPrices}, err
+}
+
+// has is org.LockRights for who goes on also without the right.
+func has(ctx context.Context, tx *db.Tx, right org.Right) (bool, error) {
+	err := org.LockRights(ctx, tx, right)
+	if errors.Is(err, org.ErrForbidden) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // receipt is one as it is saved.
@@ -167,7 +178,7 @@ func stateOf(ctx context.Context, r db.Reader, one receipt, who receiver) (out p
 		return out, err
 	}
 	if one.isDraft() {
-		out.UnitPrices, out.StalePrices = v.basis.unitPrices(), v.basis.stale(pricesOf(one.details))
+		out.UnitPrices, out.StalePrices = v.basis.unitPrices(who.setsPrices), v.basis.stale(pricesOf(one.details))
 	}
 	out.Checks, err = v.shown(ctx, r, who)
 	return out, err
@@ -386,7 +397,7 @@ func (s *Service) discardReceipt(ctx context.Context, who db.Actor, id int64, ve
 
 // confirmReceipt takes the goods into stock in one transaction. Locks: the device, the receipt, its supplier, its products,
 // and then the stock. The supplier, so that of two receipts of one bill the second sees the first. The stock before the
-// checks, so that of two receipts of one product the second is compared with the first.
+// checks, so that of two receipts of one product the second is compared with the first, and sees the prices that it set.
 func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in purchaseapi.GoodsReceiptConfirm) (out purchaseapi.GoodsReceiptConfirmed, err error) {
 	var refusal error // with something written that has to stay
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
@@ -398,6 +409,8 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		again := errors.Is(err, errConfirmed)
 		if err != nil && !again {
 			return err
+		} else if !again && in.SeenPrices != nil && !sawPrices(*in.SeenPrices, now.details) { // before the version, to say what they are now
+			return otherSeen(now.details)
 		} else if in.Version != now.Version { // also when somebody confirmed other lots, dates or costs than this person saw
 			return errChanged
 		}
@@ -461,7 +474,8 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			goods = append(goods, stock.Receipt{Ref: fmt.Sprintf("purchase.goods_receipt_line:%d", l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
 				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
 		}
-		if out.PriceOutcomes, err = settlePrices(ctx, tx, id, pricesOf(now.details)); err != nil {
+		var asks []catalog.Retail
+		if out.PriceOutcomes, asks, err = settlePrices(ctx, tx, id, pricesOf(now.details), me.setsPrices && in.SeenPrices != nil); err != nil {
 			return err
 		}
 		if out.ReceiptNo, err = q.ConfirmReceipt(ctx, purchasedb.ConfirmReceiptParams{Shop: who.Shop, ID: id, Device: device, VatRegistered: checks.vat.Registered, VatRate: rateOf(now.details, checks.vat), By: who.Staff}); err != nil {
@@ -471,7 +485,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if slices.ContainsFunc(lots, func(l stock.Received) bool { return l.Again }) {
 			return errors.New("purchase: a line of a draft is in stock already")
 		}
-		return err
+		if err != nil || len(asks) == 0 {
+			return err
+		}
+		return catalog.SetRetail(ctx, tx, checks.basis.at, asks)
 	})
 	if err == nil && refusal != nil {
 		return purchaseapi.GoodsReceiptConfirmed{}, refusal

@@ -47,6 +47,8 @@ const (
 	EditGoods  Right = "edit-products"
 	EditPrices Right = "edit-prices"
 
+	PriceOnReceipt Right = "price-on-receipt"
+
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
 	AdjustStock  Right = "adjust-stock"
@@ -92,7 +94,7 @@ var table = []line{
 	{"ยืนยันเวลาและวันลา ตั้งอัตราค่าจ้าง ตั้งอัตราค่าคอม ปิดงวดค่าแรง", []right{{"approve-payroll", "", of(Owner), Employer}}},
 	{"ลงเวลา ขอลา ดูสลิปของตัวเอง", []right{{"own-attendance", "", of(Owner, Pharmacist, Assistant, Accountant), Employer}}},
 	{"รับเข้า แก้ล็อต/วันหมดอายุ", []right{{"receive-goods", "", of(Owner, Pharmacist, Assistant), 0}}},
-	{"เห็นทุนเดิมและตั้งราคาขายตอนรับเข้า", []right{{"price-on-receipt", "", of(Owner, Pharmacist), 0}}},
+	{"เห็นทุนเดิมและตั้งราคาขายตอนรับเข้า", []right{{PriceOnReceipt, "", of(Owner, Pharmacist), 0}}},
 	{"สร้างสินค้าชั่วคราวที่หน้าขาย", []right{{"add-temporary-products", "", of(Owner, Pharmacist, Assistant), 0}}},
 	{"ปรับสต็อก ปิดงวดนับ ทำลาย", []right{{"adjust-stock", "", of(Owner, Pharmacist), 0}}},
 	{"นับสต็อก ลงอุณหภูมิ", []right{{"count-stock", "", of(Owner, Pharmacist, Assistant), 0}}},

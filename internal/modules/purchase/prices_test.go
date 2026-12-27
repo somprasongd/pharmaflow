@@ -65,7 +65,13 @@ func became(all []purchaseapi.GoodsReceiptPriceOutcome) string {
 // tried confirms a receipt, and gives what became of its prices or the refusal.
 func (s *Service) tried(t *testing.T, who db.Actor, id int64, version int32) string {
 	t.Helper()
-	done, err := s.confirmReceipt(t.Context(), who, id, purchaseapi.GoodsReceiptConfirm{Version: version})
+	return s.triedWith(t, who, id, version, nil)
+}
+
+// triedWith is tried by somebody who saw these new prices.
+func (s *Service) triedWith(t *testing.T, who db.Actor, id int64, version int32, seen *[]purchaseapi.GoodsReceiptNewPrice) string {
+	t.Helper()
+	done, err := s.confirmReceipt(t.Context(), who, id, purchaseapi.GoodsReceiptConfirm{Version: version, SeenPrices: seen})
 	if err != nil {
 		return refused(t, err)
 	}
@@ -236,6 +242,10 @@ func TestPriceChangedMeanwhile(t *testing.T) {
 		}
 		equal(t, what+", nothing happened", rows(t, pool, lots)+rows(t, pool, history), "0"+was)
 		now := s.receipt(t, draft.Id)
+		if len(now.StalePrices) != 1 {
+			t.Errorf("%s: the draft says %v", what, now.StalePrices)
+			continue
+		}
 		unit := ""
 		if u := now.StalePrices[0].UnitNow; u != nil {
 			unit = fmt.Sprint(u.UnitId, " ", unitText(*u))
