@@ -1,4 +1,5 @@
-import { isBillDiscount, isLineDiscount, isObject, isQuantity, isWhole, productFields, topicNames, unitFields, unitOf, type Cart } from './cart'
+import { isAnswer, topics } from '@pharmaflow/rules'
+import { isBillDiscount, isLineDiscount, isName, isObject, isQuantity, isWhole, isYesNo, notAsked, productFields, topicNames, unitFields, unitOf, type Cart } from './cart'
 
 // Reads a cart that was kept (POS-02/S51). One that is not right is never used and never lost: whoever asks gets it back.
 
@@ -32,13 +33,18 @@ const cart = fields({
   })),
   discount: given(isBillDiscount),
   seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: only(topicNames), product: only(productFields), units: list(only(unitFields)), lots: is(Array.isArray) })),
+  receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), answers: fields(Object.fromEntries(topics.map((topic) => [topic, is((x) => isAnswer(topic, x))]))),
+  changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'),
 })
 
+/** kept: as it was, also with its answers. Whoever holds on to it must not keep those for longer than withoutOldAnswers does. */
 export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string; kept: unknown }
 
 export function readCart(kept: unknown): ReadCart {
-  const wrong = cart(kept) ?? unlike(kept as Cart)
-  return wrong === null ? { cart: kept as Cart, wrong } : { cart: null, wrong, kept }
+  const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => !Object.hasOwn(kept, name))
+  const its = isOlder ? { ...kept, ...notAsked } : kept
+  const wrong = cart(its) ?? unlike(its as Cart)
+  return wrong === null ? { cart: its as Cart, wrong } : { cart: null, wrong, kept }
 }
 
 /** Fields that are right alone, and not together. */
