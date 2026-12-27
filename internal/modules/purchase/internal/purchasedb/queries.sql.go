@@ -139,6 +139,18 @@ func (q *Queries) CountLotIncomplete(ctx context.Context, shop int64) (int64, er
 	return count, err
 }
 
+const countProposals = `-- name: CountProposals :one
+select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.outcome = 'proposed'
+  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+`
+
+func (q *Queries) CountProposals(ctx context.Context, shop int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countProposals, shop)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSuppliers = `-- name: CountSuppliers :one
 select count(*) from purchase.supplier s where s.retired_at is null and purchase.license_status(s.id) = any ($1::text[])
 `
@@ -149,6 +161,27 @@ func (q *Queries) CountSuppliers(ctx context.Context, statuses []string) (int64,
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const decide = `-- name: Decide :exec
+insert into purchase.goods_receipt_price_decision (price_id, is_taken, reason, created_by) values ($1, $2, $3, $4::bigint)
+`
+
+type DecideParams struct {
+	Price   int64
+	IsTaken bool
+	Reason  *string
+	By      int64
+}
+
+func (q *Queries) Decide(ctx context.Context, arg DecideParams) error {
+	_, err := q.db.Exec(ctx, decide,
+		arg.Price,
+		arg.IsTaken,
+		arg.Reason,
+		arg.By,
+	)
+	return err
 }
 
 const discardReceipt = `-- name: DiscardReceipt :exec
@@ -375,6 +408,124 @@ func (q *Queries) ListLicenses(ctx context.Context, supplier int64) ([]ListLicen
 			&i.ExpiresOn,
 			&i.IsExpired,
 			&i.IsRetired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaid = `-- name: ListPaid :many
+select l.receipt_id, l.product_id, l.cost_net, ((l.qty + l.free_qty)::bigint * l.unit_factor)::bigint as qty from purchase.goods_receipt_line l
+where l.shop_id = $1::bigint and l.receipt_id = any ($2::bigint[]) and (l.qty > 0 or l.cost_net > 0)
+`
+
+type ListPaidParams struct {
+	Shop     int64
+	Receipts []int64
+}
+
+type ListPaidRow struct {
+	ReceiptID int64
+	ProductID int64
+	CostNet   *int64
+	Qty       int64
+}
+
+// What each line of these receipts cost with what came free, in the base unit. cost_net null: not known. What only came free
+// has no cost to compare a price with.
+func (q *Queries) ListPaid(ctx context.Context, arg ListPaidParams) ([]ListPaidRow, error) {
+	rows, err := q.db.Query(ctx, listPaid, arg.Shop, arg.Receipts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPaidRow
+	for rows.Next() {
+		var i ListPaidRow
+		if err := rows.Scan(
+			&i.ReceiptID,
+			&i.ProductID,
+			&i.CostNet,
+			&i.Qty,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProposals = `-- name: ListProposals :many
+select p.id, p.receipt_id, p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, p.created_by, p.updated_by, r.receipt_no::text as receipt_no, r.confirmed_at
+from purchase.goods_receipt_price p join purchase.goods_receipt r on r.shop_id = p.shop_id and r.id = p.receipt_id
+where p.shop_id = $1::bigint and p.outcome = 'proposed' and ($2::bigint is null or p.id = $2::bigint)
+  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and ($3::bigint is null or (r.confirmed_at, p.id) < (select b.confirmed_at, $3::bigint from purchase.goods_receipt_price x
+    join purchase.goods_receipt b on b.shop_id = x.shop_id and b.id = x.receipt_id where x.shop_id = $1::bigint and x.id = $3::bigint))
+order by r.confirmed_at desc, p.id desc limit $4::integer
+`
+
+type ListProposalsParams struct {
+	Shop   int64
+	One    *int64
+	Before *int64
+	Most   int32
+}
+
+type ListProposalsRow struct {
+	ID          int64
+	ReceiptID   int64
+	ProductID   int64
+	UnitID      int64
+	UnitName    string
+	UnitFactor  int32
+	BaseUnit    string
+	SeenSatang  *int64
+	PriceSatang int64
+	CreatedBy   int64
+	UpdatedBy   int64
+	ReceiptNo   string
+	ConfirmedAt pgtype.Timestamptz
+}
+
+// New prices of confirmed receipts that nobody decided about, those of the receipt confirmed last first. before: the last one
+// of the page before, decided meanwhile or not. one: only that one.
+func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([]ListProposalsRow, error) {
+	rows, err := q.db.Query(ctx, listProposals,
+		arg.Shop,
+		arg.One,
+		arg.Before,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProposalsRow
+	for rows.Next() {
+		var i ListProposalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceiptID,
+			&i.ProductID,
+			&i.UnitID,
+			&i.UnitName,
+			&i.UnitFactor,
+			&i.BaseUnit,
+			&i.SeenSatang,
+			&i.PriceSatang,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.ReceiptNo,
+			&i.ConfirmedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -685,6 +836,45 @@ select from purchase.supplier s where s.id = $1 for no key update
 func (q *Queries) LockSupplier(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockSupplier, id)
 	return err
+}
+
+const productOfProposal = `-- name: ProductOfProposal :one
+select p.product_id from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.id = $2 and p.outcome = 'proposed'
+`
+
+type ProductOfProposalParams struct {
+	Shop int64
+	ID   int64
+}
+
+// Also of one that somebody decided about.
+func (q *Queries) ProductOfProposal(ctx context.Context, arg ProductOfProposalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, productOfProposal, arg.Shop, arg.ID)
+	var product_id int64
+	err := row.Scan(&product_id)
+	return product_id, err
+}
+
+const readDecision = `-- name: ReadDecision :one
+select d.is_taken, d.reason, d.created_by from purchase.goods_receipt_price_decision d where d.shop_id = $1::bigint and d.price_id = $2
+`
+
+type ReadDecisionParams struct {
+	Shop  int64
+	Price int64
+}
+
+type ReadDecisionRow struct {
+	IsTaken   bool
+	Reason    *string
+	CreatedBy int64
+}
+
+func (q *Queries) ReadDecision(ctx context.Context, arg ReadDecisionParams) (ReadDecisionRow, error) {
+	row := q.db.QueryRow(ctx, readDecision, arg.Shop, arg.Price)
+	var i ReadDecisionRow
+	err := row.Scan(&i.IsTaken, &i.Reason, &i.CreatedBy)
+	return i, err
 }
 
 const readReceipt = `-- name: ReadReceipt :one

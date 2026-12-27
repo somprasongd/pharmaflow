@@ -25,4 +25,6 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseExpired},
 	{Kind: "receipt.lot_incomplete", Title: "ใบรับที่ยังขาดเลข Lot หรือวันหมดอายุ", OpenAt: "/stock/receipts?lotIncomplete=true",
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLotIncomplete},
+	{Kind: "receipt.price_proposed", Title: "ราคาขายใหม่จากใบรับที่รอรับหรือไม่รับ", OpenAt: "/stock/price-proposals", // the page comes with #274
+		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
 }

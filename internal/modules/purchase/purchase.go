@@ -38,6 +38,9 @@ const (
 	receiptConfirmed = "goods_receipt.confirmed"
 	receiptAccepted  = "goods_receipt.accepted"
 	receiptTold      = "goods_receipt.told_cost"
+
+	priceTaken    = "price_proposal.taken"
+	priceDeclined = "price_proposal.declined"
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
@@ -56,6 +59,9 @@ var Sentences = map[string]string{
 	receiptConfirmed: "ยืนยันใบรับ",
 	receiptAccepted:  "ยืนยันบรรทัดที่ผิดปกติในร่างใบรับ",
 	receiptTold:      "ยืนยันใบรับไม่ได้ และได้รู้ผลตรวจทุน",
+
+	priceTaken:    "รับราคาขายที่เสนอจากใบรับ",
+	priceDeclined: "ไม่รับราคาขายที่เสนอจากใบรับ",
 }
 
 // LicenseStatus is what is known about the licences of a supplier on the Thai day of today.
