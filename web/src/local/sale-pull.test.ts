@@ -401,7 +401,7 @@ test('OFF-01/S87 what drugs are checked with is asked for after each set, with t
   expect([inSet(later), later.told.at(-1)!.drugPull, drugs.mock.calls.length]).toEqual(['v1', undefined, 2]) // nobody asked twice of a server that is down
 })
 test.each<[string, () => Promise<Response>, object]>([
-  ['no net', down, { is: 'no_answer' }], ['a page of something else', async () => new Response('<html>'), { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'sale_set_busy' }, 429), { is: 'no_answer' }],
+  ['no net', down, { is: 'no_answer' }], ['a page of something else', async () => new Response('<html>'), { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'sale_set_busy' }, 429), { is: 'no_answer' }], ['nobody signed in any more', async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
   ['a wrong answer', gives({ data: { conditions: 7 } }), { is: 'refused', because: 'wrong', where: '.data.conditions' }], ['another device', gives({ deviceId: 99 }), { is: 'refused', because: 'other_till' }],
 ])('OFF-01/S87 %s: the set to sell with is kept all the same, and the drugs of before stay', async (_, says, told) => {
   server.mockImplementation(async () => answer(sent(5)))
@@ -473,4 +473,52 @@ test('OFF-01/S86 OFF-01/S87 a device that was revoked between the two forgets bo
   await its.see(6, saved)
   await pause()
   expect(inSet(its)).toBeNull()
+})
+test('OFF-01/S87 while nobody is signed in the drugs are not asked for, and those of before stay', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  const its = tab()
+  await seeDrugs(its, 'v1', saved)
+  server.mockImplementation(async () => answer({ code: 'signed_out' }, 401))
+  online()
+  await its.see(5, { is: 'signed_out' })
+  await pause()
+  expect([inSet(its), drugs.mock.calls.length]).toEqual(['v1', 1])
+})
+test('OFF-01/S87 no room for the drugs: that is told, and the set to sell with is kept', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  const its = tab()
+  await seeDrugs(its, 'v1', saved)
+  const real = IDBObjectStore.prototype.put
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value) { return this.name === 'drugs' ? no('QuotaExceededError')() : real.call(this, value) })
+  server.mockImplementation(async () => answer(sent(6)))
+  drugs.mockImplementation(gives({ version: 'v2' }))
+  online()
+  await its.see(6, saved)
+  await seeDrugs(its, 'v1', { is: 'failed', because: 'no_room', error: 'QuotaExceededError' })
+})
+test('OFF-01/S55 a page that is closed while it waits does not leave the store open', async () => {
+  const late = waiting()
+  const its = tab()
+  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+  its.stop()
+  its.db.close()
+  late(answer(sent(5)))
+  const opened = openStore({ name: `p${last}` })
+  const store = saleStore(opened)
+  let read!: (kept: Kept) => void
+  const reads = vi.fn(() => new Promise<Kept>((done) => { read = done }))
+  const stop = keepSaleData({ store: { ...store, read: reads }, shopId: mine.shopId, tell: () => {}, wait: 0 })
+  await vi.waitFor(() => expect(reads).toHaveBeenCalled())
+  stop()
+  opened.db.close()
+  read({ is: 'ready', ...(sent(5) as never as SaleSet) })
+  await pause()
+  const early = openStore({ name: `p${last}` })
+  keepSaleData({ store: saleStore(early), shopId: mine.shopId, tell: () => {} })()
+  early.db.close()
+  await pause()
+  expect([its.db, opened.db, early.db].map((db) => db.isOpen())).toEqual([false, false, false])
+  expect([await store.asking(), opened.db.isOpen()]).toEqual([{ is: 'failed', because: 'storage', error: 'AbortError' }, false])
 })

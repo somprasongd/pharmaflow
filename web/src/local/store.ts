@@ -15,13 +15,15 @@ export const versions: readonly Record<string, string | null>[] = [
 export interface Failed { is: 'failed'; because: 'newer_page' | 'no_answer' | 'no_room' | 'storage'; error: string }
 
 /** Dexie opens a store of a newer version as it is, and puts back what that took out of it. An old page may not do that. */
-const onlyMine = {
+const onlyMine = (whenOpen: () => void) => ({
   open(name: string, version?: number) {
     if (!version) throw new DOMException('', 'VersionError')
-    return indexedDB.open(name, version)
+    const request = indexedDB.open(name, version)
+    request.addEventListener('success', () => setTimeout(whenOpen)) // after what Dexie does then
+    return request
   },
   databases: () => indexedDB.databases(),
-}
+})
 
 /** Of the error and of those in it: which one says what happened depends on where it happened. */
 function namesIn(e: unknown): string[] {
@@ -32,7 +34,8 @@ function namesIn(e: unknown): string[] {
 
 export function openStore({ name = 'pharmaflow', versions: all = versions, wait = 10_000 }: { name?: string; versions?: typeof versions; wait?: number } = {}) {
   // strict: what was kept is on the disk, also when the power goes. No cache: it shows what is not kept yet.
-  const db = new Dexie(name, { indexedDB: onlyMine, chromeTransactionDurability: 'strict', cache: 'disabled' })
+  // Dexie keeps a store that opens after it was closed, so that is closed once more.
+  const db: Dexie = new Dexie(name, { indexedDB: onlyMine(() => { if (db.hasBeenClosed()) db.close() }), chromeTransactionDurability: 'strict', cache: 'disabled' })
   for (const [i, tables] of all.entries()) db.version(i + 1).stores(tables)
   let isOld = false
   const listeners = new Set<() => void>()
@@ -46,6 +49,8 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
 
   async function open() {
     if (isOld) throw new DOMException('', 'VersionError')
+    // Whoever opened it is done with it. What still runs may not open it again, or nobody ever closes it.
+    if (db.hasBeenClosed()) throw new DOMException('', 'AbortError')
     let timer
     const tooLong = new Promise<never>((_, no) => { timer = setTimeout(() => no(new DOMException('', 'TimeoutError')), wait) })
     try { await Promise.race([db.open(), tooLong]) } finally { clearTimeout(timer) }

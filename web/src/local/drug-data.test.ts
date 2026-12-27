@@ -57,12 +57,21 @@ test.each<[string, number, string, number[], string[]]>([
   const its = here.ofTopic('madeup_topic', id)
   expect([its.checked, its.warnings.map((w) => w.ingredientId), its.gaps.map((g) => `${g.ingredientId} ${g.why}`)]).toEqual([checked, warned, gaps])
 })
+const nothing = (why: string, isConfirmed: boolean) => ({ checked: 'none', isConfirmed, warnings: [], gaps: [{ why, ingredientId: null }] })
 test('OFF-01/S88 a topic that is not here cannot be checked, and one of two warnings that fits is enough', () => {
-  expect(here.ofTopic('sham', 1)).toEqual({ checked: 'none', warnings: [], gaps: [{ why: 'no_topic', ingredientId: null }] })
+  expect(here.ofTopic('sham', 1)).toEqual(nothing('no_topic', true))
   const [topic] = data.allergyTopics
+  const empty = lookIn({ ...data, allergyTopics: [{ ...topic!, warnings: [] }] })
+  expect([1, 3, 5, 8].map((id) => empty.ofTopic('madeup_topic', id))).toEqual([true, true, false, true].map((is) => nothing('no_warnings', is)))
   const second = { ...topic!.warnings[0]!, code: 'WRN-90002', warnsAgainst: [{ ingredientId: 1, areas: ['eye'], isNamedInSource: true }] }
   const both = lookIn({ ...data, allergyTopics: [{ ...topic!, warnings: [...topic!.warnings, second] }] }).ofTopic('madeup_topic', 2)
   expect([both.checked, both.warnings.map((w) => w.warning.code)]).toEqual(['all', ['WRN-90002']])
+})
+
+test('OFF-01/S88 what no pharmacist confirmed still warns, and says so with the answer, as does the missing data of groups', () => {
+  const unsure = lookIn({ ...data, products: data.products.map((p) => ({ ...p, isChecked: false })) })
+  expect([here, unsure].map((all) => { const { checked, isConfirmed, warnings } = all.ofTopic('madeup_topic', 1); return [checked, isConfirmed, warnings.length, all.inProduct(1).isConfirmed] })).toEqual([['all', true, 1, true], ['all', false, 1, false]])
+  expect([here.ofTopic('madeup_topic', 99).isConfirmed, here.knowsGroupMembers, lookIn({ ...data, knowsGroupMembers: true }).knowsGroupMembers]).toEqual([false, false, true])
 })
 
 test.each<[string, string, number[], string[]]>([

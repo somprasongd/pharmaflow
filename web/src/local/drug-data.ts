@@ -68,39 +68,44 @@ export const codesOf = ({ ingredients, allergyTopics, conditions }: DrugData): K
 })
 
 /** not_here: the set to sell with has it and this one does not, so nothing of it can be checked. */
-export interface InProduct { known: IngredientsKnown | 'not_here'; ingredients: IngredientInSet[]; /** Null: not known. */ area: string | null; isChecked: boolean }
-/** no_sources: no document was read about it. other_area: the warnings are for other forms than this one. not_covered: a document says
+export interface InProduct { known: IngredientsKnown | 'not_here'; ingredients: IngredientInSet[]; /** Null: not known. */ area: string | null; /** By a pharmacist. False: it still counts, and the screen has to say that nobody checked it (docs/adr/0038-saving-a-drug-is-enough-to-sell-it.md). */ isConfirmed: boolean }
+/** no_warnings: there are none for this topic yet, against anything. no_sources: no document was read about it. other_area: the warnings are for other forms than this one. not_covered: a document says
  *  something that is not in the warnings yet. ingredientId null: about the product or the topic. */
-export interface NotLooked { why: 'not_here' | 'no_topic' | 'unknown' | 'partial' | 'no_sources' | 'area_unknown' | 'other_area' | 'not_covered'; ingredientId: number | null }
+export interface NotLooked { why: 'not_here' | 'no_topic' | 'no_warnings' | 'unknown' | 'partial' | 'no_sources' | 'area_unknown' | 'other_area' | 'not_covered'; ingredientId: number | null }
 export interface OfTopic {
   /** none: it cannot be checked. part: not all of it was. Only with all, and without a warning, nothing was found in the data that there is. */
   checked: 'all' | 'part' | 'none'
+  /** What is in the product, as in InProduct. Whether a warning is checked is in the warning. */
+  isConfirmed: boolean
   /** Those that count for this product, also when not all is checked. */
   warnings: { warning: AllergyWarning; ingredientId: number }[]
   gaps: NotLooked[]
 }
 
 /** To look things up. It says what the data has, and nothing of what somebody may be given. */
-export function lookIn({ products, ingredients, allergyTopics }: DrugData) {
+export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers }: DrugData) {
   const byId = new Map(ingredients.flatMap((i) => [i.id, ...i.mergedIds].map((each) => [each, i] as const)))
   const [its, topics] = [new Map(products.map((p) => [p.id, p])), new Map(allergyTopics.map((t) => [t.code, t]))]
 
   return {
+    /** False: for somebody who is allergic to an ingredient, nobody can tell whether another one crosses over. That cannot be checked. */
+    knowsGroupMembers,
     /** Also by the number of one that was merged into it. */
     ingredient: (ingredientId: number) => byId.get(ingredientId) ?? null,
 
     inProduct(productId: number): InProduct {
       const p = its.get(productId)
-      if (!p) return { known: 'not_here', ingredients: [], area: null, isChecked: false }
-      return { known: p.ingredientsKnown, ingredients: p.ingredientIds.map((each) => byId.get(each)!), area: p.area, isChecked: p.isChecked }
+      if (!p) return { known: 'not_here', ingredients: [], area: null, isConfirmed: false }
+      return { known: p.ingredientsKnown, ingredients: p.ingredientIds.map((each) => byId.get(each)!), area: p.area, isConfirmed: p.isChecked }
     },
 
     /** What the warnings of an allergy topic say of a product. The topic is what somebody is allergic to: never one that was guessed from an ingredient. */
     ofTopic(code: string, productId: number): OfTopic {
       const [p, about] = [its.get(productId), topics.get(code)]
-      const nothing = (why: NotLooked['why']): OfTopic => ({ checked: 'none', warnings: [], gaps: [{ why, ingredientId: null }] })
+      const nothing = (why: NotLooked['why']): OfTopic => ({ checked: 'none', isConfirmed: p?.isChecked === true, warnings: [], gaps: [{ why, ingredientId: null }] })
       if (!p) return nothing('not_here')
       if (!about) return nothing('no_topic')
+      if (!about.warnings.length) return nothing('no_warnings')
       if (p.ingredientsKnown === 'unknown') return nothing('unknown')
       const [warnings, gaps]: [OfTopic['warnings'], NotLooked[]] = [[], p.ingredientsKnown === 'partial' ? [{ why: 'partial', ingredientId: null }] : []]
       let isSome = false
@@ -114,7 +119,7 @@ export function lookIn({ products, ingredients, allergyTopics }: DrugData) {
         if (against.length && !counting.length) gaps.push({ why: 'other_area', ingredientId })
         if (about.notCoveredIngredientIds.includes(ingredientId)) gaps.push({ why: 'not_covered', ingredientId })
       }
-      return { checked: !gaps.length ? 'all' : isSome ? 'part' : 'none', warnings, gaps }
+      return { checked: !gaps.length ? 'all' : isSome ? 'part' : 'none', isConfirmed: p.isChecked, warnings, gaps }
     },
   }
 }
