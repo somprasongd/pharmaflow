@@ -148,11 +148,12 @@ update purchase.goods_receipt r set status = 'confirmed', vat_registered = sqlc.
 from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) returning r.receipt_no::text;
 
 -- name: ListReceipts :many
--- The newest first. before: the last one of the page before.
+-- The newest first. before: the last one of the page before. incomplete_lines: those of confirmed receipts, as stock.Incomplete says.
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = any (sqlc.arg(statuses)::text[]) and (sqlc.narg(before)::bigint is null or r.id < sqlc.narg(before)::bigint)
-  and (not sqlc.arg(lot_incomplete)::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id and (l.lot_no is null or l.exp_date is null)))
+  and (not sqlc.arg(lot_incomplete)::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
+    and case r.status when 'draft' then l.lot_no is null or l.exp_date is null else l.id = any (sqlc.arg(incomplete_lines)::bigint[]) end))
 order by r.id desc limit sqlc.arg(most)::integer;
 
 -- name: SameBills :many
@@ -198,10 +199,8 @@ order by t.id;
 -- name: Tell :exec
 insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit_costs), sqlc.arg(by)::bigint);
 
--- name: CountLotIncomplete :one
--- Receipts that are confirmed with a line without a lot number or a last day.
-select count(distinct l.receipt_id) from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
-where l.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and (l.lot_no is null or l.exp_date is null);
+-- name: CountReceiptsOf :one
+select count(distinct l.receipt_id) from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[]);
 
 -- name: ListProposals :many
 -- New prices of confirmed receipts that nobody decided about, those of the receipt confirmed last first. before: the last one
