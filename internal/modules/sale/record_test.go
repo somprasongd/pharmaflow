@@ -114,7 +114,12 @@ func pieces(product int64, qty int32, lots ...int32) Line {
 }
 
 func bill(no int, lines ...Line) Bill {
-	return Bill{No: fmt.Sprintf("RX-2569-12-A-%06d", no), SoldAt: time.Now().Format(time.RFC3339), Seller: new(int64(1)), RulesVersion: rulesVersion, Shop: Shop{Name: new("one"), LegalName: new("a")}, Total: sum(lines), Cash: &Cash{new(int64(1000)), new(int64(2000)), new(int64(1000))}, Lines: lines}
+	return Bill{No: fmt.Sprintf("RX-2569-12-A-%06d", no), SoldAt: time.Now().Format(time.RFC3339), Seller: new(int64(1)), RulesVersion: rulesVersion, Shop: Shop{Name: new("one"), LegalName: new("a")}, Total: sum(lines), Cash: paid(sum(lines)), Lines: lines}
+}
+
+// paid is that much in cash, out of 10 baht more.
+func paid(satang *int64) *Cash {
+	return &Cash{satang, new(*satang + 1000), new(int64(1000))}
 }
 
 // sum is what the bill of these lines comes to, or 10 baht without any.
@@ -240,7 +245,9 @@ func TestBillThatCannotBeRight(t *testing.T) {
 		b := bill(no, pieces(1, 1))
 		b.Shop.Name = new("one\x00") // so the shop is another one too
 		if one.change(&b); b.Total != nil {
-			b.Total = sum(b.Lines)
+			if b.Total = sum(b.Lines); b.Cash != nil && b.Cash.Amount != nil {
+				b.Cash = paid(b.Total)
+			}
 		}
 		got := s.record(t, till, byte(no), b)
 		mine := fmt.Sprintf("where s.event_id = '%02x000000-0000-0000-0000-000000000000'", no)

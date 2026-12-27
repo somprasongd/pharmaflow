@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	rulesVersion      = 5    // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 6    // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
@@ -22,6 +22,12 @@ const (
 func said(b Bill, costs []string) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
+	if c := b.Cash; c != nil && c.Amount != nil {
+		add(b.Total != nil && *c.Amount != *b.Total, 0, PaidOther)
+		isUnknown := c.Tendered == nil || c.Change == nil
+		add(isUnknown, 0, ChangeUnknown)
+		add(!isUnknown && (*c.Tendered < 0 || *c.Change < 0 || *c.Tendered-*c.Change != *c.Amount), 0, ChangeOther)
+	}
 	for i, l := range b.Lines {
 		add(l.Override != nil, i+1, PriceSet)
 		add(l.From == catalog.FromMember, i+1, MemberPrice)
@@ -110,19 +116,18 @@ func ofPrices(b Bill, then org.Then, units []catalog.Unit, prices map[int64]cata
 		}
 		add(is, line, why)
 	}
-	for i, l := range out.lines {
+	lines, asks := told(priced, out, is)
+	for i, l := range lines {
 		of := b.Lines[i]
 		if l.total == nil {
 			add(!hasWhy[i], i+1, l.why)
 			continue
 		}
 		differs(of.Total != nil && (*of.Total != *l.total || of.From != l.from || !reflect.DeepEqual(of.Normal, l.normal.Total)), i+1, LineOther)
-		if out.total != nil {
-			differs(amount(of.Discount) != amount(l.share), i+1, DiscountOther)
-			add(isBelow(l.total, l.share, costs[i]), i+1, BelowCost)
-		}
+		differs(out.total != nil && amount(of.Discount) != amount(l.share), i+1, DiscountOther)
+		add(isBelow(l.total, l.share, costs[i]), i+1, BelowCost)
 	}
-	for _, a := range out.asks {
+	for _, a := range asks {
 		add(true, a.line, a.why)
 	}
 	switch {

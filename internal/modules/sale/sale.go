@@ -114,9 +114,12 @@ const (
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides
 // these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve. Of a
-// bill with SoldAtWrong only the first four are looked for.
+// bill with SoldAtWrong only the first seven are looked for.
 const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
+	PaidOther      = "paid_other"       // the cash that pays for it is not the total that it says
+	ChangeOther    = "change_other"     // what the buyer gave without the change is not that cash, or one of the two is below 0
+	ChangeUnknown  = "change_unknown"   // it does not say both, so nobody can tell
 	PriceSet       = "price_set"        // somebody set a price for the line
 	MemberPrice    = "member_price"     // it says that a member bought it, and no bill says who
 	BelowCost      = "below_cost"       // after the discounts. Not there when a part of the cost is not known. Only for who may see costs
@@ -124,13 +127,13 @@ const (
 	LineOther      = "line_total_other" // the line comes to another amount, before or after somebody set a price, or its price is another one
 	DiscountOther  = "discount_other"   // its part of the discount of the bill is another one
 	AmountByRules  = "amount_by_rules"  // in place of the three above for a bill with RulesOther: perhaps only the rules differ
-	NoTotal        = "no_total"         // the server cannot say what the bill comes to. The lines say why
+	NoTotal        = "no_total"         // the server cannot say what the bill comes to, nor whether its discount in satang is over a ceiling. The lines say why
 	ProductChanged = "product_changed"  // somebody saved the product since, so the server cannot say what the line comes to
 	TopicChanged   = "topic_changed"    // the same, because the shop opened or closed a discount for drugs since
 	ShopOther      = "shop_other"       // the shop or its legal entity was not as the bill says
 	VATOther       = "vat_other"        // the same for VAT
 	ShopChanged    = "shop_changed"     // somebody saved one of the two since, so nobody can tell
-	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first four. The log has the cause
+	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
 )
 
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.

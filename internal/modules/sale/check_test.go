@@ -64,6 +64,7 @@ func off(b Bill, satang int64, parts ...int64) Bill {
 		b.Lines[i].Discount = new(part)
 	}
 	b.Total = sum(b.Lines)
+	b.Cash = paid(b.Total)
 	return b
 }
 
@@ -93,7 +94,14 @@ func TestBillThatIsNotWhatItCosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	by := func(seller int64) func(*Bill) { return func(b *Bill) { b.Seller = &seller } }
-	total := func(satang int64) func(*Bill) { return func(b *Bill) { b.Total = &satang } }
+	total := func(satang int64) func(*Bill) { return func(b *Bill) { b.Total, b.Cash = &satang, paid(&satang) } }
+	cash := func(amount, tendered, change *int64) func(*Bill) {
+		return func(b *Bill) { b.Cash = &Cash{amount, tendered, change} }
+	}
+	n := func(satang int64) *int64 { return &satang }
+	half := func(b *Bill) {
+		b.Seller, b.Discount = new(int64(3)), &Discount{Share: new(int32(5000)), By: new(int64(3))}
+	}
 	at := func(when string) func(*Bill) { return func(b *Bill) { b.SoldAt = when } }
 	member, normal, factor := soaps(1, 1000), soaps(1, 1000), soaps(1, 1000)
 	member.From, normal.Normal, factor.Factor = catalog.FromMember, new(int64(900)), 2
@@ -126,12 +134,24 @@ func TestBillThatIsNotWhatItCosts(t *testing.T) {
 		{"BIL-01/S30 an assistant", with(off(sold(soaps(1, 1000)), 1, 1), by(3)), "1:over_ceiling 0:over_ceiling "},
 		{"BIL-01/S30 somebody who was saved since", with(off(sold(soaps(1, 1000)), 1, 1), by(5)), "1:over_ceiling 0:over_ceiling "},
 		{"BIL-01/S30 nobody", with(off(sold(soaps(1, 1000)), 1, 1), by(99)), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 an assistant, with a line that nobody can price", with(sold(soaps(1, 1000), stranger), half), "2:unit_other 1:over_ceiling 0:no_total "},
+		{"BIL-01/S30 so with a price that somebody set", with(sold(set(soaps(1, 1000), 1), stranger), by(3)), "2:unit_other 1:price_set 1:over_ceiling 0:no_total "},
+		{"BIL-01/S30 an amount for all of it may be for the other line", with(sold(soaps(1, 1000), stranger), func(b *Bill) { half(b); b.Discount.Share, b.Discount.Satang = nil, n(500) }), "2:unit_other 0:no_total "},
+		{"BIL-01/S30 a pharmacist under the ceiling, with such a line", with(sold(set(soaps(1, 1000), 900), stranger), by(4)), "2:unit_other 1:price_set 0:no_total "},
+		{"BIL-01/S30 a price, with a discount that is too large", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share, b.Discount.Satang = nil, n(5000) }), "1:price_set 1:over_ceiling 0:discount_too_large "},
+		{"BIL-01/S30 a price, with a discount that is none", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share = nil }), "1:price_set 1:over_ceiling 0:wrong_input "},
+		{"BIL-01/S34 paid with just that", with(sold(box()), cash(n(1000), n(1000), n(0))), ""},
+		{"BIL-01/S34 a satang less than the bill", with(sold(box()), cash(n(999), n(1000), n(1))), "0:paid_other "},
+		{"BIL-01/S34 too much change", with(sold(box()), cash(n(1000), n(2000), n(1001))), "0:change_other "},
+		{"BIL-01/S34 less than nothing", with(sold(box()), cash(n(1000), n(500), n(-500))), "0:change_other "},
+		{"BIL-01/S34 nobody knows the change", with(sold(box()), cash(n(1000), n(2000), nil)), "0:change_unknown "},
+		{"BIL-01/S34 whatever the time was", with(with(sold(box()), cash(n(1), n(1), n(0))), at("x")), "0:sold_at_wrong 0:paid_other "},
 		{"BIL-01/S32 another shop", with(sold(box()), func(b *Bill) { b.Shop.TaxID = new("0999999999999") }), "0:shop_other "},
 		{"BIL-01/S32 another VAT", with(sold(box()), func(b *Bill) { b.Shop.VATRegistered, b.Shop.VATRate = new(true), new(int32(700)) }), "0:vat_other "},
 	} {
 		equal(t, one.what, s.reasons(t, byte(i+1), one.bill), one.want)
 	}
-	equal(t, "BIL-01/S27 every one is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) - count(c)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "24 0")
+	equal(t, "BIL-01/S27 every one is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) - count(c)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "36 0")
 
 	first := s.record(t, till, 1, sold(box(), pieces(1, 4), soaps(2, 800), soaps(1, 800)))
 	if err := dbtest.Exec(t, s.pool, `update catalog.product set updated_at = '2026-06-02Z' where id = 1; update org.shop set updated_at = '2026-06-02Z' where id = 1`); err != nil {
@@ -157,6 +177,8 @@ func TestBelowCost(t *testing.T) {
 	}
 	s.receive(t, 1, 2, 10, nil, new(int64(9990))) // 9.99 baht for each
 	s.receive(t, 2, 1, 1, nil, new(int64(1001)))
+	stranger := pieces(1, 1)
+	stranger.Unit = 3
 	for i, one := range []struct {
 		what  string
 		bill  Bill
@@ -166,8 +188,9 @@ func TestBelowCost(t *testing.T) {
 		{"at a satang more", sold(soaps(1, 1000)), "", nil},
 		{"after a discount", off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2), "", []int32{1, 2}},
 		{"by a price that somebody set", sold(soaps(1, 1000), set(soaps(1, 1000), 998)), "2:price_set ", []int32{2}},
-		{"the device says it is more", with(off(sold(soaps(1, 1000)), 4), func(b *Bill) { b.Total = new(int64(996)) }), "1:discount_other ", []int32{1}},
+		{"the device says it is more", with(off(sold(soaps(1, 1000)), 4), func(b *Bill) { b.Total, b.Cash = new(int64(996)), paid(new(int64(996))) }), "1:discount_other ", []int32{1}},
 		{"a part has no known cost", sold(set(pieces(1, 2), 1)), "1:price_set 1:no_discount 0:no_total ", nil},
+		{"with a line that nobody can price, and no total of the device", with(sold(set(soaps(1, 1000), 998), stranger), func(b *Bill) { b.Lines[0].Total = nil }), "1:total_unknown 2:unit_other 1:price_set 0:no_total ", []int32{1}},
 	} {
 		var is Recorded
 		got := s.reasons(t, byte(i+1), one.bill)
@@ -179,8 +202,8 @@ func TestBelowCost(t *testing.T) {
 	}
 	low := off(sold(soaps(1, 1000)), 4, 4)
 	low.No = "RX-2569-12-A-000099"
-	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":11,"checks":0}`)
-	equal(t, "BIL-01/S31 and it is kept", s.rows(t, "select why from sale.sale_check where sale_id = 11"), BelowCost)
+	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":13,"checks":0}`)
+	equal(t, "BIL-01/S31 and it is kept", s.rows(t, "select why from sale.sale_check where sale_id = 13"), BelowCost)
 }
 
 func TestCompareThatFails(t *testing.T) {
