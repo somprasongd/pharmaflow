@@ -23,13 +23,13 @@ const (
 // that only who edits products needs. page is the number of the last product before it,
 // and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, NameWords: []string{}, Strengths: []string{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, NameWords: []string{}, Strengths: []string{}, Numbers: []string{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
 	var wrong []problem.Field
 	if typed, ok := org.Detail(p.Q, 100); !ok || typed == nil && p.Q != nil && strings.TrimSpace(*p.Q) != "" { // only a dash
 		wrong = append(wrong, problem.Field{Name: "q", Message: "พิมพ์คำค้นที่มีตัวอักษรหรือตัวเลข ไม่เกิน 100 ตัวอักษร"})
 	} else if typed != nil {
 		ask.Typed, ask.Words = *typed, words(*typed)
-		ask.Strengths, ask.Names = strengths(*typed)
+		ask.Strengths, ask.Numbers, ask.Names = strengths(*typed)
 		if ask.NameWords = words(ask.Names); ask.Names == "" {
 			ask.Names = strings.ToLower(*typed) // only a strength, and every name begins with nothing
 		}

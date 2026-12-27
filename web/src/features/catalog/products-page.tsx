@@ -92,7 +92,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
     <Page title={title}>
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
-        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
+        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา ความแรง หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={(next) => filter({ kind: next })} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => filter({ status: next as Filters['status'] })} />
       </div>

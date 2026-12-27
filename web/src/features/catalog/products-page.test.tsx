@@ -132,6 +132,11 @@ test('PRD-01/S17 one search after a pause, and a late answer does not come over 
   expect([search().getAttribute('aria-invalid'), text().includes('ค้นได้ครั้งละไม่เกิน 10 คำ')]).toEqual(['true', true])
 })
 
+test('PRD-01/S42 the search says that it also takes a strength', async () => {
+  await open()
+  expect(search().labels?.[0]?.textContent).toContain('ความแรง')
+})
+
 test('PRD-01/S18 filters ask the server, and more pages come after what is there', async () => {
   products = [made(1), made(2), made(3)]
   pageSize = 2

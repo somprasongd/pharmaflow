@@ -72,7 +72,8 @@ select exists (select from catalog.product p where p.id = sqlc.arg(id));
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 -- begins with what was typed come first. strengths: patterns of those in what was typed, and names the rest of it. Who has
 -- them all somewhere in the strength or the names is found by the rest, and comes before one that only has the same
--- digits in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
+-- digits in its name. A product whose strength nobody said may be the one, so it comes there too, when a unit was typed
+-- and the numbers without one are in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
 -- about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
@@ -88,7 +89,9 @@ with x as not materialized (
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
-    or (cardinality(sqlc.arg(strengths)::text[]) > 0 and (cardinality(sqlc.arg(name_words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(name_words)::text[]))) and not x.is_other_strength)
+    or (cardinality(sqlc.arg(strengths)::text[]) > 0 and (cardinality(sqlc.arg(name_words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(name_words)::text[])))
+      and (not x.is_other_strength or (x.strength_text is null and cardinality(sqlc.arg(name_words)::text[]) > 0 and cardinality(sqlc.arg(numbers)::text[]) < cardinality(sqlc.arg(strengths)::text[])
+        and concat_ws(e'\n', x.trade_name, x.name_th, x.generic_name) ~* all (sqlc.arg(numbers)::text[]))))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
       where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)

@@ -695,15 +695,17 @@ with x as not materialized (
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (cardinality($7::text[]) = 0 or x.id in (select catalog.find_products($7::text[]))
-    or (cardinality($1::text[]) > 0 and (cardinality($8::text[]) = 0 or x.id in (select catalog.find_products($8::text[]))) and not x.is_other_strength)
+    or (cardinality($1::text[]) > 0 and (cardinality($8::text[]) = 0 or x.id in (select catalog.find_products($8::text[])))
+      and (not x.is_other_strength or (x.strength_text is null and cardinality($8::text[]) > 0 and cardinality($9::text[]) < cardinality($1::text[])
+        and concat_ws(e'\n', x.trade_name, x.name_th, x.generic_name) ~* all ($9::text[]))))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
       where b.gtin = catalog.gtin(replace($2::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not ($4::boolean and x.is_checked)
-  and ($9::text is null or x.kind = $9::text)
-  and case $10::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+  and ($10::text is null or x.kind = $10::text)
+  and case $11::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($11::bigint is null or (x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id) > (select coalesce($12::integer, a.place), a.is_other_strength, a.later, lower(a.trade_name), a.id from x a where a.id = $11::bigint))
-order by x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id limit $13::integer
+  and ($12::bigint is null or (x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id) > (select coalesce($13::integer, a.place), a.is_other_strength, a.later, lower(a.trade_name), a.id from x a where a.id = $12::bigint))
+order by x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id limit $14::integer
 `
 
 type ListProductsParams struct {
@@ -715,6 +717,7 @@ type ListProductsParams struct {
 	Shop       int64
 	Words      []string
 	NameWords  []string
+	Numbers    []string
 	Kind       *string
 	Status     string
 	After      *int64
@@ -740,7 +743,8 @@ type ListProductsRow struct {
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 // begins with what was typed come first. strengths: patterns of those in what was typed, and names the rest of it. Who has
 // them all somewhere in the strength or the names is found by the rest, and comes before one that only has the same
-// digits in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
+// digits in its name. A product whose strength nobody said may be the one, so it comes there too, when a unit was typed
+// and the numbers without one are in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
 // about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
@@ -753,6 +757,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.Shop,
 		arg.Words,
 		arg.NameWords,
+		arg.Numbers,
 		arg.Kind,
 		arg.Status,
 		arg.After,
