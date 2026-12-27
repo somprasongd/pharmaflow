@@ -1,5 +1,6 @@
 // What the gates before payment read and say (docs/design/02-flows-rules.md section 1). Every fact may be missing, as the
 // data comes from a store in the browser. What nobody knows never counts as fine.
+import type { Answers, Gap, KnownCodes } from '../history/answers'
 import type { BillToTake, PickedLot } from '../lots/take-lots'
 import type { BillToPrice, LineInBill } from '../price/bill-discount'
 import type { ProductToPrice } from '../price/line-price'
@@ -31,8 +32,14 @@ export interface SaleBill {
   id: string
   rulesVersion: number
   sellerId: number
-  /** Who gets the drug. null: nobody said. */
+  /** Who takes the drug, for the label. null: nobody said. */
   receiver: string | null
+  /** Who buys it, when that is somebody else. null: nobody said. */
+  buyer: string | null
+  /** null: nobody said, which is taken as for oneself. */
+  isForAnother: boolean | null
+  /** Of who takes the drug. They are here for the gates and for an approval. A bill that is kept or sent must not have them (ADR 0039). */
+  answers: Answers
   isMember: boolean
   discount: BillToPrice['discount']
   lines: readonly SaleLine[]
@@ -58,6 +65,8 @@ export interface SaleFacts extends Pick<BillToTake, 'lots' | 'today'>, Pick<Bill
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
+  /** Missing: this device knows none yet (issue 340), so no code in an answer can be checked. */
+  codes?: KnownCodes | null | undefined
 }
 
 /** seller: whoever sells puts it right. pharmacist: one in charge of this shop, on duty here. nobody: it cannot be skipped. */
@@ -70,6 +79,8 @@ export interface Finding extends Told {
   gate: number | null
   /** Which ones, from 0. Empty: the whole bill. */
   lines: number[]
+  /** Which answers are missing, for the one finding that is about them. */
+  gaps?: readonly Gap[]
 }
 
 /** by null: it is only told. */

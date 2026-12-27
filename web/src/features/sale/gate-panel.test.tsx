@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { nothingAsked, topics } from '@pharmaflow/rules'
 import { act } from 'react'
 import { expect, test, vi } from 'vitest'
-import { addProduct, newCart, removeLine, sellAs, setBillDiscount, setPrice, type Around, type Cart } from '@/local/cart'
+import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, press, scan } from '@/ui/testing'
@@ -38,7 +39,8 @@ test('POS-02/S52 everything that stops the bill is there at once, in words: what
 })
 test('POS-02/S52 only what the rules take an approval for waits for somebody, and once approved it does not', async () => {
   const around = shopWith({ isShiftOpen: false, person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] })
-  const cart = setPrice(sellAs(manyLines, around), around, 1, { price: 5_000 }).cart
+  // Asked everything: what was not asked is POS-05/S3.
+  const cart = { ...setPrice(sellAs(manyLines, around), around, 1, { price: 5_000 }).cart, answers: { ...nothingAsked, ...Object.fromEntries(topics.map((topic) => [topic, { is: 'none' }])), age: { is: 'yes' as const, years: 30, months: null } } }
   const { checked, stops } = checkCart(cart, around)
   const approved = checkCart(cart, around, [{ seal: checked.seal!, staffId: 3, gates: checked.findings.map((f) => f.gate!) }])
   const released = stops.filter((s) => !approved.stops.some((left) => JSON.stringify(left) === JSON.stringify(s)))
@@ -310,4 +312,28 @@ test('POS-02/S63 what somebody else gave is said with its line and its amounts',
   await show(checkCart(sellAs(setBillDiscount(setPrice(cart, shop, 2, { off: 5_000 }).cart, shop, { satang: 9_000_000 }).cart, helper), helper))
   await click(button('ดูผลใหม่')!)
   expect(under('ข้อมูลเปลี่ยน 3 ข้อ')).toMatch(/ลด 50\.00 ทั้งบรรทัด · ปกติ 900\.00 · บิลนี้ 850\.00.*ลด 90,000\.00$|ลด 90,000\.00รับทราบ/)
+})
+
+test('POS-05/S10 what was not asked and a missing name are in words that say what to do, without the answers', async () => {
+  const now = shopWith({ lots: [lot(21, 2)] })
+  const bought = setNames(cartOf(now, [[2, 1]]), now, { receiver: 'ชื่อสมมติที่ไม่ต้องแสดง', buyer: ' ', isForAnother: true }).cart
+  const words = setAnswer(setAnswer(setAnswer(bought, now, 'g6pd', { is: 'none' }).cart, now, 'medicines', { is: 'unknown' }).cart, now, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติที่ไม่ต้องแสดง' }] }).cart
+  const result = checkCart(words, now)
+  const { show } = await open(result)
+  const history = /ซักประวัติยังไม่ครบ.*?Demo Drug A \(สมมติ\) 1 ชิ้นยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นมไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา/
+  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?คนขายทำได้`))
+  expect(under('เตือน 1 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
+  expect(['ไม่ต้องแสดง', 'ปลอดภัย', 'G6PD'].filter((word) => text()?.includes(word))).toEqual([])
+
+  await show(checkCart(words, now, [{ seal: result.checked.seal!, staffId: 2, gates: [8] }]))
+  await click(button('ดูผลใหม่')!)
+  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}รับทราบแล้ว`))
+  await show(checkCart(setNames(words, now, { receiver: null, buyer: null, isForAnother: null }).cart, now))
+  await click(button('ดูผลใหม่')!)
+  expect(under('เตือน 1 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
+})
+test('POS-05/S10 with herbs alone it says what was not asked, and that nobody has to press anything', async () => {
+  const now = shopWith({ goods: [thing(5, { kind: 'herbal' })], lots: [lot(51, 5)] })
+  await open(checkCart(cartOf(now, [[5, 1]]), now))
+  expect(under('ตรวจไม่ได้')).toMatch(/ซักประวัติยังไม่ครบ.*ยังไม่ได้ถาม: อายุ · แพ้ยา.*ทางไปต่อ: ถามคนใช้ยาหรือคนที่มาซื้อแทนไม่ต้องรับทราบ/)
 })

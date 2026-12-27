@@ -1,7 +1,8 @@
-import { priceLines, takeLots, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots } from '@pharmaflow/rules'
+import { isAnswer, nothingAsked, priceLines, takeLots, topics, type Answer, type Answers, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
+// It also has names and answers about health (test/scenarios/POS-05.md), so it never goes into a log or an error.
 
 export interface UnitForSale { id: number; name: string; factor: number; retiredAt: number | null; prices: readonly ShopPrice[] }
 /** cost: only on a device that may have it. It never gets into the cart. */
@@ -12,6 +13,8 @@ type OfThePerson = 'seesCost' | 'ceiling' | 'sellerPinAt'
 export interface Around extends Omit<SaleFacts, OfThePerson> {
   products: ReadonlyMap<number, ProductForSale>
   person: Pick<SaleFacts, OfThePerson> & { id: number }
+  /** For how many hours after the last change of a bill its answers stay, 24 at most. Not known, or no such number: 24. */
+  answersHours?: number | null
 }
 
 /** price: for one of the unit. share: hundredths of a percent. off: satang for the whole line. */
@@ -52,10 +55,20 @@ export interface Cart {
   lines: readonly CartLine[]
   discount: Given<BillDiscount> | null
   seen: readonly Seen[]
+  /** Who takes the drug, and who buys it when that is somebody else. They stay when the answers go. */
+  receiver: string | null
+  buyer: string | null
+  isForAnother: boolean | null
+  /** Of who takes the drug. */
+  answers: Answers
+  /** When somebody last changed the bill or an answer. null: not known. */
+  changedAt: number | null
+  /** They were too old and went, or they and the names went with the last product, and nobody has asked since. The screen has to say it. */
+  areAnswersCleared: boolean
 }
 
 /** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another. */
-export type Refusal = 'not_the_seller' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'changed_again'
+export type Refusal = 'not_the_seller' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */
 export type Cleared = { key: number; what: Clears; was: CartLine[Clears] } | { key: null; what: 'discount'; was: Cart['discount'] }
@@ -73,22 +86,52 @@ const has = (how: object, name: string, least: number, most?: number) => Object.
 export const isLineDiscount = (how: unknown) => isObject(how) && (has(how, 'price', 1) || has(how, 'share', 1, 9999) || has(how, 'off', 1))
 export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'satang', 1) || has(how, 'share', 1, 10_000))
 
-export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [] })
+/** A bill of which nobody was asked anything, as one that was kept before there were answers. */
+export const notAsked = { receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, changedAt: null, areAnswersCleared: false }
+export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name. */
 export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sellerId: person.id })
 
+const [hour, slip] = [3_600_000, 5 * 60_000]
+/** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
+export function withoutOldAnswers(cart: Cart, { at, answersHours }: Around): Cart {
+  if (topics.every((topic) => cart.answers[topic].is === 'not_asked')) return cart
+  const age = isWhole(at, 0) && cart.changedAt !== null ? at - cart.changedAt : NaN
+  const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour
+  return isNew ? cart : { ...cart, answers: nothingAsked, areAnswersCleared: true }
+}
+
+/** Every action goes through here. now: the cart to go on with, without answers that are too old, or a change would keep them. */
+function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
+  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
+  const d = act(withoutOldAnswers(cart, around))
+  return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...d.cart, changedAt: around.at } }
+}
+
+/** One of the topics of the history (docs/design/02-flows-rules.md section 1). A code that this device does not know is taken: the gates say so. */
+export function setAnswer<T extends Topic>(cart: Cart, around: Around, topic: T, answer: Answer<T>): Did {
+  return byTheSeller(cart, around, (now) => (topics.includes(topic) && isAnswer(topic, answer) ? did({ ...now, answers: { ...now.answers, [topic]: answer }, areAnswersCleared: now.areAnswersCleared && answer.is === 'not_asked' }) : refuse(now, 'answer_wrong')))
+}
+
+export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAnother }: Pick<Cart, 'receiver' | 'buyer' | 'isForAnother'>): Did {
+  const isRight = [receiver, buyer].every(isName) && isYesNo(isForAnother)
+  return byTheSeller(cart, around, (now) => (isRight ? did({ ...now, receiver, buyer, isForAnother }) : refuse(now, 'answer_wrong')))
+}
+export const isName = (x: unknown) => x === null || typeof x === 'string'
+export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
+
 /** The same again goes on its line, unless somebody gave a price or a lot there. */
 export function addProduct(cart: Cart, around: Around, productId: number, unitId: number, quantity = 1): Did {
-  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
-  if (!isQuantity(quantity)) return refuse(cart, 'quantity_wrong')
-  const now = better(cart, around)
-  const seen = seenWith(now, around, productId, unitId)
-  if (!seen) return refuse(cart, 'not_here')
-  const same = plainOf(cart, productId, unitId)
-  if (same) return setQuantity(cart, around, same.key, same.quantity + quantity)
-  const line: CartLine = { key: cart.nextKey, productId, unitId, quantity, given: null, picked: null, newLotExpiresOn: null }
-  return did({ ...cart, nextKey: cart.nextKey + 1, lines: [...cart.lines, line], seen })
+  return byTheSeller(cart, around, (now) => {
+    if (!isQuantity(quantity)) return refuse(now, 'quantity_wrong')
+    const seen = seenWith(better(now, around), around, productId, unitId)
+    if (!seen) return refuse(now, 'not_here')
+    const same = plainOf(now, productId, unitId)
+    if (same) return setQuantity(now, around, same.key, same.quantity + quantity)
+    const line: CartLine = { key: now.nextKey, productId, unitId, quantity, given: null, picked: null, newLotExpiresOn: null }
+    return did({ ...now, nextKey: now.nextKey + 1, lines: [...now.lines, line], seen })
+  })
 }
 
 /** A price for one stays, whatever the quantity (POS-02/S9). An amount off the line, lots and a box were for the old one. */
@@ -115,9 +158,17 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
   })
 }
 
+/** What comes into an empty bill may be for somebody else. */
+function withoutPerson(cart: Cart): Cart {
+  const { receiver, buyer, isForAnother, answers, areAnswersCleared } = cart
+  const wasAsked = [receiver, buyer, isForAnother].some((x) => x !== null) || topics.some((topic) => answers[topic].is !== 'not_asked')
+  return { ...cart, ...notAsked, areAnswersCleared: areAnswersCleared || wasAsked }
+}
+
 export function removeLine(cart: Cart, around: Around, key: number): Did {
-  return onLine(cart, around, key, (line, now) => {
-    const lines = now.lines.filter((l) => l !== line)
+  return onLine(cart, around, key, (line, its) => {
+    const lines = its.lines.filter((l) => l !== line)
+    const now = lines.length ? its : withoutPerson(its)
     return withoutAmount({ ...now, lines, seen: now.seen.filter((s) => lines.some((l) => l.productId === s.productId)) }, [])
   })
 }
@@ -137,9 +188,7 @@ export function setPrice(cart: Cart, around: Around, key: number, how: LineDisco
 }
 
 export function setBillDiscount(cart: Cart, around: Around, how: BillDiscount | null): Did {
-  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
-  if (how !== null && !isBillDiscount(how)) return refuse(cart, 'discount_wrong')
-  return did({ ...cart, discount: how && givenBy(cart, how) })
+  return byTheSeller(cart, around, (now) => (how !== null && !isBillDiscount(how) ? refuse(now, 'discount_wrong') : did({ ...now, discount: how && givenBy(now, how) })))
 }
 
 /** Lots that may not be sold are taken here too: the gates stop them and say why. */
@@ -170,10 +219,10 @@ const givenBy = <How>({ sellerId }: Cart, how: How): Given<How> => ({ how, by: s
 
 /** now: the cart to go on with. */
 function onLine(cart: Cart, around: Around, key: number, act: (line: CartLine, now: Cart) => Did): Did {
-  if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
-  const line = cart.lines.find((l) => l.key === key)
-  const d = line ? act(line, better(cart, around)) : refuse(cart, 'no_such_line')
-  return d.refused ? refuse(cart, d.refused) : d
+  return byTheSeller(cart, around, (now) => {
+    const line = now.lines.find((l) => l.key === key)
+    return line ? act(line, better(now, around)) : refuse(now, 'no_such_line')
+  })
 }
 
 function change(cart: Cart, line: CartLine, to: Partial<CartLine>, clears: Clears[] = [], isLess = false): Did {

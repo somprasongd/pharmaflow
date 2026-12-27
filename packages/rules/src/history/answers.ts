@@ -1,0 +1,50 @@
+// What the person who takes the drug answered (docs/design/02-flows-rules.md section 1, POS-05). What nobody asked, what that
+// person does not know, and what cannot be read never count as none.
+import { isObject, isWhole } from '../price/line-price'
+
+/** ingredientId: of this project. code: of drugref.warning_topic. group: a drug group. text: as it was said, when nothing fits. Nobody reads anything into it. */
+export type Named = { ingredientId: number } | { group: string } | { text: string }
+export type Condition = { code: string } | { text: string }
+/** months: beside the years, 0 to 11. null: only the years were said. */
+interface Yes { age: { years: number; months: number | null }; allergies: { these: readonly Named[] }; conditions: { these: readonly Condition[] }; g6pd: object; pregnancy: object; breastfeeding: object; medicines: { these: readonly Named[] } }
+export type Topic = keyof Yes
+/** unknown: asked, and that person does not know or does not say. Everybody has an age, so it is never none. */
+export type Answer<T extends Topic> = ({ is: 'yes' } & Yes[T]) | { is: T extends 'age' ? never : 'none' } | { is: 'unknown' } | { is: 'not_asked' }
+export type Answers = { readonly [T in Topic]: Answer<T> }
+
+export const topics: readonly Topic[] = ['age', 'allergies', 'conditions', 'g6pd', 'pregnancy', 'breastfeeding', 'medicines']
+const notAsked = { is: 'not_asked' } as const
+export const nothingAsked: Answers = { age: notAsked, allergies: notAsked, conditions: notAsked, g6pd: notAsked, pregnancy: notAsked, breastfeeding: notAsked, medicines: notAsked }
+
+/** What this device can look up. One that is not in it was not checked. */
+export interface KnownCodes { ingredients: ReadonlySet<number>; groups: ReadonlySet<string>; conditions: ReadonlySet<string> }
+/** unmatched: there is an answer, and something in it is only words or a code that this device does not know. */
+export interface Gap { topic: Topic; why: 'not_asked' | 'unknown' | 'unmatched' }
+
+type Raw = Record<string, unknown>
+const has = (x: unknown, ...fields: string[]): x is Raw => isObject(x) && Object.keys(x as Raw).length === fields.length && fields.every((f) => Object.hasOwn(x as Raw, f))
+export const isText = (x: unknown): x is string => typeof x === 'string' && /[^\s\p{C}]/u.test(x)
+const fields: Partial<Record<Topic, readonly string[]>> = { allergies: ['ingredientId', 'group', 'text'], conditions: ['code', 'text'], medicines: ['ingredientId', 'group', 'text'] }
+const isOneOf = (names: readonly string[], x: unknown) => names.some((f) => has(x, f) && (f === 'ingredientId' ? isWhole(x[f] as number, 1) : isText(x[f])))
+const isKnown = (all: unknown, code: unknown) => all instanceof Set && all.has(code)
+const isUpTo = (most: number, x: unknown) => isWhole(x as number, 0) && (x as number) <= most
+
+/** Right in all of its fields, and with no others. */
+export function isAnswer(topic: Topic, x: unknown): boolean {
+  const names = fields[topic]
+  if (has(x, 'is')) return x.is === 'unknown' || x.is === 'not_asked' || (x.is === 'none' && topic !== 'age') || (x.is === 'yes' && topic !== 'age' && !names)
+  if (topic === 'age') return has(x, 'is', 'years', 'months') && x.is === 'yes' && isUpTo(150, x.years) && (x.months === null || isUpTo(11, x.months))
+  return !!names && has(x, 'is', 'these') && x.is === 'yes' && Array.isArray(x.these) && x.these.length > 0 && Array.from(x.these, (each) => isOneOf(names, each)).every(Boolean)
+}
+
+/** What cannot be checked, and why. An older bill has no answers at all. */
+export function gapsOf(answers: Answers | null | undefined, codes: KnownCodes | null | undefined): Gap[] {
+  const fits = (each: Raw) => isKnown(codes?.ingredients, each.ingredientId) || isKnown(codes?.groups, each.group) || isKnown(codes?.conditions, each.code)
+  return topics.flatMap((topic): Gap[] => {
+    const its: unknown = (answers ?? nothingAsked)[topic] ?? notAsked
+    if (!isAnswer(topic, its)) return [{ topic, why: 'unknown' }]
+    const { is, these = [] } = its as { is: string; these?: readonly Raw[] }
+    if (is === 'not_asked' || is === 'unknown') return [{ topic, why: is }]
+    return these.every(fits) ? [] : [{ topic, why: 'unmatched' }]
+  })
+}
