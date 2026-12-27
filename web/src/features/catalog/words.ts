@@ -1,21 +1,10 @@
 import type { CannotSell, ProductIngredient, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import { kinds, legalClasses, type Options } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 
 export { countOf, inTime, loaded, problemOf, resultOf } from '@/ui/answers'
+export { kinds, legalClasses }
 
-type Options<Value extends string = string> = [value: Value, text: string][]
-
-/** docs/design/13-central-catalogue.md section 7. */
-export const kinds: Options = [
-  ['drug', 'ยา'], ['herbal', 'สมุนไพร'], ['medical_supply', 'เวชภัณฑ์และเครื่องมือแพทย์'], ['supplement', 'อาหารเสริม'],
-  ['food', 'อาหารและเครื่องดื่ม'], ['cosmetic', 'เครื่องสำอาง'], ['household', 'ของใช้ในบ้าน'], ['other', 'อื่น ๆ'],
-]
-/** The names in drugref.legal_class. A test compares them. */
-export const legalClasses: Options = [
-  ['general', 'ไม่เข้าข่ายยาอันตรายหรือยาควบคุมพิเศษ'], ['unknown', 'ต้องดูทะเบียนยา'], ['dangerous', 'ยาอันตราย'], ['special', 'ยาควบคุมพิเศษ'],
-  ['psychotropic4', 'วัตถุออกฤทธิ์ประเภท 4'], ['psychotropic3', 'วัตถุออกฤทธิ์ประเภท 3'], ['narcotic3', 'ยาเสพติดให้โทษประเภท 3'],
-  ['narcotic5', 'ยาเสพติดให้โทษประเภท 5'], ['psychotropic2', 'วัตถุออกฤทธิ์ประเภท 2'], ['narcotic2', 'ยาเสพติดให้โทษประเภท 2'],
-]
 export const statuses: Options<ProductStatus | ''> = [
   ['', 'ทั้งหมดที่สาขานี้มี'], ['can_sell', 'ขายได้'], ['cannot_sell', 'ยังขายไม่ได้'], ['suspended', 'ระงับขาย'], ['not_in_shop', 'สาขานี้ยังไม่ได้เปิดขาย'],
 ]
