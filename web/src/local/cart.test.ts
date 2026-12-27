@@ -107,8 +107,10 @@ test.each<[string, Shop, object[]]>([
   ['a class', { goods: [thing(1, { legalClass: 'dangerous' })] }, [{ what: 'product', field: 'legalClass', from: null, to: 'dangerous' }]],
   ['a topic', { drugBillDiscount: true }, [{ what: 'product', field: 'drugBillDiscount', from: false, to: true }]],
   ['the name of a unit', { goods: [renamed({ name: 'ห่อ' })] }, [{ what: 'unit', field: 'name', from: 'ชิ้น', to: 'ห่อ' }]],
-  ['the size of a unit', { goods: [renamed({ factor: 2 })] }, [{ what: 'unit', field: 'factor', from: 1, to: 2 }, { what: 'lots' }]],
-  ['a lot', { lots: [lot(11, 1, { sellable: 0 }), lot(12, 1), lot(21, 2)] }, [{ what: 'lots', from: { lines: [[{ lotId: 11 }]] }, to: { lines: [[{ lotId: 12 }]] } }]],
+  ['the size of a unit', { goods: [renamed({ factor: 2 })] }, [{ what: 'unit', field: 'factor', from: 1, to: 2 }]],
+  ['not enough any more', { lots: [lot(11, 1, { sellable: 1 })] }, [{ what: 'lots', from: { lines: [[{ lotId: 11 }]] }, to: { short: [{ lotId: null, missing: 1 }] } }]],
+  ['expired', { lots: [lot(11, 1, { expiresOn: '2026-06-14' })] }, [{ what: 'lots', to: { short: [{ missing: 2, expired: 100 }] } }]],
+  ['a lot without a day', { lots: [lot(12, 1, { expiresOn: null })] }, [{ what: 'lots', from: { lines: [[{ lotId: 11, expiresOn: '2027-01-31' }]] }, to: { lines: [[{ lotId: 12, expiresOn: null }]] } }]],
 ])('POS-02/S45 %s changed', (_, now, changes) => {
   const its = around(now)
   for (const cart of [cartOf([[1, 2]]), ok(addProduct(cartOf([[1, 1]]), its, 1, 1))]) {
@@ -117,6 +119,19 @@ test.each<[string, Shop, object[]]>([
     expect([seen.changes.length, seen.mayPay]).toEqual([changes.length, false])
     expect(checkCart(ok(acceptChanges(cart, its, seen.changes)), its).changes).toEqual([])
     expect(acceptChanges(cart, around({ ...now, goods: [thing(1, {}, [price(15_000)])] }), seen.changes)).toMatchObject({ cart, refused: 'changed_again' })
+  }
+})
+test('POS-02/S45 lots that the program chose may change without asking, and those that somebody picked may not', () => {
+  const [few, all] = [around({ lots: [lot(11, 1, { sellable: 1 }), lot(12, 1)] }), around({ lots: [lot(11, 1, { sellable: 0 }), lot(12, 1)] })]
+  for (const [its, lots] of [[few, [11, 12]], [all, [12]]] as const) {
+    const { changes, mayPay, checked } = checkCart(two, its)
+    expect([changes, mayPay, checked.taken?.lines?.[0]?.map((l) => l.lotId)]).toEqual([[], true, lots])
+  }
+  const none = around({ lots: [] })
+  for (const its of [shop, around({ lots: [lot(11, 1, { sellable: 1 })] })]) expect(checkCart(cartOf([[1, 2]], 2, none), its).changes).toEqual([]) // it was short before
+  const picked = ok(pickLots(two, shop, 1, [{ lotId: 11, quantity: 2 }]))
+  for (const its of [few, all, around({ lots: [lot(12, 1)] }), around({ lots: [lot(11, 1, { sellable: 0, quarantined: 100 }), lot(12, 1)] })]) {
+    expect(checkCart(picked, its)).toMatchObject({ changes: [{ what: 'lots', to: { short: [{ lotId: 11 }] } }], mayPay: false })
   }
 })
 test('POS-02/S45 a price that begins, what is gone, and what is no change of the data', () => {
@@ -176,6 +191,9 @@ test('POS-02/S48 an approval holds only for the cart as it was', () => {
   const approvals = [{ seal: checkCart(cart, its).checked.seal!, staffId: 2, gates: [15] }]
   expect([gates(cart, its), checkCart(cart, its, approvals).mayPay]).toEqual([['15 over_ceiling', '15 bill_over_ceiling'], true])
   expect(checkCart(cart, { ...its, lots: [...its.lots, lot(91, 9), lot(92, 9, { sellable: -1 })] }, approvals).mayPay).toBe(true)
+  // Another till sold some of the lot, and then all of it: the lots are a part of what was approved.
+  const [some, none] = [60, 0].map((sellable) => checkCart(cart, { ...its, lots: [lot(11, 1, { sellable }), lot(12, 1), lot(21, 2)] }, approvals))
+  expect([some!.mayPay, none!.changes, none!.stops.map((s) => s.gate)]).toEqual([true, [], [15, 15]])
   const changed = [
     setQuantity(cart, 1, 3), setUnit(cart, its, 2, 2), removeLine(cart, 2), addProduct(cart, its, 1, 1), setPrice(cart, its, 1, { price: 8_999 }), setPrice(cart, its, 2, { share: 1 }), setBillDiscount(cart, { satang: 1 }),
     pickLots(cart, its, 1, [{ lotId: 12, quantity: 2 }]), setBoxDay(cart, 2, '2027-02-02'), setBoxDay(cart, 2, null),

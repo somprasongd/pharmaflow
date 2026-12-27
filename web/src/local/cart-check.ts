@@ -12,7 +12,7 @@ export type Change =
   | { what: 'unit'; productId: number; unitId: number; field: 'name' | 'factor'; from: string | number; to: string | number }
   /** The normal price of the line, for the quantity that it has now. */
   | { what: 'price'; productId: number; key: number; from: PricedLine; to: PricedLine }
-  /** For the lines of the product, in their order. */
+  /** There is not enough any more, or a day is not known any more. For the lines of the product, in their order. */
   | { what: 'lots'; productId: number; from: TakenLots; to: TakenLots }
   /** Somebody else gave this price or discount. key null: the discount of the bill. */
   | { what: 'given'; key: number | null; by: number }
@@ -106,7 +106,7 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
       if (from.totalSatang !== to.totalSatang || (from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to })
     }
     const [from, to] = [takenBy(seen, lines), takenBy(now, lines)]
-    if (!isSame(whichOf(from), whichOf(to))) changes.push({ what: 'lots', productId, from, to })
+    if (isWorse(from, to)) changes.push({ what: 'lots', productId, from, to })
     // Also when what somebody picked cannot be read.
     if (isShort(to) || isShort(takenBy(now, lines.map((l) => ({ ...l, picked: null }))))) for (const lot of wrongOf(now)) wrong.set(JSON.stringify(lot), lot)
   }
@@ -117,7 +117,13 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
 const fieldsOf = ({ product, topics }: Seen): Record<string, unknown> => ({ ...Object.fromEntries(productFields.map((name) => [name, product[name]])), ...topics })
 const takenBy = (its: Seen, lines: readonly CartLine[]) =>
   takeLots({ today: its.today, lots: its.lots, lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity * unitOf(its, l)!.factor, picked: l.picked })) })
-const whichOf = (taken: TakenLots) => taken.lines ?? (taken.why === 'short' ? taken.short : taken.why)
+/** Other lots that are as good are only shown: other tills sell too, and who is asked all the time stops reading. */
+function isWorse(from: TakenLots, to: TakenLots) {
+  if (to.lines) return to.lines.some((lots, i) => lots.some((l) => l.expiresOn === null) && from.lines?.[i]?.every((l) => l.expiresOn !== null))
+  if (to.why === 'wrong_input') return from.lines !== null || from.why !== to.why
+  const were = !from.lines && from.why === 'short' ? from.short : []
+  return to.short.some((s) => !were.some((w) => w.line === s.line && w.lotId === s.lotId))
+}
 const isShort = (taken: TakenLots) => !taken.lines && taken.why === 'short'
 /** The rule names them by place, whatever the lines are. */
 function wrongOf({ lots, today }: Seen) {
