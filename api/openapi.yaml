@@ -3146,14 +3146,14 @@ components:
       properties:
         isAgain: { type: boolean, description: "true: this person voided it before with this reason, and this request changed nothing" }
         voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
-        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptNewPrice" }, description: "Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them" }
+        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
     GoodsReceiptVoidPreview:
       type: object
       required: [canVoid, short, prices]
       properties:
         canVoid: { type: boolean, description: "false: short is not empty" }
         short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" } }
-        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptNewPrice" }, description: "Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them" }
+        prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
     GoodsReceiptVoidConflict:
       type: object
       required: [code, message]
@@ -3161,6 +3161,15 @@ components:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
         short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" }, x-go-type-skip-optional-pointer: true, description: "Of goods_gone. Not there: another code" }
+    GoodsReceiptSetPrice:
+      type: object
+      description: A price that the receipt changed, when it was confirmed or when its proposal was taken. Voiding does not take it back, so somebody has to look at it
+      required: [productId, unit, beforeSatang, priceSatang]
+      properties:
+        productId: { type: integer, format: int64 }
+        unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
+        beforeSatang: { type: [integer, "null"], format: int64, description: "What the shop asked right before that, and not what a screen showed when it was typed. Null: it had no price" }
+        priceSatang: { type: integer, format: int64 }
     GoodsReceiptShortLine:
       type: object
       description: A line of a receipt of which some is not in the shop any more

@@ -432,6 +432,15 @@ type GoodsReceiptPriceOutcome struct {
 // GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the receipt changed nothing about what the shop asks, and the new price waits for a decision (GET /api/price-proposals). Say so. It stays proposed here after that
 type GoodsReceiptPriceResult string
 
+// GoodsReceiptSetPrice A price that the receipt changed, when it was confirmed or when its proposal was taken. Voiding does not take it back, so somebody has to look at it
+type GoodsReceiptSetPrice struct {
+	// BeforeSatang What the shop asked right before that, and not what a screen showed when it was typed. Null: it had no price
+	BeforeSatang *int64           `json:"beforeSatang"`
+	PriceSatang  int64            `json:"priceSatang"`
+	ProductId    int64            `json:"productId"`
+	Unit         GoodsReceiptUnit `json:"unit"`
+}
+
 // GoodsReceiptShortLine A line of a receipt of which some is not in the shop any more
 type GoodsReceiptShortLine struct {
 	// Line Of details.lines, counted from 0
@@ -577,21 +586,17 @@ type GoodsReceiptVoidConflict struct {
 // GoodsReceiptVoidPreview defines model for GoodsReceiptVoidPreview.
 type GoodsReceiptVoidPreview struct {
 	// CanVoid false: short is not empty
-	CanVoid bool `json:"canVoid"`
-
-	// Prices Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them
-	Prices []GoodsReceiptNewPrice  `json:"prices"`
-	Short  []GoodsReceiptShortLine `json:"short"`
+	CanVoid bool                    `json:"canVoid"`
+	Prices  []GoodsReceiptSetPrice  `json:"prices"`
+	Short   []GoodsReceiptShortLine `json:"short"`
 }
 
 // GoodsReceiptVoided defines model for GoodsReceiptVoided.
 type GoodsReceiptVoided struct {
 	// IsAgain true: this person voided it before with this reason, and this request changed nothing
-	IsAgain bool `json:"isAgain"`
-
-	// Prices Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them
-	Prices []GoodsReceiptNewPrice `json:"prices"`
-	Voided GoodsReceiptVoiding    `json:"voided"`
+	IsAgain bool                   `json:"isAgain"`
+	Prices  []GoodsReceiptSetPrice `json:"prices"`
+	Voided  GoodsReceiptVoiding    `json:"voided"`
 }
 
 // GoodsReceiptVoiding defines model for GoodsReceiptVoiding.

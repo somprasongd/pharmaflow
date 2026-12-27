@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
@@ -52,7 +53,7 @@ func (s *Service) voidPreview(ctx context.Context, who db.Actor, id int64) (out 
 			return err
 		}
 		out.CanVoid = len(short) == 0
-		out.Prices, err = pricesSetBy(ctx, r, one)
+		out.Prices, err = pricesSetBy(ctx, r, id)
 		return err
 	})
 	return out, err
@@ -106,7 +107,7 @@ func (s *Service) voidReceipt(ctx context.Context, who db.Actor, id int64, typed
 			return err
 		}
 		out.Voided = *was
-		out.Prices, err = pricesSetBy(ctx, tx, one)
+		out.Prices, err = pricesSetBy(ctx, tx, id)
 		return err
 	})
 	return out, short, err
@@ -132,9 +133,22 @@ func shortLines(ctx context.Context, r db.Reader, one receipt, short []stock.Sho
 	return all, err
 }
 
-// pricesSetBy is what the shop asks because of a receipt. Voiding leaves it: some may be sold for it already.
-func pricesSetBy(ctx context.Context, r db.Reader, one receipt) ([]purchaseapi.GoodsReceiptNewPrice, error) {
-	units, err := purchasedb.New(r).ListSetPrices(ctx, purchasedb.ListSetPricesParams{Shop: r.Actor().Shop, Receipt: one.ID})
-	all := append([]purchaseapi.GoodsReceiptNewPrice{}, pricesOf(one.details)...)
-	return slices.DeleteFunc(all, func(p purchaseapi.GoodsReceiptNewPrice) bool { return !slices.Contains(units, p.UnitId) }), err
+// pricesSetBy is each price that a receipt changed. Voiding leaves it: some may be sold for it already.
+func pricesSetBy(ctx context.Context, r db.Reader, id int64) ([]purchaseapi.GoodsReceiptSetPrice, error) {
+	rows, err := purchasedb.New(r).ListSetPrices(ctx, purchasedb.ListSetPricesParams{Shop: r.Actor().Shop, Receipt: id})
+	all := []purchaseapi.GoodsReceiptSetPrice{}
+	for _, p := range rows {
+		before := p.SeenSatang // confirmReceipt sets a price only while the shop asks what the person saw
+		if p.DecidedAt.Valid { // but who takes a proposal may see another one than who typed it, or the same as the new one, and who declines it sets none
+			var isSet bool
+			if before, isSet, err = catalog.RetailBefore(ctx, r, p.UnitID, p.DecidedAt); err != nil {
+				return nil, err
+			} else if !isSet {
+				continue
+			}
+		}
+		all = append(all, purchaseapi.GoodsReceiptSetPrice{ProductId: p.ProductID, BeforeSatang: before, PriceSatang: p.PriceSatang,
+			Unit: purchaseapi.GoodsReceiptUnit{UnitId: p.UnitID, UnitName: p.UnitName, UnitFactor: p.UnitFactor, BaseUnit: p.BaseUnit}})
+	}
+	return all, err
 }

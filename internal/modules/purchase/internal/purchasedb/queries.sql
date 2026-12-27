@@ -91,9 +91,11 @@ from purchase.goods_receipt r left join purchase.goods_receipt_void v on v.shop_
 insert into purchase.goods_receipt_void (receipt_id, reason) values (sqlc.arg(receipt), sqlc.arg(reason));
 
 -- name: ListSetPrices :many
--- The units of the new prices that the shop asks because of a receipt: set when it was confirmed, or taken after that.
-select p.unit_id from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) and (p.outcome = 'set'
-  or exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id and d.is_taken));
+-- The new prices of a receipt that were set when it was confirmed, or decided after that: then decided_at is there.
+-- Whether a decision changed a price is for catalog.RetailBefore to say: one that was declined did not.
+select p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, d.created_at as decided_at
+from purchase.goods_receipt_price p left join purchase.goods_receipt_price_decision d on d.shop_id = p.shop_id and d.price_id = p.id
+where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) and (p.outcome = 'set' or d.id is not null) order by p.product_id, p.unit_factor, p.unit_id;
 
 -- name: IsDiscarded :one
 select exists (select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status = 'discarded');

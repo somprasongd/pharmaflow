@@ -2283,12 +2283,25 @@ export interface GoodsReceiptVoid {
   reason: string;
 }
 
+/**
+ * A price that the receipt changed, when it was confirmed or when its proposal was taken. Voiding does not take it back, so somebody has to look at it
+ */
+export interface GoodsReceiptSetPrice {
+  productId: number;
+  unit: GoodsReceiptUnit;
+  /**
+     * What the shop asked right before that, and not what a screen showed when it was typed. Null: it had no price
+     * @nullable
+     */
+  beforeSatang: number | null;
+  priceSatang: number;
+}
+
 export interface GoodsReceiptVoided {
   /** true: this person voided it before with this reason, and this request changed nothing */
   isAgain: boolean;
   voided: GoodsReceiptVoiding;
-  /** Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them */
-  prices: GoodsReceiptNewPrice[];
+  prices: GoodsReceiptSetPrice[];
 }
 
 /**
@@ -2312,8 +2325,7 @@ export interface GoodsReceiptVoidPreview {
   /** false: short is not empty */
   canVoid: boolean;
   short: GoodsReceiptShortLine[];
-  /** Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them */
-  prices: GoodsReceiptNewPrice[];
+  prices: GoodsReceiptSetPrice[];
 }
 
 export interface GoodsReceiptVoidConflict {

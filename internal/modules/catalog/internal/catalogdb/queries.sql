@@ -228,6 +228,10 @@ select x.* from x where x.starts_at > sqlc.arg(at)::timestamptz or x.starts_at =
   where (n.product_unit_id, n.price_type, n.min_qty) = (x.product_unit_id, x.price_type, x.min_qty) and not n.is_cancelled and n.starts_at <= sqlc.arg(at)::timestamptz)
 order by x.product_unit_id, x.price_type, x.min_qty, x.starts_at;
 
+-- name: RetailAdded :one
+-- When the price began that a transaction added for one of a unit. created_at is when that transaction began.
+select p.starts_at from catalog.product_price p where p.shop_id = sqlc.arg(shop)::bigint and p.product_unit_id = sqlc.arg(unit) and p.price_type = 'retail' and p.min_qty = 1 and p.created_at = sqlc.arg(added);
+
 -- name: LastPrices :many
 -- The last row of each unit in this shop, which tells whether somebody changed a price meanwhile.
 select p.product_unit_id, max(p.id)::bigint as id from catalog.product_price p

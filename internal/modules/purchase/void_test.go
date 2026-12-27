@@ -99,7 +99,7 @@ func TestVoidReceipt(t *testing.T) {
 	if now.Voided == nil || now.Status != purchaseapi.ReceiptVoided {
 		t.Fatalf("BUY-05/S1 the receipt does not say it: %+v", now)
 	}
-	equal(t, "BUY-05/S1 who and why", *now.Voided.By+" "+now.Voided.Reason+" "+now.Voided.At.Format("2006"), "สมมติ เจ้าของ "+why+rows(t, pool, "select to_char(created_at, ' YYYY') from purchase.goods_receipt_void"))
+	equal(t, "BUY-05/S1 who and why", *now.Voided.By+" "+now.Voided.Reason+fmt.Sprint(" ", now.Voided.At.UnixMicro()), "สมมติ เจ้าของ "+why+rows(t, pool, "select ' ' || (extract(epoch from created_at) * 1000000)::bigint from purchase.goods_receipt_void"))
 	now.Voided, now.Status = nil, one.Status
 	equal(t, "BUY-05/S1 the rest is as it was", inJSON(t, now), inJSON(t, one))
 	equal(t, "BUY-05/S1 the trace", rows(t, pool, "select concat_ws(' ', staff_id, action, change, after, reason) from platform.audit_log where entity = 'purchase.goods_receipt_void'"), fmt.Sprintf(`1 goods_receipt.voided insert {"receipt_id": %d}`, id))
@@ -164,30 +164,57 @@ func TestVoidedDoesNotCount(t *testing.T) {
 	equal(t, "BUY-05/S8 the same bill", strings.HasPrefix(s.confirm(t, till, open.Id, 1), "RC-"), true)
 }
 
+// tells voids a receipt, and says each price that it set as the one before and the one after. Both answers must say the same.
+func (s *Service) tells(t *testing.T, id int64) (all string) {
+	t.Helper()
+	before, err := s.voidPreview(t.Context(), helper, id)
+	out, _, failed := s.voidReceipt(t.Context(), helper, id, why)
+	if err != nil || failed != nil || inJSON(t, before.Prices) != inJSON(t, out.Prices) {
+		t.Fatalf("BUY-05/S12 the prices before and after: %v %v %v %v", before.Prices, out.Prices, err, failed)
+	}
+	for _, p := range out.Prices {
+		all += fmt.Sprint(p.ProductId, " ", unitText(p.Unit), " ", text(p.BeforeSatang), ">", p.PriceSatang, ";")
+	}
+	return all
+}
+
+func TestVoidTellsThePriceBefore(t *testing.T) {
+	for _, one := range []struct {
+		name, meanwhile string
+		takes           bool
+		want            string
+	}{
+		{"changed meanwhile", "220", true, "1 เม็ด (1 เม็ด) 220>250;"},
+		{"no price meanwhile", "null", true, "1 เม็ด (1 เม็ด) ?>250;"},
+		{"it was asked already", "250", true, ""},
+		{"declined", "220", false, ""},
+	} {
+		s, pool, _ := proposing(t, perTablet(200, 250)) // typed when the shop asked 200
+		asks(t, pool, 1, one.meanwhile)
+		waits := s.waits(t)[0]
+		if one.takes {
+			equal(t, one.name, s.takes(t, till.Actor, waits), "")
+		} else {
+			equal(t, one.name, s.declines(t, till.Actor, waits.Id, nil), "")
+		}
+		asks(t, pool, 1, "300") // nothing after it matters
+		equal(t, "BUY-05/S9 "+one.name, s.tells(t, waits.ReceiptId), one.want)
+	}
+}
+
 func TestVoidLeavesPrices(t *testing.T) {
 	s, pool, waits := proposing(t, perTablet(200, 250), perBox(2000, 2500))
 	first := waits[0].ReceiptId
 	set := newPrices{perBox(2000, 2100), perTablet(200, 200)}
 	id := s.begin(t, till.Actor, priced(billOf(boxes(10, 10000)), set...)).Id
 	equal(t, "set", s.triedWith(t, till.Actor, id, 1, &set), "1 same, 2 set")
-	told := func(id int64) (text string) {
-		before, err := s.voidPreview(t.Context(), helper, id)
-		out, _, failed := s.voidReceipt(t.Context(), helper, id, why)
-		if err != nil || failed != nil || inJSON(t, before.Prices) != inJSON(t, out.Prices) {
-			t.Fatalf("BUY-05/S12 the prices before and after: %v %v %v %v", before.Prices, out.Prices, err, failed)
-		}
-		for _, p := range out.Prices {
-			text += fmt.Sprint(p.ProductId, " ", unitText(unitOfPrice(p)), " ", *p.SeenSatang, ">", p.PriceSatang, ";")
-		}
-		return text
-	}
-	equal(t, "BUY-05/S9 set at once", told(id), "1 กล่อง (10 เม็ด) 2000>2100;")
+	equal(t, "BUY-05/S9 set at once", s.tells(t, id), "1 กล่อง (10 เม็ด) 2000>2100;")
 	tablet := waits[slices.IndexFunc(waits, func(p purchaseapi.PriceProposal) bool { return p.Unit.UnitId == 1 })]
 	equal(t, "taken", s.takes(t, till.Actor, tablet), "")
 	equal(t, "BUY-05/S8 one waits", len(s.waits(t)), 1)
 	box := s.waits(t)[0]
 	was := rows(t, pool, history)
-	equal(t, "BUY-05/S9 taken from a proposal", told(first), "1 เม็ด (1 เม็ด) 200>250;")
+	equal(t, "BUY-05/S9 taken from a proposal", s.tells(t, first), "1 เม็ด (1 เม็ด) 200>250;")
 	equal(t, "BUY-05/S8 nothing waits", len(s.waits(t)), 0)
 	equal(t, "BUY-05/S8 no pending work", s.counts(t, CountProposals), 0)
 	equal(t, "BUY-05/S9 too late", s.takes(t, till.Actor, box)+" "+s.declines(t, till.Actor, box.Id, nil), "receipt_voided receipt_voided")

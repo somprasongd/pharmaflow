@@ -724,8 +724,9 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 }
 
 const listSetPrices = `-- name: ListSetPrices :many
-select p.unit_id from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.receipt_id = $2 and (p.outcome = 'set'
-  or exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id and d.is_taken))
+select p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, d.created_at as decided_at
+from purchase.goods_receipt_price p left join purchase.goods_receipt_price_decision d on d.shop_id = p.shop_id and d.price_id = p.id
+where p.shop_id = $1::bigint and p.receipt_id = $2 and (p.outcome = 'set' or d.id is not null) order by p.product_id, p.unit_factor, p.unit_id
 `
 
 type ListSetPricesParams struct {
@@ -733,20 +734,41 @@ type ListSetPricesParams struct {
 	Receipt int64
 }
 
-// The units of the new prices that the shop asks because of a receipt: set when it was confirmed, or taken after that.
-func (q *Queries) ListSetPrices(ctx context.Context, arg ListSetPricesParams) ([]int64, error) {
+type ListSetPricesRow struct {
+	ProductID   int64
+	UnitID      int64
+	UnitName    string
+	UnitFactor  int32
+	BaseUnit    string
+	SeenSatang  *int64
+	PriceSatang int64
+	DecidedAt   pgtype.Timestamptz
+}
+
+// The new prices of a receipt that were set when it was confirmed, or decided after that: then decided_at is there.
+// Whether a decision changed a price is for catalog.RetailBefore to say: one that was declined did not.
+func (q *Queries) ListSetPrices(ctx context.Context, arg ListSetPricesParams) ([]ListSetPricesRow, error) {
 	rows, err := q.db.Query(ctx, listSetPrices, arg.Shop, arg.Receipt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	var items []ListSetPricesRow
 	for rows.Next() {
-		var unit_id int64
-		if err := rows.Scan(&unit_id); err != nil {
+		var i ListSetPricesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.UnitID,
+			&i.UnitName,
+			&i.UnitFactor,
+			&i.BaseUnit,
+			&i.SeenSatang,
+			&i.PriceSatang,
+			&i.DecidedAt,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, unit_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
