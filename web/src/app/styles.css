@@ -9,3 +9,25 @@
 /* What only tests and the sample page name stays out of the app. */
 @source not "../**/*.test.*";
 @source not "../samples";
+
+/* What goes on paper is a .paper at the end of the body. The rest of the program stays on the screen. In the colours of
+   paper, because the dark mode would print light text. */
+@page paper {
+  size: A4;
+  margin: 12mm;
+}
+.paper {
+  display: none;
+}
+@media print {
+  body:has(> .paper) > :not(.paper) {
+    display: none;
+  }
+  .paper {
+    display: block;
+    page: paper;
+    color-scheme: light;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
