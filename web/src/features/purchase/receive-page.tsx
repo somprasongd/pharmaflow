@@ -88,7 +88,7 @@ function Draft({ id, onBack, onConfirmed }: { id: number; onBack: () => void; on
   const client = useQueryClient()
   const [all] = useState(() => opened.get(client) ?? new Map<number, OpenDraft>())
   opened.set(client, all)
-  const [kept] = useState(() => { const one = all.get(id); return one?.isLeft ? one : undefined })
+  const [kept] = useState(() => { const one = all.get(id); return one?.isKept ? one : undefined })
   const keep = useCallback((work: OpenDraft) => { all.set(id, work) }, [all, id])
   if (kept) return <ReceiptEditor work={kept} onBack={onBack} onConfirmed={onConfirmed} />
   return <Loaded id={id} onOpen={keep} onBack={onBack} onConfirmed={onConfirmed} />

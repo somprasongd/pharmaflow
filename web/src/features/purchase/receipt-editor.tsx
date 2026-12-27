@@ -14,7 +14,7 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import type { OpenDraft, View } from './open-draft'
+import type { BoxSaid, OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
 import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
@@ -28,26 +28,23 @@ import { useStrayScan } from './use-stray-scan'
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
 
-type Said = { kind: 'warn' | 'block' | 'unknown'; title: string; text: string }
-
 export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; onBack: () => void; onConfirmed: () => void }) {
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
   const products = useProducts(draft.lines.map(({ productId }) => productId))
   const [asking, setAsking] = useState<'confirm' | 'discard'>()
-  const [said, setSaid] = useState<Said>()
   /** The key of the line that was added last, when the next thing to type is in it. */
   const [added, setAdded] = useState<string>()
   const search = useRef<HTMLDivElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(status)
-  const { isDirty, isSaved } = work
+  const { isDirty, isSaved, isIncomplete } = work
   const { details, wrong } = detailsOf(draft)
   const isOver = message?.stops === 'over'
 
   useEffect(() => { work.resume(); return () => work.leave() }, [work])
   // The page itself is closed or loaded again.
-  const isAtRisk = !isSaved && !isOver
+  const isAtRisk = (!isSaved || isIncomplete) && !isOver
   useEffect(() => {
     if (!isAtRisk) return
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -65,29 +62,32 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
     const was = work.view.draft
     return () => put({ ...was, lines: work.view.draft.lines.map((line) => was.lines.find(({ key }) => key === line.key) ?? line) })
   }
-  const stray = useStrayScan(begin, (code) => { if (!isOver) void scan(code) })
+  const watch = useStrayScan(begin, (code) => { if (!isOver) scan(code) })
 
   const onAccept = (key: string | null) => { keepFocus(); void work.accept(key) }
-  function add(line: LineDraft) {
-    // Somebody may have begun to scan the next one: that must not go into the quantity.
-    setAdded(search.current?.querySelector('input')?.value || stray.isRunning() ? undefined : line.key)
+  /** isFree: the person is not doing something else by now, so the next thing to type is how many. */
+  function add(line: LineDraft, isFree: boolean) {
+    setAdded(isFree ? line.key : undefined)
     putLines((lines) => [...lines, line])
   }
-  async function scan(code: string) {
-    setSaid(undefined)
-    const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
-    const { isDone, isUnsure, problem } = resultOf(answer)
-    const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
-    if (isUnsure) return setSaid({ kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}` })
-    if (!answer || !isDone) return setSaid({ kind: 'block', title: problem.code === 'barcode_not_found' ? `เลข ${code} ไม่มีในร้าน` : problem.message ?? '', text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อ หรือเพิ่มสินค้าที่หน้ารายการสินค้าก่อน ${kept}` })
-    const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
-    if (product.cannotSellBecause.includes('not_in_shop')) return setSaid({ kind: 'block', title: `สาขานี้ยังไม่ได้เปิดขาย ${product.tradeName}`, text: `ยังไม่ได้เพิ่มบรรทัด เปิดขายที่หน้ารายการสินค้าก่อน ${kept}` })
-    add(lineOf(product.id, { unitId, unitName: unit, unitFactor: factor, baseUnit: product.baseUnit }))
-    if (!isConfirmed) setSaid({ kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` })
+  function scan(code: string) {
+    const isFree = watch()
+    void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
+      const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
+      const { isDone, isUnsure, problem } = resultOf(answer)
+      const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
+      if (isUnsure) return { kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}` }
+      if (!answer || !isDone) return { kind: 'block', title: problem.code === 'barcode_not_found' ? `เลข ${code} ไม่มีในร้าน` : `${code}: ${problem.fields?.[0]?.message ?? problem.message}`, text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อ หรือเพิ่มสินค้าที่หน้ารายการสินค้าก่อน ${kept}` }
+      const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
+      if (product.cannotSellBecause.includes('not_in_shop')) return { kind: 'block', title: `สาขานี้ยังไม่ได้เปิดขาย ${product.tradeName}`, text: `เลข ${code} ยังไม่ได้เพิ่มบรรทัด เปิดขายที่หน้ารายการสินค้าก่อน ${kept}` }
+      add(lineOf(product.id, { unitId, unitName: unit, unitFactor: factor, baseUnit: product.baseUnit }), isFree())
+      return isConfirmed ? undefined : { kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` }
+    })
   }
 
   // It may have been scanned far from where this is said.
-  useEffect(() => { if (said) search.current?.scrollIntoView({ block: 'nearest' }) }, [said])
+  const [newest] = view.boxes
+  useEffect(() => { if (newest) search.current?.scrollIntoView({ block: 'nearest' }) }, [newest])
 
   const sum = sumOf(details)
   const open = openIn(view)
@@ -95,13 +95,13 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
   // unit, or taken in the same bill.
   async function finish() {
     await work.look()
-    if (work.isSaved && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
+    if (work.isSaved && !work.isIncomplete && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
     // What it says stands far above the button.
     else if (work.view.message) status.current?.focus()
   }
   const empties = draft.lines.reduce((n, l) => n + [l.freeQty, l.lineDiscount].filter((each) => !each.trim()).length, draft.billDiscount.trim() ? 0 : 1)
   const needed = neededIn(details)
-  const why = draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const why = isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : view.finding > 0 ? `รอคำตอบของกล่องที่ยิง ${view.finding} กล่อง` : isIncomplete ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด ทำตามคำเตือนด้านบนก่อน' : draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
   const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : view.theirs && !isDirty ? 'หยุดไว้ก่อน เพราะมีคนแก้ร่างนี้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
     : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
   return (
@@ -134,12 +134,12 @@ export function ReceiptEditor({ work, onBack, onConfirmed }: { work: OpenDraft; 
           {isSaved && <Warnings of={seen.warnings} />}
         </section>
         <SearchPick label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
-          ask={async (q, signal) => (await loaded(listProducts({ q }, { signal }))).products.slice(0, 20)}
+          ask={async (q, signal) => (await loaded(listProducts({ q }, { signal }))).products}
           textOf={({ tradeName, strengthText, nameTh, genericName }) => [[tradeName, strengthText].filter(Boolean).join(' '), nameTh, genericName].filter(Boolean).join(' · ')}
-          onPick={({ id }) => { setSaid(undefined); add(lineOf(id, null)) }}
-          onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; void scan(typed.replace(/\s/g, '')); return true }}
+          onPick={({ id }) => add(lineOf(id, null), false)}
+          onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, isNone) => isNone && !isLikeBarcode(q) && <p className="text-sm">ไม่มีในร้าน เพิ่มสินค้าที่หน้ารายการสินค้าก่อน แล้วกลับมาทำร่างนี้ต่อได้</p>} />
-        {said && <Notice kind={said.kind} title={said.title}>{said.text}</Notice>}
+        {view.boxes.map(({ code, kind, title, text }) => <Notice key={code} kind={kind} title={title} actions={<Button variant="outline" size="sm" aria-label={`ดูแล้ว: ${code || 'กล่องก่อนล็อกจอ'}`} onClick={() => { keepFocus(); work.boxSeen(code) }}>ดูแล้ว</Button>}>{text}</Notice>)}
         {products.error && <Notice kind="unknown" title="โหลดชื่อและหน่วยของสินค้าไม่ได้" actions={<Button variant="outline" size="sm" onClick={() => void products.refetch()}>ลองใหม่</Button>} />}
         {draft.lines.length === 0 && <Empty>ยิงหรือค้นสินค้าตัวแรกเพื่อเริ่ม</Empty>}
         {draft.lines.map((line, index) => (
@@ -217,7 +217,7 @@ function SupplierPick({ id, error, receivedOn, dueOn, onPick, onDue }: SupplierP
       )}
       {(id === null || isChanging) && (
         <SearchPick label="ค้นผู้ขายด้วยชื่อ" name="suppliers" isFirst={isChanging} keyOf={({ id: each }: SupplierInList) => each} textOf={({ name }) => name} onPick={(one) => pick(one.id)}
-          ask={async (q, signal) => (await loaded(listSuppliers({ q }, { signal }))).suppliers.slice(0, 20)}
+          ask={async (q, signal) => (await loaded(listSuppliers({ q }, { signal }))).suppliers}
           renderAfter={(q) => <div><Button variant="outline" size="sm" onClick={() => setAdding(q)}>เพิ่มผู้ขายใหม่ชื่อ “{q}”</Button></div>} />
       )}
       {error && <p role="alert" className="text-sm">{error}</p>}

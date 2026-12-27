@@ -33,10 +33,18 @@ export type View = {
   theirs?: GoodsReceipt
   savedAt?: string
   isBusy: boolean
+  /** How many boxes were scanned and have no answer yet. */
+  finding: number
+  /** What there is to know about boxes that were scanned, the last one first. */
+  boxes: BoxSaid[]
 }
+/** unknown: nobody knows what it is, so it may be missing here. The code is empty for those before the lock. */
+export type BoxSaid = { code: string; kind: 'warn' | 'block' | 'unknown'; title: string; text: string }
 
 /** The drafts that something was typed in and not saved, as far as this window knows. Only which: what it was goes with the lock. */
 const unsaved = new Set<number>()
+/** The same for those that a box may be missing from: it was scanned, and nobody knows or has seen what came of it. */
+const incomplete = new Set<number>()
 
 /**
  * A draft that somebody types in. It saves itself, never two things at once, and never over what somebody else saved. It
@@ -55,7 +63,7 @@ export class OpenDraft {
   constructor(begun: GoodsReceipt, isOver: () => boolean) {
     this.#id = begun.id
     this.#isOver = isOver
-    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false, ...(unsaved.has(begun.id) && { message: lost }) }
+    this.view = { ...this.#from(begun, draftOf(begun.details)), wrong: [], isBusy: false, finding: 0, boxes: incomplete.has(begun.id) ? [lostBox] : [], ...(unsaved.has(begun.id) && { message: lost }) }
   }
 
   readonly subscribe = (told: () => void) => {
@@ -66,15 +74,28 @@ export class OpenDraft {
 
   get isDirty() { return !same(detailsOf(this.view.draft).details, this.view.seen.details) || detailsOf(this.view.draft).wrong.length > 0 }
   /** Somebody typed something that may be nowhere but on this screen. */
-  get isLeft() { return this.view.message?.stops !== 'over' && (this.view.isBusy || this.isDirty || this.view.message?.stops === 'unsure') }
-  /** What is on the screen is what the server has, so its checks and warnings are about that. */
-  get isSaved() { return !this.view.isBusy && !this.isDirty && !this.view.message?.stops }
+  get isLeft() { return this.view.message?.stops !== 'over' && (this.view.isBusy || this.view.finding > 0 || this.isDirty || this.view.message?.stops === 'unsure') }
+  /** A box may be missing: nobody knows what it was, and nobody said that this was seen. */
+  get isIncomplete() { return this.view.boxes.some(({ kind }) => kind === 'unknown') }
+  /** Loaded again, it would not have what this one has. */
+  get isKept() { return this.isLeft || (this.view.boxes.length > 0 && this.view.message?.stops !== 'over') }
+  /** What is on the screen is what the server has, so its checks and warnings are about that. No box is on its way either. */
+  get isSaved() { return !this.view.isBusy && this.view.finding === 0 && !this.isDirty && !this.view.message?.stops }
 
   change(draft: ReceiptDraft) {
     const { message } = this.view
     this.#show({ draft, wrong: [], ...(message?.stops !== 'unsure' && message?.stops !== 'others' && message?.stops !== 'over' && { message: undefined }) })
     this.#wait()
   }
+
+  /** A box was scanned. ask gives what there is to say about it, after it put a line in the draft or not. */
+  async find(code: string, ask: () => Promise<Omit<BoxSaid, 'code'> | undefined>) {
+    this.boxSeen(code)
+    this.#show({ finding: this.view.finding + 1 })
+    const said = await ask()
+    this.#show({ finding: this.view.finding - 1, ...(said && { boxes: [{ code, ...said }, ...this.view.boxes.filter((each) => each.code !== code)] }) })
+  }
+  boxSeen(code: string) { this.#show({ boxes: this.view.boxes.filter((each) => each.code !== code) }) }
 
   /** Somebody looks at it, or at the list that it is in. */
   resume() { this.#wait() }
@@ -124,10 +145,13 @@ export class OpenDraft {
 
   /** 'unsure': nobody knows whether the goods came in. The same again confirms once. */
   async confirm(sameBills: number[]): Promise<Confirmed> {
+    // Something came on the screen that is not in what would be confirmed.
+    if (!this.isSaved) return {}
     let came: Confirmed = 'unsure'
     await this.#run(async () => {
       const { isDone, isUnsure, problem } = await this.#ask(() => confirmGoodsReceipt(this.#id, { version: this.view.seen.version, sameBills }, { signal: inTime() }))
       came = isDone ? 'done' : isUnsure ? 'unsure' : problem
+      if (isDone) this.#show({ boxes: [] })
       if (isDone || isUnsure) return
       await this.#look({ title: 'ยังไม่ได้รับเข้า ไม่มีอะไรเข้าสต็อก', lines: saidOf(problem) })
       this.#show({ wrong: problem.fields ?? [] })
@@ -148,8 +172,13 @@ export class OpenDraft {
 
   #show(part: Partial<View>) {
     this.view = { ...this.view, ...part }
-    if (this.isDirty && this.view.message?.stops !== 'over') unsaved.add(this.#id)
-    else unsaved.delete(this.#id)
+    // After the lock it stays as it was: what comes now is on no screen, and the next person may have seen the warning.
+    if (!this.#isOver()) {
+      if (this.isDirty && this.view.message?.stops !== 'over') unsaved.add(this.#id)
+      else unsaved.delete(this.#id)
+      if (this.view.finding > 0 || this.isIncomplete) incomplete.add(this.#id)
+      else incomplete.delete(this.#id)
+    }
     for (const told of this.#told) told()
   }
 
@@ -233,6 +262,7 @@ export class OpenDraft {
 const left = 'ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้ แต่บันทึกลงใบนี้ไม่ได้ จดไว้ก่อนออก'
 export const ofOther = 'มีคนอื่นบันทึกร่างนี้ล่าสุด และคุณไม่มีสิทธิ์เห็นทุน จึงไม่เห็นเงินที่เขาคีย์ ให้คนที่บันทึกล่าสุด หรือเจ้าของและเภสัชกรที่เห็นทุนทำต่อ'
 const lost: Message = { kind: 'warn', title: 'ก่อนล็อกจอมีที่พิมพ์ไว้ในร่างนี้ และอาจยังไม่ได้บันทึก', lines: ['จอนี้แสดงเท่าที่บันทึกไว้แล้ว ตรวจกับบิลอีกครั้งก่อนทำต่อ'] }
+const lostBox: BoxSaid = { code: '', kind: 'unknown', title: 'ก่อนล็อกจอมีกล่องที่ยิงแล้วไม่ทราบผล ใบนี้อาจขาดกล่อง', text: 'เทียบกล่องจริงกับบรรทัดในใบนี้ ยิงกล่องที่ขาด แล้วกด “ดูแล้ว”' }
 const unsure: Message = { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: ['ติดต่อเซิร์ฟเวอร์ไม่ได้ ที่พิมพ์ไว้ยังอยู่บนจอนี้ โปรแกรมจะลองใหม่เอง อย่าเพิ่งปิดหน้านี้'], stops: 'unsure' }
 
 const lineIn = (field: string) => /^details\.lines\.(\d+)\./.exec(field)?.[1]

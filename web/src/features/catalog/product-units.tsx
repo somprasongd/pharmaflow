@@ -8,6 +8,7 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
+import { codeOf } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { errorOf, Form } from './product-forms'
 import type { ProductSeen } from './queries'
@@ -152,7 +153,12 @@ function ScanDialog({ seen, unit, onScan, onOpenOther, onClose }: ScanDialogProp
   async function bind() {
     const input = toField()
     if (!input) return
-    const code = input.value.trim()
+    // Nothing but a barcode is wanted here, so it need not have come fast.
+    const code = codeOf(input.value, true)
+    if (code !== input.value.trim()) {
+      input.value = code
+      input.select()
+    }
     opening.current = undefined
     if (sending.current !== undefined) {
       if (code && code !== sending.current) setError(`${code}: ยังไม่ได้ผูก เพราะกำลังบันทึกเลขก่อน ยิงอีกครั้ง`)

@@ -508,3 +508,53 @@ test('PRD-01/S32 the form closes with the answer, and nothing old stands there u
   await settle()
   expect(status()).toBe('ขายไม่ได้ระงับขายในสาขานี้')
 })
+
+/** Keys in the field to search in, so many milliseconds apart. */
+async function strike(keys: string[], gap: number) {
+  let at = performance.now() + 1_000
+  search().focus()
+  await choose(search(), '')
+  for (const key of keys) {
+    const down = Object.defineProperty(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }), 'timeStamp', { value: (at += gap) })
+    await act(async () => { search().dispatchEvent(down) })
+    if (key.length === 1) await choose(search(), search().value + key)
+  }
+}
+
+test.each([
+  ['2000000000022', '/จจจจจจจจจจ//', '/จจจจจจจจจจ//'], ['2000000000039', '/จจจจจจจจจจ-ต', '/จจจจจจจจจจ_ต'], ['PFA-000123', 'ญโฤขจจจๅ/-', 'ญโฤขจจจๅ/_'],
+])('PRD-05/S19 %s is searched the same with an English and a Thai keyboard', async (code, windows, mac) => {
+  products = [made(1), made(2, {}, { tradeName: `Made up ${code}` })]
+  for (const keys of [code, windows, mac]) {
+    await open()
+    await strike([...keys, 'Enter'], 5)
+    expect([search().value, search().selectionStart, search().selectionEnd]).toEqual([code, 0, code.length])
+    await afterPause()
+    expect([rows(), searches().at(-1)]).toEqual([[`Made up ${code}`], `q=${code}`])
+    document.body.replaceChildren()
+  }
+})
+
+test('PRD-05/S19 what is not found is asked and said with the code that was read, also without Enter', async () => {
+  await open()
+  replies['/api/barcode'] = [refused(404, 'barcode_not_found', 'ไม่พบ')]
+  await strike([...'/จจจจจจจจจจ//'], 100)
+  await afterPause()
+  await afterPause()
+  expect([search().value, asked.at(-1), text()?.includes('เลขนี้ยังไม่ได้ผูกกับสินค้าใด')]).toEqual(['2000000000022', '/api/barcode?code=2000000000022', true])
+})
+
+test.each([['พาราสมมติ', 5], ['พาราสมมติ', 200], ['ถุงมือสมมติ', 5], ['ญโฤขจจจๅ/-', 200], ['/จจจจจจจจจจ/-', 200], ['2000000000022', 200]])('PRD-05/S20 %s typed %i ms apart is searched as it is', async (word, gap) => {
+  products = [made(1), made(2, {}, { tradeName: word })]
+  await open()
+  for (const keys of [[...word], [...word, 'Enter']]) {
+    await strike(keys, gap)
+    await afterPause()
+    expect([search().value, rows()]).toEqual([word, [word]])
+  }
+  await choose(search(), '')
+  await afterPause()
+  await choose(search(), word) // put in at once
+  await afterPause()
+  expect([search().value, rows()]).toEqual([word, [word]])
+})
