@@ -1,9 +1,10 @@
-import type { GoodsReceiptCheck, GoodsReceiptChecked, GoodsReceiptWarnings, LicenseStatus } from '@/api/api.gen.schemas'
+import type { GoodsReceiptCheck, GoodsReceiptChecked, GoodsReceiptUnusualPrice, GoodsReceiptWarnings, LicenseStatus } from '@/api/api.gen.schemas'
 import { Button } from '@/ui/button'
 import { formatDate, formatDateTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { priceUnit } from './receipt-draft'
 import { pendingBecause } from './supplier-words'
 
 /** What is compared, and what is said when it is unusual. Never which way, or by how much: everybody who receives goods reads it. */
@@ -19,6 +20,9 @@ const words: Record<GoodsReceiptCheck, [compared: string, unusual: string]> = {
 // A newer server may check something that this page has no words for.
 const strange = ['ข้อที่หน้านี้ไม่รู้จัก', 'ผิดปกติในข้อที่หน้านี้ไม่รู้จัก โหลดโปรแกรมใหม่'] as const
 const namesOf = (checks: GoodsReceiptCheck[]) => checks.map((check) => (words[check] ?? strange)[0]).join(' · ')
+
+/** Who accepts the line accepts every one of them. */
+const pricesIn = (prices: GoodsReceiptUnusualPrice[] = []) => prices.map(({ unit, priceSatang, isNew }) => `${isNew ? 'ราคาใหม่' : 'ราคาตอนนี้'} ${priceUnit(unit)} ${bahtOf(priceSatang)}`).join(' · ')
 
 /** Unusual, and nobody accepted it. */
 export const isOpen = (checked?: GoodsReceiptChecked) => !!checked?.unusual.some(({ acceptedAt }) => !acceptedAt)
@@ -47,12 +51,12 @@ export function Checks({ checked, baseUnit = '', onAccept, isWaiting = false, is
     <div className="flex flex-col gap-2 text-sm">
       {open.length > 0 && (
         <Notice kind="block" title={`ผิดปกติ ${open.length} ข้อ ${onAccept ? 'ต้องแก้ หรือกดยืนยันว่าถูกต้อง' : 'ยังไม่มีใครยืนยันว่าถูกต้อง'}`} actions={onAccept && <Button variant="outline" busy={isWaiting} onClick={onAccept}>{what}ถูกต้องแล้ว</Button>}>
-          <ul className="list-disc pl-5">{open.map(({ check }) => <li key={check}>{(words[check] ?? strange)[1]}</li>)}</ul>
+          <ul className="list-disc pl-5">{open.map(({ check, prices }) => <li key={check}>{(words[check] ?? strange)[1]}{prices && `: ${pricesIn(prices)}`}</li>)}</ul>
           {isWaiting && onAccept && <p>รอบันทึกร่างก่อน จึงจะกดยืนยันได้</p>}
         </Notice>
       )}
       {isOld && accepted.length > 0 && <p>แก้ค่าแล้ว ที่เคยยืนยันไว้เป็นของค่าก่อนแก้ จะตรวจใหม่เมื่อบันทึกร่าง</p>}
-      {!isOld && accepted.map(({ check, acceptedBy, acceptedAt }) => <p key={check}>{(words[check] ?? strange)[1]} · {acceptedBy ?? UNKNOWN} ยืนยันว่าถูกต้องเมื่อ {formatDateTime(acceptedAt)}</p>)}
+      {!isOld && accepted.map(({ check, acceptedBy, acceptedAt, prices }) => <p key={check}>{(words[check] ?? strange)[1]}{prices && `: ${pricesIn(prices)}`} · {acceptedBy ?? UNKNOWN} ยืนยันว่าถูกต้องเมื่อ {formatDateTime(acceptedAt)}</p>)}
       {unchecked.length > 0 && <p className="text-muted-foreground">ตรวจไม่ได้ เพราะไม่มีข้อมูลพอ: {namesOf(unchecked)}</p>}
       {atConfirm.length > 0 && <p className="text-muted-foreground">{isHidden ? 'ไม่บอกผลกับคุณ เพราะไม่มีสิทธิ์เห็นทุน' : 'ยังไม่ได้ตรวจ จะตรวจตอนกดยืนยันรับเข้า'}: {namesOf(atConfirm)}</p>}
       {c && <p className="text-muted-foreground">ใช้เทียบ: ทุนครั้งก่อน {per(c.lastCost, c.lastQty)} · เคยรับมากสุด {c.mostQty === null ? 'ไม่มีให้เทียบ' : `${c.mostQty.toLocaleString('en-US')} ${baseUnit}`} · ราคาขาย {per(c.priceSatang, c.priceFactor)}</p>}

@@ -107,7 +107,7 @@ function Address() {
   const go = (next: string) => { address = next; setSearch(next) }
   const [done, setDone] = useState<number>()
   if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={mayAdd} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={mayAdd} maySetPrices adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search

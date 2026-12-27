@@ -1,4 +1,4 @@
-import type { FieldProblem, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, TaxMode } from '@/api/api.gen.schemas'
+import type { FieldProblem, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptNewPrice, GoodsReceiptUnit, TaxMode } from '@/api/api.gen.schemas'
 import { countOf, same } from '@/ui/answers'
 import { formatDate, isDay } from '@/ui/dates'
 import { bahtOf, satangOf } from '@/ui/money'
@@ -17,8 +17,10 @@ export type LineDraft = Record<Typed, string> & {
   /** The one of the two that the page worked out from the other. */
   worked?: 'unitPrice' | 'lineTotal'
 }
+/** A price that the shop may ask from now on for one of a unit. unit, seenSatang: what stood beside the field then, and only a person puts others here. */
+export type PriceDraft = { productId: number; unit: GoodsReceiptUnit; seenSatang: number | null; typed: string }
 type Head = 'billNo' | 'receivedOn' | 'dueOn' | 'vatRate' | 'billDiscount' | 'billTotal'
-export type ReceiptDraft = Record<Head, string> & { supplierId: number | null; taxMode: TaxMode; lines: LineDraft[] }
+export type ReceiptDraft = Record<Head, string> & { supplierId: number | null; taxMode: TaxMode; lines: LineDraft[]; /** Also of a product whose line was taken out: it may come back. */ prices: PriceDraft[] }
 
 export const headNames: Record<Head | 'supplierId' | 'taxMode', string> = {
   supplierId: 'ผู้ขาย', billNo: 'เลขที่บิลผู้ขาย', receivedOn: 'วันที่รับ', dueOn: 'ครบกำหนดจ่าย', taxMode: 'ภาษีในบิลนี้', vatRate: 'อัตรา VAT ของบิล (%)', billDiscount: 'ส่วนลดท้ายบิล', billTotal: 'ยอดท้ายบิลผู้ขาย',
@@ -30,6 +32,15 @@ let made = 0
 export const lineOf = (productId: number, unit: GoodsReceiptUnit | null): LineDraft => ({ ...blank, key: `${++made}`, productId, unit })
 export const unitText = ({ unitName, unitFactor, baseUnit }: GoodsReceiptUnit) => `${unitName} (${unitFactor.toLocaleString('en-US')} ${baseUnit})`
 
+/** Where a price stands: nobody says that a tablet has one tablet. */
+export const priceUnit = (unit: GoodsReceiptUnit) => (unit.unitName === unit.baseUnit ? unit.unitName : unitText(unit))
+/** The whole unit and not only its id: one that got another name meanwhile must not look like the one that was typed in. */
+export const unitKey = (unit: GoodsReceiptUnit) => JSON.stringify([unit.unitId, unit.unitName, unit.unitFactor, unit.baseUnit])
+/** The new prices of the products in the draft, in the order of the server. */
+export const pricesOf = ({ lines, prices }: ReceiptDraft) => prices.filter((each) => lines.some(({ productId }) => productId === each.productId)).toSorted((a, b) => a.unit.unitId - b.unit.unitId)
+/** One for each unit. Nothing typed is no new price. */
+export const withPrice = (prices: PriceDraft[], next: PriceDraft) => [...prices.filter(({ unit }) => unit.unitId !== next.unit.unitId), ...(next.typed.trim() ? [next] : [])]
+
 const baht = (satang: number | null) => (satang === null ? '' : bahtOf(satang))
 const text = (value: string | number | null) => `${value ?? ''}`
 export const hasVAT = (mode: TaxMode) => mode === 'included' || mode === 'added'
@@ -40,10 +51,13 @@ export const draftOf = (d: GoodsReceiptDetails): ReceiptDraft => ({
     ...lineOf(l.productId, l.unitId === null ? null : { unitId: l.unitId, unitName: l.unitName ?? '', unitFactor: l.unitFactor ?? 0, baseUnit: l.baseUnit ?? '' }),
     qty: text(l.qty), freeQty: text(l.freeQty), unitPrice: baht(l.unitPrice), lineTotal: baht(l.lineTotal), lineDiscount: baht(l.lineDiscount), lotNo: text(l.lotNo), madeOn: text(l.madeOn), expiresOn: text(l.expiresOn),
   })),
+  prices: (d.newPrices ?? []).map(({ productId, unitId, unitName, unitFactor, baseUnit, seenSatang, priceSatang }) => ({ productId, unit: { unitId, unitName, unitFactor, baseUnit }, seenSatang, typed: bahtOf(priceSatang) })),
 })
 
 /** Said under a text that may be right all the same. */
 export const codeHint = (typed: string) => (/^\d{12,14}$/.test(codeOf(typed)) ? 'ยาวเท่าเลขบาร์โค้ด ดูว่าไม่ได้ยิงผิดช่อง' : undefined)
+/** As the server has it: the most that a price can be. */
+const mostPrice = 100_000_000
 const words = (typed: string) => asKept('', typed) || null
 
 /** What to send, and what cannot be sent as it was typed. The fields have the names of the server. */
@@ -57,6 +71,13 @@ export function detailsOf(draft: ReceiptDraft): { details: GoodsReceiptDetails; 
     return value ?? null
   }
   const money = read(satangOf, 1_000_000_000, 'ใส่จำนวนเงิน เช่น 120.50 หรือเว้นว่างถ้าไม่ทราบ')
+  const priceWrong = 'ใส่ราคามากกว่า 0 ไม่เกิน 1,000,000 บาท ทศนิยมไม่เกิน 2 ตำแหน่ง หรือลบทั้งช่อง'
+  const asPrice = read(satangOf, mostPrice, priceWrong)
+  const price = (field: string, typed: string) => {
+    const value = asPrice(field, typed) ?? 0
+    if ((value < 1 || value > mostPrice) && !wrong.some((each) => each.field === `details.${field}`)) wrong.push({ field: `details.${field}`, message: priceWrong })
+    return value
+  }
   const day = (field: string, typed: string) => {
     if (!typed) return null
     // Also a year that is only half typed, such as 0002, and one of the Buddhist era. The server takes the same years.
@@ -75,6 +96,8 @@ export function detailsOf(draft: ReceiptDraft): { details: GoodsReceiptDetails; 
       unitPrice: money(`lines.${i}.unitPrice`, l.unitPrice), lineTotal: money(`lines.${i}.lineTotal`, l.lineTotal), lineDiscount: money(`lines.${i}.lineDiscount`, l.lineDiscount),
       lotNo: words(l.lotNo), madeOn: day(`lines.${i}.madeOn`, l.madeOn), expiresOn: day(`lines.${i}.expiresOn`, l.expiresOn),
     })),
+    // Always there: without it the server keeps those that were taken out.
+    newPrices: pricesOf(draft).map(({ productId, unit: { unitId, unitName, unitFactor, baseUnit }, seenSatang, typed }, i): GoodsReceiptNewPrice => ({ productId, unitId, unitName, unitFactor, baseUnit, seenSatang, priceSatang: price(`newPrices.${i}.priceSatang`, typed) })),
   }
   return { details, wrong }
 }
@@ -151,6 +174,15 @@ function lineSays(there: LineDraft | undefined, here: LineDraft | undefined, nam
   return `มีเฉพาะที่${theirs ? 'คนอื่นบันทึก' : 'จอนี้'} ${(theirs ?? mine ?? []).map((part) => part.join(' ')).join(' · ')}`
 }
 
+/** Also what it was typed next to: with the same price that may be all that differs. */
+const priceSays = (one?: PriceDraft) => (one ? `${one.typed} (เดิม ${one.seenSatang === null ? 'ยังไม่ตั้ง' : bahtOf(one.seenSatang)})` : 'ไม่มี')
+/** here: what mine comes to when it is sent, so 110 is 110.00. */
+function priceDifferences(there: PriceDraft[], here: PriceDraft[], mine: PriceDraft[], nameOf: (product: number) => string) {
+  const of = (all: PriceDraft[], id: number) => all.find(({ unit }) => unit.unitId === id)
+  return [...new Map([...there, ...here].map((each) => [each.unit.unitId, each]))].filter(([id]) => !same(of(there, id), of(here, id)))
+    .map(([id, { productId, unit }]) => `ราคาขายใหม่ ${nameOf(productId)} ${priceUnit(unit)}: คนอื่นบันทึก ${priceSays(of(there, id))} จอนี้ ${priceSays(of(mine, id))}`)
+}
+
 /** Everything in which what somebody else saved is not as on this screen. */
 export function differences(theirs: GoodsReceiptDetails, mine: ReceiptDraft, nameOf: (product: number) => string): string[] {
   const [there, here] = [draftOf(theirs), draftOf(detailsOf(mine).details)]
@@ -163,5 +195,5 @@ export function differences(theirs: GoodsReceiptDetails, mine: ReceiptDraft, nam
   const lines = Array.from({ length: Math.max(theirs.lines.length, mine.lines.length) }, (_, i) => i)
     .filter((i) => !same({ ...there.lines[i], key: '' }, { ...here.lines[i], key: '' }))
     .map((i) => `บรรทัด ${i + 1}: ${lineSays(there.lines[i], here.lines[i], nameOf)}`)
-  return [...heads, ...lines]
+  return [...heads, ...lines, ...priceDifferences(there.prices, here.prices, pricesOf(mine), nameOf)]
 }

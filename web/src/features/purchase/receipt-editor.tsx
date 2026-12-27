@@ -19,6 +19,7 @@ import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
 import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
+import { NewPrices } from './receipt-prices'
 import { useProducts, useSupplier } from './receipt-view'
 import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
@@ -45,11 +46,13 @@ export type EditorProps = {
   /** May add products, and says that this shop sells one. */
   mayAdd: boolean
   adder: Adder
+  /** The new prices hold when this person takes the goods in. The server decides: this only says so before. */
+  maySetPrices: boolean
   onBack: () => void
   onConfirmed: () => void
 }
 
-export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: EditorProps & { work: OpenDraft }) {
+export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed }: EditorProps & { work: OpenDraft }) {
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
   const products = useProducts(draft.lines.map(({ productId }) => productId))
@@ -142,11 +145,15 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
 
   const sum = sumOf(details)
   const open = openIn(view)
+  /** Presses that a changed price stopped. The button is off then, far below the price. */
+  const [stopped, setStopped] = useState(0)
+  useEffect(() => { if (stopped) document.querySelector<HTMLElement>('[data-changed]')?.focus() }, [stopped])
   // What it shows must be as the server has it now, and as it stood on the screen: somebody may have changed the draft or a
   // unit, or taken in the same bill.
   async function finish() {
     await work.look()
-    if (work.isSaved && !work.isIncomplete && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && openIn(work.view) === 0) setAsking('confirm')
+    if (work.isSaved && !work.isIncomplete && work.view.seen.status === 'draft' && work.view.unitChanges.size === 0 && !work.view.seen.stalePrices?.length && openIn(work.view) === 0) setAsking('confirm')
+    else if (work.view.seen.stalePrices?.length) setStopped((n) => n + 1)
     // What it says stands far above the button.
     else if (work.view.message) status.current?.focus()
   }
@@ -155,7 +162,7 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
   const unknown = view.boxes.filter(({ kind }) => kind === 'unknown')
   // Those with a name were not scanned.
   const lacking = unknown.some(({ name }) => !name) ? 'มีกล่องที่ยิงแล้วไม่ทราบว่าคือสินค้าใด' : unknown.length > 0 ? 'มีสินค้าที่ไม่ทราบว่าเพิ่มหรือเปิดขายแล้วหรือยัง' : 'มีกล่องที่ยังไม่มีบรรทัด'
-  const why = isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : view.finding > 0 ? `รอคำตอบของกล่องที่ยิง ${view.finding} กล่อง` : isIncomplete ? `${lacking} ทำตามคำเตือนด้านบนก่อน` : draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
+  const why = isOver ? 'ทำใบนี้ต่อไม่ได้แล้ว' : view.finding > 0 ? `รอคำตอบของกล่องที่ยิง ${view.finding} กล่อง` : isIncomplete ? `${lacking} ทำตามคำเตือนด้านบนก่อน` : draft.lines.length === 0 ? 'ยังไม่มีสินค้า' : wrong.length > 0 ? 'แก้ช่องที่ผิดก่อน' : view.theirs ? 'มีคนแก้ร่างนี้ไปก่อน ดูข้อที่ต่างด้านบน' : message?.stops ? 'ยังไม่ได้บันทึกร่าง' : needed ? `ใส่ก่อน: ${needed}` : isSaved && view.unitChanges.size > 0 ? 'มีบรรทัดที่หน่วยเปลี่ยน ตรวจแล้วเลือกหน่วยก่อน' : isSaved && seen.stalePrices?.length ? 'ราคาขายหรือหน่วยเปลี่ยนไปหลังคีย์ราคาใหม่ เลือกก่อนว่าจะใช้ราคาใหม่ต่อหรือเอาออก' : isSaved && open > 0 ? `แก้หรือยืนยันที่ผิดปกติก่อน เหลือ ${open} จุด` : undefined
   const saved = isOver ? 'ไม่บันทึกต่อแล้ว' : message?.stops === 'unsure' ? 'ไม่ทราบว่าบันทึกล่าสุดแล้วหรือยัง' : wrong.length > 0 ? 'ยังไม่ได้บันทึก เพราะมีช่องที่ต้องแก้' : view.theirs && !isDirty ? 'หยุดไว้ก่อน เพราะมีคนแก้ร่างนี้' : message?.stops ? 'ยังไม่ได้บันทึก' : view.isBusy ? 'กำลังทำงาน…'
     : isDirty ? 'ยังไม่ได้บันทึก จะบันทึกเมื่อหยุดพิมพ์' : view.savedAt ? `บันทึกร่างแล้ว ${formatDateTime(view.savedAt)}` : 'เปิดร่างที่บันทึกไว้แล้ว ยังไม่มีอะไรเปลี่ยน'
   return (
@@ -212,13 +219,14 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
         ) })}
         {products.error && <Notice kind="unknown" title="โหลดชื่อและหน่วยของสินค้าไม่ได้" actions={<Button variant="outline" size="sm" onClick={() => void products.refetch()}>ลองใหม่</Button>} />}
         {draft.lines.length === 0 && <Empty>ยิงหรือค้นสินค้าตัวแรกเพื่อเริ่ม</Empty>}
-        {draft.lines.map((line, index) => (
+        {draft.lines.map((line, index) => { const first = draft.lines.findIndex(({ productId }) => productId === line.productId); return (
           <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={products.productOf(line.productId)} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
             put={(next) => putLines((lines) => lines.map((each) => (each.key === line.key ? next : each)))}
             onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
             onAccept={onAccept}
+            prices={first === index ? <NewPrices productId={line.productId} name={products.nameOf(line.productId)} view={view} maySet={maySetPrices} errorOf={errorOf} put={(change) => put({ prices: change(work.view.draft.prices) })} /> : <p className="text-sm text-muted-foreground">ราคาขายของสินค้านี้อยู่ที่บรรทัด {first + 1}</p>}
             onRemove={() => { keepFocus(); putLines((lines) => lines.filter((each) => each.key !== line.key)) }} />
-        ))}
+        ) })}
         <section aria-label="ท้ายบิล" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           {empties > 0 && draft.lines.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -237,7 +245,7 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
         </section>
       </Saving>
       {adding.page && adder(adding.page)}
-      {asking === 'confirm' && <ConfirmReceipt work={work} view={view} supplier={<SupplierName id={seen.details.supplierId} />} onDone={onConfirmed} onClose={() => setAsking(undefined)} />}
+      {asking === 'confirm' && <ConfirmReceipt work={work} view={view} supplier={<SupplierName id={seen.details.supplierId} />} maySetPrices={maySetPrices} nameOf={products.nameOf} onDone={onConfirmed} onClose={() => { setAsking(undefined); if (work.view.seen.stalePrices?.length) setStopped((n) => n + 1) }} />}
       {asking === 'discard' && <Discard work={work} onDone={onBack} onClose={() => setAsking(undefined)} />}
     </>
   )
