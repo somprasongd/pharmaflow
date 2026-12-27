@@ -3,7 +3,7 @@ import { nothingAsked, topics, type Answers } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
 import { cartOf, lot, shopWith, thing } from '@/samples/sale-gates'
 import { addProduct, newCart, pickLots, removeLine, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, setQuantity, setUnit, type Around, type Cart, type Did } from './cart'
-import { checkCart } from './cart-check'
+import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
 
 // Every name and answer here is made up. 1 helps, 2 owns the shop and sells here, 3 is a pharmacist on duty.
@@ -52,7 +52,7 @@ test('POS-05/S5 an approval of the cart does not hold for other answers or names
 
 const isKept = (cart: Cart, its: Around) => { const now = checkCart(cart, its); expect(now.cart.areAnswersCleared).toBe(now.cart.answers !== cart.answers); return now.cart.answers === cart.answers }
 test('POS-05/S7 answers go when nobody changed the bill for longer than the hours, and nothing else does', () => {
-  for (const [answersHours, hours] of [[undefined, 24], [null, 24], [0, 24], [-1, 24], [1.5, 24], [NaN, 24], ['9', 24], [1, 1], [48, 48]] as [number, number][]) {
+  for (const [answersHours, hours] of [[undefined, 24], [null, 24], [0, 24], [-1, 24], [1.5, 24], [NaN, 24], ['9', 24], [25, 24], [1e9, 24], [Infinity, 24], [1, 1], [23, 23]] as [number, number][]) {
     expect([hours, hours + 1 / hour].map((h) => isKept(full, at(h, { answersHours }))), `${answersHours}`).toEqual([true, false])
   }
   const { cart, bill } = checkCart(full, at(25))
@@ -61,6 +61,9 @@ test('POS-05/S7 answers go when nobody changed the bill for longer than the hour
   expect(kept(cart).cart).toEqual(cart)
   expect(checkCart(cart, at(26)).cart).toBe(cart)
   expect(ok(setAnswer(cart, at(26), 'g6pd', { is: 'none' }))).toMatchObject({ areAnswersCleared: false, answers: { ...nothingAsked, g6pd: { is: 'none' } } })
+  // Taking an answer back is no answer, and that nobody knows is one.
+  expect(ok(setAnswer(cart, at(26), 'g6pd', { is: 'not_asked' })).areAnswersCleared).toBe(true)
+  expect(ok(setAnswer(cart, at(26), 'g6pd', { is: 'unknown' })).areAnswersCleared).toBe(false)
   // Also a bill of somebody else, one that nobody knows the time of, and not one that had no answers.
   expect(isKept(sellAs(full, at(25, { person: { ...shop.person, id: 1 } })), at(25))).toBe(false)
   expect(isKept({ ...full, changedAt: null }, shop)).toBe(false)
@@ -69,7 +72,7 @@ test('POS-05/S7 answers go when nobody changed the bill for longer than the hour
 test('POS-05/S7 every change of the bill starts the hours again, and none brings back old answers', () => {
   const acts: ((cart: Cart, its: Around) => Did)[] = [
     (c, i) => addProduct(c, i, 1, 1), (c, i) => addProduct(c, i, 5, 2), (c, i) => setQuantity(c, i, 1, 3), (c, i) => setUnit(c, i, 1, 2), (c, i) => removeLine(c, i, 1), (c, i) => setPrice(c, i, 1, { price: 5 }), (c, i) => setBillDiscount(c, i, { satang: 5 }),
-    (c, i) => pickLots(c, i, 1, [{ lotId: 12, quantity: 2 }]), (c, i) => setBoxDay(c, i, 1, '2027-01-01'), (c, i) => setNames(c, i, who), (c, i) => setAnswer(c, i, 'breastfeeding', { is: 'not_asked' }),
+    (c, i) => pickLots(c, i, 1, [{ lotId: 12, quantity: 2 }]), (c, i) => setBoxDay(c, i, 1, '2027-01-01'), (c, i) => setNames(c, i, who), (c, i) => setAnswer(c, i, 'breastfeeding', { is: 'not_asked' }), (c, i) => acceptChanges(c, i, checkCart(c, i).changes),
   ]
   for (const act of acts) {
     expect([40, 45].map((h) => isKept(ok(act(full, at(20))), at(h))), `${act}`).toEqual([true, false])
@@ -84,4 +87,24 @@ test('POS-05/S8 a clock that goes back a little changes nothing, and further bac
 })
 test('POS-05/S9 a new bill has nothing of the one before', () => {
   expect(newCart('bill-2', shop)).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, areAnswersCleared: false })
+})
+
+test('POS-05/S11 when the last product goes, so does what the person of that bill said, and it can be told', () => {
+  const nobody = { receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, areAnswersCleared: true }
+  const some = ok(removeLine(full, shop, 1))
+  expect(some).toMatchObject({ ...who, answers: all, areAnswersCleared: false })
+  const none = ok(removeLine(some, shop, 2))
+  expect(none).toMatchObject({ lines: [], ...nobody })
+  // The next one gets a drug, and nothing of the one before.
+  const next = ok(addProduct(none, shop, 5, 1))
+  expect(next).toMatchObject(nobody)
+  expect(checkCart(next, shop).bill).toMatchObject({ receiver: null, buyer: null, answers: nothingAsked })
+  // The cart from before is as it was, for whoever takes the step back.
+  expect(checkCart(some, shop).cart).toMatchObject({ ...who, answers: all, areAnswersCleared: false })
+  for (const only of [ok(setNames(cartOf(shop, [[1, 1]]), shop, { ...who, buyer: null, isForAnother: null })), ok(setAnswer(cartOf(shop, [[1, 1]]), shop, 'g6pd', { is: 'unknown' }))]) expect(ok(removeLine(only, shop, 1))).toMatchObject(nobody)
+  expect(ok(removeLine(cartOf(shop, [[1, 1]]), shop, 1)).areAnswersCleared).toBe(false)
+})
+test('POS-05/S11 what was asked before the first product stays', () => {
+  const early = ok(setNames(answer(newCart('bill-1', shop)), shop, who))
+  expect(ok(addProduct(early, shop, 5, 1))).toMatchObject({ ...who, answers: all, areAnswersCleared: false })
 })

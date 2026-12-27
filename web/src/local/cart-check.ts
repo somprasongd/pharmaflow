@@ -67,7 +67,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   const gone = new Set(changes.flatMap((c) => (c.what === 'gone' ? [c.productId] : [])))
   const ok = <How>(given: Given<How> | null) => given && { ...given, okBy: cart.sellerId }
   const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : (lookAt(around, s.productId) ?? s)))
-  return did({ ...cart, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
+  return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
 type LineOfCart = SaleLine & { givenBy: number | null }

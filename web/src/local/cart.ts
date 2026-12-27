@@ -13,7 +13,7 @@ type OfThePerson = 'seesCost' | 'ceiling' | 'sellerPinAt'
 export interface Around extends Omit<SaleFacts, OfThePerson> {
   products: ReadonlyMap<number, ProductForSale>
   person: Pick<SaleFacts, OfThePerson> & { id: number }
-  /** For how many hours after the last change of a bill its answers stay. Not known, or no such number: 24. */
+  /** For how many hours after the last change of a bill its answers stay, 24 at most. Not known, or no such number: 24. */
   answersHours?: number | null
 }
 
@@ -63,7 +63,7 @@ export interface Cart {
   answers: Answers
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null
-  /** They were too old and went, and nobody has asked since. The screen has to say it. */
+  /** They were too old and went, or they and the names went with the last product, and nobody has asked since. The screen has to say it. */
   areAnswersCleared: boolean
 }
 
@@ -98,7 +98,7 @@ const [hour, slip] = [3_600_000, 5 * 60_000]
 export function withoutOldAnswers(cart: Cart, { at, answersHours }: Around): Cart {
   if (topics.every((topic) => cart.answers[topic].is === 'not_asked')) return cart
   const age = isWhole(at, 0) && cart.changedAt !== null ? at - cart.changedAt : NaN
-  const isNew = age >= -slip && age <= (isWhole(answersHours, 1) ? answersHours : 24) * hour
+  const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour
   return isNew ? cart : { ...cart, answers: nothingAsked, areAnswersCleared: true }
 }
 
@@ -111,7 +111,7 @@ function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
 
 /** One of the topics of the history (docs/design/02-flows-rules.md section 1). A code that this device does not know is taken: the gates say so. */
 export function setAnswer<T extends Topic>(cart: Cart, around: Around, topic: T, answer: Answer<T>): Did {
-  return byTheSeller(cart, around, (now) => (topics.includes(topic) && isAnswer(topic, answer) ? did({ ...now, answers: { ...now.answers, [topic]: answer }, areAnswersCleared: false }) : refuse(now, 'answer_wrong')))
+  return byTheSeller(cart, around, (now) => (topics.includes(topic) && isAnswer(topic, answer) ? did({ ...now, answers: { ...now.answers, [topic]: answer }, areAnswersCleared: now.areAnswersCleared && answer.is === 'not_asked' }) : refuse(now, 'answer_wrong')))
 }
 
 export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAnother }: Pick<Cart, 'receiver' | 'buyer' | 'isForAnother'>): Did {
@@ -158,9 +158,17 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
   })
 }
 
+/** What comes into an empty bill may be for somebody else. */
+function withoutPerson(cart: Cart): Cart {
+  const { receiver, buyer, isForAnother, answers, areAnswersCleared } = cart
+  const wasAsked = [receiver, buyer, isForAnother].some((x) => x !== null) || topics.some((topic) => answers[topic].is !== 'not_asked')
+  return { ...cart, ...notAsked, areAnswersCleared: areAnswersCleared || wasAsked }
+}
+
 export function removeLine(cart: Cart, around: Around, key: number): Did {
-  return onLine(cart, around, key, (line, now) => {
-    const lines = now.lines.filter((l) => l !== line)
+  return onLine(cart, around, key, (line, its) => {
+    const lines = its.lines.filter((l) => l !== line)
+    const now = lines.length ? its : withoutPerson(its)
     return withoutAmount({ ...now, lines, seen: now.seen.filter((s) => lines.some((l) => l.productId === s.productId)) }, [])
   })
 }
