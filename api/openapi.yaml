@@ -1619,7 +1619,8 @@ paths:
         signed in. What the bill says is no reason to refuse it.
       parameters:
         - { name: event, in: query, required: true, schema: { type: string }, description: "The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent" }
-        - { name: seq, in: query, required: true, schema: { type: string }, description: "The number in order of the bill on this device: 1 for the first, and 1 more for each after it" }
+        - { name: series, in: query, schema: { type: string }, description: "The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one, or of another series than the last one that this device got, is recorded, and people have to look at it" }
+        - { name: seq, in: query, required: true, schema: { type: string }, description: "The number in order of the bill in its series: 1 for the first, and 1 more for each after it" }
       requestBody:
         required: true
         content:
@@ -1630,6 +1631,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SentBill" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/bill-series:
+    post:
+      tags: [sale]
+      operationId: getBillSeries
+      x-permission: sell
+      x-tells-revoked: true
+      summary: The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
+      description: >-
+        A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before
+        it sends its bills again. The answer may be a series that the store does not hold, or one that it held before. So the store keeps the last number and the last seq of
+        each series that it ever had, by shopId, deviceId and series, for as long as it keeps its key, also when the bills are gone. It goes on from
+        those, and begins at 1 only in a series that it never made a bill in. When it cannot read them it makes a new key, asks with held null, and never uses
+        the old key again. A bill is always sent with the series that it was made in. 409 series_used_up: this device got 10 in 24 hours.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillSeriesAsked" }
+      responses:
+        "200":
+          description: The series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillSeries" }
         default:
           $ref: "#/components/responses/Problem"
   /api/sale-set:
@@ -1789,7 +1816,6 @@ components:
         goneProducts: { type: array, items: { type: integer, format: int64 }, description: "What the device has and the set does not" }
     DrugSet:
       type: object
-      description: "No page asks for it yet (issue 340)"
       required: [shopId, deviceId, version, centralVersion, data]
       properties:
         shopId: { type: integer, format: int64 }
@@ -1930,6 +1956,19 @@ components:
         sellable: { type: integer, format: int32, description: "In the base unit, as the other two" }
         quarantined: { type: integer, format: int32 }
         toDestroy: { type: integer, format: int32 }
+    BillSeriesAsked:
+      type: object
+      required: [store, held]
+      properties:
+        store: { type: string, format: uuid, description: "The store made it once, and keeps it where its bills and its last number are, so that all of them are lost together. It never makes the same one again. Never another device's: the same one from there is another store" }
+        held: { type: [string, "null"], description: "The series that the store has. Null: none yet. The server may have forgotten it" }
+    BillSeries:
+      type: object
+      required: [shopId, deviceId, series]
+      properties:
+        shopId: { type: integer, format: int64 }
+        deviceId: { type: integer, format: int64 }
+        series: { type: string }
     SentBill:
       type: object
       required: [result, billId, checks]

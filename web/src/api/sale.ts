@@ -24,6 +24,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BillSeries,
+  BillSeriesAsked,
   DrugSet,
   GetDrugSetParams,
   KeptSet,
@@ -79,7 +81,108 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type getSaleSetResponse200 = {
+export type getBillSeriesResponse200 = {
+  data: BillSeries
+  status: 200
+}
+
+export type getBillSeriesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBillSeriesResponseSuccess = (getBillSeriesResponse200) & {
+  headers: Headers;
+};
+export type getBillSeriesResponseError = (getBillSeriesResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBillSeriesResponse = (getBillSeriesResponseSuccess | getBillSeriesResponseError)
+
+export const getGetBillSeriesUrl = () => {
+
+
+
+
+  return `/api/bill-series`
+}
+
+/**
+ * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The answer may be a series that the store does not hold, or one that it held before. So the store keeps the last number and the last seq of each series that it ever had, by shopId, deviceId and series, for as long as it keeps its key, also when the bills are gone. It goes on from those, and begins at 1 only in a series that it never made a bill in. When it cannot read them it makes a new key, asks with held null, and never uses the old key again. A bill is always sent with the series that it was made in. 409 series_used_up: this device got 10 in 24 hours.
+ * @summary The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
+ */
+export const getBillSeries = async (billSeriesAsked: BillSeriesAsked, options?: RequestInit): Promise<getBillSeriesResponse> => {
+
+  const res = await fetch(getGetBillSeriesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billSeriesAsked)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillSeriesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillSeriesResponse
+}
+
+
+
+
+
+export const getGetBillSeriesMutationKey = () => ['getBillSeries'] as const;
+
+export const getGetBillSeriesMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getBillSeries>>, TError,GetBillSeriesMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof getBillSeries>>, TError,GetBillSeriesMutationVariables, TContext> => {
+
+const mutationKey = getGetBillSeriesMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof getBillSeries>>, GetBillSeriesMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  getBillSeries(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GetBillSeriesMutationResult = NonNullable<Awaited<ReturnType<typeof getBillSeries>>>
+    export type GetBillSeriesMutationBody = BillSeriesAsked
+    export type GetBillSeriesMutationError = ProblemResponse
+    export type GetBillSeriesMutationVariables = {data: BillSeriesAsked}
+
+    /**
+ * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The answer may be a series that the store does not hold, or one that it held before. So the store keeps the last number and the last seq of each series that it ever had, by shopId, deviceId and series, for as long as it keeps its key, also when the bills are gone. It goes on from those, and begins at 1 only in a series that it never made a bill in. When it cannot read them it makes a new key, asks with held null, and never uses the old key again. A bill is always sent with the series that it was made in. 409 series_used_up: this device got 10 in 24 hours.
+ * @summary The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
+ */
+export const useGetBillSeries = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getBillSeries>>, TError,GetBillSeriesMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof getBillSeries>>,
+        TError,
+        GetBillSeriesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGetBillSeriesMutationOptions(options), queryClient);
+    }
+    export type getSaleSetResponse200 = {
   data: SaleSet
   status: 200
 }

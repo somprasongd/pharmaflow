@@ -329,9 +329,6 @@ export interface DrugData {
   conditions: ConditionInSet[];
 }
 
-/**
- * No page asks for it yet (issue 340)
- */
 export interface DrugSet {
   shopId: number;
   deviceId: number;
@@ -341,6 +338,22 @@ export interface DrugSet {
   centralVersion: number;
   /** Null: the device has this version. It never means that there is nothing */
   data: DrugData | null;
+}
+
+export interface BillSeriesAsked {
+  /** The store made it once, and keeps it where its bills and its last number are, so that all of them are lost together. It never makes the same one again. Never another device's: the same one from there is another store */
+  store: string;
+  /**
+     * The series that the store has. Null: none yet. The server may have forgotten it
+     * @nullable
+     */
+  held: string | null;
+}
+
+export interface BillSeries {
+  shopId: number;
+  deviceId: number;
+  series: string;
 }
 
 /**
@@ -2870,7 +2883,9 @@ export type ListPriceProposalsParams = {
 export type SendBillParams = {
   /** The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent */
   event: string;
-  /** The number in order of the bill on this device: 1 for the first, and 1 more for each after it */
+  /** The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one, or of another series than the last one that this device got, is recorded, and people have to look at it */
+  series?: string;
+  /** The number in order of the bill in its series: 1 for the first, and 1 more for each after it */
   seq: string;
 };
 

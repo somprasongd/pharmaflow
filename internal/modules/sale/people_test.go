@@ -2,6 +2,7 @@ package sale
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,6 +164,9 @@ func TestTimeOfADevice(t *testing.T) {
 	} {
 		b := bill(i+1, soaps(1, 1000))
 		b.SoldAt = now.Add(-one.ago).Format(time.RFC3339)
+		if one.device == 2 {
+			b.No = strings.Replace(b.No, "-A-", "-B-", 1)
+		}
 		s.send(t, one.device, event(i+1), fmt.Sprint(one.seq), body(b))
 		equal(t, "BIL-01/S41 "+one.what, s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where why <> 'short' and s.event_id = '"+event(i+1)+"' order by c.id"), one.want)
 	}

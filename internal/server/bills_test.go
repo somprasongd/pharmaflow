@@ -46,7 +46,7 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Helper()
 		asks(scenario, token, bills+event, "application/vnd.pharmaflow.bill+json", bill, status, want)
 	}
-	sends("BIL-01/S14 locked", token, "1", bill, 200, `{"result":"recorded","billId":1,"checks":7}`)
+	sends("BIL-01/S14 locked", token, "1", bill, 200, `{"result":"recorded","billId":1,"checks":8}`)
 	if got := dbtest.Rows(t, d.Owner, "select concat_ws(' ', shop_id, device_id) from sale.sale"); got != "1 1" {
 		t.Errorf("BIL-01/S14 the bill is of %s", got)
 	}
@@ -70,17 +70,34 @@ func TestBillsOfADevice(t *testing.T) {
 	line := `,"lines":[{"product":1,"name":"` + madeUp[0] + `","unit":1,"unitName":"","factor":1,"qty":1,"from":""}]}`
 	sends("BIL-01/S19", token, "5", strings.TrimSuffix(bill, "}")+line, 200, `"kept"`)
 
-	held := "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from sale.sale_sent))"
+	const series, ask = "/api/bill-series", `{"store":"00000000-0000-4000-8000-000000000001","held":null}`
+	asks("OFF-01/S101 locked", token, series, "application/json", ask, 401, `"code":"locked"`)
+	if err := dbtest.Exec(t, d.Owner, "insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (1, 1, 1, 1); insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'sell', false)"); err != nil {
+		t.Fatal(err)
+	}
+	asks("OFF-01/S101 who may not sell", token, series, "application/json", ask, 403, `"code":"forbidden"`)
+	if err := dbtest.Exec(t, d.Owner, "delete from org.staff_permission"); err != nil {
+		t.Fatal(err)
+	}
+	asks("OFF-01/S100", token, series, "application/json", ask, 200, `{"deviceId":1,"series":"A","shopId":1}`)
+	asks("OFF-01/S105", token, strings.Replace(bills, "?", "?series=A&", 1)+"8", "application/vnd.pharmaflow.bill+json", bill, 200, `"recorded"`)
+	if got := dbtest.Rows(t, d.Owner, "select series from sale.sale_sent where event_id::text like '%8'"); got != "A" {
+		t.Errorf("OFF-01/S105 it is kept with series %q", got)
+	}
+
+	held := "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from sale.sale_sent), (select count(*) from sale.bill_series))"
 	before := dbtest.Rows(t, d.Owner, held)
 	if err := dbtest.Exec(t, d.Owner, `update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1; update org.device_session set ended_at = now(), ended_by = 1 where device_id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	sends("BIL-01/S21", token, "6", bill, 401, `"code":"device_revoked"`)
+	asks("OFF-01/S101 revoked", token, series, "application/json", ask, 401, `"code":"device_revoked"`)
 	asks("BIL-01/S21 as everywhere else", token, "/api/device", "", "", 401, `"code":"signed_out"`)
 	if err := dbtest.Exec(t, d.Owner, "update org.device_session set ended_at = now(), ended_by = 1 where device_id = 2"); err != nil {
 		t.Fatal(err)
 	}
 	sends("BIL-01/S21 signed out, and not revoked", strings.Repeat("b", 43), "7", bill, 401, `"code":"signed_out"`)
+	asks("OFF-01/S101 signed out", strings.Repeat("b", 43), series, "application/json", ask, 401, `"code":"signed_out"`)
 	if after := dbtest.Rows(t, d.Owner, held); after != before {
 		t.Errorf("BIL-01/S21 %s, before it was %s", after, before)
 	}

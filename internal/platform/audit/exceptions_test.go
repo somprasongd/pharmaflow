@@ -31,6 +31,7 @@ var untraced = map[string]string{
 	"sale.sale_payment: insert update delete":  "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_check: insert update delete":    "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
+	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
@@ -294,6 +295,7 @@ var hidden = map[string]string{
 
 	"org.account.login":             "lets someone in, together with the password. The server may not change it",
 	"org.account.password_hash":     "lets someone in. An entry says that it changed, and nothing keeps the old one",
+	"org.device.epoch":              "machinery: which database added the device (OFF-01/S103). The server may not change it",
 	"org.device.revoked_by":         "the row keeps it, and an entry says who as well. It changes once",
 	"org.device.revoked_reason":     "the row keeps it, and an entry has it as the reason. It changes once",
 	"org.device_session.token_hash": "lets someone in. The server may not change it",
