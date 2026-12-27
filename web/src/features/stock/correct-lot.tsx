@@ -28,7 +28,7 @@ const plain = (value?: string | null) => value?.trim() ?? ''
 type Typed = Partial<Record<LotField, string | null>>
 type Wrong = Partial<Record<LotField | 'reason' | 'seen', string>>
 /** What has to be read and answered before anything is sent again. day: the one that the server wants to hear back. isLater: this person saved, and then somebody else did. */
-type Ask = { code: 'changed'; isLater: boolean } | { code: 'lot_expired' | 'lot_sellable_again'; day: string }
+type Ask = { code: 'changed'; isLater: boolean; /** Of this person, as far as anybody can tell: an earlier save got no answer. */ isMaybeMine?: boolean } | { code: 'lot_expired' | 'lot_sellable_again'; day: string }
 
 /** What to send, and what cannot be sent as it was typed. */
 function requestOf(lot: Lot, typed: Typed, reason: string) {
@@ -55,10 +55,10 @@ function requestOf(lot: Lot, typed: Typed, reason: string) {
 /** Every list that shows the values of a lot, or what waits because they are not known. */
 const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(goods-receipts|expiring-lots|pending|products\/\d+\/lots)/.test(`${path}`) })
 
-type CorrectLotProps = { lotId: number; /** Of the product. */ name: string; /** With what to say about it on the page. */ onClose: (said?: string) => void }
+type CorrectLotProps = { lotId: number; /** Of the product. */ name: string; /** With what to say about it on the page. */ onClose: (said?: string) => void; /** Shows the receipts that were voided. Not there: the receipt of the lot is under this dialog. */ onVoided?: () => void }
 
 /** For who receives goods. Nothing that has to be answered is ever answered here for a person. */
-export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
+export function CorrectLot({ lotId, name, onClose, onVoided }: CorrectLotProps) {
   const client = useQueryClient()
   const savedText = `บันทึก Lot แล้ว: ${name}`
   const history = useInfiniteQuery({
@@ -85,11 +85,13 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
   /** What was typed at each save without an answer: the lot may be so now. */
   const [unanswered, setUnanswered] = useState<Typed[]>([])
   const [done, setDone] = useState<LotCorrected>()
+  /** Its receipt was voided, so nothing can be saved any more. */
+  const [isVoided, setIsVoided] = useState(false)
 
   const notes = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLDivElement>(null)
   // On a small screen somebody may have scrolled down to the button.
-  useEffect(() => { if (ask || refused || isUnsure || done) notes.current?.scrollIntoView({ block: 'start' }) }, [ask, refused, isUnsure, done])
+  useEffect(() => { if (ask || refused || isUnsure || done || isVoided) notes.current?.scrollIntoView({ block: 'start' }) }, [ask, refused, isUnsure, done, isVoided])
   const [stops, setStops] = useState(0)
   useEffect(() => { if (stops > 0) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [stops])
   function stop(at: Wrong) {
@@ -98,7 +100,8 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
   }
 
   function put(field: LotField, value: string | null | undefined) {
-    setTyped({ ...typed, [field]: value })
+    // It may be cleared by now, so the old value is typed again and not just left as it is.
+    setTyped({ ...typed, [field]: value === undefined && unanswered.some((each) => each[field] === null) ? lot?.[field] ?? undefined : value })
     setWrong({ ...wrong, [field]: undefined })
     setRefused(undefined)
     // The question was about what stood here before.
@@ -108,10 +111,11 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
   }
 
   async function save() {
+    if (isVoided) { close(); return onVoided?.() }
     if (!lot) return void refetch()
     const { request, wrong: found, isNothing } = requestOf(lot, typed, reason)
     setRefused(isNothing ? 'ไม่มีช่องใดต่างจากค่าตอนนี้ จึงไม่มีอะไรให้บันทึก' : undefined)
-    if (isNothing) return
+    if (isNothing) return unanswered.length > 0 ? lookNow(lot) : undefined
     if (Object.keys(found).length > 0) return stop(found)
     if (ask && !isSeen) return stop({ seen: 'กดช่องนี้ก่อน จึงจะบันทึกได้' })
     setWrong({})
@@ -135,6 +139,7 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
       setReason('')
       return look(saved.lot)
     }
+    if (problem.code === 'lot_voided') return setIsVoided(true)
     const { lot: now } = (answer?.data ?? {}) as Partial<LotConflict>
     if (now && problem.code === 'changed') {
       void showNew(client)
@@ -144,6 +149,16 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
     if (now && problem.code === 'lot_sellable_again') return look(now, { code: 'lot_sellable_again', day: now.expiresOn ?? '' })
     setRefused(`${isUnsure ? '' : 'ยังไม่ได้บันทึก '}${problem.message}`)
     stop(Object.fromEntries((problem.fields ?? []).map(({ field, message }) => [/^clear\.(\d+)$/.test(field) ? request.clear?.[Number(field.slice(6))] ?? field : field, message])))
+  }
+  /** All is as it was when it was opened, but what was sent without an answer may be there. */
+  async function lookNow({ version }: Lot) {
+    const { data: loadedNow, isError } = await refetch()
+    const now = loadedNow?.pages[0]?.lot
+    if (isError || !now) return setRefused('โหลดค่าตอนนี้ไม่ได้ จึงไม่ทราบว่าที่ส่งก่อนหน้าบันทึกแล้วหรือยัง กดบันทึกเพื่อลองอีกครั้ง')
+    if (now.version === version) return look(now)
+    setRefused(undefined)
+    void showNew(client)
+    look(now, { code: 'changed', isLater: false, isMaybeMine: true })
   }
   /** Shows what the server has now. What was typed stays, but not a field that is back at what it was: that would undo what somebody else did. */
   function look(now: Lot, next?: Ask) {
@@ -157,7 +172,8 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
     setIsUnsure(false)
   }
   function close() {
-    if (isUnsure) void showNew(client)
+    if (isUnsure || isVoided) void showNew(client)
+    if (isVoided) return onClose(`แก้ Lot ไม่ได้ เพราะใบรับถูกยกเลิกแล้ว: ${name}`)
     onClose(isUnsure ? `ไม่ทราบว่าบันทึก Lot แล้วหรือยัง: ${name} เปิดดูประวัติก่อนแก้อีกครั้ง` : done && savedText)
   }
 
@@ -165,15 +181,16 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
   const last = changes.find(({ version }) => version === lot?.version)
   const seenBox = (label: string) => <CheckboxField label={label} error={wrong.seen} checked={isSeen} onChange={(next) => { setIsSeen(next); setWrong({}) }} />
   return (
-    <ConfirmDialog title={`แก้ Lot: ${name}`} confirm={lot ? 'บันทึก' : 'ลองใหม่'} cancel={done ? 'ปิด' : 'ไม่ทำ'} onConfirm={save} onCancel={close}>
+    <ConfirmDialog title={`แก้ Lot: ${name}`} confirm={isVoided ? (onVoided ? 'ดูใบที่ยกเลิก' : 'ดูใบล่าสุด') : lot ? 'บันทึก' : 'ลองใหม่'} cancel={done ? 'ปิด' : 'ไม่ทำ'} onConfirm={save} onCancel={close}>
       {!lot && (error ? <Notice kind="warn" title={error.message}>โหลดค่าตอนนี้ไม่ได้ จึงยังแก้ไม่ได้</Notice> : <p role="status">กำลังโหลด…</p>)}
       {lot && (
         <div ref={form} className="flex flex-col gap-4">
           <div ref={notes} className="flex flex-col gap-4 empty:hidden">
-            {isUnsure && <Notice kind="unknown" title="ไม่ทราบว่าบันทึกแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดบันทึกอีกครั้งได้ บันทึกครั้งเดียว</Notice>}
+            {isVoided && <Notice kind="block" title="ใบรับของ Lot นี้ถูกยกเลิกแล้ว จึงแก้ Lot ไม่ได้">{isUnsure ? 'ไม่ทราบว่าที่ส่งก่อนหน้าบันทึกก่อนใบถูกยกเลิกหรือไม่' : 'ที่พิมพ์ครั้งนี้ไม่ได้บันทึก'} ถ้ามีใบหรือร่างที่มาแทน ให้แก้ที่นั่น จดที่พิมพ์ไว้ก่อนปิด</Notice>}
+            {isUnsure && !isVoided && <Notice kind="unknown" title="ไม่ทราบว่าบันทึกแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดบันทึกอีกครั้งได้ บันทึกครั้งเดียว</Notice>}
             {refused && <Notice kind="block" title={refused} />}
             {ask?.code === 'changed' && (
-              <Notice kind="block" title={ask.isLater ? 'มีคนแก้ Lot นี้ต่อจากที่คุณส่ง ค่าตอนนี้เป็นของคนหลัง' : 'มีคนแก้ Lot นี้ไปก่อน ที่คุณพิมพ์ยังไม่ได้บันทึก'}>
+              <Notice kind="block" title={ask.isMaybeMine ? 'Lot นี้ถูกแก้แล้ว อาจเป็นที่คุณส่งก่อนหน้า ที่เห็นในช่องยังไม่ได้บันทึก' : ask.isLater ? 'มีคนแก้ Lot นี้ต่อจากที่คุณส่ง ค่าตอนนี้เป็นของคนหลัง' : 'มีคนแก้ Lot นี้ไปก่อน ที่คุณพิมพ์ยังไม่ได้บันทึก'}>
                 <p>{last ? `${last.by ?? UNKNOWN} แก้เมื่อ ${formatDateTime(last.at)}` : isFetching ? 'กำลังโหลดว่าใครแก้…' : 'โหลดไม่ได้ว่าใครแก้'}</p>
                 {fields.map((field) => <p key={field} className="wrap-anywhere">{names[field]} ตอนนี้: {shown(field, lot[field])}</p>)}
                 {seenBox('ดูค่าตอนนี้แล้ว ให้บันทึกที่ฉันแก้ไว้แทน')}

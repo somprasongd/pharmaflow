@@ -277,7 +277,7 @@ export class OpenDraft {
     const now = data as GoodsReceipt
     const { draft, seen } = this.view
     if (now.status !== 'draft') return this.#show({ seen: now, message: { kind: 'warn', title: `${now.voided ? 'ใบนี้ถูกยกเลิกแล้ว' : 'ร่างนี้ยืนยันรับเข้าไปแล้ว'} ${now.receiptNo ?? ''}`, lines: [...(now.voided ? [voidedText(now.voided)] : []), ...(this.isDirty ? [left] : [])], stops: 'over' } })
-    if (now.isMoneyHidden) return this.#show({ message: { kind: 'block', title: 'คุณทำร่างนี้ต่อไม่ได้แล้ว', lines: [ofOther, ...(this.isDirty ? [left] : [])], stops: 'over' } })
+    if (now.isMoneyHidden) return this.#show({ message: { kind: 'block', title: 'คุณทำร่างนี้ต่อไม่ได้แล้ว', lines: [ofOther(now), ...(this.isDirty ? [left] : [])], stops: 'over' } })
     // Nobody changed it since this page saved it. Whatever is written in another way there was so when it was saved.
     const there = now.version === seen.version ? seen.details : asSent(now.details)
     const mine = detailsOf(draft)
@@ -301,7 +301,8 @@ export class OpenDraft {
 }
 
 const left = 'ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้ แต่บันทึกลงใบนี้ไม่ได้ จดไว้ก่อนออก'
-export const ofOther = 'มีคนอื่นบันทึกร่างนี้ล่าสุด และคุณไม่มีสิทธิ์เห็นทุน จึงไม่เห็นเงินที่เขาคีย์ ให้คนที่บันทึกล่าสุด หรือเจ้าของและเภสัชกรที่เห็นทุนทำต่อ'
+/** Why this person sees no money in a draft. Of one that came in place of a receipt nobody can tell which of the two somebody else typed. */
+export const ofOther = ({ replaces }: Pick<GoodsReceipt, 'replaces'>) => (replaces ? 'มีคนอื่นคีย์ร่างนี้หรือใบเดิม และคุณไม่มีสิทธิ์เห็นทุน ให้คนที่เห็นทุนทำต่อ' : 'มีคนอื่นบันทึกร่างนี้ล่าสุด และคุณไม่มีสิทธิ์เห็นทุน จึงไม่เห็นเงินที่เขาคีย์ ให้คนที่บันทึกล่าสุด หรือเจ้าของและเภสัชกรที่เห็นทุนทำต่อ')
 const lost: Message = { kind: 'warn', title: 'ก่อนล็อกจอมีที่พิมพ์ไว้ในร่างนี้ และอาจยังไม่ได้บันทึก', lines: ['จอนี้แสดงเท่าที่บันทึกไว้แล้ว ตรวจกับบิลอีกครั้งก่อนทำต่อ'] }
 const lostBox: BoxSaid = { code: '', kind: 'unknown', title: 'ก่อนล็อกจอมีกล่องที่ยิงแล้วไม่ทราบผล ใบนี้อาจขาดกล่อง', text: 'เทียบกล่องจริงกับบรรทัดในใบนี้ ยิงกล่องที่ขาด แล้วกด “ดูแล้ว”' }
 const unsure: Message = { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: ['ติดต่อเซิร์ฟเวอร์ไม่ได้ ที่พิมพ์ไว้ยังอยู่บนจอนี้ โปรแกรมจะลองใหม่เอง อย่าเพิ่งปิดหน้านี้'], stops: 'unsure' }

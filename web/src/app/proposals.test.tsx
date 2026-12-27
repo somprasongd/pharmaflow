@@ -8,6 +8,7 @@ let rights: string[]
 let asked: string[]
 let count: number
 let decided: number
+let isVoided: boolean
 /** What the next list waits for. */
 let hold: Promise<void> | undefined
 let letGo: () => void
@@ -26,6 +27,7 @@ beforeEach(() => {
   asked = []
   count = 2
   decided = 0
+  isVoided = false
   hold = undefined
   let waited = 0
   const clock = performance.now.bind(performance)
@@ -35,9 +37,11 @@ beforeEach(() => {
     if (path === '/api/me') return answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (path === '/api/pending') return answer(200, Array.from({ length: count }, (_, i) => ({ kind: `made-up ${i}`, title: `ราคาขายใหม่ที่รอ ${i}`, isUrgent: false, count: 1, openAt: '/stock/price-proposals' })))
     if (path.endsWith('/decide')) decided++
+    if (isVoided && path.endsWith('/decide')) return answer(409, { code: 'receipt_voided', message: 'ใบถูกยกเลิกแล้ว ราคาไม่เปลี่ยน' })
+    if (isVoided && path.startsWith('/api/price-proposals') && decided > 0) return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
     if (method === 'POST') { count = 1; return new Response(null, { status: 204 }) }
     if (path.startsWith('/api/price-proposals')) await hold
-    if (path.startsWith('/api/price-proposals')) return answer(200, { proposals: count === 2 ? [proposal] : [] })
+    if (path.startsWith('/api/price-proposals')) return answer(200, { proposals: isVoided ? [proposal, { ...proposal, id: 2, tradeName: 'Made-up B' }, { ...proposal, id: 3, tradeName: 'Made-up C', receiptId: 3 }] : count === 2 ? [proposal] : [] })
     if (path === '/api/goods-receipts/1') return answer(200, receipt)
     return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
   })
@@ -98,4 +102,17 @@ test.each<[string, number, () => Promise<unknown>]>([
   letGo()
   await settle()
   expect(decided).toBe(times)
+})
+
+test.each([[['price-on-receipt', 'receive-goods'], true], [['price-on-receipt'], false]])('BUY-05/S36 with %s: a proposal of a receipt that was voided is over, and so are the others of it', async (held, leads) => {
+  isVoided = true
+  await open('/stock/price-proposals', held)
+  await push('รับ 110.00 Made-up A')
+  await push('รับ ตั้งราคา 110.00')
+  expect([decided, document.querySelector('[role=dialog]')]).toEqual([1, null])
+  expect(find('main').textContent).toContain('ใบถูกยกเลิกแล้ว ราคาไม่เปลี่ยน')
+  expect(['A', 'B', 'C'].map((each) => !!button(`ไม่รับ 110.00 Made-up ${each}`))).toEqual([false, false, true])
+  expect(!!button('เปิดใบ RC-1')).toBe(leads)
+  if (leads) await push('เปิดใบ RC-1')
+  expect(location.pathname + location.search).toBe(leads ? '/stock/receipts?receipt=1' : '/stock/price-proposals')
 })
