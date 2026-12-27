@@ -16,6 +16,8 @@ export const mayBeSpecial = (p: ProductToSell) => mayBeControlled(p) && !isClass
 
 export const linesOf = (bill: SaleBill, is: (p: ProductToSell) => boolean) => bill.lines.flatMap(({ product }, i) => (is(product) ? [i] : []))
 
+export const notForSale = (bill: SaleBill) => perLine(null, bill.lines.map((l) => (l.product.isForSale === true ? [] : [say('blocked', 'not_for_sale', 'nobody')])))
+
 export function kindGate(bill: SaleBill): Finding[] {
   return perLine(2, bill.lines.map(({ product: p }) => {
     const isDrug = p.kind === 'drug'

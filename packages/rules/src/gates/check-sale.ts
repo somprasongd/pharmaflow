@@ -3,8 +3,8 @@
 import { takeLots, type TakenLots } from '../lots/take-lots'
 import { priceBill, type PricedBill } from '../price/bill-discount'
 import { isObject, isWhole } from '../price/line-price'
-import { kindGate } from './kind'
-import { costGate, discountGate } from './money'
+import { kindGate, notForSale } from './kind'
+import { costGate, discountGate, toldOf } from './money'
 import { notBuiltGates } from './not-built'
 import { isPharmacistHere, mayDo, pharmacistGates } from './pharmacist'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -30,10 +30,13 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   if (!isRight(bill) || !isObject(facts)) return { outcome: 'unknown', findings: [{ gate: null, ...say('unknown', 'wrong_input', 'nobody'), lines: [] }], priced: null, taken: null, seal: null }
   const { lines, isMember, discount } = bill
   const { today, lots } = facts
-  const priced = priceBill({ ...facts, lines, isMember, discount })
-  const taken = takeLots({ today, lots, lines: lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked })) })
-  const findings = [...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...stockGates(bill, today, taken), ...costGate(bill, facts, priced), ...discountGate(priced), ...notBuiltGates(bill, facts)]
-    .toSorted((a, b) => a.gate! - b.gate!)
+  const toPrice = { ...facts, lines, isMember, discount }
+  const priced = priceBill(toPrice)
+  const told = toldOf(toPrice, priced)
+  const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
+  const taken = takeLots({ today, lots, lines: toTake })
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told), ...notBuiltGates(bill, facts)]
+    .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, priced, taken, findings) }
 }
@@ -58,4 +61,4 @@ function shiftGate({ needsShift, isShiftOpen }: SaleFacts): Finding[] {
 }
 
 const isRight = (bill: SaleBill) =>
-  isObject(bill) && typeof bill.id === 'string' && bill.id !== '' && isWhole(bill.rulesVersion, 1) && Array.isArray(bill.lines) && bill.lines.length > 0 && [...bill.lines].every((l) => isObject(l) && isObject(l.product))
+  isObject(bill) && typeof bill.id === 'string' && bill.id !== '' && isWhole(bill.rulesVersion, 1) && isWhole(bill.sellerId, 1) && Array.isArray(bill.lines) && bill.lines.length > 0 && [...bill.lines].every((l) => isObject(l) && isObject(l.product))

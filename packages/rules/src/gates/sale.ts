@@ -7,6 +7,10 @@ import type { ProductToPrice } from '../price/line-price'
 export interface ProductToSell extends ProductToPrice {
   /** The code of drugref.legal_class, such as general, dangerous or special. null: nobody said, or it is no drug. */
   legalClass: string | null
+  /** false: there is none, such as in gauze. null: not known. */
+  hasIngredient: boolean | null
+  /** This shop sells it and has not suspended it. Only true counts. */
+  isForSale: boolean
 }
 
 export interface SaleLine extends LineInBill {
@@ -63,7 +67,7 @@ export type ReleasedBy = 'seller' | 'pharmacist' | 'owner_or_pharmacist' | 'nobo
 type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null }
 
 export interface Finding extends Told {
-  /** Its number in the document. null: the bill as a whole cannot be read. */
+  /** Its number in the document. null: the document has none for it. */
   gate: number | null
   /** Which ones, from 0. Empty: the whole bill. */
   lines: number[]
@@ -73,7 +77,7 @@ export interface Finding extends Told {
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
 
 /** The same thing about more lines is said once. */
-export function perLine(gate: number, all: readonly (readonly Told[])[]): Finding[] {
+export function perLine(gate: number | null, all: readonly (readonly Told[])[]): Finding[] {
   const found = new Map<string, Finding>()
   for (const [line, told] of all.entries()) {
     for (const one of told) {

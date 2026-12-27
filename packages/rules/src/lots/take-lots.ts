@@ -121,14 +121,14 @@ export function dayNumber(day: string) {
 
 // The data comes from a store in the browser, which keeps no types. A lot whose day was not sent is not one whose day
 // nobody knows.
-const isLot = (lot: LotInShop) =>
+export const isLot = (lot: LotInShop) =>
   isObject(lot) && isWhole(lot.id, 1) && isWhole(lot.productId, 1) && (lot.expiresOn === null || isDay(lot.expiresOn)) && isCount(lot.sellable, 0) && isCount(lot.quarantined, 0) && isCount(lot.toDestroy, 0)
 
 // A clock that is wrong would let through what has expired: 1970 is what a computer says that lost its time.
 const isRight = (bill: BillToTake) =>
   isObject(bill) && isDay(bill.today) && bill.today >= '2000' && Array.isArray(bill.lots) && Array.isArray(bill.lines) && [...bill.lines].every(isLine)
 
-const isLine = (line: LineToTake) =>
+export const isLine = (line: LineToTake) =>
   isObject(line) && isWhole(line.productId, 1) && isCount(line.quantity, 1) && (line.picked === null || (Array.isArray(line.picked) && isPicked([...line.picked], line.quantity)))
 
 const isPicked = (all: PickedLot[], quantity: number) =>
