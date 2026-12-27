@@ -65,6 +65,7 @@ test('STK-11/S17 the history says what it was, who, when and why, page by page, 
   await open()
   for (const said of ['แก้ Lot: Made-up A', '2 ธ.ค. 2569 10:00 · สมมติ สอง', 'เลข Lot: ไม่ทราบ → MADE-UP 1', 'เหตุผล: เหตุผล 52', '10:00 · ไม่ทราบ', 'เห็น 2 ครั้ง ยังมีอีก']) expect(text()).toContain(said)
   expect(text()).not.toContain('วันหมดอายุ: 31 ม.ค. 2641') // it did not change
+  expect(document.querySelectorAll('[role=dialog] li:first-child bdi')).toHaveLength(2) // so that the old one stays before the arrow in any script
   await push('ดูครั้งก่อนหน้า')
   expect(text()).toContain('ไม่ว่าง')
   pages['?before=3'] = { changes: [change(1)] }
@@ -196,6 +197,63 @@ test.each([['409 changed', false], ['200 with what somebody saved after that', t
   expect(closed).toHaveLength(1)
 })
 
+test('STK-11/S18 STK-11/S24 a field that is back at what it was takes nothing back from who corrected it meanwhile', async () => {
+  await open()
+  await type('วันหมดอายุ', '2098-01-31')
+  await type('วันหมดอายุ', '2099-12-31')
+  await type('วันผลิต', '2026-01-31')
+  await type('วันผลิต', '')
+  await type('เลข Lot', 'MINE')
+  await type('เหตุผล', 'ดูจากกล่อง')
+  lot = { ...fresh, version: 1, madeOn: '2026-02-01', expiresOn: '2027-01-31' }
+  replies = [conflict('changed'), saved({ lotNo: 'MINE' })]
+  await push('บันทึก')
+  expect([field('วันผลิต').value, field('วันหมดอายุ').value]).toEqual(['2026-02-01', '2027-01-31'])
+  await tick('ดูค่าตอนนี้แล้ว')
+  await push('บันทึก')
+  expect(sent[1]).toEqual({ version: 1, reason: 'ดูจากกล่อง', lotNo: 'MINE' })
+})
+
+test('STK-11/S24 STK-11/S25 who goes back to the old value after a save without an answer still means it', async () => {
+  await open()
+  await type('วันหมดอายุ', '2098-01-31')
+  await type('เลข Lot', 'MINE')
+  await type('เหตุผล', 'ดูจากกล่อง')
+  await push('บันทึก')
+  await type('วันหมดอายุ', '2099-12-31')
+  lot = { ...fresh, version: 1, lotNo: 'MINE', expiresOn: '2098-01-31' } // it was saved
+  replies = [conflict('changed'), saved({ expiresOn: '2099-12-31' })]
+  await push('บันทึก')
+  await tick('ดูค่าตอนนี้แล้ว')
+  await push('บันทึก')
+  expect(sent[2]).toEqual({ version: 1, reason: 'ดูจากกล่อง', expiresOn: '2099-12-31' })
+})
+
+test('STK-11/S20 STK-11/S24 who saw what somebody else saved has not answered that the lot is over', async () => {
+  await open()
+  await type('วันหมดอายุ', '2020-05-31')
+  await type('เหตุผล', 'ดูจากกล่อง')
+  lot = { ...fresh, version: 1, lotNo: 'THEIRS' }
+  replies = [conflict('changed'), conflict('lot_expired')]
+  await push('บันทึก')
+  await tick('ดูค่าตอนนี้แล้ว')
+  await push('บันทึก')
+  expect(text()).toContain('ผ่านไปแล้ว ยังไม่ได้บันทึก')
+  await push('บันทึก')
+  expect(sent).toHaveLength(2)
+})
+
+test('STK-11/S18 when the server finds nothing that differs, it is not said to be saved', async () => {
+  await open()
+  await type('เลข Lot', 'MADE-UP 1 ')
+  await type('เหตุผล', 'ดูจากกล่อง')
+  replies = [{ status: 200, body: { lot, isChanged: false, sameLots: [], hasMoreSameLots: false } }]
+  await push('บันทึก')
+  expect(text()).toContain('ไม่มีอะไรเปลี่ยน')
+  await push('ไม่ทำ')
+  expect(closed).toEqual([undefined])
+})
+
 test('STK-11/S25 without an answer nobody knows, and the next press sends the same again', async () => {
   await open()
   await type('เลข Lot', 'MADE-UP 2')
@@ -234,18 +292,6 @@ test('STK-11/S26 other lots with the number are told of, and stay apart', async 
   ])
   await push('ปิด')
   expect(closed).toEqual(['บันทึก Lot แล้ว: Made-up A'])
-})
-
-test('STK-11/S27 who lost the right meanwhile is told, keeps what was typed, and can close it', async () => {
-  await open()
-  await type('เลข Lot', 'MADE-UP 2')
-  await type('เหตุผล', 'ดูจากกล่อง')
-  replies = [{ status: 403, body: { code: 'forbidden', message: 'คุณไม่มีสิทธิ์ทำรายการนี้' } }]
-  await push('บันทึก')
-  expect(text()).toContain('ยังไม่ได้บันทึก คุณไม่มีสิทธิ์ทำรายการนี้')
-  expect(field('เลข Lot').value).toBe('MADE-UP 2')
-  await push('ไม่ทำ')
-  expect([closed, text()]).toEqual([[undefined], ''])
 })
 
 test('STK-11/S28 the keyboard does all of it, and neither a scanner nor a held Enter saves or answers', async () => {

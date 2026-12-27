@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQueryClient, type QueryClient } from '@tanstack/re
 import { useEffect, useRef, useState } from 'react'
 import type { Lot, LotChange, LotConflict, LotCorrected, LotCorrection, LotField } from '@/api/api.gen.schemas'
 import { correctLot, getGetLotQueryKey, getLot } from '@/api/stock'
-import { inTime, isLikeBarcode, loaded, resultOf } from '@/ui/answers'
+import { inTime, isLikeBarcode, loaded, resultOf, staysTyped } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDate, formatDateTime, formatExpiry, isDay, wrongYear } from '@/ui/dates'
@@ -20,6 +20,9 @@ const shown = (field: LotField, value: string | null) => (field === 'lotNo' ? va
 const isGoodDay = (typed: string) => isDay(typed) && typed > '2000' && typed < '2400'
 /** The database refuses such a day now. A lot from before may have one. */
 const isOldYear = (field: LotField, value: string | null) => field !== 'lotNo' && !!value && value < '2000'
+
+/** Empty and not known are one here, and so are the spaces around it, as on the server. */
+const plain = (value?: string | null) => value?.trim() ?? ''
 
 /** Null: this person says that nobody knows it. Not there: not touched. */
 type Typed = Partial<Record<LotField, string | null>>
@@ -79,6 +82,8 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
   const [isSeen, setIsSeen] = useState(false)
   const [refused, setRefused] = useState<string>()
   const [isUnsure, setIsUnsure] = useState(false)
+  /** What was typed at each save without an answer: the lot may be so now. */
+  const [unanswered, setUnanswered] = useState<Typed[]>([])
   const [done, setDone] = useState<LotCorrected>()
 
   const notes = useRef<HTMLDivElement>(null)
@@ -114,11 +119,16 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
     if (ask?.code === 'lot_sellable_again') request.sellableAgainSeen = ask.day
     const answer = await correctLot(lotId, request, { signal: inTime() }).catch(() => undefined)
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
+    if (isLost) setUnanswered([...unanswered, typed])
     if (isLost) return setIsUnsure(true)
     if (isDone) {
       const saved = answer?.data as LotCorrected
       void showNew(client)
       if (saved.lot.version > request.version + 1) return look(saved.lot, { code: 'changed', isLater: true })
+      if (!saved.isChanged) {
+        look(saved.lot)
+        return setRefused('ไม่มีอะไรเปลี่ยน ค่าที่ส่งเหมือนค่าตอนนี้ จึงไม่ได้เก็บเหตุผล')
+      }
       if (saved.sameLots.length === 0) return onClose(savedText)
       setDone(saved)
       setTyped({})
@@ -135,8 +145,11 @@ export function CorrectLot({ lotId, name, onClose }: CorrectLotProps) {
     setRefused(`${isUnsure ? '' : 'ยังไม่ได้บันทึก '}${problem.message}`)
     stop(Object.fromEntries((problem.fields ?? []).map(({ field, message }) => [/^clear\.(\d+)$/.test(field) ? request.clear?.[Number(field.slice(6))] ?? field : field, message])))
   }
-  /** Shows what the server has now. What was typed stays. */
+  /** Shows what the server has now. What was typed stays, but not a field that is back at what it was: that would undo what somebody else did. */
   function look(now: Lot, next?: Ask) {
+    const isMine = (field: LotField) => staysTyped(plain(typed[field]), plain(now[field]), [lot?.[field], ...unanswered.flatMap((each) => (each[field] === undefined ? [] : [each[field]]))].map(plain))
+    setTyped((all) => Object.fromEntries(Object.entries(all).filter(([field]) => isMine(field as LotField))))
+    setUnanswered([])
     if (now.version !== lot?.version) void refetch()
     setLot(now)
     setAsk(next)
@@ -229,7 +242,7 @@ function History({ changes, of: { error, isFetching, hasNextPage, isFetchNextPag
           {changes.map(({ version, at, by, reason, before, after }) => (
             <li key={version} className="wrap-anywhere">
               <p className="font-semibold">{formatDateTime(at)} · {by ?? UNKNOWN}</p>
-              {fields.filter((field) => before[field] !== after[field]).map((field) => <p key={field}>{names[field]}: {shown(field, before[field])} → {shown(field, after[field])}</p>)}
+              {fields.filter((field) => before[field] !== after[field]).map((field) => <p key={field}>{names[field]}: <bdi>{shown(field, before[field])}</bdi> → <bdi>{shown(field, after[field])}</bdi></p>)}
               <p>เหตุผล: {reason}</p>
             </li>
           ))}

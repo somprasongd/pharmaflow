@@ -297,6 +297,7 @@ test('BUY-01/S28 BUY-01/S29 all is said before, every bill was seen, and no answ
   await open('?draft=1')
   await push(check)
   for (const said of ['RC-2569-11-A-000007', 'RC-2569-11-A-000008', 'หมดอายุแล้ว', 'เลิกใช้แล้ว', 'ทุนของทุกบรรทัดที่ยอดไม่เป็น 0 จะเป็น “ไม่ทราบ”', 'Lot หรือวันหมดอายุของบรรทัด 1: ขึ้นงานค้าง', 'ส่วนลดของบรรทัด 2']) expect(dialog()).toContain(said)
+  expect(dialog()).toContain('ดูที่กล่องแล้วใส่ตอนนี้ อย่าเดา') // it can be filled in later, but that is no reason to leave it
   replies['POST /api/goods-receipts/1/confirm'] = [{ status: 409, body: { code: 'same_bill', message: 'เลขบิลนี้รับเข้าแล้ว' } }, { after: 'no answer' }]
   warnings = { ...warnings, sameBills: [before(9), before(8), before(7)] }
   await push('รับเข้า 2 บรรทัด')
