@@ -84,9 +84,11 @@ func TestExpiredOnTheWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "STK-02/S11 it was good when it was sold", s.takeAt(t, owner, at, out(1, 1, 4)), "[{sale.sale_line:1 2 4 expired_since}]")
-	equal(t, "STK-02/S11 it had expired, and nobody named it", s.takeAt(t, owner, at, out(2, 1, 7)), "[{sale.sale_line:2 2 1 expired_since} {sale.sale_line:2 3 5}] short [{sale.sale_line:2 1}]")
-	equal(t, "STK-02/S11 it had expired, and the seller named it", s.takeAt(t, owner, at, picked(out(3, 1, 2), 1, 2)), "[{sale.sale_line:3 1 2 expired_when_sold}]")
+	for range 2 { // the second time from what the database kept
+		equal(t, "STK-02/S11 STK-02/S12 it was good when it was sold", s.takeAt(t, owner, at, out(1, 1, 4)), "[{sale.sale_line:1 2 4 expired_since}]")
+		equal(t, "STK-02/S11 STK-02/S12 it had expired, and nobody named it", s.takeAt(t, owner, at, out(2, 1, 7)), "[{sale.sale_line:2 2 1 expired_since} {sale.sale_line:2 3 5}] short [{sale.sale_line:2 1}]")
+		equal(t, "STK-02/S11 STK-02/S12 it had expired, and the seller named it", s.takeAt(t, owner, at, picked(out(3, 1, 2), 1, 2)), "[{sale.sale_line:3 1 2 expired_when_sold}]")
+	}
 	equal(t, "STK-02/S11 what is left", has(t, pool), "1 sellable 3")
 }
 
@@ -95,24 +97,24 @@ func TestBillSentAgain(t *testing.T) {
 	costly := in(1, 1, 3, day(t, pool, 0))
 	costly.Cost = new(int64(100))
 	s.stocked(t, costly, in(2, 1, 2, nil))
-	named, chosen := picked(out(1, 1, 6), 1, 5, 2, 1), out(2, 1, 3)
+	named, chosen, none := picked(out(1, 1, 6), 1, 5, 2, 1), out(2, 1, 3), out(3, 1, 4)
 	named.OnBox = new("2099-01-31")
-	first := s.take(t, owner, named, chosen)
-	equal(t, "STK-02/S12 BUY-04/S3", first, "[{sale.sale_line:1 1 3 @33.333333} {sale.sale_line:1 2 1} {sale.sale_line:2 2 1}] short [{sale.sale_line:1 2 lot_short 1} {sale.sale_line:2 2}]")
+	first := s.take(t, owner, named, chosen, none)
+	equal(t, "STK-02/S12 BUY-04/S3", first, "[{sale.sale_line:1 1 3 @33.333333} {sale.sale_line:1 2 1} {sale.sale_line:2 2 1}] short [{sale.sale_line:1 2 lot_short 1} {sale.sale_line:2 2} {sale.sale_line:3 4}]")
 	s.stocked(t, in(3, 1, 9, nil))
 	equal(t, "BUY-04/S4", s.fill(t, owner, 1, 3, 3, 2), "3 2")
 	if _, err := pool.Exec(t.Context(), "update stock.lot set exp_date = '2020-01-01' where id = 1"); err != nil {
 		t.Fatal(err)
 	}
 	before := has(t, pool) + moves(t, pool)
-	equal(t, "STK-02/S12 the same answer", s.take(t, owner, named, chosen), first)
+	equal(t, "STK-02/S12 the same answer", s.take(t, owner, named, chosen, none), first)
 	otherBox, nobody, split := named, named, named
 	otherBox.OnBox, nobody.Picked = nil, nil
 	split.Picked = []Picked{{1, 4}, {2, 2}}
-	for what, other := range map[string]Sale{"another day on the box": otherBox, "nobody named a lot": nobody, "others of each lot": split, "a lot named now": picked(chosen, 2, 3), "another product": out(2, 2, 3), "fewer": out(2, 1, 2)} {
+	for what, other := range map[string]Sale{"another day on the box": otherBox, "nobody named a lot": nobody, "others of each lot": split, "a lot named now": picked(chosen, 2, 3), "another product": out(2, 2, 3), "another product of what it had none of": out(3, 2, 4), "fewer": out(2, 1, 2)} {
 		equal(t, "STK-02/S12 "+what, s.take(t, owner, other), said(ErrOtherContent))
 	}
-	equal(t, "STK-02/S12 nothing moved", has(t, pool)+moves(t, pool)+rows(t, pool, "select count(*)::text from stock.backorder"), before+"2")
+	equal(t, "STK-02/S12 nothing moved", has(t, pool)+moves(t, pool)+rows(t, pool, "select count(*)::text from stock.backorder"), before+"3")
 }
 
 func TestLastOneSoldTwice(t *testing.T) {
@@ -211,8 +213,8 @@ func TestFillBackorder(t *testing.T) {
 	slices.Sort(both)
 	equal(t, "BUY-04/S5 two at once", strings.Join(both, "|"), "2 2|problem: backorder_filled")
 	equal(t, "BUY-04/S5", has(t, pool), "2 sellable 5, 3 sellable 9, 5 quarantined 4")
-	equal(t, "BUY-04/S4 what filled it", rows(t, pool, "select concat_ws(' ', ref, lot_id, qty_delta, backorder_id, created_by, created_at is not null) from stock.stock_movement where filled_by is not null order by id"),
-		"sale.sale_line:1 2 -2 1 1 t, sale.sale_line:1 1 -1 1 1 t, sale.sale_line:1 4 -1 1 1 t, sale.sale_line:1 2 -2 1 1 t")
+	equal(t, "BUY-04/S4 what filled it", rows(t, pool, "select concat_ws(' ', ref, lot_id, qty_delta, backorder_id, created_by, created_at is not null, in_hand, look) from stock.stock_movement where filled_by is not null order by id"),
+		"sale.sale_line:1 2 -2 1 1 t t, sale.sale_line:1 1 -1 1 1 t t, sale.sale_line:1 4 -1 1 1 t t expired_since, sale.sale_line:1 2 -2 1 1 t t")
 	equal(t, "BUY-04/S4 the backorder is as it was", rows(t, pool, kept), row)
 	if err := s.db.Write(t.Context(), branch, func(ctx context.Context, tx *db.Tx) error {
 		var seen int
