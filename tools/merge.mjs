@@ -46,7 +46,7 @@ function standing(root, work, who, before) {
   if (waits) return { problem: `ผู้รีวิวยังตรวจทานไม่จบ ${waits.file} ไม่มีบรรทัดสุดท้าย "${closing(who)}" ให้รอ ${who} ตรวจทานทั้งไฟล์แล้วใส่เอง ห้ามใส่แทน` }
   const bad = reports.find((r) => r.open !== 0 || r.lines || r.odd.length)
   if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
-  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
+  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น บรรทัดบอกระดับเขียนแค่ข้อ OWASP เช่น "[ต้องแก้] (A06)" ไว้ใต้บรรทัดของข้อที่ยังไม่ปิด และจำนวนข้อต้องตรงกับบรรทัดสรุป ทุกบรรทัดของข้อนั้นนอกจากนี้ขึ้นต้นด้วยหัว เช่น "หลักฐาน: "`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
   return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
@@ -133,12 +133,17 @@ export function evidence(root) {
   const problems = reviewed.filter((r) => r.problem).map((r) => `${r.who}: ${r.problem}`)
   if (problems.length) refuse(`รีวิวยังไม่ครบ ให้รัน make review แล้วทำตาม skill review-change:\n${problems.join('\n')}`)
 
+  const { missing } = ownerSaid(root, work)
+  if (missing.length) refuse(`อาจลดด่าน ต้องถามเจ้าของก่อน แล้วเขียน .verify/owner.md เป็นบรรทัด "เจ้าของอนุญาต: " กับข้อความที่เจ้าของพิมพ์ ตามด้วยรายการที่อนุญาตทั้งบรรทัด:\n${list(missing)}`)
+  return { ...work, before: [...new Set(reviewed.map((r) => r.tree))].filter((t) => t !== work.tree) }
+}
+
+/** What the owner is asked about this work, and what of it .verify/owner.md does not allow yet. */
+export function ownerSaid(root, work) {
   const word = (read(join(root, '.verify', 'owner.md')) ?? '').split(/\r?\n/).map((l) => l.trim().replace(/^- /, ''))
   const allowed = word.some((l) => /^เจ้าของอนุญาต:\s*(?!ไม่|<)\S/.test(l))
   const asked = questions(root, work)
-  const missing = asked.filter((q) => !allowed || !word.includes(q))
-  if (missing.length) refuse(`อาจลดด่าน ต้องถามเจ้าของก่อน แล้วเขียน .verify/owner.md เป็นบรรทัด "เจ้าของอนุญาต: " กับข้อความที่เจ้าของพิมพ์ ตามด้วยรายการที่อนุญาตทั้งบรรทัด:\n${list(missing)}`)
-  return { ...work, before: [...new Set(reviewed.map((r) => r.tree))].filter((t) => t !== work.tree) }
+  return { asked, missing: asked.filter((q) => !allowed || !word.includes(q)) }
 }
 
 function pullRequest(root) {
@@ -163,7 +168,8 @@ ${left.map((g) => `- ไม่ได้รัน: ${g.name.replace('ที่ไ
 ${work.weakened.length ? `\nอาจลดด่าน เจ้าของอนุญาตแล้ว\n${list(work.weakened)}\n` : ''}`
 }
 
-const isIn = (root, commit, branch) => quietly(() => git(root, ['merge-base', '--is-ancestor', commit, branch])) !== undefined
+/** Whether a branch has this commit. */
+export const isIn = (root, commit, branch) => quietly(() => git(root, ['merge-base', '--is-ancestor', commit, branch])) !== undefined
 const fetchMain = (root) => git(root, ['fetch', '--quiet', 'origin', 'main'])
 
 // Brings main into the branch, or leaves the branch as it was.
