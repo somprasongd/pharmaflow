@@ -110,7 +110,7 @@ test('BUY-05/S25 only who may adjust stock is offered to void or correct, and on
   }
 })
 
-test('BUY-05/S26 S31 S32 it says what leaves the stock first, needs a reason, and then shows who voided it and why', async () => {
+test('BUY-05/S26 BUY-05/S31 BUY-05/S32 it says what leaves the stock first, needs a reason, and then shows who voided it and why', async () => {
   receipts[0]!.priceOutcomes = [{ unitId: 2, outcome: 'proposed' }]
   replies['GET /api/goods-receipts/1/void'] = [refuse('busy', 503)]
   await open('/stock/receipts?receipt=1', [...both, 'price-on-receipt'])
@@ -170,7 +170,7 @@ test('BUY-05/S28 somebody else voided it first: it is said, and the page shows w
   for (const said of ['มีคนยกเลิกใบนี้ไปก่อนแล้ว', 'สมมติ สอง', 'คีย์ผิดบิล']) expect(main()).toContain(said)
 })
 
-test('BUY-05/S29 S34 without an answer the same is sent again with the same key, and it is corrected once', async () => {
+test('BUY-05/S29 BUY-05/S34 without an answer the same is sent again with the same key, and it is corrected once', async () => {
   await open('/stock/receipts?receipt=1')
   await begin('แก้ใบ')
   replies['POST /api/goods-receipts/1/correct'] = ['no answer', { after: 'no answer' }]
@@ -230,7 +230,7 @@ test('BUY-05/S31 a scanner and an Enter that is held do not void, and the keyboa
   expect(sent.length).toBe(1)
 })
 
-test('BUY-05/S32 S34 a voided receipt begins a draft without a reason, and one that somebody began is not opened by itself', async () => {
+test('BUY-05/S32 BUY-05/S34 a voided receipt begins a draft without a reason, and one that somebody began is not opened by itself', async () => {
   receipts = [one(1, { status: 'voided', voided })]
   await open('/stock/receipts?receipt=1')
   await push('เริ่มร่างใหม่จากใบนี้')
@@ -246,7 +246,7 @@ test('BUY-05/S32 S34 a voided receipt begins a draft without a reason, and one t
   expect(main()).toContain('ใบเดิม 10.00% ร่างนี้ ไม่ทราบ')
 })
 
-test('BUY-05/S32 S33 the list shows which ones are voided, and keeps its filter', async () => {
+test('BUY-05/S32 BUY-05/S33 the list shows which ones are voided, and keeps its filter', async () => {
   receipts = [one(1, { status: 'voided', voided, replacedBy: { id: 2, status: 'confirmed', receiptNo: 'RC-2' } }), one(2, { replaces: { id: 1, status: 'voided', receiptNo: 'RC-1' } }), one(3, { status: 'draft', receiptNo: null })]
   await open('/stock/receipts')
   expect(rows()).toEqual(['RC-2'])
