@@ -60,7 +60,7 @@ func (h handlers) GetLot(ctx context.Context, r stockapi.GetLotRequestObject) (s
 
 func (h handlers) CorrectLot(ctx context.Context, r stockapi.CorrectLotRequestObject) (stockapi.CorrectLotResponseObject, error) {
 	out, err := h.s.correct(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
-	for _, conflict := range []*problem.Problem{errLotChanged, errLotExpired, errSellableAgain} { // a problem never says what somebody typed, such as a lot number
+	for _, conflict := range []*problem.Problem{errLotChanged, errLotVoided, errLotExpired, errSellableAgain} { // a problem never says what somebody typed, such as a lot number
 		if errors.Is(err, conflict) {
 			return stockapi.CorrectLot409JSONResponse{Code: conflict.Code, Message: conflict.Message, Lot: out.Lot}, nil
 		}

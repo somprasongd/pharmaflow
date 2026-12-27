@@ -388,13 +388,19 @@ func TestVoidReceiptThroughHTTP(t *testing.T) {
 		{"S10 another shop", "", at(2, 4, ""), "GET", void, "", 404, `"receipt_not_found"`},
 		{"S10 another shop", "", at(2, 4, ""), "POST", void, send, 404, `"receipt_not_found"`},
 		{"S2 no reason", rights, at(1, helper, ""), "POST", void, `{"reason":" "}`, 422, `"field":"reason"`},
-		{"S5 S12", move(-23, 1), at(1, helper, ""), "GET", void, "", 200, `{"canVoid":false,"prices":[{"beforeSatang":null,"priceSatang":7000000,`},
+		{"S5 S12", move(-23, 1), at(1, helper, ""), "GET", void, "", 200, `{"canVoid":false,"prices":[{"beforeSatang":null,"nowSatang":7000000,"priceSatang":7000000,`},
 		{"S5", "", at(1, helper, ""), "POST", void, send, 409, `"short":[{"line":0,"lotNo":null,"missing":23,"productId":1,"unit":{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}}]}`},
-		{"S1 S9", move(23, 2), at(1, helper, ""), "POST", void, send, 200, `{"isAgain":false,"prices":[{"beforeSatang":null,"priceSatang":7000000,"productId":1,`},
+		{"S15", "", at(1, boss, nextKey), "POST", one + "/correct", send, 409, `"code":"goods_gone","message":"ยกเลิกใบนี้ไม่ได้ ของบางส่วนออกจากร้านไปแล้ว ยังไม่มีอะไรเปลี่ยน ดูบรรทัดที่ขาด","short":[{"line":0,`},
+		{"S1 S9", move(23, 2), at(1, helper, ""), "POST", void, send, 200, `{"isAgain":false,"prices":[{"beforeSatang":null,"nowSatang":7000000,"priceSatang":7000000,"productId":1,`},
 		{"S7 S10", "", at(1, boss, ""), "POST", void, send, 409, `สมมติ ผู้ช่วย`},
 		{"S1 S10 no cost", "", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":true`},
 		{"S1 who and why", "", at(1, helper, ""), "GET", one, "", 200, `"by":"สมมติ ผู้ช่วย","reason":"` + reason + `"}`},
 		{"S8 near expiry", "", at(1, helper, ""), "GET", "/api/expiring-lots?group=unknown", "", 200, `"lots":[]`},
+		{"S21 the owner confirmed it", "", at(1, helper, nextKey), "POST", one + "/correct", "{}", 403, `"receipt_of_other"`},
+		{"S21 another shop", "", at(2, 4, nextKey), "POST", one + "/correct", "{}", 404, `"receipt_not_found"`},
+		{"S20 S23", "", at(1, boss, nextKey), "POST", one + "/correct", "{}", 200, `"nowSatang":7000000,"priceSatang":7000000,`},
+		{"S16 the other one", "", at(1, helper, ""), "GET", one, "", 200, `"replacedBy":{"id":2,"receiptNo":null,"status":"draft"}`},
+		{"S16 the new one", "", at(1, helper, ""), "GET", "/api/goods-receipts/2", "", 200, `"replaces":{"id":1,"receiptNo":"RC-`},
 	} {
 		if _, err := owner.Exec(t.Context(), step.change); err != nil {
 			t.Fatal(err)
