@@ -23,17 +23,8 @@ func (h handlers) GetSaleSet(ctx context.Context, _ saleapi.GetSaleSetRequestObj
 // set is all that the device of who needs to sell without the server, in one view of the data. Of who only the shop and the
 // device count: nobody has to stand there. What each thing means is for the modules that the rules belong to.
 func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, err error) {
-	end, err := s.sets.take(ctx, who.Device)
-	if err != nil {
-		return out, err
-	}
-	defer end()
-	who = db.Actor{Shop: who.Shop, Device: who.Device, Job: "sale-set"}
 	out = saleapi.SaleSet{ShopId: who.Shop, DeviceId: who.Device, Products: []saleapi.ProductInSet{}, Lots: []saleapi.LotInSet{}}
-	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		if err := org.MustNotBeRevoked(ctx, r); err != nil { // it may have waited since somebody looked
-			return err
-		}
+	err = s.inTurn(ctx, who, func(ctx context.Context, r db.Reader) error {
 		point, err := db.PointOf(ctx, r)
 		if err != nil {
 			return err
@@ -78,6 +69,21 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		return nil
 	})
 	return out, err
+}
+
+// inTurn reads for the device of who in one view of the data, after what that device asked for before.
+func (s *Service) inTurn(ctx context.Context, who db.Actor, read func(context.Context, db.Reader) error) error {
+	end, err := s.sets.take(ctx, who.Device)
+	if err != nil {
+		return err
+	}
+	defer end()
+	return s.db.Read(ctx, db.Actor{Shop: who.Shop, Device: who.Device, Job: "sale-set"}, func(ctx context.Context, r db.Reader) error {
+		if err := org.MustNotBeRevoked(ctx, r); err != nil { // it may have waited since somebody looked
+			return err
+		}
+		return read(ctx, r)
+	})
 }
 
 func productInSet(p catalog.ForDevice) saleapi.ProductInSet {
