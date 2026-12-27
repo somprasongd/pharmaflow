@@ -123,7 +123,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
 
   return (
     <Dialog open onOpenChange={onClose}>
-      {/* No field is in here. Without this Chrome writes what is typed, such as the rest of a PIN, in the field behind that had the caret last. */}
+      {/* No field is in here. Chrome puts text that comes without key presses in the field behind that had the caret last. */}
       <DialogContent startAtTop className="sm:max-w-[38rem]" onBeforeInput={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ตรวจก่อนรับเงิน</DialogTitle>

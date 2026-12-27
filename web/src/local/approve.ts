@@ -19,14 +19,26 @@ const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.st
 export const withDuty = <Its extends Around>(around: Its, ids: readonly number[]): Its =>
   ids.length ? { ...around, onDuty: [...new Set([...(Array.isArray(around.onDuty) ? (around.onDuty as number[]) : []), ...ids])] } : around
 
+/** pins: when each person last gave a PIN for a bill of their own on this device. Nobody else's counts for whoever sells now. */
+export function withPins<Its extends Around>(around: Its, pins: Readonly<Record<number, number>>): Its {
+  const { at, person } = around
+  const [mine, before] = [pins[person.id], person.sellerPinAt]
+  // The other one may be newer. One that is later than now is of a clock that was wrong.
+  if (mine === undefined || (before !== null && before > mine && before <= at)) return around
+  return { ...around, person: { ...person, sellerPinAt: mine } }
+}
+
 /** What comes of the PIN of this person. approval null: the bill would not be as it was seen. */
 function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, approvals: readonly Approval[]) {
   const { bill, checked: { priced, taken, findings } } = was
-  const onDuty = withDuty(around, [staffId])
+  const isOwn = staffId === cart.sellerId
+  const pinned = isOwn ? withPins(around, { [staffId]: around.at }) : around
+  const onDuty = withDuty(pinned, [staffId])
   const goesOnDuty = waiting(was.stops, 3, 4).length > 0 && !isPharmacistHere(staffId, around) && isPharmacistHere(staffId, onDuty)
-  const now = goesOnDuty ? onDuty : around
-  const { checked: { seal, findings: left } } = goesOnDuty ? checkCart(cart, now) : was
-  const isAsSeen = !goesOnDuty || (priced && taken && seal === sealOf(bill, priced, taken, findings.filter((f) => f.gate !== 3)))
+  const now = goesOnDuty ? onDuty : pinned
+  const { checked: { seal, findings: left } } = now === around ? was : checkCart(cart, now)
+  // Gate 4 may go as well when it only waited for the PIN of whoever sells.
+  const isAsSeen = seal === was.checked.seal || (priced && taken && seal === sealOf(bill, priced, taken, findings.filter((f) => f.gate !== 3 && !(isOwn && f.gate === 4))))
   // A pharmacist on duty confirms the whole bill, also what nobody asked (check-sale.ts). Anybody else a discount alone.
   const gates = isPharmacistHere(staffId, now) ? [8, ...[4, 15].filter((gate) => left.some((f) => f.outcome === 'blocked' && f.gate === gate))] : [15]
   const approval: Approval | null = isAsSeen && seal !== null ? { seal, staffId, gates } : null

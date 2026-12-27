@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { approveAs, approversOf, withDuty, type CheckPin, type PinAnswer } from '@/local/approve'
+import { approveAs, approversOf, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
@@ -37,13 +37,23 @@ test('POS-02/S70 one PIN puts the pharmacist on duty and confirms, when gate 3 i
   // For a discount alone nobody goes on duty.
   expect(approveAs(discount(around), around, 3, checkCart(discount(around), around))).toMatchObject({ goesOnDuty: false, approval: { gates: [15] } })
 })
-test('POS-02/S70 a pharmacist who sells and whose PIN is old goes on duty, and has to look again', () => {
-  const around = shopWith({ person: 3, posts: [post()] })
+test('POS-02/S70 one PIN is enough for a pharmacist who sells', () => {
+  for (const onDuty of [[], [3]]) {
+    const around = shopWith({ person: 3, posts: [post()], onDuty })
+    const cart = cartOf(around, [[2, 3]])
+    const { approval, ...did } = approveAs(cart, around, 3, checkCart(cart, around))
+    expect([did, approval?.gates]).toEqual([{ refused: null, goesOnDuty: !onDuty.length }, [8]])
+    expect(stopsOf(cart, withPins(withDuty(around, [3]), { 3: around.at }), [approval!])).toEqual([])
+  }
+})
+test('POS-02/S70 when more changes than was seen, the pharmacist goes on duty and has to look again', () => {
+  // Before 1970 nobody can tell how old a PIN is, nor what a price is, which nobody can release.
+  const around = shopWith({ person: 3, posts: [post()], at: -1 })
   const cart = cartOf(around, [[2, 3]])
   expect(approveAs(cart, around, 3, checkCart(cart, around))).toEqual({ refused: null, goesOnDuty: true, approval: null })
   const now = withDuty(around, [3])
   const { approval } = approveAs(cart, now, 3, checkCart(cart, now))
-  expect([stopsOf(cart, now), stopsOf(cart, now, [approval!])]).toEqual([[4, 8], []])
+  expect([stopsOf(cart, now), stopsOf(cart, now, [approval!])]).toEqual([[4, 8, 15], [15]])
 })
 test('POS-02/S71 an owner confirms the discount alone, also when the owner sells, and nobody what cannot be skipped', () => {
   const now = byHelper({ onDuty: [3] })
@@ -107,6 +117,52 @@ test('POS-02/S70 POS-02/S71 it says what is confirmed before the PIN, and one PI
   await its.say('right')
   expect([panel().includes(approved), panel().includes('ไม่มีเภสัชกรลงเวร'), panel().includes('ใส่ PIN ของ'), panel().includes('ผลเปลี่ยนไปแล้ว')]).toEqual([true, false, false, false])
   expect(panel()).toContain('ยังรับเงินไม่ได้')
+})
+const seller = (id: number) => ({ person: { ...people[0]!, id } })
+/** Whether the panel waits for somebody's PIN now. */
+async function asks() {
+  await click(button(open)!)
+  const isAsked = panel().includes('รอคนอนุญาต')
+  await press('Escape')
+  return isAsked
+}
+test('POS-02/S76 the PIN of whoever sells counts for half an hour, and for nobody else', async () => {
+  let at = clock.now().at
+  const two = { ...pharmacy, onDuty: [3, 4], staff: [...pharmacy.staff, { id: 4, mayDispense: true, mayExceedDiscount: false }], posts: [...pharmacy.posts!, post({ staffId: 4 })] }
+  const its = await selling({ shop: two, clock: { now: () => ({ ...clock.now(), at }) }, ...seller(3) })
+  const nextBill = async (id: number) => {
+    await click(find('[aria-label="เอา Demo Drug A (สมมติ) 500 mg ออก"]'))
+    await its.show(seller(id))
+    await scan(codeOf(10))
+  }
+  const confirm = async () => {
+    await atPad()
+    await type(pin)
+    await its.say('right')
+    await press('Escape')
+  }
+  expect(await asks()).toBe(true)
+  await confirm()
+  expect(await asks()).toBe(false)
+  await nextBill(3)
+  at += 30 * 60_000
+  expect(await asks(), 'the next bill, after exactly half an hour').toBe(false)
+  at += 1
+  expect(await asks(), 'later').toBe(true)
+  await confirm()
+  for (const id of [1, 4]) {
+    await nextBill(id)
+    expect(await asks(), `now ${id} sells`).toBe(true)
+  }
+  // 3 confirms a bill of 1, long after the last own PIN.
+  await nextBill(1)
+  at += 31 * 60_000
+  await confirm()
+  expect(await asks()).toBe(false)
+  for (const id of [1, 3]) {
+    await nextBill(id)
+    expect(await asks(), `${id} after 3 confirmed for 1`).toBe(true)
+  }
 })
 test('POS-02/S72 what changes while the PIN is typed or checked is told, and the answer counts for nothing', async () => {
   const its = await selling()

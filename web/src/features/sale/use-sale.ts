@@ -1,6 +1,6 @@
 import { priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState } from 'react'
-import { approveAs, approversOf, lostBy, withDuty, type Approved, type CheckPin, type Lost } from '@/local/approve'
+import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, type Around, type Cart, type Did } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
@@ -39,7 +39,11 @@ interface State {
   lost: Lost | null
   /** Pharmacists who went on duty here with a PIN. It ends with this page: nothing keeps it yet. */
   onDuty: readonly number[]
+  /** When each person last gave a PIN here for a bill of their own. It ends with this page too. */
+  pins: Readonly<Record<number, number>>
 }
+/** With what people did here with their PIN. */
+const withState = <Its extends Around>(its: Its, { onDuty, pins }: Pick<State, 'onDuty' | 'pins'>) => withPins(withDuty(its, onDuty), pins)
 
 const tell = (state: State, trouble: Omit<Trouble, 'id'>): State => ({ ...state, nextId: state.nextId + 1, troubles: [{ ...trouble, id: state.nextId }, ...state.troubles] })
 
@@ -53,7 +57,7 @@ const withLotsOf = <Its extends Around>(its: Its, { lines }: Cart, adds: number[
  */
 function settle(now: State, its: Now, isEdit = false): State {
   const isEmpty = !now.cart.lines.length
-  const { cart, checked } = checkCart(now.cart, withLotsOf(withDuty(its, now.onDuty), now.cart))
+  const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
   const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
   const approvals = isEmpty ? [] : now.approvals.filter((a) => a.seal === checked.seal)
   const gone = now.approvals.find((a) => !approvals.includes(a))
@@ -71,8 +75,8 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
   const around = useMemo((): Now => ({ ...day, ...shop, person, at: time.at, isOnCredit: false }), [day, shop, person, time.at])
   // One after the other, each with the cart of the one before, also when two scans come before the page is drawn again.
   const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, (): State =>
-    settle({ cart: newCart(billId, around), said: null, troubles: [], nextId: 1, approvals: [], lost: null, onDuty: [] }, around))
-  const { cart, approvals, onDuty } = state
+    settle({ cart: newCart(billId, around), said: null, troubles: [], nextId: 1, approvals: [], lost: null, onDuty: [], pins: {} }, around))
+  const { cart, approvals, onDuty, pins } = state
 
   useEffect(() => act((now) => settle(now, around)), [around])
   const lookAgain = useEffectEvent(() => setTime(look()))
@@ -131,8 +135,8 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
   }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
-  const forBill = (its: Now) => withLotsOf(withDuty(its, onDuty), cart)
-  const result = useMemo(() => checkCart(cart, withLotsOf(withDuty(around, onDuty), cart), approvals), [cart, around, approvals, onDuty])
+  const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
+  const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
 
   /** Whoever sells saw these changes. */
   function accept(shown: readonly Change[]) {
@@ -148,7 +152,7 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
     const did = approveAs(cart, forBill(its), staffId, shown, approvals)
     const { goesOnDuty, approval, refused } = did
     if (!refused) act((before) => settle({
-      ...before, lost: null, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
+      ...before, lost: null, pins: staffId === cart.sellerId ? { ...before.pins, [staffId]: now.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
     }, its))
     return did
   }
