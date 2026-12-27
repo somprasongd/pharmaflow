@@ -1,5 +1,5 @@
 import { checkSale, priceLines, rulesVersion, takeLots, whatStops, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, type Around, type Cart, type Did, type Given, type Seen } from './cart'
+import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -19,9 +19,9 @@ export type Change =
 
 /** Lines are in the order of the cart. */
 export interface CheckedCart {
-  /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted. */
+  /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted, and no answers that are too old. */
   cart: Cart
-  /** What is to be sold, also with who gave which discount. An approval holds for that too. */
+  /** What is to be sold, also with who gave which discount. An approval holds for that too. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
   bill: SaleBill
   checked: CheckedSale
   /** Gates that are not approved. */
@@ -38,7 +38,8 @@ export interface CheckedCart {
   mayPay: boolean
 }
 
-export function checkCart(cart: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
+export function checkCart(was: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
+  const cart = withoutOldAnswers(was, around)
   const { products: _, person: { seesCost, ceiling, sellerPinAt }, ...shop } = around
   const isTheirs = isSeller(cart, around)
   const lots = lotsFor(around.lots, new Set(cart.lines.map((l) => l.productId)), cart.lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? []))
@@ -66,7 +67,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   const gone = new Set(changes.flatMap((c) => (c.what === 'gone' ? [c.productId] : [])))
   const ok = <How>(given: Given<How> | null) => given && { ...given, okBy: cart.sellerId }
   const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : (lookAt(around, s.productId) ?? s)))
-  return did({ ...cart, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
+  return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
 type LineOfCart = SaleLine & { givenBy: number | null }
@@ -87,7 +88,8 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { dis
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
   })
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver: null, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  const { receiver, buyer, isForAnother, answers } = cart
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

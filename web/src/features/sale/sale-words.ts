@@ -31,6 +31,7 @@ export const refusals: Record<Refusal, string> = {
   discount_wrong: 'ราคาหรือส่วนลดนี้ใช้ไม่ได้',
   lots_wrong: 'Lot ที่เลือกไม่ตรงกับจำนวน',
   day_wrong: 'วันบนกล่องใช้ไม่ได้',
+  answer_wrong: 'ชื่อหรือคำตอบนี้ใช้ไม่ได้',
   changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
 }
 

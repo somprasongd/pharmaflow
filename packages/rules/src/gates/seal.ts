@@ -10,7 +10,7 @@ const notOfTheBill = ['prices', 'unitRetiredAt', 'cost']
 
 /**
  * The bill in writing with every field that it has, also those that these rules do not know, and what the gates said. It
- * has the name of the receiver in it, so it never goes into a log. null: something in it cannot be written.
+ * has names and answers about health in it, so it never goes into a log or off this device. null: something in it cannot be written.
  */
 export function sealOf(bill: SaleBill, priced: PricedBill, taken: TakenLots, findings: readonly Finding[]): string | null {
   const lines = bill.lines.map((line) => Object.fromEntries(Object.entries(line).filter(([field]) => !notOfTheBill.includes(field))))
