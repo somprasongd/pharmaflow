@@ -1,0 +1,219 @@
+import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
+import { expect, test } from 'vitest'
+import { addProduct, newCart, pickLots, removeLine, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
+import { acceptChanges, checkCart } from './cart-check'
+import { readCart } from './cart-read'
+
+// Every name, price and cost here is made up. People: 1 helps, 2 owns the shop, 3 is a pharmacist.
+const price = (satang: number, more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
+const lot = (id: number, productId: number, more: Partial<LotInShop> = {}): LotInShop => ({ id, productId, expiresOn: '2027-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
+const thing = (id: number, more: Partial<ProductForSale['product']> = {}, prices = [price(10_000)]): ProductForSale => ({
+  id, cost: { satang: 7_000, baseUnits: 1 },
+  product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false, isForSale: true, ...more },
+  units: [{ id: 1, name: 'ชิ้น', factor: 1, retiredAt: null, prices }, { id: 2, name: 'กล่อง', factor: 10, retiredAt: null, prices: [price(90_000)] }],
+})
+type Shop = Partial<Around> & { goods?: ProductForSale[] }
+const around = ({ goods = [], ...more }: Shop = {}): Around => ({
+  products: new Map([thing(1), thing(2, {}, [price(10_000), price(8_000, { minQty: 3 })]), thing(3, { kind: 'drug', legalClass: 'general' }), ...goods].map((p) => [p.id, p])),
+  lots: [lot(11, 1), lot(12, 1, { expiresOn: '2027-06-30' }), lot(21, 2), lot(31, 3)], today: '2026-06-15', at: 1_000, needsShift: false, isShiftOpen: null, isOnCredit: false, onDuty: [], posts: [],
+  staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+  person: { id: 2, seesCost: true, ceiling: 'unlimited', sellerPinAt: null }, ...more,
+})
+const helper = { person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: null } }
+const shop = around()
+
+/** What goes in can never change, or this fails. */
+const frozen = <T>(x: T): T => { if (typeof x === 'object' && x && !Object.isFrozen(x)) Object.values(Object.freeze(x)).forEach(frozen); return x }
+const ok = ({ cart, refused }: Did) => { expect(refused).toBeNull(); return frozen(cart) }
+const start = (seller = 2) => frozen(newCart('bill-1', seller))
+/** Lines get the keys 1, 2 and so on. */
+const cartOf = (all: [product: number, quantity: number, unit?: number][], seller = 2, its = shop) => all.reduce((cart, [id, n, unit = 1]) => ok(addProduct(cart, its, id, unit, n)), start(seller))
+const total = (cart: Cart, its = shop) => checkCart(cart, its).checked.priced?.totalSatang
+const gates = (cart: Cart, its = shop) => checkCart(cart, its).stops.map((s) => `${s.gate} ${s.because}`)
+
+test('POS-02/S40 every action gives a new cart with its amount, lots and gates', () => {
+  let cart = cartOf([[1, 2], [2, 1]])
+  const step = (d: Did, satang: number | null, lots: unknown) => {
+    cart = ok(d)
+    const { checked, mayPay } = checkCart(cart, shop)
+    expect([checked.priced?.totalSatang, checked.taken?.lines?.map((l) => l.map((t) => [t.lotId, t.quantity])), mayPay]).toEqual([satang, lots, true])
+  }
+  step(setQuantity(cart, 1, 3), 40_000, [[[11, 3]], [[21, 1]]])
+  step(setQuantity(cart, 1, 1), 20_000, [[[11, 1]], [[21, 1]]])
+  step(setUnit(cart, shop, 1, 2), 100_000, [[[11, 10]], [[21, 1]]])
+  step(setPrice(cart, shop, 1, { price: 80_000 }), 90_000, [[[11, 10]], [[21, 1]]])
+  step(pickLots(cart, shop, 1, [{ lotId: 12, quantity: 10 }]), 90_000, [[[12, 10]], [[21, 1]]])
+  step(setBillDiscount(cart, { share: 1_000 }), 81_000, [[[12, 10]], [[21, 1]]])
+  step(removeLine(cart, 1), 9_000, [[[21, 1]]])
+  expect(checkCart(ok(removeLine(cart, 2)), shop).mayPay).toBe(false)
+})
+
+test('POS-02/S41 the same again goes on its line, unless a price, a lot or a box is there', () => {
+  expect(cartOf([[1, 1], [1, 2], [1, 1, 2]]).lines.map((l) => [l.unitId, l.quantity])).toEqual([[1, 3], [2, 1]])
+  const one = cartOf([[1, 1]])
+  for (const d of [setPrice(one, shop, 1, { price: 9_000 }), setPrice(one, shop, 1, { share: 100 }), pickLots(one, shop, 1, [{ lotId: 12, quantity: 1 }]), setBoxDay(one, 1, '2027-01-01')]) {
+    const again = ok(addProduct(ok(addProduct(ok(d), shop, 1, 1)), shop, 1, 1, 4))
+    expect(again.lines.map((l) => l.quantity)).toEqual([1, 5])
+    expect(again.lines[0]).toEqual(d.cart.lines[0])
+  }
+  // Another line at the full price makes no room for a discount.
+  const helped = ok(addProduct(ok(setPrice(cartOf([[1, 1]], 1), around(helper), 1, { price: 9_999 })), shop, 1, 1, 100))
+  expect(gates(helped, around(helper))).toEqual(['15 over_ceiling', '15 bill_over_ceiling'])
+})
+
+const two = cartOf([[1, 2]])
+test.each<[string, Did, string]>([
+  ...[0, -1, 1.5, NaN, Infinity, 10_000, '3'].flatMap((n): [string, Did, string][] => [[`${n} more`, addProduct(two, shop, 1, 1, n as number), 'quantity_wrong'], [`${n}`, setQuantity(two, 1, n as number), 'quantity_wrong']]),
+  ['too many together', addProduct(two, shop, 1, 1, 9_998), 'quantity_wrong'],
+  ...[{ price: 0 }, { price: -1 }, { price: 1.5 }, { share: 10_000 }, { share: 0 }, { off: 20_000 }, { off: 30_000 }, { off: 0 }, { price: 1, off: 1 }, {}].map((how): [string, Did, string] => [JSON.stringify(how), setPrice(two, shop, 1, how as LineDiscount), 'discount_wrong']),
+  ...[{ satang: -1 }, { satang: 0.5 }, { share: 10_001 }].map((how): [string, Did, string] => [`bill ${JSON.stringify(how)}`, setBillDiscount(two, how), 'discount_wrong']),
+  ...[[], [[11, 1]], [[11, 3]], [[11, 1], [11, 1]], [[11, 2.5], [12, -0.5]]].map((all): [string, Did, string] => [`lots ${JSON.stringify(all)}`, pickLots(two, shop, 1, all.map(([lotId, quantity]) => ({ lotId: lotId!, quantity: quantity! }))), 'lots_wrong']),
+  ['no product', addProduct(two, shop, 9, 1), 'not_here'], ['no unit', addProduct(two, shop, 1, 9), 'not_here'], ['no other unit', setUnit(two, shop, 1, 9), 'not_here'], ['no line', removeLine(two, 9), 'no_such_line'],
+])('POS-02/S42 %s is refused', (_, { cart, refused, cleared }, why) => {
+  expect([cart, refused, cleared]).toEqual([two, why, []])
+})
+test('POS-02/S42 no price is no amount', () => {
+  const its = around({ goods: [thing(4, {}, [])] })
+  const cart = cartOf([[4, 1]], 2, its)
+  expect([total(cart, its), checkCart(cart, its).mayPay]).toEqual([null, false])
+})
+
+test.each<[LineDiscount, number, number]>([[{ share: 1_000 }, 1, 9_000], [{ share: 333 }, 1, 9_667], [{ off: 1_000 }, 3, 23_001], [{ share: 1_000 }, 3, 21_600]])('POS-02/S43 %j off %i costs %i', (how, n, satang) => {
+  expect(total(ok(setPrice(cartOf([[2, n]]), shop, 1, how)))).toBe(satang)
+})
+test('POS-02/S43 a share follows the price of the new quantity', () => {
+  expect(total(ok(setQuantity(ok(setPrice(cartOf([[2, 1]]), shop, 1, { share: 1_000 })), 1, 3)))).toBe(21_600)
+})
+
+const told = ({ cleared, cart }: Did) => [cleared.map((c) => `${c.key} ${c.what}`), cart.lines.map((l) => [l.given?.how, l.picked, l.newLotExpiresOn])[0], cart.discount?.how]
+test('POS-02/S44 what was chosen for another unit or quantity goes, and is told', () => {
+  const full = (how: LineDiscount, discount: { satang: number } | { share: number }) =>
+    [(c: Cart) => setPrice(c, shop, 1, how), (c: Cart) => pickLots(c, shop, 1, [{ lotId: 12, quantity: 2 }]), (c: Cart) => setBoxDay(c, 1, '2027-01-01'), (c: Cart) => setBillDiscount(c, discount)].reduce((c, act) => ok(act(c)), cartOf([[1, 2], [2, 1]]))
+  const [set, off] = [full({ price: 9_000 }, { satang: 500 }), full({ off: 100 }, { share: 100 })]
+  expect(told(setUnit(set, shop, 1, 2))).toEqual([['1 given', '1 picked', '1 newLotExpiresOn', 'null discount'], [undefined, null, null], undefined])
+  expect(told(setQuantity(set, 1, 3))).toEqual([['1 picked', '1 newLotExpiresOn'], [{ price: 9_000 }, null, null], { satang: 500 }])
+  expect(told(setQuantity(set, 1, 1))).toEqual([['1 picked', 'null discount'], [{ price: 9_000 }, null, '2027-01-01'], undefined])
+  expect(told(setQuantity(off, 1, 3))).toEqual([['1 picked', '1 given', '1 newLotExpiresOn'], [undefined, null, null], { share: 100 }])
+  expect([told(removeLine(set, 2))[0], told(removeLine(off, 2))[0]]).toEqual([['null discount'], []])
+  expect(setUnit(set, shop, 1, 2).cleared[0]).toEqual({ key: 1, what: 'given', was: { how: { price: 9_000 }, by: 2, okBy: 2 } })
+})
+
+const renamed = (more: object) => ({ ...thing(1), units: [{ ...thing(1).units[0]!, ...more }] })
+test.each<[string, Shop, object[]]>([
+  ['a price', { goods: [thing(1, {}, [price(12_000)])] }, [{ what: 'price', key: 1, from: { totalSatang: 20_000 }, to: { totalSatang: 24_000 } }]],
+  ['no price any more', { goods: [thing(1, {}, [])] }, [{ what: 'price', from: { totalSatang: 20_000 }, to: { totalSatang: null } }]],
+  ['suspended', { goods: [thing(1, { isForSale: false })] }, [{ what: 'product', field: 'isForSale', from: true, to: false }]],
+  ['a kind', { goods: [thing(1, { kind: null })] }, [{ what: 'product', field: 'kind', from: 'household', to: null }]],
+  ['a class', { goods: [thing(1, { legalClass: 'dangerous' })] }, [{ what: 'product', field: 'legalClass', from: null, to: 'dangerous' }]],
+  ['a topic', { drugBillDiscount: true }, [{ what: 'product', field: 'drugBillDiscount', from: false, to: true }]],
+  ['the name of a unit', { goods: [renamed({ name: 'ห่อ' })] }, [{ what: 'unit', field: 'name', from: 'ชิ้น', to: 'ห่อ' }]],
+  ['the size of a unit', { goods: [renamed({ factor: 2 })] }, [{ what: 'unit', field: 'factor', from: 1, to: 2 }, { what: 'lots' }]],
+  ['a lot', { lots: [lot(11, 1, { sellable: 0 }), lot(12, 1), lot(21, 2)] }, [{ what: 'lots', from: { lines: [[{ lotId: 11 }]] }, to: { lines: [[{ lotId: 12 }]] } }]],
+])('POS-02/S45 %s changed', (_, now, changes) => {
+  const its = around(now)
+  for (const cart of [cartOf([[1, 2]]), ok(addProduct(cartOf([[1, 1]]), its, 1, 1))]) {
+    const seen = checkCart(cart, its)
+    expect(seen.changes).toMatchObject(changes)
+    expect([seen.changes.length, seen.mayPay]).toEqual([changes.length, false])
+    expect(checkCart(ok(acceptChanges(cart, its, seen.changes)), its).changes).toEqual([])
+    expect(acceptChanges(cart, around({ ...now, goods: [thing(1, {}, [price(15_000)])] }), seen.changes)).toMatchObject({ cart, refused: 'changed_again' })
+  }
+})
+test('POS-02/S45 a price that begins, what is gone, and what is no change of the data', () => {
+  const its = around({ goods: [thing(1, {}, [price(10_000), price(12_000, { startsAt: 5_000 })])] })
+  const later = { ...its, at: 5_000 }
+  const cart = cartOf([[1, 1], [2, 1]], 2, its)
+  const { changes, mayPay } = checkCart(cart, later)
+  expect([changes.map((c) => c.what), mayPay, checkCart(ok(acceptChanges(cart, later, changes)), later).mayPay]).toEqual([['price'], false, true])
+
+  for (const products of [new Map([[2, thing(2)]]), new Map([[1, { ...thing(1), units: [] }], [2, thing(2, {}, [price(10_000)])]])]) {
+    const gone = checkCart(two, { ...shop, products })
+    expect([gone.changes, gone.mayPay]).toEqual([[{ what: 'gone', productId: 1, unitId: 1 }], false])
+    expect(gates(ok(acceptChanges(two, { ...shop, products }, gone.changes)), { ...shop, products })).toContain('null not_for_sale')
+  }
+  const other = around({ goods: [thing(3, { isForSale: false })], lots: [lot(11, 1, { sellable: 90 }), lot(21, 2)] })
+  expect(checkCart(ok(setQuantity(cartOf([[1, 1], [2, 1]]), 2, 3)), other).changes).toEqual([])
+})
+
+test('POS-02/S46 whoever may not see costs learns nothing of them', () => {
+  const withCost = (cost: ProductForSale['cost'], who = helper) => around({ goods: [{ ...thing(1), cost }], ...who })
+  const all = [null, { satang: 1, baseUnits: 1 }, { satang: 9_999_999, baseUnits: 1 }].map((cost) => {
+    const cart = cartOf([[1, 2]], 1, withCost(cost))
+    // Also in data that has more than it says, and when it changed since.
+    return JSON.stringify([cart, checkCart(cart, withCost(cost)), checkCart(sellAs(two, 1), withCost(cost)), checkCart(cart, withCost(cost, { person: { ...helper.person, id: 2, seesCost: true } }))])
+  })
+  expect(new Set(all).size).toBe(1)
+  const wide = around({ ...helper, goods: [{ ...thing(1), product: { ...thing(1).product, secret: 7 } as never, units: thing(1).units.map((u) => ({ ...u, secret: 7 })) }], lots: [{ ...lot(11, 1, { sellable: -1 }), secret: 7 } as never] })
+  expect(JSON.stringify([cartOf([[1, 2]], 1, wide), checkCart(two, wide), checkCart(cartOf([[1, 2]], 1, wide), wide)])).not.toContain('secret')
+})
+test('POS-02/S46 cost and profit for who may see them, by the rights of who sells', () => {
+  const cart = ok(setBillDiscount(cartOf([[1, 2], [2, 1, 2]]), { share: 5_000 }))
+  const its = around({ goods: [{ ...thing(1), cost: { satang: 10_001, baseUnits: 2 } }, { ...thing(2), cost: null }] })
+  expect(checkCart(cart, its).costs).toEqual([{ costSatang: 10_001, profitSatang: -1 }, { costSatang: null, profitSatang: null }])
+  expect(checkCart(cart, its).checked.findings.filter((f) => f.gate === 14).map((f) => f.because)).toEqual(['below_cost', 'cost_unknown'])
+  const others = checkCart(sellAs(cart, 1), its) // the rights of 2 for a bill of 1
+  expect([others.costs, others.isSeller, others.mayPay, others.stops.map((s) => s.because)]).toEqual([null, false, false, ['over_ceiling', 'bill_over_ceiling']])
+  expect(checkCart(sellAs(cart, 1), around(helper)).costs).toBeNull()
+})
+
+test('POS-02/S47 a discount of somebody else is seen before payment, and a higher price needs the right', () => {
+  const given = ok(setBillDiscount(ok(setPrice(cartOf([[1, 1]], 1), around(helper), 1, { price: 5_000 })), { satang: 100 }))
+  const owned = sellAs(given, 2)
+  const { changes, mayPay } = checkCart(owned, shop)
+  expect([changes, mayPay]).toEqual([[{ what: 'given', key: 1, by: 1 }, { what: 'given', key: null, by: 1 }], false])
+  const taken = checkCart(ok(acceptChanges(owned, shop, changes)), shop)
+  expect([taken.mayPay, taken.bill]).toMatchObject([true, { sellerId: 2, discountBy: 1, lines: [{ givenBy: 1 }] }])
+
+  const raised = ok(setPrice(cartOf([[1, 1]], 1), around(helper), 1, { price: 11_000 }))
+  expect(checkCart(raised, around(helper))).toMatchObject({ stops: [], raised: [1], mayPay: false })
+  const over = sellAs(raised, 2)
+  expect(checkCart(ok(acceptChanges(over, shop, checkCart(over, shop).changes)), shop)).toMatchObject({ raised: [], mayPay: true })
+})
+
+test('POS-02/S48 an approval holds only for the cart as it was', () => {
+  const its = around(helper)
+  const cart = ok(setBoxDay(ok(setPrice(cartOf([[1, 2], [2, 1]], 1), its, 1, { price: 9_000 })), 2, '2027-02-01'))
+  const approvals = [{ seal: checkCart(cart, its).checked.seal!, staffId: 2, gates: [15] }]
+  expect([gates(cart, its), checkCart(cart, its, approvals).mayPay]).toEqual([['15 over_ceiling', '15 bill_over_ceiling'], true])
+  expect(checkCart(cart, { ...its, lots: [...its.lots, lot(91, 9), lot(92, 9, { sellable: -1 })] }, approvals).mayPay).toBe(true)
+  const changed = [
+    setQuantity(cart, 1, 3), setUnit(cart, its, 2, 2), removeLine(cart, 2), addProduct(cart, its, 1, 1), setPrice(cart, its, 1, { price: 8_999 }), setPrice(cart, its, 2, { share: 1 }), setBillDiscount(cart, { satang: 1 }),
+    pickLots(cart, its, 1, [{ lotId: 12, quantity: 2 }]), setBoxDay(cart, 2, '2027-02-02'), setBoxDay(cart, 2, null),
+  ].map(ok).concat(sellAs(cart, 2), { ...cart, lines: cart.lines.map((l) => ({ ...l, given: l.given && { ...l.given, by: 3 } })) })
+  for (const now of changed) expect(checkCart(now, its, approvals).stops.map((s) => s.gate)).toContain(15)
+})
+
+test.each([
+  [lot(12, 1, { quarantined: 1 }), '11 picked_lot_held'], [lot(12, 1, { expiresOn: '2026-06-14' }), '12 picked_lot_expired'], [lot(12, 2), '12 picked_lot_of_another_product'],
+])('POS-02/S49 a lot that may not be sold: %j', (bad, why) => {
+  const its = around({ lots: [lot(11, 1), { ...bad, sellable: 1 }] })
+  const cart = ok(setBoxDay(ok(pickLots(cartOf([[1, 2]], 2, its), its, 1, [{ lotId: 12, quantity: 2 }])), 1, '2027-01-01'))
+  const { checked } = checkCart(cart, its)
+  expect(checkCart(cart, its, [{ seal: checked.seal!, staffId: 2, gates: [11, 12] }])).toMatchObject({ stops: [{ gate: Number(why.slice(0, 2)), because: why.slice(3) }], mayPay: false })
+})
+
+test('POS-02/S50 what there is none of can be sold, and lots with wrong data are shown', () => {
+  const none = around({ lots: [] })
+  const { checked, mayPay, wrongLots } = checkCart(cartOf([[1, 2]], 2, none), none)
+  expect([checked.outcome, checked.taken, mayPay, wrongLots]).toMatchObject(['warning', { short: [{ line: 0, missing: 2 }] }, true, []])
+  const [ofIt, ofNobody, ofOther] = [lot(13, 1, { expiresOn: '2570-01-01' }), lot(14, null as never), lot(22, 2, { sellable: -1 })]
+  const its = around({ lots: [ofIt, ofNobody, ofOther, lot(21, 2)] })
+  const cart = cartOf([[1, 2], [2, 1]], 2, its)
+  expect(checkCart(cart, its)).toMatchObject({ stops: [{ because: 'short_some_lot_wrong' }], wrongLots: [ofIt, ofNobody] })
+  expect(checkCart(ok(setBoxDay(cart, 1, '2027-01-01')), its)).toMatchObject({ stops: [], wrongLots: [ofIt, ofNobody], mayPay: true })
+  expect(checkCart(cartOf([[2, 1]], 2, its), its).wrongLots).toEqual([])
+})
+
+test('POS-02/S51 a cart that was kept is the same, and one that is wrong is given back', () => {
+  const cart = ok(setBillDiscount(ok(pickLots(ok(setPrice(cartOf([[1, 2], [2, 1]]), shop, 2, { off: 5 })), shop, 1, [{ lotId: 12, quantity: 2 }])), { share: 5 }))
+  const read = readCart(JSON.parse(JSON.stringify(cart)))
+  expect(read).toEqual({ cart, wrong: null })
+  expect(checkCart(read.cart!, shop)).toEqual(checkCart(cart, shop))
+  const [one, ...rest] = cart.lines
+  const line = (more: object) => ({ ...cart, lines: [{ ...one, ...more }, ...rest] })
+  for (const [kept, wrong] of [
+    [null, ''], [[], ''], ['{}', ''], [{ ...cart, version: 2, more: 1 }, '.version'], [{ ...cart, more: 1 }, '.more'], [{ ...cart, lines: undefined }, '.lines'], [line({ quantity: 0 }), '.lines.0.quantity'], [line({ quantity: 1.5 }), '.lines.0.quantity'],
+    [line({ given: { how: { price: 0 }, by: 1, okBy: 1 } }), '.lines.0.given.how'], [line({ given: { how: { price: 5 }, okBy: 1 } }), '.lines.0.given.by'], [line({ picked: [{ lotId: 1 }] }), '.lines.0.picked.0.quantity'],
+    [line({ key: 2 }), '.lines'], [line({ key: 9 }), '.nextKey'], [{ ...cart, seen: [] }, '.seen'], [line({ unitId: 7 }), '.seen'], [{ ...cart, discount: { how: { satang: -5 }, by: 1, okBy: 1 } }, '.discount.how'],
+  ] as const) expect(readCart(kept), wrong).toEqual({ cart: null, wrong, kept })
+})

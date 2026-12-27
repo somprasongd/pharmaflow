@@ -1,0 +1,49 @@
+import { isBillDiscount, isLineDiscount, isObject, isQuantity, isWhole, unitOf, type Cart } from './cart'
+
+// Reads a cart that was kept (POS-02/S51). One that is not right is never used and never lost: whoever asks gets it back.
+
+/** null: it is right. Otherwise where it is wrong, such as .lines.0.quantity */
+type Check = (x: unknown) => string | null
+
+const is = (isRight: (x: unknown) => boolean): Check => (x) => (isRight(x) ? null : '')
+const orNull = (check: Check): Check => (x) => (x === null ? null : check(x))
+const at = (name: string | number, where: string | null) => (where === null ? null : `.${name}${where}`)
+const list = (check: Check): Check => (x) => (Array.isArray(x) ? Array.from(x, (each, i) => at(i, check(each))).find((where) => where !== null) ?? null : '')
+/** All of them and no others: a field that this version does not know may be one that matters. */
+const fields = (all: Record<string, Check>): Check => (x) => {
+  if (!isObject(x)) return ''
+  const names = [...new Set([...Object.keys(all), ...Object.keys(x)])]
+  return names.map((name) => at(name, Object.hasOwn(all, name) ? all[name]!(x[name]) : '')).find((where) => where !== null) ?? null
+}
+
+const id = is((x) => isWhole(x, 1))
+const given = (isHow: (x: unknown) => boolean) => orNull(fields({ how: is(isHow), by: id, okBy: id }))
+
+// What was seen is data of the device, which may be wrong as it is. The rules say so without failing.
+const cart = fields({
+  version: is((x) => x === 1),
+  id: is((x) => typeof x === 'string' && x !== ''),
+  sellerId: id,
+  nextKey: id,
+  lines: list(fields({
+    key: id, productId: id, unitId: id, quantity: is(isQuantity), given: given(isLineDiscount),
+    picked: orNull(list(fields({ lotId: id, quantity: id }))), newLotExpiresOn: orNull(is((x) => typeof x === 'string')),
+  })),
+  discount: given(isBillDiscount),
+  seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: is(isObject), product: is(isObject), units: list(is(isObject)), lots: is(Array.isArray) })),
+})
+
+export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string; kept: unknown }
+
+export function readCart(kept: unknown): ReadCart {
+  const wrong = cart(kept) ?? unlike(kept as Cart)
+  return wrong === null ? { cart: kept as Cart, wrong } : { cart: null, wrong, kept }
+}
+
+/** Fields that are right alone, and not together. */
+function unlike({ lines, nextKey, seen }: Cart) {
+  if (new Set(lines.map((l) => l.key)).size < lines.length) return '.lines'
+  if (lines.some((l) => l.key >= nextKey)) return '.nextKey'
+  const isSeen = new Set(seen.map((s) => s.productId)).size === seen.length && lines.every((l) => seen.some((s) => s.productId === l.productId && unitOf(s, l)))
+  return isSeen ? null : '.seen'
+}
