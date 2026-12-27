@@ -845,6 +845,18 @@ test.each([[20, 'พบ 20 รายการ'], [21, 'แสดง 20 ราย
   }
 })
 
+// Nothing is laid out here. The button has a height and one line of its own, so without the ! what is long stands over the next one.
+test.each(['Made-up with many words '.repeat(6).trim(), `Made-up${'x'.repeat(150)}`])('BUY-01/S120 a long name has all the lines that it needs, and what is said after it: %s', async (tradeName) => {
+  begin(bill())
+  await open('?draft=1')
+  replies['GET /api/products'] = [{ status: 200, body: { products: [] } }, { status: 200, body: { products: [{ id: 2, tradeName, strengthText: null, cannotSellBecause: ['not_in_shop'] }] } }]
+  await type(search, 'Made-up')
+  await settle(400)
+  await settle()
+  const one = button(`${tradeName} ความแรงไม่ทราบ · สาขานี้ยังไม่ได้เปิดขาย`)
+  expect(['h-auto!', 'whitespace-normal!', 'wrap-anywhere'].filter((each) => !one.classList.contains(each))).toEqual([])
+})
+
 const mayLack = 'ก่อนล็อกจอมีกล่องที่ยิงแล้วไม่ทราบผล'
 const seenIt = 'ดูแล้ว: กล่องก่อนล็อกจอ'
 const none: Reply = { status: 404, body: { code: 'barcode_not_found', message: 'ไม่พบ' } }

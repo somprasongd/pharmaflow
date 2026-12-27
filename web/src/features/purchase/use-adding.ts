@@ -17,8 +17,9 @@ type Page = Asked & {
   /**
    * isUnsure: nobody knows whether this shop sells the product by now, or whether the number that was scanned has one.
    * maybe: those that were sent and may be there, because no answer came. q: a search for this finds it.
+   * isLeftOut: somebody chose one that was not added.
    */
-  onClose: (added: Added[], isUnsure: boolean, maybe: Maybe[]) => void
+  onClose: (added: Added[], isUnsure: boolean, maybe: Maybe[], isLeftOut: boolean) => void
   focusAfter: () => HTMLElement | true | null
 }
 export type Adder = (page: Page) => ReactNode
@@ -26,6 +27,20 @@ export type Adder = (page: Page) => ReactNode
 export type Made = ReadonlyMap<number, string>
 /** The code of what is said of a product that had a line before. */
 export const hadLine = (id: number) => `มีบรรทัดแล้ว ${id}`
+
+/** The code of one that was chosen and not scanned. Two can have the same name. */
+export const picked = (id: number) => `สินค้า ${id}`
+/**
+ * A new line of it is for one box at most. own: what was said of that box, which the caller takes away. Without that it may be for
+ * the only other box of it that was found, but not for one that the last check waits for, nor, of a code that was scanned, for one
+ * with another code. The last check waits for all that are left.
+ */
+export function gotLine(work: OpenDraft, id: number, own?: string, code?: string) {
+  const others = work.view.boxes.filter((box) => box.product?.id === id && box.code !== own)
+  const [box] = others
+  if (!own && box && others.length === 1 && !box.isLacking && (!code || box.code === picked(id))) work.boxSeen(box.code)
+  else for (const other of others) work.lacks(other.code)
+}
 
 /** Of a product that this shop does not sell yet. */
 export const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${productName(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
@@ -37,9 +52,9 @@ const left: BoxSaid = { code: 'ที่กำลังเพิ่ม', name: '
  * Adds products from a draft that stays open behind it. Until that is closed a box may be missing, as with one that has no
  * answer yet, so whoever opens the draft after a lock is told. However it is closed, what it was opened for has a new line then,
  * or a warning that the last check waits for. onDone: something was added or may have been. code: what was scanned before.
- * isUnsure: somebody may have bound it to one that was there.
+ * isElse: the box may be of one that got no new line.
  */
-export function useAdding(work: OpenDraft, onDone: (code: string | undefined, made: Made, isUnsure: boolean) => void, search: () => HTMLElement | null | undefined) {
+export function useAdding(work: OpenDraft, onDone: (code: string | undefined, made: Made, isElse: boolean) => void, search: () => HTMLElement | null | undefined) {
   const [page, setPage] = useState<Page>()
   const release = useRef<() => void>(undefined)
   // The page closes, also with the lock. What was sent may still come.
@@ -65,12 +80,13 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
         const lines = ids.filter((id) => asked.product || !draft.lines.some(({ productId }) => productId === id)).map((id) => lineOf(id, null))
         for (const { productId, key } of lines) made.set(productId, key)
         if (lines.length > 0) work.change({ ...draft, lines: [...draft.lines, ...lines] })
+        for (const { productId } of lines) gotLine(work, productId, box?.code)
       },
-      onClose: (added, isUnsure, maybe) => {
+      onClose: (added, isUnsure, maybe, isLeftOut) => {
         isDone = added.length > 0
         // At once, so that the new line is there when the page goes and the focus with it.
         flushSync(() => {
-          if (isDone || maybe.length > 0 || (isUnsure && asked.code)) onDone(isDone || isUnsure ? asked.code : undefined, made, isUnsure)
+          if (isDone || maybe.length > 0 || (isUnsure && asked.code)) onDone(isDone || isUnsure ? asked.code : undefined, made, isUnsure || isLeftOut || maybe.length > 0 || added.some(({ id }) => !made.has(id)))
           if (box && !asked.code && isDone) work.boxSeen(box.code)
           else if (box && !asked.code && isUnsure) work.say({ ...box, kind: 'unknown', title: `ไม่ทราบว่าสาขานี้เปิดขาย ${box.name} แล้วหรือยัง`, text: 'ยังไม่ได้เพิ่มบรรทัด เปิดดูอีกครั้ง', isLacking: true })
           else if (box && !isDone && !isUnsure) work.lacks(box.code, box.kind === 'unknown' && box.product ? notSold(box.product) : undefined)

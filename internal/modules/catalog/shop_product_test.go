@@ -244,6 +244,68 @@ func TestFractionIsNeitherNumber(t *testing.T) {
 	}
 }
 
+func TestSeveralNumbersWithSlashes(t *testing.T) {
+	s, _ := setup(t)
+	for name, strength := range map[string]string{"Zed Three": "1/2/3 mg", "Zed Four": "1 / 2 / 5 / 10 mg", "Zed Mixed": "1-1/2 mg", "Zed Mixed Pair": "1-1/2/5 mg", "Zed Two": "2 mg", "Zed 2/3/4 mg": "", "Zed Of": "500 mg/1/2 ml"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"1 mg": "Zed Four, Zed Three", "2 mg": "Zed 2/3/4 mg, Zed Four, Zed Three, Zed Two", "3 mg": "Zed 2/3/4 mg, Zed Three", "1/2/3 mg": "Zed Three", "10 mg": "Zed Four", "4 mg": "Zed 2/3/4 mg",
+		"three 3 mg": "Zed Three", "three 4 mg": "", "three 1/2/3 mg": "Zed Three", "four 5 mg": "Zed Four",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S45 %q finds %q, want %q", typed, got, want)
+		}
+	}
+	for typed, want := range map[string]string{
+		"zed 2 mg": "Zed 2/3/4 mg, Zed Four, Zed Three, Zed Two, Zed Mixed, Zed Mixed Pair", "mixed 1 mg": "Zed Mixed, Zed Mixed Pair", "mixed 1-1/2 mg": "Zed Mixed, Zed Mixed Pair", "1-1/2 mg": "Zed Mixed, Zed Mixed Pair", "pair 2": "Zed Mixed Pair", "of 2 ml": "Zed Of", "pair 5 mg": "Zed Mixed Pair",
+		"2 ml": "",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S46 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestWholeAndFraction(t *testing.T) {
+	s, _ := setup(t)
+	for i, between := range []string{" ", "-", "–", "—", "\u2010", "\u2011", "\u2212", " — ", "\u00a0", "\u202f"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(fmt.Sprintf("Zed %c", 'a'+i), "1"+between+"1/2 mg")))
+	}
+	const all = "Zed a, Zed b, Zed c, Zed d, Zed e, Zed f, Zed g, Zed h, Zed i, Zed j"
+	for name, strength := range map[string]string{"Qed Half": "1/2 mg", "Qed Sign": "1⁄2 mg", "Qed Pair": "1 1/2/5 mg", "Qed Range": "1-1 1/2 mg", "Qed Odd": "1-1/2/2/3 mg", "Qed B12": "1/2 mg", "Wed List": "1-1/2, 2 mg", "Qed 5": "1/2 mg"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"1/2 mg": "Qed 5, Qed B12, Qed Half, Qed Sign", "1 mg": "", "2 mg": "Wed List", "3 mg": "", "5 mg": "Qed Pair", "zed 1/2 mg": all, "zed 2 mg": all, "zed 1 mg": all, "zed 7 mg": all,
+		"1 1/2 mg": "Qed Odd, Qed Pair, " + all, "1—1/2 mg": "Qed Odd, Qed Pair, " + all, "zed 1 1/2 mg": all, "wed 5 mg": "Wed List",
+		"qed b12 1/2 mg": "Qed B12", "qed 5 1/2 mg": "Qed 5, Qed B12, Qed Half, Qed Odd, Qed Pair, Qed Range, Qed Sign",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S46 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
+// What a person types and what the shop keeps has no other spaces by then, and a wrong order does not show in one product.
+func TestReadsWholeAndFraction(t *testing.T) {
+	for text, want := range map[string]string{
+		"1\u00a01/2 mg": "1-1/2", "1 \u202f1/2 mg": "1-1/2", "b12 1/2 mg": "1/2", "b 12 1/2 mg": "12-1/2", "1 1/2-2 1/2 mg": "1-1/2-2-1/2", "1 1/2-2-1/2 mg": "1-1/2-2-1/2", "1-1/2-2 1/2 mg": "1-1/2-2-1/2",
+		"1/2-1 1/2 mg": "1/2-1-1/2", "1\uff0d1/2 mg": "1-1/2", "1 1/2/3 mg": "1-1/2, 3", "1/2/3 mg": "1, 2, 3", "5/160 mg": "5, 160", "1 mg 1/2 mg": "1, 1/2",
+	} {
+		found, _, _ := strengthsIn(plainly(text))
+		numbers := []string{}
+		for _, one := range found {
+			if numbers = append(numbers, one.number); one.unit != "mg" || one.isBroken != strings.Contains(one.number, "/") {
+				t.Errorf("PRD-01/S46 %q has %+v", text, one)
+			}
+		}
+		if got := strings.Join(numbers, ", "); got != want {
+			t.Errorf("PRD-01/S45 PRD-01/S46 %q has the strengths %s, want %s", text, got, want)
+		}
+	}
+}
+
 func TestListOfAShop(t *testing.T) {
 	s, _ := setup(t)
 	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0,
