@@ -32,6 +32,8 @@ var (
 	errNoReceipt = problem.New(problem.NotFound, "receipt_not_found", "ไม่พบใบรับนี้")
 	errConfirmed = problem.New(problem.Conflict, "receipt_confirmed", "ใบรับนี้ยืนยันแล้ว แก้หรือทิ้งไม่ได้")
 	errDiscarded = problem.New(problem.Conflict, "receipt_discarded", "ร่างนี้ถูกทิ้งไปแล้ว เริ่มใบใหม่")
+	errGoodsGone = problem.New(problem.Conflict, "goods_gone", "ยกเลิกใบนี้ไม่ได้ ของบางส่วนออกจากร้านไปแล้ว ยังไม่มีอะไรเปลี่ยน ดูบรรทัดที่ขาด")
+	errIsDraft   = problem.New(problem.Conflict, "receipt_draft", "ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ถ้าไม่ใช้แล้วให้ทิ้งร่าง")
 	errNotYours  = problem.New(problem.Forbidden, "receipt_of_other", "ร่างนี้มีคนอื่นบันทึกล่าสุด ให้คนนั้นหรือคนที่มีสิทธิ์เห็นทุนทำต่อ")
 )
 
@@ -108,13 +110,15 @@ func known(text string) *string {
 	return &text
 }
 
-// lockDraft is for who changes a draft. The receipt comes too when it is confirmed, with errConfirmed.
+// lockDraft is for who changes a draft. The receipt comes too when it is confirmed, with errConfirmed, and not voided.
 func lockDraft(ctx context.Context, tx *db.Tx, who receiver, id int64) (receipt, error) {
 	if err := purchasedb.New(tx).LockReceipt(ctx, purchasedb.LockReceiptParams{Shop: who.Shop, ID: id}); err != nil {
 		return receipt{}, err
 	}
 	now, err := readReceipt(ctx, tx, id)
 	if err != nil {
+		return now, err
+	} else if err := refuseVoided(ctx, tx, now); err != nil {
 		return now, err
 	} else if !now.isDraft() {
 		return now, errConfirmed
@@ -138,6 +142,9 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 				l := &out.Details.Lines[i]
 				l.UnitPrice, l.LineTotal, l.LineDiscount = nil, nil, nil
 			}
+		}
+		if out.Voided, err = one.voiding(ctx, r); err != nil {
+			return err
 		}
 		if !one.isDraft() {
 			if err := showLots(ctx, r, one, &out); err != nil {
@@ -172,10 +179,7 @@ func refOf(line int64) string { return fmt.Sprintf("%s:%d", receiptLine, line) }
 
 // showLots puts the lots of a confirmed receipt as they are now in place of what its lines say, which stays what was typed.
 func showLots(ctx context.Context, r db.Reader, one receipt, out *purchaseapi.GoodsReceipt) error {
-	refs := []string{}
-	for _, l := range one.lines {
-		refs = append(refs, refOf(l.ID))
-	}
+	refs := one.refs()
 	lots, err := stock.LotsOf(ctx, r, refs)
 	if err != nil {
 		return err
@@ -280,7 +284,7 @@ func inList(row purchasedb.ListReceiptsRow) purchaseapi.GoodsReceiptInList {
 }
 
 func (s *Service) goodsReceipts(ctx context.Context, who db.Actor, p purchaseapi.ListGoodsReceiptsParams) (out purchaseapi.GoodsReceiptPage, err error) {
-	ask := purchasedb.ListReceiptsParams{Shop: who.Shop, Statuses: []string{string(purchaseapi.ReceiptDraft), string(purchaseapi.ReceiptConfirmed)}, Before: p.Before, LotIncomplete: p.LotIncomplete != nil && *p.LotIncomplete, Most: onPage + 1}
+	ask := purchasedb.ListReceiptsParams{Shop: who.Shop, Statuses: []string{string(purchaseapi.ReceiptDraft), string(purchaseapi.ReceiptConfirmed), string(purchaseapi.ReceiptVoided)}, Before: p.Before, LotIncomplete: p.LotIncomplete != nil && *p.LotIncomplete, Most: onPage + 1}
 	if p.Status != nil {
 		if !p.Status.Valid() {
 			return out, problem.Wrong(problem.Field{Name: "status", Message: "ไม่รู้จักตัวกรองนี้"})

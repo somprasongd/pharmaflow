@@ -1,6 +1,6 @@
 // Package purchase looks after who the shops buy from and what each shop received. The whole group shares the suppliers and
 // their licences. A receipt belongs to one shop: a draft until somebody confirms it, and then its goods are in stock and it
-// never changes. Orders and what the shop owes come later.
+// never changes. Voiding it takes them out again. Orders and what the shop owes come later.
 //
 // What nobody knows is null here and "ไม่ทราบ" on the screen. A licence without its last day is such a thing: it never counts
 // as one that holds. What is wrong with a licence is a warning and stops nothing (docs/design/02 section 4).
@@ -36,6 +36,7 @@ const (
 	receiptChanged   = "goods_receipt.changed"
 	receiptDiscarded = "goods_receipt.discarded"
 	receiptConfirmed = "goods_receipt.confirmed"
+	receiptVoided    = "goods_receipt.voided"
 	receiptAccepted  = "goods_receipt.accepted"
 	receiptTold      = "goods_receipt.told_cost"
 
@@ -57,6 +58,7 @@ var Sentences = map[string]string{
 	receiptChanged:   "แก้ร่างใบรับ",
 	receiptDiscarded: "ทิ้งร่างใบรับ",
 	receiptConfirmed: "ยืนยันใบรับ",
+	receiptVoided:    "ยกเลิกใบรับ",
 	receiptAccepted:  "ยืนยันบรรทัดที่ผิดปกติในร่างใบรับ",
 	receiptTold:      "ยืนยันใบรับไม่ได้ และได้รู้ผลตรวจทุน",
 
@@ -109,7 +111,7 @@ func CountLicenseExpired(ctx context.Context, r db.Reader) (int64, error) {
 	return purchasedb.New(r).CountSuppliers(ctx, statuses[purchaseapi.FilterExpired])
 }
 
-// CountLotIncomplete is how many confirmed receipts of this shop have a line whose lot has no number or no last day now.
+// CountLotIncomplete is how many confirmed receipts, not voided, of this shop have a line whose lot has no number or no last day now.
 func CountLotIncomplete(ctx context.Context, r db.Reader) (int64, error) {
 	lines, err := stock.Incomplete(ctx, r, receiptLine)
 	if err != nil {

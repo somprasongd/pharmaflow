@@ -129,6 +129,7 @@ func (q *Queries) ConfirmReceipt(ctx context.Context, arg ConfirmReceiptParams) 
 const countProposals = `-- name: CountProposals :one
 select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.outcome = 'proposed'
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = p.shop_id and v.receipt_id = p.receipt_id)
 `
 
 func (q *Queries) CountProposals(ctx context.Context, shop int64) (int64, error) {
@@ -140,6 +141,7 @@ func (q *Queries) CountProposals(ctx context.Context, shop int64) (int64, error)
 
 const countReceiptsOf = `-- name: CountReceiptsOf :one
 select count(distinct l.receipt_id) from purchase.goods_receipt_line l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = l.shop_id and v.receipt_id = l.receipt_id)
 `
 
 type CountReceiptsOfParams struct {
@@ -147,6 +149,7 @@ type CountReceiptsOfParams struct {
 	Lines []int64
 }
 
+// Without those that are voided.
 func (q *Queries) CountReceiptsOf(ctx context.Context, arg CountReceiptsOfParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countReceiptsOf, arg.Shop, arg.Lines)
 	var count int64
@@ -471,6 +474,7 @@ select p.id, p.receipt_id, p.product_id, p.unit_id, p.unit_name, p.unit_factor, 
 from purchase.goods_receipt_price p join purchase.goods_receipt r on r.shop_id = p.shop_id and r.id = p.receipt_id
 where p.shop_id = $1::bigint and p.outcome = 'proposed' and ($2::bigint is null or p.id = $2::bigint)
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = p.shop_id and v.receipt_id = p.receipt_id)
   and ($3::bigint is null or (r.confirmed_at, p.id) < (select b.confirmed_at, $3::bigint from purchase.goods_receipt_price x
     join purchase.goods_receipt b on b.shop_id = x.shop_id and b.id = x.receipt_id where x.shop_id = $1::bigint and x.id = $3::bigint))
 order by r.confirmed_at desc, p.id desc limit $4::integer
@@ -499,7 +503,7 @@ type ListProposalsRow struct {
 	ConfirmedAt pgtype.Timestamptz
 }
 
-// New prices of confirmed receipts that nobody decided about, those of the receipt confirmed last first. before: the last one
+// New prices of confirmed receipts, not voided, that nobody decided about, those of the receipt confirmed last first. before: the last one
 // of the page before, decided meanwhile or not. one: only that one.
 func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([]ListProposalsRow, error) {
 	rows, err := q.db.Query(ctx, listProposals,
@@ -658,10 +662,10 @@ func (q *Queries) ListReceiptPrices(ctx context.Context, arg ListReceiptPricesPa
 }
 
 const listReceipts = `-- name: ListReceipts :many
-select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
-from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id
-where r.shop_id = $1::bigint and r.status = any ($2::text[]) and ($3::bigint is null or r.id < $3::bigint)
-  and (not $4::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
+from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id
+where r.shop_id = $1::bigint and case when v.id is null then r.status else 'voided' end = any ($2::text[]) and ($3::bigint is null or r.id < $3::bigint)
+  and (not $4::boolean or v.id is null and exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
     and case r.status when 'draft' then l.lot_no is null or l.exp_date is null else l.id = any ($5::bigint[]) end))
 order by r.id desc limit $6::integer
 `
@@ -708,6 +712,59 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 			&i.SupplierName,
 			&i.BillNo,
 			&i.ReceivedOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSetPrices = `-- name: ListSetPrices :many
+select p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, d.created_at as decided_at
+from purchase.goods_receipt_price p left join purchase.goods_receipt_price_decision d on d.shop_id = p.shop_id and d.price_id = p.id
+where p.shop_id = $1::bigint and p.receipt_id = $2 and (p.outcome = 'set' or d.id is not null) order by p.product_id, p.unit_factor, p.unit_id
+`
+
+type ListSetPricesParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+type ListSetPricesRow struct {
+	ProductID   int64
+	UnitID      int64
+	UnitName    string
+	UnitFactor  int32
+	BaseUnit    string
+	SeenSatang  *int64
+	PriceSatang int64
+	DecidedAt   pgtype.Timestamptz
+}
+
+// The new prices of a receipt that were set when it was confirmed, or decided after that: then decided_at is there.
+// Whether a decision changed a price is for catalog.RetailBefore to say: one that was declined did not.
+func (q *Queries) ListSetPrices(ctx context.Context, arg ListSetPricesParams) ([]ListSetPricesRow, error) {
+	rows, err := q.db.Query(ctx, listSetPrices, arg.Shop, arg.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSetPricesRow
+	for rows.Next() {
+		var i ListSetPricesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.UnitID,
+			&i.UnitName,
+			&i.UnitFactor,
+			&i.BaseUnit,
+			&i.SeenSatang,
+			&i.PriceSatang,
+			&i.DecidedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -884,9 +941,9 @@ func (q *Queries) ReadDecision(ctx context.Context, arg ReadDecisionParams) (Rea
 }
 
 const readReceipt = `-- name: ReadReceipt :one
-select r.id, r.status, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, v.created_at as voided_at, v.created_by as voided_by, v.reason as void_reason, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
   coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, r.bill_total, purchase.is_future(r.received_date)::boolean as is_future
-from purchase.goods_receipt r where r.shop_id = $1::bigint and r.id = $2 and r.status <> 'discarded'
+from purchase.goods_receipt r left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id where r.shop_id = $1::bigint and r.id = $2 and r.status <> 'discarded'
 `
 
 type ReadReceiptParams struct {
@@ -897,6 +954,9 @@ type ReadReceiptParams struct {
 type ReadReceiptRow struct {
 	ID           int64
 	Status       string
+	VoidedAt     pgtype.Timestamptz
+	VoidedBy     *int64
+	VoidReason   *string
 	Version      int32
 	UpdatedBy    int64
 	ReceiptNo    *string
@@ -911,12 +971,16 @@ type ReadReceiptRow struct {
 	IsFuture     bool
 }
 
+// The status voided is not in the table: purchase.goods_receipt_void says it.
 func (q *Queries) ReadReceipt(ctx context.Context, arg ReadReceiptParams) (ReadReceiptRow, error) {
 	row := q.db.QueryRow(ctx, readReceipt, arg.Shop, arg.ID)
 	var i ReadReceiptRow
 	err := row.Scan(
 		&i.ID,
 		&i.Status,
+		&i.VoidedAt,
+		&i.VoidedBy,
+		&i.VoidReason,
 		&i.Version,
 		&i.UpdatedBy,
 		&i.ReceiptNo,
@@ -979,6 +1043,7 @@ with one as materialized (
     sum(l.cost_net) filter (where l.qty > 0 or l.cost_net > 0) as cost, bool_and(l.cost_net is not null) filter (where l.qty > 0 or l.cost_net > 0) as is_known
   from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
   where l.shop_id = $1::bigint and r.status = 'confirmed' and l.product_id = any ($2::bigint[])
+    and not exists (select from purchase.goods_receipt_void v where v.shop_id = r.shop_id and v.receipt_id = r.id)
   group by l.product_id, l.receipt_id, r.confirmed_at)
 select p.product_id, coalesce(last.receipt_id, 0)::bigint as last_id, coalesce(last.bought, 0)::bigint as last_qty, coalesce(last.cost, 0)::bigint as last_cost, coalesce(last.is_known, false)::boolean as is_cost_known,
   most.receipt_id as most_id, most.qty::bigint as most_qty, (select array_agg(distinct u.id) from one o, unnest(o.units) u (id) where o.product_id = p.product_id)::bigint[] as units
@@ -1003,7 +1068,7 @@ type ReceivedBeforeRow struct {
 	Units       []int64
 }
 
-// What this shop received of these products in receipts that it confirmed, from any supplier. No row: never. last is the
+// What this shop received of these products in receipts that it confirmed and did not void, from any supplier. No row: never. last is the
 // receipt confirmed last in which it was bought, and most the one with the most of it. Quantities are in the base unit. What
 // only came free cost nothing, so it says nothing about the cost. last_qty 0: never bought.
 func (q *Queries) ReceivedBefore(ctx context.Context, arg ReceivedBeforeParams) ([]ReceivedBeforeRow, error) {
@@ -1088,6 +1153,7 @@ const sameBills = `-- name: SameBills :many
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = $1::bigint and r.status = 'confirmed' and r.id <> $2 and r.supplier_id = $3::bigint and purchase.name_key(r.bill_no) = purchase.name_key($4::text)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = r.shop_id and v.receipt_id = r.id)
 order by r.id desc
 `
 
@@ -1107,7 +1173,7 @@ type SameBillsRow struct {
 	ReceivedOn   string
 }
 
-// Every other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
+// Every other receipt that is confirmed, and not voided, with this number of this supplier, whatever its spaces and case.
 func (q *Queries) SameBills(ctx context.Context, arg SameBillsParams) ([]SameBillsRow, error) {
 	rows, err := q.db.Query(ctx, sameBills,
 		arg.Shop,
@@ -1392,5 +1458,19 @@ func (q *Queries) Tell(ctx context.Context, arg TellParams) error {
 		arg.UnitCosts,
 		arg.By,
 	)
+	return err
+}
+
+const voidReceipt = `-- name: VoidReceipt :exec
+insert into purchase.goods_receipt_void (receipt_id, reason) values ($1, $2)
+`
+
+type VoidReceiptParams struct {
+	Receipt int64
+	Reason  string
+}
+
+func (q *Queries) VoidReceipt(ctx context.Context, arg VoidReceiptParams) error {
+	_, err := q.db.Exec(ctx, voidReceipt, arg.Receipt, arg.Reason)
 	return err
 }
