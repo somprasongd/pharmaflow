@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GoodsReceiptUnit, PriceDecision, PriceProposal } from '@/api/api.gen.schemas'
-import { choose, click, described, mount, press, scan } from '@/ui/testing'
+import { choose, click, described, find, mount, press, scan } from '@/ui/testing'
 import { ProposalsPage } from './proposals-page'
 
 // Every product, name and number here is made up.
@@ -28,6 +28,8 @@ let replies: { list: Reply[]; decide: Reply[] }
 let meanwhile: (() => void) | undefined
 let pageSize: number
 let decided: Map<number, string>
+/** Added to the clock: a person takes a second between two presses. */
+let waited: number
 const one = (id: number) => waiting.find((each) => each.id === id)!
 
 function decide(id: number, body: PriceDecision): Reply {
@@ -55,6 +57,9 @@ beforeEach(() => {
   meanwhile = undefined
   pageSize = 50
   decided = new Map()
+  waited = 0
+  const clock = performance.now.bind(performance)
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + waited)
   const order = [9, 8, 7, 6]
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     asked.push(path)
@@ -77,9 +82,10 @@ beforeEach(() => {
     return reply?.status === 204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify(reply ?? data), { status: reply?.status ?? 200 })
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 40)) })
+const soon = () => act(async () => { await new Promise((done) => setTimeout(done, 40)) })
+const settle = async () => { await soon(); waited += 1000 }
 async function open() {
   await mount(<QueryClientProvider client={new QueryClient()}><ProposalsPage title="ข้อเสนอราคาขาย" /></QueryClientProvider>)
   await settle()
@@ -88,12 +94,12 @@ const text = () => document.body.textContent
 const dialog = () => document.querySelector('[role=dialog]')?.textContent
 const row = (name: string) => [...document.querySelectorAll('tbody tr')].find((each) => each.textContent.startsWith(name))?.textContent
 const names = () => [...document.querySelectorAll('button')].map((each) => each.getAttribute('aria-label') ?? each.textContent)
-async function push(name: string) {
+async function push(name: string, wait = settle) {
   const found = [...document.querySelectorAll('button')].findLast((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
   if (!found) throw new Error(`no button ${name} in ${names().join()}`)
   found.focus()
   await click(found)
-  await settle()
+  await wait()
 }
 const tick = async () => { await click(document.querySelector<HTMLInputElement>('[role=dialog] input[type=checkbox]')!); await settle() }
 const reason = () => document.querySelector<HTMLInputElement>('[role=dialog] input:not([type=checkbox])')!
@@ -179,6 +185,47 @@ test('BUY-01/S114 it changed after the last look: the refusal of the server is n
   expect(text()).toContain(`รับแล้ว: ${boxFull}`)
 })
 
+test('BUY-01/S114 ticked, and then the price changed: it has to be ticked again', async () => {
+  await open()
+  await push(`รับ ${tabletFull}`)
+  await tick()
+  one(8).nowSatang = 1100
+  await push('รับ ตั้งราคา 12.00')
+  await push('รับ ตั้งราคา 12.00')
+  expect([sent, dialog()]).toEqual([[], expect.stringContaining('ราคาตอนนี้: เดิม ยังไม่ตั้ง ตอนนี้ 11.00')])
+  await tick()
+  await push('รับ ตั้งราคา 12.00')
+  expect(sent.map(({ seen }) => seen?.nowSatang)).toEqual([1100])
+})
+
+test('BUY-01/S114 one of the second page is compared too, with its price for later', async () => {
+  pageSize = 2
+  await open()
+  await push('ดูเพิ่ม')
+  await push(takeBox.replace('110.50', '109.00'))
+  one(6).next = later
+  await push('รับ ตั้งราคา 109.00')
+  expect([sent, dialog()]).toEqual([[], expect.stringMatching(/ตั้งล่วงหน้า: เดิม ไม่มี ตอนนี้ .*125\.00/)])
+})
+
+test('BUY-01/S115 the unit only got another name: it cannot be taken, and what is known of its prices stays', async () => {
+  await open()
+  await push(takeBox)
+  one(9).unitNow = { ...box, unitName: 'แผง' }
+  await push(yes)
+  expect([sent, dialog()]).toEqual([[], expect.stringMatching(/ตอนนี้เป็น แผง \(10 เม็ด\).*รับไม่ได้.*ราคาตอนนี้100\.00.*ราคาที่ตั้งล่วงหน้าไม่มี/)])
+  expect([dialog()?.includes('ไม่ทราบ'), names().includes(yes)]).toEqual([false, false])
+})
+
+test('BUY-01/S115 the unit changed after the last look: the refusal leads to declining', async () => {
+  await open()
+  await push(takeBox)
+  meanwhile = () => { one(9).unitNow = null; meanwhile = undefined }
+  await push(yes)
+  expect([sent.length, dialog()]).toEqual([1, expect.stringMatching(/ยังไม่ได้รับ มีของเปลี่ยนไป.*เลิกใช้แล้ว.*รับไม่ได้/)])
+  expect(names()).toContain('ไปที่ไม่รับ')
+})
+
 test('BUY-01/S115 a unit that is not the same any more: the row and the dialog say so, and only declining is left', async () => {
   one(7).unitNow = null
   await open()
@@ -224,6 +271,18 @@ test('BUY-01/S117 no answer: nobody says that it is taken, and the same is sent 
   await push(yes)
   expect(sent[1]).toEqual(sent[0])
   expect([dialog(), text().includes(`รับแล้ว: ${boxFull}`)]).toEqual([undefined, true])
+})
+
+test('BUY-01/S117 it changed, and then no answer: nothing says that it is not taken', async () => {
+  await open()
+  await push(takeBox)
+  one(9).nowSatang = 10700
+  await push(yes)
+  await tick()
+  replies.decide = ['done, no answer']
+  await push(yes)
+  expect(dialog()).toMatch(/ไม่ทราบว่ารับแล้วหรือยัง.*เดิม 100\.00 ตอนนี้ 107\.00/)
+  expect(dialog()).not.toContain('ยังไม่ได้รับ')
 })
 
 test('BUY-01/S117 closed without knowing: the list is loaded, and the words are about that one until another is opened', async () => {
@@ -290,4 +349,35 @@ test('BUY-01/S119 a scanner and an Enter that is held down decide nothing, and t
   await settle()
   expect(sent).toHaveLength(1)
   expect(document.activeElement?.textContent).toContain(`รับแล้ว: ${boxFull}`)
+})
+
+test.each([200, 1500])('BUY-01/S119 Enter twice on declining, %i ms apart, only opens it, and the keyboard alone gets to the end', async (after) => {
+  await open()
+  ;[...document.querySelectorAll('button')].find((each) => each.getAttribute('aria-label') === declineBox)?.focus()
+  await press('Enter')
+  await soon()
+  waited += after
+  await press('Enter', { after: 0 })
+  await settle()
+  expect([sent, find('[role=dialog]').contains(document.activeElement)]).toEqual([[], true])
+  for (let i = 0; i < 5 && document.activeElement !== reason(); i++) await press('Tab')
+  await scan('2000000000053')
+  await settle()
+  expect([sent, document.activeElement === reason()]).toEqual([[], true])
+  await press('Enter')
+  await settle()
+  expect([sent.length, document.activeElement?.textContent.includes(`ไม่รับแล้ว: ${boxFull}`)]).toEqual([1, true])
+})
+
+test('BUY-01/S119 a double click that leads to declining does not decline', async () => {
+  await open()
+  await push(takeBox)
+  one(9).unitNow = null
+  await push(yes)
+  await push('ไปที่ไม่รับ', soon)
+  await push(no, soon)
+  expect([sent, dialog()?.includes('เหตุผลที่ไม่รับ')]).toEqual([[], true])
+  await settle()
+  await push(no)
+  expect(sent).toEqual([{ id: 9, isTaken: false }])
 })

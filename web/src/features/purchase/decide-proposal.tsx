@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PriceProposal } from '@/api/api.gen.schemas'
 import { decidePriceProposal, listPriceProposals } from '@/api/purchase'
 import { inTime, loaded, resultOf } from '@/ui/answers'
@@ -18,8 +18,9 @@ export const wholeName = (p: PriceProposal) => `${bahtOf(p.priceSatang)} ${nameO
 /** Otherwise the price was for something else, and can only be declined. */
 export const isUsable = ({ unit, unitNow }: PriceProposal) => !!unitNow && unitKey(unitNow) === unitKey(unit)
 export const unitNowOf = ({ unitNow }: PriceProposal) => (unitNow ? `ตอนนี้เป็น ${unitText(unitNow)}` : 'เลิกใช้แล้ว')
-/** Of a unit that is not used any more, the shop asks nothing. */
-export const nowOf = ({ unit, unitNow, nowSatang }: PriceProposal) => (unitNow?.unitId === unit.unitId ? asked(nowSatang) : 'ไม่ใช้หน่วยนี้แล้ว')
+/** Only then the server says what the shop asks for it. It may have another name. */
+const isInUse = ({ unit, unitNow }: PriceProposal) => unitNow?.unitId === unit.unitId
+export const nowOf = (p: PriceProposal) => (isInUse(p) ? asked(p.nowSatang) : 'ไม่ใช้หน่วยนี้แล้ว')
 /** Never which way, and never why: the server does not say. */
 export const unusualOf = ({ isUnusual }: PriceProposal): ['warn' | 'unknown' | 'none', string] => (isUnusual === null ? ['unknown', 'ตรวจราคาไม่ได้'] : isUnusual ? ['warn', 'ราคาผิดปกติ'] : ['none', 'ไม่พบคำเตือน'])
 
@@ -29,7 +30,7 @@ const factsOf = (p: PriceProposal): [string, string][] => [
   ['หน่วย', isUsable(p) ? unitText(p.unit) : `${unitText(p.unit)} ${unitNowOf(p)}`],
   ['ราคาตอนนี้', nowOf(p)],
   ['ราคาที่เสนอ', bahtOf(p.priceSatang)],
-  ['ราคาที่ตั้งล่วงหน้า', nextOf(p) ?? (isUsable(p) ? 'ไม่มี' : UNKNOWN)],
+  ['ราคาที่ตั้งล่วงหน้า', nextOf(p) ?? (isInUse(p) ? 'ไม่มี' : UNKNOWN)],
   ['ผลตรวจราคา', unusualOf(p)[1]],
 ]
 function changesOf(was: PriceProposal, now: PriceProposal) {
@@ -56,6 +57,9 @@ type DecideProposalProps = {
   focusAfter: () => HTMLElement | null
 }
 
+/** In milliseconds. A press sooner is the second one of a double click or of two Enters, meant for what was there before. */
+const quickestReader = 600
+
 /** Only what stands here when somebody presses is sent. What changed since is shown first, and never sent by itself. */
 export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onClose, focusAfter }: DecideProposalProps) {
   const [shown, setShown] = useState(proposal)
@@ -71,6 +75,9 @@ export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onC
   /** The page is closed or the screen is locked: another person may use the device by now, so nothing more is sent. */
   const isGone = useRef(false)
   useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
+
+  const openedAt = useRef(Infinity)
+  useLayoutEffect(() => { openedAt.current = performance.now() }, [])
 
   const mayTake = isUsable(shown)
   const price = bahtOf(shown.priceSatang)
@@ -93,6 +100,7 @@ export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onC
     return true
   }
   async function confirm() {
+    if (performance.now() - openedAt.current < quickestReader) return
     if (isTaken && !mayTake) return onDecline(shown)
     if (isTaken && toSee && !isSeen) {
       setWrong({ seen: 'กดช่องนี้ก่อน จึงจะรับราคาได้' })
@@ -125,13 +133,13 @@ export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onC
   }
 
   return (
-    <ConfirmDialog startAtTop={isTaken} title={isTaken ? 'รับราคาที่เสนอ' : 'ไม่รับราคาที่เสนอ'} focusAfter={focusAfter} onConfirm={confirm} onCancel={cancel}
+    <ConfirmDialog startAtTop title={isTaken ? 'รับราคาที่เสนอ' : 'ไม่รับราคาที่เสนอ'} focusAfter={focusAfter} onConfirm={confirm} onCancel={cancel}
       description={!isTaken ? 'ราคาขายไม่เปลี่ยน และข้อเสนอนี้จะหายจากรายการ' : !mayTake ? 'หน่วยไม่ใช่หน่วยที่เสนอราคาไว้แล้ว' : shown.nowSatang === shown.priceSatang ? `ราคาขาย ${nameOf(shown)} เป็น ${price} อยู่แล้ว รับแล้วราคาไม่เปลี่ยน` : `ราคาขาย ${nameOf(shown)} จะเปลี่ยนจาก ${nowOf(shown)} เป็น ${price} ทันที`}
       confirm={!isTaken ? 'ไม่รับ ราคาขายไม่เปลี่ยน' : mayTake ? `รับ ตั้งราคา ${price}` : 'ไปที่ไม่รับ'}>
       <div ref={notes} className="flex flex-col gap-4 empty:hidden">
         {isUnsure && <Notice kind="unknown" title={`ไม่ทราบว่า${verb}แล้วหรือยัง`}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดอีกครั้งได้ ผลไม่ซ้ำ</Notice>}
         {refused && <Notice kind="block" title={isUnsure ? refused : `${notYet} ${refused}`} />}
-        {changes.length > 0 && <Notice kind="block" title={`${notYet} มีของเปลี่ยนไปหลังเปิดดู`}><ul className="list-disc pl-5">{changes.map((each) => <li key={each} className="wrap-anywhere">{each}</li>)}</ul></Notice>}
+        {changes.length > 0 && <Notice kind="block" title={`${isUnsure ? '' : `${notYet} `}มีของเปลี่ยนไปหลังเปิดดู`}><ul className="list-disc pl-5">{changes.map((each) => <li key={each} className="wrap-anywhere">{each}</li>)}</ul></Notice>}
         {isTaken && !mayTake && <Notice kind="block" title="รับไม่ได้ เพราะหน่วยเปลี่ยนไปหลังเสนอ">หน่วย {unitText(shown.unit)} {unitNowOf(shown)} ให้กดไม่รับ แล้วตั้งราคาที่หน้าสินค้าถ้ายังต้องการ</Notice>}
         {isTaken && mayTake && shown.isUnusual === null && <Notice kind="unknown" title="ตรวจราคาที่เสนอไม่ได้ เพราะไม่มีข้อมูลพอ">ดูตัวเลขเองก่อนรับ</Notice>}
         {isTaken && mayTake && shown.next && <Notice kind="warn" title="ราคาที่ตั้งล่วงหน้ายังเริ่มตามเวลา">{nextOf(shown)}</Notice>}

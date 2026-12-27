@@ -7,6 +7,10 @@ import { Program } from './program'
 let rights: string[]
 let asked: string[]
 let count: number
+let decided: number
+/** What the next list waits for. */
+let hold: Promise<void> | undefined
+let letGo: () => void
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 const unit = { unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด' }
 const proposal = { id: 1, receiptId: 1, receiptNo: 'RC-1', proposedAt: '2026-12-01T03:00:00Z', productId: 1, tradeName: 'Made-up A', strengthText: null, unit, unitNow: unit, thenSatang: null, nowSatang: null, priceSatang: 11000, isUnusual: false, keyedBy: null, savedBy: null }
@@ -21,17 +25,24 @@ beforeEach(() => {
   sessionStorage.clear()
   asked = []
   count = 2
+  decided = 0
+  hold = undefined
+  let waited = 0
+  const clock = performance.now.bind(performance)
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + (waited += 1000)) // nobody here is in a hurry
   vi.stubGlobal('fetch', async (path: string, { method }: RequestInit = {}) => {
     asked.push(path)
     if (path === '/api/me') return answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (path === '/api/pending') return answer(200, Array.from({ length: count }, (_, i) => ({ kind: `made-up ${i}`, title: `ราคาขายใหม่ที่รอ ${i}`, isUrgent: false, count: 1, openAt: '/stock/price-proposals' })))
+    if (path.endsWith('/decide')) decided++
     if (method === 'POST') { count = 1; return new Response(null, { status: 204 }) }
+    if (path.startsWith('/api/price-proposals')) await hold
     if (path.startsWith('/api/price-proposals')) return answer(200, { proposals: count === 2 ? [proposal] : [] })
     if (path === '/api/goods-receipts/1') return answer(200, receipt)
     return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
   })
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 40)) })
 const questions = () => asked.filter((path) => path.startsWith('/api/price-proposals'))
@@ -69,4 +80,22 @@ test.each([[['receive-goods', 'price-on-receipt'], true], [['receive-goods'], fa
   expect(!!button('ดูข้อเสนอราคา')).toBe(leads)
   if (leads) await push('ดูข้อเสนอราคา')
   expect(location.pathname).toBe(leads ? '/stock/price-proposals' : '/stock/receipts')
+})
+
+test.each<[string, number, () => Promise<unknown>]>([
+  ['nothing', 1, async () => {}],
+  ['the lock', 0, async () => { await push('บัญชีของ'); await push('Lock จอ') }],
+  ['another person', 0, async () => { await push('บัญชีของ'); await push('สลับคน') }],
+  ['another page', 0, () => click(find('nav a[href="/tasks"]'))],
+])('BUY-01/S112 %s comes while it is looked up again: sent %i times', async (_, times, comes) => {
+  await open('/stock/price-proposals', ['price-on-receipt'])
+  await push('รับ 110.00 Made-up A')
+  hold = new Promise((done) => { letGo = done })
+  await push('รับ ตั้งราคา 110.00')
+  await comes()
+  await settle()
+  expect([decided, find('body').textContent.includes('รับราคาที่เสนอ')]).toEqual([0, times === 1])
+  letGo()
+  await settle()
+  expect(decided).toBe(times)
 })
