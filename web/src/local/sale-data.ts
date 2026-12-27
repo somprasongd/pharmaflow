@@ -4,9 +4,10 @@ import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart
 import { isTime } from './clock'
 import { isRefused, type SaleProduct, type SaleUnit } from './products'
 
-// What a device keeps to sell without the server, and how it has to look (test/scenarios/OFF-01.md, from S27 on). Issue 301
-// sends it in this form. There is no cost in it: the server checks that when it takes the bill. Times are milliseconds since
-// 1970, and null is not known. A field that is not here is left out, so a cost that is sent all the same is never kept.
+// What a device keeps to sell without the server, and how it has to look (test/scenarios/OFF-01.md, from S27 on). The server
+// sends it in this form (GET /api/sale-set), but for the times: see timed. There is no cost in it: the server checks that when it
+// takes the bill. Times are milliseconds since 1970, and null is not known. A field that is not here is left out, so a cost that
+// is sent all the same is never kept.
 
 /** The number of this form goes up whenever something in it is new or means something else. What was kept in another one is not used. */
 export const formKey = 'set 1'
@@ -82,6 +83,15 @@ const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay
 const position = is<number>((x) => isWhole(x, 0))
 const info = { shopId: id, deviceId: id, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }) }
 const anything = list((x) => x)
+
+const names = new Set(['serverTime', 'retiredAt', 'startsAt'])
+/** What the server sent (GET /api/sale-set), with its times as they are here. One that is no date-time becomes NaN, which nothing takes. */
+export function timed(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(timed)
+  if (!isObject(x)) return x
+  return Object.fromEntries(Object.entries(x).map(([name, value]) => [name, names.has(name) && typeof value === 'string' ? timeOf(value) : timed(value)]))
+}
+const timeOf = (said: string) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(said) ? Date.parse(said) : NaN)
 
 export type Checked<T> = { data: T; wrong: null } | { data: null; wrong: Wrong[] }
 

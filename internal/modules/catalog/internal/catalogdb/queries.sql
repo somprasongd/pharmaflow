@@ -224,9 +224,10 @@ with x as materialized (
   select distinct on (p.product_unit_id, p.price_type, p.min_qty, p.starts_at) p.id, p.product_unit_id, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
   from catalog.product_price p where p.shop_id = sqlc.arg(shop)::bigint and p.product_unit_id = any (sqlc.arg(units)::bigint[])
   order by p.product_unit_id, p.price_type, p.min_qty, p.starts_at, p.id desc)
-select x.* from x where x.starts_at > sqlc.arg(at)::timestamptz or x.starts_at = (select max(n.starts_at) from x n
-  where (n.product_unit_id, n.price_type, n.min_qty) = (x.product_unit_id, x.price_type, x.min_qty) and not n.is_cancelled and n.starts_at <= sqlc.arg(at)::timestamptz)
-order by x.product_unit_id, x.price_type, x.min_qty, x.starts_at;
+select y.id, y.product_unit_id, y.price_type, y.min_qty, y.price_satang, y.is_total, y.is_cancelled, y.starts_at, y.created_at, y.created_by
+from (select x.*, max(x.starts_at) filter (where not x.is_cancelled and x.starts_at <= sqlc.arg(at)::timestamptz) over (partition by x.product_unit_id, x.price_type, x.min_qty) as holds from x) y
+where y.starts_at > sqlc.arg(at)::timestamptz or y.starts_at = y.holds
+order by y.product_unit_id, y.price_type, y.min_qty, y.starts_at;
 
 -- name: RetailAdded :one
 -- When the price began that a transaction added for one of a unit. created_at is when that transaction began.
@@ -272,3 +273,18 @@ from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.
 -- Also those that are retired.
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base where u.product_id = any (sqlc.arg(products)::bigint[]);
+
+-- name: ListForDevice :many
+-- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
+-- it, whatever else is in the way. in_it: the names by which catalog.find_products finds it too.
+select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
+  array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it
+from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;
+
+-- name: ListUnitsForDevice :many
+-- Of every product of the group, also those that are retired.
+select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_unit u order by u.product_id, u.is_base desc, u.factor, u.id;
+
+-- name: ListBarcodesForDevice :many
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id;
