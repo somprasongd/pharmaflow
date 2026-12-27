@@ -1,6 +1,6 @@
 // Package stock looks after the lots of each shop, how many of each there are, and every movement that made it so. A
 // module that sells or receives calls it with its own transaction (ADR 0027). Bills and receipts belong to those
-// modules, and so do the rights of who works. Backorders, counts, disposals and transfers come later.
+// modules, and so do the rights of who works. Counts, disposals and transfers come later.
 //
 // Every quantity is in the base unit of the product. What nobody knows is null, also a cost, and never 0. The database
 // itself keeps the balances the sum of the movements, and never below 0.
