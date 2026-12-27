@@ -24,6 +24,9 @@ const english = (text: string) => [...text].map((letter) => keyOf.get(letter) ??
 /** A code that is not all digits. In small letters it may be a word. */
 export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d./_-]{4,}[A-Z\d]$/.test(code)
 
+/** All digits, also in groups or with brackets. A short one may be a name. */
+export const isNumber = (typed: string) => /^\d{6,}$/.test(typed.replace(/[\s()]/g, ''))
+
 /**
  * What the scanner read, when what stands there came of a Thai keyboard and is surely a code. Otherwise what stands there: it
  * may be a word. isScan: it came faster than a person types, or the field takes nothing but codes.
@@ -58,16 +61,23 @@ export function keysWith(last: Keys, { key, timeStamp: at, ctrlKey, metaKey, alt
 
 /**
  * For a field to scan in, and to search in by typing. After an Enter the next scan takes the place of what stands there.
- * onEnter: true when it took the code, and the field is empty again. isWords: nobody scans in it.
+ * onEnter: true when it took the code, and the field is empty again. isWords: nobody should scan in it. isCode: q came from a
+ * scanner or is a number, so it is nothing that somebody would call a product.
  */
-export function useScanField({ onEnter, isWords }: { onEnter?: (code: string) => boolean; isWords?: boolean } = {}) {
-  const [typed, setTyped] = useState('')
+export function useScanField({ onEnter, isWords, start = '' }: { onEnter?: (code: string) => boolean; isWords?: boolean; start?: string } = {}) {
+  const [typed, setTyped] = useState(start)
+  const [scanned, setScanned] = useState('')
   const keys = useRef(noKeys)
   const paused = usePaused(typed)
-  const q = isWords ? paused : codeOf(paused)
+  const read = (text: string) => (isWords ? text.trim() : codeOf(text))
+  const q = read(paused)
   // Not every scanner ends with Enter.
   if (q !== paused && paused === typed.trim()) setTyped(q)
 
+  function change(text: string) {
+    setTyped(text)
+    setScanned(keys.current.text.trim().length >= 6 ? text : '')
+  }
   function onKeyDown({ nativeEvent: event, currentTarget: input }: KeyPressed<HTMLInputElement>) {
     const last = keys.current
     keys.current = keysWith(last, event)
@@ -78,8 +88,8 @@ export function useScanField({ onEnter, isWords }: { onEnter?: (code: string) =>
     const code = isWords ? text : codeOf(text, isScan)
     const isTaken = !!onEnter?.(code)
     // At once, so that the next scan does not follow this one.
-    flushSync(() => setTyped(isTaken ? '' : code))
+    flushSync(() => { setTyped(isTaken ? '' : code); if (isScan) setScanned(code) })
     if (!isTaken && !isWords) input.select()
   }
-  return { q, typed, setTyped, onKeyDown }
+  return { q, typed, setTyped: change, onKeyDown, isCode: q !== '' && (q === read(scanned) || isNumber(q)) }
 }

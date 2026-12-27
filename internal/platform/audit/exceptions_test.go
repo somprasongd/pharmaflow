@@ -228,6 +228,16 @@ var shown = map[string]string{
 	"purchase.goods_receipt_told.receipt_id":     "a number",
 	"purchase.goods_receipt_told.product_id":     "a number",
 
+	"purchase.goods_receipt_price.receipt_id":   "a number",
+	"purchase.goods_receipt_price.product_id":   "a number",
+	"purchase.goods_receipt_price.unit_id":      "a number",
+	"purchase.goods_receipt_price.unit_name":    "what a product is counted in",
+	"purchase.goods_receipt_price.unit_factor":  "how many of the base unit",
+	"purchase.goods_receipt_price.base_unit":    "what a product is counted in",
+	"purchase.goods_receipt_price.seen_satang":  "what the shop asked, which every customer sees",
+	"purchase.goods_receipt_price.price_satang": "what the shop is to ask. It says nothing about what the goods cost",
+	"purchase.goods_receipt_price.outcome":      "one of three words",
+
 	"stock.lot.product_id": "a number",
 	"stock.lot.lot_no":     "the number on a pack, not about a person",
 	"stock.lot.mfg_date":   "the date on a pack",

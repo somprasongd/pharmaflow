@@ -72,7 +72,7 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 	}{
 		{"BUY-01/S1 without a key", at(1, helper, ""), "POST", list, begin, 400, "", false},
 		{"BUY-01/S1 with something else", at(1, helper, "x"), "POST", list, begin, 400, "", false},
-		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
+		{"BUY-01/S1", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":true,"state":{"unitChanges":[],"unitPrices":[{"priceSatang":null,"productId":1,"unit":{"baseUnit":"เม็ด","unitFactor":1,"unitId":1,"unitName":"เม็ด"}},{"priceSatang":null,"productId":1,"unit":{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}}],"version":1,"warnings":{"isSupplierRetired":false,"license":"missing","sameBills":[]}},"status":"draft"}`, false},
 		{"BUY-01/S1 again", at(1, helper, firstKey), "POST", list, begin, 200, `{"id":1,"isNew":false,"state"`, false},
 		{"BUY-01/S15 their own draft", at(1, helper, ""), "GET", one, "", 200, `"isMoneyHidden":false`, true},
 		{"BUY-01/S15 the owner sees the cost", at(1, boss, ""), "GET", one, "", 200, `"costs":[43199878]`, true},
@@ -103,6 +103,9 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 		{"BUY-01/S20 not of this group, and not there", at(1, helper, ""), "GET", "/api/products-to-receive?ids=1,2,99", "", 200, `{"products":[{"id":1,"strengthText":null,"tradeName":"Made-up Tab","units":[{"baseUnit":"เม็ด","unitFactor":1,"unitId":1,"unitName":"เม็ด"},{"baseUnit":"เม็ด","unitFactor":10,"unitId":2,"unitName":"กล่อง"}]}]}`, false},
 		{"BUY-01/S20 may not receive", at(1, seller, ""), "GET", "/api/products-to-receive?ids=1", "", 403, "", false},
 		{"BUY-01/S20 no ids", at(1, helper, ""), "GET", "/api/products-to-receive?ids=x", "", 422, `"field":"ids"`, false},
+		{"BUY-01/S58 a new price", at(1, helper, "00000000-0000-4000-8000-000000000003"), "POST", list, strings.Replace(begin, `"lines"`, `"newPrices":[{"productId":1,"unitId":1,"unitName":"เม็ด","unitFactor":1,"baseUnit":"เม็ด","seenSatang":null,"priceSatang":500000}],"lines"`, 1), 200, `{"id":4,"isNew":true,`, false},
+		{"BUY-01/S58 read again", at(1, helper, ""), "GET", "/api/goods-receipts/4", "", 200, `"newPrices":[{"baseUnit":"เม็ด","priceSatang":500000,"productId":1,"seenSatang":null,"unitFactor":1,"unitId":1,"unitName":"เม็ด"}]`, true},
+		{"BUY-01/S60 an assistant confirms it", at(1, helper, ""), "POST", "/api/goods-receipts/4/confirm", `{"version":1,"sameBills":[3]}`, 200, `"priceOutcomes":[{"outcome":"proposed","unitId":1}]`, false},
 		{"BUY-01/S1 no such filter", at(1, helper, ""), "GET", list + "?status=x", "", 422, `"field":"status"`, false},
 	} {
 		status, body := c.send(t, step.who, step.method, step.path, step.body)
@@ -189,7 +192,7 @@ func TestBaseUnitOfReceivedGoods(t *testing.T) {
 	says("BUY-01/S18 renamed first", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `"details.lines.0.unitId"`)
 	says("BUY-01/S18 saved again", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+madeUpBill+`}`, http.StatusOK, `"now":{"baseUnit":"แผง","unitFactor":10,"unitId":2,"unitName":"กล่อง"},"was":{"baseUnit":"เม็ด"`)
 	says("BUY-01/S18 nobody saw the new name", at(1, boss, ""), confirm, `{"version":1,"sameBills":[]}`, http.StatusUnprocessableEntity, `ตอนคีย์หน่วยเป็น กล่อง (10 เม็ด) ตอนนี้เปลี่ยนเป็น กล่อง (10 แผง)`)
-	says("BUY-01/S18 seen", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+strings.Replace(madeUpBill, "เม็ด", "แผง", 1)+`}`, http.StatusOK, `"unitChanges":[],"version":2`)
+	says("BUY-01/S18 seen", at(1, boss, ""), "/api/goods-receipts/1/change", `{"version":1,"details":`+strings.Replace(madeUpBill, "เม็ด", "แผง", 1)+`}`, http.StatusOK, `"unitChanges":[],"unitPrices":[{"priceSatang":null,"productId":1,"unit":{"baseUnit":"แผง","unitFactor":1,"unitId":1,"unitName":"แผง"}},{"priceSatang":null,"productId":1,"unit":{"baseUnit":"แผง","unitFactor":10,"unitId":2,"unitName":"กล่อง"}}],"version":2`)
 
 	// The receipt goes first and stops at its line, so that the new name comes in the middle of it. Each request has read who
 	// sends it before it waits.

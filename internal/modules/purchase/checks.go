@@ -223,7 +223,8 @@ func totalOf(d purchaseapi.GoodsReceiptDetails, vat org.VAT) (sum int64, known b
 // review is what the checks of a receipt say, and who accepted what.
 type review struct {
 	receipt
-	vat      org.VAT // only of a draft
+	vat      org.VAT // only of a draft, as basis
+	basis    basis
 	bill     checked
 	lines    []checked
 	accepted []purchasedb.ListAcceptedRow
@@ -265,11 +266,10 @@ func reviewOf(ctx context.Context, r db.Reader, one receipt, units []catalog.Uni
 	if out.vat, err = org.VATOf(ctx, r); err != nil {
 		return out, err
 	}
-	b, err := basisOf(ctx, r, products, units, out.vat)
-	if err != nil {
+	if out.basis, err = basisOf(ctx, r, products, units, out.vat); err != nil {
 		return out, err
 	}
-	out.bill, out.lines = b.checksOf(one.details)
+	out.bill, out.lines = out.basis.checksOf(one.details)
 	return out, nil
 }
 

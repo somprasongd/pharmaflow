@@ -198,6 +198,22 @@ func (q *Queries) DropReceiptLines(ctx context.Context, arg DropReceiptLinesPara
 	return err
 }
 
+const dropReceiptPrices = `-- name: DropReceiptPrices :exec
+delete from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.receipt_id = $2 and p.unit_id <> all ($3::bigint[])
+`
+
+type DropReceiptPricesParams struct {
+	Shop    int64
+	Receipt int64
+	But     []int64
+}
+
+// Those that a draft does not have any more.
+func (q *Queries) DropReceiptPrices(ctx context.Context, arg DropReceiptPricesParams) error {
+	_, err := q.db.Exec(ctx, dropReceiptPrices, arg.Shop, arg.Receipt, arg.But)
+	return err
+}
+
 const findLicense = `-- name: FindLicense :one
 select l.id from purchase.supplier_license l
 where l.supplier_id = $1 and lower(l.license_no) = lower($2::text) and l.expires_on is not distinct from $3::text::date and l.retired_at is null
@@ -426,6 +442,56 @@ func (q *Queries) ListReceiptLines(ctx context.Context, arg ListReceiptLinesPara
 			&i.LotNo,
 			&i.MadeOn,
 			&i.ExpiresOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReceiptPrices = `-- name: ListReceiptPrices :many
+select p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, coalesce(p.outcome, '')::text as outcome
+from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.receipt_id = $2 order by p.unit_id
+`
+
+type ListReceiptPricesParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+type ListReceiptPricesRow struct {
+	ProductID   int64
+	UnitID      int64
+	UnitName    string
+	UnitFactor  int32
+	BaseUnit    string
+	SeenSatang  *int64
+	PriceSatang int64
+	Outcome     string
+}
+
+func (q *Queries) ListReceiptPrices(ctx context.Context, arg ListReceiptPricesParams) ([]ListReceiptPricesRow, error) {
+	rows, err := q.db.Query(ctx, listReceiptPrices, arg.Shop, arg.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReceiptPricesRow
+	for rows.Next() {
+		var i ListReceiptPricesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.UnitID,
+			&i.UnitName,
+			&i.UnitFactor,
+			&i.BaseUnit,
+			&i.SeenSatang,
+			&i.PriceSatang,
+			&i.Outcome,
 		); err != nil {
 			return nil, err
 		}
@@ -1003,6 +1069,42 @@ func (q *Queries) SaveReceiptLine(ctx context.Context, arg SaveReceiptLineParams
 	return err
 }
 
+const saveReceiptPrice = `-- name: SaveReceiptPrice :exec
+insert into purchase.goods_receipt_price as p (receipt_id, product_id, unit_id, unit_name, unit_factor, base_unit, seen_satang, price_satang, created_by, updated_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9::bigint, $9::bigint)
+on conflict (shop_id, receipt_id, unit_id) do update set unit_name = excluded.unit_name, unit_factor = excluded.unit_factor, base_unit = excluded.base_unit,
+  seen_satang = excluded.seen_satang, price_satang = excluded.price_satang, updated_at = now(), updated_by = excluded.updated_by
+where (p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang) is distinct from (excluded.unit_name, excluded.unit_factor, excluded.base_unit, excluded.seen_satang, excluded.price_satang)
+`
+
+type SaveReceiptPriceParams struct {
+	Receipt    int64
+	Product    int64
+	Unit       int64
+	UnitName   string
+	UnitFactor int32
+	BaseUnit   string
+	Seen       *int64
+	Price      int64
+	By         int64
+}
+
+// updated_by stays who typed it when somebody else saves the rest of the draft.
+func (q *Queries) SaveReceiptPrice(ctx context.Context, arg SaveReceiptPriceParams) error {
+	_, err := q.db.Exec(ctx, saveReceiptPrice,
+		arg.Receipt,
+		arg.Product,
+		arg.Unit,
+		arg.UnitName,
+		arg.UnitFactor,
+		arg.BaseUnit,
+		arg.Seen,
+		arg.Price,
+		arg.By,
+	)
+	return err
+}
+
 const saveSupplier = `-- name: SaveSupplier :exec
 update purchase.supplier s set name = $1, tax_id = $2, phone = $3, contact = $4, address = $5,
   fda_partner_type = $6, fda_partner_code = $7, version = s.version + 1, updated_at = now(), updated_by = $8::bigint
@@ -1032,6 +1134,28 @@ func (q *Queries) SaveSupplier(ctx context.Context, arg SaveSupplierParams) erro
 		arg.FdaPartnerCode,
 		arg.By,
 		arg.ID,
+	)
+	return err
+}
+
+const settleReceiptPrice = `-- name: SettleReceiptPrice :exec
+update purchase.goods_receipt_price p set outcome = $1::text where p.shop_id = $2::bigint and p.receipt_id = $3 and p.unit_id = $4
+`
+
+type SettleReceiptPriceParams struct {
+	Outcome string
+	Shop    int64
+	Receipt int64
+	Unit    int64
+}
+
+// What became of it when the receipt was confirmed. Who typed it stays.
+func (q *Queries) SettleReceiptPrice(ctx context.Context, arg SettleReceiptPriceParams) error {
+	_, err := q.db.Exec(ctx, settleReceiptPrice,
+		arg.Outcome,
+		arg.Shop,
+		arg.Receipt,
+		arg.Unit,
 	)
 	return err
 }
