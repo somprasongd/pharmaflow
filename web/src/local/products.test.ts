@@ -34,6 +34,9 @@ test('POS-01/S2 what stands there comes first, also when it is only near, and on
   expect([hits.map((hit) => hit.product.tradeName), searched]).toEqual([['กำไลสมมติ'], 'กำ'])
   expect(found([product('o sham'), product('d sham')], 'นม')).toEqual([]) // o and a comma
   expect(found([product('o sham'), product('d sham')], 'กบ')).toEqual([])
+  for (const typed of ['ห้ฟท แ', 'ห้ฟท แ ถจจ', 'ถจจ ทเ']) { // sham c, sham c 500 and 500 mg
+    expect(found([product('Sham C', { strengthText: '500 mg' }), product('Fadeless')], typed), typed).toEqual(['~Sham C'])
+  }
 })
 
 test.each([

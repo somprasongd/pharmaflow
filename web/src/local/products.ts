@@ -114,11 +114,11 @@ function lookFor(products: Iterable<Indexed>, typed: Typed) {
   }
   return all
 }
-/** What the same keys give in the other language. One letter of it is in nearly every name, so that is no word. */
+/** What the same keys give in the other language. A letter alone is in nearly every name, so that finds nothing. */
 function lookInOther(products: Iterable<Indexed>, typed: string) {
   const searched = inOtherLayout(typed.trim())
   const other = searched && read(searched)
-  if (!other || other.words.some(({ text }) => text.length < 2)) return undefined
+  if (!other || (other.words.length && other.words.every(({ text }) => text.length < 2))) return undefined
   return { searched, all: lookFor(products, other).map((each): Match => ({ ...each, nearBecause: ['other_layout', ...each.nearBecause] })) }
 }
 
