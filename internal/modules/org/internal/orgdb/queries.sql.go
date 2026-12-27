@@ -1027,6 +1027,63 @@ func (q *Queries) OtherShops(ctx context.Context) (OtherShopsRow, error) {
 	return i, err
 }
 
+const peopleAt = `-- name: PeopleAt :many
+select s.id, s.active, s.licensed,
+  (greatest(s.updated_at, (select max(p.updated_at) from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id),
+    (select max(c.updated_at) from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id)) > $1::timestamptz)::boolean as is_changed,
+  array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= ($1::timestamptz at time zone 'Asia/Bangkok')::date))::text[] as roles,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and c.allowed)::text[] as given,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
+from org.staff s where s.id = any ($2::bigint[]) and s.created_at <= $1::timestamptz
+`
+
+type PeopleAtParams struct {
+	At     pgtype.Timestamptz
+	People []int64
+}
+
+type PeopleAtRow struct {
+	ID        int64
+	Active    bool
+	Licensed  bool
+	IsChanged bool
+	Roles     []string
+	Given     []string
+	Taken     []string
+}
+
+// What decided the rights of these people in this shop at a time that is over, for those whom somebody had added by then.
+// is_changed: somebody saved one of the three since, and what it was is not known. A role or right that is taken away leaves
+// no row here, but whoever does that saves the person too (changeStaff).
+func (q *Queries) PeopleAt(ctx context.Context, arg PeopleAtParams) ([]PeopleAtRow, error) {
+	rows, err := q.db.Query(ctx, peopleAt, arg.At, arg.People)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PeopleAtRow
+	for rows.Next() {
+		var i PeopleAtRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Active,
+			&i.Licensed,
+			&i.IsChanged,
+			&i.Roles,
+			&i.Given,
+			&i.Taken,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const permissionsOf = `-- name: PermissionsOf :many
 select c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = $1 order by c.permission
 `

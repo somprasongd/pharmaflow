@@ -40,7 +40,9 @@ const goods = `insert into catalog.product (organization_id, trade_name, name_th
 	insert into stock.lot (shop_id, product_id, lot_no, exp_date, unit_cost) values (1, 3, 'L1', '2099-12-31', 777), (1, 3, null, null, 777), (1, 3, 'L3', '2026-01-31', 777), (1, 3, 'L4', '2099-01-31', 777), (1, 5, 'L5', null, 777), (2, 3, 'L6', '2098-12-31', 777);
 	insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', 10, 'receive', 'a.b:1', null), (1, 2, 'sellable', 2, 'receive', 'a.b:2', null), (1, 2, 'quarantined', 3, 'adjust', 'a.b:3', 'x'),
 		(1, 3, 'sellable', 1, 'receive', 'a.b:4', null), (1, 3, 'to_destroy', 4, 'adjust', 'a.b:5', 'x'), (1, 4, 'sellable', 1, 'receive', 'a.b:6', null), (1, 4, 'sellable', -1, 'sale', 'a.b:7', null), (1, 5, 'sellable', 8, 'receive', 'a.b:8', null), (2, 6, 'sellable', 6, 'receive', 'a.b:9', null);
-	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2)`
+	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2);
+	update org.shop set name = 'ร้านสมมติ', address_short = '1 ถนนสมมติ', phone = '00', license_no = 'สมมติ 1', tax_branch = '00001' where id = 1;
+	update org.legal_entity set name = 'สมมติ จำกัด', tax_id = '0999999999999', vat_registered = true, vat_rate = 700 where id = 1; update org.legal_entity set tax_id = '0888888888888' where id = 2`
 
 func (s shop) set(t *testing.T, who db.Actor) (out saleapi.SaleSet) {
 	t.Helper()
@@ -80,10 +82,20 @@ func TestSaleSet(t *testing.T) {
 	for _, each := range []string{"epoch", "position", "serverTime"} { // another one each time
 		got[each] = want[each]
 	}
+	prints, wants := got["products"].([]any), want["products"].([]any)
+	seen := map[any]bool{}
+	for i := range min(len(prints), len(wants)) {
+		its := prints[i].(map[string]any)
+		if text, _ := its["fingerprint"].(string); len(text) != 16 || seen[text] {
+			t.Errorf("OFF-01/S44 the fingerprint %q", text)
+		}
+		seen[its["fingerprint"]] = true
+		its["fingerprint"] = wants[i].(map[string]any)["fingerprint"]
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("OFF-01/S44 OFF-01/S45 not as in the file:\n%s", plain)
 	}
-	for _, never := range []string{"777", "4321", "5432", "5433", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ"} {
+	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ"} {
 		if strings.Contains(string(plain), never) {
 			t.Errorf("OFF-01/S45 %q is sent", never)
 		}
@@ -163,6 +175,9 @@ func TestSaleSetIsOneView(t *testing.T) {
 
 func TestSaleSetOfACopy(t *testing.T) {
 	d := dbtest.New(t)
+	// Only the server of the tests can be asked for two of them, so each is read here in another way than the program does.
+	parts := dbtest.Rows(t, d.Owner, `select md5(concat_ws(' ', (select system_identifier from pg_control_system()), (select oid from pg_database where datname = current_database()),
+		lpad(to_hex((select timeline_id from pg_control_checkpoint())), 8, '0'), (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = 'goose_db_version')))`)
 	if err := dbtest.Exec(t, d.Owner, people); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +186,7 @@ func TestSaleSetOfACopy(t *testing.T) {
 		return shop{New(at, stock.New(at)), at, d.Owner, d.App}.set(t, till).Epoch
 	}
 	first := of(d)
+	equal(t, "OFF-01/S47 the cluster, the database, the line of its history and its first table", first, parts)
 	one, two := of(dbtest.Copy(t, d)), of(dbtest.Copy(t, d))
 	if first == one || first == two || one == two {
 		t.Errorf("OFF-01/S47 a database is %s, and two copies of it %s and %s", first, one, two)

@@ -17,8 +17,34 @@ type atSale struct {
 	units                        map[int64]catalog.ToPrice
 	isMember                     bool
 	drugBulk, drugItem, drugBill bool   // which discounts for drugs the shop opened: org.DrugBulkPrice, DrugItemDiscount and DrugBillDiscount
-	ceiling                      *int32 // the largest share that the seller gives without approval, in hundredths of a percent. nil: not known, which counts as 0
+	ceiling                      *int32 // the largest share that somebody who is not in people gives without approval, in hundredths of a percent. nil: not known, which counts as 0
 	noCeiling                    bool
+	people                       map[int64]limit // by the numbers of who gave a discount or set a price
+	seller                       limit           // over this, what others gave needs a proof
+}
+
+// limit is the largest share that somebody gives without approval, and what is said of more. No why: any share will do, or somebody
+// else says why not.
+type limit struct {
+	most int64
+	why  string
+}
+
+func (l limit) isOver(less, normal *big.Int) bool {
+	return l.why != "" && new(big.Int).Mul(less, big.NewInt(wholeShare)).Cmp(new(big.Int).Mul(normal, big.NewInt(l.most))) > 0
+}
+
+func (is atSale) limitOf(by int64) limit {
+	if its, isThere := is.people[by]; isThere {
+		return its
+	}
+	switch {
+	case is.noCeiling:
+		return limit{}
+	case is.ceiling != nil:
+		return limit{int64(*is.ceiling), overCeiling}
+	}
+	return limit{0, overCeiling}
 }
 
 // pricedBill is what a bill costs, whatever the device said about that.
@@ -123,7 +149,7 @@ func withDiscount(b Bill, lines []pricedLine, is atSale) (out pricedBill) {
 			}
 		}
 	}
-	out.total, out.asks = new(total-off), toApprove(out.lines, off, value, values, is)
+	out.total, out.asks = new(total-off), toApprove(b, out.lines, off, value, values, is)
 	return out
 }
 
@@ -233,35 +259,66 @@ func shareOut(off, all int64, values, limits []int64) []int64 {
 	return shares
 }
 
-// toApprove says what is over the ceiling. What a line gets of off counts here before it is rounded, or a discount of just
-// the ceiling would be over it where the satang that are left go. So everything is times all, which is the values together.
-func toApprove(lines []pricedLine, off, all int64, values []int64, is atSale) (asks []ask) {
+// toApprove says what is over the ceiling of who gave it. With more than one of them, each is asked only for what they took off
+// themselves. When all of it together is over the ceiling of the seller, what others gave needs a proof too. What a line gets of off counts here before it is rounded, or a discount of just the ceiling would be over it
+// where the satang that are left go. So everything is times all, which is the values together.
+func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is atSale) (asks []ask) {
 	times := func(a, b int64) *big.Int { return new(big.Int).Mul(big.NewInt(a), big.NewInt(b)) }
-	isOver := func(less, normal *big.Int) bool {
-		most := int64(0)
-		if is.ceiling != nil {
-			most = int64(*is.ceiling)
+	type part struct {
+		by           int64 // 0: nobody says who
+		less, normal *big.Int
+	}
+	add := func(parts []part, by int64, less, normal *big.Int) []part {
+		if less.Sign() == 0 { // neither a higher price nor a drug at its full price makes room
+			return parts
 		}
-		return !is.noCeiling && new(big.Int).Mul(less, big.NewInt(wholeShare)).Cmp(new(big.Int).Mul(normal, big.NewInt(most))) > 0
+		for _, p := range parts {
+			if p.by == by {
+				p.less.Add(p.less, less)
+				p.normal.Add(p.normal, normal)
+				return parts
+			}
+		}
+		return append(parts, part{by, new(big.Int).Set(less), new(big.Int).Set(normal)})
+	}
+	check := func(line int, parts []part, normal *big.Int) {
+		together, isOthers := new(big.Int), false
+		for _, p := range parts {
+			if its := is.limitOf(p.by); its.isOver(p.less, p.normal) {
+				asks = append(asks, ask{line, its.why})
+			}
+			together.Add(together, p.less)
+			isOthers = isOthers || p.by != 0 && p.by != amount(b.Seller)
+		}
+		if isOthers && is.seller.isOver(together, normal) {
+			asks = append(asks, ask{line, GiverUnproven})
+		}
 	}
 	all = max(1, all)
-	// Only what costs less counts for the whole bill: neither a higher price nor a drug at its full price makes room.
-	less, normal := new(big.Int), new(big.Int)
+	discountBy, whole, ofWhole := int64(0), []part{}, new(big.Int)
+	if b.Discount != nil {
+		discountBy = amount(b.Discount.By)
+	}
 	for i, l := range lines {
 		if l.less == nil {
 			asks = append(asks, ask{i + 1, normalUnknown})
 			continue
 		}
-		lower, of := times(*l.less, all), times(*l.normal.Total, all)
-		if lower.Add(lower, times(off, values[i])); isOver(lower, of) { // so it is when the other price alone is over
-			asks = append(asks, ask{i + 1, overCeiling})
+		its, normal, none := []part{}, times(*l.normal.Total, all), new(big.Int)
+		its = add(its, amount(b.Lines[i].OverrideBy), times(*l.less, all), normal)
+		if share := times(off, values[i]); len(its) > 0 && its[0].by == discountBy {
+			its = add(its, discountBy, share, none) // of the same line, whose price counts once
+		} else {
+			its = add(its, discountBy, share, normal)
 		}
-		if less.Add(less, lower); lower.Sign() > 0 {
-			normal.Add(normal, of)
+		check(i+1, its, normal)
+		if len(its) > 0 {
+			ofWhole.Add(ofWhole, normal)
+		}
+		for _, p := range its {
+			whole = add(whole, p.by, p.less, p.normal)
 		}
 	}
-	if isOver(less, normal) {
-		asks = append(asks, ask{0, overCeiling})
-	}
+	check(0, whole, ofWhole)
 	return asks
 }

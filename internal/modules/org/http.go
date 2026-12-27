@@ -56,6 +56,15 @@ func (s *Service) Revoked(c fiber.Ctx) error {
 	})
 }
 
+// MustNotBeRevoked is the same error for the device of a transaction, for a module that let a request wait.
+func MustNotBeRevoked(ctx context.Context, r db.Reader) error {
+	_, err := orgdb.New(r).ReadDevice(ctx, r.Actor().Device)
+	if db.NoRow(err) {
+		return errOfRevoked
+	}
+	return err
+}
+
 type signedIn struct{ token string }
 
 // VisitSignInDeviceResponse sets the cookie. It stays longer than the session can: the browser is known by it when it
@@ -381,10 +390,7 @@ func (h handlers) GetShop(ctx context.Context, _ orgapi.GetShopRequestObject) (o
 	}
 	a, e := d.shop, d.entity
 	out := orgapi.GetShop200JSONResponse{Printed: orgapi.ShopPrinted{Name: a.Name, AddressShort: a.AddressShort, TaxAddress: a.TaxAddress, Phone: a.Phone,
-		LicenseNo: a.LicenseNo, TaxBranch: a.TaxBranch, LegalName: e.Name, VatRegistered: e.VatRegistered, VatRate: e.VatRate}}
-	if e.VatRegistered != nil && *e.VatRegistered {
-		out.Printed.TaxId = e.TaxID
-	}
+		LicenseNo: a.LicenseNo, TaxBranch: a.TaxBranch, LegalName: e.Name, VatRegistered: e.VatRegistered, VatRate: e.VatRate, TaxId: printed(a, e).TaxID}}
 	logo, err := h.s.logo(ctx, who.Actor)
 	if err != nil {
 		return nil, err

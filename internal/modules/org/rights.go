@@ -38,6 +38,7 @@ const (
 
 // The rights that Go code names. The others are used by their text in openapi.yaml.
 const (
+	Sell       Right = "sell"
 	Dispense   Right = "dispense-controlled"
 	ViewCost   Right = "view-cost"
 	ManageShop Right = "manage-shop"
@@ -48,6 +49,7 @@ const (
 	EditPrices Right = "edit-prices"
 
 	PriceOnReceipt Right = "price-on-receipt"
+	ExceedDiscount Right = "exceed-discount-limit" // and set a price for one line
 
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
@@ -75,10 +77,10 @@ func of(roles ...Role) []Role { return roles }
 // is more than yes or no has a right for each part. A test reads the document and compares every cell.
 // A new right with Licensed also goes into a migration, in needs_licence of org.staff_permission.
 var table = []line{
-	{"ขายสินค้าทั่วไป", []right{{"sell", "", of(Owner, Pharmacist, Assistant), 0}}},
+	{"ขายสินค้าทั่วไป", []right{{Sell, "", of(Owner, Pharmacist, Assistant), 0}}},
 	{"ส่งมอบยาอันตราย/ควบคุมพิเศษ", []right{{Dispense, "", of(Pharmacist), Licensed}}},
 	{"ข้ามด่านความปลอดภัยและ ขย.", []right{{"override-safety-gate", "", of(Pharmacist), Licensed}}},
-	{"แก้ราคา/ส่วนลดเกินเพดาน", []right{{"exceed-discount-limit", "", of(Owner, Pharmacist), 0}}},
+	{"แก้ราคา/ส่วนลดเกินเพดาน", []right{{ExceedDiscount, "", of(Owner, Pharmacist), 0}}},
 	{"ข้ามวงเงินเครดิต", []right{{"exceed-credit-limit", "", of(Owner), 0}}},
 	{"คืนเงิน ยกเลิกบิล", []right{{"refund", "", of(Owner, Pharmacist), 0}}},
 	{"เปิดลิ้นชักโดยไม่ขาย", []right{{"open-drawer", "", of(Owner, Pharmacist), 0}}},

@@ -42,7 +42,8 @@ type shop struct {
 }
 
 // known is what the server knows of the time of every sale here: one of each unit costs 10 baht, for whoever buys it.
-const known = `update catalog.product set updated_at = '2026-01-01Z'; update org.staff set updated_at = '2026-01-01Z'; update org.staff_shop set updated_at = '2026-01-01Z';
+const known = `update catalog.product set kind = 'household', needs_pharmacist = false, kind_by = 1, kind_at = '2026-01-01Z', updated_at = '2026-01-01Z'; update org.staff set created_at = '2026-01-01Z', updated_at = '2026-01-01Z';
+	insert into catalog.shop_product (shop_id, product_id, created_at, updated_at) select s, p, '2026-01-01Z', '2026-01-01Z' from generate_series(1, 2) s, generate_series(1, 2) p; update org.staff_shop set updated_at = '2026-01-01Z';
 	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select s, u, 'retail', 1, 1000, '2026-01-01Z', '2026-01-01Z', s from generate_series(1, 2) s, generate_series(1, 3) u`
 
 func setup(t *testing.T) shop {
@@ -145,7 +146,7 @@ func TestRecordBill(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 1, 12, new("2099-01-31"), new(int64(100)))
 	s.receive(t, 2, 1, 5, new("2099-12-31"), nil)
-	s.receive(t, 3, 2, 5, nil, new(int64(0)))
+	s.receive(t, 3, 2, 5, new("2099-12-31"), new(int64(0)))
 	before := s.rows(t, count)
 	box := pieces(1, 1)
 	box.Unit, box.UnitName, box.Factor = 2, "กล่อง", 10
@@ -178,7 +179,7 @@ func TestRecordBill(t *testing.T) {
 
 func TestBillsAtOnce(t *testing.T) {
 	s := setup(t)
-	s.receive(t, 1, 1, 1, nil, nil)
+	s.receive(t, 1, 1, 1, new("2099-12-31"), nil)
 	answers := make(chan string, 3)
 	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
 		if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
@@ -211,6 +212,9 @@ func TestBillThatCannotBeRight(t *testing.T) {
 	s.receive(t, 1, 1, 100, new("2099-12-31"), nil)
 	s.receive(t, 2, 1, 100, new("2099-01-31"), nil) // what the server chooses
 	s.receive(t, 3, 2, 100, new(day(-1)), nil)
+	if err := dbtest.Exec(t, s.pool, "update stock.lot set created_at = '2026-01-01Z'"); err != nil {
+		t.Fatal(err)
+	}
 	for i, one := range []struct {
 		what   string
 		change func(*Bill)
@@ -281,6 +285,7 @@ func TestBillStays(t *testing.T) {
 	equal(t, "BIL-01/S1 BIL-01/S13 the cash", s.rows(t, "select to_jsonb(p)::text from sale.sale_payment p"), `{"id": 1, "amount": 16, "change": 18, "sale_id": 1, "shop_id": 1, "tendered": 17}`)
 	equal(t, "BIL-01/S6 a day on the box that is one", s.rows(t, "select box_expires_on::text from stock.backorder"), "2099-01-31")
 	of := bill(1, pieces(1, 1)) // with the shop as it is after the changes above
+	of.Seller = new(int64(2))
 	of.Shop = Shop{Name: new("new"), LegalName: new("new"), Phone: new("99"), VATRegistered: new(false)}
 	s.record(t, branch, 1, of) // the event of the other shop, and this one has no goods
 	var seen string

@@ -4,6 +4,8 @@
 package sale
 
 import (
+	"time"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -11,9 +13,12 @@ import (
 type Service struct {
 	db    *db.DB
 	stock *stock.Service
+	sets  turns
 }
 
-func New(at *db.DB, s *stock.Service) *Service { return &Service{at, s} }
+func New(at *db.DB, s *stock.Service) *Service {
+	return &Service{db: at, stock: s, sets: turns{wait: 10 * time.Second}}
+}
 
 // Bill is all that a device says about one. The database keeps it as it is, right or wrong, under these names for ever: a
 // field may be added, and none may be renamed or get another meaning. Money is in satang.
@@ -109,12 +114,14 @@ const (
 	OnBoxWrong     = "on_box_wrong"    // no day
 	SeqWrong       = "seq_wrong"       // the device gave no number in order, or one that cannot be
 	SeqUsed        = "seq_used"        // the device gave this number in order to something else before
+	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it, or after the next one
+	SoldLongAgo    = "sold_long_ago"   // before a device could have kept it until it came
 	UnknownFields  = "unknown_fields"  // it says more than this program knows. sale.sale_sent has all of it
 )
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides
-// these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve. Of a
-// bill with SoldAtWrong only the first seven are looked for.
+// these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve, and a
+// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for.
 const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
 	PaidOther      = "paid_other"       // the cash that pays for it is not the total that it says
@@ -128,11 +135,21 @@ const (
 	DiscountOther  = "discount_other"   // its part of the discount of the bill is another one
 	AmountByRules  = "amount_by_rules"  // in place of the three above for a bill with RulesOther: perhaps only the rules differ
 	NoTotal        = "no_total"         // the server cannot say what the bill comes to, nor whether its discount in satang is over a ceiling. The lines say why
-	ProductChanged = "product_changed"  // somebody saved the product since, so the server cannot say what the line comes to
+	ProductChanged = "product_changed"  // somebody saved the product since, or whether this shop sells it, so nobody can tell what the line comes to or whether it could be sold
 	TopicChanged   = "topic_changed"    // the same, because the shop opened or closed a discount for drugs since
 	ShopOther      = "shop_other"       // the shop or its legal entity was not as the bill says
 	VATOther       = "vat_other"        // the same for VAT
 	ShopChanged    = "shop_changed"     // somebody saved one of the two since, so nobody can tell
+	SellerNotHere  = "seller_not_here"  // who sold had no role in this shop then, or nobody has that number
+	SellerClosed   = "seller_closed"    // was closed then
+	SellerNoRight  = "seller_no_right"  // might not sell then
+	SellerChanged  = "seller_changed"   // somebody saved the person, a role or a right since, so nobody can tell, nor what the ceiling was
+	GiverUnknown   = "giver_unknown"    // it does not say who gave the discount or set the price of the line
+	GiverNotHere   = "giver_not_here"   // who did that, when it is not who sold: the same as SellerNotHere
+	GiverClosed    = "giver_closed"     // the same as SellerClosed
+	GiverChanged   = "giver_changed"    // the same as SellerChanged
+	GiverNoRight   = "giver_no_right"   // might not set a price, higher or lower
+	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part
 	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
 )
 

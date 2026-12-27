@@ -24,7 +24,7 @@ const more = `update catalog.product set kind = 'drug', needs_pharmacist = false
 	update catalog.product set kind = 'household', needs_pharmacist = false, kind_by = 1, kind_at = '2026-01-01Z' where id = 2;
 	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) values (1, 1, 'retail', 3, 800, '2026-01-01Z', '2026-01-01Z', 1), (1, 3, 'retail', 3, 800, '2026-01-01Z', '2026-01-01Z', 1),
 		(1, 2, 'retail', 1, 1500, '2026-07-01Z', '2026-01-01Z', 1), (1, 2, 'retail', 1, null, '2026-10-01Z', '2026-01-01Z', 1);
-	insert into org.staff (organization_id, name, license_no, updated_at) values (1, 'สมมติ ผู้ช่วย', null, '2026-01-01Z'), (1, 'สมมติ เภสัชกร', 'สมมติ 9', '2026-01-01Z'), (1, 'สมมติ เพิ่งแก้', null, '2026-07-01Z');
+	insert into org.staff (organization_id, name, license_no, created_at, updated_at) values (1, 'สมมติ ผู้ช่วย', null, '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ เภสัชกร', 'สมมติ 9', '2026-01-01Z', '2026-01-01Z'), (1, 'สมมติ เพิ่งแก้', null, '2026-01-01Z', '2026-07-01Z');
 	insert into org.staff_shop (shop_id, staff_id, role, valid_until, updated_at) values (1, 3, 'assistant', null, '2026-01-01Z'), (1, 4, 'pharmacist', '2026-06-30', '2026-01-01Z'), (1, 5, 'owner', null, '2026-01-01Z')`
 
 const june = "2026-06-01T10:00:00+07:00"
@@ -68,6 +68,19 @@ func off(b Bill, satang int64, parts ...int64) Bill {
 	return b
 }
 
+// gave says who sold, and who gave all that costs less.
+func gave(b *Bill, seller, giver int64) {
+	b.Seller = &seller
+	if b.Discount != nil {
+		b.Discount.By = &giver
+	}
+	for i := range b.Lines {
+		if b.Lines[i].Override != nil {
+			b.Lines[i].OverrideBy = &giver
+		}
+	}
+}
+
 func with(b Bill, change func(*Bill)) Bill {
 	change(&b)
 	return b
@@ -93,14 +106,15 @@ func TestBillThatIsNotWhatItCosts(t *testing.T) {
 	if err := dbtest.Exec(t, s.pool, more); err != nil {
 		t.Fatal(err)
 	}
-	by := func(seller int64) func(*Bill) { return func(b *Bill) { b.Seller = &seller } }
+	by := func(seller int64) func(*Bill) { return func(b *Bill) { gave(b, seller, seller) } }
 	total := func(satang int64) func(*Bill) { return func(b *Bill) { b.Total, b.Cash = &satang, paid(&satang) } }
 	cash := func(amount, tendered, change *int64) func(*Bill) {
 		return func(b *Bill) { b.Cash = &Cash{amount, tendered, change} }
 	}
 	n := func(satang int64) *int64 { return &satang }
 	half := func(b *Bill) {
-		b.Seller, b.Discount = new(int64(3)), &Discount{Share: new(int32(5000)), By: new(int64(3))}
+		b.Discount = &Discount{Share: new(int32(5000))}
+		gave(b, 3, 3)
 	}
 	at := func(when string) func(*Bill) { return func(b *Bill) { b.SoldAt = when } }
 	member, normal, factor := soaps(1, 1000), soaps(1, 1000), soaps(1, 1000)
@@ -130,16 +144,16 @@ func TestBillThatIsNotWhatItCosts(t *testing.T) {
 		{"BIL-01/S30 an owner", sold(set(soaps(1, 1000), 1)), "1:price_set "},
 		{"BIL-01/S30 a pharmacist at the ceiling", with(sold(set(soaps(1, 1000), 900)), by(4)), "1:price_set "},
 		{"BIL-01/S30 a pharmacist over it", with(sold(set(soaps(1, 1000), 899)), by(4)), "1:price_set 1:over_ceiling 0:over_ceiling "},
-		{"BIL-01/S30 a pharmacist on the day after the last", with(with(off(sold(soaps(1, 1000)), 1, 1), by(4)), at("2026-07-01T00:30:00+07:00")), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S30 a pharmacist on the day after the last", with(with(off(sold(soaps(1, 1000)), 1, 1), by(4)), at("2026-07-01T00:30:00+07:00")), "0:seller_not_here 1:over_ceiling 0:over_ceiling "},
 		{"BIL-01/S30 an assistant", with(off(sold(soaps(1, 1000)), 1, 1), by(3)), "1:over_ceiling 0:over_ceiling "},
-		{"BIL-01/S30 somebody who was saved since", with(off(sold(soaps(1, 1000)), 1, 1), by(5)), "1:over_ceiling 0:over_ceiling "},
-		{"BIL-01/S30 nobody", with(off(sold(soaps(1, 1000)), 1, 1), by(99)), "1:over_ceiling 0:over_ceiling "},
+		{"BIL-01/S39 somebody who was saved since", with(off(sold(soaps(1, 1000)), 1, 1), by(5)), "0:seller_changed "},
+		{"BIL-01/S30 nobody", with(off(sold(soaps(1, 1000)), 1, 1), by(99)), "0:seller_not_here 1:over_ceiling 0:over_ceiling "},
 		{"BIL-01/S30 an assistant, with a line that nobody can price", with(sold(soaps(1, 1000), stranger), half), "2:unit_other 1:over_ceiling 0:no_total "},
-		{"BIL-01/S30 so with a price that somebody set", with(sold(set(soaps(1, 1000), 1), stranger), by(3)), "2:unit_other 1:price_set 1:over_ceiling 0:no_total "},
+		{"BIL-01/S30 so with a price that somebody set", with(sold(set(soaps(1, 1000), 1), stranger), by(3)), "2:unit_other 1:price_set 1:giver_no_right 1:over_ceiling 0:no_total "},
 		{"BIL-01/S30 an amount for all of it may be for the other line", with(sold(soaps(1, 1000), stranger), func(b *Bill) { half(b); b.Discount.Share, b.Discount.Satang = nil, n(500) }), "2:unit_other 0:no_total "},
 		{"BIL-01/S30 a pharmacist under the ceiling, with such a line", with(sold(set(soaps(1, 1000), 900), stranger), by(4)), "2:unit_other 1:price_set 0:no_total "},
-		{"BIL-01/S30 a price, with a discount that is too large", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share, b.Discount.Satang = nil, n(5000) }), "1:price_set 1:over_ceiling 0:discount_too_large "},
-		{"BIL-01/S30 a price, with a discount that is none", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share = nil }), "1:price_set 1:over_ceiling 0:wrong_input "},
+		{"BIL-01/S30 a price, with a discount that is too large", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share, b.Discount.Satang = nil, n(5000) }), "1:price_set 1:giver_no_right 1:over_ceiling 0:discount_too_large "},
+		{"BIL-01/S30 a price, with a discount that is none", with(sold(set(soaps(1, 1000), 1)), func(b *Bill) { half(b); b.Discount.Share = nil }), "1:price_set 1:giver_no_right 1:over_ceiling 0:wrong_input "},
 		{"BIL-01/S34 paid with just that", with(sold(box()), cash(n(1000), n(1000), n(0))), ""},
 		{"BIL-01/S34 a satang less than the bill", with(sold(box()), cash(n(999), n(1000), n(1))), "0:paid_other "},
 		{"BIL-01/S34 too much change", with(sold(box()), cash(n(1000), n(2000), n(1001))), "0:change_other "},
@@ -175,8 +189,11 @@ func TestBelowCost(t *testing.T) {
 	if err := dbtest.Exec(t, s.pool, more); err != nil {
 		t.Fatal(err)
 	}
-	s.receive(t, 1, 2, 10, nil, new(int64(9990))) // 9.99 baht for each
-	s.receive(t, 2, 1, 1, nil, new(int64(1001)))
+	s.receive(t, 1, 2, 10, new("2099-12-31"), new(int64(9990))) // 9.99 baht for each
+	s.receive(t, 2, 1, 1, new("2099-12-31"), new(int64(1001)))
+	if err := dbtest.Exec(t, s.pool, "update stock.lot set created_at = '2026-01-01Z'"); err != nil {
+		t.Fatal(err)
+	}
 	stranger := pieces(1, 1)
 	stranger.Unit = 3
 	for i, one := range []struct {
@@ -201,18 +218,18 @@ func TestBelowCost(t *testing.T) {
 		}
 	}
 	low := off(sold(soaps(1, 1000)), 4, 4)
-	low.No = "RX-2569-12-A-000099"
+	low.No, low.SoldAt = "RX-2569-12-A-000099", time.Now().Format(time.RFC3339)
 	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":13,"checks":0}`)
 	equal(t, "BIL-01/S31 and it is kept", s.rows(t, "select why from sale.sale_check where sale_id = 13"), BelowCost)
 }
 
 func TestCompareThatFails(t *testing.T) {
 	s := setup(t)
-	s.receive(t, 1, 2, 5, nil, nil)
+	s.receive(t, 1, 2, 5, new("2099-12-31"), nil)
 	if err := dbtest.Exec(t, s.pool, "revoke select on catalog.product_price from pharmaflow_app"); err != nil {
 		t.Fatal(err)
 	}
-	b := sold(set(soaps(1, 1000), 900))
+	b := bill(1, set(soaps(1, 1000), 900))
 	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":2}`)
 	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "price_set, check_failed|1 4")
 	if _, err := look(t.Context(), nil, time.Now(), b, nil, nil); err == nil {
@@ -242,7 +259,7 @@ func TestCompareAsksOnce(t *testing.T) {
 		return n
 	}
 	asks(1) // the first use of a connection may ask more
-	if one, many := asks(1), asks(100); one != many || one > 5 {
+	if one, many := asks(1), asks(100); one != many || one > 6 {
 		t.Errorf("BIL-01/S33 %d statements for 3 lines, and %d for 300", one, many)
 	}
 }

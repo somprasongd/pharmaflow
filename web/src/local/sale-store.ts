@@ -29,8 +29,8 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const clear = () => Promise.all(mine.map((each) => each.clear()))
-  const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet) =>
-    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, products: ofProducts, lots: ofLots })
+  const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet) =>
+    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots })
 
   async function all(): Promise<SaleSet | 'none' | 'broken'> {
     const [is, itsProducts, itsLots] = await Promise.all([info(), products.toArray(), lots.toArray()])

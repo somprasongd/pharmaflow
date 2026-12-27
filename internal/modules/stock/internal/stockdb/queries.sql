@@ -56,6 +56,16 @@ from locked k cross join lateral (
   from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.lot_id = k.id) b
 order by k.exp_date nulls last, k.id;
 
+-- name: LotsOfSale :many
+-- After LotsToTake: these lots, and what is left of these products. is_since: the shop got the lot after a time.
+select l.id, l.product_id, (l.exp_date is null)::boolean as has_no_day, (l.created_at > sqlc.arg(since)::timestamptz)::boolean as is_since, b.sellable, b.held,
+  (case when stock.is_expired(l.exp_date, sqlc.arg(sold_at)::timestamptz) then 'expired_when_sold' when stock.is_expired(l.exp_date) then 'expired_since' else '' end)::text as look
+from stock.lot l cross join lateral (
+  select coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status <> 'sellable'), 0)::integer as held
+  from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
+where l.shop_id = sqlc.arg(shop)::bigint and (l.id = any (sqlc.arg(lots)::bigint[]) or l.product_id = any (sqlc.arg(products)::bigint[]) and b.sellable + b.held > 0)
+order by l.exp_date nulls last, l.id;
+
 -- name: ProductsOfLots :many
 -- A lot never becomes one of another product, so this may be read before the lock.
 select l.id, l.product_id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
