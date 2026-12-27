@@ -1679,6 +1679,27 @@ paths:
               schema: { $ref: "#/components/schemas/SaleSetChanges" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/sale-set/drugs:
+    get:
+      tags: [sale]
+      operationId: getDrugSet
+      x-permission: device
+      x-tells-revoked: true
+      summary: What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+      description: >-
+        Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked
+        what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to
+        sell with: this device is asking already.
+      parameters:
+        - { name: have, in: query, schema: { type: string }, description: "The version that the device keeps. With the same one there is no data in the answer, and with any other text there is" }
+      responses:
+        "200":
+          description: The version of now, and the data unless the device has it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrugSet" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -1766,6 +1787,87 @@ components:
         products: { type: array, items: { $ref: "#/components/schemas/ProductInSet" }, description: "Those that are new or not the same any more" }
         lots: { type: array, items: { $ref: "#/components/schemas/LotInSet" }, description: "All lots of those products, also when only the product changed" }
         goneProducts: { type: array, items: { type: integer, format: int64 }, description: "What the device has and the set does not" }
+    DrugSet:
+      type: object
+      description: "No page asks for it yet (issue 340)"
+      required: [shopId, deviceId, version, centralVersion, data]
+      properties:
+        shopId: { type: integer, format: int64 }
+        deviceId: { type: integer, format: int64 }
+        version: { type: string, description: "Another one whenever anything in data is another, and never otherwise" }
+        centralVersion: { type: integer, format: int32, description: "The newest release of the central data, for a bill to say what it was checked with. A release may change nothing in data, so it says nothing about version" }
+        data:
+          oneOf: [{ $ref: "#/components/schemas/DrugData" }, { type: "null" }]
+          description: "Null: the device has this version. It never means that there is nothing"
+    DrugData:
+      type: object
+      required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions]
+      properties:
+        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
+        ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
+        allergyTopics: { type: array, items: { $ref: "#/components/schemas/AllergyTopic" } }
+        knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
+        conditions: { type: array, items: { $ref: "#/components/schemas/ConditionInSet" }, description: "Not G6PD, pregnancy, breastfeeding and age, which are questions of their own" }
+    ProductDrugs:
+      type: object
+      required: [id, ingredientsKnown, ingredientIds, area, isChecked]
+      properties:
+        id: { type: integer, format: int64 }
+        ingredientsKnown:
+          allOf: [{ $ref: "#/components/schemas/IngredientsKnown" }]
+          description: "Only none and complete say all. partial: also when one of them is not in the register"
+        ingredientIds: { type: array, items: { type: integer, format: int64 } }
+        area: { type: [string, "null"], description: "Where its form usually works, as in areas of a warning. Null: the form or the way it is used is not known, it is used in another way than usual, or it is several drugs in one pack. See AllergyTopic" }
+        isChecked: { type: boolean, description: "A pharmacist confirmed the kind, the legal class and what is in it, as they are now" }
+    IngredientInSet:
+      type: object
+      required: [id, mergedIds, nameEn, nameTh, otherNames, isGroup, hasSources]
+      properties:
+        id: { type: integer, format: int64 }
+        mergedIds: { type: array, items: { type: integer, format: int64 }, description: "Those that were merged into it. An older answer may have one of them, and it means this one" }
+        nameEn: { type: string }
+        nameTh: { type: [string, "null"] }
+        otherNames: { type: array, items: { type: string }, description: "Other spellings, its salts, and the names of what was merged into it, each once and without the two above" }
+        isGroup: { type: boolean, description: "Such as insulin: two of it at once are not the same drug twice" }
+        hasSources: { type: boolean, description: "False: no document was read to find warnings about it, so none here means that it cannot be checked" }
+    AllergyTopic:
+      type: object
+      description: >-
+        Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one
+        group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the
+        area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning
+        for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
+      required: [code, nameTh, warnings, notCoveredIngredientIds]
+      properties:
+        code: { type: string, description: "As in group of an answer" }
+        nameTh: { type: string }
+        warnings: { type: array, items: { $ref: "#/components/schemas/AllergyWarning" } }
+        notCoveredIngredientIds: { type: array, items: { type: integer, format: int64 }, description: "A document speaks of this topic for them, and the project has not made all of the warnings from it. One of them may be in warnsAgainst too. It does not name every ingredient without a warning for one of its forms: areas tells that" }
+    AllergyWarning:
+      type: object
+      required: [code, drugsTh, severity, messageTh, adviceTh, isChecked, warnsAgainst]
+      properties:
+        code: { type: string }
+        drugsTh: { type: string, description: "What the ingredients have in common, in words" }
+        severity: { type: string, description: "stop, avoid, caution or inform" }
+        messageTh: { type: string }
+        adviceTh: { type: string }
+        isChecked: { type: boolean, description: "False: no pharmacist of the shop accepted it. It is a draft of the project" }
+        warnsAgainst: { type: array, items: { $ref: "#/components/schemas/WarnedIngredient" } }
+    WarnedIngredient:
+      type: object
+      required: [ingredientId, areas, isNamedInSource]
+      properties:
+        ingredientId: { type: integer, format: int64 }
+        areas: { type: array, items: { type: string }, description: "Where the drug has to work for this warning: systemic, local, eye, nasal, inhaled or mouth" }
+        isNamedInSource: { type: boolean, description: "False: the documents are about another drug like it" }
+    ConditionInSet:
+      type: object
+      required: [code, nameTh, kind]
+      properties:
+        code: { type: string }
+        nameTh: { type: string }
+        kind: { type: string, enum: [disease, gene], x-enum-varnames: [ConditionDisease, ConditionGene], description: "gene: the result of a test, which is another question than what somebody suffers from" }
     ProductInSet:
       type: object
       required: [id, fingerprint, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, cannotSellBecause, timesSold, product, units]

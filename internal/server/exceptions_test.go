@@ -19,6 +19,7 @@ var onDevice = map[string]string{
 	"POST /api/staff/:id/lift-pause": "it takes the account of an owner, who need not unlock the device for it",
 	"POST /api/bills":                "a bill that is made has to reach the server, also when nobody stands there. The answer has no cost and nothing of the bill (BIL-01/S14)",
 	"GET /api/sale-set":              "a device has to have what it sells with before somebody unlocks it. No cost, and nothing about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT, which for a person is that of the ID card: a tax invoice has to show them, also without the server (OFF-01/S45, S48, S74)",
+	"GET /api/sale-set/drugs":        "the same device checks drugs without the server too. What is in the products that the shop sells, and central data that is the same in every shop. Nothing about staff or customers (OFF-01/S85)",
 	"POST /api/sale-set/changes":     "the same, but only what is not as the device has it. It writes nothing (OFF-01/S75)",
 }
 
