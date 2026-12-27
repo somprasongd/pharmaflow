@@ -1,0 +1,99 @@
+package catalog
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+// ForDevice is a product as a device keeps it to sell without the server. Nil: not known. No cost, and nobody's name.
+type ForDevice struct {
+	ID                                    int64
+	TradeName                             string
+	NameTh, Generic, Strength, DosageForm *string
+	InIt                                  []string // what is in it, by which a search finds it too
+	Kind, LegalClass                      *string
+	NeedsPharmacist, NamedLikeDrug        bool
+	HasIngredient                         *bool
+	CannotSell                            []string // the reasons of catalog.cannot_sell
+	IsSold                                bool     // this shop sells it and has not suspended it. Only then its units have prices
+	Units                                 []UnitForDevice
+}
+
+type UnitForDevice struct {
+	ID        int64
+	Name      string
+	Factor    int32
+	RetiredAt *time.Time
+	Barcodes  []BarcodeForDevice
+	Prices    []PriceForDevice // for each type and quantity what holds now, and all that begins later, by when they begin
+}
+
+type BarcodeForDevice struct {
+	Barcode     string
+	IsConfirmed bool
+}
+
+type PriceForDevice struct {
+	Type                 string
+	MinQty               int32
+	Satang               *int64 // nil: from StartsAt on there is no such price
+	IsTotal, IsCancelled bool
+	StartsAt             time.Time
+}
+
+// AllForDevice gives every product of the group, also those that this shop does not sell. It asks the database as often
+// for one as for thousands. now is the clock of the database.
+func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice, error) {
+	q, shop := catalogdb.New(r), r.Actor().Shop
+	rows, err := q.ListForDevice(ctx, shop)
+	if err != nil {
+		return nil, err
+	}
+	units, err := q.ListUnitsForDevice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	barcodes, err := q.ListBarcodesForDevice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	isSold, priced := map[int64]bool{}, []int64{}
+	for _, p := range rows {
+		isSold[p.ID] = p.IsSold
+	}
+	for _, u := range units {
+		if isSold[u.ProductID] {
+			priced = append(priced, u.ID)
+		}
+	}
+	prices, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: priced, At: pgtype.Timestamptz{Time: now, Valid: true}})
+	if err != nil {
+		return nil, err
+	}
+
+	barcodesOf, pricesOf, unitsOf := map[int64][]BarcodeForDevice{}, map[int64][]PriceForDevice{}, map[int64][]UnitForDevice{}
+	for _, b := range barcodes {
+		barcodesOf[b.ProductUnitID] = append(barcodesOf[b.ProductUnitID], BarcodeForDevice{b.Barcode, b.IsConfirmed})
+	}
+	for _, p := range prices {
+		pricesOf[p.ProductUnitID] = append(pricesOf[p.ProductUnitID], PriceForDevice{p.PriceType, p.MinQty, p.PriceSatang, p.IsTotal, p.IsCancelled, p.StartsAt.Time})
+	}
+	for _, u := range units {
+		one := UnitForDevice{ID: u.ID, Name: u.Name, Factor: u.Factor, Barcodes: barcodesOf[u.ID], Prices: pricesOf[u.ID]}
+		if u.RetiredAt.Valid {
+			one.RetiredAt = &u.RetiredAt.Time
+		}
+		unitsOf[u.ProductID] = append(unitsOf[u.ProductID], one)
+	}
+	all := make([]ForDevice, len(rows))
+	for i, p := range rows {
+		all[i] = ForDevice{ID: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, Generic: p.GenericName, Strength: p.StrengthText, DosageForm: p.DosageForm, InIt: p.InIt, Kind: p.Kind, LegalClass: p.LegalClass,
+			NeedsPharmacist: p.NeedsPharmacist, NamedLikeDrug: p.NamedLikeDrug, HasIngredient: p.HasIngredient, CannotSell: p.CannotSell, IsSold: p.IsSold, Units: unitsOf[p.ID]}
+	}
+	return all, nil
+}

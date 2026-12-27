@@ -564,6 +564,58 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]ListLotsR
 	return items, nil
 }
 
+const listLotsForDevice = `-- name: ListLotsForDevice :many
+select l.id, l.product_id, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
+    coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = $1::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) order by l.exp_date nulls last, l.id
+`
+
+type ListLotsForDeviceParams struct {
+	Shop     int64
+	Products []int64
+}
+
+type ListLotsForDeviceRow struct {
+	ID          int64
+	ProductID   int64
+	Expires     string
+	Sellable    int32
+	Quarantined int32
+	ToDestroy   int32
+}
+
+// The lots of these products in this shop with something left, in the order in which they are taken. An empty text: not
+// known. No cost: a device keeps this.
+func (q *Queries) ListLotsForDevice(ctx context.Context, arg ListLotsForDeviceParams) ([]ListLotsForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listLotsForDevice, arg.Shop, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLotsForDeviceRow
+	for rows.Next() {
+		var i ListLotsForDeviceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.Expires,
+			&i.Sellable,
+			&i.Quarantined,
+			&i.ToDestroy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLots = `-- name: LockLots :exec
 select l.id from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) order by l.id for no key update
 `

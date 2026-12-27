@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
@@ -16,6 +17,7 @@ var errSlow = problem.New(problem.Unavailable, "upload_slow", "ได้รั�
 
 // Register adds this module's API to the server.
 func (s *Service) Register(r fiber.Router) {
+	saleapi.RegisterHandlers(r, saleapi.NewStrictHandler(handlers{s}, nil))
 	r.Post("/api/bills", s.receive) // not generated: what is no JSON has to come in too
 }
 
