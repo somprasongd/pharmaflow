@@ -225,6 +225,125 @@ export interface SaleSetChanges {
 }
 
 /**
+ * unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+ */
+export type IngredientsKnown = typeof IngredientsKnown[keyof typeof IngredientsKnown];
+
+
+export const IngredientsKnown = {
+  IngredientsUnknown: 'unknown',
+  IngredientsNone: 'none',
+  IngredientsPartial: 'partial',
+  IngredientsComplete: 'complete',
+} as const;
+
+export interface ProductDrugs {
+  id: number;
+  /** Only none and complete say all. partial: also when one of them is not in the register */
+  ingredientsKnown: IngredientsKnown;
+  ingredientIds: number[];
+  /**
+     * Where its form usually works, as in areas of a warning. Null: the form or the way it is used is not known, it is used in another way than usual, or it is several drugs in one pack. See AllergyTopic
+     * @nullable
+     */
+  area: string | null;
+  /** A pharmacist confirmed the kind, the legal class and what is in it, as they are now */
+  isChecked: boolean;
+}
+
+export interface IngredientInSet {
+  id: number;
+  /** Those that were merged into it. An older answer may have one of them, and it means this one */
+  mergedIds: number[];
+  nameEn: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** Other spellings, its salts, and the names of what was merged into it, each once and without the two above */
+  otherNames: string[];
+  /** Such as insulin: two of it at once are not the same drug twice */
+  isGroup: boolean;
+  /** False: no document was read to find warnings about it, so none here means that it cannot be checked */
+  hasSources: boolean;
+}
+
+export interface WarnedIngredient {
+  ingredientId: number;
+  /** Where the drug has to work for this warning: systemic, local, eye, nasal, inhaled or mouth */
+  areas: string[];
+  /** False: the documents are about another drug like it */
+  isNamedInSource: boolean;
+}
+
+export interface AllergyWarning {
+  code: string;
+  /** What the ingredients have in common, in words */
+  drugsTh: string;
+  /** stop, avoid, caution or inform */
+  severity: string;
+  messageTh: string;
+  adviceTh: string;
+  /** False: no pharmacist of the shop accepted it. It is a draft of the project */
+  isChecked: boolean;
+  warnsAgainst: WarnedIngredient[];
+}
+
+/**
+ * Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
+ */
+export interface AllergyTopic {
+  /** As in group of an answer */
+  code: string;
+  nameTh: string;
+  warnings: AllergyWarning[];
+  /** A document speaks of this topic for them, and the project has not made all of the warnings from it. One of them may be in warnsAgainst too. It does not name every ingredient without a warning for one of its forms: areas tells that */
+  notCoveredIngredientIds: number[];
+}
+
+/**
+ * gene: the result of a test, which is another question than what somebody suffers from
+ */
+export type ConditionInSetKind = typeof ConditionInSetKind[keyof typeof ConditionInSetKind];
+
+
+export const ConditionInSetKind = {
+  ConditionDisease: 'disease',
+  ConditionGene: 'gene',
+} as const;
+
+export interface ConditionInSet {
+  code: string;
+  nameTh: string;
+  /** gene: the result of a test, which is another question than what somebody suffers from */
+  kind: ConditionInSetKind;
+}
+
+export interface DrugData {
+  /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
+  products: ProductDrugs[];
+  /** All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one */
+  ingredients: IngredientInSet[];
+  allergyTopics: AllergyTopic[];
+  /** False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found */
+  knowsGroupMembers: boolean;
+  /** Not G6PD, pregnancy, breastfeeding and age, which are questions of their own */
+  conditions: ConditionInSet[];
+}
+
+/**
+ * No page asks for it yet (issue 340)
+ */
+export interface DrugSet {
+  shopId: number;
+  deviceId: number;
+  /** Another one whenever anything in data is another, and never otherwise */
+  version: string;
+  /** The newest release of the central data, for a bill to say what it was checked with. A release may change nothing in data, so it says nothing about version */
+  centralVersion: number;
+  /** Null: the device has this version. It never means that there is nothing */
+  data: DrugData | null;
+}
+
+/**
  * same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two
  */
 export type SentBillResult = typeof SentBillResult[keyof typeof SentBillResult];
@@ -966,19 +1085,6 @@ export interface Me {
   theme: string;
   colorMode: ColorMode;
 }
-
-/**
- * unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
- */
-export type IngredientsKnown = typeof IngredientsKnown[keyof typeof IngredientsKnown];
-
-
-export const IngredientsKnown = {
-  IngredientsUnknown: 'unknown',
-  IngredientsNone: 'none',
-  IngredientsPartial: 'partial',
-  IngredientsComplete: 'complete',
-} as const;
 
 export interface ProductIngredient {
   /**
@@ -2766,5 +2872,10 @@ export type SendBillParams = {
   event: string;
   /** The number in order of the bill on this device: 1 for the first, and 1 more for each after it */
   seq: string;
+};
+
+export type GetDrugSetParams = {
+  /** The version that the device keeps. With the same one there is no data in the answer, and with any other text there is */
+  have?: string;
 };
 

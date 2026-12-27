@@ -24,6 +24,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DrugSet,
+  GetDrugSetParams,
   KeptSet,
   ProblemResponse,
   SaleSet,
@@ -318,3 +320,150 @@ export const useGetSaleSetChanges = <TError = ProblemResponse,
       > => {
       return useMutation(getGetSaleSetChangesMutationOptions(options), queryClient);
     }
+    export type getDrugSetResponse200 = {
+  data: DrugSet
+  status: 200
+}
+
+export type getDrugSetResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDrugSetResponseSuccess = (getDrugSetResponse200) & {
+  headers: Headers;
+};
+export type getDrugSetResponseError = (getDrugSetResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDrugSetResponse = (getDrugSetResponseSuccess | getDrugSetResponseError)
+
+export const getGetDrugSetUrl = (params?: GetDrugSetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/sale-set/drugs?${stringifiedParams}` : `/api/sale-set/drugs`
+}
+
+/**
+ * Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to sell with: this device is asking already.
+ * @summary What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+ */
+export const getDrugSet = async (params?: GetDrugSetParams, options?: RequestInit): Promise<getDrugSetResponse> => {
+
+  const res = await fetch(getGetDrugSetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getDrugSetResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getDrugSetResponse
+}
+
+
+
+
+
+export const getGetDrugSetQueryKey = (params?: GetDrugSetParams,) => {
+    const queryKey = [
+    `/api/sale-set/drugs`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getDrugSet>>, ProblemResponse>;
+    }
+
+
+export const getGetDrugSetQueryOptions = <TData = Awaited<ReturnType<typeof getDrugSet>>, TError = ProblemResponse>(params?: GetDrugSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDrugSetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDrugSet>>> = ({ signal }) => getDrugSet(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> }
+}
+
+export type GetDrugSetQueryResult = NonNullable<Awaited<ReturnType<typeof getDrugSet>>>
+export type GetDrugSetQueryError = ProblemResponse
+
+
+/**
+ * Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to sell with: this device is asking already.
+ * @summary What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+ */
+export function useGetDrugSet<TData = Awaited<ReturnType<typeof getDrugSet>>, TError = ProblemResponse>(
+ params: undefined |  GetDrugSetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDrugSet>>,
+          TError,
+          Awaited<ReturnType<typeof getDrugSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> }
+/**
+ * Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to sell with: this device is asking already.
+ * @summary What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+ */
+export function useGetDrugSet<TData = Awaited<ReturnType<typeof getDrugSet>>, TError = ProblemResponse>(
+ params?: GetDrugSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDrugSet>>,
+          TError,
+          Awaited<ReturnType<typeof getDrugSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> }
+/**
+ * Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to sell with: this device is asking already.
+ * @summary What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+ */
+export function useGetDrugSet<TData = Awaited<ReturnType<typeof getDrugSet>>, TError = ProblemResponse>(
+ params?: GetDrugSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> }
+/**
+ * Apart from the set to sell with, as it seldom changes. It has nothing about staff or customers. No pharmacist has to have checked what is in it: it says which part is not checked. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy, also for the set to sell with: this device is asking already.
+ * @summary What this device checks drugs with, without the server, for whoever may ask for the set to sell with
+ */
+export function useGetDrugSet<TData = Awaited<ReturnType<typeof getDrugSet>>, TError = ProblemResponse>(
+ params?: GetDrugSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDrugSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> } {
+
+  const queryOptions = getGetDrugSetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
