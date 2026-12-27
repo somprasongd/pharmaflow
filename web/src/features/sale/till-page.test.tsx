@@ -1,0 +1,270 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { readFileSync } from 'node:fs'
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { every, type Held } from '@/local/sale-pull'
+import { formatDateTime } from '@/ui/dates'
+import { choose, click, find, mount, scan } from '@/ui/testing'
+import { TillPage } from './till-page'
+import { whyNothing } from './till-words'
+
+// Every name, price and number is made up (test/cases/sale-set.json). C costs 10.00 for one.
+type Sent = { units: { prices: { satang: number | null }[] }[] }
+const file = JSON.parse(readFileSync(`${import.meta.dirname}/../../../../test/cases/sale-set.json`, 'utf8')) as { set: { products: Sent[] } }
+const [minute, code] = [60_000, '2000000000022']
+const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTime: new Date(server.time()).toISOString(), ...more }))
+const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
+const down = async () => { throw new TypeError('net') }
+const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
+const server = { says: vi.fn<typeof fetch>(), time: () => Date.now() }
+
+/** The clock of this device is this much ahead of the real one. */
+let ahead = 0
+beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('fetch', server.says)
+  server.says.mockReset().mockImplementation(async () => said())
+  const real = Date.now
+  ahead = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+  server.time = real
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const page = (shopId = 1) => <TillPage shopId={shopId} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
+const text = () => document.body.textContent
+const see = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).toContain(words) })
+const isGone = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).not.toContain(words) })
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent === name)
+const pass = (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
+const canSell = () => !!document.querySelector('[role=combobox]')
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const clockAt = (by: number) => formatDateTime(new Date(server.time() + by).toISOString())
+const titles = () => find('p.sr-only').textContent
+/** Opens the page while the server answers, closes it, and lets the server go down. */
+async function openedBefore() {
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await show(null)
+  server.says.mockImplementation(down)
+  return () => show(page())
+}
+
+test('OFF-01/S56 OFF-01/S57 a page that is opened without the server finds and scans, and says how old the data is', async () => {
+  const open = await openedBefore()
+  ahead = 125 * minute
+  // What the browser says of the net does not count.
+  expect(navigator.onLine).toBe(true)
+  await open()
+  await see('ใช่ไหม')
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  expect(titles()).toBe('เน็ตหลุด ขายต่อได้')
+  expect(text()).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้มา 2 ชั่วโมง 5 นาที')
+  expect(text()).toMatch(/ราคาและยอดคงเหลือ ณ \d+ \S+ 25\d\d \d\d:\d\d/)
+  await scan(code)
+  expect(total()).toBe('10.00')
+  await choose(find<HTMLInputElement>('[role=combobox]'), 'sommut c')
+  await see('รูปแบบยา ยาเม็ด')
+  ahead += 60 * minute
+  await pass(15_000)
+  expect(text()).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้มา 3 ชั่วโมง 5 นาที')
+})
+
+test('OFF-01/S56 OFF-01/S57 a new set that comes during a sale keeps the cart and has its price, also after the net is gone', async () => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await scan(code)
+  expect([total(), titles()]).toEqual(['10.00', ''])
+  server.says.mockImplementation(async () => said({ position: 6, products: dearer() }))
+  await pass(every)
+  await vi.waitFor(async () => { await act(async () => {}); expect(total()).toBe('20.00') })
+  server.says.mockImplementation(down)
+  await pass(every)
+  await see('เน็ตหลุด ขายต่อได้')
+  expect(total()).toBe('20.00')
+  server.says.mockImplementation(refuses('signed_out'))
+  await pass(every)
+  await see('เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้')
+  expect(titles()).not.toContain('เน็ตหลุด')
+  server.says.mockImplementation(async () => said({ position: 7, products: dearer() }))
+  await pass(every)
+  await isGone('เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่')
+  expect([total(), titles()]).toEqual(['20.00', ''])
+})
+
+test('OFF-01/S58 without a set it says why and what to do, and asks at once when somebody presses', async () => {
+  let answer!: () => void
+  server.says.mockImplementationOnce(() => new Promise((_, no) => { answer = () => no(new TypeError('net')) }))
+  await mount(page())
+  await see('กำลังดึงข้อมูลขายครั้งแรก')
+  answer()
+  await see('ยังไม่มีข้อมูลขายในเครื่องนี้')
+  expect([text().includes('ติดต่อเซิร์ฟเวอร์ไม่ได้'), canSell()]).toEqual([true, false])
+  server.says.mockImplementation(async () => said({ products: file.set.products.map((each) => ({ ...each, units: null })) }))
+  await click(button('ลองใหม่')!)
+  await see('สินค้าที่อ่านไม่ได้: Made-up A, Made-up B, Sommut C และอีก 2 รายการ')
+  expect([!!button('โหลดหน้าใหม่'), canSell()]).toEqual([true, false])
+  server.says.mockImplementation(async () => said())
+  await pass(every)
+  await see('ค้นหาหรือยิง Barcode')
+  server.says.mockImplementation(refuses('device_revoked'))
+  await pass(every)
+  await see('เครื่องนี้ถูกเพิกถอนแล้ว')
+  expect(canSell()).toBe(false)
+})
+
+test('OFF-01/S58 the data of another shop is not sold from', async () => {
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  server.says.mockImplementation(down)
+  await show(page(2))
+  await see('ข้อมูลขายในเครื่องนี้เป็นของสาขาอื่น')
+  await see('ติดต่อเซิร์ฟเวอร์ไม่ได้')
+  expect(canSell()).toBe(false)
+})
+
+const failed = (because: 'no_room' | 'storage' | 'no_answer' | 'newer_page') => ({ is: 'failed', because, error: 'Secret' }) as const
+test('OFF-01/S58 every reason has its own words', () => {
+  const its: Partial<Held>[] = [
+    {}, { pull: { is: 'no_answer' } }, { pull: { is: 'signed_out' } }, { store: { is: 'other' }, pull: { is: 'no_answer' } }, { store: { is: 'broken' } }, { pull: failed('no_room') }, { store: failed('storage') }, { store: failed('no_answer') }, { store: failed('newer_page') },
+    { pull: { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.lotCount' }] } }, { pull: { is: 'revoked', left: null } }, { pull: { is: 'revoked', left: failed('storage') } },
+  ]
+  its.push({ store: { is: 'other' }, pull: { is: 'saved' } }, { store: { is: 'broken' }, pull: { is: 'saved' } }, { pull: { is: 'saved' } }, { pull: { is: 'refused', because: 'other_till' } })
+  const all = its.map((held) => whyNothing({ set: null, store: null, pull: null, isLasting: null, ...held }))
+  expect(new Set(all.map(({ title, text: words }) => title + words)).size).toBe(its.length)
+  expect(JSON.stringify(all)).not.toMatch(/Secret|lotCount/)
+  // Whatever came of asking, it is not said to be going on, and there is something to press.
+  for (const [i, { pull }] of its.entries()) if (pull) expect([all[i]!.text.includes('กำลังดึง'), !!all[i]!.can], JSON.stringify(pull)).toEqual([false, true])
+})
+
+test('OFF-01/S59 a store that breaks leaves what was read, and the page says not to close it', async () => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await scan(code)
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
+  await pass(every)
+  await see('พื้นที่ของเครื่องนี้เต็ม ขายต่อได้ แต่อย่าปิดหน้านี้')
+  await scan(code)
+  expect([total(), text().includes('แล้วอาจไม่มีข้อมูลขาย')]).toEqual(['20.00', true])
+})
+
+test.each([
+  [-3 * 60 * minute, 'นาฬิกาของเครื่องนี้ช้ากว่าเซิร์ฟเวอร์', 'ต่างกัน 3 ชั่วโมง'], [49 * 60 * minute, 'นาฬิกาของเครื่องนี้เร็วกว่าเซิร์ฟเวอร์', 'ต่างกัน 2 วัน 1 ชั่วโมง'],
+])('OFF-01/S60 a clock that is off by %d says so', async (by, title, words) => {
+  ahead = by
+  await mount(page())
+  await see(title)
+  expect(text()).toContain(words)
+  expect(text()).toContain(`เครื่องนี้บอก ${clockAt(by)} เซิร์ฟเวอร์บอก ${clockAt(0)}`)
+  expect(text()).toContain('เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรง')
+})
+
+test('OFF-01/S60 a clock that was set back, and a server whose time goes back, are said', async () => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  server.says.mockImplementation(down)
+  ahead = 180 * minute
+  await pass(every)
+  await see('ติดต่อเซิร์ฟเวอร์ไม่ได้มา 3 ชั่วโมง')
+  ahead = 120 * minute
+  await pass(every)
+  await see('ติดต่อเซิร์ฟเวอร์ไม่ได้มานานเท่าใดไม่ทราบ')
+  expect(titles()).toBe('เน็ตหลุด ขายต่อได้ · นาฬิกาของเครื่องนี้ถูกตั้งถอย')
+  server.says.mockImplementation(async () => said({ serverTime: new Date(server.time() - 26 * 60 * minute).toISOString() }))
+  await pass(every)
+  await see('ถอยไป 1 วัน 2 ชั่วโมง')
+})
+
+test('OFF-01/S61 without the time of the server a person says that the day is right, and a scanner cannot', async () => {
+  const open = await openedBefore()
+  ahead = 800 * 24 * 60 * minute
+  await open()
+  await see('ใช่ไหม')
+  const wrong = find('h1').textContent
+  await act(async () => button('ใช่ เปิดหน้าขาย')!.focus())
+  await scan(code)
+  expect(canSell()).toBe(false)
+  ahead = 0
+  await pass(15_000)
+  expect(find('h1').textContent).not.toBe(wrong)
+  expect(find('h1').textContent).toContain(`${new Date(Date.now() + 7 * 60 * minute).getUTCFullYear() + 543}`)
+  server.says.mockImplementation(async () => said())
+  await pass(every)
+  await see('ค้นหาหรือยิง Barcode')
+})
+
+test('OFF-01/S60 after the time of the server went back, a page that is opened later does not have this device follow it', async () => {
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  server.says.mockImplementation(async () => said({ serverTime: new Date(server.time() - 24 * 60 * minute).toISOString() }))
+  await pass(every)
+  await see('เวลาของเซิร์ฟเวอร์ถอยหลัง')
+  await show(null)
+  await show(page())
+  await see('เทียบกับนาฬิกาจริงก่อน')
+  expect(text()).toContain(`เครื่องนี้บอก ${clockAt(0)} เซิร์ฟเวอร์บอก ${clockAt(-24 * 60 * minute)}`)
+  expect(text()).toContain('ถ้าเซิร์ฟเวอร์ผิด อย่าตั้งเครื่องนี้ตาม ให้แจ้งเจ้าของร้าน')
+})
+
+test.each([['of 1970', '1970-01-02T00:00:00Z'], ['that is missing', undefined]])('OFF-01/S61 a time of the server %s is none: the day is still asked for, and nothing is kept', async (_, serverTime) => {
+  const open = await openedBefore()
+  ahead = 400 * 24 * 60 * minute
+  const kept = localStorage.getItem('pharmaflow-sale-clock')
+  server.says.mockImplementation(async () => said({ serverTime }))
+  await open()
+  await see('ใช่ไหม')
+  expect([canSell(), localStorage.getItem('pharmaflow-sale-clock')]).toEqual([false, kept])
+})
+
+test('OFF-01/S61 a day before that of the data, or another one than is shown, cannot be said to be right', async () => {
+  const open = await openedBefore()
+  localStorage.clear()
+  ahead = -400 * 24 * 60 * minute
+  await open()
+  await see('นาฬิกาของเครื่องนี้อยู่ก่อนเวลาของข้อมูลขาย')
+  expect([button('ใช่ เปิดหน้าขาย'), canSell()]).toEqual([undefined, false])
+  expect(text()).toContain(clockAt(ahead))
+  ahead = 0
+  await pass(15_000)
+  await see('ใช่ไหม')
+  for (const to of [-400, 3]) {
+    ahead = to * 24 * 60 * minute
+    await click(button('ใช่ เปิดหน้าขาย')!)
+    expect(canSell(), `${to}`).toBe(false)
+    ahead = 0
+    await pass(15_000)
+  }
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  expect(canSell()).toBe(true)
+})
+
+test('OFF-01/S58 a browser that is signed in to another shop says so, and does not say that it is asking', async () => {
+  await mount(page(2))
+  await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
+  await pass(every)
+  await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
+  expect([text().includes('กำลังดึง'), canSell(), !!button('ลองใหม่')]).toEqual([false, false, true])
+})
+
+test.each([['another device', async () => said({ deviceId: 9 }), true], ['a revoked one', refuses('device_revoked'), false]] as const)('OFF-01/S64 a bill that begins anew because this is %s says so, until somebody closes it', async (_, says, sells) => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await scan(code)
+  server.says.mockImplementation(says)
+  await pass(every)
+  await see('บิลที่ขายค้างอยู่เริ่มใหม่')
+  expect(text()).toContain('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(sells) })
+  if (sells) expect(total()).toBe('0.00')
+  await click(find('[aria-label="ปิดข้อความ บิลที่ขายค้างอยู่เริ่มใหม่"]'))
+  expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
+  // Nothing was in this one.
+  server.says.mockImplementation(async () => said({ deviceId: 10 }))
+  await pass(every)
+  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(true) })
+  expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
+})
