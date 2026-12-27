@@ -45,6 +45,7 @@ interface State {
 /** With what people did here with their PIN. */
 const withState = <Its extends Around>(its: Its, { onDuty, pins }: Pick<State, 'onDuty' | 'pins'>) => withPins(withDuty(its, onDuty), pins)
 
+const unusedNote = (typed: string) => `ไม่ได้ใช้ "${typed}" ที่พิมพ์ค้างไว้`
 const tell = (state: State, trouble: Omit<Trouble, 'id'>): State => ({ ...state, nextId: state.nextId + 1, troubles: [{ ...trouble, id: state.nextId }, ...state.troubles] })
 
 /** Every line looks through all lots there are, which takes too long in a shop with thousands. adds: a product that is not in the cart yet. */
@@ -114,7 +115,7 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
 
   /** unused: what somebody typed before a scan, and nobody can tell what for. */
   function take(entry: Entry, unused = '') {
-    const note = unused && `ไม่ได้ใช้ "${unused}" ที่พิมพ์ค้างไว้`
+    const note = unused && unusedNote(unused)
     const warn = (trouble: Omit<Trouble, 'id'>) => act((now) => tell(now, { ...trouble, text: [trouble.text, note].filter(Boolean).join(' · ') }))
     if (entry.is === 'wrong_quantity') return warn({ kind: 'warn', title: 'ยังไม่ได้ใส่ เพราะอ่านจำนวนหน้า * ไม่ได้', text: `อ่านได้ ${entry.typed} จำนวนต้องเป็น 1 ถึง 9,999` })
     const scanned = catalogue.scan(entry.is === 'code' ? entry.code : entry.words)
@@ -159,7 +160,7 @@ export function useSale({ set, shop, person, clock, billId }: SaleInput) {
   const approvers = () => approversOf(cart, forBill(around), result, approvals)
 
   /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. */
-  const refuseScan = () => act((now) => tell(now, { kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: 'ยิงขณะแผงตรวจก่อนรับเงินเปิดอยู่ ปิดแผงแล้วยิงใหม่' }))
+  const refuseScan = (_: string, before: string) => act((now) => tell(now, { kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะแผงตรวจก่อนรับเงินเปิดอยู่ ปิดแผงแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` }))
   /** keys: of a scanner. before: what stood in the search. */
   function takeScan(keys: string, before: string) {
     const whole = readEntry(before + keys, true)

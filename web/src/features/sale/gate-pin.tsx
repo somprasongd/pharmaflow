@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { waiting, type Approver, type CheckPin, type Lost, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
-import { inTime, useAttempt, type Refusal } from '@/ui/attempt'
+import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { PinPad } from '@/ui/pin-pad'
 import { itemsOf, type Names } from './gate-items'
@@ -39,11 +39,10 @@ function refusalOf(answer: PinAnswer): Refusal | undefined {
   return seconds > 0 ? { code: 'pin_paused', message: 'ใส่ PIN ผิดหลายครั้ง จึงพักไว้ก่อน', retryAfterSeconds: seconds } : cannot
 }
 
-type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckPin; isResting: boolean; onRight: () => void }
+type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckPin; attempt: Attempt; isResting: boolean; onRight: () => void }
 
 /** Nothing of the PIN stays when this goes, and an answer that comes after that is not heard. */
-export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, isTwice, isNotAll }, checkPin, isResting, onRight, ...names }: EnterPinProps) {
-  const attempt = useAttempt()
+export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, isTwice, isNotAll }, checkPin, attempt, isResting, onRight, ...names }: EnterPinProps) {
   const leaving = useRef<AbortController>(undefined)
   useEffect(() => () => leaving.current?.abort(), [])
   // The page may have been drawn again while the answer was on its way.
@@ -57,8 +56,10 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
     const [left, late] = [leaving.current.signal, inTime().signal]
     let isRight = false
     await attempt.send(async () => {
-      const answer = await checkPin(staffId, pin, AbortSignal.any([left, late])).catch(() => 'cannot' as const)
-      const refusal = late.aborted ? cannot : refusalOf(answer)
+      const gone = new Promise<undefined>((done) => { left.addEventListener('abort', () => done(undefined)) })
+      const answer = await Promise.race([checkPin(staffId, pin, AbortSignal.any([left, late])).catch(() => 'cannot' as const), gone])
+      if (left.aborted) return { status: 204, data: undefined }
+      const refusal = late.aborted || !answer ? cannot : refusalOf(answer)
       isRight = !refusal
       return { status: refusal ? 403 : 204, data: refusal }
     })
@@ -66,6 +67,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   }
 
   const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], changes: [], raised: [], wrongLots: [] }, names)
+  const warnings = itemsOf(result, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
   const name = names.staffName(staffId)
   // Beside each other where there is room, so that all digits are seen without scrolling.
   return (
@@ -76,7 +78,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
           {goesOnDuty && <li>ลงเวรเภสัชกรที่เครื่องนี้</li>}
           {!isTwice && items.map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)}
         </ul>
-        <p className="text-sm">{isTwice ? 'ผลตรวจจะเปลี่ยนเมื่อลงเวร' : 'แก้บิลหลังจากนี้ต้องยืนยันใหม่'}{isNotAll && ' · ยังมีข้ออื่นที่กั้นอยู่ ใส่ PIN แล้วยังรับเงินไม่ได้'}</p>
+        <p className="text-sm">{isTwice ? 'ผลตรวจจะเปลี่ยนเมื่อลงเวร' : 'แก้บิลหลังจากนี้ต้องยืนยันใหม่'}{isNotAll && ' · ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'}{warnings > 0 && ` · มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`}</p>
       </section>
       <div ref={pad}><PinPad label={`PIN 6 หลักของ ${name}`} attempt={attempt} isResting={isResting} onFull={send} /></div>
     </div>

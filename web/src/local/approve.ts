@@ -42,8 +42,8 @@ function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, ap
   // A pharmacist on duty confirms the whole bill, also what nobody asked (check-sale.ts). Anybody else a discount alone.
   const gates = isPharmacistHere(staffId, now) ? [8, ...[4, 15].filter((gate) => left.some((f) => f.outcome === 'blocked' && f.gate === gate))] : [15]
   const approval: Approval | null = isAsSeen && seal !== null ? { seal, staffId, gates } : null
-  const { stops } = checkCart(cart, now, approval ? [...approvals, approval] : approvals)
-  return { goesOnDuty, approval, stops, confirms: was.stops.filter((f) => !isIn(stops, f)) }
+  const { stops, mayPay } = checkCart(cart, now, approval ? [...approvals, approval] : approvals)
+  return { goesOnDuty, approval, mayPay, confirms: was.stops.filter((f) => !isIn(stops, f)) }
 }
 
 export interface Approver {
@@ -53,7 +53,7 @@ export interface Approver {
   confirms: readonly Finding[]
   /** One PIN is not enough: the pharmacist goes on duty with it, and then has to see what changed. */
   isTwice: boolean
-  /** Something still stops the bill after it. */
+  /** The bill still cannot be paid after it, whatever the reason. */
   isNotAll: boolean
 }
 
@@ -61,8 +61,8 @@ export interface Approver {
 export function approversOf(cart: Cart, around: Around, was: CheckedCart, approvals: readonly Approval[] = []): Approver[] {
   if (!was.isSeller || !waiting(was.stops, 3, 4, 15).length || !Array.isArray(around.staff)) return []
   return [...new Set((around.staff as Around['staff']).map((s) => s?.id))].filter((id) => typeof id === 'number').flatMap((staffId) => {
-    const { goesOnDuty, approval, stops, confirms } = tryAs(cart, around, staffId, was, approvals)
-    return waiting(confirms, 3, 4, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: stops.length > 0 }] : []
+    const { goesOnDuty, approval, mayPay, confirms } = tryAs(cart, around, staffId, was, approvals)
+    return waiting(confirms, 3, 4, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []
   })
 }
 

@@ -6,7 +6,7 @@ import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
 import { cartOf, shopWith, thing } from '@/samples/sale-gates'
-import { click, find, mount, press, scan } from '@/ui/testing'
+import { choose, click, find, mount, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import type { SaleInput } from './use-sale'
 
@@ -79,7 +79,8 @@ const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const wait = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)) })
 const digits = () => find('[aria-label^=ใส่แล้ว]').getAttribute('aria-label')
 const [pin, open, enter] = ['246810', 'ตรวจก่อนรับเงิน', 'ใส่ PIN ของ เภสัชกรสมมติ']
-const type = async (keys: string) => { for (const key of keys) await press(key) }
+/** The pad waits a moment after the last digit: it may be the first one of a scan. */
+const type = async (keys: string) => { for (const key of keys) await press(key); await wait(120) }
 
 /** The page with one drug, sold by the helper, and a check of the PIN that answers when the test says so. */
 async function selling(more: Partial<SaleInput> = {}) {
@@ -110,7 +111,7 @@ test('POS-02/S69 without anybody who may, or without a check of the PIN, it says
 test('POS-02/S70 POS-02/S71 it says what is confirmed before the PIN, and one PIN does it all', async () => {
   const its = await selling()
   await atPad()
-  expect(panel()).toMatch(/ลงเวรเภสัชกรที่เครื่องนี้.*ต้องให้เภสัชกรยืนยันDemo Drug A \(สมมติ\) 500 mg 1 แผง.*ซักประวัติยังไม่ครบ.*ยังมีข้ออื่นที่กั้นอยู่/)
+  expect(panel()).toMatch(/ลงเวรเภสัชกรที่เครื่องนี้.*ต้องให้เภสัชกรยืนยันDemo Drug A \(สมมติ\) 500 mg 1 แผง.*ซักประวัติยังไม่ครบ.*ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้.*คำเตือนที่ไม่กั้น 1 ข้อ/)
   expect(panel()).not.toContain('ปลอดภัย')
   await type(pin)
   expect(its.checkPin.mock.calls.map(([id, typed]) => [id, typed])).toEqual([[3, pin]])
@@ -207,21 +208,32 @@ test.each<[string, PinAnswer | Error, string]>([
   await atPad()
   await type(pin)
   expect([panel().includes(words), digits()]).toEqual([true, 'ใส่แล้ว 0 หลัก'])
-  if (typeof answer === 'object' && 'pausedSeconds' in answer) { await type(pin); expect(checkPin).toHaveBeenCalledOnce() }
+  if (typeof answer === 'object' && 'pausedSeconds' in answer) {
+    for (const isBack of [false, true]) {
+      if (isBack) { await click(button('ย้อนกลับ')!); await wait(750); await click(button(enter)!) }
+      await type(pin)
+      expect([checkPin.mock.calls.length, panel().includes('ลองใหม่ได้ในอีก')]).toEqual([1, true])
+    }
+  }
   await press('Escape')
   await click(button(open)!)
   expect([panel().includes(approved), panel().includes('ไม่มีเภสัชกรลงเวร')]).toEqual([false, true])
 })
 test('POS-02/S75 a scan sends no PIN and puts nothing in the bill, and says so', async () => {
   const its = await selling()
+  await choose(find<HTMLInputElement>('[role=combobox]'), '3*')
   await click(button(open)!)
   await scan(codeOf(1))
   await wait(750)
   await click(button(enter)!)
   await scan(codeOf(1))
   expect([its.checkPin.mock.calls.length, digits(), panel().includes('ใส่ PIN จากเครื่องสแกนไม่ได้')]).toEqual([0, 'ใส่แล้ว 0 หลัก', true])
+  await type(pin.slice(0, 5))
+  await scan(codeOf(1))
+  await wait(120)
+  expect([its.checkPin.mock.calls.length, digits()]).toEqual([0, 'ใส่แล้ว 0 หลัก'])
   await press('Escape')
-  expect([document.querySelectorAll('ul[aria-label=ตะกร้า] > li').length, text().includes('ยังไม่ได้ใส่สินค้าที่ยิง')]).toEqual([1, true])
+  expect([document.querySelectorAll('ul[aria-label=ตะกร้า] > li').length, text().includes('ยังไม่ได้ใส่สินค้าที่ยิง'), text().includes('ไม่ได้ใช้ "3*" ที่พิมพ์ค้างไว้')]).toEqual([1, true, true])
 })
 test('POS-02/S75 nothing that is typed in the panel is written in the search behind it', async () => {
   await selling()

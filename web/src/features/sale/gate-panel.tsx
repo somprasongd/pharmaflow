@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { contentOf, lostBy, type Approved, type Approver, type CheckPin, type Lost } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
+import { useAttempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { bahtOf } from '@/ui/money'
@@ -51,6 +52,9 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
+  /** Here, so that a pause stays when somebody goes back and comes again. What checks the PIN counts too. */
+  const attempt = useAttempt()
+  const tried = useRef<number>(undefined)
   /** Why a PIN did not confirm the bill. */
   const [told, setTold] = useState<{ title: string; text: string }>()
   /** The result with which somebody accepted. Only the next one is from that press, so only that does not wait for another. */
@@ -99,6 +103,9 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
   function ask(approver?: Approver) {
     keepFocus()
     setTold(undefined)
+    if (approver && approver.staffId !== tried.current) attempt.endPause()
+    else if (!attempt.secondsLeft) attempt.setRefusal(undefined)
+    if (approver) tried.current = approver.staffId
     setAsked(approver)
   }
   function approve(staffId: number) {
@@ -135,7 +142,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
           {isOld && <Button variant="secondary" size="sm" onClick={() => { keepFocus(); showNew() }}>ดูผลใหม่</Button>}
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
-          {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} isResting={!isRested} onRight={() => approve(asked.staffId)} productName={productName} staffName={staffName} />}
+          {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} onRight={() => approve(asked.staffId)} productName={productName} staffName={staffName} />}
           {said && <Notice kind="warn" title={said.title}>{said.text}</Notice>}
           {its.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {!asked && its.map(({ group, title, kind, all, count }) => (

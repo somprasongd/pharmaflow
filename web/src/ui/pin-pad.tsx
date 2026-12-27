@@ -23,19 +23,30 @@ export function PinPad({ label, length = 6, attempt, isResting = false, onFull }
   const lastKey = useRef(-Infinity)
   const { refusal, setRefusal, busy, secondsLeft } = attempt
   const isOff = busy || secondsLeft > 0
+  /** The last digit came from a key, and may still be the first one of a scan. */
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(waiting.current), [])
+  const latest = useRef(onFull)
+  useEffect(() => { latest.current = onFull })
 
   function put(next: string) {
     digits.current = next
     setCount(next.length)
   }
-  async function add(digit: string) {
+  async function finish() {
+    waiting.current = undefined
+    await latest.current(digits.current)
+    put('')
+  }
+  async function add(digit: string, isKey = false) {
     // The last digit is there until the answer comes, also before the next render.
     if (isOff || digits.current.length === length) return
     setRefusal(undefined)
     put(digits.current + digit)
     if (digits.current.length < length) return
-    await onFull(digits.current)
-    put('')
+    // Twice as long as a scanner takes, for a page that is busy.
+    if (isKey) waiting.current = setTimeout(() => void finish(), 2 * quickestPerson)
+    else await finish()
   }
   function remove() {
     if (!isOff && digits.current.length < length) put(digits.current.slice(0, -1))
@@ -45,17 +56,22 @@ export function PinPad({ label, length = 6, attempt, isResting = false, onFull }
     if (event.ctrlKey || event.metaKey || event.altKey || modifiers.includes(event.key)) return
     const isScanned = !event.repeat && event.timeStamp - lastKey.current < quickestPerson
     lastKey.current = event.timeStamp
+    const wasWaiting = waiting.current !== undefined
+    clearTimeout(waiting.current)
+    waiting.current = undefined
+    // A person pressed this one, and so the last digit too.
+    if (wasWaiting && !isScanned) void finish()
     // With a Thai keyboard the key gives a letter, and only its place says which digit is on it.
     const digit = /^\d$/.test(event.key) ? event.key : /^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1]
     if (isScanned) {
       // Enter at the end of a code would press the button that has the focus.
       event.preventDefault()
-      if (isOff || digits.current.length === length) return
+      if (isOff || (digits.current.length === length && !wasWaiting)) return
       put('')
       setRefusal({ code: '', message: 'ใส่ PIN จากเครื่องสแกนไม่ได้ กดทีละตัว' })
     } else if (digit) {
       event.preventDefault()
-      if (!event.repeat) void add(digit)
+      if (!event.repeat) void add(digit, true)
     } else if (event.key === 'Backspace') {
       event.preventDefault()
       remove()
