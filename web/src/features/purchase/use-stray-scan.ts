@@ -66,9 +66,9 @@ export function useStrayScan(begin: () => () => void, onCode: (code: string) => 
       document.removeEventListener('keyup', onKeyUp, true)
     }
   })
-  /** Says later whether the person did nothing since: no key, and not in another place. */
-  return function watch() {
+  /** Says later whether the person did nothing since: no key, and not in another place. moved: where the page itself puts the focus meanwhile. */
+  return function watch(moved?: () => Element | null | undefined) {
     const [key, place] = [lastKey.current, document.activeElement]
-    return () => lastKey.current === key && (document.activeElement === place || document.activeElement === document.body)
+    return () => lastKey.current === key && [place, document.body, moved?.()].includes(document.activeElement)
   }
 }

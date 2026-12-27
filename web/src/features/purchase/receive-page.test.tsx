@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, useState } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, mount, press } from '@/ui/testing'
@@ -101,12 +101,13 @@ const saved = async () => { await settle(1_100); await settle() }
 let address: string
 let confirmed: number[]
 let shop = 1
+let mayAdd = false
 function Address() {
   const [search, setSearch] = useState(address)
   const go = (next: string) => { address = next; setSearch(next) }
   const [done, setDone] = useState<number>()
   if (done) return <ReceiptsPage title="ใบรับ" mayReceive search={`?receipt=${done}`} onSearch={go} />
-  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={false} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
+  return <ReceivePage title="รับเข้า" search={search} onSearch={go} shopId={shop} mayAdd={mayAdd} adder={() => null} onConfirmed={(id) => { confirmed.push(id); setDone(id) }} />
 }
 async function open(search = '') {
   address = search
@@ -1065,4 +1066,80 @@ test.each(['another page', 'another draft'])('BUY-01/S55 a new draft does not op
   come({ status: 200, body: { id: 2, isNew: true, status: 'draft', state: {} } })
   await settle()
   expect(address).toBe(where === 'another draft' ? '?draft=1' : '')
+})
+
+test('BUY-01/S22 the day to pay comes from the days of credit when a person asks for it', async () => {
+  begin(bill({ receivedOn: '2026-12-15' }))
+  await open('?draft=1')
+  expect([text()?.includes('วันเครดิต 30 วัน'), field('ครบกำหนดจ่าย').value]).toEqual([true, ''])
+  await push('ใช้วันครบกำหนด 14 ม.ค. 2570')
+  await saved()
+  expect([field('ครบกำหนดจ่าย').value, receipts[0]?.details.dueOn]).toEqual(['2027-01-14', '2027-01-14'])
+  expect(text()).not.toContain('ใช้วันครบกำหนด')
+})
+
+test('BUY-01/S23 another lot of the same product is a line below it, in its unit and at its price', async () => {
+  begin(bill({ lines: [line({ unitPrice: 1000 }), line({ lotNo: 'MADE-UP-L9' })] }))
+  await open('?draft=1')
+  button('อีก Lot ของตัวนี้') // the last one
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'อีก Lot ของตัวนี้')!)
+  expect(document.activeElement).toBe(field('จำนวนซื้อ', 1))
+  await type('จำนวนซื้อ', '5', 1)
+  await saved()
+  expect(receipts[0]?.details.lines).toMatchObject([{ lotNo: 'MADE-UP-L1', qty: 10 }, { productId: 1, ...box, qty: 5, unitPrice: 1000, lineTotal: 5000, freeQty: null, lotNo: null, expiresOn: null }, { lotNo: 'MADE-UP-L9' }])
+})
+
+test.each(['confirmed', 'thrown away'])('BUY-01/S26 a draft that was %s on another device says so, and what was typed stays', async (how) => {
+  const one = begin(bill())
+  await open('?draft=1')
+  if (how === 'confirmed') { Object.assign(one, { status: 'confirmed', receiptNo: 'RC-2569-12-B-000001' }); replies['POST /api/goods-receipts/1/change'] = [{ status: 409, body: { code: 'receipt_confirmed', message: 'ใบนี้ยืนยันแล้ว' } }] } else receipts = []
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  await saved()
+  expect(text()).toContain(how === 'confirmed' ? 'ร่างนี้ยืนยันรับเข้าไปแล้ว RC-2569-12-B-000001' : 'ร่างนี้ถูกทิ้งไปแล้ว')
+  expect(text()).toContain('ที่พิมพ์ไว้และยังไม่ได้บันทึกยังอยู่บนจอนี้')
+  expect([field('Lot').value, isOff(check), changes().length]).toEqual(['MADE-UP-L2', true, 1])
+})
+
+const fifty = (from: number, name: string, cannotSellBecause: string[]): Reply => ({ status: 200, body: { products: Array.from({ length: 50 }, (_, i) => ({ id: from + i, tradeName: `${name} ${i}`, strengthText: null, nameTh: null, genericName: null, cannotSellBecause })) } })
+
+test('BUY-01/S73 a short word also finds what is not sold here yet, next to many that are', async () => {
+  begin(bill())
+  mayAdd = true
+  onTestFinished(() => { mayAdd = false })
+  await open('?draft=1')
+  replies['GET /api/products'] = [fifty(100, 'Made-up here', []), fifty(200, 'Made-up not yet', ['not_in_shop'])]
+  await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Ma')
+  await settle(400)
+  await settle()
+  const shown = [...document.querySelectorAll('ul button')].map((each) => each.textContent)
+  expect([shown.length, shown.filter((each) => each.startsWith('Made-up here')).length, shown.filter((each) => each.startsWith('Made-up not yet')).length]).toEqual([20, 10, 10])
+  expect(text()).toContain('แสดง 20 รายการแรก ยังมีอีก')
+  const offers = () => [text()?.includes('พิมพ์เพิ่มก่อน จึงจะเพิ่มสินค้าใหม่ได้'), text()?.includes('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')]
+  expect(offers()).toEqual([true, false])
+  await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', 'Made-up A')
+  await settle(400)
+  await settle()
+  expect(offers()).toEqual([false, true])
+})
+
+test('BUY-01/S74 who cannot go on with a draft that may lack a box is not sent there', async () => {
+  const one = begin(bill({ billNo: 'MADE-UP 74' }))
+  await open('?draft=1')
+  replies['GET /api/barcode'] = ['no answer']
+  await gun('2000000000039')
+  one.isMoneyHidden = true
+  await push('ดูร่างทั้งหมด')
+  expect([`บิล MADE-UP 74 ${inList}`, 'ให้คนที่บันทึกล่าสุด', 'เปิดร่างที่อาจขาดกล่อง'].map((each) => text()?.includes(each))).toEqual([true, true, false])
+})
+
+test('BUY-01/S75 a unit that no line has goes from the choices with the next answer', async () => {
+  begin(bill())
+  units = [tablet, box, { ...box, unitId: 3, unitName: 'แผง' }]
+  await open('?draft=1')
+  expect(choices()).toHaveLength(3)
+  units = [tablet, box]
+  await type('Lot', 'MADE-UP-L2')
+  await saved()
+  expect(choices()).toEqual(['เม็ด (1 เม็ด)', 'กล่อง (10 เม็ด)'])
 })
