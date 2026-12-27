@@ -25,6 +25,13 @@ var untraced = map[string]string{
 	"purchase.goods_receipt: insert":      "the row itself says who and when. Every later change leaves an entry (BUY-01/S1, S2)",
 	"purchase.goods_receipt_line: insert": "the row itself says who and when, and so does the receipt that it is a line of. Every later change leaves an entry (BUY-01/S2)",
 
+	"sale.sale: insert update delete":          "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
+	"sale.sale_line: insert update delete":     "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
+	"sale.sale_line_lot: insert update delete": "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
+	"sale.sale_payment: insert update delete":  "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
+	"sale.sale_check: insert update delete":    "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
+	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
+
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
 	"platform.file_loose: insert update delete": "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
 	"platform.file_claim: insert update delete": "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",

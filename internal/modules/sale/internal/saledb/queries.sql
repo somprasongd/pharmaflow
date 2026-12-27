@@ -1,0 +1,43 @@
+-- name: LockDevice :exec
+-- One bill at a time from each device, until the transaction ends, so that two with the same number see each other.
+select pg_advisory_xact_lock(hashtextextended('sale.device ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(device)::bigint, 0));
+
+-- name: AddBill :one
+-- No row: this shop has this event already, also when another device sends it at the same moment.
+insert into sale.sale (event_id, content, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
+values (sqlc.arg(event), sqlc.arg(content), sqlc.arg(bill_no), sqlc.narg(sold_at), sqlc.narg(seller), sqlc.narg(total), sqlc.narg(shop_name), sqlc.narg(legal_name), sqlc.narg(address_short), sqlc.narg(tax_address),
+  sqlc.narg(phone), sqlc.narg(license_no), sqlc.narg(tax_id), sqlc.narg(tax_branch), sqlc.narg(vat_registered), sqlc.narg(vat_rate))
+on conflict (shop_id, event_id) do nothing
+returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used;
+
+-- name: FindBill :one
+select s.id, s.content from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(event);
+
+-- name: AddLine :one
+insert into sale.sale_line (sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base, total, discount)
+values (sqlc.arg(sale), sqlc.arg(position), sqlc.narg(product), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(factor), sqlc.arg(qty), sqlc.narg(qty_base), sqlc.narg(total), sqlc.narg(discount)) returning id;
+
+-- name: AddLineLot :exec
+insert into sale.sale_line_lot (line_id, lot_id, qty_base, unit_cost) values (sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.narg(unit_cost)::text::numeric);
+
+-- name: AddCash :exec
+insert into sale.sale_payment (sale_id, amount, tendered, change) values (sqlc.arg(sale), sqlc.narg(amount), sqlc.narg(tendered), sqlc.narg(change));
+
+-- name: AddChecks :exec
+-- In their order. Line 0: the whole bill. The same reason twice, such as of two lots of a line, is one.
+insert into sale.sale_check (sale_id, line_id, why) select sqlc.arg(sale)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), (sqlc.arg(whys)::text[])[i]
+from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i on conflict do nothing;
+
+-- name: AddOther :exec
+insert into sale.sale_other (sale_id, content, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
+
+-- name: LineCosts :many
+-- What all of each line cost, in satang. An empty text: the cost of a part of it is not known, such as of what the lots lacked.
+select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
+from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) group by l.shop_id, l.id order by l.position;
+
+-- name: ListChecks :many
+-- Line 0: the whole bill.
+select coalesce(l.position, 0)::integer as line, c.why from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
+where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by c.id;
