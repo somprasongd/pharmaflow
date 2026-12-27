@@ -1,10 +1,12 @@
 import type { Problem } from '@/api/api.gen.schemas'
-import { getSaleSet } from '@/api/sale'
+import { getDrugSet, getSaleSet } from '@/api/sale'
+import type { SavedDrugs } from './drug-store'
 import { tillIn, timed, type SaleSet, type Till } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
 
-// Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on).
+// Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on). After each
+// set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on).
 
 /** This asks for all of it every time: some 10 MB in a shop with 5,000 products, and 1 MB on the line. The server can also send only what changed, and nothing here asks for that yet: issue 302. */
 export const every = 5 * 60_000
@@ -28,6 +30,8 @@ export interface Held {
   store: Failed | { is: 'broken' | 'other' } | null
   /** What came of asking last. Null: nothing yet. left: why the data of a device that was revoked is still on the disk. */
   pull: Saved | { is: 'no_answer' | 'signed_out' } | { is: 'revoked'; left: Failed | null } | null
+  /** What came of asking last for what drugs are checked with, which is in set. Missing: nothing yet. */
+  drugPull?: SavedDrugs | { is: 'no_answer' | 'signed_out' }
   /** Whether the browser promised not to delete it when the disk is nearly full. Null: not known yet. */
   isLasting: boolean | null
 }
@@ -55,10 +59,17 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
   async function look() {
     const its = ++reads
     const kept = await store.read({ shopId })
+    // Apart, so that the set is there whatever is wrong with these.
+    const read = kept.is === 'ready' ? await store.drugs.read(kept) : null
     if (its !== reads) return
+    const had = kept.is === 'ready' && isSame(held.set, kept) ? (held.set?.drugs ?? null) : null
+    const isFailed = read !== null && 'is' in read
+    if (isFailed) say({ drugPull: read })
+    // The same object as long as nothing is new, so that nobody has to go through all of it again.
+    const drugs = isFailed || (had && read?.version === had.version && read.centralVersion === had.centralVersion) ? had : read
     if (kept.is === 'failed') say({ store: kept })
     else if (kept.is === 'broken') say({ store: { is: 'broken' } })
-    else say({ set: kept.is === 'ready' && !isBarred(kept) ? kept : null, store: kept.is === 'other' ? { is: 'other' } : null })
+    else say({ set: kept.is === 'ready' && !isBarred(kept) ? { ...kept, drugs } : null, store: kept.is === 'other' ? { is: 'other' } : null })
   }
 
   /** Only what sale-store.ts has: never a bill. */
@@ -121,17 +132,37 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
     say({ pull: because === 'older' ? { is: 'saved' } : saved })
   }
 
+  /** The data of drugs, unless it could not be asked for just now, or something came between. */
+  async function pullDrugs(isAgain = false): Promise<void> {
+    if (['no_answer', 'signed_out', 'revoked'].includes(held.pull?.is ?? 'no_answer')) return
+    const asked = await store.drugs.asking()
+    if ('is' in asked) return say({ drugPull: asked })
+    waiting = new AbortController()
+    if (signal.aborted || isWanted) return
+    const answer = await getDrugSet(asked.version === null ? undefined : { have: asked.version }, { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(patience)]) }).catch(() => null)
+    if (signal.aborted || (!answer && isWanted)) return
+    // The set to sell with is what tells whose browser this is.
+    if (answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
+    if (answer?.status !== 200) return say({ drugPull: { is: answer?.status === 401 ? 'signed_out' : 'no_answer' } })
+    const saved = await store.drugs.take(answer.data, asked)
+    if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullDrugs(true)
+    say({ drugPull: saved })
+  }
+
+  let waiting: AbortController | undefined
   let [isGoing, isWanted, askedAt] = [false, false, -Infinity]
   let soon: ReturnType<typeof setTimeout> | undefined
   /** One after the other. The net may come back while a request still waits on the one before, so then it asks once more. */
   async function turn() {
     isWanted = true
+    // Prices come first.
+    waiting?.abort()
     // This does for the one that waits, too.
     clearTimeout(soon)
     soon = undefined
     if (isGoing) return
     isGoing = true
-    try { while (isWanted && !signal.aborted) { isWanted = false; await pull() } } finally { isGoing = false }
+    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs() } } finally { isGoing = false }
   }
 
   function back() {

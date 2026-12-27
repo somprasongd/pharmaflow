@@ -8,6 +8,7 @@ import Dexie, { type Table } from 'dexie'
 export const versions: readonly Record<string, string | null>[] = [
   { sale: 'key', products: 'id', lots: 'id' },
   { bills: 'id, state, &[shopId+deviceId+seq], &[shopId+deviceId+no]' },
+  { drugs: 'key' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
