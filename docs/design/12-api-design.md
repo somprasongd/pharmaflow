@@ -29,7 +29,7 @@
 
 ```go
 // stock.go: สิ่งที่ส่วนอื่นเรียกได้
-func (s *Service) Take(ctx context.Context, tx *db.Tx, sales []Sale) ([]Taken, error)               // งานเขียน สร้างแล้ว
+func (s *Service) Take(ctx context.Context, tx *db.Tx, soldAt time.Time, sales []Sale) ([]Taken, error) // งานเขียน สร้างแล้ว
 func (s *Service) OnHand(ctx context.Context, r db.Reader, products []int64) (map[int64]Qty, error) // งานอ่าน ตัวอย่าง ยังไม่ได้สร้าง
 ```
 
@@ -120,7 +120,7 @@ err = s.db.WriteEntity(ctx, who, func(ctx context.Context, e *db.EntityTx) error
 ทุกส่วนใช้ธุรกรรมเดียวกัน ถ้าส่วนใดผิดพลาด ยกเลิกทั้งหมด
 
 ```go
-taken, err := s.stock.Take(ctx, tx, lines) // tx ตัวเดียวกับที่ sale ใช้บันทึกบิล
+taken, err := s.stock.Take(ctx, tx, soldAt, lines) // tx ตัวเดียวกับที่ sale ใช้บันทึกบิล
 ```
 
 | | ซ่อนใน `context` | เป็นพารามิเตอร์ (ที่เลือก) |

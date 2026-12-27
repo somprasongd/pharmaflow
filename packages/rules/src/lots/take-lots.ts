@@ -20,8 +20,8 @@ export interface LineToTake {
   productId: number
   quantity: number
   /**
-   * What the seller has in hand, for the whole quantity. null: nobody said, so the rule chooses. The server cannot take
-   * these lots yet (issue 41): stock.Take always chooses for itself.
+   * What the seller has in hand, for the whole quantity. null: nobody said, so the rule chooses. The server does the same,
+   * but the sale is over there: it takes what there is, and what is short becomes a backorder.
    */
   picked: readonly PickedLot[] | null
 }

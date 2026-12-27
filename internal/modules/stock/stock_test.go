@@ -86,14 +86,44 @@ func (s *Service) receive(t *testing.T, who db.Actor, all ...Receipt) (lots []Re
 
 func (s *Service) take(t *testing.T, who db.Actor, all ...Sale) string {
 	t.Helper()
+	return s.takeAt(t, who, time.Now(), all...)
+}
+
+func (s *Service) takeAt(t *testing.T, who db.Actor, at time.Time, all ...Sale) string {
+	t.Helper()
 	var taken []Taken
 	if err := s.db.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) (err error) {
-		taken, err = s.Take(ctx, tx, all)
+		taken, err = s.Take(ctx, tx, at, all)
 		return err
 	}); err != nil {
 		return said(err)
 	}
-	return fmt.Sprint(taken)
+	lots, lacks := []string{}, []string{}
+	for i, one := range taken {
+		for _, l := range one.Lots {
+			lots = append(lots, "{"+all[i].Ref+" "+gave(l)+"}")
+		}
+		for _, b := range one.Backorders {
+			lack := fmt.Sprintf("{%s %d", all[i].Ref, b.Qty)
+			if b.Why != LacksStock || b.Named != nil {
+				lack += fmt.Sprint(" ", b.Why, " ", *b.Named)
+			}
+			lacks = append(lacks, lack+"}")
+		}
+	}
+	if len(lacks) > 0 {
+		return fmt.Sprint(lots, " short ", lacks)
+	}
+	return fmt.Sprint(lots)
+}
+
+// gave is the lot and the quantity, then what one cost when that is known, and why somebody has to look at it.
+func gave(l TakenLot) string {
+	text := fmt.Sprint(l.Lot, " ", l.Qty)
+	if l.Cost != nil {
+		text += " @" + *l.Cost
+	}
+	return strings.TrimSpace(text + " " + string(l.Look))
 }
 
 func (s *Service) move(t *testing.T, who db.Actor, all ...Movement) string {
@@ -163,17 +193,16 @@ func TestTakeWhatExpiresFirst(t *testing.T) {
 	s.stocked(t, in(1, 1, 5, nil), in(2, 1, 5, day(t, pool, 90)), in(3, 1, 5, day(t, pool, 0)), in(4, 1, 5, day(t, pool, -1)), in(5, 1, 5, day(t, pool, 90)), in(6, 2, 5, day(t, pool, 1)))
 	equal(t, "STK-01/S2 STK-01/S3", s.take(t, owner, out(1, 1, 7)), "[{sale.sale_line:1 3 5} {sale.sale_line:1 2 2}]")
 	equal(t, "STK-01/S2", s.take(t, owner, out(2, 1, 9)), "[{sale.sale_line:2 2 3} {sale.sale_line:2 5 5} {sale.sale_line:2 1 1}]")
-	equal(t, "STK-01/S3 STK-01/S5", s.take(t, owner, out(3, 2, 1), out(4, 1, 6)), "short [{sale.sale_line:4 2}]")
-	equal(t, "STK-01/S5", has(t, pool), "1 sellable 4, 4 sellable 5, 6 sellable 5")
-	equal(t, "STK-01/S5 one product twice", s.take(t, owner, out(3, 1, 3), out(4, 1, 3), out(5, 2, 6)), "short [{sale.sale_line:4 2} {sale.sale_line:5 1}]")
 	equal(t, "STK-01/S2 two products", s.take(t, owner, out(3, 2, 1), out(4, 1, 3), out(5, 1, 1)), "[{sale.sale_line:3 6 1} {sale.sale_line:4 1 3} {sale.sale_line:5 1 1}]")
-	equal(t, "STK-01/S3 only expired", s.take(t, owner, out(6, 1, 1)), "short [{sale.sale_line:6 1}]")
-	for _, wrong := range [][]Sale{{out(7, 2, 0)}, {out(7, 2, -1)}, {out(7, 2, 1), out(7, 2, 1)}} {
+	equal(t, "STK-01/S3 only expired", s.take(t, owner, out(6, 1, 1)), "[] short [{sale.sale_line:6 1}]")
+	s.stocked(t, in(7, 1, 5, nil))
+	equal(t, "STK-01/S5 one product twice", s.take(t, owner, out(7, 1, 3), out(8, 1, 3), out(9, 2, 3)), "[{sale.sale_line:7 7 3} {sale.sale_line:8 7 2} {sale.sale_line:9 6 3}] short [{sale.sale_line:8 1}]")
+	for _, wrong := range [][]Sale{{out(10, 2, 0)}, {out(10, 2, -1)}, {out(10, 2, 1), out(10, 2, 1)}} {
 		if got := s.take(t, owner, wrong...); !strings.HasPrefix(got, "stock: ") {
 			t.Errorf("STK-01/S5 %v is not refused: %s", wrong, got)
 		}
 	}
-	equal(t, "STK-01/S5", has(t, pool), "4 sellable 5, 6 sellable 4")
+	equal(t, "STK-01/S5", has(t, pool), "4 sellable 5, 6 sellable 1")
 }
 
 func TestTakeOnlyWhatIsForSale(t *testing.T) {
@@ -183,8 +212,7 @@ func TestTakeOnlyWhatIsForSale(t *testing.T) {
 		(1, 2, 'sellable', 'adjust', 'stock.made_up:2', 'x', -5), (1, 2, 'to_destroy', 'adjust', 'stock.made_up:2', 'x', 5)`); err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "STK-01/S4 to destroy", s.take(t, owner, out(1, 1, 6)), "short [{sale.sale_line:1 1}]")
-	equal(t, "STK-01/S4 to destroy", s.take(t, owner, out(1, 1, 5)), "[{sale.sale_line:1 1 5}]")
+	equal(t, "STK-01/S4 to destroy", s.take(t, owner, out(1, 1, 6)), "[{sale.sale_line:1 1 5}] short [{sale.sale_line:1 1}]")
 	equal(t, "STK-01/S4 to destroy", has(t, pool), "1 to_destroy 3, 2 to_destroy 5")
 }
 
@@ -230,13 +258,8 @@ func TestMove(t *testing.T) {
 		{"STK-02/S6 a return that takes", move(8, Return, Quarantined, Sellable, 1), "stock: return cannot move from quarantined to sellable", "1 sellable 1, 1 quarantined 8"},
 		{"STK-02/S6 kept apart from nowhere", move(8, QuarantineIn, "", Quarantined, 1), "stock: quarantine_in cannot move from  to quarantined", "1 sellable 1, 1 quarantined 8"},
 		{"STK-02/S6 a sale has Take", move(8, sold, Sellable, "", 1), "stock: sale cannot move from sellable to ", "1 sellable 1, 1 quarantined 8"},
-		{"STK-01/S4", Movement{}, "", "1 sellable 1, 1 quarantined 8"},
 	} {
-		if one.move.Ref != "" {
-			equal(t, one.scenario, s.move(t, owner, one.move), one.want)
-		} else {
-			equal(t, one.scenario, s.take(t, owner, out(9, 1, 2)), "short [{sale.sale_line:9 1}]")
-		}
+		equal(t, one.scenario, s.move(t, owner, one.move), one.want)
 		equal(t, one.scenario+" STK-02/S1", has(t, pool), one.left)
 	}
 	none, silent := move(8, Return, "", Sellable, 1), move(8, Return, "", Sellable, 1)
@@ -245,6 +268,7 @@ func TestMove(t *testing.T) {
 	equal(t, "STK-02/S6 without a reason", s.move(t, owner, silent), "23514 stock_movement_why")
 	equal(t, "STK-02/S6 two that take too much together", s.move(t, owner, move(8, Void, Sellable, "", 1), move(9, QuarantineIn, Sellable, Quarantined, 1)), "short [{sale.made_up:9 1}]")
 	equal(t, "STK-02/S6 nothing of them is left", has(t, pool), "1 sellable 1, 1 quarantined 8")
+	equal(t, "STK-01/S4 kept apart", s.take(t, owner, out(9, 1, 2))+has(t, pool), "[{sale.sale_line:9 1 1}] short [{sale.sale_line:9 1}]1 quarantined 8")
 }
 
 func TestSentAgain(t *testing.T) {
@@ -299,7 +323,7 @@ func TestDatabaseKeepsTheSum(t *testing.T) {
 		{"STK-02/S3", add + "'sellable', 'sale', 'sale.sale_line:1', -4)", "23514 stock_balance_not_negative"},
 		{"STK-02/S3", add + "'quarantined', 'sale', 'sale.sale_line:1', -1)", "23514 stock_balance_not_negative"},
 		{"STK-02/S3", add + "'sellable', 'sale', 'sale.sale_line:1', 1)", "23514 stock_movement_direction"},
-		{"STK-02/S5", add + "'sellable', 'receive', 'purchase.goods_receipt_line:1', 3)", "23505 stock_movement_shop_id_ref_type_lot_id_status_key"},
+		{"STK-02/S5", add + "'sellable', 'sale', 'sale.sale_line:1', -1), (1, 'sellable', 'sale', 'sale.sale_line:1', -1)", "23505 stock_movement_shop_id_ref_type_lot_id_status_key"},
 	} {
 		err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
 			_, err := tx.Exec(ctx, one.sql)
@@ -315,7 +339,7 @@ func TestCallerFails(t *testing.T) {
 	s.stocked(t, in(1, 1, 3, nil))
 	failed := errors.New("the bill")
 	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
-		if taken, err := s.Take(ctx, tx, []Sale{out(1, 1, 2)}); err != nil || len(taken) != 1 {
+		if taken, err := s.Take(ctx, tx, time.Now(), []Sale{out(1, 1, 2)}); err != nil || len(taken[0].Lots) != 1 {
 			t.Errorf("STK-02/S7 %v %v", taken, err)
 		}
 		return failed
@@ -326,7 +350,7 @@ func TestCallerFails(t *testing.T) {
 func TestOtherShop(t *testing.T) {
 	s, pool := setup(t)
 	s.stocked(t, in(1, 1, 3, nil))
-	equal(t, "STK-01/S9", s.take(t, branch, out(1, 1, 1)), "short [{sale.sale_line:1 1}]")
+	equal(t, "STK-01/S9", s.take(t, branch, out(1, 1, 1)), "[] short [{sale.sale_line:1 1}]")
 	equal(t, "STK-01/S9", s.move(t, branch, Movement{Ref: "sale.made_up:1", Type: Void, Lot: 1, From: Sellable, Qty: 1, Reason: "สมมติ"}), "problem: lot_not_found")
 	if err := s.db.Write(t.Context(), branch, func(ctx context.Context, tx *db.Tx) error {
 		var seen int
@@ -359,11 +383,11 @@ func TestFourAtOnce(t *testing.T) {
 		all.Go(func() { answers[i] = s.take(t, owner, out(i+1, 1, 3)) })
 	}
 	soon.Ended(t, "four sales", all.Wait)
-	short := slices.DeleteFunc(slices.Clone(answers), func(a string) bool { return !strings.HasPrefix(a, "short ") })
+	short := slices.DeleteFunc(slices.Clone(answers), func(a string) bool { return !strings.Contains(a, "] short [") })
 	if len(short) != 1 || !strings.HasSuffix(short[0], " 2}]") {
 		t.Errorf("STK-02/S4 one of four lacks 2: %q", answers)
 	}
-	equal(t, "STK-02/S4", has(t, pool), "2 sellable 1")
+	equal(t, "STK-02/S4", has(t, pool), "")
 }
 
 func TestTheSameAtOnce(t *testing.T) {

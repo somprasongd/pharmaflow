@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -20,22 +21,28 @@ import (
 type lotCases struct {
 	About  []string
 	Groups []struct {
-		Name string
-		Lots []struct {
-			Lot, Product           string
-			ExpiresInDays          any // a whole number, or unknown
-			Sellable               *int32
-			Quarantined, ToDestroy int32
-		}
+		Name  string
+		Lots  []lotCase
 		Bills []struct {
 			Name  string
 			Lines []struct {
 				Product  string
 				Quantity int32
+				Picked   []struct {
+					Lot      string
+					Quantity int32
+				}
 			}
 			Want []string
 		}
 	}
+}
+
+type lotCase struct {
+	Lot, Product           string
+	ExpiresInDays          any // a whole number, or unknown
+	Sellable               *int32
+	Quarantined, ToDestroy int32
 }
 
 // readLotCases refuses a field that this side does not know, and one that is missing: it would be left out of the test in
@@ -67,6 +74,13 @@ func readLotCases(file []byte) (all lotCases, err error) {
 			for _, l := range b.Lines {
 				if l.Product == "" || l.Quantity <= 0 {
 					return all, errors.New("a line without a product or a quantity")
+				} else if l.Picked != nil && len(l.Picked) == 0 {
+					return all, errors.New("a line that names no lots")
+				}
+				for _, p := range l.Picked {
+					if !slices.ContainsFunc(g.Lots, func(one lotCase) bool { return one.Lot == p.Lot }) || p.Quantity <= 0 {
+						return all, errors.New("a line that names a lot that is not there, or no quantity")
+					}
 				}
 			}
 		}
@@ -86,7 +100,7 @@ func TestLotCasesThatTheTerminalHasToo(t *testing.T) {
 	s, pool := setup(t)
 	ref := 0
 	for _, g := range all.Groups {
-		products, names := map[string]int64{}, map[int64]string{}
+		products, numbers, names := map[string]int64{}, map[string]int64{}, map[int64]string{}
 		product := func(name string) int64 {
 			if products[name] == 0 {
 				var id int64
@@ -107,7 +121,7 @@ func TestLotCasesThatTheTerminalHasToo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			names[lots[0].Lot] = l.Lot
+			numbers[l.Lot], names[lots[0].Lot] = lots[0].Lot, l.Lot
 			for status, qty := range map[Status]int32{Quarantined: l.Quarantined, ToDestroy: l.ToDestroy} {
 				if qty == 0 {
 					continue
@@ -122,7 +136,11 @@ func TestLotCasesThatTheTerminalHasToo(t *testing.T) {
 		for _, b := range g.Bills {
 			sales := []Sale{}
 			for i, l := range b.Lines {
-				sales = append(sales, out(i+1, product(l.Product), l.Quantity))
+				sale := out(i+1, product(l.Product), l.Quantity)
+				for _, p := range l.Picked {
+					sale.Picked = append(sale.Picked, Picked{numbers[p.Lot], p.Quantity})
+				}
+				sales = append(sales, sale)
 			}
 			if got := s.wouldTake(t, sales, names); !slices.Equal(got, b.Want) {
 				t.Errorf("POS-02/S25 %s: %s: %q, want %q", g.Name, b.Name, got, b.Want)
@@ -131,31 +149,30 @@ func TestLotCasesThatTheTerminalHasToo(t *testing.T) {
 	}
 }
 
-// wouldTake gives the answer to a bill in the words of the file, and takes nothing.
+// wouldTake gives the answer to a bill in the words of the file, and takes nothing. The file is about a terminal before the
+// sale, which takes nothing when a line is short. Here the sale is over, so the lines that are not short got their goods.
 func (s *Service) wouldTake(t *testing.T, sales []Sale, names map[int64]string) []string {
 	t.Helper()
 	undo := errors.New("only asked")
 	got := make([]string, len(sales))
-	add := func(ref, what string) {
-		i := slices.IndexFunc(sales, func(one Sale) bool { return one.Ref == ref })
-		got[i] = strings.TrimPrefix(got[i]+", "+what, ", ")
-	}
 	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
-		taken, err := s.Take(ctx, tx, sales)
-		if short, ok := errors.AsType[*ShortError](err); ok {
-			for _, one := range short.Lines {
-				add(one.Ref, fmt.Sprint("short ", one.Missing))
-			}
-			for i := range got {
-				if got[i] == "" {
-					got[i] = "enough"
-				}
-			}
-		} else if err != nil {
+		taken, err := s.Take(ctx, tx, time.Now(), sales)
+		if err != nil {
 			return err
 		}
-		for _, one := range taken {
-			add(one.Ref, fmt.Sprint(names[one.Lot], " ", one.Qty))
+		isShort := slices.ContainsFunc(taken, func(one Taken) bool { return len(one.Backorders) > 0 })
+		for i, one := range taken {
+			lots := []string{}
+			for _, l := range one.Lots {
+				lots = append(lots, fmt.Sprint(names[l.Lot], " ", l.Qty))
+			}
+			if isShort {
+				lots = []string{"enough"}
+			}
+			for n, b := range one.Backorders {
+				lots = append(lots[:n], fmt.Sprint("short ", b.Qty))
+			}
+			got[i] = strings.Join(lots, ", ")
 		}
 		return undo
 	})
@@ -171,7 +188,8 @@ func TestLotCasesThatSayNothing(t *testing.T) {
 	if _, err := readLotCases([]byte(file(lot, bill))); err != nil {
 		t.Fatalf("POS-02/S25 %v", err)
 	}
-	for _, wrong := range []string{"", "{", "{}", `{"groups": []}`, `{"note": ""}`, `{"groups": [{"note": ""}]}`, file(lot, ""), file(lot, `{"lines": [], "want": []}`),
+	named := func(lots string) string { return file(lot, strings.Replace(bill, `1}`, `1, "picked": `+lots+`}`, 1)) }
+	for _, wrong := range []string{named("[]"), named(`[{"lot": "Z", "quantity": 1}]`), named(`[{"lot": "A"}]`), "", "{", "{}", `{"groups": []}`, `{"note": ""}`, `{"groups": [{"note": ""}]}`, file(lot, ""), file(lot, `{"lines": [], "want": []}`),
 		file(strings.Replace(lot, `1,`, `null,`, 1), bill), file(strings.Replace(lot, `1,`, `1.5,`, 1), bill), file(strings.Replace(lot, `"expiresInDays": 1, `, "", 1), bill), file(strings.Replace(lot, `, "sellable": 1`, "", 1), bill),
 		file(strings.Replace(lot, "sellable", "sold", 1), bill), file(lot, strings.Replace(bill, "quantity", "qty", 1)), file(lot, strings.Replace(bill, `, "quantity": 1`, "", 1)), file(lot, strings.Replace(bill, `"A 1"`, "", 1))} {
 		if _, err := readLotCases([]byte(wrong)); err == nil {

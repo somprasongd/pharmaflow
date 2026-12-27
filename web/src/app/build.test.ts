@@ -27,9 +27,18 @@ test('OFF-01/S1 the worker has every file of this build with its hash, and needs
     `sha256-${createHash('sha256').update(file.type === 'asset' ? file.source : file.code).digest('base64')}`,
   ] as const)
   expect(['.js', '.css', '.woff2', '.svg'].filter((kind) => !files.some(([path]) => path.endsWith(kind)))).toEqual([])
+  // src/sw.ts knows the type of these only.
+  expect(files.filter(([path]) => path !== '/' && !/\.(js|css|woff2?|svg)$/.test(path))).toEqual([])
   const listed = [...worker.code.matchAll(/["'`]?(\/[^"'`:{},]*)["'`]?:["'`](sha256-[^"'`]+)["'`]/g)].map(([, path, hash]) => [path, hash])
   expect(listed.toSorted()).toEqual(files.toSorted())
   expect([worker.imports, worker.dynamicImports, worker.exports]).toEqual([[], [], []])
+})
+
+test('OFF-01/S14 fonts and pictures have their own hash as name, so that the worker of another version knows them too', () => {
+  const files = output.filter((file) => file.fileName !== 'sw.js' && file.fileName !== 'index.html')
+  // The page loads its one script and its style sheet at once.
+  expect(files.filter((file) => file.type === 'chunk')).toHaveLength(1)
+  for (const file of files) if (file.type === 'asset' && !file.fileName.endsWith('.css')) expect(file.fileName).toContain(`-${createHash('sha256').update(file.source).digest('base64url')}.`)
 })
 
 test('ui/S12 the style sheet and the page that shops get load only their own files', () => {
