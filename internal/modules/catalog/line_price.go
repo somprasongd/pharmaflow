@@ -15,6 +15,7 @@ type ToPrice struct {
 	NamedLikeDrug   bool
 	InfantFormula   *bool // nil: nobody said, which is not no. No product says it yet
 	IsRetired       bool
+	IsChanged       bool    // somebody saved the product after that time, so the three first may have been others. No price here goes by it
 	Prices          []Price // those that hold then, of each kind the smallest MinQty first
 }
 

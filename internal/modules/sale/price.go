@@ -77,7 +77,13 @@ func priceBill(b Bill, is atSale) (out pricedBill) {
 	for i, normal := range catalog.PriceLines(is.units, bought, is.isMember, is.drugBulk) {
 		out.lines = append(out.lines, charge(b.Lines[i], normal, is))
 	}
-	if slices.ContainsFunc(out.lines, func(l pricedLine) bool { return l.total == nil }) {
+	return withDiscount(b, out.lines, is)
+}
+
+// withDiscount takes the discount of the bill off its lines. They may be a part of it, which was priced with all of it.
+func withDiscount(b Bill, lines []pricedLine, is atSale) (out pricedBill) {
+	out.lines = lines
+	if slices.ContainsFunc(lines, func(l pricedLine) bool { return l.total == nil }) {
 		out.why = lineUnknown
 		return out
 	}
@@ -119,6 +125,42 @@ func priceBill(b Bill, is atSale) (out pricedBill) {
 	}
 	out.total, out.asks = new(total-off), toApprove(out.lines, off, value, values, is)
 	return out
+}
+
+// told is what can be said of each line, and what somebody has to approve, of a bill that may have no total: what is wrong
+// with one line or with the discount does not hide the others, as toldOf in packages/rules/src/gates/money.ts has it.
+func told(b Bill, all pricedBill, is atSale) ([]pricedLine, []ask) {
+	if all.total != nil {
+		return all.lines, all.asks
+	}
+	if d := b.Discount; all.why != lineUnknown || d != nil && d.Share == nil { // a share is the same for any of the lines, and an amount is for all of them
+		b.Discount = nil
+	}
+	if all.lines == nil { // the discount is none
+		all.lines = priceBill(b, is).lines
+	}
+	part, lines, which := b, []pricedLine{}, []int{}
+	part.Lines = nil
+	for i, l := range all.lines {
+		if l.total != nil {
+			part.Lines, lines, which = append(part.Lines, b.Lines[i]), append(lines, l), append(which, i)
+		}
+	}
+	some := withDiscount(part, lines, is)
+	if some.total == nil { // too much for these lines, and perhaps not for all
+		part.Discount = nil
+		some = withDiscount(part, lines, is)
+	}
+	out, asks := slices.Clone(all.lines), []ask{}
+	for n, i := range which {
+		out[i] = some.lines[n]
+	}
+	for _, a := range some.asks {
+		if a.line > 0 { // nobody knows what the whole bill is
+			asks = append(asks, ask{which[a.line-1] + 1, a.why})
+		}
+	}
+	return out, asks
 }
 
 func isRight(d *Discount, ceiling *int32) bool {

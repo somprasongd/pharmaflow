@@ -28,7 +28,8 @@ const (
 // errNotKept: sent again it is refused again, until somebody has looked at what waits.
 var errNotKept = problem.New(problem.Conflict, "bill_not_kept", "เซิร์ฟเวอร์รับบิลนี้ไว้ไม่ได้ บิลยังอยู่ในเครื่องนี้เท่านั้น อย่าล้างข้อมูลของเครื่อง และแจ้งผู้ดูแลร้าน")
 
-// Sent is SentBill in openapi.yaml. It has no cost, no lot and nothing of a bill: the device may be locked.
+// Sent is SentBill in openapi.yaml. It has no cost, no lot and nothing of a bill: the device may be locked. Checks leaves
+// out BelowCost, which would say something about costs.
 type Sent struct {
 	Result string `json:"result"`
 	Bill   *int64 `json:"billId"`
