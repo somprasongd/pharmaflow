@@ -150,7 +150,7 @@ type BillSeriesAsked struct {
 	// Held The series that the store has. Null: none yet. The server may have forgotten it
 	Held *string `json:"held"`
 
-	// Store The store made it once, and keeps it where its bills and its last number are, so that all of them are lost together. Never another device's: the same one from there is another store
+	// Store The store made it once, and keeps it where its bills and its last number are, so that all of them are lost together. It never makes the same one again. Never another device's: the same one from there is another store
 	Store openapi_types.UUID `json:"store"`
 }
 
@@ -186,7 +186,7 @@ type DrugData struct {
 	Products []ProductDrugs `json:"products"`
 }
 
-// DrugSet No page asks for it yet (issue 340)
+// DrugSet defines model for DrugSet.
 type DrugSet struct {
 	// CentralVersion The newest release of the central data, for a bill to say what it was checked with. A release may change nothing in data, so it says nothing about version
 	CentralVersion int32 `json:"centralVersion"`

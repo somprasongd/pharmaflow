@@ -105,7 +105,7 @@ func (s *Service) signIn(ctx context.Context, old string, f deviceForm) (token s
 		if err := audit.Do(ctx, tx, deviceSignedIn, ""); err != nil {
 			return err
 		}
-		device, err := chooseDevice(ctx, q, f, owner.staff, before.id)
+		device, err := chooseDevice(ctx, tx, f, owner.staff, before.id)
 		if err != nil {
 			return err
 		}
@@ -168,7 +168,8 @@ func endSession(ctx context.Context, tx *db.Tx, by, device, session int64) error
 }
 
 // chooseDevice finds or adds the device of the form, after LockDevices. Mine is the session of the browser that asks.
-func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner, mine int64) (int64, error) {
+func chooseDevice(ctx context.Context, tx *db.Tx, f deviceForm, owner, mine int64) (int64, error) {
+	q := orgdb.New(tx)
 	if f.device == nil {
 		if err := mayAdd(ctx, q, owner); err != nil {
 			return 0, err
@@ -177,7 +178,11 @@ func chooseDevice(ctx context.Context, q *orgdb.Queries, f deviceForm, owner, mi
 		if err != nil {
 			return 0, err
 		}
-		id, err := q.AddDevice(ctx, orgdb.AddDeviceParams{Code: deviceCode(n), Name: *f.name, By: owner})
+		point, err := db.PointOf(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		id, err := q.AddDevice(ctx, orgdb.AddDeviceParams{Code: deviceCode(n), Name: *f.name, By: owner, Epoch: point.Epoch})
 		if db.Violated(err) == "device_name_once" {
 			return 0, errDeviceSame
 		}

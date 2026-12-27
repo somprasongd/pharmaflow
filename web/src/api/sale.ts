@@ -109,7 +109,7 @@ export const getGetBillSeriesUrl = () => {
 }
 
 /**
- * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The same store always gets the same series, unless the server had forgotten it and gave it away since. A new store gets one that nobody had, and begins to count from 1, both the numbers and seq. A store that gets another one than it holds does the same, and sends the bills that it has with the series that they were made in. 409 series_used_up: this device got 10 in 24 hours.
+ * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The answer may be a series that the store does not hold, or one that it held before. So the store keeps the last number and the last seq of each series that it ever had, by shopId, deviceId and series, for as long as it keeps its key, also when the bills are gone. It goes on from those, and begins at 1 only in a series that it never made a bill in. When it cannot read them it makes a new key, asks with held null, and never uses the old key again. A bill is always sent with the series that it was made in. 409 series_used_up: this device got 10 in 24 hours.
  * @summary The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
  */
 export const getBillSeries = async (billSeriesAsked: BillSeriesAsked, options?: RequestInit): Promise<getBillSeriesResponse> => {
@@ -169,7 +169,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type GetBillSeriesMutationVariables = {data: BillSeriesAsked}
 
     /**
- * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The same store always gets the same series, unless the server had forgotten it and gave it away since. A new store gets one that nobody had, and begins to count from 1, both the numbers and seq. A store that gets another one than it holds does the same, and sends the bills that it has with the series that they were made in. 409 series_used_up: this device got 10 in 24 hours.
+ * A store asks before its first bill, after each time that somebody signed the browser in, and whenever epoch of the sale set is another one: then before it sends its bills again. The answer may be a series that the store does not hold, or one that it held before. So the store keeps the last number and the last seq of each series that it ever had, by shopId, deviceId and series, for as long as it keeps its key, also when the bills are gone. It goes on from those, and begins at 1 only in a series that it never made a bill in. When it cannot read them it makes a new key, asks with held null, and never uses the old key again. A bill is always sent with the series that it was made in. 409 series_used_up: this device got 10 in 24 hours.
  * @summary The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
  */
 export const useGetBillSeries = <TError = ProblemResponse,

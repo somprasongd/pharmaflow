@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -50,7 +51,7 @@ func (s shop) restored(t *testing.T, series string) {
 }
 
 func TestSeriesOfAStore(t *testing.T) {
-	s := setup(t)
+	s := empty(t)
 	for _, one := range []struct {
 		what  string
 		who   db.Actor
@@ -79,7 +80,7 @@ func TestSeriesOfAStore(t *testing.T) {
 		t.Error("OFF-01/S100 ", err)
 	}
 	s.run(t, "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1")
-	equal(t, "OFF-01/S101 revoked after the guard let it in", s.asks(t, till, 1, "A")+" "+s.asks(t, till, 9, ""), "signed_out signed_out")
+	equal(t, "OFF-01/S101 revoked after the guard let it in", s.asks(t, till, 1, "A")+" "+s.asks(t, till, 9, ""), "device_revoked device_revoked")
 	equal(t, "OFF-01/S101 nothing is written", s.rows(t, all), given)
 }
 
@@ -89,7 +90,7 @@ func TestSeriesAtOnce(t *testing.T) {
 		stores [2]byte
 		want   string
 	}{{"the same store", [2]byte{1, 1}, "A"}, {"two stores", [2]byte{1, 2}, "A, A2"}} {
-		s, answers := setup(t), make(chan string, 2)
+		s, answers := empty(t), make(chan string, 2)
 		if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
 			// What makes a series waits here, after it looked for one that is there already.
 			if _, err := tx.Exec(ctx, "insert into sale.bill_series (n, name, store) values (1, 'A', gen_random_uuid())"); err != nil {
@@ -137,9 +138,11 @@ func TestSeriesAfterARestore(t *testing.T) {
 		{"no name, with a zero", "(1, 'A')", nil, 5, "A02", "A12"},
 		{"no name, the first with its number", "(1, 'A')", nil, 5, "A1", "A12"},
 		{"no name, below", "(1, 'A')", nil, 5, "A-2", "A12"},
-		{"no name, very far", "(1, 'A')", nil, 5, "A10000", "A12"},
+		{"the farthest", "(1, 'A')", nil, 5, "A101", "A101"},
+		{"too far to be true", "(1, 'A')", nil, 5, "A102", "A12"},
+		{"no name, very far", "(1, 'A')", nil, 5, "A99999999999", "A12"},
 		{"no name, a store that has one", "(1, 'A')", nil, 1, "x", "A"},
-		{"a bill came with it", "(1, 'A')", func() { s.send(t, 1, event(1), "1", inSeries("A2")) }, 5, "A2", "A12"},
+		{"a bill came with it", "(1, 'A')", func() { s.sendIn(t, 1, event(1), "", "1", inSeries("A2")) }, 5, "A2", "A12"},
 		{"nobody could read what came with it", "(1, 'A')", func() { s.sendIn(t, 1, event(2), "A14", "1", "x") }, 5, "A14", "A15"},
 	} {
 		s.restored(t, one.known)
@@ -157,14 +160,35 @@ func TestSeriesAfterARestore(t *testing.T) {
 	equal(t, "OFF-01/S103 the next one", s.asks(t, till, 8, ""), "A14")
 	equal(t, "OFF-01/S102 OFF-01/S103 the one before comes back", s.asks(t, till, 5, "A3"), "A3")
 	equal(t, "OFF-01/S103 a new one after that", s.asks(t, till, 9, ""), "A15")
-	s.send(t, 1, event(1), "1", inSeries("A20"))
+	s.sendIn(t, 1, event(1), "", "1", inSeries("A20"))
 	equal(t, "OFF-01/S103 after one that is in a bill", s.asks(t, till, 10, ""), "A21")
 	s.sendIn(t, 1, event(2), "A30", "1", "x")
 	equal(t, "OFF-01/S103 after one that is in what nobody could read", s.asks(t, till, 11, ""), "A31")
+	s.sendIn(t, 1, event(3), "A9999", "2", "x")
+	s.sendIn(t, 1, event(4), "A๙๙", "3", inSeries("A9999"))
+	equal(t, "OFF-01/S103 after what cannot be true", s.asks(t, till, 12, ""), "A32")
+}
+
+// A copy of a database is what one that was restored is.
+func TestFirstSeriesAfterARestore(t *testing.T) {
+	d := dbtest.New(t)
+	of := func(d dbtest.DB) shop {
+		at := db.New(d.App)
+		return shop{New(at, stock.New(at)), at, d.Owner, d.App}
+	}
+	s := of(d)
+	s.run(t, people)
+	s.run(t, "update org.device set epoch = '"+s.set(t, till).Epoch+"' where code = 'A'")
+	copied := of(dbtest.Copy(t, d))
+	copied.run(t, "delete from org.device where code = 'B'; insert into org.device (shop_id, code, name, created_by, epoch) values (1, 'B', 'เครื่องใหม่', 1, '"+copied.set(t, till).Epoch+"')")
+	fresh := db.Actor{Shop: 1, Staff: 1, Device: 4}
+	equal(t, "OFF-01/S103 no series was in the backup", copied.asks(t, till, 1, "")+" "+copied.asks(t, till, 2, "")+" "+copied.asks(t, till, 3, "A")+" "+copied.asks(t, till, 4, ""), "A11 A12 A A13")
+	equal(t, "OFF-01/S103 a device that has the code of one that is lost", copied.asks(t, fresh, 1, ""), "B11")
+	equal(t, "OFF-01/S100 nothing was restored", s.asks(t, till, 1, "")+" "+s.asks(t, till, 2, ""), "A A2")
 }
 
 func TestTooManySeries(t *testing.T) {
-	s := setup(t)
+	s := empty(t)
 	for i := range mostSeries {
 		s.asks(t, till, byte(i+1), "")
 	}
@@ -181,6 +205,12 @@ func TestTooManySeries(t *testing.T) {
 	equal(t, "OFF-01/S104 and only one", s.asks(t, till, 98, ""), "series_used_up")
 }
 
+// given makes all series older.
+func (s shop) given(t *testing.T, ago time.Duration) {
+	t.Helper()
+	s.run(t, fmt.Sprintf("alter table sale.bill_series disable trigger keep; update sale.bill_series set created_at = created_at - interval '%d seconds'; alter table sale.bill_series enable trigger keep", int(ago.Seconds())))
+}
+
 func inSeries(name string) string {
 	b := bill(1, soaps(1, 1000))
 	b.No = "RX-2569-12-" + name + "-000001"
@@ -189,10 +219,14 @@ func inSeries(name string) string {
 
 func TestBillsOfASeries(t *testing.T) {
 	s := setup(t)
+	s.run(t, "truncate sale.bill_series")
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
 	s.asks(t, till, 1, "")
 	s.asks(t, till, 2, "")
 	s.asks(t, second, 1, "")
+	s.given(t, 12*time.Hour)
+	s.asks(t, till, 3, "")   // now
+	s.asks(t, till, 4, "A9") // now, when the server had forgotten it
 	for i, one := range []struct {
 		what, series, no string
 		seq              int
@@ -212,8 +246,12 @@ func TestBillsOfASeries(t *testing.T) {
 		{"OFF-01/S106 no text", "A\x00\xff", "A", 1, time.Hour, "series_unknown, series_other"},
 		{"OFF-01/S106 the number is of another", "A", "A2", 6, time.Hour, "series_other"},
 		{"OFF-01/S106 it is no number", "A", "x-A", 7, time.Hour, "series_other"},
-		{"OFF-01/S106 it does not say one", "", "A2", 1, 7 * time.Hour, ""},
-		{"OFF-01/S106 nor this one", "", "A", 2, 6 * time.Hour, ""},
+		{"OFF-01/S106 it does not say one", "", "A2", 1, 7 * time.Hour, "series_missing"},
+		{"OFF-01/S106 nor this one", "", "A", 2, 6 * time.Hour, "series_missing"},
+		{"OFF-01/S107 sold before the series was given", "A3", "A3", 1, 6 * time.Minute, "sold_before_series"},
+		{"OFF-01/S107 a clock that is a little slow", "A3", "A3", 2, 4 * time.Minute, ""},
+		{"OFF-01/S107 the store says that it had it before", "A9", "A9", 7, 8 * time.Hour, "sold_before_series"},
+		{"OFF-01/S107 and goes on with it", "A9", "A9", 8, 0, ""},
 	} {
 		b := bill(1, soaps(1, 1000))
 		b.No, b.SoldAt = fmt.Sprintf("RX-2569-12-%s-%06d", one.no, i+1), time.Now().Add(-one.ago).Format(time.RFC3339)
@@ -222,5 +260,5 @@ func TestBillsOfASeries(t *testing.T) {
 		}
 		equal(t, one.what, s.rows(t, "select c.why from sale.sale_check c join sale.sale s on s.id = c.sale_id where c.why ~ '^(seq|series|sold)' and s.event_id = '"+event(i+1)+"' order by c.id"), one.want)
 	}
-	equal(t, "OFF-01/S106 the stock", s.rows(t, left), "1 85")
+	equal(t, "OFF-01/S106 the stock", s.rows(t, left), "1 81")
 }

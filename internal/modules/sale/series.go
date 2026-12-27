@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	mostSeries    = 10   // that one device gets in 24 hours
-	farthestHeld  = 9999 // a store may say that it holds this one of the device. The queries read as many digits
-	longestSeries = 20   // letters. The database has the same limit
+	mostSeries    = 10  // that one device gets in 24 hours
+	seriesReach   = 100 // a series so far past all that the server knows may be one that it gave and forgot. One that is farther is a mistake
+	longestSeries = 20  // letters. The database has the same limit
 )
 
 func (h handlers) GetBillSeries(ctx context.Context, r saleapi.GetBillSeriesRequestObject) (saleapi.GetBillSeriesResponseObject, error) {
@@ -40,6 +40,9 @@ func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held
 		if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 			return err
 		}
+		if err := org.MustNotBeRevoked(ctx, tx); err != nil { // it may have waited since somebody looked
+			return err
+		}
 		code, err := org.DeviceCode(ctx, tx)
 		if err != nil {
 			return err
@@ -48,7 +51,7 @@ func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held
 		if err != nil {
 			return err
 		}
-		if held != nil && slices.Contains(its, *held) {
+		if held != nil && slices.ContainsFunc(its, func(one saledb.SeriesOfStoreRow) bool { return one.Name == *held }) {
 			name = *held
 			return nil
 		}
@@ -56,15 +59,23 @@ func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held
 		if err != nil {
 			return err
 		}
+		if len(its) > 0 && its[0].Epoch != nil && *its[0].Epoch == point.Epoch { // it did not hear the answer. Nothing was forgotten since
+			name = its[0].Name
+			return nil
+		}
+		isRestored, err := org.HasDevicesFromBefore(ctx, tx, point)
+		if err != nil {
+			return err
+		}
 		n := heldOf(code, held)
-		room, err := q.RoomForSeries(ctx, saledb.RoomForSeriesParams{Shop: who.Shop, Device: who.Device, Code: code, Epoch: point.Epoch, Held: n, Most: mostSeries})
+		room, err := q.RoomForSeries(ctx, saledb.RoomForSeriesParams{Shop: who.Shop, Device: who.Device, Code: code, Epoch: point.Epoch, IsRestored: isRestored, Reach: seriesReach, Held: n, Most: mostSeries})
 		if err != nil {
 			return err
 		}
 		add := saledb.AddSeriesParams{N: n, Store: id}
 		if n == 0 || room.IsUsed {
 			if len(its) > 0 {
-				name = its[0]
+				name = its[0].Name
 				return nil
 			}
 			add.N, add.Epoch = room.Next, &point.Epoch
@@ -91,7 +102,7 @@ func heldOf(code string, held *string) int32 {
 		return 1
 	}
 	n, err := strconv.ParseInt(digits, 10, 32)
-	if !isOurs || err != nil || n < 2 || n > farthestHeld || strconv.FormatInt(n, 10) != digits {
+	if !isOurs || err != nil || n < 2 || strconv.FormatInt(n, 10) != digits {
 		return 0
 	}
 	return int32(n)

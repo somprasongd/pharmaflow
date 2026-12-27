@@ -26,10 +26,13 @@ grant select, insert (n, name, store, epoch) on sale.bill_series to pharmaflow_a
 alter table sale.sale_sent add column series text check (char_length(series) <= 20); -- as the device said, also one that is not in bill_series. Null: it did not say one
 grant insert (series) on sale.sale_sent to pharmaflow_app;
 drop index sale.sale_sent_shop_id_device_id_device_seq_idx;
+drop index sale.sale_sent_kept_once;
+create unique index sale_sent_kept_once on sale.sale_sent (shop_id, device_id, event_id, series, device_seq, why, sha256(body)) nulls not distinct where body is not null;
 create index sale_sent_order on sale.sale_sent (shop_id, device_id, coalesce(series, ''), device_seq);
 
 -- +goose Down
-drop index sale.sale_sent_order;
+drop index sale.sale_sent_order, sale.sale_sent_kept_once;
 alter table sale.sale_sent drop column series;
 create index on sale.sale_sent (shop_id, device_id, device_seq);
+create unique index sale_sent_kept_once on sale.sale_sent (shop_id, device_id, event_id, device_seq, why, sha256(body)) nulls not distinct where body is not null;
 drop table sale.bill_series;

@@ -30,7 +30,7 @@ func body(b any) string {
 // send gives the whole answer as JSON, or the code of the refusal.
 func (s shop) send(t *testing.T, device int64, event, seq, body string) string {
 	t.Helper()
-	return s.sendIn(t, device, event, "", seq, body)
+	return s.sendIn(t, device, event, map[int64]string{1: "A", 2: "B"}[device], seq, body)
 }
 
 // sendIn says of which series the bill is.
@@ -208,6 +208,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 		want = append(want, fmt.Sprintf("1 %d %s %d", i+1, one.why, len(one.body)))
 	}
 	equal(t, "BIL-01/S16 all of it, once", s.rows(t, sent), strings.Join(want, ", "))
+	equal(t, "OFF-01/S105 the same of another series is kept too", s.sendIn(t, 1, event(1), "A2", "1", "")+s.rows(t, "select string_agg(series, ' ' order by id) from sale.sale_sent where device_seq = 1"), keptAnswer+"A A2")
 	equal(t, "BIL-01/S16 no bill", s.rows(t, "select count(*)::text from sale.sale"), "0")
 	equal(t, "BIL-01/S16 repaired, the same event is a bill", s.send(t, 1, event(1), "1", good), `{"result":"recorded","billId":1,"checks":0}`)
 	for _, sql := range []string{"update sale.sale_sent set why = 'x' where id = 1", "delete from sale.sale_sent"} {
@@ -280,5 +281,5 @@ func TestNumberInOrder(t *testing.T) {
 	}
 	equal(t, "BIL-01/S20 the reasons", s.rows(t, "select concat_ws(' ', sale_id, why) from sale.sale_check where why like 'seq%' order by id"), "3 seq_used, 4 seq_used, 5 seq_wrong, 6 seq_wrong, 7 seq_wrong, 8 seq_wrong, 9 seq_wrong, 10 seq_wrong")
 	equal(t, "BIL-01/S20 what is known of each", s.rows(t, "select coalesce(device_seq::text, '-') from sale.sale_sent order by id"), "2, 3, 4, 2, 3, -, -, -, -, -, -, 9007199254740991")
-	equal(t, "BIL-01/S20 the same number from another device", s.send(t, 2, event(20), "2", body(bill(1))), `{"result":"recorded","billId":12,"checks":1}`)
+	equal(t, "BIL-01/S20 the same number from another device", s.send(t, 2, event(20), "2", strings.Replace(body(bill(1)), "-A-", "-B-", 1)), `{"result":"recorded","billId":12,"checks":1}`)
 }

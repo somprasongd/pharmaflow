@@ -47,7 +47,7 @@ where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by
 insert into sale.sale_sent (series, device_seq, event_id, why, body) values (sqlc.narg(series), sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body)) on conflict do nothing;
 
 -- name: SentBefore :one
--- Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+-- Whether the device used its number in order for something else, and all of what
 -- came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 -- order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
 with near as not materialized (
@@ -56,8 +56,8 @@ with near as not materialized (
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))
 select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < sqlc.narg(seq)::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
   (select n.sold_at from near n where n.device_seq > sqlc.narg(seq)::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
-  s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
-  exists (select from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text) as is_series_known,
+  exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text)::timestamptz as series_given,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 
@@ -69,19 +69,24 @@ select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop):
 
 -- name: SeriesOfStore :many
 -- The one that it got last comes first.
-select g.name from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device) and g.store = sqlc.arg(store) order by g.id desc;
+select g.name, g.epoch from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device) and g.store = sqlc.arg(store) order by g.id desc;
 
 -- name: RoomForSeries :one
--- After LockDevice. is_used: somebody has the series held, or a bill came with it. next: after all of those. What the server gave between a
--- backup and the day that it was restored is lost, so next is also 10 past what it knew then. hours: until fewer than most are from the last
--- day, or 0. Code has only letters.
-with used as (
+-- After LockDevice. is_used: somebody has the series held, or a bill came with it, or it is over reach past all that the server gave, so it did
+-- not give it. next: after all of those. What the server gave between a backup and the day that it was restored is lost, so next is also 10
+-- past what it knew then. hours: until fewer than most are from the last day, or 0. Code has only letters.
+with given as (
   select g.n, g.epoch is distinct from sqlc.arg(epoch)::text as is_before from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device)
+  union all select 0, sqlc.arg(is_restored)::boolean),
+far as (select max(n) + sqlc.arg(reach)::integer as n from given),
+used as (
+  select n, is_before from given
   union all select greatest(nullif(b.n, '')::integer, 1), false from (
-    select substring(s.bill_no from '^RX-\d{4}-\d\d-' || sqlc.arg(code)::text || '(\d{0,4})-') as n from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.device_id = sqlc.arg(device)
-    union all select substring(t.series from '^' || sqlc.arg(code)::text || '(\d{0,4})$') from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)) b where b.n is not null)
-select exists (select from used where n = sqlc.arg(held)::integer) as is_used,
-  (select 1 + coalesce(greatest(max(n), max(n) filter (where is_before) + 10), 0) from used)::integer as next,
+    select substring(s.bill_no from '^RX-[0-9]{4}-[0-9]{2}-' || sqlc.arg(code)::text || '([0-9]{0,4})-') as n from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.device_id = sqlc.arg(device)
+    union all select substring(t.series from '^' || sqlc.arg(code)::text || '([0-9]{0,4})$') from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)) b
+  where b.n is not null and greatest(nullif(b.n, '')::integer, 1) <= (select n from far))
+select (exists (select from used where n = sqlc.arg(held)::integer) or sqlc.arg(held)::integer > (select n from far))::boolean as is_used,
+  (select 1 + greatest(max(n), max(n) filter (where is_before) + 10) from used)::integer as next,
   coalesce((select ceil(extract(epoch from g.created_at + interval '24 hours' - now()) / 3600) from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device)
     and g.created_at > now() - interval '24 hours' order by g.created_at desc offset sqlc.arg(most)::integer - 1 limit 1), 0)::integer as hours;
 
