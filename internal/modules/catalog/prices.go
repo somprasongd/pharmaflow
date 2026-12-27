@@ -236,37 +236,26 @@ func versionOf(all []catalogdb.LastPricesRow, unit int64) int64 {
 	return 0
 }
 
-// soldLine is so many of one unit.
-type soldLine struct {
-	unit     int64
-	quantity int32
-}
-
-// linePrice is what a line costs before any discount. satang for each per of the unit is what the shop set, and from says
-// whether that is a price for all (retail), for whoever buys more (quantity) or for a member.
-type linePrice struct {
-	total, satang int64
-	per           int32
-	from          string
-}
-
-const (
-	fromRetail   = "retail"
-	fromQuantity = "quantity"
-	fromMember   = "member"
-)
-
-// pricesOf says what each line costs in the shop of the transaction at a time: the least of what the buyer may have
-// (docs/design/02-flows-rules.md section 2). It is the only place on the server with this rule. The terminal has
-// it in packages/rules, and test/cases/line-price.json holds for both. nil: the price is not known, which is not 0. Prices begin by the clock of the database, so for now ask catalogdb.Clock. Whether a
-// drug may have a price by quantity is what the shop says now, not at that time. No topic lets members pay less for a drug,
-// so they do not.
-func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMember bool, lines []soldLine) ([]*linePrice, error) {
-	q, when, ids := catalogdb.New(r), pgtype.Timestamptz{Time: at, Valid: true}, make([]int64, len(lines))
+// pricesOf says what the lines of a bill cost in the shop of the transaction at a time. Prices begin by the clock of the
+// database, so for now ask catalogdb.Clock. Whether a drug may have a price by quantity is what the shop says now, not at
+// that time.
+func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMember bool, lines []Bought) ([]LinePrice, error) {
+	ids := make([]int64, len(lines))
 	for i, l := range lines {
-		ids[i] = l.unit
+		ids[i] = l.Unit
 	}
-	inUse, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: when})
+	units, err := unitsToPrice(ctx, r, at, ids)
+	if err != nil {
+		return nil, err
+	}
+	bulk, err := org.IsOpen(ctx, r, org.DrugBulkPrice)
+	return PriceLines(units, lines, isMember, bulk), err
+}
+
+// unitsToPrice asks the database as often for one unit as for a thousand. One that is not there has no entry.
+func unitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (map[int64]ToPrice, error) {
+	q, when := catalogdb.New(r), pgtype.Timestamptz{Time: at, Valid: true}
+	units, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Units: ids, At: when})
 	if err != nil {
 		return nil, err
 	}
@@ -274,51 +263,20 @@ func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMem
 	if err != nil {
 		return nil, err
 	}
-	bulk, err := org.IsOpen(ctx, r, org.DrugBulkPrice)
-	if err != nil {
-		return nil, err
+	of, all := map[int64][]Price{}, make(map[int64]ToPrice, len(units))
+	for _, p := range prices(rows).at(at) {
+		of[p.ProductUnitID] = append(of[p.ProductUnitID], Price{ForMember: p.PriceType == string(catalogapi.PriceMember), MinQty: p.MinQty, Satang: *p.PriceSatang, IsTotal: p.IsTotal})
 	}
-	now, out := prices(rows).at(at), make([]*linePrice, len(lines))
-	for i, l := range lines {
-		of := slices.IndexFunc(inUse, func(u catalogdb.PricedUnitsRow) bool { return u.ID == l.unit })
-		if of < 0 {
-			continue
-		}
-		usesMember, usesQuantity := usedPrices(inUse[of], bulk)
-		out[i] = now.cheapest(l, isMember && usesMember, usesQuantity)
+	for _, u := range units {
+		one := toPrice(u)
+		one.Prices = of[u.ID]
+		all[u.ID] = one
 	}
-	return out, nil
+	return all, nil
 }
 
-// usedPrices says which prices besides the retail one a unit is sold for. bulk: the shop opened org.DrugBulkPrice.
-func usedPrices(u catalogdb.PricedUnitsRow, bulk bool) (member, quantity bool) {
-	return !u.AsDrug, !u.AsDrug || bulk
-}
-
-// cheapest is nil when the unit has no price that this buyer may have.
-func (all prices) cheapest(l soldLine, asMember, byQuantity bool) (best *linePrice) {
-	for _, from := range []string{fromRetail, fromMember, fromQuantity} { // of two that are the same the first
-		for _, p := range all {
-			is := p.PriceType
-			if is == fromRetail && p.MinQty > 1 {
-				is = fromQuantity
-			}
-			if is != from || p.ProductUnitID != l.unit || l.quantity < p.MinQty || is == fromMember && !asMember || is == fromQuantity && !byQuantity {
-				continue
-			}
-			one := linePrice{satang: *p.PriceSatang, per: 1, from: from}
-			if p.IsTotal {
-				one.per = p.MinQty
-			}
-			if best != nil && one.satang*int64(best.per) >= best.satang*int64(one.per) {
-				continue
-			}
-			// Rounded once, for the whole line. So 3 for 100 baht are 100 baht, and 4 are 133.33.
-			one.total = (2*one.satang*int64(l.quantity) + int64(one.per)) / (2 * int64(one.per))
-			best = &one
-		}
-	}
-	return best
+func toPrice(u catalogdb.PricedUnitsRow) ToPrice {
+	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired}
 }
 
 // Retail is what the shop asks everybody for one of a unit.
@@ -437,7 +395,7 @@ func (s *Service) productPrices(ctx context.Context, who db.Actor, product int64
 			return err
 		}
 		// Its units are all of one product, and never none.
-		out.UsesMember, out.UsesQuantity = usedPrices(priced[0], bulk)
+		out.UsesMember, out.UsesQuantity = toPrice(priced[0]).uses(bulk)
 		later := slices.DeleteFunc(slices.Clone(rows), func(p catalogdb.PricesFromRow) bool { return p.IsCancelled || !p.StartsAt.Time.After(now.Time) })
 		shown := func(unit int64, all prices) ([]catalogapi.ProductPrice, error) {
 			list := []catalogapi.ProductPrice{}

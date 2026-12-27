@@ -142,7 +142,7 @@ func (s *Service) findBarcode(ctx context.Context, who db.Actor, typed string) (
 		if err != nil {
 			return err
 		}
-		price, err := s.pricesOf(ctx, r, now.Time, false, []soldLine{{row.UnitID, 1}})
+		price, err := s.pricesOf(ctx, r, now.Time, false, []Bought{{row.UnitID, 1}})
 		if err != nil {
 			return err
 		}
@@ -150,9 +150,7 @@ func (s *Service) findBarcode(ctx context.Context, who db.Actor, typed string) (
 		out = catalogapi.BarcodeFound{UnitId: row.UnitID, Unit: row.Unit, Factor: row.Factor, IsConfirmed: row.IsConfirmed, CanSell: sells && row.IsConfirmed,
 			Product: catalogapi.ProductToSell{Id: row.ProductID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, Kind: row.Kind,
 				LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace, CanSell: sells, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked}}
-		if price[0] != nil {
-			out.PriceSatang = &price[0].total
-		}
+		out.PriceSatang = price[0].Total
 		return nil
 	})
 	return out, err

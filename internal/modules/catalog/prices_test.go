@@ -62,9 +62,9 @@ func costs(t *testing.T, s *Service, who db.Actor, unit int64, quantity int32, i
 	t.Helper()
 	got := "unknown"
 	if err := s.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) error {
-		all, err := s.pricesOf(ctx, r, at, isMember, []soldLine{{unit, quantity}})
-		if err == nil && all[0] != nil {
-			got = fmt.Sprint(all[0].total, " ", all[0].from)
+		all, err := s.pricesOf(ctx, r, at, isMember, []Bought{{unit, quantity}})
+		if err == nil && all[0].Total != nil {
+			got = fmt.Sprint(*all[0].Total, " ", all[0].From)
 		}
 		return err
 	}); err != nil {
@@ -696,9 +696,9 @@ func TestPriceCasesThatTheTerminalHasToo(t *testing.T) {
 			}
 			got := "unknown"
 			if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
-				is, err := s.pricesOf(ctx, r, at, l.IsMember, []soldLine{{unit, *l.Quantity}})
-				if err == nil && is[0] != nil {
-					got = fmt.Sprintf("%d %s, %d for %d", is[0].total, is[0].from, is[0].satang, is[0].per)
+				is, err := s.pricesOf(ctx, r, at, l.IsMember, []Bought{{unit, *l.Quantity}})
+				if err == nil && is[0].Total != nil {
+					got = fmt.Sprintf("%d %s, %d for %d", *is[0].Total, is[0].From, is[0].Satang, is[0].Per)
 				}
 				return err
 			}); err != nil {
