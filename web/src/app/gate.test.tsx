@@ -35,7 +35,12 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
-const settle = () => act(async () => { await new Promise((ready) => setTimeout(ready, 20)) })
+/** A full pad that does not say that it checks has not sent the PIN yet: it waits to see whether a scanner typed it. */
+const isUnsent = () => !!document.querySelector('[aria-label="ใส่แล้ว 6 หลัก"]') && !document.body.textContent?.includes('กำลังตรวจ…')
+const settle = async () => {
+  do await act(async () => { await new Promise((ready) => setTimeout(ready, 20)) })
+  while (isUnsent())
+}
 const title = () => document.querySelector('h1')?.textContent
 /** An answer that comes when the test says so. */
 function later() {
@@ -413,6 +418,17 @@ test('SYS-03/S52 a PIN without an answer locks when nobody can say who is there'
   for (const digit of '804026') await press(digit)
   await settle()
   expect([title(), count('/api/device/lock')]).toEqual(['ใครใช้เครื่องนี้', 1])
+})
+
+test('SYS-03/S79 a lock just after the last digit comes before the PIN is sent, so it is never sent', async () => {
+  await open(locked)
+  await push('สมมติ หนึ่ง')
+  for (const digit of '804026') await press(digit)
+  expect(isUnsent()).toBe(true)
+  await otherTab(owed, '1')
+  expect(title()).not.toBe('สมมติ หนึ่ง')
+  await act(async () => { await new Promise((ready) => setTimeout(ready, 150)) })
+  expect(count('/api/device/unlock')).toBe(0)
 })
 
 test('SYS-03/S60 the PIN is changed from the menu of the person, who goes on working', async () => {

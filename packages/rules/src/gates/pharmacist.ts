@@ -2,7 +2,7 @@
 import { dayNumber, isDay } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import { linesOf, mayBeControlled } from './kind'
-import { say, type Finding, type Post, type SaleBill, type SaleFacts } from './sale'
+import { say, type DutyFacts, type Finding, type Post, type SaleBill, type SaleFacts } from './sale'
 
 const halfHour = 30 * 60_000
 
@@ -16,7 +16,7 @@ function holds(post: Post, today: string) {
 }
 
 /** May hand over such drugs here and now: a pharmacist, on duty on this device, in charge of this shop or standing in. */
-export function isPharmacistHere(id: number, { staff, onDuty, posts, today }: SaleFacts) {
+export function isPharmacistHere(id: number, { staff, onDuty, posts, today }: DutyFacts) {
   return mayDo(id, staff, 'mayDispense') && Array.isArray(onDuty) && onDuty.includes(id) && Array.isArray(posts) && posts.some((p: Post) => holds(p, today) && p.staffId === id)
 }
 

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { ShopToSignIn } from '@/api/api.gen.schemas'
 import { signInDevice } from '@/api/org'
+import { Refused, useAttempt, wrongWith } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { AccountFields } from './account-fields'
-import { Refused, useAttempt, wrongWith } from './attempt'
 
 const NEW = 'new'
 const nothing = { shopId: '', device: '', newDevice: '', takeOver: false }

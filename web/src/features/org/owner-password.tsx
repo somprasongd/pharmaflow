@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { changeOwnerPassword } from '@/api/org'
+import { inTime, Refused, useAttempt, wrongWith } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { AccountFields } from './account-fields'
-import { inTime, Refused, useAttempt, wrongWith } from './attempt'
 
 /** The end of an address that opens the page here. */
 export const passwordHash = '#owner-password'
