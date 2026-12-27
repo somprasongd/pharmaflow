@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseDiff, weakened } from './guard.mjs'
 import { repo } from './gate-repo.mjs'
-import { goPackages, impact, importsOf, namedInGo, readGoPackages } from './impact.mjs'
+import { goPackages, impact, importsOf, namedInGo, readGoPackages, readWebCases } from './impact.mjs'
 import { forbiddenFiles, licensedOrPersonal, namePattern } from './publish.mjs'
 import { root } from './run.mjs'
 import { checkScenarios } from './scenarios.mjs'
@@ -89,6 +89,29 @@ test('gate/S51 the packages are read from the code of this repo, for both system
   assert.deepEqual([['internal/a/a.go'], ['internal/c/c.go'], ['docs/a.md'], ['docs/b.md']].map((f) => goPackages(f, packages)), [['internal/a', 'internal/all', 'internal/b'], ['internal/all', 'internal/b', 'internal/c'], ['internal/all', 'internal/b'], ['internal/all']])
   assert.deepEqual([...packages.get('internal/b').names], ['docs/a.md'], 'a wrong name that a test tries out is no file')
   assert.deepEqual(['docs/a.md', 'docs/b.md'].map(namedInGo(new Map([['internal/b', packages.get('internal/b')]]))), [true, false])
+})
+
+test('gate/S57 a case that only a test of the web or of the sale rules reads runs no Go test', (t) => {
+  const r = repo(t)
+  const go = (dir, name, code) => r.write(`internal/${dir}/${name}.go`, `package ${dir}\n\n${code}\n`)
+  const goOf = (...files) => goPackages(files, readGoPackages(r.root), readWebCases(r.root))
+  for (const name of ['web', 'rules', 'both', 'nobody', 'said', 'typed', 'code']) r.write(`test/cases/${name}.json`, '{}')
+  r.write('web/src/a/a.test.tsx', "import file from '../../../test/cases/web.json'\n")
+  r.write('web/src/a/a.ts', "import file from '../../../test/cases/code.json'\n")
+  r.write('packages/rules/src/b.test.ts', ['rules', 'both', 'gone'].map((n) => `import ${n} from '../../../test/cases/${n}.json'\n`).join('') + "// import a from '../../../test/cases/said.json'\nimport type b from '../../../test/cases/typed.json'\n")
+  go('a', 'a', '// a reads test/cases/web.json in "test/cases"\nconst address, why = "http://a", "no cases" /* "cases/" */')
+  go('b', 'b_test', 'const file = "../../test/cases/both.json"')
+  assert.deepEqual(goOf('test/cases/web.json', 'test/cases/rules.json', 'web/src/a/a.ts', 'test/scenarios/POS-02.md'), [])
+  assert.deepEqual(goOf('test/cases/web.json', 'internal/a/a.go'), ['internal/a'], 'what else changed counts as before')
+  assert.deepEqual(goOf('test/cases/web.json', 'test/cases/both.json'), ['internal/b'], 'a test in Go names it')
+  for (const f of ['nobody', 'said', 'typed', 'code', 'gone']) assert.equal(goOf('test/cases/web.json', `test/cases/${f}.json`), 'all', f)
+  assert.equal(goOf('test/cases/web.json', 'something/new.txt'), 'all')
+  go('all', 'all_test', 'const whole = "../.."')
+  assert.deepEqual(goOf('test/cases/web.json'), ['internal/all'])
+  for (const code of ['"../../test/cases/%s.json"', '`../../test/cases/*.json`', '"cases"', '"test/cases/" + name', '"../../test/" + name', '"../../test/cases/w" + "eb.json"', '"http://a", "test/cases"', '`..\\cases\\` + name', '"web.json"']) {
+    go('c', 'c', `var file = []any{${code}}`)
+    assert.equal(goOf('test/cases/web.json'), 'all', code)
+  }
 })
 
 test('gate/S2 a migration belongs to the module in its name', () => {

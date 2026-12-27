@@ -166,8 +166,9 @@ export const namedInGo = (packages) => (f) => [...packages.values()].some(({ nam
 /**
  * The Go packages whose tests can see the change, or 'all'. A test file is seen by its own package only. Other code is
  * seen by whatever calls it, directly or through others, and by the tests that use one of those.
+ * webCases: see readWebCases.
  */
-export function goPackages(changed, packages) {
+export function goPackages(changed, packages, webCases = new Set()) {
   const seen = new Set()
   const code = new Set()
   for (const f of changed) {
@@ -180,7 +181,7 @@ export function goPackages(changed, packages) {
     const own = isDoc(f) ? undefined : packageOf(f, packages)
     if (own && f.endsWith('_test.go')) seen.add(own)
     else if (own) code.add(own)
-    else if (![...packages.values()].some(({ names }) => [...names].some((n) => n !== '.' && isIn(n, f))) && !isDoc(f) && !isOrders(f) && !knownToOthers(f)) return 'all'
+    else if (![...packages.values()].some(({ names }) => [...names].some((n) => n !== '.' && isIn(n, f))) && !isDoc(f) && !isOrders(f) && !knownToOthers(f) && !webCases.has(f)) return 'all'
   }
   const reached = callersOf(code, new Map([...packages].map(([dir, p]) => [dir, [...p.code]])))
   for (const [dir, { tests }] of packages) if (reached.has(dir) || [...tests].some((p) => reached.has(p))) seen.add(dir)
@@ -189,6 +190,21 @@ export function goPackages(changed, packages) {
 }
 // Files at the root that say how to look at code, make it or write about it, and nothing that a Go test runs with.
 const knownToOthers = (f) => /^(\.golangci\.yml|\.gitleaks\.toml|sqlc\.yaml|package(-lock)?\.json|\.gitignore|\.gitattributes)$|^\.github\//.test(f)
+
+/**
+ * The files of test/cases/ that a test of the web or of the sale rules imports and that no code in Go may read. Go code
+ * that puts a name in that folder together, or has the name of the file outside a comment, may read it.
+ */
+export function readWebCases(root) {
+  const all = (pattern) => globSync(pattern, { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))
+  const text = (f) => readFileSync(`${root}/${f}`, 'utf8')
+  const imported = new Set(all('{web,packages/rules}/src/**/*.test.{ts,tsx}').flatMap((f) => importsOf(f, text(f))))
+  // Comments and single characters are matched too, so that a quote in them does not start a string.
+  const strings = all('{cmd,internal,db,web}/**/*.go').flatMap((f) => text(f).match(/`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g) ?? []).filter((s) => /^["`]/.test(s))
+  // The folder or the one above it, and not the whole name of one file in it.
+  if (strings.some((s) => /(^.|[/\\])cases([/\\]|.$)(?![\w-]+\.json.$)|\.\.[/\\]test[/\\]?.$/.test(s))) return new Set()
+  return new Set(all('test/cases/**/*.json').filter((f) => imported.has(f) && !strings.some((s) => s.includes(posix.basename(f)))))
+}
 
 export function readGoFiles(root) {
   const files = globSync('{cmd,internal,db,web,tools}/**/*.go', { cwd: root, exclude: ['**/node_modules'] }).map((f) => f.replaceAll('\\', '/'))

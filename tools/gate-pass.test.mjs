@@ -45,6 +45,16 @@ test('gate/S51 a document that a Go test names runs that test again after each c
   }
 })
 
+test('gate/S57 a new case that only the sale rules read runs the web tests and none in Go', async (t) => {
+  const r = repo(t)
+  r.write('test/cases/a.json', '{}\n')
+  r.write('packages/rules/src/a.test.ts', "import file from '../../../test/cases/a.json'\n")
+  const { calls } = await verified(r)
+  assert.deepEqual([calls.includes('goTests'), calls.includes('changed web tests: a.test.ts')], [false, true])
+  r.write('packages/rules/src/a.test.ts', "// '../../../test/cases/a.json'\n")
+  assert.ok((await verified(r)).calls.includes('goTests'), 'nobody reads it')
+})
+
 test('gate/S3 a change to the gate runs everything from the start', async (t) => {
   const r = repo(t)
   r.write('web/src/a.test.ts', '')
