@@ -174,6 +174,7 @@ var (
 			select 1, r.id, u.product_id, u.id, u.name, u.factor, 'made up', 1000, 1200, 'proposed', 1, 1 from purchase.goods_receipt r, (select * from catalog.product_unit order by id limit 1) u where r.status = 'draft';`,
 		49: `insert into purchase.goods_receipt_price_decision (shop_id, price_id, is_taken, reason, created_by) select 1, id, false, 'made up', 1 from purchase.goods_receipt_price;`,
 		50: `select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, mfg_date, exp_date, reason) select 1, id, 1, 'made up again', '2026-01-02', '2099-12-30', 'made up' from stock.lot;`,
+		51: `select set_config('pf.staff_id', '1', true); insert into purchase.goods_receipt_void (shop_id, receipt_id, reason) select 1, id, 'made up' from purchase.goods_receipt where status = 'confirmed';`,
 	}
 )
 

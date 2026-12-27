@@ -1775,12 +1775,16 @@ export const LicenseFilter = {
   FilterExpired: 'expired',
 } as const;
 
+/**
+ * voided: it was confirmed, and does not hold any more. Its goods are out of stock again
+ */
 export type GoodsReceiptStatus = typeof GoodsReceiptStatus[keyof typeof GoodsReceiptStatus];
 
 
 export const GoodsReceiptStatus = {
   ReceiptDraft: 'draft',
   ReceiptConfirmed: 'confirmed',
+  ReceiptVoided: 'voided',
 } as const;
 
 /**
@@ -2063,7 +2067,7 @@ export interface GoodsReceiptWarnings {
   /** Of the supplier. Anything but valid is a warning. Null: no supplier yet */
   license: LicenseStatus | null;
   isSupplierRetired: boolean;
-  /** Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first */
+  /** Every other receipt that this shop confirmed, and did not void, with the same bill number of the same supplier, the newest draft first */
   sameBills: GoodsReceiptInList[];
 }
 
@@ -2235,6 +2239,16 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+export interface GoodsReceiptVoiding {
+  at: string;
+  /**
+     * The name of who voided it
+     * @nullable
+     */
+  by: string | null;
+  reason: string;
+}
+
 export interface GoodsReceipt {
   id: number;
   version: number;
@@ -2247,6 +2261,7 @@ export interface GoodsReceipt {
   details: GoodsReceiptDetails;
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
+  voided?: GoodsReceiptVoiding;
   /** true: billDiscount, billTotal, unitPrice, lineTotal and lineDiscount are null whatever they are, and the caller may not change, discard or confirm it. So it is without the right to see costs, except in a draft that nobody else saved last */
   isMoneyHidden: boolean;
   /** Of each line in satang, for all of it with what came free. Null: not known. Not there without the right to see costs */
@@ -2261,6 +2276,53 @@ export interface GoodsReceipt {
   stalePrices?: GoodsReceiptStalePrice[];
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
+}
+
+export interface GoodsReceiptVoid {
+  /** Up to 200 characters */
+  reason: string;
+}
+
+export interface GoodsReceiptVoided {
+  /** true: this person voided it before with this reason, and this request changed nothing */
+  isAgain: boolean;
+  voided: GoodsReceiptVoiding;
+  /** Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them */
+  prices: GoodsReceiptNewPrice[];
+}
+
+/**
+ * A line of a receipt of which some is not in the shop any more
+ */
+export interface GoodsReceiptShortLine {
+  /** Of details.lines, counted from 0 */
+  line: number;
+  productId: number;
+  /**
+     * Of the lot now. Null: not known
+     * @nullable
+     */
+  lotNo: string | null;
+  /** In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets */
+  missing: number;
+  unit: GoodsReceiptUnit;
+}
+
+export interface GoodsReceiptVoidPreview {
+  /** false: short is not empty */
+  canVoid: boolean;
+  short: GoodsReceiptShortLine[];
+  /** Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them */
+  prices: GoodsReceiptNewPrice[];
+}
+
+export interface GoodsReceiptVoidConflict {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** Of goods_gone. Not there: another code */
+  short?: GoodsReceiptShortLine[];
 }
 
 export interface GoodsReceiptConfirmed {
@@ -2423,7 +2485,7 @@ export type ListSuppliersParams = {
 };
 
 export type ListGoodsReceiptsParams = {
-  /** Without it: both */
+  /** Without it: all */
   status?: GoodsReceiptStatus;
   /** true: only with a line whose lot has no number or no last day now */
   lotIncomplete?: boolean;

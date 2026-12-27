@@ -2,6 +2,7 @@ package purchase
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -101,6 +102,19 @@ func (h handlers) DiscardGoodsReceipt(ctx context.Context, r purchaseapi.Discard
 func (h handlers) ConfirmGoodsReceipt(ctx context.Context, r purchaseapi.ConfirmGoodsReceiptRequestObject) (purchaseapi.ConfirmGoodsReceiptResponseObject, error) {
 	done, err := h.s.confirmReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 	return purchaseapi.ConfirmGoodsReceipt200JSONResponse(done), err
+}
+
+func (h handlers) PreviewGoodsReceiptVoid(ctx context.Context, r purchaseapi.PreviewGoodsReceiptVoidRequestObject) (purchaseapi.PreviewGoodsReceiptVoidResponseObject, error) {
+	out, err := h.s.voidPreview(ctx, org.CallerOf(ctx).Actor, r.Id)
+	return purchaseapi.PreviewGoodsReceiptVoid200JSONResponse(out), err
+}
+
+func (h handlers) VoidGoodsReceipt(ctx context.Context, r purchaseapi.VoidGoodsReceiptRequestObject) (purchaseapi.VoidGoodsReceiptResponseObject, error) {
+	out, short, err := h.s.voidReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.Reason)
+	if errors.Is(err, errGoodsGone) { // a problem never says what somebody typed, such as a lot number
+		return purchaseapi.VoidGoodsReceipt409JSONResponse{Code: errGoodsGone.Code, Message: errGoodsGone.Message, Short: short}, nil
+	}
+	return purchaseapi.VoidGoodsReceipt200JSONResponse(out), err
 }
 
 func (h handlers) AcceptGoodsReceiptLine(ctx context.Context, r purchaseapi.AcceptGoodsReceiptLineRequestObject) (purchaseapi.AcceptGoodsReceiptLineResponseObject, error) {

@@ -428,3 +428,47 @@ func TestHasMoved(t *testing.T) {
 		}
 	}
 }
+
+func TestVoidReceived(t *testing.T) {
+	s, pool := setup(t)
+	s.stocked(t, in(1, 1, 10, nil), in(2, 1, 5, nil), in(3, 1, 4, nil))
+	void := func(ctx context.Context, tx *db.Tx, line int) error {
+		return s.VoidReceived(ctx, tx, []string{in(line, 1, 1, nil).Ref}, "สมมติ")
+	}
+	voids := func(who db.Actor, line int) string {
+		return said(s.db.Write(t.Context(), who, func(ctx context.Context, tx *db.Tx) error { return void(ctx, tx, line) }))
+	}
+	equal(t, "BUY-05/S7 the same line twice", voids(owner, 1)+voids(owner, 1), "<nil><nil>")
+	equal(t, "BUY-05/S10 not there, and of another shop", voids(owner, 9)+" "+voids(branch, 2), fmt.Sprint(ErrNoLot, " ", ErrNoLot))
+	equal(t, "BUY-05/S3 the other lots stay", has(t, pool), "2 sellable 5, 3 sellable 4")
+
+	answer := make(chan string, 1)
+	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+		if err := Lock(ctx, tx, []int64{1}); err != nil {
+			return err
+		}
+		go func() { answer <- voids(owner, 2) }()
+		if err := waiting(t, pool, "1"); err != nil {
+			return err
+		}
+		// Who has the lot while it waits for the product would wait for ever, together with the move below.
+		if _, err := tx.Exec(ctx, "select from stock.lot where shop_id = 1 and id = 2 for no key update nowait"); err != nil {
+			return err
+		}
+		return s.Move(ctx, tx, []Movement{{Ref: "stock.made_up:1", Type: QuarantineIn, Lot: 2, From: Sellable, To: Quarantined, Qty: 2, Reason: "สมมติ"}})
+	}); err != nil {
+		t.Fatal("BUY-05/S6", err)
+	}
+	equal(t, "BUY-05/S6 it takes what was kept apart meanwhile", soon.From(t, "the void", answer)+" "+has(t, pool), "<nil> 3 sellable 4")
+
+	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+		if err := void(ctx, tx, 3); err != nil {
+			return err
+		}
+		go func() { answer <- s.fixed(t, owner, 3, fix(0, "MADE-UP", "", "")) }()
+		return waiting(t, pool, "1")
+	}); err != nil {
+		t.Fatal("BUY-05/S6", err)
+	}
+	equal(t, "BUY-05/S6 a correction waits, and goes on", soon.From(t, "the correction", answer)+has(t, pool), "1 MADE-UP - -")
+}

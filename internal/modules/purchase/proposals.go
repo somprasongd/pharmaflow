@@ -17,6 +17,7 @@ import (
 )
 
 var errNoProposal = problem.New(problem.NotFound, "price_proposal_not_found", "ไม่พบข้อเสนอราคานี้")
+var errVoidedProposal = problem.New(problem.Conflict, "receipt_voided", "ใบรับที่เสนอราคานี้ถูกยกเลิกแล้ว จึงไม่ต้องตัดสิน ราคาไม่เปลี่ยน")
 
 // CountProposals is how many new prices from receipts of this shop wait for a decision.
 func CountProposals(ctx context.Context, r db.Reader) (int64, error) {
@@ -142,6 +143,9 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, in purchas
 		rows, err := q.ListProposals(ctx, purchasedb.ListProposalsParams{Shop: who.Shop, One: &id, Most: 1})
 		if err != nil {
 			return err
+		}
+		if len(rows) == 0 { // nobody decided it, so its receipt was voided
+			return errVoidedProposal
 		}
 		now, at, err := proposalsNow(ctx, tx, rows)
 		if err != nil {

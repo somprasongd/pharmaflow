@@ -73,6 +73,7 @@ func (e GoodsReceiptPriceResult) Valid() bool {
 const (
 	ReceiptConfirmed GoodsReceiptStatus = "confirmed"
 	ReceiptDraft     GoodsReceiptStatus = "draft"
+	ReceiptVoided    GoodsReceiptStatus = "voided"
 )
 
 // Valid indicates whether the value is a known member of the GoodsReceiptStatus enum.
@@ -81,6 +82,8 @@ func (e GoodsReceiptStatus) Valid() bool {
 	case ReceiptConfirmed:
 		return true
 	case ReceiptDraft:
+		return true
+	case ReceiptVoided:
 		return true
 	default:
 		return false
@@ -197,7 +200,9 @@ type GoodsReceipt struct {
 
 	// StalePrices Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none
 	StalePrices []GoodsReceiptStalePrice `json:"stalePrices,omitempty"`
-	Status      GoodsReceiptStatus       `json:"status"`
+
+	// Status voided: it was confirmed, and does not hold any more. Its goods are out of stock again
+	Status GoodsReceiptStatus `json:"status"`
 
 	// UnitChanges Never of one that is confirmed
 	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
@@ -205,6 +210,7 @@ type GoodsReceipt struct {
 	// UnitPrices Of a draft: every unit in use of its products. Not there: none
 	UnitPrices []GoodsReceiptUnitPrice `json:"unitPrices,omitempty"`
 	Version    int32                   `json:"version"`
+	Voided     *GoodsReceiptVoiding    `json:"voided,omitempty"`
 
 	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
 	Warnings GoodsReceiptWarnings `json:"warnings"`
@@ -332,10 +338,12 @@ type GoodsReceiptDetails struct {
 
 // GoodsReceiptInList defines model for GoodsReceiptInList.
 type GoodsReceiptInList struct {
-	BillNo       *string            `json:"billNo"`
-	Id           int64              `json:"id"`
-	ReceiptNo    *string            `json:"receiptNo"`
-	ReceivedOn   *string            `json:"receivedOn"`
+	BillNo     *string `json:"billNo"`
+	Id         int64   `json:"id"`
+	ReceiptNo  *string `json:"receiptNo"`
+	ReceivedOn *string `json:"receivedOn"`
+
+	// Status voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 	Status       GoodsReceiptStatus `json:"status"`
 	SupplierName *string            `json:"supplierName"`
 }
@@ -424,6 +432,20 @@ type GoodsReceiptPriceOutcome struct {
 // GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the receipt changed nothing about what the shop asks, and the new price waits for a decision (GET /api/price-proposals). Say so. It stays proposed here after that
 type GoodsReceiptPriceResult string
 
+// GoodsReceiptShortLine A line of a receipt of which some is not in the shop any more
+type GoodsReceiptShortLine struct {
+	// Line Of details.lines, counted from 0
+	Line int `json:"line"`
+
+	// LotNo Of the lot now. Null: not known
+	LotNo *string `json:"lotNo"`
+
+	// Missing In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets
+	Missing   int32            `json:"missing"`
+	ProductId int64            `json:"productId"`
+	Unit      GoodsReceiptUnit `json:"unit"`
+}
+
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
 type GoodsReceiptStalePrice struct {
 	// UnitId As in newPrices
@@ -447,7 +469,9 @@ type GoodsReceiptStarted struct {
 	IsNew bool `json:"isNew"`
 
 	// State What a screen needs after saving a draft
-	State  GoodsReceiptState  `json:"state"`
+	State GoodsReceiptState `json:"state"`
+
+	// Status voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 	Status GoodsReceiptStatus `json:"status"`
 }
 
@@ -470,7 +494,7 @@ type GoodsReceiptState struct {
 	Warnings GoodsReceiptWarnings `json:"warnings"`
 }
 
-// GoodsReceiptStatus defines model for GoodsReceiptStatus.
+// GoodsReceiptStatus voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 type GoodsReceiptStatus string
 
 // GoodsReceiptUnit defines model for GoodsReceiptUnit.
@@ -532,6 +556,53 @@ type GoodsReceiptVersion struct {
 	Version int32 `json:"version"`
 }
 
+// GoodsReceiptVoid defines model for GoodsReceiptVoid.
+type GoodsReceiptVoid struct {
+	// Reason Up to 200 characters
+	Reason string `json:"reason"`
+}
+
+// GoodsReceiptVoidConflict defines model for GoodsReceiptVoidConflict.
+type GoodsReceiptVoidConflict struct {
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+
+	// Short Of goods_gone. Not there: another code
+	Short []GoodsReceiptShortLine `json:"short,omitempty"`
+}
+
+// GoodsReceiptVoidPreview defines model for GoodsReceiptVoidPreview.
+type GoodsReceiptVoidPreview struct {
+	// CanVoid false: short is not empty
+	CanVoid bool `json:"canVoid"`
+
+	// Prices Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them
+	Prices []GoodsReceiptNewPrice  `json:"prices"`
+	Short  []GoodsReceiptShortLine `json:"short"`
+}
+
+// GoodsReceiptVoided defines model for GoodsReceiptVoided.
+type GoodsReceiptVoided struct {
+	// IsAgain true: this person voided it before with this reason, and this request changed nothing
+	IsAgain bool `json:"isAgain"`
+
+	// Prices Those of the receipt that were set, or taken from a proposal, with what the shop asked before. Voiding does not take them back, so somebody has to look at them
+	Prices []GoodsReceiptNewPrice `json:"prices"`
+	Voided GoodsReceiptVoiding    `json:"voided"`
+}
+
+// GoodsReceiptVoiding defines model for GoodsReceiptVoiding.
+type GoodsReceiptVoiding struct {
+	At time.Time `json:"at"`
+
+	// By The name of who voided it
+	By     *string `json:"by"`
+	Reason string  `json:"reason"`
+}
+
 // GoodsReceiptWarnings What to look at, as it is now. None of it stops anything once the person has seen it
 type GoodsReceiptWarnings struct {
 	IsSupplierRetired bool `json:"isSupplierRetired"`
@@ -539,7 +610,7 @@ type GoodsReceiptWarnings struct {
 	// License Of the supplier. Anything but valid is a warning. Null: no supplier yet
 	License *LicenseStatus `json:"license"`
 
-	// SameBills Every other receipt that this shop confirmed with the same bill number of the same supplier, the newest draft first
+	// SameBills Every other receipt that this shop confirmed, and did not void, with the same bill number of the same supplier, the newest draft first
 	SameBills []GoodsReceiptInList `json:"sameBills"`
 }
 
@@ -765,7 +836,7 @@ type Id = int64
 
 // ListGoodsReceiptsParams defines parameters for ListGoodsReceipts.
 type ListGoodsReceiptsParams struct {
-	// Status Without it: both
+	// Status Without it: all
 	Status *GoodsReceiptStatus `form:"status,omitempty" json:"status,omitempty"`
 
 	// LotIncomplete true: only with a line whose lot has no number or no last day now
@@ -817,6 +888,9 @@ type ConfirmGoodsReceiptJSONRequestBody = GoodsReceiptConfirm
 // DiscardGoodsReceiptJSONRequestBody defines body for DiscardGoodsReceipt for application/json ContentType.
 type DiscardGoodsReceiptJSONRequestBody = GoodsReceiptVersion
 
+// VoidGoodsReceiptJSONRequestBody defines body for VoidGoodsReceipt for application/json ContentType.
+type VoidGoodsReceiptJSONRequestBody = GoodsReceiptVoid
+
 // DecidePriceProposalJSONRequestBody defines body for DecidePriceProposal for application/json ContentType.
 type DecidePriceProposalJSONRequestBody = PriceDecision
 
@@ -864,6 +938,12 @@ type ServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(c fiber.Ctx, id Id) error
+	// PreviewGoodsReceiptVoid What voiding a confirmed receipt would do now. Nothing is saved
+	// (GET /api/goods-receipts/{id}/void)
+	PreviewGoodsReceiptVoid(c fiber.Ctx, id Id) error
+	// VoidGoodsReceipt Say that a confirmed receipt does not hold any more, and take all its goods out of stock again
+	// (POST /api/goods-receipts/{id}/void)
+	VoidGoodsReceipt(c fiber.Ctx, id Id) error
 	// ListPriceProposals New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first
 	// (GET /api/price-proposals)
 	ListPriceProposals(c fiber.Ctx, params ListPriceProposalsParams) error
@@ -1136,6 +1216,64 @@ func (siw *ServerInterfaceWrapper) DiscardGoodsReceipt(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.DiscardGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PreviewGoodsReceiptVoid operation middleware
+func (siw *ServerInterfaceWrapper) PreviewGoodsReceiptVoid(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PreviewGoodsReceiptVoid(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// VoidGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) VoidGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.VoidGoodsReceipt(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1557,6 +1695,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/goods-receipts/:id/accept", wrapper.AcceptGoodsReceiptLine)
 
+	router.Get(options.BaseURL+"/api/goods-receipts/:id/void", wrapper.PreviewGoodsReceiptVoid)
+
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/void", wrapper.VoidGoodsReceipt)
+
 	router.Get(options.BaseURL+"/api/price-proposals", wrapper.ListPriceProposals)
 
 	router.Post(options.BaseURL+"/api/price-proposals/:id/decide", wrapper.DecidePriceProposal)
@@ -1766,6 +1908,74 @@ type DiscardGoodsReceiptdefaultJSONResponse struct {
 }
 
 func (response DiscardGoodsReceiptdefaultJSONResponse) VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type PreviewGoodsReceiptVoidRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type PreviewGoodsReceiptVoidResponseObject interface {
+	VisitPreviewGoodsReceiptVoidResponse(ctx fiber.Ctx) error
+}
+
+type PreviewGoodsReceiptVoid200JSONResponse GoodsReceiptVoidPreview
+
+func (response PreviewGoodsReceiptVoid200JSONResponse) VisitPreviewGoodsReceiptVoidResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PreviewGoodsReceiptVoiddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PreviewGoodsReceiptVoiddefaultJSONResponse) VisitPreviewGoodsReceiptVoidResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type VoidGoodsReceiptRequestObject struct {
+	Id   Id `json:"id"`
+	Body *VoidGoodsReceiptJSONRequestBody
+}
+
+type VoidGoodsReceiptResponseObject interface {
+	VisitVoidGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type VoidGoodsReceipt200JSONResponse GoodsReceiptVoided
+
+func (response VoidGoodsReceipt200JSONResponse) VisitVoidGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type VoidGoodsReceipt409JSONResponse GoodsReceiptVoidConflict
+
+func (response VoidGoodsReceipt409JSONResponse) VisitVoidGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type VoidGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response VoidGoodsReceiptdefaultJSONResponse) VisitVoidGoodsReceiptResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2116,6 +2326,12 @@ type StrictServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(ctx context.Context, request DiscardGoodsReceiptRequestObject) (DiscardGoodsReceiptResponseObject, error)
+	// PreviewGoodsReceiptVoid What voiding a confirmed receipt would do now. Nothing is saved
+	// (GET /api/goods-receipts/{id}/void)
+	PreviewGoodsReceiptVoid(ctx context.Context, request PreviewGoodsReceiptVoidRequestObject) (PreviewGoodsReceiptVoidResponseObject, error)
+	// VoidGoodsReceipt Say that a confirmed receipt does not hold any more, and take all its goods out of stock again
+	// (POST /api/goods-receipts/{id}/void)
+	VoidGoodsReceipt(ctx context.Context, request VoidGoodsReceiptRequestObject) (VoidGoodsReceiptResponseObject, error)
 	// ListPriceProposals New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first
 	// (GET /api/price-proposals)
 	ListPriceProposals(ctx context.Context, request ListPriceProposalsRequestObject) (ListPriceProposalsResponseObject, error)
@@ -2423,6 +2639,74 @@ func (sh *strictHandler) DiscardGoodsReceipt(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(DiscardGoodsReceiptResponseObject); ok {
 		if err := validResponse.VisitDiscardGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PreviewGoodsReceiptVoid operation middleware
+func (sh *strictHandler) PreviewGoodsReceiptVoid(ctx fiber.Ctx, id Id) error {
+	var request PreviewGoodsReceiptVoidRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.PreviewGoodsReceiptVoid(ctx.Context(), request.(PreviewGoodsReceiptVoidRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewGoodsReceiptVoid")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PreviewGoodsReceiptVoidResponseObject); ok {
+		if err := validResponse.VisitPreviewGoodsReceiptVoidResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// VoidGoodsReceipt operation middleware
+func (sh *strictHandler) VoidGoodsReceipt(ctx fiber.Ctx, id Id) error {
+	var request VoidGoodsReceiptRequestObject
+
+	request.Id = id
+
+	var body VoidGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.VoidGoodsReceipt(ctx.Context(), request.(VoidGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VoidGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(VoidGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitVoidGoodsReceiptResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

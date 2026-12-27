@@ -39,6 +39,8 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch, onDecide }: 
   )
 }
 
+const says = { draft: 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า', confirmed: 'รับเข้าแล้ว ดูได้อย่างเดียว', voided: 'ใบนี้ถูกยกเลิกแล้ว ของออกจากสต็อกแล้ว ดูได้อย่างเดียว' }
+
 function One({ id, onBack, onDecide }: { id: number; onBack: () => void; onDecide?: () => void }) {
   const { data, error, isFetching, refetch } = useReceipt(id, 'read')
   return (
@@ -46,7 +48,7 @@ function One({ id, onBack, onDecide }: { id: number; onBack: () => void; onDecid
       <div><Button variant="outline" onClick={onBack}>ดูทุกใบ</Button></div>
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดใบรับไม่ได้</Notice>}
       {!data && !error && <p role="status">กำลังโหลด…</p>}
-      {data && <p role="status" className="font-semibold">{data.status === 'confirmed' ? 'รับเข้าแล้ว ดูได้อย่างเดียว' : 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า'}</p>}
+      {data && <p role="status" className="font-semibold">{says[data.status]}</p>}
       {onDecide && data?.priceOutcomes?.some(({ outcome }) => outcome === 'proposed') && <div><Button variant="secondary" onClick={onDecide}>ดูข้อเสนอราคาที่รอตัดสิน</Button></div>}
       {data && <ReceiptView receipt={data} />}
     </>

@@ -82,9 +82,18 @@ select r.id, r.status from purchase.goods_receipt r where r.shop_id = sqlc.arg(s
 select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) for no key update;
 
 -- name: ReadReceipt :one
-select r.id, r.status, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
+-- The status voided is not in the table: purchase.goods_receipt_void says it.
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, v.created_at as voided_at, v.created_by as voided_by, v.reason as void_reason, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
   coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, r.bill_total, purchase.is_future(r.received_date)::boolean as is_future
-from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status <> 'discarded';
+from purchase.goods_receipt r left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status <> 'discarded';
+
+-- name: VoidReceipt :exec
+insert into purchase.goods_receipt_void (receipt_id, reason) values (sqlc.arg(receipt), sqlc.arg(reason));
+
+-- name: ListSetPrices :many
+-- The units of the new prices that the shop asks because of a receipt: set when it was confirmed, or taken after that.
+select p.unit_id from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) and (p.outcome = 'set'
+  or exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id and d.is_taken));
 
 -- name: IsDiscarded :one
 select exists (select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status = 'discarded');
@@ -149,22 +158,23 @@ from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) retur
 
 -- name: ListReceipts :many
 -- The newest first. before: the last one of the page before. incomplete_lines: those of confirmed receipts, as stock.Incomplete says.
-select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
-from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id
-where r.shop_id = sqlc.arg(shop)::bigint and r.status = any (sqlc.arg(statuses)::text[]) and (sqlc.narg(before)::bigint is null or r.id < sqlc.narg(before)::bigint)
-  and (not sqlc.arg(lot_incomplete)::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
+from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id
+where r.shop_id = sqlc.arg(shop)::bigint and case when v.id is null then r.status else 'voided' end = any (sqlc.arg(statuses)::text[]) and (sqlc.narg(before)::bigint is null or r.id < sqlc.narg(before)::bigint)
+  and (not sqlc.arg(lot_incomplete)::boolean or v.id is null and exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
     and case r.status when 'draft' then l.lot_no is null or l.exp_date is null else l.id = any (sqlc.arg(incomplete_lines)::bigint[]) end))
 order by r.id desc limit sqlc.arg(most)::integer;
 
 -- name: SameBills :many
--- Every other receipt that is confirmed with this number of this supplier, whatever its spaces and case.
+-- Every other receipt that is confirmed, and not voided, with this number of this supplier, whatever its spaces and case.
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and r.id <> sqlc.arg(but) and r.supplier_id = sqlc.arg(supplier)::bigint and purchase.name_key(r.bill_no) = purchase.name_key(sqlc.arg(bill_no)::text)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = r.shop_id and v.receipt_id = r.id)
 order by r.id desc;
 
 -- name: ReceivedBefore :many
--- What this shop received of these products in receipts that it confirmed, from any supplier. No row: never. last is the
+-- What this shop received of these products in receipts that it confirmed and did not void, from any supplier. No row: never. last is the
 -- receipt confirmed last in which it was bought, and most the one with the most of it. Quantities are in the base unit. What
 -- only came free cost nothing, so it says nothing about the cost. last_qty 0: never bought.
 with one as materialized (
@@ -173,6 +183,7 @@ with one as materialized (
     sum(l.cost_net) filter (where l.qty > 0 or l.cost_net > 0) as cost, bool_and(l.cost_net is not null) filter (where l.qty > 0 or l.cost_net > 0) as is_known
   from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
   where l.shop_id = sqlc.arg(shop)::bigint and r.status = 'confirmed' and l.product_id = any (sqlc.arg(products)::bigint[])
+    and not exists (select from purchase.goods_receipt_void v where v.shop_id = r.shop_id and v.receipt_id = r.id)
   group by l.product_id, l.receipt_id, r.confirmed_at)
 select p.product_id, coalesce(last.receipt_id, 0)::bigint as last_id, coalesce(last.bought, 0)::bigint as last_qty, coalesce(last.cost, 0)::bigint as last_cost, coalesce(last.is_known, false)::boolean as is_cost_known,
   most.receipt_id as most_id, most.qty::bigint as most_qty, (select array_agg(distinct u.id) from one o, unnest(o.units) u (id) where o.product_id = p.product_id)::bigint[] as units
@@ -200,22 +211,26 @@ order by t.id;
 insert into purchase.goods_receipt_told (receipt_id, product_id, unit_costs, created_by) values (sqlc.arg(receipt), sqlc.arg(product), sqlc.arg(unit_costs), sqlc.arg(by)::bigint);
 
 -- name: CountReceiptsOf :one
-select count(distinct l.receipt_id) from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[]);
+-- Without those that are voided.
+select count(distinct l.receipt_id) from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[])
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = l.shop_id and v.receipt_id = l.receipt_id);
 
 -- name: ListProposals :many
--- New prices of confirmed receipts that nobody decided about, those of the receipt confirmed last first. before: the last one
+-- New prices of confirmed receipts, not voided, that nobody decided about, those of the receipt confirmed last first. before: the last one
 -- of the page before, decided meanwhile or not. one: only that one.
 select p.id, p.receipt_id, p.product_id, p.unit_id, p.unit_name, p.unit_factor, p.base_unit, p.seen_satang, p.price_satang, p.created_by, p.updated_by, r.receipt_no::text as receipt_no, r.confirmed_at
 from purchase.goods_receipt_price p join purchase.goods_receipt r on r.shop_id = p.shop_id and r.id = p.receipt_id
 where p.shop_id = sqlc.arg(shop)::bigint and p.outcome = 'proposed' and (sqlc.narg(one)::bigint is null or p.id = sqlc.narg(one)::bigint)
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = p.shop_id and v.receipt_id = p.receipt_id)
   and (sqlc.narg(before)::bigint is null or (r.confirmed_at, p.id) < (select b.confirmed_at, sqlc.narg(before)::bigint from purchase.goods_receipt_price x
     join purchase.goods_receipt b on b.shop_id = x.shop_id and b.id = x.receipt_id where x.shop_id = sqlc.arg(shop)::bigint and x.id = sqlc.narg(before)::bigint))
 order by r.confirmed_at desc, p.id desc limit sqlc.arg(most)::integer;
 
 -- name: CountProposals :one
 select count(*) from purchase.goods_receipt_price p where p.shop_id = sqlc.arg(shop)::bigint and p.outcome = 'proposed'
-  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id);
+  and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
+  and not exists (select from purchase.goods_receipt_void v where v.shop_id = p.shop_id and v.receipt_id = p.receipt_id);
 
 -- name: ListPaid :many
 -- What each line of these receipts cost with what came free, in the base unit. cost_net null: not known. What only came free

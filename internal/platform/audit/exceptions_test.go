@@ -241,6 +241,7 @@ var shown = map[string]string{
 
 	"purchase.goods_receipt_price_decision.price_id": "a number",
 	"purchase.goods_receipt_price_decision.is_taken": "yes or no",
+	"purchase.goods_receipt_void.receipt_id":         "a number",
 
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",
@@ -327,6 +328,7 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
 	"stock.lot_change.reason":                      "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+	"purchase.goods_receipt_void.reason":           "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
