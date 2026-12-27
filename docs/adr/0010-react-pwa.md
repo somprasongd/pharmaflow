@@ -30,7 +30,7 @@ React, TypeScript และ Vite แบบ PWA ฝังในไฟล์เซ
 
 ## หลักฐาน
 
-React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind และ TanStack Query ใช้ในโครงโปรเจกต์จริงแล้ว · โครงโปรเจกต์มี service worker ที่เขียนเอง ไม่ใช้ไลบรารี เก็บหน้าเว็บไว้เปิดตอนเซิร์ฟเวอร์ดับแล้ว ([06](../design/06-offline-printing.md) ข้อ 2) ยังติดตั้งเป็นแอปไม่ได้ และยังไม่มี Dexie · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))
+React, Vite, PWA และ Dexie ใช้ใน spike แล้ว ค้นยา 17,000 รายการ p95 ราว 12 ms · Tailwind และ TanStack Query ใช้ในโครงโปรเจกต์จริงแล้ว · โครงโปรเจกต์มี service worker ที่เขียนเอง ไม่ใช้ไลบรารี เก็บหน้าเว็บไว้เปิดตอนเซิร์ฟเวอร์ดับแล้ว ([06](../design/06-offline-printing.md) ข้อ 2) ยังติดตั้งเป็นแอปไม่ได้ · Dexie 4.4.7 เก็บข้อมูลขายใน `web/src/local` แล้ว ลองใน Chrome บน macOS เท่านั้น และยังไม่มีหน้าจอใดใช้ · ยังไม่ได้ลองเครื่องสเปกต่ำจริง ([spike 01](../../spikes/01-shop-machine/README.md))
 
 ใช้ shadcn/ui กับ TanStack Table ในชุดส่วนประกอบจริงแล้ว (25 ธ.ค. 2569, `web/src/ui`)
 

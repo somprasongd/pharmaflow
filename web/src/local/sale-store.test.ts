@@ -6,7 +6,7 @@ import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
 import { catalogueOf } from './products'
 import { onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
-import { saleStore } from './sale-store'
+import { saleStore, type Asked } from './sale-store'
 import { openStore, versions } from './store'
 
 // Every name and number here is made up.
@@ -25,7 +25,18 @@ const change = (more: Partial<SaleChange> = {}): SaleChange => ({ ...set({ posit
 const all = (kept: SaleSet) => ({ is: 'ready', ...kept })
 
 let last = 0
-const open = (options: Parameters<typeof openStore>[0] = {}) => { const store = openStore({ name: `t${++last}`, ...options }); return { ...saleStore(store), db: store.db } }
+function open(options: Parameters<typeof openStore>[0] = {}) {
+  const opened = openStore({ name: `t${++last}`, ...options })
+  const store = saleStore(opened)
+  /** As the server sends it. at: when it was asked, or only now. */
+  const replace = async (given: unknown, at?: Asked) => {
+    const asked = at ?? await store.asking()
+    const { products, lots } = (given ?? {}) as Partial<SaleSet>
+    return 'is' in asked ? asked : store.take(given && { ...given, productCount: products?.length, lotCount: lots?.length }, asked)
+  }
+  return { ...store, replace, db: opened.db }
+}
+const before = async (store: ReturnType<typeof open>) => (await store.asking()) as Asked
 async function filled(options = {}) {
   const store = open(options)
   await store.belongTo(here)
@@ -42,10 +53,36 @@ test('OFF-01/S27 OFF-01/S28 OFF-01/S30 a whole set takes the place of the one be
   await store.replace(set())
   expect(await store.read(here)).toEqual(all(set()))
   const next = set({ position: 9, serverTime: noon + 1, products: [product(3)], lots: [] })
+  const asked = await before(store)
   expect([await store.replace(next), await store.read(here)]).toEqual([{ is: 'saved' }, all(next)])
-  expect([await store.replace(set()), await store.read(here)]).toEqual([{ is: 'refused', because: 'older' }, all(next)])
+  expect([await store.replace(set(), asked), await store.read(here)]).toEqual([{ is: 'refused', because: 'older' }, all(next)])
   await store.replace(set({ epoch: 'b' })) // the server was restored
   expect(await store.read(here)).toEqual(all(set({ epoch: 'b' })))
+})
+
+const [saved, older] = [{ is: 'saved' }, { is: 'refused', because: 'older' }]
+test.each<[string, Partial<SaleSet>, object, object]>([
+  ['the same position, and later', { serverTime: noon + 1 }, saved, saved], ['the same position, and earlier', { serverTime: noon - 1 }, older, saved],
+  ['further, while the clock of the server went back', { position: 6, serverTime: noon - 1 }, saved, saved], ['less far, and later', { position: 4, serverTime: noon + 1 }, older, saved],
+  ['another epoch', { epoch: 'old', position: 99, serverTime: noon + 1 }, { is: 'refused', because: 'unclear' }, saved],
+])('OFF-01/S51 %s: whether it is kept when another tab kept one meanwhile, and when none did', async (_, more, meanwhile, alone) => {
+  const store = open()
+  const [asked, its] = [await before(store), set({ ...more, products: [product(3)], lots: [] })]
+  await store.replace(set())
+  expect([await store.replace(its, asked), await store.read(here)]).toEqual([meanwhile, all(meanwhile === saved ? its : set())])
+  await store.replace(set())
+  expect([await store.replace(its), await store.read(here)]).toEqual([alone, all(its)])
+})
+test('OFF-01/S54 what the server says of another device clears what was here, also when nothing new can be kept, and a late answer does not', async () => {
+  const store = await filled()
+  const [asked, other] = [await before(store), { shopId: 2, deviceId: 8 }]
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(says('QuotaExceededError'))
+  expect(await store.replace(set(other))).toMatchObject({ is: 'failed' })
+  vi.restoreAllMocks()
+  expect([await store.read(other), await store.read({ shopId: 1 })]).toEqual([{ is: 'none' }, { is: 'other' }])
+  await store.replace(set(other))
+  expect([await store.replace(set(), asked), await store.belongTo(null, asked.till)]).toEqual([{ is: 'refused', because: 'other_till' }, { is: 'refused', because: 'other_till' }])
+  expect(await store.read({ shopId: 2 })).toEqual(all(set(other)))
 })
 
 test('OFF-01/S28 only what changed goes on from the same place, or all has to be asked for again', async () => {
@@ -113,8 +150,9 @@ test.each([['another shop', { shopId: 2, deviceId: 7 }], ['another device', { sh
   await store.belongTo(here)
   expect(await store.read(here)).toEqual(all(set()))
   if (next) expect(await store.read(next)).toEqual({ is: 'other' })
+  const asked = await before(store)
   await store.belongTo(next)
-  expect([await store.replace(set()), await store.change(change())]).toEqual([{ is: 'refused', because: 'other_till' }, { is: 'refused', because: 'other_till' }])
+  expect([await store.replace(set(), asked), await store.change(change())]).toEqual([{ is: 'refused', because: 'other_till' }, { is: 'refused', because: 'other_till' }])
   expect(await store.read(here)).toEqual({ is: next ? 'other' : 'none' })
   expect(await Promise.all(['products', 'lots', 'bills'].map((name) => store.db.table(name).toArray()))).toEqual([[], [], [{ id: 'b1' }]])
 })
