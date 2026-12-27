@@ -38,8 +38,8 @@ const contentOf = ({ checked: { seal, findings }, stops, changes, raised, wrongL
 
 function Panel({ result, productName, staffName, onAccept, onPay, onClose }: GatePanelProps) {
   const [shown, setShown] = useState(result)
-  /** What comes next is from the press of whoever reads this, so it does not wait for another one. */
-  const [isAccepted, setIsAccepted] = useState(false)
+  /** The result with which somebody accepted. Only the next one is from that press, so only that does not wait for another. */
+  const [accepted, setAccepted] = useState<CheckedCart>()
   const [isRefused, setIsRefused] = useState(false)
   const status = useId()
   const list = useRef<HTMLDivElement>(null)
@@ -47,10 +47,12 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
 
   const content = contentOf(shown)
   const isOld = contentOf(result) !== content
-  if (isOld && isAccepted) showNew()
+  if (accepted && accepted !== result) {
+    setAccepted(undefined)
+    if (isOld) showNew()
+  }
   function showNew() {
     setShown(result)
-    setIsAccepted(false)
     setIsRefused(false)
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
@@ -59,7 +61,7 @@ function Panel({ result, productName, staffName, onAccept, onPay, onClose }: Gat
   function accept() {
     keepFocus()
     const refused = onAccept(shown.changes)
-    setIsAccepted(!refused)
+    setAccepted(refused ? undefined : result)
     setIsRefused(!!refused)
   }
 

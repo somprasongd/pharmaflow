@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { expect, test, vi } from 'vitest'
-import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
+import { addProduct, newCart, removeLine, sellAs, setBillDiscount, setPrice, type Around, type Cart } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, press, scan } from '@/ui/testing'
@@ -214,4 +214,100 @@ test('POS-02/S58 a second press does not reach what came in its place, and the f
   await read()
   await click(button('ไปรับเงิน 240.00')!)
   expect(onPay).toHaveBeenCalledOnce()
+})
+
+test('POS-02/S59 who may put it right is said for each gate, as in the documents', async () => {
+  const [kinds, here] = ['เภสัชกรที่มีสิทธิ์กำหนดประเภทยา ไม่ต้องลงเวรที่สาขานี้', 'ต้องเป็นเภสัชกรผู้มีหน้าที่ปฏิบัติการของสาขานี้ หรือผู้แทนที่แจ้งแล้ว']
+  const around = shopWith({ goods: [thing(5, { kind: null, namedLikeDrug: true }), thing(6, { needsPharmacist: true }), thing(7, { kind: 'drug' })] })
+  const result = checkCart(cartOf(around, [[5, 1], [6, 1], [7, 1]]), around)
+  const said = result.stops.filter((s) => s.by === 'pharmacist').map((s) => [s.gate, s.because, wordsOf(s, true).who])
+  expect(said).toEqual([...['kind_unknown', 'named_like_drug', 'waits_for_pharmacist', 'class_unknown'].map((why) => [2, why, kinds]), [3, 'nobody_on_duty', here], [4, 'needs_pharmacist', here]])
+  await open(result)
+  expect(under('กั้น')).toContain(`สินค้ายังไม่ระบุประเภทสินค้าสมมติ 5 1 ชิ้นทางไปต่อ: ให้เภสัชกรเลือกประเภท${kinds}`)
+})
+
+test.each<[string, Parameters<typeof thing>[1], Parameters<typeof thing>[1], string]>([
+  ['a drug that gets a class', { kind: 'drug' }, { kind: 'drug', legalClass: 'dangerous' }, 'เดิม ไม่ทราบ · ตอนนี้ ยาอันตราย'],
+  ['a drug that loses its class', { kind: 'drug', legalClass: 'general' }, { kind: 'drug' }, 'ยาควบคุมพิเศษ · ตอนนี้ ไม่ทราบ'],
+  ['what has no kind', { kind: null }, { kind: 'drug', legalClass: 'special' }, 'เดิม ไม่ทราบ · ตอนนี้ ยาควบคุมพิเศษ'],
+  ['what still waits for a pharmacist', { needsPharmacist: true }, { kind: 'drug', legalClass: 'special' }, 'เดิม ไม่ทราบ · ตอนนี้ ยาควบคุมพิเศษ'],
+  ['a drug that turns out to be none', { kind: 'drug', legalClass: 'general' }, { kind: 'food' }, 'ยาควบคุมพิเศษ · ตอนนี้ ไม่ระบุ'],
+])('POS-02/S60 the class of %s', async (_, was, is, words) => {
+  await open(checkCart(cartOf(shopWith({ goods: [thing(1, was)] }), [[1, 1]]), shopWith({ goods: [thing(1, is)] })))
+  expect(under('ข้อมูลเปลี่ยน')).toMatch(new RegExp(`ประเภทตามกฎหมายเดิม [^·]*${words.replace('เดิม ', '')}`))
+})
+
+const shop = shopWith()
+const both = cartOf(shop, [[1, 1], [4, 1]])
+const cheap = (more: Parameters<typeof thing>[1], now = shopWith({ goods: [thing(5, more)], lots: [lot(51, 5)] })): [Cart, Around] => [setPrice(cartOf(now, [[5, 1]]), now, 1, { price: 5_000 }).cart, now]
+const normal = (cart: Cart, now: Around): [Cart, Around] => [setPrice(cart, now, 1, null).cart, now]
+const without = (cart: Cart, now: Around): [Cart, Around] => [removeLine(cart, now, 1).cart, now]
+const off = (satang: number | null) => (cart: Cart, now: Around): [Cart, Around] => [setBillDiscount(cart, now, satang === null ? null : { satang }).cart, now]
+const inOrder = (cart: Cart): [Cart, Around] => [cart, shop]
+const drugOnly = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'general' })] })
+const rich = shopWith({ goods: [1, 4].map((id) => thing(id, {}, 900_000_000_000)) })
+const cannot = 'ข้ามไม่ได้ ต้องแก้ตะกร้า'
+/** The last one does what the panel says. */
+test.each<[string, [Cart, Around], string, (cart: Cart, now: Around) => [Cart, Around]]>([
+  ['a drug of which the shop opened no discount', cheap({ kind: 'drug', legalClass: 'general' }), `ร้านไม่ได้เปิดส่วนลดรายการของยาสินค้าสมมติ 5 1 ชิ้นทางไปต่อ: ใช้ราคาปกติ${cannot}`, normal],
+  ['formula for infants', cheap({ kind: 'food', isInfantFormula: true }), 'นมผงทารกลดราคาไม่ได้', normal],
+  ['what may be such formula', cheap({ kind: 'food', isInfantFormula: null }), 'ไม่ทราบว่าเป็นนมผงทารกหรือไม่ จึงลดราคาไม่ได้', normal],
+  ['no price', [both, shopWith({ goods: [box({ prices: [] })] })], 'หน่วยนี้ไม่มีราคาขายDemo Gauze (สมมติ) 1 ชิ้นทางไปต่อ: เลือกหน่วยอื่นที่มีราคา หรือเอา', without],
+  ['a lower price of a drug that has no price', [cheap({ kind: 'drug' })[0], shopWith({ goods: [{ ...thing(5, { kind: 'drug' }), units: box({ prices: [] }).units }] })], 'หน่วยนี้ไม่มีราคาขาย', without],
+  ['a price that cannot be read', [both, shopWith({ goods: [box({ prices: 'x' })] })], 'อ่านราคาหรือข้อมูลของสินค้านี้ในเครื่องไม่ได้', without],
+  ['a discount of more than there is', off(90_000)(both, shop), 'ส่วนลดท้ายบิลมากเกินไปทั้งบิลลดได้มากสุด 200.00ทางไปต่อ: ลดส่วนลดท้ายบิลให้ไม่เกินยอดนี้', off(20_000)],
+  ['a discount where nothing may cost less', off(100)(cartOf(drugOnly, [[5, 1]]), drugOnly), 'บิลนี้ไม่มีรายการที่ลดท้ายบิลได้', off(null)],
+  ['a ceiling that cannot be read', [both, { ...shop, person: { ...shop.person, ceiling: -1 } }], 'อ่านเพดานส่วนลดของคนขาย', inOrder],
+  ['an amount that is too large', [cartOf(rich, [[1, 9_999], [4, 9_999]]), rich], 'ยอดของบิลมากเกินที่โปรแกรมคิดได้', without],
+  ['no day', [both, shopWith({ today: 'no day' })], 'อ่านวันของเครื่องหรือรายการ Lot ไม่ได้ทั้งบิลทางไปต่อ: ตั้งวันและเวลาของเครื่องนี้ให้ถูก ถ้าถูกแล้ว ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่ข้ามไม่ได้', inOrder],
+  ['on credit', [both, shopWith({ isOnCredit: true })], 'โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้ทั้งบิลเรื่องที่ตรวจไม่ได้: วงเงิน Creditทางไปต่อ: ไม่ขายบิลนี้เป็น Creditข้ามไม่ได้', inOrder],
+  ['an empty bill', [newCart('demo-bill', shop), shop], `ยังไม่มีสินค้าในบิลทั้งบิลทางไปต่อ: ใส่สินค้าในตะกร้า${cannot}`, () => [both, shop]],
+  ['a bill without a number', [{ ...both, id: '' }, shop], 'อ่านข้อมูลของบิลไม่ได้ทั้งบิลทางไปต่อ: เริ่มบิลใหม่ข้ามไม่ได้', () => [both, shop]],
+])('POS-02/S61 %s: it says why, and what it says to do helps', async (_, [cart, now], words, doIt) => {
+  const result = checkCart(cart, now)
+  await open(result)
+  expect(under('ตรวจไม่ได้')).toContain(words)
+  expect(under('ตรวจไม่ได้')).not.toContain(`${words} ต้องแก้ตะกร้า`)
+  const why = result.checked.findings.find((f) => ['no_total', 'wrong_input'].includes(f.because) || f.gate === 13)!
+  expect(checkCart(...doIt(cart, now)).checked.findings.filter((f) => f.because === why.because && f.gate === why.gate)).toEqual([])
+})
+
+test('POS-02/S62 what changed beside a unit that is gone cannot be accepted, and says what to do first', async () => {
+  const gone = { ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }
+  const words = 'Demo Gauze (สมมติ): ชนิดสินค้าเดิม ของใช้ในบ้าน · ตอนนี้ อาหารและเครื่องดื่มทางไปต่อ: เอาบรรทัดที่ไม่มีหน่วยนี้แล้วออกจากบิลก่อน'
+  const only = await open(checkCart(both, shopWith({ goods: [gone] })))
+  expect([under('กั้น').includes(words), under('ข้อมูลเปลี่ยน'), button('รับทราบ')]).toEqual([true, '', undefined])
+  await only.close()
+  const now = shopWith({ goods: [gone, thing(4, {}, 12_000)] })
+  const result = checkCart(both, now)
+  const { show, onAccept } = await open(result)
+  await click(button('รับทราบ 1 ข้อที่เปลี่ยน')!)
+  expect(onAccept.mock.calls).toEqual([[result.changes]])
+  const { cart } = acceptChanges(both, now, result.changes)
+  await show(checkCart(cart, now))
+  expect([under('กั้น').includes(words), button('รับทราบ'), button('ดูผลใหม่')]).toEqual([true, undefined, undefined])
+  await show(checkCart(cart, { ...now, isShiftOpen: false }))
+  expect([text()?.includes('ผลเปลี่ยนไปแล้ว'), text()?.includes('ยังไม่เปิดรอบขาย')]).toEqual([true, false])
+})
+test('POS-02/S62 when it is the same after it was accepted, what comes later still waits until somebody looks', async () => {
+  const now = shopWith({ goods: [thing(1, {}, 12_000)] })
+  const { show } = await open(checkCart(two, now))
+  await click(button('รับทราบ')!)
+  await show(checkCart(two, now))
+  await show(checkCart(two, { ...now, isShiftOpen: false }))
+  expect([text()?.includes('ผลเปลี่ยนไปแล้ว'), text()?.includes('ยังไม่เปิดรอบขาย')]).toEqual([true, false])
+})
+
+test('POS-02/S63 what somebody else gave is said with its line and its amounts', async () => {
+  let cart = addProduct(two, shop, 1, 2).cart
+  cart = setPrice(setPrice(cart, shop, 1, { price: 9_000 }).cart, shop, 2, { share: 1_000 }).cart
+  const helper = shopWith({ person: 1 })
+  const { show } = await open(checkCart(sellAs(setBillDiscount(cart, shop, { share: 750 }).cart, helper), helper), { person: 1 })
+  const all = under('ข้อมูลเปลี่ยน 3 ข้อ')
+  expect(all).toContain('เจ้าของสมมติ เป็นคนให้รายการที่ 1: Demo Gauze (สมมติ) 2 ชิ้นราคา 90.00 ต่อ 1 ชิ้น · ปกติ 200.00 · บิลนี้ 180.00')
+  expect(all).toContain('รายการที่ 2: Demo Gauze (สมมติ) 1 กล่องลด 10% · ปกติ 900.00 · บิลนี้ 810.00')
+  expect(all).toContain('ส่วนลดท้ายบิลเจ้าของสมมติ เป็นคนให้ลด 7.5% · เป็นเงิน 74.25')
+  await show(checkCart(sellAs(setBillDiscount(setPrice(cart, shop, 2, { off: 5_000 }).cart, shop, { satang: 9_000_000 }).cart, helper), helper))
+  await click(button('ดูผลใหม่')!)
+  expect(under('ข้อมูลเปลี่ยน 3 ข้อ')).toMatch(/ลด 50\.00 ทั้งบรรทัด · ปกติ 900\.00 · บิลนี้ 850\.00.*ลด 90,000\.00$|ลด 90,000\.00รับทราบ/)
 })

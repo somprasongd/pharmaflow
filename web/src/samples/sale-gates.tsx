@@ -1,7 +1,7 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
-import { addProduct, newCart, type Around, type Cart, type ProductForSale } from '@/local/cart'
+import { addProduct, newCart, sellAs, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
 import { acceptChanges, checkCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { CheckboxField } from '@/ui/form-fields'
@@ -32,20 +32,24 @@ export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Aroun
 export const cartOf = (around: Around, lines: [product: number, quantity: number][]) => lines.reduce((cart, [id, n]) => addProduct(cart, around, id, 1, n).cart, newCart('demo-bill', around))
 
 const dearer = [thing(1, {}, 12_000), thing(4, { isForSale: false })]
-const cases: [title: string, lines: [number, number][], before: Partial<Around>, now: Parameters<typeof shopWith>[0]][] = [
+const cases: [title: string, lines: [number, number][], before: Partial<Around>, now: Parameters<typeof shopWith>[0], act?: (cart: Cart, before: Around) => Cart][] = [
   ['ด่าน: ติดหลายข้อ', [[1, 1], [2, 3], [3, 1], [4, 5]], {}, { isShiftOpen: false }],
   ['ด่าน: ไม่พบคำเตือน', [[1, 1]], {}, {}],
   ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
+  ['ด่าน: ขายต่อจากคนก่อนที่ให้ส่วนลด', [[1, 2], [4, 1]], {}, {}, (cart, before) => setBillDiscount(setPrice(cart, before, 1, { price: 9_000 }).cart, before, { share: 500 }).cart],
+  ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],
 ]
 
 export function SaleGates() {
   const [open, setOpen] = useState<{ cart: Cart; around: Around }>()
   const [isHelper, setIsHelper] = useState(false)
   const [isBusyShop, setIsBusyShop] = useState(false)
-  function show([, lines, before, now]: (typeof cases)[number]) {
+  function show([, lines, before, now, act]: (typeof cases)[number]) {
     const person = isHelper ? 1 : 2
     const around = shopWith({ ...now, person })
-    setOpen({ cart: cartOf({ ...shopWith({ person }), ...before }, lines), around })
+    const was = { ...shopWith({ person: act ? 3 : person }), ...before }
+    const cart = cartOf(was, lines)
+    setOpen({ cart: act ? sellAs(act(cart, was), around) : cart, around })
     // Another till sells everything there is, while somebody reads.
     if (isBusyShop) setTimeout(() => setOpen((its) => its && { ...its, around: { ...its.around, lots: [] } }), 3000)
   }

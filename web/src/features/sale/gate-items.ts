@@ -1,11 +1,11 @@
-import type { Finding, PricedLine, ProductToSell, SaleFacts, TakenLots } from '@pharmaflow/rules'
-import { isObject, isWhole, unitOf, type topicNames } from '@/local/cart'
+import type { BillLine, Finding, PricedLine, ProductToSell, SaleFacts, TakenLots } from '@pharmaflow/rules'
+import { isObject, isWhole, unitOf, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { topics, wordsOf, type Group } from './gate-words'
+import { topics, wordsOf, type Cause, type Group } from './gate-words'
 
 /** One thing that the panel says. count: how many gates it stands for. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number }
@@ -14,6 +14,8 @@ export interface Names { productName: (id: number) => string; staffName: (id: nu
 const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.why === 'short' ? of.short.reduce((n, s) => n + (line === undefined || s.line === line ? s.missing : 0), 0) : 0)
 const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
+/** A lower price of what has no price at all: the normal price is no way on. */
+const causeOf = (line: BillLine): Cause => (line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
@@ -32,23 +34,49 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   // Gates without rules yet that are about the same lines are said together, or nobody would read the others.
   const unbuilt = findings.filter(isUnbuilt)
   const sorts = [...new Set(unbuilt.map(together))].map((sort) => unbuilt.filter((f) => together(f) === sort))
-  const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].map((all): Item => {
-    const [f] = all as [Finding]
+  /** The rules say why there is no amount, for each line. */
+  function causesOf(f: Finding): { cause?: Cause; lines: number[]; more?: string }[] {
+    const { gate, because, lines } = f
+    if (because === 'wrong_input') return [{ cause: gate !== null ? 'day_or_lots_unreadable' : cart.lines.length ? 'bill_unreadable' : 'empty', lines }]
+    if (isUnbuilt(f) && gate === 13) return [{ cause: 'on_credit', lines }]
+    if (because !== 'no_total' || !priced || priced.totalSatang !== null) return [{ lines }]
+    if (priced.why === 'discount_too_large') return [priced.mostSatang ? { cause: 'too_large', lines, more: `ลดได้มากสุด ${bahtOf(priced.mostSatang)}` } : { cause: 'nothing_to_lower', lines }]
+    if (priced.why === 'wrong_input') return [{ cause: priced.lines.length ? 'total_too_large' : 'ceiling_unreadable', lines }]
+    return [...new Set(lines.map((i) => causeOf(priced.lines[i]!)))].map((cause) => ({ cause, lines: lines.filter((i) => causeOf(priced.lines[i]!) === cause) }))
+  }
+  const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more }): Item => {
+    const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    return { ...wordsOf(f, isStop(f)), lines: [...(f.lines.length ? f.lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...about], count: all.length }
-  })
+    return { ...wordsOf(f, isStop(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...about], count: all.length }
+  }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
+  function givenOf({ how }: Given<LineDiscount | { satang: number }>, i: number) {
+    const [its, line] = [priced?.lines[i], cart.lines[i]]
+    const words = 'share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unitName(line!.productId, line!.unitId)}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`
+    if (line) return [`รายการที่ ${i + 1}: ${lineOf(i, false)}`, `${words}${its ? ` · ปกติ ${amountOf(its.normal)} · บิลนี้ ${amountOf(its)}` : ''}`]
+    return [`${words}${priced && priced.totalSatang !== null ? ` · เป็นเงิน ${bahtOf(priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0))}` : ''}`]
+  }
+  /** What was seen, or what there is now. */
+  const productAt = (productId: number, at: 'from' | 'to') => Object.assign({}, cart.seen.find((s) => s.productId === productId)?.product, at === 'to' && Object.fromEntries(changes.flatMap((c) => (c.what === 'product' && c.productId === productId ? [[c.field, c.to]] : [])))) as Partial<ProductToSell>
   const changed = changes.map((c): Item => {
     switch (c.what) {
       case 'gone': return { group: 'blocked', title: 'ไม่มีสินค้าหรือหน่วยนี้ในเครื่องแล้ว', lines: [`${productName(c.productId)} · ${unitName(c.productId, c.unitId)}`], next: 'เอาบรรทัดนี้ออกจากบิล', who: 'คนขายทำได้', count: 1 }
-      case 'product': return fromTo(`${productName(c.productId)}: ${Object.hasOwn(fieldNames, c.field) ? fieldNames[c.field as Field] : c.field}`, valueOf(c.field, c.from), valueOf(c.field, c.to))
+      case 'product': return fromTo(`${productName(c.productId)}: ${Object.hasOwn(fieldNames, c.field) ? fieldNames[c.field as Field] : c.field}`, valueOf(c.field, c.from, productAt(c.productId, 'from')), valueOf(c.field, c.to, productAt(c.productId, 'to')))
       case 'unit': return fromTo(`${productName(c.productId)}: ${c.field === 'name' ? 'ชื่อหน่วย' : `จำนวนใน 1 ${unitName(c.productId, c.unitId)}`}`, `${c.from}`, `${c.to}`)
       case 'price': return fromTo(`${productName(c.productId)}: ราคาปกติของบรรทัดนี้`, amountOf(c.from), amountOf(c.to))
       case 'lots': return fromTo(`${productName(c.productId)}: ของที่มี`, lotsText(c.from, c.productId), lotsText(c.to, c.productId))
-      case 'given': return { ...fromTo(c.key === null ? 'ส่วนลดท้ายบิล' : `${nameOfKey(c.key)}: ราคาหรือส่วนลดที่ให้ไว้`, '', ''), lines: [`${staffName(c.by)} เป็นคนให้`] }
+      case 'given': {
+        const i = cart.lines.findIndex((l) => l.key === c.key)
+        return { ...fromTo(c.key === null ? 'ส่วนลดท้ายบิล' : `${nameOfKey(c.key)}: ราคาหรือส่วนลดที่ให้ไว้`, '', ''), lines: [`${staffName(c.by)} เป็นคนให้`, ...givenOf((cart.lines[i]?.given ?? cart.discount)!, i)] }
+      }
       default: return { ...fromTo(`ข้อมูลที่หน้านี้ยังไม่มีคำอธิบาย (${(c as Change).what})`, '', ''), lines: [] }
     }
+  }).map((item, i): Item => {
+    // acceptChanges leaves a product as it is while one of its units is gone.
+    const c = changes[i]!
+    const waits = c.what === 'product' && changes.some((g) => g.what === 'gone' && g.productId === c.productId)
+    return waits ? { ...item, group: 'blocked', next: 'เอาบรรทัดที่ไม่มีหน่วยนี้แล้วออกจากบิลก่อน', who: 'คนขายทำได้' } : item
   })
 
   const own: Item[] = [
@@ -76,8 +104,10 @@ const fieldNames: Record<Field, string> = {
   kind: 'ชนิดสินค้า', legalClass: 'ประเภทตามกฎหมาย', isForSale: 'ร้านเปิดขาย', needsPharmacist: 'รอเภสัชกรตรวจ', namedLikeDrug: 'ชื่อ เลขทะเบียน หรือ Barcode ตรงกับฐานยา',
   isInfantFormula: 'เป็นนมผงทารก', hasIngredient: 'มีตัวยา', drugBulkPrice: 'ร้านเปิดราคาซื้อมากของยา', drugItemDiscount: 'ร้านเปิดส่วนลดรายการของยา', drugBillDiscount: 'ร้านเปิดส่วนลดท้ายบิลของยา',
 }
-function valueOf(field: string, value: unknown) {
+/** Only of what is surely no drug it is not unknown (features/catalog/words.ts). */
+const isNoDrug = ({ kind, needsPharmacist, namedLikeDrug }: Partial<ProductToSell>) => kind !== 'drug' && kinds.some(([code]) => code === kind) && needsPharmacist === false && namedLikeDrug === false
+function valueOf(field: string, value: unknown, product: Partial<ProductToSell>) {
   if (typeof value === 'boolean') return value ? 'ใช่' : 'ไม่ใช่'
-  if (typeof value !== 'string') return field === 'legalClass' ? 'ไม่ระบุ' : UNKNOWN
+  if (typeof value !== 'string') return field === 'legalClass' && isNoDrug(product) ? 'ไม่ระบุ' : UNKNOWN
   return [...(field === 'legalClass' ? legalClasses : kinds)].find(([code]) => code === value)?.[1] ?? value
 }
