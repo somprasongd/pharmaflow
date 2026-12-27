@@ -116,12 +116,12 @@ export class OpenDraft {
     this.#wait()
   }
 
-  /** A box was scanned. ask gives what there is to say about it, after it put a line in the draft or not. */
-  async find(code: string, ask: () => Promise<Omit<BoxSaid, 'code'> | undefined>) {
+  /** A box was scanned. ask gets what was said of it before, and gives what there is to say now, after it put a line in the draft or not. */
+  async find(code: string, ask: (before?: BoxSaid) => Promise<Omit<BoxSaid, 'code'> | undefined>) {
     const before = this.view.boxes.find((each) => each.code === code)
     this.boxSeen(code)
     const release = this.hold()
-    const said = await ask()
+    const said = await ask(before)
     if (said) this.say({ code, ...said }, before)
     release()
   }

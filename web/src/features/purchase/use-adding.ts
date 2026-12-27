@@ -31,13 +31,15 @@ export const hadLine = (id: number) => `มีบรรทัดแล้ว ${i
 /** The code of one that was chosen and not scanned. Two can have the same name. */
 export const picked = (id: number) => `สินค้า ${id}`
 /**
- * It has a new line, so nobody is told any more that the one that was chosen has none. isPicked: chosen in the search, which
- * may be for a box of it that was scanned before. Of several boxes nobody knows for which one, so those warnings stay.
+ * A new line of it is for one box at most. own: what was said of that box, which the caller takes away. Without that it may be for
+ * the only other box of it that was found, but not for one that the last check waits for, nor, of a code that was scanned, for one
+ * with another code. The last check waits for all that are left.
  */
-export function gotLine(work: OpenDraft, id: number, isPicked = false) {
-  work.boxSeen(picked(id))
-  const [box, ...others] = work.view.boxes.filter(({ product }) => product?.id === id)
-  if (isPicked && box && others.length === 0) work.boxSeen(box.code)
+export function gotLine(work: OpenDraft, id: number, own?: string, code?: string) {
+  const others = work.view.boxes.filter((box) => box.product?.id === id && box.code !== own)
+  const [box] = others
+  if (!own && box && others.length === 1 && !box.isLacking && (!code || box.code === picked(id))) work.boxSeen(box.code)
+  else for (const other of others) work.lacks(other.code)
 }
 
 /** Of a product that this shop does not sell yet. */
@@ -78,7 +80,7 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
         const lines = ids.filter((id) => asked.product || !draft.lines.some(({ productId }) => productId === id)).map((id) => lineOf(id, null))
         for (const { productId, key } of lines) made.set(productId, key)
         if (lines.length > 0) work.change({ ...draft, lines: [...draft.lines, ...lines] })
-        for (const { productId } of lines) gotLine(work, productId)
+        for (const { productId } of lines) gotLine(work, productId, box?.code)
       },
       onClose: (added, isUnsure, maybe, isLeftOut) => {
         isDone = added.length > 0

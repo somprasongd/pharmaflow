@@ -774,7 +774,7 @@ test.each(['searched', 'scanned'])('BUY-01/S123 the warning of a product that wa
 })
 
 test.each(['opened', 'scanned again'])('BUY-01/S123 of two numbers of one product, only the one that was %s has its line', async (how) => {
-  makeB({ units: [{ id: 20, name: 'เม็ด', factor: 1, barcode: '2000000000046' }, { id: 21, name: 'กล่อง', factor: 10, barcode: '2000000000053' }] })
+  makeB(twoCodes)
   await open()
   await pick('Made-up B')
   await scanIn(place, '2000000000046')
@@ -788,5 +788,48 @@ test.each(['opened', 'scanned again'])('BUY-01/S123 of two numbers of one produc
     products[1]!.isInShop = true
     await scanIn(place, '2000000000053')
   }
-  expect([lines(), buttons('ดูแล้ว: สินค้า').length + buttons('ดูแล้ว: Made-up B ความแรง').length, ...says('เลข 2000000000053 ยังไม่ได้เพิ่มบรรทัด', 'เลข 2000000000046 ยังไม่ได้เพิ่มบรรทัด')]).toEqual([['1. Made-up A', '2. Made-up B'], 0, false, true])
+  expect([lines(), buttons('ดูแล้ว: สินค้า').length + buttons('ดูแล้ว: Made-up B ความแรง').length, ...says('เลข 2000000000053 ยังไม่ได้เพิ่มบรรทัด', 'เลข 2000000000046 ยังไม่ได้เพิ่มบรรทัด', lacking)]).toEqual([['1. Made-up A', '2. Made-up B'], 1, false, true, true])
+})
+
+/** Each box of B that nobody has a line for yet, and whether the last check waits for one. */
+const waiting = () => [buttons('ดูแล้ว: Made-up B').length, buttons('ดูแล้ว: 2000000000046').length, buttons('ดูแล้ว: 2000000000053').length, ...says(lacking)]
+const twoCodes = { units: [{ id: 20, name: 'เม็ด', factor: 1, barcode: '2000000000046' }, { id: 21, name: 'กล่อง', factor: 10, barcode: '2000000000053' }] }
+type Step = 'pick' | 'scan' | 'scan other' | 'look' | 'sold'
+const steps: Record<Step, () => Promise<unknown>> = {
+  pick: () => pick('Made-up B'), scan: () => scanIn(place, '2000000000046'), 'scan other': () => scanIn(place, '2000000000053'),
+  look: async () => { await click(buttons('เปิดดูสินค้านี้')[0]!); await settle(); await push('ปิด') }, // of the last one, so the last check waits for it
+  sold: async () => { await sellFromSearch(); await push('ปิด') }, // without a line
+}
+test.each<[Step[], number, ReturnType<typeof waiting>]>([
+  [['pick', 'look', 'scan', 'look', 'sold', 'pick'], 1, [0, 1, 0, true]],
+  [['pick', 'look', 'scan', 'look', 'sold', 'scan'], 1, [1, 0, 0, true]],
+  [['pick', 'look', 'scan', 'look', 'sold', 'pick', 'scan'], 2, [0, 0, 0, false]],
+  [['pick', 'look', 'sold', 'scan'], 1, [1, 0, 0, true]],
+  [['scan', 'look', 'sold', 'pick'], 1, [0, 1, 0, true]],
+  [['scan', 'look', 'sold', 'scan other'], 1, [0, 1, 0, true]],
+  [['pick', 'look', 'sold', 'pick'], 1, [0, 0, 0, false]],
+  [['scan', 'look', 'sold', 'scan'], 1, [0, 0, 0, false]],
+  [['scan', 'sold', 'pick'], 1, [0, 0, 0, false]],
+  [['pick', 'sold', 'scan'], 1, [0, 0, 0, false]],
+  [['scan', 'sold', 'scan other'], 1, [0, 1, 0, true]],
+  [['scan', 'scan other', 'sold', 'pick'], 1, [0, 1, 1, true]],
+  [['pick', 'scan', 'sold', 'pick'], 1, [0, 1, 0, true]],
+  [['pick', 'scan', 'sold', 'scan'], 1, [1, 0, 0, true]],
+])('BUY-01/S123 BUY-01/S57 one line answers for one box at most: %j', async (all, added, left) => {
+  makeB(twoCodes)
+  await open()
+  for (const step of all) await steps[step]()
+  expect([lines().length - 1, ...waiting()]).toEqual([added, ...left])
+  for (const each of buttons('ดูแล้ว: ')) { await click(each); await settle() }
+  expect(waiting()).toEqual([0, 0, 0, false])
+})
+
+test('BUY-01/S123 BUY-01/S57 a line that was made for another box does not answer for the one that was scanned', async () => {
+  makeB()
+  await open()
+  await scanIn(place, '2000000000046')
+  replies['POST /api/central-items/copy'] = [{ status: 200, body: { items: [{ id: 1, result: 'already_there', productId: 2 }] } }]
+  await copyForBox()
+  await push('ปิด')
+  expect([lines(), ...waiting()]).toEqual([['1. Made-up A', '2. Made-up B'], 0, 1, 0, true])
 })

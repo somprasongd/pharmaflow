@@ -100,7 +100,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
   /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: the box may be of one that has none. */
   function scan(code: string, made?: Made, isElse = false) {
     const isFree = watch(made && scanField)
-    void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
+    void work.find(code, async (before): Promise<Omit<BoxSaid, 'code'> | undefined> => {
       const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
       const { isDone, isUnsure, problem } = resultOf(answer)
       const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
@@ -117,7 +117,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
       else if (product.cannotSellBecause.includes('not_in_shop')) return { ...notSold(product, `เลข ${code} `), isLacking: !!made }
       else {
         add(lineOf(product.id, found), isFree())
-        gotLine(work, product.id)
+        gotLine(work, product.id, before?.code, code)
         if (made) work.boxSeen(hadLine(product.id))
       }
       return isConfirmed ? undefined : { kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` }
@@ -200,7 +200,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
           textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
-          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one.id), name: productName(one), ...notSold(one) }) : (add(lineOf(one.id, null), false), gotLine(work, one.id, true)))}
+          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one.id), name: productName(one), ...notSold(one) }) : (add(lineOf(one.id, null), false), gotLine(work, one.id), work.boxSeen(picked(one.id))))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (

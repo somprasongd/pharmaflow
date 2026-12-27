@@ -43,7 +43,7 @@ var (
 )
 
 // signs are the other ways to write - and / between numbers. In a name they stay as they are.
-var signs = map[string]string{"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2014": "-", "\u2015": "-", "\u2212": "-", "\u2044": "/", "\u2215": "/"}
+var signs = map[string]string{"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2014": "-", "\u2015": "-", "\u2043": "-", "\u2212": "-", "\uff0d": "-", "\u2044": "/", "\u2215": "/"}
 
 // plainly is without brackets, in small letters, with one sign for micro and Thai digits as the others.
 func plainly(text string) string {
@@ -116,7 +116,14 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 		}
 		// Also 1 1/2 and 1-1 1/2. It may be 1.5, or a number of the name before 1/2, so nobody can tell.
 		if (next == i+1 && !isName || isWhole) && isNumber(next) && at(next+1) == "/" && isFraction(at(next), at(next+2)) {
-			for isPlain, next = false, next+3; at(next) == "-" && isNumber(next+1); next += 2 {
+			isPlain, next = false, next+3
+			for at(next) == "-" && isNumber(next+1) {
+				next += 2
+				if isNumber(next) && at(next+1) == "/" && isFraction(at(next), at(next+2)) { // 1 1/2-2 1/2
+					next += 3
+				} else if at(next) == "/" && isFraction(at(next-1), at(next+1)) { // 1 1/2-2-1/2
+					next += 2
+				}
 			}
 		}
 		if next > i+1 {

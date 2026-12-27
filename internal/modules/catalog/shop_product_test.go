@@ -287,6 +287,25 @@ func TestWholeAndFraction(t *testing.T) {
 	}
 }
 
+// What a person types and what the shop keeps has no other spaces by then, and a wrong order does not show in one product.
+func TestReadsWholeAndFraction(t *testing.T) {
+	for text, want := range map[string]string{
+		"1\u00a01/2 mg": "1-1/2", "1 \u202f1/2 mg": "1-1/2", "b12 1/2 mg": "1/2", "b 12 1/2 mg": "12-1/2", "1 1/2-2 1/2 mg": "1-1/2-2-1/2", "1 1/2-2-1/2 mg": "1-1/2-2-1/2", "1-1/2-2 1/2 mg": "1-1/2-2-1/2",
+		"1/2-1 1/2 mg": "1/2-1-1/2", "1\uff0d1/2 mg": "1-1/2", "1 1/2/3 mg": "1-1/2, 3", "1/2/3 mg": "1, 2, 3", "5/160 mg": "5, 160", "1 mg 1/2 mg": "1, 1/2",
+	} {
+		found, _, _ := strengthsIn(plainly(text))
+		numbers := []string{}
+		for _, one := range found {
+			if numbers = append(numbers, one.number); one.unit != "mg" || one.isBroken != strings.Contains(one.number, "/") {
+				t.Errorf("PRD-01/S46 %q has %+v", text, one)
+			}
+		}
+		if got := strings.Join(numbers, ", "); got != want {
+			t.Errorf("PRD-01/S45 PRD-01/S46 %q has the strengths %s, want %s", text, got, want)
+		}
+	}
+}
+
 func TestListOfAShop(t *testing.T) {
 	s, _ := setup(t)
 	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0,
