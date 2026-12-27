@@ -2,7 +2,9 @@ import { takeLots, type LotInShop, type ProductToSell, type ShopPrice } from '@p
 import { CannotSell } from '@/api/api.gen.schemas'
 import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
 import { isTime } from './clock'
+import { codesOf, type Drugs } from './drug-data'
 import { isRefused, type SaleProduct, type SaleUnit } from './products'
+import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
 
 // What a device keeps to sell without the server, and how it has to look (test/scenarios/OFF-01.md, from S27 on). The server
 // sends it in this form (GET /api/sale-set), but for the times: see timed. There is no cost in it: the server checks that when it
@@ -43,7 +45,12 @@ export interface SetInfo extends Till {
   settings: SaleSettings
   shop: ShopInSet
 }
-export interface SaleSet extends SetInfo { products: readonly ProductInShop[]; lots: readonly LotInShop[] }
+export interface SaleSet extends SetInfo {
+  products: readonly ProductInShop[]
+  lots: readonly LotInShop[]
+  /** Only in what a page holds (sale-pull.ts), as it comes and is kept apart. Null or missing: no drug can be checked. */
+  drugs?: Drugs | null
+}
 /** Only what is new or not the same any more since the position from. The settings are always all there. */
 export interface SaleChange extends SaleSet { from: number; goneProducts: readonly number[]; goneLots: readonly number[] }
 
@@ -51,30 +58,6 @@ export interface SaleChange extends SaleSet { from: number; goneProducts: readon
  *  not as many as the server said. */
 export interface Wrong { what: 'set' | 'product' | 'lot'; id: number | null; name: string | null; because: 'not_right' | 'twice' | 'no_such_product' | 'not_all'; where: string }
 
-class NotRight extends Error {
-  constructor(readonly where: string) { super('not right') }
-}
-/** Gives what it knows of x, or throws NotRight. */
-type Read<T> = (x: unknown) => T
-
-const is = <T>(isRight: (x: unknown) => boolean): Read<T> => (x) => {
-  if (!isRight(x)) throw new NotRight('')
-  return x as T
-}
-const orNull = <T>(read: Read<T>): Read<T | null> => (x) => (x === null ? null : read(x))
-function at<T>(name: string | number, x: unknown, read: Read<T>) {
-  try { return read(x) } catch (e) { throw e instanceof NotRight ? new NotRight(`.${name}${e.where}`) : e }
-}
-const list = <T>(read: Read<T>): Read<T[]> => (x) => Array.from(is<unknown[]>(Array.isArray)(x), (each, i) => at(i, each, read))
-/** A new field in one of the types does not compile until it is read here. */
-const fields = <T>(all: { [Name in keyof T]-?: Read<T[Name]> }): Read<T> => (x) => {
-  const from = is<Record<string, unknown>>(isObject)(x)
-  return Object.fromEntries(Object.entries<Read<unknown>>(all).map(([name, read]) => [name, at(name, from[name], read)])) as T
-}
-
-const id = is<number>((x) => isWhole(x, 1))
-const text = is<string>((x) => typeof x === 'string' && x.trim() !== '')
-const yesOrNo = is<boolean>((x) => typeof x === 'boolean')
 const time = is<number>(Number.isSafeInteger)
 /** The database keeps no larger one. */
 const most = 2 ** 31 - 1
@@ -174,12 +157,13 @@ export interface ProductOnDay extends SaleProduct, ProductForSale { units: reado
 
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */
-export function onDay({ settings, products, lots }: Pick<SaleSet, 'settings' | 'products' | 'lots'>, today: string) {
+export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settings' | 'products' | 'lots' | 'drugs'>, today: string) {
   const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift } = settings
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
     today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
+    ...(drugs && { codes: codesOf(drugs.data) }),
     products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
       try { product(p) } catch { return [] }
       const isKnown = p.cannotSellBecause.every(isReason) && (p.product.kind === null || Object.hasOwn(kinds, p.product.kind))

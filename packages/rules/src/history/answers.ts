@@ -16,7 +16,8 @@ export const topics: readonly Topic[] = ['age', 'allergies', 'conditions', 'g6pd
 const notAsked = { is: 'not_asked' } as const
 export const nothingAsked: Answers = { age: notAsked, allergies: notAsked, conditions: notAsked, g6pd: notAsked, pregnancy: notAsked, breastfeeding: notAsked, medicines: notAsked }
 
-/** What this device can look up. One that is not in it was not checked. */
+/** What this device can look up. One that is not in it was not checked. groups: topics of allergies, which count only there. Nothing here knows a
+ *  group of drugs that somebody takes. */
 export interface KnownCodes { ingredients: ReadonlySet<number>; groups: ReadonlySet<string>; conditions: ReadonlySet<string> }
 /** unmatched: there is an answer, and something in it is only words or a code that this device does not know. */
 export interface Gap { topic: Topic; why: 'not_asked' | 'unknown' | 'unmatched' }
@@ -39,12 +40,12 @@ export function isAnswer(topic: Topic, x: unknown): boolean {
 
 /** What cannot be checked, and why. An older bill has no answers at all. */
 export function gapsOf(answers: Answers | null | undefined, codes: KnownCodes | null | undefined): Gap[] {
-  const fits = (each: Raw) => isKnown(codes?.ingredients, each.ingredientId) || isKnown(codes?.groups, each.group) || isKnown(codes?.conditions, each.code)
+  const fits = (topic: Topic, each: Raw) => isKnown(codes?.ingredients, each.ingredientId) || (topic === 'allergies' && isKnown(codes?.groups, each.group)) || isKnown(codes?.conditions, each.code)
   return topics.flatMap((topic): Gap[] => {
     const its: unknown = (answers ?? nothingAsked)[topic] ?? notAsked
     if (!isAnswer(topic, its)) return [{ topic, why: 'unknown' }]
     const { is, these = [] } = its as { is: string; these?: readonly Raw[] }
     if (is === 'not_asked' || is === 'unknown') return [{ topic, why: is }]
-    return these.every(fits) ? [] : [{ topic, why: 'unmatched' }]
+    return these.every((each) => fits(topic, each)) ? [] : [{ topic, why: 'unmatched' }]
   })
 }
