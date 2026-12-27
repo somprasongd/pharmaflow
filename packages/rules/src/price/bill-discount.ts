@@ -61,7 +61,7 @@ export function priceBill(bill: BillToPrice): PricedBill {
 
   const shares = share(off, values, limits)
   const all = lines.map((l, i): BillLine => (isAsked(discount) ? { ...l, shareSatang: why[i] ? null : Number(shares[i]), noShare: why[i] ?? null } : l))
-  return { totalSatang: Number(total - off), ask: toApprove(all, off, bill.ceiling), lines: all }
+  return { totalSatang: Number(total - off), ask: toApprove(all, off, values, bill.ceiling), lines: all }
 }
 
 /**
@@ -83,21 +83,25 @@ function share(off: bigint, values: bigint[], limits: bigint[]): bigint[] {
   return shares
 }
 
-function toApprove(lines: BillLine[], off: bigint, ceiling: BillToPrice['ceiling']): Ask[] {
+/** off is shared by values. */
+function toApprove(lines: BillLine[], off: bigint, values: bigint[], ceiling: BillToPrice['ceiling']): Ask[] {
   const isOver = (less: bigint, normal: bigint) => ceiling !== 'unlimited' && less * BigInt(whole) > normal * BigInt(ceiling ?? 0)
   const ask: Ask[] = []
+  // What a line gets of the discount counts here before it is rounded, or a discount of just the ceiling would be over it
+  // where the satang that are left go. So everything is times all.
+  const all = sum(values) || 1n
   // Only what costs less counts for the whole bill: neither a higher price nor a drug at its full price makes room.
-  let [less, normal] = [off, 0n]
+  let [less, normal] = [0n, 0n]
   for (const [line, l] of lines.entries()) {
     if (l.totalSatang === null) continue
     if (l.discountSatang === null || l.normal.totalSatang === null) {
       ask.push({ line, why: 'normal_unknown' })
       continue
     }
-    const [lower, of] = [BigInt(l.discountSatang), BigInt(l.normal.totalSatang)]
-    if (isOver(lower, of)) ask.push({ line, why: 'over_ceiling' })
+    const [lower, of] = [BigInt(l.discountSatang) * all + off * values[line]!, BigInt(l.normal.totalSatang) * all]
+    if (isOver(lower, of)) ask.push({ line, why: 'over_ceiling' }) // so it is when the override alone is over
     less += lower
-    if (lower || l.shareSatang !== null) normal += of
+    if (lower) normal += of
   }
   if (isOver(less, normal)) ask.push({ line: null, why: 'over_ceiling' })
   return ask

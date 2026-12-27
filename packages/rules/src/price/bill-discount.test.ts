@@ -53,7 +53,7 @@ function said(is: PricedBill): string[] {
     return `${l.from === 'override' ? `${l.totalSatang} override of ${normal}` : normal}${share}`
   })
   if (is.totalSatang === null) return [...lines, is.why === 'discount_too_large' ? `at most ${is.mostSatang}` : 'unknown']
-  const ask = is.ask.map((a) => (a.line === null ? 'bill' : `line ${a.line + 1}`)).join(' and ')
+  const ask = is.ask.map((a) => (a.line === null ? 'bill' : `line ${a.line + 1}${a.why === 'normal_unknown' ? ' (normal unknown)' : ''}`)).join(' and ')
   return [...lines, `${is.totalSatang}${ask && `, ask ${ask}`}`]
 }
 
@@ -162,6 +162,24 @@ test('POS-02/S14 a higher price does not pay for a discount of another line', ()
   expect(priceBill(bill({ lines: [line({ prices: [], overrideSatang: 1 })] }))).toMatchObject({ ask: [{ line: 0, why: 'normal_unknown' }] })
 })
 
+const costs = (satang: number, kind: 'cosmetic' | 'drug' = 'cosmetic') => line({ prices: [price({ satang })], product: { ...sure, kind } })
+const asks = (lines: LineInBill[], most: number) => priceBill(bill({ lines, discount: { share: most }, ceiling: most, drugBillDiscount: true }))
+
+test('POS-02/S14 a bill discount at the ceiling is never over it, wherever the satang go', () => {
+  for (const most of [1000, 750, 3333]) for (let a = 1; a < 9; a++) for (let b = 1; b < 9; b++) for (let c = 1; c < 9; c++) {
+    expect(asks([costs(a), costs(b, 'drug'), costs(c)], most), `${a} ${b} ${c} at ${most}`).toMatchObject({ ask: [] })
+  }
+  const is = asks([costs(100), ...Array.from({ length: 50 }, () => costs(1, 'drug'))], 1000) // 5 satang come from the drugs
+  expect(is).toMatchObject({ totalSatang: 135, ask: [] })
+  expect(is.lines[0]).toMatchObject({ shareSatang: 15 })
+})
+
+test('POS-02/S14 a line without a normal price is not in the sum of the bill', () => {
+  const lines = [line({ prices: [], overrideSatang: 5000 }), line()]
+  expect(priceBill(bill({ lines, discount: { satang: 1500 }, ceiling: 1000 }))).toMatchObject({ ask: [{ line: 0, why: 'normal_unknown' }] })
+  expect(priceBill(bill({ lines, discount: { satang: 1502 }, ceiling: 1000 }))).toMatchObject({ ask: [{ line: 0, why: 'normal_unknown' }, { line: 1, why: 'over_ceiling' }, { line: null, why: 'over_ceiling' }] })
+})
+
 describe('POS-02/S15 what is not right', () => {
   const most = Number.MAX_SAFE_INTEGER
   const numbers = [-1, 0.5, NaN, Infinity, most + 1, '1'] as number[]
@@ -187,5 +205,6 @@ describe('POS-02/S15 what is not right', () => {
   test('POS-02/S15 large amounts are right to the satang', () => {
     expect(said(priceBill(bill({ lines: [line({ overrideSatang: most - 3 }), line({ overrideSatang: 3 })], discount: { satang: most - 1 } })))).toEqual([`${most - 3} override of 10000 retail, less ${most - 4}`, '3 override of 10000 retail, less 3', '1'])
     expect(said(priceBill(bill({ lines: [line({ overrideSatang: most })], discount: { share: 9999 } }))).at(-1)).toBe('900719925475')
+    expect(said(priceBill(bill({ lines: [line({ overrideSatang: 8_501_902_976_210_697 })], discount: { share: 6166 } }))).at(-1)).toBe('3259629601079182') // through a fraction it is one more or less
   })
 })

@@ -10,8 +10,8 @@ import (
 
 // What the rules of the terminal do not know has no price there, so a new kind goes into both.
 func TestKindsThatTheTerminalKnows(t *testing.T) {
-	const rules = "packages/rules/src/price/line-price.ts"
-	code, err := os.ReadFile("../../../" + rules)
+	const rules = "../../../packages/rules/src/price/line-price.ts" // whole, so that the gate sees that only this file is read
+	code, err := os.ReadFile(rules)
 	if err != nil {
 		t.Fatal(err)
 	}
