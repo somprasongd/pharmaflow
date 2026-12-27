@@ -177,6 +177,20 @@ test('gate/S25 every web test runs again after a change in a file that a web tes
   for (const file of ['docs/named.md', 'internal/named.go', 'tools/web-tests.mjs', 'web/src/features/sale/sale.tsx', 'web/src/new.ts', 'web/vite.config.ts', 'api/openapi.yaml', 'something/new.txt']) await ran(file)
 })
 
+test('gate/S55 a file that a web test names only in a comment', async (t) => {
+  const r = shop(t)
+  const ran = async (text) => {
+    r.write('web/src/features/sale/sale.test.tsx', text)
+    r.git('switch', '--quiet', '--force-create', 'main')
+    r.commit('test')
+    r.git('switch', '--quiet', '--force-create', 'work')
+    r.write('DESIGN.md', `${text}\n`)
+    return (await verified(r)).calls.some((c) => c.includes('web tests'))
+  }
+  assert.equal(await ran("import './sale'\n  // DESIGN.md, Known Gaps\n"), false)
+  for (const text of ["read('../DESIGN.md') // as it is\n", "x() // DESIGN.md\n", '// @vitest-environment ./DESIGN.md\n', '/// <reference path="DESIGN.md" />\n']) assert.equal(await ran(text), true, text)
+})
+
 test('gate/S25 Vitest does not go on with an old style sheet', async (t) => {
   const r = vitestRepo(t, {
     'web/src/part.css': '.a { color: red }\n',

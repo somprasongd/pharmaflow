@@ -15,6 +15,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
@@ -157,7 +158,7 @@ func TestWrongShopDetails(t *testing.T) {
 	if p, ok := errors.AsType[*problem.Problem](err); !ok || !slices.Equal(p.Fields, []problem.Field{{Name: "taxId", Message: "เลขนี้มีในระบบแล้ว ใช้ซ้ำไม่ได้"}}) {
 		t.Errorf("SYS-01/S6 the number of another legal entity: %+v", err)
 	}
-	if err := s.db.Write(t.Context(), at(1, both), func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Write(t, s.db, at(1, both), func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, "shop.tried", ""); err != nil {
 			return err
 		}
@@ -177,7 +178,7 @@ func TestWrongShopDetails(t *testing.T) {
 		"SYS-01/S11 no shop": "delete from org.shop", "SYS-01/S11 no legal entity": "delete from org.legal_entity", "SYS-01/S10 the old values": "select from org.legal_entity_change",
 		"SYS-01/S10 an old value nobody had": "insert into org.legal_entity_change (legal_entity_id, name) values (1, 'x')",
 	} {
-		err := s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+		err := dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, "shop.tried", ""); err != nil {
 				t.Fatal(err)
 			}
