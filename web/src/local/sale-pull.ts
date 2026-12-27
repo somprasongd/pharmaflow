@@ -1,6 +1,6 @@
 import type { Problem } from '@/api/api.gen.schemas'
 import { getSaleSet } from '@/api/sale'
-import { tillIn, type SaleSet, type Till } from './sale-data'
+import { tillIn, timed, type SaleSet, type Till } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
 
@@ -8,6 +8,8 @@ import type { Failed } from './store'
 
 /** The server sends all of it every time, which is some 9 MB in a shop with 5,000 products. Only the changes: issue 301. */
 export const every = 5 * 60_000
+/** At least between two of them when the net comes and goes. Without anything to sell from it does not wait. */
+const apart = 60_000
 /** For one answer, all of it, also over a slow net. */
 const patience = 3 * 60_000
 /** Set until the data of a device that this browser is not any more is gone. No tab sells from it, also when the page is loaded again. */
@@ -31,8 +33,8 @@ export interface Held {
 }
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
- *  signed in. For another shop stop this and begin anew. Gives what stops it. */
-export function keepSaleData({ store, shopId, tell }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void }) {
+ *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. Gives what stops it. */
+export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
   let held: Held = { set: null, store: null, pull: null, isLasting: null }
@@ -91,6 +93,7 @@ export function keepSaleData({ store, shopId, tell }: { store: ReturnType<typeof
     // It may have come back while nothing else happens to it, as without the net.
     if (!isUnknown && held.store) void look()
     const before = held.set
+    askedAt = performance.now()
     const answer = await getSaleSet({ cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]) }).catch(() => null)
     if (signal.aborted) return
     const isRevoked = answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked'
@@ -99,6 +102,7 @@ export function keepSaleData({ store, shopId, tell }: { store: ReturnType<typeof
     // Whose browser this is counts by itself, whatever else is wrong with the answer or the store. What was here when the server
     // was asked is older than the answer. What came since may not be.
     const now = isRevoked ? null : tillIn(answer.data)
+    if (now) hear?.((timed({ serverTime: (answer.data as unknown as SaleSet).serverTime }) as { serverTime: number }).serverTime)
     if (now || isRevoked) {
       if (before && !isSame(before, now) && isSame(held.set, before)) drop()
       const isOther = isUnknown ? !before || !isSame(before, now) : asked.till !== null && !isSame(asked.till, now)
@@ -117,24 +121,34 @@ export function keepSaleData({ store, shopId, tell }: { store: ReturnType<typeof
     say({ pull: because === 'older' ? { is: 'saved' } : saved })
   }
 
-  let [isGoing, isWanted] = [false, false]
+  let [isGoing, isWanted, askedAt] = [false, false, -Infinity]
+  let soon: ReturnType<typeof setTimeout> | undefined
   /** One after the other. The net may come back while a request still waits on the one before, so then it asks once more. */
   async function turn() {
     isWanted = true
+    // This does for the one that waits, too.
+    clearTimeout(soon)
+    soon = undefined
     if (isGoing) return
     isGoing = true
     try { while (isWanted && !signal.aborted) { isWanted = false; await pull() } } finally { isGoing = false }
+  }
+
+  function back() {
+    const left = held.set ? askedAt + wait - performance.now() : 0
+    if (left <= 0) return void turn()
+    soon ??= setTimeout(() => void turn(), left)
   }
 
   say({})
   const stopWatching = store.watch(() => void look())
   void turn()
   const timer = setInterval(() => void turn(), every)
-  addEventListener('online', () => void turn(), { signal })
+  addEventListener('online', back, { signal })
   addEventListener('storage', ({ key, newValue }) => {
     if (key !== owed) return
     if (newValue === null) { mine = null; void look() } else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
-  return () => { stopped.abort(); clearInterval(timer); stopWatching() }
+  return () => { stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching() }
 }
