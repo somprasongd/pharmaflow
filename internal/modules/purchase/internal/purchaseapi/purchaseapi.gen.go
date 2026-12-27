@@ -404,12 +404,12 @@ type GoodsReceiptPage struct {
 
 // GoodsReceiptPriceOutcome defines model for GoodsReceiptPriceOutcome.
 type GoodsReceiptPriceOutcome struct {
-	// Outcome set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+	// Outcome set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the receipt changed nothing about what the shop asks, and the new price waits for a decision (GET /api/price-proposals). Say so. It stays proposed here after that
 	Outcome GoodsReceiptPriceResult `json:"outcome"`
 	UnitId  int64                   `json:"unitId"`
 }
 
-// GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+// GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the receipt changed nothing about what the shop asks, and the new price waits for a decision (GET /api/price-proposals). Say so. It stays proposed here after that
 type GoodsReceiptPriceResult string
 
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
@@ -539,6 +539,70 @@ type LicenseStatus string
 
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
 type Nothing = map[string]any
+
+// PriceDecision defines model for PriceDecision.
+type PriceDecision struct {
+	// IsTaken false: the price is declined
+	IsTaken bool `json:"isTaken"`
+
+	// Reason Why it was declined, up to 200 characters. Only then, and it may be left out
+	Reason *string `json:"reason,omitempty"`
+
+	// Seen What the screen showed about the proposal. A price that is taken needs it
+	Seen *PriceProposalSeen `json:"seen,omitempty"`
+}
+
+// PriceProposal defines model for PriceProposal.
+type PriceProposal struct {
+	Id int64 `json:"id"`
+
+	// IsUnusual Whether priceSatang is far from what the goods of the receipt cost, by the limits of the shop. Warn when true. It does not say which way. Null: nobody can tell, so do not show it as fine
+	IsUnusual *bool `json:"isUnusual"`
+
+	// KeyedBy The name of who typed a price for this unit in the receipt first
+	KeyedBy *string `json:"keyedBy"`
+
+	// Next The next price that somebody set for later. It begins then, also when the receipt sets another one now. Not there: none, or the caller has no right price-on-receipt
+	Next *GoodsReceiptNextPrice `json:"next,omitempty"`
+
+	// NowSatang What the shop asks now for one of unit. Null: it has no price
+	NowSatang *int64 `json:"nowSatang"`
+
+	// PriceSatang What it is to ask
+	PriceSatang int64 `json:"priceSatang"`
+	ProductId   int64 `json:"productId"`
+
+	// ProposedAt When the receipt was confirmed
+	ProposedAt time.Time `json:"proposedAt"`
+	ReceiptId  int64     `json:"receiptId"`
+	ReceiptNo  string    `json:"receiptNo"`
+
+	// SavedBy The name of who last changed it
+	SavedBy      *string `json:"savedBy"`
+	StrengthText *string `json:"strengthText"`
+
+	// ThenSatang What the shop asked when the price was typed. Null: it had no price
+	ThenSatang *int64           `json:"thenSatang"`
+	TradeName  string           `json:"tradeName"`
+	Unit       GoodsReceiptUnit `json:"unit"`
+
+	// UnitNow unit as it is now, or the one that came in its place. Null: it is not used any more. When it is not the same as unit, the price can only be declined
+	UnitNow *GoodsReceiptUnit `json:"unitNow"`
+}
+
+// PriceProposalPage defines model for PriceProposalPage.
+type PriceProposalPage struct {
+	// Next before of the next page. Not there: this was the last
+	Next      *int64          `json:"next,omitempty"`
+	Proposals []PriceProposal `json:"proposals"`
+}
+
+// PriceProposalSeen What the screen showed about the proposal. A price that is taken needs it
+type PriceProposalSeen struct {
+	IsUnusual   *bool  `json:"isUnusual"`
+	NowSatang   *int64 `json:"nowSatang"`
+	PriceSatang int64  `json:"priceSatang"`
+}
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -705,6 +769,12 @@ type StartGoodsReceiptParams struct {
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
 }
 
+// ListPriceProposalsParams defines parameters for ListPriceProposals.
+type ListPriceProposalsParams struct {
+	// Before next of the answer before
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // ListSuppliersParams defines parameters for ListSuppliers.
 type ListSuppliersParams struct {
 	// Q Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address
@@ -734,6 +804,9 @@ type ConfirmGoodsReceiptJSONRequestBody = GoodsReceiptConfirm
 
 // DiscardGoodsReceiptJSONRequestBody defines body for DiscardGoodsReceipt for application/json ContentType.
 type DiscardGoodsReceiptJSONRequestBody = GoodsReceiptVersion
+
+// DecidePriceProposalJSONRequestBody defines body for DecidePriceProposal for application/json ContentType.
+type DecidePriceProposalJSONRequestBody = PriceDecision
 
 // AddSupplierJSONRequestBody defines body for AddSupplier for application/json ContentType.
 type AddSupplierJSONRequestBody = SupplierAdd
@@ -779,6 +852,12 @@ type ServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(c fiber.Ctx, id Id) error
+	// ListPriceProposals New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first
+	// (GET /api/price-proposals)
+	ListPriceProposals(c fiber.Ctx, params ListPriceProposalsParams) error
+	// DecidePriceProposal Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
+	// (POST /api/price-proposals/{id}/decide)
+	DecidePriceProposal(c fiber.Ctx, id Id) error
 	// ListSuppliers The suppliers of the group, by name. For who receives goods or pays suppliers
 	// (GET /api/suppliers)
 	ListSuppliers(c fiber.Ctx, params ListSuppliersParams) error
@@ -1045,6 +1124,72 @@ func (siw *ServerInterfaceWrapper) DiscardGoodsReceipt(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.DiscardGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListPriceProposals operation middleware
+func (siw *ServerInterfaceWrapper) ListPriceProposals(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPriceProposalsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListPriceProposals(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// DecidePriceProposal operation middleware
+func (siw *ServerInterfaceWrapper) DecidePriceProposal(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.DecidePriceProposal(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1400,6 +1545,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/goods-receipts/:id/accept", wrapper.AcceptGoodsReceiptLine)
 
+	router.Get(options.BaseURL+"/api/price-proposals", wrapper.ListPriceProposals)
+
+	router.Post(options.BaseURL+"/api/price-proposals/:id/decide", wrapper.DecidePriceProposal)
+
 }
 
 type ProblemJSONResponse Problem
@@ -1605,6 +1754,64 @@ type DiscardGoodsReceiptdefaultJSONResponse struct {
 }
 
 func (response DiscardGoodsReceiptdefaultJSONResponse) VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListPriceProposalsRequestObject struct {
+	Params ListPriceProposalsParams
+}
+
+type ListPriceProposalsResponseObject interface {
+	VisitListPriceProposalsResponse(ctx fiber.Ctx) error
+}
+
+type ListPriceProposals200JSONResponse PriceProposalPage
+
+func (response ListPriceProposals200JSONResponse) VisitListPriceProposalsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPriceProposalsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPriceProposalsdefaultJSONResponse) VisitListPriceProposalsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type DecidePriceProposalRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DecidePriceProposalJSONRequestBody
+}
+
+type DecidePriceProposalResponseObject interface {
+	VisitDecidePriceProposalResponse(ctx fiber.Ctx) error
+}
+
+type DecidePriceProposal204Response struct {
+}
+
+func (response DecidePriceProposal204Response) VisitDecidePriceProposalResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type DecidePriceProposaldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DecidePriceProposaldefaultJSONResponse) VisitDecidePriceProposalResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1897,6 +2104,12 @@ type StrictServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(ctx context.Context, request DiscardGoodsReceiptRequestObject) (DiscardGoodsReceiptResponseObject, error)
+	// ListPriceProposals New prices from confirmed receipts of this shop that wait for a decision. Those of the receipt confirmed last come first
+	// (GET /api/price-proposals)
+	ListPriceProposals(ctx context.Context, request ListPriceProposalsRequestObject) (ListPriceProposalsResponseObject, error)
+	// DecidePriceProposal Take a proposed price, so that the shop asks it from now on, or decline it. Nobody can change that after
+	// (POST /api/price-proposals/{id}/decide)
+	DecidePriceProposal(ctx context.Context, request DecidePriceProposalRequestObject) (DecidePriceProposalResponseObject, error)
 	// ListSuppliers The suppliers of the group, by name. For who receives goods or pays suppliers
 	// (GET /api/suppliers)
 	ListSuppliers(ctx context.Context, request ListSuppliersRequestObject) (ListSuppliersResponseObject, error)
@@ -2198,6 +2411,74 @@ func (sh *strictHandler) DiscardGoodsReceipt(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(DiscardGoodsReceiptResponseObject); ok {
 		if err := validResponse.VisitDiscardGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListPriceProposals operation middleware
+func (sh *strictHandler) ListPriceProposals(ctx fiber.Ctx, params ListPriceProposalsParams) error {
+	var request ListPriceProposalsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListPriceProposals(ctx.Context(), request.(ListPriceProposalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPriceProposals")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPriceProposalsResponseObject); ok {
+		if err := validResponse.VisitListPriceProposalsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DecidePriceProposal operation middleware
+func (sh *strictHandler) DecidePriceProposal(ctx fiber.Ctx, id Id) error {
+	var request DecidePriceProposalRequestObject
+
+	request.Id = id
+
+	var body DecidePriceProposalJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.DecidePriceProposal(ctx.Context(), request.(DecidePriceProposalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecidePriceProposal")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DecidePriceProposalResponseObject); ok {
+		if err := validResponse.VisitDecidePriceProposalResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

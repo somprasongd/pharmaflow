@@ -238,6 +238,9 @@ var shown = map[string]string{
 	"purchase.goods_receipt_price.price_satang": "what the shop is to ask. It says nothing about what the goods cost",
 	"purchase.goods_receipt_price.outcome":      "one of three words",
 
+	"purchase.goods_receipt_price_decision.price_id": "a number",
+	"purchase.goods_receipt_price_decision.is_taken": "yes or no",
+
 	"stock.lot.product_id": "a number",
 	"stock.lot.lot_no":     "the number on a pack, not about a person",
 	"stock.lot.mfg_date":   "the date on a pack",
@@ -314,6 +317,8 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_told.unit_costs":      "costs, which not everybody may see (BUY-02/S13). The server may not change it",
 	"purchase.goods_receipt_line.is_cost_unusual": "it says something about the cost before, which not everybody may see (BUY-02/S13). It changes once, and the row keeps it",
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
+
+	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
 	"platform.file_object.is_health_data": "PostgreSQL makes it from the kind",

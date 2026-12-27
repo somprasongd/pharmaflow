@@ -171,7 +171,7 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 		if !hasCost {
 			return
 		}
-		if asks, pays := satang*qty, *cost*int64(u.UnitFactor); asks >= b.times.Markup*pays || pays >= b.times.Loss*asks {
+		if b.isOdd(satang, u.UnitFactor, *cost, qty) {
 			c.prices = append(c.prices, purchaseapi.GoodsReceiptUnusualPrice{Unit: u, PriceSatang: satang, IsNew: isNew})
 		}
 	}
@@ -210,6 +210,12 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 	c.add(purchaseapi.CheckAmount, isKnown, isKnown && differ(amount, *l.LineTotal, (bought+1)/2))
 	c.seen = text(l.ProductId, l.UnitId, l.Qty, l.FreeQty, l.UnitPrice, l.LineTotal, l.LineDiscount, cost, all, c.rows) + typed + c.oddPrices()
 	return c
+}
+
+// isOdd compares a price for so many of the base unit with what qty of them cost.
+func (b basis) isOdd(satang int64, factor int32, cost, qty int64) bool {
+	asks, pays := satang*qty, cost*int64(factor)
+	return asks >= b.times.Markup*pays || pays >= b.times.Loss*asks
 }
 
 // priceOf is the price of the unit that came, or else of the smallest one that has a price.
