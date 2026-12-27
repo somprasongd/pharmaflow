@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/ui/button'
 
-const askEvery = 3600_000
+const minute = 60_000
+/** In minutes: how often an open page asks for a new version. */
+const hour = 60
 
 /** Has the browser keep the program on this machine (src/sw.ts), and tells when there is a new version of it. */
 export function NewVersion() {
@@ -16,20 +18,51 @@ export function NewVersion() {
     if (!import.meta.env.PROD || !workers) return
     const over = new AbortController()
     const { signal } = over
-    // The browser may refuse, or the server may be down. Then the version that is here stays.
-    watch(workers).catch(() => {})
-    return () => over.abort()
+    let waited = 0
+    let tries = 0
+    let hadOne = false
+    const timer = setInterval(() => {
+      // After a failure twice in a minute, then every hour: a full disk stays full.
+      if (++waited >= (tries === 1 || tries === 2 ? 1 : hour)) void ask(workers)
+    }, minute)
+    void ask(workers)
+    return () => {
+      over.abort()
+      clearInterval(timer)
+    }
 
-    async function watch(from: ServiceWorkerContainer) {
-      const here = await from.register('/sw.js')
-      if (signal.aborted) return
+    async function ask(from: ServiceWorkerContainer) {
+      waited = 0
+      const before = registration.current
+      try {
+        if (before?.active) return void await before.update()
+        const here = await from.register('/sw.js')
+        if (here !== before && !signal.aborted) follow(here, from)
+      } catch {
+        // The browser may refuse, or the server may be down. Then the version that is here stays.
+        if (!before?.active) tries++
+      }
+    }
+
+    function follow(here: ServiceWorkerRegistration, from: ServiceWorkerContainer) {
+      // The browser gives another one when the first version could not be kept.
+      const isFirst = !registration.current
       registration.current = here
       const tell = () => { if (here.waiting && here.active) setTold(true) }
-      const follow = () => here.installing?.addEventListener('statechange', tell, { signal })
-      here.addEventListener('updatefound', follow, { signal })
-      follow()
+      const watch = () => {
+        const next = here.installing
+        let isKept = false
+        next?.addEventListener('statechange', () => {
+          isKept ||= next.state !== 'redundant'
+          tries = isKept ? 0 : tries + 1
+          tell()
+        }, { signal })
+      }
+      here.addEventListener('updatefound', watch, { signal })
+      watch()
       tell()
-      let hadOne = !!here.active
+      if (!isFirst) return
+      hadOne = !!here.active
       from.addEventListener('controllerchange', () => {
         if (isMine.current) {
           isMine.current = false
@@ -37,8 +70,6 @@ export function NewVersion() {
         } else if (hadOne) setTold(true)
         hadOne = true
       }, { signal })
-      const timer = setInterval(() => { here.update().catch(() => {}) }, askEvery)
-      signal.addEventListener('abort', () => clearInterval(timer))
     }
   }, [])
 

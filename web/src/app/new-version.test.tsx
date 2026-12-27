@@ -15,14 +15,14 @@ class Registration extends EventTarget {
   waiting: Worker | null = null
   active: Worker | null = null
   update = vi.fn(async () => {})
-  /** A version that the browser found on the server and kept. */
-  async finds() {
+  /** A version that the browser found on the server and kept, or could not keep. */
+  async finds(state = 'installed') {
     const worker = this.installing = new Worker()
     await act(async () => {
       this.dispatchEvent(new Event('updatefound'))
       this.installing = null
-      this.waiting = worker
-      worker.becomes('installed')
+      this.waiting = state === 'installed' ? worker : null
+      worker.becomes(state)
     })
     return worker
   }
@@ -113,4 +113,24 @@ test('OFF-01/S11 make dev starts none', async () => {
   vi.stubEnv('PROD', false)
   await mount(<NewVersion />)
   expect(workers.register).not.toHaveBeenCalled()
+})
+
+const minutes = (count: number) => act(async () => { await vi.advanceTimersByTimeAsync(count * 60_000) })
+
+test('OFF-01/S15 the first version could not be kept: it is tried again without loading the page', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  here.active = null
+  workers.register.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await mount(<NewVersion />)
+  await minutes(1)
+  expect(workers.register).toHaveBeenCalledTimes(2)
+  await here.finds('redundant')
+  await minutes(1)
+  expect(workers.register).toHaveBeenCalledTimes(3)
+  // It works now: no more than once an hour.
+  await here.finds()
+  here.active = here.waiting
+  here.waiting = null
+  await minutes(59)
+  expect([workers.register.mock.calls.length, here.update.mock.calls.length, text()]).toEqual([3, 0, ''])
 })

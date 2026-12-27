@@ -5,13 +5,20 @@ import { afterEach, expect, test, vi } from 'vitest'
 const home = 'https://shop.test'
 const hash = (text: string) => `sha256-${createHash('sha256').update(text).digest('base64')}`
 const page = (version: number) => `<title>${version}</title>`
-const filesOf = (version: number) => ({ '/': page(version), [`/assets/app-${version}.js`]: `run(${version})`, '/assets/thai.woff2': 'font', '/assets/mark.svg': '<svg/>' })
+/** As the build does: a font or a picture has its hash in its name. */
+const named = (name: string, text: string) => `/assets/${name}-${createHash('sha256').update(text).digest('base64url')}.${name === 'thai' ? 'woff2' : 'svg'}`
+const font = named('thai', 'font')
+const mark = (version: number) => named('mark', `<svg id="${version}"/>`)
+const filesOf = (version: number) => ({ '/': page(version), [`/assets/app-${version}.js`]: `run(${version})`, [font]: 'font', [mark(version)]: `<svg id="${version}"/>` })
+const safe = { 'Content-Security-Policy': "default-src 'none'", 'X-Content-Type-Options': 'nosniff' }
 
 let server: Record<string, string> | 'down'
 /** What the worker asked of the server. */
 let asked: string[]
 let kept: Map<string, Map<string, Response>>
 let windows: number
+/** How many files still fit on the disk. */
+let room: number
 afterEach(() => vi.unstubAllGlobals())
 
 const pathOf = (request: string | Request) => (typeof request === 'string' ? request : new URL(request.url).pathname)
@@ -26,11 +33,18 @@ async function answer(request: string | Request, { integrity }: RequestInit = {}
 }
 const caches = {
   keys: async () => [...kept.keys()],
+  has: async (name: string) => kept.has(name),
   delete: async (name: string) => kept.delete(name),
   open: async (name: string) => {
     const cache = kept.get(name) ?? new Map<string, Response>()
     kept.set(name, cache)
-    return { put: async (path: string, response: Response) => { cache.set(path, response) } }
+    return {
+      put: async (path: string, response: Response) => {
+        if (room-- <= 0) throw new DOMException('full', 'QuotaExceededError')
+        cache.set(path, response)
+      },
+      match: async (path: string) => cache.get(path)?.clone(),
+    }
   },
   match: async (path: string, { cacheName }: { cacheName?: string } = {}) => [...kept].filter(([name]) => !cacheName || name === cacheName).map(([, cache]) => cache.get(path)).find(Boolean)?.clone(),
 }
@@ -41,9 +55,10 @@ function start(files: Record<string, string> | 'down' = filesOf(1)) {
   asked = []
   kept = new Map()
   windows = 1
+  room = Infinity
 }
 /** The worker of a version. Its list is what the build writes. */
-async function worker(files: Record<string, string>) {
+async function worker(files: Record<string, string>, headers: Record<string, string> = safe) {
   const listeners = new Map<string, (event: object) => void>()
   const did: string[] = []
   const note = (what: string) => async () => { did.push(what) }
@@ -58,6 +73,7 @@ async function worker(files: Record<string, string>) {
   vi.stubGlobal('caches', caches)
   vi.stubGlobal('fetch', answer)
   vi.stubGlobal('PAGE_FILES', Object.fromEntries(Object.entries(files).map(([path, text]) => [path, hash(text)])))
+  vi.stubGlobal('PAGE_HEADERS', headers)
   vi.resetModules()
   await import('./sw')
   /** Returns what the worker answers, or undefined when it leaves the request to the browser. */
@@ -69,12 +85,12 @@ async function worker(files: Record<string, string>) {
     await Promise.all(waits)
     return response
   }
-  const get = async (address: string, init: { mode?: string; method?: string } = {}) => {
-    const request = { url: new URL(address, home).href, method: 'GET', mode: 'no-cors', ...init }
-    const response = await send('fetch', { request })
+  const ask = (address: string, init: { mode?: string; method?: string } = {}) => send('fetch', { request: { url: new URL(address, home).href, method: 'GET', mode: 'no-cors', ...init } })
+  const get = async (...request: Parameters<typeof ask>) => {
+    const response = await ask(...request)
     return response?.ok ? response.text() : response?.status
   }
-  return { did, send, get, open: (address: string) => get(address, { mode: 'navigate' }), install: () => send('install'), activate: () => send('activate') }
+  return { did, send, ask, get, open: (address: string) => get(address, { mode: 'navigate' }), install: () => send('install'), activate: () => send('activate') }
 }
 async function using(version: number) {
   const it = await worker(filesOf(version))
@@ -90,12 +106,12 @@ test('OFF-01/S2 every file is kept before a version is used', async () => {
   expect(keptFiles()).toEqual([Object.keys(filesOf(1)).toSorted()])
 })
 
-const { '/assets/thai.woff2': _, ...noFont } = filesOf(2)
+const { [font]: _, ...noFont } = filesOf(2)
 test.each([
   ['a file is gone', noFont],
   ['a file is of another version', { ...filesOf(2), '/assets/app-2.js': 'run(3)' }],
   ['the page is of another version', { ...filesOf(2), '/': page(3) }],
-  ['a page comes instead of a file', { ...filesOf(2), '/assets/thai.woff2': page(2) }],
+  ['a page comes instead of a file', { ...filesOf(2), [font]: page(2) }],
   ['the server stops', 'down'],
 ] as const)('OFF-01/S2 %s: nothing of the new version is kept, and the old one still opens', async (_what, files) => {
   start()
@@ -140,7 +156,6 @@ test('OFF-01/S4 what the browser threw away comes from the server', async () => 
   const it = await using(1)
   kept.clear()
   expect([await it.open('/sale'), await it.get('/assets/app-1.js')]).toEqual([page(1), 'run(1)'])
-  expect(keptFiles()).toEqual([])
 })
 
 test('OFF-01/S5 the worker answers, sends and keeps nothing of the API', async () => {
@@ -180,12 +195,12 @@ test('OFF-01/S8 a tab of the version before still gets its files, and versions d
   }
   server = filesOf(4)
   const now = await using(4)
-  expect([await now.get('/assets/app-1.js'), await now.get('/assets/app-3.js'), await now.open('/')]).toEqual(['run(1)', 'run(3)', page(4)])
+  expect([await now.get(mark(1)), await now.get(mark(3)), await now.open('/')]).toEqual([filesOf(1)[mark(1)], filesOf(3)[mark(3)], page(4)])
   windows = 1
   server = filesOf(5)
   const last = await using(5)
   server = 'down'
-  expect([await last.get('/assets/app-4.js'), await last.get('/assets/app-5.js'), await last.open('/')]).toEqual(['run(4)', 'run(5)', page(5)])
+  expect([await last.get(mark(4)), await last.get('/assets/app-5.js'), await last.open('/')]).toEqual([filesOf(4)[mark(4)], 'run(5)', page(5)])
   expect(kept.size).toBe(3)
   expect(kept.has('of another part')).toBe(true)
 })
@@ -202,4 +217,119 @@ test('OFF-01/S10 a release without files takes the worker and everything it kept
   expect(gone.did).toEqual(['takes over', 'unregisters'])
   expect([...kept.keys()]).toEqual(['of another part'])
   expect([await gone.open('/sale'), await gone.get('/assets/app-1.js')]).toEqual([undefined, undefined])
+})
+
+const cacheOf = (version: number) => kept.get(`page ${hash(page(version))}`)!
+const all = (version: number) => Object.keys(filesOf(version)).toSorted()
+
+test.each([
+  ['everything', () => kept.clear()],
+  ['the page', () => cacheOf(1).delete('/')],
+  ['the script', () => cacheOf(1).delete('/assets/app-1.js')],
+  ['a font', () => cacheOf(1).delete(font)],
+] as const)('OFF-01/S13 %s is gone: the page opens from the server, and all is kept again without a new version', async (_what, lose) => {
+  start()
+  const it = await using(1)
+  lose()
+  expect([await it.open('/sale'), await it.get('/assets/app-1.js')]).toEqual([page(1), 'run(1)'])
+  expect(keptFiles()).toEqual([all(1)])
+  server = 'down'
+  expect([await it.open('/sale'), await it.get(font)]).toEqual([page(1), 'font'])
+})
+
+const broken = async () => { throw new DOMException('broken', 'UnknownError') }
+test('OFF-01/S13 the storage cannot be read: everything comes from the server, which is not asked for all files each time', async () => {
+  start()
+  const it = await using(1)
+  vi.stubGlobal('caches', { keys: broken, open: broken, has: broken, delete: broken })
+  asked = []
+  for (let i = 0; i < 3; i++) expect([await it.open('/'), await it.get('/assets/app-1.js'), await it.get(mark(0))]).toEqual([page(1), 'run(1)', 404])
+  expect(asked).toHaveLength(9)
+})
+
+test('OFF-01/S13 the script is gone and the server has another version: its page opens. Without a server the kept page does', async () => {
+  start()
+  const it = await using(1)
+  cacheOf(1).delete('/assets/app-1.js')
+  server = filesOf(2)
+  expect([await it.open('/'), await it.get('/assets/app-2.js')]).toEqual([page(2), 'run(2)'])
+  server = 'down'
+  expect(await it.open('/')).toBe(page(1))
+})
+
+test.each(all(1))('OFF-01/S14 %s was changed on this machine: it is not used, and is kept anew', async (path) => {
+  start()
+  const it = await using(1)
+  cacheOf(1).set(path, new Response('something else'))
+  expect(path === '/' ? await it.open('/') : await it.get(path)).toBe(filesOf(1)[path])
+  await it.open('/')
+  expect(await cacheOf(1).get(path)?.clone().text()).toBe(filesOf(1)[path])
+})
+
+test('OFF-01/S14 a changed file of the version before, or one that no build made, is not used', async () => {
+  start()
+  await using(1)
+  server = filesOf(2)
+  const it = await using(2)
+  cacheOf(1).set(mark(1), new Response('something else'))
+  cacheOf(1).set('/assets/app-9.js', new Response('something else'))
+  expect([await it.get(mark(1)), await it.get('/assets/app-9.js')]).toEqual([404, 404])
+})
+
+test('OFF-01/S14 what comes from this machine has the headers of the server, not those that were kept', async () => {
+  start()
+  const it = await using(1)
+  cacheOf(1).set('/', new Response(page(1), { headers: { 'Content-Security-Policy': "default-src *", Refresh: '0' } }))
+  server = 'down'
+  const types = { '/': 'text/html', '/assets/app-1.js': 'text/javascript', [font]: 'font/woff2', [mark(1)]: 'image/svg+xml' }
+  for (const [path, type] of Object.entries(types)) {
+    const response = await it.ask(path, { mode: path === '/' ? 'navigate' : 'cors' })
+    const headers = Object.fromEntries(response!.headers)
+    expect(headers['content-type']).toContain(type)
+    expect({ ...headers, 'content-type': '' }).toEqual({ 'content-type': '', 'content-security-policy': "default-src 'none'", 'x-content-type-options': 'nosniff' })
+  }
+})
+
+test('OFF-01/S15 the disk gets full halfway: nothing of that version stays, and what is in use does', async () => {
+  start()
+  room = 2
+  await expect((await worker(filesOf(1))).install()).rejects.toThrow('full')
+  expect(keptFiles()).toEqual([])
+  room = Infinity
+  await using(1)
+  server = filesOf(2)
+  room = 3
+  await expect((await worker(filesOf(2))).install()).rejects.toThrow('full')
+  expect(keptFiles()).toEqual([all(1)])
+  // The same page with another worker.
+  cacheOf(1).delete(font)
+  server = filesOf(1)
+  room = 0
+  await expect((await worker(filesOf(1))).install()).rejects.toThrow('full')
+  expect(keptFiles()).toEqual([all(1).filter((path) => path !== font)])
+})
+
+test('OFF-01/S16 the version before is the one that was used last, not the one that was kept last', async () => {
+  start()
+  const use = (version: number) => { server = filesOf(version); return using(version) }
+  await use(1)
+  server = filesOf(2)
+  await (await worker(filesOf(2))).install()
+  await use(3)
+  expect(keptFiles()).toEqual([all(1), all(3)])
+  // The server goes back, and then on.
+  await use(1)
+  await use(4)
+  expect(keptFiles()).toEqual([all(1), all(4)])
+})
+
+test('OFF-01/S17 only the headers are new: the next worker sends them, and loads no file again', async () => {
+  start()
+  await using(1)
+  asked = []
+  const next = await worker(filesOf(1), { 'Content-Security-Policy': "default-src 'self'" })
+  await next.install()
+  await next.activate()
+  expect(asked).toEqual([])
+  expect((await next.ask('/', { mode: 'navigate' }))!.headers.get('Content-Security-Policy')).toBe("default-src 'self'")
 })
