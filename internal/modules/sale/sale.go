@@ -113,8 +113,10 @@ const (
 	PickedWrong    = "picked_wrong"    // the lots in hand do not make up the line. All of it was taken from those lots
 	OnBoxWrong     = "on_box_wrong"    // no day
 	SeqWrong       = "seq_wrong"       // the device gave no number in order, or one that cannot be
-	SeqUsed        = "seq_used"        // the device gave this number in order to something else before
-	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it, or after the next one
+	SeqUsed        = "seq_used"        // the device gave this number in order to something else of the series before
+	SeriesUnknown  = "series_unknown"  // this device has no such series, or the server forgot it when it was restored
+	SeriesOther    = "series_other"    // the number of the bill is not of the series that the device says
+	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it in the series, or after the next one
 	SoldLongAgo    = "sold_long_ago"   // before a device could have kept it until it came
 	UnknownFields  = "unknown_fields"  // it says more than this program knows. sale.sale_sent has all of it
 )

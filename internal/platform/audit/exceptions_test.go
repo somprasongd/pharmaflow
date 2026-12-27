@@ -31,6 +31,7 @@ var untraced = map[string]string{
 	"sale.sale_payment: insert update delete":  "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_check: insert update delete":    "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
+	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",

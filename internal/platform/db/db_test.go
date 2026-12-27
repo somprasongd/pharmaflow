@@ -186,6 +186,8 @@ var (
 			insert into sale.sale_check (shop_id, sale_id, line_id, why) select 1, sale_id, id, 'short' from sale.sale_line;
 			insert into sale.sale_other (shop_id, sale_id, device_id, content, content_hash, created_by) select 1, id, device_id, '{}', 'x', 1 from sale.sale;`,
 		55: `insert into sale.sale_sent (shop_id, device_id, device_seq, event_id, why, body) select 1, device_id, 1, event_id, 'unreadable', 'x' from sale.sale;`,
+		57: `insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by) select 1, device_id, 2, 'A2', gen_random_uuid(), 'made up', 1 from sale.sale;
+			insert into sale.sale_sent (shop_id, device_id, series, device_seq, event_id) select 1, device_id, 'A2', 1, event_id from sale.sale;`,
 	}
 )
 

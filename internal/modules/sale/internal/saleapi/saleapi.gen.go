@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for CannotSell.
@@ -135,6 +136,22 @@ type AllergyWarning struct {
 type BarcodeInSet struct {
 	Barcode     string `json:"barcode"`
 	IsConfirmed bool   `json:"isConfirmed"`
+}
+
+// BillSeries defines model for BillSeries.
+type BillSeries struct {
+	DeviceId int64  `json:"deviceId"`
+	Series   string `json:"series"`
+	ShopId   int64  `json:"shopId"`
+}
+
+// BillSeriesAsked defines model for BillSeriesAsked.
+type BillSeriesAsked struct {
+	// Held The series that the store has. Null: none yet. The server may have forgotten it
+	Held *string `json:"held"`
+
+	// Store The store made it once, and keeps it where its bills and its last number are, so that all of them are lost together. Never another device's: the same one from there is another store
+	Store openapi_types.UUID `json:"store"`
 }
 
 // CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
@@ -441,11 +458,17 @@ type GetDrugSetParams struct {
 	Have *string `form:"have,omitempty" json:"have,omitempty"`
 }
 
+// GetBillSeriesJSONRequestBody defines body for GetBillSeries for application/json ContentType.
+type GetBillSeriesJSONRequestBody = BillSeriesAsked
+
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
+	// (POST /api/bill-series)
+	GetBillSeries(c fiber.Ctx) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -465,6 +488,24 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// GetBillSeries operation middleware
+func (siw *ServerInterfaceWrapper) GetBillSeries(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetBillSeries(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // GetSaleSet operation middleware
 func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
@@ -562,6 +603,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 		router.Use(fiber.Handler(m))
 	}
 
+	router.Post(options.BaseURL+"/api/bill-series", wrapper.GetBillSeries)
+
 	router.Get(options.BaseURL+"/api/sale-set", wrapper.GetSaleSet)
 
 	router.Post(options.BaseURL+"/api/sale-set/changes", wrapper.GetSaleSetChanges)
@@ -571,6 +614,35 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 }
 
 type ProblemJSONResponse Problem
+
+type GetBillSeriesRequestObject struct {
+	Body *GetBillSeriesJSONRequestBody
+}
+
+type GetBillSeriesResponseObject interface {
+	VisitGetBillSeriesResponse(ctx fiber.Ctx) error
+}
+
+type GetBillSeries200JSONResponse BillSeries
+
+func (response GetBillSeries200JSONResponse) VisitGetBillSeriesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetBillSeriesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBillSeriesdefaultJSONResponse) VisitGetBillSeriesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type GetSaleSetRequestObject struct {
 }
@@ -660,6 +732,9 @@ func (response GetDrugSetdefaultJSONResponse) VisitGetDrugSetResponse(ctx fiber.
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
+	// (POST /api/bill-series)
+	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -691,6 +766,45 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// GetBillSeries operation middleware
+func (sh *strictHandler) GetBillSeries(ctx fiber.Ctx) error {
+	var request GetBillSeriesRequestObject
+
+	var body GetBillSeriesJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetBillSeries(ctx.Context(), request.(GetBillSeriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBillSeries")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBillSeriesResponseObject); ok {
+		if err := validResponse.VisitGetBillSeriesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // GetSaleSet operation middleware
 func (sh *strictHandler) GetSaleSet(ctx fiber.Ctx) error {
