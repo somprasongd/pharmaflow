@@ -1,14 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
-import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine } from '@/api/api.gen.schemas'
+import { useRef, useState, type ReactNode } from 'react'
+import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine, GoodsReceiptLot } from '@/api/api.gen.schemas'
 import { getListProductsToReceiveQueryKey, listProductsToReceive } from '@/api/catalog'
 import { getGetSupplierQueryKey, getSupplier } from '@/api/purchase'
 import { inTime, loaded } from '@/ui/answers'
+import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
 import { formatDate } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { List } from '@/ui/part'
 import { productName, UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
 import { Checks, Warnings } from './receipt-checks'
 import { headNames, taxModes, unitText } from './receipt-draft'
 import { PriceResults } from './receipt-prices'
@@ -45,15 +48,26 @@ export const useSupplier = (id: number | null) => useQuery({
 const money = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 const isWorth = ({ unusual, unchecked, atConfirm }: GoodsReceiptChecked) => unusual.length + unchecked.length + atConfirm.length > 0
 
-type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | null }
+/** Corrects the lot of a line. The page that puts this together with the stock gives it. */
+export type LotEditor = (asked: { lotId: number; name: string; onClose: (said?: string) => void }) => ReactNode
+type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | null; lot?: GoodsReceiptLot; onLot: () => void }
 
-/** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. */
-export function ReceiptView({ receipt }: { receipt: GoodsReceipt }) {
-  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings } = receipt
+/** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. Of a confirmed one only the lots. */
+export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lotEditor?: LotEditor }) {
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots } = receipt
+  const [open, setOpen] = useState<{ lotId: number; name: string }>()
+  const [said, setSaid] = useState<string>()
+  const place = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(place)
   const { nameOf } = useProducts(details.lines.map(({ productId }) => productId))
   const { data: supplier, error } = useSupplier(details.supplierId)
   const isDraft = status === 'draft'
-  const rows = details.lines.map((line, index): Row => ({ ...line, index, name: nameOf(line.productId), cost: costs?.[index] }))
+  const rows = details.lines.map((line, index): Row => {
+    const [name, lot] = [nameOf(line.productId), lots?.[index]]
+    return { ...line, index, name, cost: costs?.[index], lot, onLot: () => { keepFocus(); setSaid(undefined); if (lot) setOpen({ lotId: lot.id, name: `${index + 1}. ${name}` }) } }
+  })
+  const lacking = isDraft ? [] : rows.filter(({ lotNo, expiresOn }) => !lotNo || !expiresOn)
+  const columns = lots && lotEditor ? withLots : withoutLots
   return (
     <>
       <List rows={[
@@ -64,11 +78,15 @@ export function ReceiptView({ receipt }: { receipt: GoodsReceipt }) {
       {isMoneyHidden && <p className="text-md text-muted-foreground">ไม่แสดงราคา ส่วนลด และทุน เพราะคุณไม่มีสิทธิ์เห็นทุน</p>}
       {isDraft && <Warnings of={warnings} />}
       <PriceResults receipt={receipt} nameOf={nameOf} />
-      <DataTable label="สินค้าในใบรับ" columns={isMoneyHidden ? plain : costs ? withCosts : withMoney} rows={rows} rowKey={({ index }) => `${index}`} />
+      <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
+      {lacking.length > 0 && (
+        <Notice kind="warn" title={`ขาดเลข Lot หรือวันหมดอายุ ${lacking.length} บรรทัด`} actions={lotEditor && lacking.map(({ index, name, onLot }) => <Button key={index} variant="outline" size="sm" aria-label={`เติมบรรทัด ${index + 1} · ${name}`} onClick={onLot}>เติมบรรทัด {index + 1}</Button>)}>ใบนี้อยู่ในงานค้างจนกว่าจะเติมครบ ดูที่กล่อง</Notice>
+      )}
+      <DataTable label="สินค้าในใบรับ" columns={isMoneyHidden ? columns.plain : costs ? columns.withCosts : columns.withMoney} rows={rows} rowKey={({ index }) => `${index}`} />
       {[...checks.lines.map((one, i): [string, GoodsReceiptChecked] => [`บรรทัด ${i + 1}`, one]), ['ยอดท้ายบิล', checks.bill] as [string, GoodsReceiptChecked]].filter(([, one]) => isWorth(one)).map(([title, one]) => (
         <section key={title} aria-label={title}><h3 className="font-display text-sm font-semibold">{title}</h3><Checks checked={one} isHidden={isMoneyHidden} /></section>
       ))}
-      {!isDraft && details.lines.some(({ lotNo, expiresOn }) => !lotNo || !expiresOn) && <Notice kind="warn" title="มีบรรทัดที่ไม่มีเลข Lot หรือวันหมดอายุ">โปรแกรมรุ่นนี้ยังแก้ Lot หลังรับเข้าไม่ได้ ใบนี้จึงอยู่ในงานค้างไปก่อน จดเลขบนกล่องไว้</Notice>}
+      {open && lotEditor?.({ ...open, onClose: (what) => { setOpen(undefined); setSaid(what) } })}
     </>
   )
 }
@@ -76,13 +94,24 @@ export function ReceiptView({ receipt }: { receipt: GoodsReceipt }) {
 const column = columnsOf<Row>()
 const amount = (id: 'unitPrice' | 'lineTotal' | 'lineDiscount' | 'cost', header: string) => column.accessor(id, { header, meta: { number: true }, cell: ({ getValue }) => bahtOf(getValue() ?? 0) }) // null never comes here: the table writes it out
 const count = (id: 'qty' | 'freeQty', header: string) => column.accessor(id, { header, meta: { number: true }, cell: ({ getValue }) => (getValue() ?? 0).toLocaleString('en-US') })
-const plain = column.columns([
+const bought = column.columns([
   column.accessor('name', { header: 'สินค้า', cell: ({ row: { original } }) => <span className="block wrap-anywhere md:min-w-48">{original.index + 1}. {original.name}</span> }),
   column.display({ id: 'unit', header: 'หน่วย', cell: ({ row: { original: { unitId, unitName, unitFactor, baseUnit } } }) => (unitId === null ? UNKNOWN : unitText({ unitId, unitName: unitName ?? '', unitFactor: unitFactor ?? 0, baseUnit: baseUnit ?? '' })) }),
   count('qty', 'ซื้อ'), count('freeQty', 'แถม'),
-  column.accessor('lotNo', { header: 'Lot', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
+])
+const lotToRead = column.columns([column.accessor('lotNo', { header: 'Lot', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> })])
+// The button is under the number: a column of its own does not fit at 1280 beside the costs.
+const lotToCorrect = column.columns([column.display({ id: 'lot', header: 'Lot', cell: ({ row: { original: { index, name, lotNo, lot, onLot } } }) => (
+  <span className="flex flex-col items-start gap-1 md:min-w-20">
+    <span className="wrap-anywhere">{lotNo ?? UNKNOWN}</span>
+    <Button variant="outline" size="sm" aria-label={`แก้ Lot ${index + 1}. ${name}`} onClick={onLot}>แก้ Lot</Button>
+    {lot?.isCorrected && <span className="text-sm text-muted-foreground">เคยแก้</span>}
+  </span>) })])
+const days = column.columns([
   column.accessor('madeOn', { header: 'วันผลิต', cell: ({ getValue }) => formatDate(getValue()) }),
   column.accessor('expiresOn', { header: 'หมดอายุ', cell: ({ getValue }) => formatDate(getValue()) }),
 ])
-const withMoney = [...plain, ...column.columns([amount('unitPrice', 'ราคา/หน่วย'), amount('lineTotal', 'ยอด'), amount('lineDiscount', 'ส่วนลด')])]
-const withCosts = [...withMoney, ...column.columns([amount('cost', 'ทุนทั้งบรรทัด')])]
+const amounts = column.columns([amount('unitPrice', 'ราคา/หน่วย'), amount('lineTotal', 'ยอด'), amount('lineDiscount', 'ส่วนลด')])
+const total = column.columns([amount('cost', 'ทุนทั้งบรรทัด')])
+const withoutLots = { plain: [...bought, ...lotToRead, ...days], withMoney: [...bought, ...lotToRead, ...days, ...amounts], withCosts: [...bought, ...lotToRead, ...days, ...amounts, ...total] }
+const withLots = { plain: [...bought, ...lotToCorrect, ...days], withMoney: [...bought, ...lotToCorrect, ...days, ...amounts], withCosts: [...bought, ...lotToCorrect, ...days, ...amounts, ...total] }
