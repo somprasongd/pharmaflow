@@ -79,7 +79,9 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 		panic(err)
 	}
 	app.Use("/api", notKept)
-	guard(app, all, who, staff)
+	page := pageOf(web)
+	app.Use("/api", page.tell)
+	guard(app, all, page.compare(who), staff)
 	for _, m := range modules {
 		m.Register(app)
 	}

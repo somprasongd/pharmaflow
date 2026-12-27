@@ -42,6 +42,19 @@ func Version(v string) Attr {
 	return Attr{slog.String("version", v)}
 }
 
+var pageRelease = regexp.MustCompile(`^[A-Za-z0-9_-]{16}$`)
+
+// Page is the version of a web page, which the build makes from its files (web/vite.config.ts).
+func Page(v string) Attr {
+	if !pageRelease.MatchString(v) {
+		v = unknown
+	}
+	return Attr{slog.String("page", v)}
+}
+
+// Device is the number of a till or browser that a shop signed in, never its name: a person typed that.
+func Device(id int64) Attr { return Attr{slog.Int64("device", id)} }
+
 // Listen is the address that the server listens on: a number or localhost, but not another name.
 func Listen(address string) Attr {
 	host, port, err := net.SplitHostPort(address)

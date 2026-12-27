@@ -41,6 +41,28 @@ test('OFF-01/S14 fonts and pictures have their own hash as name, so that the wor
   for (const file of files) if (file.type === 'asset' && !file.fileName.endsWith('.css')) expect(file.fileName).toContain(`-${createHash('sha256').update(file.source).digest('base64url')}.`)
 })
 
+test('OFF-01/S19 the program tells its version with every request', () => {
+  // Only what main.tsx calls gets into the build.
+  expect(output.filter((file) => file.fileName !== 'sw.js').map(textOf).join('')).toContain('X-Page-Version')
+})
+
+test('OFF-01/S19 the page says its version', () => {
+  const page = output.filter((file) => file.fileName === 'index.html').map(textOf).join('')
+  expect(page).toMatch(/<meta name="version" content="[\w-]{16}"/)
+})
+
+test.each([['1', false, 'ถอนตัวเก็บหน้าเว็บ'], ['true', true, 'ไม่ได้ใช้ค่านี้']])('OFF-01/S21 PF_WITHDRAW_OFFLINE=%s keeps files: %s, and the build says so', async (value, keeps, words) => {
+  vi.stubEnv('NODE_ENV', 'production')
+  vi.stubEnv('PF_WITHDRAW_OFFLINE', value)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const built = await build({ logLevel: 'silent', build: { write: false } }) as Rolldown.RolldownOutput
+  vi.unstubAllEnvs()
+  const said = warn.mock.calls.flat().join()
+  warn.mockRestore()
+  expect(textOf(built.output.find((file) => file.fileName === 'sw.js')!).includes('":"sha256-')).toBe(keeps)
+  expect(said).toContain(words)
+})
+
 test('ui/S12 the style sheet and the page that shops get load only their own files', () => {
   const read = output.filter((file) => /\.(css|html)$/.test(file.fileName)).map(textOf)
   expect(read.length).toBeGreaterThan(1)
