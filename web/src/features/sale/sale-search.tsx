@@ -85,7 +85,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
         {typed && <div className="absolute top-1/2 right-1.5 -translate-y-1/2"><IconButton label="ล้างคำค้น" onClick={() => { setTyped(''); input.current?.focus() }}><X className="size-5" /></IconButton></div>}
       </div>
       <p id={`${id}status`} role="status" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground empty:hidden">
-        {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span>{found?.stopped.slice(0, 3).map((each) => <span key={each.id} className="w-full text-foreground wrap-anywhere">ขายไม่ได้: {productName(each)} · {whyNot(each)}</span>)}{found && found.stopped.length > 3 && <span>และอีก {found.stopped.length - 3} ตัวที่ขายไม่ได้</span>}</>}
+        {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span>{found?.stopped.slice(0, 3).map((each) => <span key={each.product.id} className="w-full text-foreground wrap-anywhere">ขายไม่ได้: {productName(each.product)} · {whyNot(each.product)}{each.nearBecause.length > 0 && ` · ${nearWords(each)}`}</span>)}{found && found.stopped.length > 3 && <span>และอีก {found.stopped.length - 3} ตัวที่ขายไม่ได้</span>}</>}
       </p>
       <div id={`${id}list`} role="listbox" aria-label="ผลค้น" className={hits.length ? 'min-h-24 max-h-[45dvh] shrink! overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {hits.map((hit, i) => (

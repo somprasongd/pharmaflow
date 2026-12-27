@@ -4,7 +4,7 @@ import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput, ToPay } from '@/features/sale/use-sale'
 import type { CheckPin } from '@/local/approve'
-import { openBills } from '@/local/open-bill'
+import { openBills, type Paid } from '@/local/open-bill'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -66,8 +66,8 @@ export function SaleSample({ count }: { count: number }) {
   const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)
   const [n, setN] = useState(1)
   const [isOpen, setOpen] = useState(false)
-  const [paying, setPaying] = useState<{ bill: ToPay; done: () => void }>()
-  const leave = () => { paying?.done(); setPaying(undefined) }
+  const [paying, setPaying] = useState<{ bill: ToPay; done: (how: Paid) => void }>()
+  const leave = (how: Paid) => { paying?.done(how); setPaying(undefined) }
   const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...rest], [...first.lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
   return (
     <main className="flex h-dvh flex-col">
@@ -80,7 +80,7 @@ export function SaleSample({ count }: { count: number }) {
       </div>
       {person && <div className="min-h-0 flex-1"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></div>}
       {isOpen && <ConfirmDialog title="กล่องสมมติ" description="ยิงขณะกล่องนี้เปิดอยู่ ของต้องไม่เข้าบิล" confirm="ปิดกล่อง" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />}
-      {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave() }} onCancel={leave} />}
+      {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave('sold') }} onCancel={() => leave('back')} />}
     </main>
   )
 }

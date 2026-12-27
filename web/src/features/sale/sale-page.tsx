@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
+import { openBills, type Paid } from '@/local/open-bill'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
@@ -16,45 +17,55 @@ import { useSale, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
 
 export interface SalePageProps extends SaleInput {
-  /** The page went away with a bill of this many lines, which nobody has any more, unless bills has it. */
+  /** A bill of this many lines is not here any more: the page went away, or it waited in bills and was of another shop or device. */
   onGone?: (lines: number) => void
-  /** Opens the page to pay on, over this one, so that nothing in the bill can change. It ends when whoever sells is back, or when the bill
-   *  is sold and there is another billId. Not called again before that. Missing: there is no such page yet, and the bill is only checked. */
-  onPay?: ((bill: ToPay) => Promise<void>) | undefined
+  /** Opens the page to pay on, over this one and under the lock: it goes with the lock, or the next person would pay as the one before.
+   *  End it with sold as soon as the bill is kept, also when both pages are gone by then, and give another billId. End it with back, or let it
+   *  fail, when nothing was sold, so also when the page to pay on goes away. The bill waits for that end: it is not changed and not paid
+   *  again. Missing: there is no such page yet, and the bill is only checked. */
+  onPay?: ((bill: ToPay) => Promise<Paid>) | undefined
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
 export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
-  const sale = useSale(props)
-  const { cart, said, troubles, result, around } = sale
+  const [own] = useState(openBills)
+  const { bills = own, set } = props
+  const sale = useSale({ ...props, bills })
+  const { cart, names, said, troubles, result, around, payment } = sale
   const search = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
   const [isChecking, setChecking] = useState(false)
-  const [isPaying, setPaying] = useState(false)
   // A dialog says so itself, also one that is not of this page.
-  const isCovered = () => isChecking || isPaying || !!document.querySelector('[role=dialog]')
+  const isCovered = () => isChecking || !!payment || !!document.querySelector('[role=dialog]')
   useScans(search, isCovered, (keys, before) => (isCovered() ? sale.refuseScan(before) : sale.takeScan(keys, before)))
-  // At once, for two presses that come before the page is drawn again.
-  const isAway = useRef(false)
-  /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. */
-  async function pay(shown: CheckedCart) {
-    if (isAway.current) return
+  /** With what somebody went on from the panel last. It has the name of the receiver in it. */
+  const seen = useRef<string>(undefined)
+  /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. The page itself does not show
+   *  what only warns or cannot be checked, so that is seen in the panel first. */
+  async function pay(shown: CheckedCart, isInPanel = false) {
+    // At once, for two presses that come before the page is drawn again.
+    if (bills.stateOf(cart.id)) return
     const bill = sale.checkNow()
-    if (!onPay || !bill.checked.mayPay || contentOf(bill.checked) !== contentOf(shown)) return setChecking(true)
-    isAway.current = true
-    setPaying(true)
+    const { mayPay, checked: { findings }, wrongLots } = bill.checked
+    const now = contentOf(bill.checked)
+    const isSeen = isInPanel || seen.current === now || !(findings.length || wrongLots.length)
+    if (!onPay || !mayPay || now !== contentOf(shown) || !isSeen) return setChecking(true)
+    if (isInPanel) seen.current = now
     setChecking(false)
     try {
-      await onPay(bill)
+      await bills.pay(cart.id, () => onPay(bill))
     } catch {
       sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
-    } finally {
-      isAway.current = false
-      setPaying(false)
     }
   }
+  const tellLost = useEffectEvent((lines: number) => onGone?.(lines))
+  const { shopId, deviceId } = set
+  useEffect(() => {
+    const gone = bills.keep({ shopId, deviceId }, { cart, names })
+    if (gone) tellLost(gone)
+  }, [bills, shopId, deviceId, cart, names])
   const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
   useEffect(() => () => tellGone(), [])
 
@@ -77,19 +88,21 @@ export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} onDone={goBack} onRemove={keepFocus} /></div>
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
-        {!result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
+        {payment === 'paying' && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
+        {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
+        {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
         <div className="flex flex-wrap items-end justify-between gap-x-3" role="status" aria-label="ต้องชำระ">
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
-        {cart.lines.length > 0 && <Button variant="action" onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
+        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {isChecking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} checkPin={props.checkPin} productName={sale.nameOf} staffName={(id) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`}
-          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown))} onClose={() => setChecking(false)}
+          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(false)}
         />
       )}
     </div>

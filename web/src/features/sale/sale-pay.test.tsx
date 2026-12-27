@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { Cart } from '@/local/cart'
 import { openBills } from '@/local/open-bill'
 import type { ProductInShop } from '@/local/sale-data'
-import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, setOf, shop, staffName, thing } from '@/samples/sale'
+import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, setOf, shop, staffName, thing, withDrug } from '@/samples/sale'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { choose, click, find, mount, press, scan } from '@/ui/testing'
@@ -28,9 +28,9 @@ const twice = (it: HTMLElement) => act(async () => { it.click(); it.click() })
 
 /** A page to pay on that stays open until the test says so. */
 function paying() {
-  const ends: ((how?: Error) => void)[] = []
-  const onPay = vi.fn<OnPay>(() => new Promise((done, fail) => { ends.push((why) => (why ? fail(why) : done())) }))
-  return { onPay, paid: () => onPay.mock.calls.map(([{ checked }]) => checked.checked.priced?.totalSatang), end: (why?: Error) => act(async () => ends.at(-1)!(why)) }
+  const ends: ((how: 'sold' | 'back' | Error) => void)[] = []
+  const onPay = vi.fn<OnPay>(() => new Promise((done, fail) => { ends.push((how) => (how instanceof Error ? fail(how) : done(how))) }))
+  return { onPay, paid: () => onPay.mock.calls.map(([{ checked }]) => checked.checked.priced?.totalSatang), end: (how: 'sold' | 'back' | Error = 'back', at = -1) => act(async () => ends.at(at)!(how)) }
 }
 const midnight = Date.UTC(2026, 11, 24, 17)
 /** A clock that the page does not hear of until it looks. */
@@ -115,6 +115,23 @@ test('POS-01/S33 what cannot be paid opens the panel, and without a page to pay 
   expect(button('ไปรับเงิน')).toBeUndefined()
   await click(button('ตรวจก่อนรับเงิน'))
   expect(panel()).toContain('จึงยังขายบิลนี้ไม่ได้')
+})
+
+test('POS-01/S33 what only warns or cannot be checked is seen once before payment, and again when the bill changes', async () => {
+  const { onPay, paid, end } = paying()
+  await mount(page({ onPay, set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }))
+  await scan(codeOf(1))
+  for (const n of [1, 2]) {
+    await click(button('ไปรับเงิน'))
+    expect([paid().length, panel().includes('ไม่ทราบวันหมดอายุ')], `${n}`).toEqual([n * 2 - 2, true])
+    await wait()
+    await twice(button(`ไปรับเงิน ${n * 45}.00`))
+    await end()
+    await click(button('ไปรับเงิน'))
+    expect([paid().length, panel()], `${n}`).toEqual([n * 2, ''])
+    await end()
+    await scan(codeOf(1))
+  }
 })
 
 test('POS-01/S34 the panel checks again at its press, and what differs from the screen does not go on', async () => {
@@ -219,6 +236,7 @@ test('POS-01/S38 the search says that a product is suspended, and what could not
   const show = await mount(page())
   expect(await look('delta')).toContain('ขายไม่ได้: Demo Delta (สมมติ) 500 mg · ระงับขายในสาขานี้ · รอเภสัชกรยืนยัน')
   expect([text().includes('ไม่มี "delta"'), document.querySelectorAll('[role=option]').length]).toEqual([false, 0])
+  expect(await look('delta 250 mg')).toContain('ขายไม่ได้: Demo Delta (สมมติ) 500 mg · ระงับขายในสาขานี้ · รอเภสัชกรยืนยัน · ไม่ใช่ผลตรง: ความแรงไม่เท่ากัน')
   for (const broken of [{ ...goods[2]!, product: null }, { ...goods[2]!, units: null }, null] as unknown as ProductInShop[]) {
     await show(page({ set: setOf([goods[0]!, broken]) }))
     expect(await look('gamma')).toContain('มีสินค้า 1 ตัวที่อ่านไม่ได้')
@@ -283,10 +301,102 @@ test('POS-01/S39 a bill of another shop or device is not used, and one that cann
   for (const other of [{ shopId: 2 }, { deviceId: 2 }]) {
     expect(bills.of({ ...setOf(), ...other })).toBeNull()
   }
+  const onGone = vi.fn()
   await show(null)
-  await show({ set: { ...setOf(), deviceId: 2 } })
-  expect(quantities()).toEqual([])
+  await show({ set: { ...setOf(), deviceId: 2 }, onGone })
+  expect([quantities(), onGone.mock.calls]).toEqual([[], [[1]]])
   await show(null)
   await lockedWith(() => ({ nextKey: 0 }))
   expect([quantities(), text().includes('เปิดบิลที่ค้างไว้ไม่ได้')]).toEqual([[], true])
+})
+async function says() {
+  await click(button('ตรวจก่อนรับเงิน'))
+  return ['รอคนอนุญาต', 'ไม่มีเภสัชกรลงเวร'].map((words) => panel().includes(words))
+}
+async function givePin() {
+  await wait(750)
+  await click(button('ใส่ PIN ของ'))
+  for (const key of '246810') await press(key)
+  await wait()
+  await press('Escape')
+}
+test('POS-01/S39 a PIN and being on duty do not outlast the lock, also for whoever gave them', async () => {
+  const their = { shop: pharmacy, set: withDrug(), person: { ...people[0]!, id: 3 }, checkPin: async () => 'right' as const }
+  // On duty by the data of the shop, or only by the PIN.
+  for (const [onDuty, isOff] of [[[3], false], [[], true]] as const) {
+    const bills = openBills()
+    const show = await mount(page({ bills, ...their, shop: { ...pharmacy, onDuty } }))
+    await scan(codeOf(10))
+    expect(await says()).toEqual([true, isOff])
+    await givePin()
+    expect(await says()).toEqual([false, false])
+    await show(null)
+    await show(page({ bills, ...their, shop: { ...pharmacy, onDuty } }))
+    expect(quantities()).toEqual(['1'])
+    expect(await says()).toEqual([true, isOff])
+    await show(null)
+  }
+  // What the owner allowed of a discount hangs on neither.
+  const { show } = await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), { checkPin: their.checkPin })
+  expect(await says()).toEqual([true, false])
+  await givePin()
+  expect(await says()).toEqual([false, false])
+  await show(null)
+  await show({})
+  expect(await says()).toEqual([true, false])
+})
+
+const atPay = 'ยังไม่ได้รับเงิน กลับมาขายต่อ'
+/** A bill of 45.00 whose page went away while somebody paid. */
+async function lockedAtPay() {
+  const [bills, its] = [openBills(), paying()]
+  const show = await mount(page({ bills, onPay: its.onPay }))
+  await scan(codeOf(1))
+  await click(button('ไปรับเงิน'))
+  await show(null)
+  return { ...its, bills, show: (billId: string | null) => show(billId && page({ bills, onPay: its.onPay, billId })) }
+}
+test('POS-01/S40 a bill that is at the payment is neither changed nor paid twice after a lock, and comes back when that ends', async () => {
+  for (const how of ['back', new Error('made up')] as const) {
+    const { paid, end, show, bills } = await lockedAtPay()
+    await show('bill-2')
+    await click(button('ไปรับเงิน'))
+    await scan(codeOf(3))
+    await click(button('เพิ่ม Demo Alpha (สมมติ) 500 mg'))
+    expect([paid(), quantities(), text().includes(atPay)]).toEqual([[4_500], ['1'], true])
+    await end(how)
+    expect(text()).not.toContain(atPay)
+    await click(button('เพิ่ม Demo Alpha (สมมติ) 500 mg'))
+    await click(button('ไปรับเงิน'))
+    expect([paid(), (bills.of(setOf()) as { cart: Cart }).cart.id]).toEqual([[4_500, 9_000], 'bill-1'])
+    await end('sold')
+    // There was another number already.
+    expect([quantities(), bills.of(setOf()), text().includes('บิลนี้ขายแล้ว')]).toEqual([[], null, false])
+    await show(null)
+  }
+})
+test('POS-01/S40 a bill that was sold while the screen was locked does not come back, nor under its old number', async () => {
+  const { paid, end, show, bills } = await lockedAtPay()
+  await end('sold')
+  expect(bills.of(setOf())).toBeNull()
+  await show('bill-1')
+  await scan(codeOf(1))
+  expect([quantities(), text().includes('บิลนี้ขายแล้ว')]).toEqual([[], true])
+  await show('bill-2')
+  await scan(codeOf(1))
+  await click(button('ไปรับเงิน'))
+  expect([quantities(), paid()]).toEqual([['1'], [4_500, 4_500]])
+})
+test('POS-01/S40 a payment that never says how it ended does not keep the bill, unless it was sold after all', async () => {
+  for (const how of ['back', 'sold'] as const) {
+    const { paid, end, show } = await lockedAtPay()
+    await show('bill-1')
+    await click(button(atPay))
+    await click(button('ไปรับเงิน'))
+    expect(paid()).toHaveLength(2)
+    // The first one is not the one that somebody waits for now.
+    await end(how, 0)
+    expect([quantities(), text().includes(atPay), text().includes('บิลนี้ขายแล้ว')]).toEqual(how === 'back' ? [['1'], true, false] : [[], false, true])
+    await show(null)
+  }
 })

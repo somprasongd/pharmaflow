@@ -1,5 +1,5 @@
 import { priceLine, type Approval } from '@pharmaflow/rules'
-import { useEffect, useEffectEvent, useMemo, useReducer, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type Cart, type Did } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
@@ -7,7 +7,7 @@ import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
-import { onDay, type SaleSet } from '@/local/sale-data'
+import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { clearedWords, cut, refusals, whyNot } from './sale-words'
 
@@ -20,7 +20,8 @@ export interface SaleInput {
   person: Around['person']
   /** One for the whole program, which hears from the server. */
   clock: Pick<ReturnType<typeof saleClock>, 'now'>
-  /** For a new bill. No other bill has it. Another one, while this is shown: the last bill was sold, and an empty one begins. */
+  /** For a new bill. No other bill has it. Another one, while this is shown: the last bill was sold, and an empty one begins. That one is
+   *  needed after every sale: nothing is sold under the number of a bill that was sold. */
   billId: string
   staffName: (id: number) => string | null
   /** Missing: a PIN cannot be checked here yet (issue 304), so nobody can confirm a bill. */
@@ -33,8 +34,8 @@ export interface SaleInput {
 interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number } }
-/** For the page to pay on: a bill, and what it was checked with (sell in bill-store.ts). */
-export interface ToPay { around: Now; checked: CheckedCart }
+/** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
+export interface ToPay { set: Till; around: Now; checked: CheckedCart }
 type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products'>
 interface State {
   cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number
@@ -93,7 +94,7 @@ function begin({ bills, set, billId }: SaleInput, its: Now): State {
   return settle({ ...empty, ...kept }, its)
 }
 
-export function useSale(input: SaleInput) {
+export function useSale(input: SaleInput & { bills: OpenBills }) {
   const { set, shop, person, clock, billId, bills } = input
   const look = () => ({ ...clock.now(), set })
   const [time, setTime] = useState(look)
@@ -104,15 +105,16 @@ export function useSale(input: SaleInput) {
   // One after the other, each with the cart of the one before, also when two scans come before the page is drawn again.
   const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, () => begin(input, around))
   const { cart, names, approvals, onDuty, pins } = state
+  const payment = useSyncExternalStore(bills.watch, () => bills.stateOf(cart.id))
   const [bill, setBill] = useState(billId)
-  if (bill !== billId) {
+  if (bill !== billId || (payment === 'sold' && cart.id !== billId)) {
     setBill(billId)
     act((now) => settle({ ...now, cart: newCart(billId, around), said: null }, around))
   }
 
   useEffect(() => act((now) => settle(now, around)), [around])
-  const { shopId, deviceId } = set
-  useEffect(() => bills?.keep({ shopId, deviceId }, { cart, names }), [bills, shopId, deviceId, cart, names])
+  // Its goods are not here any more, also while it waits for the number of the next one.
+  if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => settle({ ...now, cart: newCart(billId, around), said: null }, around))
   const lookAgain = useEffectEvent(() => setTime(look()))
   // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
   useEffect(() => {
@@ -131,6 +133,7 @@ export function useSale(input: SaleInput) {
 
   /** what: for the refusal, such as the name of the product. said: of the cart after it. adds: the product that comes in. note: to be told either way. */
   function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number, note = '') {
+    if (bills.stateOf(cart.id)) return warn({ kind: 'block', title: 'ไม่ได้เปลี่ยนตะกร้า เพราะบิลนี้อยู่ที่หน้ารับเงินหรือขายแล้ว', text: note ? `${what} · ${note}` : what })
     const its = present()
     act((before) => {
       const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
@@ -208,7 +211,7 @@ export function useSale(input: SaleInput) {
   /** The bill as it is at this moment, which the screen may not show yet. around: all that it was checked with. */
   function checkNow(): ToPay {
     const its = forBill(present())
-    return { around: its, checked: checkCart(cart, its, approvals) }
+    return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals) }
   }
   /** Whoever is at the device now sells on. What the one before gave has to be accepted then. */
   function takeOver() {
@@ -218,7 +221,7 @@ export function useSale(input: SaleInput) {
   const approvers = () => approversOf(cart, forBill(around), result, approvals)
 
   /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. What came is not said: it may be a PIN. */
-  const refuseScan = (before = '') => warn({ kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะมีกล่องหรือแผงเปิดอยู่ ปิดแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` })
+  const refuseScan = (before = '') => warn({ kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะรับเงินหรือมีกล่องเปิดอยู่ กลับมาที่บิลแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` })
   /** keys: of a scanner. before: what stood in the search. */
   function takeScan(keys: string, before: string) {
     const whole = readEntry(before + keys, true)
@@ -226,6 +229,6 @@ export function useSale(input: SaleInput) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, checkNow, takeOver }
+  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, checkNow, takeOver }
 }
 export type Sale = ReturnType<typeof useSale>

@@ -44,19 +44,19 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'billId' | 'staffName' | 'bi
 export function TillPage(props: TillPageProps) {
   // To ask at once is to begin anew, which is offered only while there is no set, and so no bill.
   const [round, ask] = useReducer((n: number) => n + 1, 0)
-  const [gone, setGone] = useState(0)
+  const [gone, setGone] = useState<{ lines: number }>()
   // Told as gone, so it may not come back. When the screen is locked this page goes too, and the bill stays.
   const { bills } = props
   useEffect(() => { if (gone) bills?.clear() }, [gone, bills])
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {gone > 0 && (
+      {gone && (
         <div className="flex shrink-0 items-start gap-1 p-2">
-          <div className="min-w-0 flex-1"><Notice kind="warn" title={lostBill}>ของ {gone} รายการในบิลเดิมยังไม่ได้ขาย เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Notice></div>
-          <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => setGone(0)}><X className="size-5" /></IconButton>
+          <div className="min-w-0 flex-1"><Notice kind="warn" title={lostBill}>ของ {gone.lines} รายการในบิลเดิมยังไม่ได้ขาย เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Notice></div>
+          <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => setGone(undefined)}><X className="size-5" /></IconButton>
         </div>
       )}
-      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${round}`} {...props} onAsk={ask} onGone={setGone} /></div>
+      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${round}`} {...props} onAsk={ask} onGone={(lines) => setGone({ lines })} /></div>
     </div>
   )
 }

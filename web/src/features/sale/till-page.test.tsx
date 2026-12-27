@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
 import { formatDateTime } from '@/ui/dates'
 import { choose, click, find, mount, scan } from '@/ui/testing'
@@ -35,7 +36,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const page = (shopId = 1) => <TillPage shopId={shopId} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
+const page = (shopId = 1, bills?: OpenBills) => <TillPage shopId={shopId} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
 const text = () => document.body.textContent
 const see = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).toContain(words) })
 const isGone = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).not.toContain(words) })
@@ -101,6 +102,8 @@ test('OFF-01/S58 without a set it says why and what to do, and asks at once when
   server.says.mockImplementationOnce(() => new Promise((_, no) => { answer = () => no(new TypeError('net')) }))
   await mount(page())
   await see('กำลังดึงข้อมูลขายครั้งแรก')
+  // The words come before the page asks.
+  await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
   answer()
   await see('ยังไม่มีข้อมูลขายในเครื่องนี้')
   expect([text().includes('ติดต่อเซิร์ฟเวอร์ไม่ได้'), canSell()]).toEqual([true, false])
@@ -267,4 +270,23 @@ test.each([['another device', async () => said({ deviceId: 9 }), true], ['a revo
   await pass(every)
   await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(true) })
   expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
+})
+test('POS-01/S39 a bill that waited behind the lock of another device is told as gone, each time', async () => {
+  const bills = openBills()
+  const show = await mount(page(1, bills))
+  for (const deviceId of [9, 10]) {
+    await see('ค้นหาหรือยิง Barcode')
+    await scan(code)
+    await show(null)
+    server.says.mockImplementation(async () => said({ deviceId }))
+    await show(page(1, bills))
+    await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+    expect(bills.of({ shopId: 1, deviceId })).toBeNull()
+  }
+  // Revoked, and the same number of lines as what is still told.
+  await scan(code)
+  server.says.mockImplementation(refuses('device_revoked'))
+  await pass(every)
+  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(false) })
+  expect(bills.of({ shopId: 1, deviceId: 10 })).toBeNull()
 })

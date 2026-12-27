@@ -37,8 +37,8 @@ export interface Hit {
 /** One letter of the name is another, the strength is another one, nobody can tell whether it is, or the keyboard was in the other language. */
 export type Near = 'name' | 'strength_differs' | 'strength_unclear' | 'other_layout'
 /** searched: what was typed, or what it is in the other layout of the keyboard when only that finds something. isTooLong: nothing was searched.
- *  stopped: what was typed too, but this shop does not sell it now, so it is no hit. Without them it would look as if the shop did not have it. */
-export interface Found { hits: Hit[]; isMore: boolean; searched: string; isTooLong: boolean; stopped: SaleProduct[] }
+ *  stopped: this shop does not sell it now, so it is no hit. What is only near is here when there is no hit. Without them it would look as if the shop did not have it. */
+export interface Found { hits: Hit[]; isMore: boolean; searched: string; isTooLong: boolean; stopped: Hit[] }
 
 type Refusal = 'needs_update' | 'suspended' | 'not_in_shop' | 'barcode_not_confirmed'
 /** because: why it cannot be added with this barcode. Empty: it can. What else the product lacks is for the gates of the sale. */
@@ -190,10 +190,10 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
     const asTyped = lookFor(indexed.values(), read(typed))
     const other = asTyped.some(isSold) ? undefined : lookInOther(indexed.values(), typed)
     const { all: found, searched } = other && (!asTyped.length || other.all.some(isSold)) ? other : { all: asTyped, searched: typed }
-    const all = found.filter(isSold)
-    const stopped = found.filter((each) => each.isStopped && each.nearBecause.every((why) => why === 'other_layout')).map(({ product }) => product)
-    all.sort((a, b) => a.nearBecause.length - b.nearBecause.length || places[stockOf(a.product)] - places[stockOf(b.product)]
+    found.sort((a, b) => a.nearBecause.length - b.nearBecause.length || places[stockOf(a.product)] - places[stockOf(b.product)]
       || (b.product.timesSold ?? -1) - (a.product.timesSold ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : a.product.id - b.product.id))
+    const all = found.filter(isSold)
+    const stopped = found.filter((each) => each.isStopped && (!all.length || each.nearBecause.every((why) => why === 'other_layout'))).map(({ product, nearBecause }) => hitOf(product, nearBecause))
     return { hits: all.slice(0, most).map(({ product, nearBecause }) => hitOf(product, nearBecause)), isMore: all.length > most, searched, isTooLong: false, stopped }
   }
 
