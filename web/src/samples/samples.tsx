@@ -17,6 +17,7 @@ import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { Tabs } from '@/ui/tabs'
 import { UNKNOWN } from '@/ui/unknown'
+import { SaleGates } from './sale-gates'
 
 const themes = ['mangosteen', 'butterfly', 'cinnamon', 'contrast', 'graphite', 'lotus', 'navy', 'pandan', 'ruby', 'sea', 'sky'].map((theme): [string, string] => [theme, theme])
 const units: [string, string][] = [['strip', 'แผง'], ['box', 'กล่อง'], ['bottle', 'ขวด']]
@@ -109,6 +110,7 @@ export function Samples() {
           <Button variant="outline" onClick={() => setOpen('sheet')}>แผงด้านซ้าย</Button>
           <output>ยืนยัน {confirmed} ครั้ง</output>
         </section>
+        <SaleGates />
         <Tabs
           label="หมวดตัวอย่าง"
           value={tab}

@@ -1,0 +1,70 @@
+import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
+import { useState } from 'react'
+import { GatePanel } from '@/features/sale/gate-panel'
+import { addProduct, newCart, type Around, type Cart, type ProductForSale } from '@/local/cart'
+import { acceptChanges, checkCart } from '@/local/cart-check'
+import { Button } from '@/ui/button'
+import { CheckboxField } from '@/ui/form-fields'
+
+// The gates before payment, with a shop that is made up. The page to sell on is not there yet (issue 314).
+
+export const price = (satang: number): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 })
+export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}): LotInShop => ({ id, productId, expiresOn: '2027-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
+export const thing = (id: number, more: Partial<ProductForSale['product']> = {}, satang = 10_000): ProductForSale => ({
+  id, cost: { satang: 7_000, baseUnits: 1 },
+  product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false, isForSale: true, ...more },
+  units: [{ id: 1, name: 'ชิ้น', factor: 1, retiredAt: null, prices: [price(satang)] }, { id: 2, name: 'กล่อง', factor: 10, retiredAt: null, prices: [price(satang * 9)] }],
+})
+
+const names = new Map([[1, 'Demo Gauze (สมมติ)'], [2, 'Demo Drug A (สมมติ)'], [3, 'Demo New Item (สมมติ)'], [4, 'Demo Sunscreen (สมมติ)']])
+export const productName = (id: number) => names.get(id) ?? `สินค้าสมมติ ${id}`
+export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
+
+/** People: 1 helps, 2 owns the shop and sees costs, 3 is a pharmacist. */
+export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Around, 'person' | 'products'>> & { goods?: ProductForSale[]; person?: number } = {}): Around {
+  return {
+    products: new Map([thing(1), thing(2, { kind: 'drug', legalClass: 'dangerous' }), thing(3, { kind: null }), thing(4), ...goods].map((p) => [p.id, p])),
+    lots: [lot(11, 1), lot(21, 2, { expiresOn: '2026-01-31' }), lot(31, 3), lot(41, 4, { sellable: 2 })], today: '2026-06-15', at: 1_000, needsShift: true, isShiftOpen: true, isOnCredit: false, onDuty: [], posts: [],
+    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+    person: { id: person, seesCost: person === 2, ceiling: person === 1 ? 0 : 'unlimited', sellerPinAt: null }, ...more,
+  }
+}
+export const cartOf = (around: Around, lines: [product: number, quantity: number][]) => lines.reduce((cart, [id, n]) => addProduct(cart, around, id, 1, n).cart, newCart('demo-bill', around))
+
+const dearer = [thing(1, {}, 12_000), thing(4, { isForSale: false })]
+const cases: [title: string, lines: [number, number][], before: Partial<Around>, now: Parameters<typeof shopWith>[0]][] = [
+  ['ด่าน: ติดหลายข้อ', [[1, 1], [2, 3], [3, 1], [4, 5]], {}, { isShiftOpen: false }],
+  ['ด่าน: ไม่พบคำเตือน', [[1, 1]], {}, {}],
+  ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
+]
+
+export function SaleGates() {
+  const [open, setOpen] = useState<{ cart: Cart; around: Around }>()
+  const [isHelper, setIsHelper] = useState(false)
+  const [isBusyShop, setIsBusyShop] = useState(false)
+  function show([, lines, before, now]: (typeof cases)[number]) {
+    const person = isHelper ? 1 : 2
+    const around = shopWith({ ...now, person })
+    setOpen({ cart: cartOf({ ...shopWith({ person }), ...before }, lines), around })
+    // Another till sells everything there is, while somebody reads.
+    if (isBusyShop) setTimeout(() => setOpen((its) => its && { ...its, around: { ...its.around, lots: [] } }), 3000)
+  }
+  return (
+    <section>
+      {cases.map((each) => <Button key={each[0]} variant="outline" onClick={() => show(each)}>{each[0]}</Button>)}
+      <CheckboxField label="ด่าน: เป็นผู้ช่วยที่ไม่เห็นทุน" checked={isHelper} onChange={setIsHelper} />
+      <CheckboxField label="ด่าน: เครื่องอื่นขายของหมดหลังเปิด 3 วินาที" checked={isBusyShop} onChange={setIsBusyShop} />
+      {open && (
+        <GatePanel
+          person={open.around.person.id} result={checkCart(open.cart, open.around)} productName={productName} staffName={staffName}
+          onAccept={(shown) => {
+            const { cart, refused } = acceptChanges(open.cart, open.around, shown)
+            setOpen({ ...open, cart })
+            return refused
+          }}
+          onPay={() => setOpen(undefined)} onClose={() => setOpen(undefined)}
+        />
+      )}
+    </section>
+  )
+}
