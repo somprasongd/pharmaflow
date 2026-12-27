@@ -84,6 +84,8 @@ async function open(path: string, rights = both) {
   await settle()
   return async (next: Right[], person?: number) => { await show(program(next, person)); await settle() }
 }
+/** Long enough to have read what changed. */
+const unhurried = () => new Promise((done) => setTimeout(done, 650))
 const main = () => find('main').textContent
 const dialog = () => document.querySelector('[role=dialog]')
 const button = (name: string) => [...document.querySelectorAll('button')].findLast((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
@@ -108,16 +110,21 @@ test('BUY-05/S25 only who may adjust stock is offered to void or correct, and on
     await settle()
     expect([button('ยกเลิกใบ'), button('แก้ใบ')]).toEqual([undefined, undefined])
   }
+  expect(button('เริ่มร่างใหม่จากใบนี้')).toBeDefined()
+  await now(['receive-goods'])
+  expect([main().includes('สมมติ สอง'), button('เริ่มร่างใหม่จากใบนี้')]).toEqual([true, undefined])
 })
 
 test('BUY-05/S26 BUY-05/S31 BUY-05/S32 it says what leaves the stock first, needs a reason, and then shows who voided it and why', async () => {
   receipts[0]!.priceOutcomes = [{ unitId: 2, outcome: 'proposed' }]
-  replies['GET /api/goods-receipts/1/void'] = [refuse('busy', 503)]
+  replies['GET /api/goods-receipts/1/void'] = [refuse('busy', 503), { status: 200, body: { canVoid: true, short, prices: [{ productId: 1, unitId: 2 }] } }]
   await open('/stock/receipts?receipt=1', [...both, 'price-on-receipt'])
   expect(button('ดูข้อเสนอราคาที่รอตัดสิน')).toBeDefined()
   await push('ยกเลิกใบ')
   await push('ลองใหม่')
-  for (const said of ['1. Made-up 1 1 สมมติ · Lot MADE-UP 1 · ออก 4 กล่อง (40 เม็ด)', '2. Made-up 2']) expect(dialog()?.textContent).toContain(said)
+  for (const said of ['1. Made-up 1 1 สมมติ · Lot MADE-UP 1 · ออก 4 กล่อง (40 เม็ด)', '2. Made-up 2', 'ราคาขายที่ตั้งจากใบนี้ 1 หน่วยไม่ย้อนกลับ']) expect(dialog()?.textContent).toContain(said)
+  await unhurried()
+  await push(voidIt)
   await push(voidIt)
   expect([sent.length, why().getAttribute('aria-invalid'), document.activeElement]).toEqual([0, 'true', why()])
   replies['POST /api/goods-receipts/1/void'] = [refuse('invalid', 422, { fields: [{ field: 'reason', message: 'เหตุผลอ่านไม่ได้' }] })]
@@ -127,7 +134,7 @@ test('BUY-05/S26 BUY-05/S31 BUY-05/S32 it says what leaves the stock first, need
   await push(voidIt)
   expect(dialog()).toBeNull()
   for (const said of ['ยกเลิกใบแล้ว ของออกจากสต็อก 2 บรรทัด', 'ยกเลิกแล้ว', 'สมมติ สอง', '27 ธ.ค. 2569 10:00', 'คีย์ผิด', '987.00']) expect(main()).toContain(said)
-  expect(document.activeElement?.textContent).toContain('ยกเลิกใบแล้ว')
+  expect(document.activeElement?.textContent).toBe('ยกเลิกใบแล้ว ของออกจากสต็อก 2 บรรทัด')
   expect(main()).not.toContain('งานค้างจนกว่า')
   for (const gone of ['ดูข้อเสนอราคาที่รอตัดสิน', 'แก้ Lot 1. Made-up 1 1 สมมติ', 'ยกเลิกใบ']) expect(button(gone)).toBeUndefined()
 })
@@ -143,6 +150,7 @@ test.each(['when it opens', 'when it is sent'])('BUY-05/S27 goods that are gone,
   const before = sent.length
   short = []
   await push('ตรวจอีกครั้ง')
+  await push(correctIt) // the second press of a double click
   expect([sent.length, receipts[0]!.status]).toEqual([before, 'confirmed'])
   expect(button(correctIt)).toBeDefined()
 })
@@ -173,6 +181,7 @@ test('BUY-05/S28 somebody else voided it first: it is said, and the page shows w
 test('BUY-05/S29 BUY-05/S34 without an answer the same is sent again with the same key, and it is corrected once', async () => {
   await open('/stock/receipts?receipt=1')
   await begin('แก้ใบ')
+  expect(dialog()?.textContent).toContain('ยกเลิกใบนี้ แล้วเริ่มร่างใหม่')
   replies['POST /api/goods-receipts/1/correct'] = ['no answer', { after: 'no answer' }]
   await act(async () => { button(correctIt)!.click(); button(correctIt)!.click() })
   await settle()
@@ -185,6 +194,7 @@ test('BUY-05/S29 BUY-05/S34 without an answer the same is sent again with the sa
   await push(correctIt)
   await push('ส่งอีกครั้ง')
   expect(new Set(sent.map(({ key }) => key)).size).toBe(1)
+  expect(sent.map(({ body }) => body.reason)).toEqual(['คีย์ผิด', 'คีย์ผิด', 'คีย์ผิด'])
   expect(sent[0]?.key).toMatch(/^[\da-f-]{36}$/)
   expect([receipts.length, location.pathname + location.search]).toEqual([2, '/stock/receive?draft=2'])
   expect(main()).toContain('ร่างนี้แทนใบ RC-1 ที่ยกเลิกแล้ว')
@@ -193,6 +203,35 @@ test('BUY-05/S29 BUY-05/S34 without an answer the same is sent again with the sa
   expect(location.pathname + location.search).toBe('/stock/receipts?receipt=1')
   await push('เปิดร่างที่มาแทน')
   expect(location.search).toBe('?draft=2')
+})
+
+test('BUY-05/S28 BUY-05/S29 what this person may have done without an answer is not said to be of somebody else', async () => {
+  await open('/stock/receipts?receipt=1')
+  await begin('แก้ใบ')
+  replies['POST /api/goods-receipts/1/correct'] = [{ after: 'no answer' }]
+  await push(correctIt)
+  replies['GET /api/goods-receipts/1'] = [refuse('busy', 503)]
+  await push('ไม่ทำ')
+  await push('แก้ใบ')
+  expect(dialog()?.textContent).toContain('อาจเป็นคำขอก่อนหน้าของคุณ')
+  expect(dialog()?.textContent).not.toContain('มีคน')
+  await push('ดูใบล่าสุด')
+  expect(main()).toContain('อาจเป็นคำขอก่อนหน้าของคุณ')
+  expect(main()).not.toContain('มีคน')
+  await push('เปิดร่างที่มาแทน')
+  expect(location.search).toBe('?draft=2')
+})
+
+test('BUY-05/S29 a reason that is refused after no answer can be typed again', async () => {
+  await open('/stock/receipts?receipt=1')
+  await begin('ยกเลิกใบ', '-')
+  replies['POST /api/goods-receipts/1/void'] = ['no answer', refuse('invalid', 422, { fields: [{ field: 'reason', message: 'เหตุผลอ่านไม่ได้' }] })]
+  await push(voidIt)
+  await push('ส่งอีกครั้ง')
+  expect([dialog()?.textContent.includes('เหตุผลอ่านไม่ได้'), why().readOnly]).toEqual([true, false])
+  await choose(why(), 'คีย์ผิด')
+  await push(voidIt)
+  expect(receipts[0]!.voided?.reason).toBe('คีย์ผิด')
 })
 
 test('BUY-05/S30 after a change of person the reason is gone, and a late answer moves nobody', async () => {
@@ -230,20 +269,36 @@ test('BUY-05/S31 a scanner and an Enter that is held do not void, and the keyboa
   expect(sent.length).toBe(1)
 })
 
-test('BUY-05/S32 BUY-05/S34 a voided receipt begins a draft without a reason, and one that somebody began is not opened by itself', async () => {
+test.each(['at once', 'after no answer'])('BUY-05/S32 BUY-05/S34 a voided receipt begins a draft without a reason, and one that somebody began is not opened by itself, %s', async (when) => {
   receipts = [one(1, { status: 'voided', voided })]
   await open('/stock/receipts?receipt=1')
   await push('เริ่มร่างใหม่จากใบนี้')
   expect(document.querySelector('[role=dialog] input')).toBeNull()
+  if (when !== 'at once') { replies['POST /api/goods-receipts/1/correct'] = ['no answer']; await push('เริ่มร่างใหม่') }
   replaced(receipts[0]!)
-  await push('เริ่มร่างใหม่')
+  await push(when === 'at once' ? 'เริ่มร่างใหม่' : 'ส่งอีกครั้ง')
   expect(sent[0]?.body).toEqual({})
   expect(location.pathname).toBe('/stock/receipts')
-  expect(main()).toContain('มีคนเริ่มไว้แล้ว')
+  expect(main()).toContain(when === 'at once' ? 'มีคนเริ่มไว้แล้ว' : 'มีร่างที่มาแทนอยู่แล้ว')
   expect(button('เริ่มร่างใหม่จากใบนี้')).toBeUndefined()
   shopRate = null
   await push('เปิดร่างที่มาแทน')
   expect(main()).toContain('ใบเดิม 10.00% ร่างนี้ ไม่ทราบ')
+  delete receipts[0]!.replacedBy // thrown away on another device
+  await push('เปิดใบเดิม')
+  expect(button('เริ่มร่างใหม่จากใบนี้')).toBeDefined()
+})
+
+test.each(['with the same VAT', 'of somebody else, for who sees no costs'])('BUY-05/S32 BUY-05/S34 a draft %s says which receipt it replaces, and nothing about VAT', async (which) => {
+  receipts = [one(1, { status: 'voided', voided })]
+  const draft = replaced(receipts[0]!)
+  if (which === 'with the same VAT') shopRate = 1000
+  else draft.isMoneyHidden = true
+  await open('/stock/receive?draft=2')
+  expect(main()).toContain('ร่างนี้แทนใบ RC-1 ที่ยกเลิกแล้ว')
+  expect(main()).not.toContain('อัตรา VAT ใบเดิม')
+  await push('เปิดใบเดิม')
+  expect(location.search).toBe('?receipt=1')
 })
 
 test('BUY-05/S32 BUY-05/S33 the list shows which ones are voided, and keeps its filter', async () => {
@@ -253,6 +308,9 @@ test('BUY-05/S32 BUY-05/S33 the list shows which ones are voided, and keeps its 
   await click(choice('ทั้งหมดรวมร่าง'))
   await settle()
   expect(rows()).toEqual(['RC-1 ยกเลิก', 'RC-2', 'ยังไม่มีเลข'])
+  await push('ยังไม่มีเลข')
+  expect(button('ทำร่างนี้ต่อ')).toBeDefined()
+  await push('ดูทุกใบ')
   await click(choice('ยกเลิกแล้ว'))
   await settle()
   await push('RC-1')

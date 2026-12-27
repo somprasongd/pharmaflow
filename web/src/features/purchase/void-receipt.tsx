@@ -10,6 +10,7 @@ import { TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { quickestReader } from './decide-proposal'
 import { hasVAT, newKey } from './receipt-draft'
 import { useProducts, useReceipt } from './receipt-view'
 
@@ -34,11 +35,11 @@ function refusalOf({ code, message = '' }: Partial<Problem>, isCorrecting: boole
 }
 
 /** now: what is known of the receipt since. */
-export type VoidCame = { said?: string; now?: Partial<GoodsReceipt> }
-type VoidReceiptProps = { receipt: GoodsReceipt; /** Begins a draft in its place too. */ isCorrecting: boolean; /** The same for every try of one receipt, also after the dialog was closed, so that they begin one draft. */ keyRef: RefObject<string | undefined>; onDraft: (id: number) => void; onClose: (came: VoidCame) => void }
+export type VoidCame = { said?: string; now?: Partial<GoodsReceipt>; /** No answer came: it may be done. */ isLost?: boolean }
+type VoidReceiptProps = { receipt: GoodsReceipt; /** Begins a draft in its place too. */ isCorrecting: boolean; /** The same for every try of one receipt, also after the dialog was closed, so that they begin one draft. */ keyRef: RefObject<string | undefined>; /** An earlier try got no answer. */ wasLost: boolean; onDraft: (id: number) => void; onClose: (came: VoidCame) => void }
 
 /** Voids a receipt or corrects it. One that is voided already only gets a draft. What was typed goes with the dialog, so with the lock too. */
-export function VoidReceipt({ receipt, isCorrecting, keyRef, onDraft, onClose }: VoidReceiptProps) {
+export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, onClose }: VoidReceiptProps) {
   const { id, details: { lines } } = receipt
   const client = useQueryClient()
   const [isVoided] = useState(receipt.status === 'voided')
@@ -57,6 +58,10 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, onDraft, onClose }:
   const short = gone ?? data?.short ?? []
   const isReady = isVoided || (!!data && !error && short.length === 0)
   const isTooLate = problemOf(error).code === 'receipt_voided'
+  const isMaybeMine = wasLost || isUnsure
+  const already = isMaybeMine ? 'ใบนี้ถูกยกเลิกแล้ว อาจเป็นคำขอก่อนหน้าของคุณ' : 'มีคนยกเลิกใบนี้ไปก่อนแล้ว'
+  /** When the button last became another one. A press right after it is the second one of a double click. */
+  const lookedAt = useRef(-Infinity)
 
   const body = useRef<HTMLDivElement>(null)
   // On a small screen somebody may have scrolled down to the button.
@@ -70,14 +75,15 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, onDraft, onClose }:
     onClose(came)
     void showNew(client)
   }
-  const tooLate = () => close({ said: `มีคนยกเลิกใบนี้ไปก่อนแล้ว ${isCorrecting ? 'จึงยังไม่ได้เริ่มร่าง' : 'ไม่ได้ยกเลิกซ้ำ'}` })
+  const tooLate = () => close({ said: isMaybeMine ? `${already} ${isCorrecting ? 'ถ้ามีร่างที่มาแทนแล้ว เปิดจากปุ่มข้างบน' : 'ดูว่าใครยกเลิกและเหตุผล'}` : `${already} ${isCorrecting ? 'จึงยังไม่ได้เริ่มร่าง' : 'ไม่ได้ยกเลิกซ้ำ'}` })
   async function send() {
     if (isTooLate) return tooLate()
-    if (!isReady) { await refetch(); return setGone(undefined) }
+    if (!isReady) { await refetch(); lookedAt.current = performance.now(); return setGone(undefined) }
+    if (performance.now() - lookedAt.current < quickestReader) return
     const why = reason.trim()
     setRefused(undefined)
     setWrong(isVoided || why ? undefined : 'ใส่เหตุผลที่ยกเลิก')
-    if (!isVoided && !why) return
+    if (!isVoided && !why) return body.current?.querySelector('input')?.focus()
     keyRef.current ??= newKey()
     const answer = await (isCorrecting ? correctGoodsReceipt(id, isVoided ? {} : { reason: why }, { signal: inTime(), headers: { 'Idempotency-Key': keyRef.current } }) : voidGoodsReceipt(id, { reason: why }, { signal: inTime() })).catch(() => undefined)
     if (isGone.current) return void showNew(client)
@@ -87,29 +93,30 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, onDraft, onClose }:
     if (isDone) {
       const { voided, draft } = answer.data as GoodsReceiptVoided & Partial<GoodsReceiptCorrected>
       if (!draft) return close({ said: `ยกเลิกใบแล้ว ของออกจากสต็อก ${n(lines.length)} บรรทัด`, now: { status: 'voided', voided } })
-      // Without an answer before, it is most likely the one that this person began.
-      if (draft.isNew || isUnsure) { void showNew(client); return onDraft(draft.id) }
-      return close({ said: 'ไม่ได้เริ่มร่างเพิ่ม เพราะมีคนเริ่มไว้แล้ว เปิดดูก่อนว่าจะทำต่อหรือไม่', now: { status: 'voided', voided, replacedBy: { id: draft.id, status: draft.status, receiptNo: null } } })
+      // The server takes the reason again only from who voided it, so then the draft is theirs too.
+      if (draft.isNew || (isUnsure && !isVoided)) { void showNew(client); return onDraft(draft.id) }
+      return close({ said: `${isMaybeMine ? 'มีร่างที่มาแทนอยู่แล้ว อาจเป็นของคุณหรือของคนอื่น' : 'ไม่ได้เริ่มร่างเพิ่ม เพราะมีคนเริ่มไว้แล้ว'} เปิดดูก่อนว่าจะทำต่อหรือไม่`, now: { status: 'voided', voided, replacedBy: { id: draft.id, status: draft.status, receiptNo: null } } })
     }
     if (problem.code === 'receipt_voided') return tooLate()
     if (problem.code === 'goods_gone') { setIsUnsure(false); return setGone((answer.data as GoodsReceiptVoidConflict).short ?? []) }
     const field = problem.fields?.find((each) => each.field === 'reason')?.message
     setWrong(field)
-    if (!field) setRefused(refusalOf(problem, isCorrecting, isVoided))
+    if (field) setIsUnsure(false) // the same reason was refused before too, so nothing was done
+    else setRefused(refusalOf(problem, isCorrecting, isVoided))
   }
 
   const did = isVoided ? 'เริ่มร่าง' : isCorrecting ? 'แก้ใบ' : 'ยกเลิกใบ'
   const unsure = `ไม่ทราบว่า${did}แล้วหรือยัง`
   const lineOf = (line: number, productId: number, lotNo: string | null) => `${line + 1}. ${nameOf(productId)} · Lot ${lotNo ?? UNKNOWN} · `
   return (
-    <ConfirmDialog startAtTop title={isVoided ? 'เริ่มร่างใหม่จากใบที่ยกเลิก' : `${did} ${receipt.receiptNo ?? ''}`} onConfirm={send} onCancel={() => (isUnsure ? close({ said: `${unsure} ดูสถานะของใบก่อนทำต่อ` }) : isTooLate ? tooLate() : onClose({}))}
+    <ConfirmDialog startAtTop title={isVoided ? 'เริ่มร่างใหม่จากใบที่ยกเลิก' : `${did} ${receipt.receiptNo ?? ''}`} onConfirm={send} onCancel={() => (isUnsure ? close({ said: `${unsure} ดูสถานะของใบก่อนทำต่อ`, isLost: true }) : isTooLate ? tooLate() : onClose({}))}
       description={isVoided ? 'ร่างมีทุกบรรทัดตามใบเดิม สต็อกไม่เปลี่ยนจนกว่าจะยืนยันร่าง' : isCorrecting ? 'ยกเลิกใบนี้ แล้วเริ่มร่างใหม่ที่มีทุกบรรทัดตามเดิมให้แก้ ของกลับเข้าสต็อกเมื่อยืนยันร่าง' : 'ของทุกบรรทัดออกจากสต็อก ใบเดิมยังดูได้ ยกเลิกแล้วเอากลับไม่ได้'}
       confirm={isTooLate ? 'ดูใบล่าสุด' : !isReady ? (short.length > 0 ? 'ตรวจอีกครั้ง' : 'ลองใหม่') : isUnsure ? 'ส่งอีกครั้ง' : isVoided ? 'เริ่มร่างใหม่' : isCorrecting ? 'ยกเลิกใบนี้แล้วเริ่มร่าง' : `ยกเลิกใบ ของออก ${n(lines.length)} บรรทัด`}>
       <div ref={body} className="flex flex-col gap-4">
         {isUnsure && <Notice kind="unknown" title={unsure}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ผลไม่ซ้ำ</Notice>}
         {refused && <Notice kind="block" title={isUnsure ? refused : `ยังไม่ได้${did} ${refused}`} />}
         {!isVoided && !data && !error && <p role="status">กำลังโหลด…</p>}
-        {error && <Notice kind={isTooLate ? 'warn' : 'block'} title={isTooLate ? 'มีคนยกเลิกใบนี้ไปก่อนแล้ว' : error.message}>{!isTooLate && `โหลดไม่ได้ว่าของยังอยู่ครบหรือไม่ จึงยัง${did}ไม่ได้`}</Notice>}
+        {error && <Notice kind={isTooLate ? 'warn' : 'block'} title={isTooLate ? already : error.message}>{!isTooLate && `โหลดไม่ได้ว่าของยังอยู่ครบหรือไม่ จึงยัง${did}ไม่ได้`}</Notice>}
         {!error && short.length > 0 && (
           <Notice kind="block" title={`${did}ไม่ได้ ของออกจากร้านไปแล้ว ${n(short.length)} บรรทัด`}>
             <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}</li>)}</ul>
@@ -135,13 +142,13 @@ const rate = (hundredths: number | null | undefined) => (typeof hundredths === '
 
 /** Of a draft that somebody began from a voided receipt. */
 export function InPlaceOf({ draft, onOpen }: { draft: GoodsReceipt; onOpen: (id: number) => void }) {
-  const old = useReceipt(draft.replaces?.id ?? 0, 'read', !!draft.replaces)
+  const old = useReceipt(draft.replaces?.id ?? 0, 'beside', !!draft.replaces)
   const isAsked = hasVAT(draft.details.taxMode) && draft.details.vatRate === null
   const shop = useQuery({ queryKey: getGetShopQueryKey(), queryFn: ({ signal }) => loaded(getShop({ signal: AbortSignal.any([signal, inTime()]) })), enabled: !!draft.replaces && isAsked, retry: false, networkMode: 'always', refetchOnWindowFocus: false })
   if (!draft.replaces) return null
   const [was, now] = [old.data?.details, isAsked ? shop.data?.printed.vatRate : draft.details.vatRate]
   const isLoaded = (!!was || !!old.error) && (!isAsked || !shop.isPending)
-  const isOther = hasVAT(draft.details.taxMode) && isLoaded && (!was || hasVAT(was.taxMode)) && (rate(was?.vatRate) !== rate(now) || rate(now) === UNKNOWN)
+  const isOther = !draft.isMoneyHidden && hasVAT(draft.details.taxMode) && isLoaded && (!was || hasVAT(was.taxMode)) && (rate(was?.vatRate) !== rate(now) || rate(now) === UNKNOWN)
   return (
     <Notice kind="warn" title={`ร่างนี้แทนใบ ${draft.replaces.receiptNo ?? UNKNOWN} ที่ยกเลิกแล้ว`} actions={<Button variant="outline" size="sm" onClick={() => onOpen(draft.replaces?.id ?? 0)}>เปิดใบเดิม</Button>}>
       <p>ของในร่างยังไม่อยู่ในสต็อกจนกว่าจะยืนยัน</p>

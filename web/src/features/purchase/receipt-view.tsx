@@ -45,8 +45,8 @@ export const useSupplier = (id: number | null) => useQuery({
   refetchOnWindowFocus: false,
 })
 
-/** use: what it is loaded for. A draft that was just confirmed must not be shown as the draft that it was. */
-export const useReceipt = (id: number, use: 'edit' | 'read', enabled = true) => useQuery({
+/** use: what it is loaded for. A draft that was just confirmed must not be shown as the draft that it was, and what stood beside a draft may have changed since. */
+export const useReceipt = (id: number, use: 'edit' | 'read' | 'beside', enabled = true) => useQuery({
   queryKey: [...getGetGoodsReceiptQueryKey(id), use],
   queryFn: ({ signal }) => loaded(getGoodsReceipt(id, { signal: AbortSignal.any([signal, inTime()]) })),
   enabled,

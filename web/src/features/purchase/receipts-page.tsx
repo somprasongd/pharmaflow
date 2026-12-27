@@ -45,7 +45,7 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch, ...rest }: R
   if (id) return <Page title={title}><One key={id} id={id} onBack={() => onSearch(filter && `?${filter}`)} onOpen={onOpen} {...rest} /></Page>
   return (
     <Page title={title}>
-      <p className="text-md text-muted-foreground">เลข Lot และวันแก้ได้ในใบ อย่างอื่นต้องยกเลิกหรือแก้ทั้งใบ · ยังไม่มียอดค้างจ่ายในโปรแกรมรุ่นนี้</p>
+      <p className="text-md text-muted-foreground">เลข Lot และวันแก้ได้ในใบ อย่างอื่นต้องให้คนที่มีสิทธิ์ปรับสต็อกยกเลิกหรือแก้ทั้งใบ · ยังไม่มียอดค้างจ่ายในโปรแกรมรุ่นนี้</p>
       <RadioField label="แสดงใบที่" options={shows.map(([value, text]) => [value, text])} value={show} onChange={(next) => onSearch(next === 'confirmed' ? '' : `?status=${next}`)} />
       {show === 'confirmed' && <CheckboxField label="เฉพาะใบที่ขาดเลข Lot หรือวันหมดอายุ" hint="เปิดใบแล้วเติมที่บรรทัดนั้น" checked={lotIncomplete} onChange={(next) => onSearch(next ? '?lotIncomplete=true' : '')} />}
       <ReceiptList label={label} status={show === 'all' ? undefined : show} lotIncomplete={lotIncomplete} empty={lotIncomplete ? 'ไม่มีใบที่ขาดเลข Lot หรือวันหมดอายุ' : show === 'voided' ? 'ไม่มีใบที่ยกเลิก' : 'ยังไม่มีใบรับ เริ่มที่หน้ารับเข้า'} onOpen={onOpen} />
@@ -64,8 +64,10 @@ function One({ id, onBack, onOpen, mayVoid = false, onDecide, onDraft = onOpen, 
   const place = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(place)
   const key = useRef<string>(undefined)
+  const [wasLost, setWasLost] = useState(false)
   const ask = (what: typeof asking) => { keepFocus(); setSaid(undefined); setAsking(what) }
-  function close({ said: what, now }: VoidCame) {
+  function close({ said: what, now, isLost }: VoidCame) {
+    if (isLost) setWasLost(true)
     setAsking(undefined)
     setSaid(what)
     // It holds also when the receipt cannot be loaded again.
@@ -78,6 +80,7 @@ function One({ id, onBack, onOpen, mayVoid = false, onDecide, onDraft = onOpen, 
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={onBack}>ดูทุกใบ</Button>
         {mayVoid && isConfirmed && <><Button variant="outline" onClick={() => ask('correct')}>แก้ใบ</Button><Button variant="outline" onClick={() => ask('void')}>ยกเลิกใบ</Button></>}
+        {data?.status === 'draft' && <Button variant="outline" onClick={() => onDraft(id)}>ทำร่างนี้ต่อ</Button>}
         {mayVoid && data?.voided && !data.replacedBy && <Button variant="outline" onClick={() => ask('correct')}>เริ่มร่างใหม่จากใบนี้</Button>}
         {data?.replacedBy && linked(data.replacedBy, 'เปิดร่างที่มาแทน', 'เปิดใบที่มาแทน')}
         {data?.replaces && linked(data.replaces, 'เปิดใบเดิม', 'เปิดใบเดิม')}
@@ -89,7 +92,7 @@ function One({ id, onBack, onOpen, mayVoid = false, onDecide, onDraft = onOpen, 
       {data && <p role="status" className="font-semibold">{isConfirmed && lotEditor ? `รับเข้าแล้ว แก้ได้เฉพาะเลข Lot และวัน${mayVoid ? ' อย่างอื่นกด “แก้ใบ”' : ''}` : says[data.status]}{data.replaces && ` · มาแทนใบ ${data.replaces.receiptNo ?? ''}`}</p>}
       {onDecide && isConfirmed && data.priceOutcomes?.some(({ outcome }) => outcome === 'proposed') && <div><Button variant="secondary" onClick={onDecide}>ดูข้อเสนอราคาที่รอตัดสิน</Button></div>}
       {data && <ReceiptView receipt={data} lotEditor={isConfirmed ? lotEditor : undefined} />}
-      {data && asking && <VoidReceipt receipt={data} isCorrecting={asking === 'correct'} keyRef={key} onDraft={onDraft} onClose={close} />}
+      {data && asking && <VoidReceipt receipt={data} isCorrecting={asking === 'correct'} keyRef={key} wasLost={wasLost} onDraft={onDraft} onClose={close} />}
     </>
   )
 }

@@ -16,6 +16,7 @@ import { ReceiptEditor, type EditorProps } from './receipt-editor'
 import { ReceiptList } from './receipt-list'
 import { ReceiptView, useReceipt } from './receipt-view'
 import { idIn } from './receipts-page'
+import { InPlaceOf } from './void-receipt'
 
 type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder' | 'maySetPrices'> & { title: string; /** What is remembered of a draft is for this one. */ shopId: number | undefined; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
 
@@ -116,7 +117,7 @@ function Draft({ id, shopId, ...rest }: DraftProps) {
 }
 
 function Loaded({ id, shopId, onOpen, ...rest }: DraftProps & { onOpen: (work: OpenDraft) => void }) {
-  const { onBack, onConfirmed } = rest
+  const { onBack, onConfirmed, onReceipt } = rest
   const { data, error, isFetching, refetch } = useReceipt(id, 'edit')
   const client = useQueryClient()
   const [work, setWork] = useState<OpenDraft>()
@@ -130,7 +131,7 @@ function Loaded({ id, shopId, onOpen, ...rest }: DraftProps & { onOpen: (work: O
       {!data && !error && <p role="status">กำลังโหลด…</p>}
       {data?.status === 'confirmed' && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}>ใบนี้รับเข้าไปแล้ว {data.receiptNo}</Empty>}
       {data?.voided && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}><p className="font-semibold">ใบนี้ถูกยกเลิกแล้ว {data.receiptNo}</p><p className="wrap-anywhere">{voidedText(data.voided)}</p></Empty>}
-      {data?.status === 'draft' && data.isMoneyHidden && <><Notice kind="block" title="คุณทำร่างนี้ต่อไม่ได้">{ofOther}</Notice><ReceiptView receipt={data} /></>}
+      {data?.status === 'draft' && data.isMoneyHidden && <><InPlaceOf draft={data} onOpen={onReceipt} /><Notice kind="block" title="คุณทำร่างนี้ต่อไม่ได้">{data.replaces ? 'มีคนอื่นคีย์ร่างนี้หรือใบเดิม และคุณไม่มีสิทธิ์เห็นทุน ให้คนที่เห็นทุนทำต่อ' : ofOther}</Notice><ReceiptView receipt={data} /></>}
     </>
   )
 }

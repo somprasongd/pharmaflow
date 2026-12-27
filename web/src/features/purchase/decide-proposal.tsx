@@ -58,7 +58,7 @@ type DecideProposalProps = {
 }
 
 /** In milliseconds. A press sooner is the second one of a double click or of two Enters, meant for what was there before. */
-const quickestReader = 600
+export const quickestReader = 600
 
 /** Only what stands here when somebody presses is sent. What changed since is shown first, and never sent by itself. */
 export function DecideProposal({ proposal, isTaken, from, onLook, onDecline, onClose, focusAfter }: DecideProposalProps) {
