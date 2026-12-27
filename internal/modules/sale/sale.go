@@ -4,6 +4,8 @@
 package sale
 
 import (
+	"time"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -11,9 +13,12 @@ import (
 type Service struct {
 	db    *db.DB
 	stock *stock.Service
+	sets  turns
 }
 
-func New(at *db.DB, s *stock.Service) *Service { return &Service{at, s} }
+func New(at *db.DB, s *stock.Service) *Service {
+	return &Service{db: at, stock: s, sets: turns{wait: 10 * time.Second}}
+}
 
 // Bill is all that a device says about one. The database keeps it as it is, right or wrong, under these names for ever: a
 // field may be added, and none may be renamed or get another meaning. Money is in satang.

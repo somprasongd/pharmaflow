@@ -231,5 +231,38 @@ func AtTime(ctx context.Context, r db.Reader, at time.Time, staff *int64, topics
 	for i, one := range topics {
 		keys[i] = string(one)
 	}
-	return orgdb.New(r).AtTime(ctx, orgdb.AtTimeParams{At: pgtype.Timestamptz{Time: at, Valid: true}, Staff: staff, Topics: keys})
+	then, err := orgdb.New(r).AtTime(ctx, orgdb.AtTimeParams{At: pgtype.Timestamptz{Time: at, Valid: true}, Staff: staff, Topics: keys})
+	then.TaxID = shownTaxID(then.TaxID, then.VatRegistered) // a device was not told another one
+	return then, err
+}
+
+// Printed is what the receipts and the documents of tax of the shop show. Nil: not known, or not shown.
+type Printed struct {
+	Name, LegalName                                              string
+	AddressShort, TaxAddress, Phone, LicenseNo, TaxID, TaxBranch *string
+	VATRegistered                                                *bool
+	VATRate                                                      *int32
+}
+
+// PrintedOf is for a module that gives it to a device, also when nobody unlocked it.
+func PrintedOf(ctx context.Context, r db.Reader) (Printed, error) {
+	q := orgdb.New(r)
+	a, err := q.ReadShop(ctx)
+	if err != nil {
+		return Printed{}, err
+	}
+	e, err := q.ReadLegalEntity(ctx)
+	return printed(a, e), err
+}
+
+func printed(a shopForm, e entityForm) Printed {
+	return Printed{a.Name, e.Name, a.AddressShort, a.TaxAddress, a.Phone, a.LicenseNo, shownTaxID(e.TaxID, e.VatRegistered), a.TaxBranch, e.VatRegistered, e.VatRate}
+}
+
+// shownTaxID leaves out the number of who is not registered for VAT: that of a person is the number of the ID card.
+func shownTaxID(no *string, registered *bool) *string {
+	if registered == nil || !*registered {
+		return nil
+	}
+	return no
 }

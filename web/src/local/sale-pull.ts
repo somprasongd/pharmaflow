@@ -6,7 +6,7 @@ import type { Failed } from './store'
 
 // Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on).
 
-/** The server sends all of it every time, which is some 9 MB in a shop with 5,000 products. Only the changes: issue 301. */
+/** This asks for all of it every time: some 10 MB in a shop with 5,000 products, and 1 MB on the line. The server can also send only what changed, and nothing here asks for that yet: issue 302. */
 export const every = 5 * 60_000
 /** At least between two of them when the net comes and goes. Without anything to sell from it does not wait. */
 const apart = 60_000

@@ -5,7 +5,7 @@ import { onDay, readSent, readSet, timed } from './sale-data'
 
 const { productCount, lotCount, ...sent } = file.set
 
-test('OFF-01/S44 what the server sends is read without losing a field, and can be sold from', () => {
+test('OFF-01/S44 OFF-01/S74 what the server sends is read without losing a field, and can be sold from', () => {
   const { data, wrong } = readSet(timed(file.set))
   expect(wrong).toBeNull()
   expect(data).toEqual(timed(sent))

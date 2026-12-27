@@ -14,13 +14,14 @@ const [noon, day] = [Date.UTC(2026, 5, 15, 5), 86_400_000]
 const here = { shopId: 1, deviceId: 7 }
 const price = (satang: number | null, more = {}) => ({ kind: 'retail' as const, minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
 const product = (id: number, more: Partial<ProductInShop> = {}): ProductInShop => ({
-  id, tradeName: `Madeupol ${id}`, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
+  id, fingerprint: `made-up-${id}`, tradeName: `Madeupol ${id}`, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
   product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: null, legalClass: null, hasIngredient: null },
   units: [{ id: id * 10, name: 'ชิ้น', factor: 1, retiredAt: null, barcodes: [{ barcode: '2000000000022', isConfirmed: true }], prices: [price(1200), price(900, { startsAt: noon + day }), price(1000)] }], ...more,
 })
 const lot = (id: number, productId: number, more = {}) => ({ id, productId, expiresOn: '2026-06-15' as string | null, sellable: 5, quarantined: 0, toDestroy: 0, ...more })
 const settings = { drugBulkPrice: null, drugItemDiscount: false, drugBillDiscount: null, needsShift: false }
-const set = (more: Partial<SaleSet> = {}): SaleSet => ({ ...here, epoch: 'a', position: 5, serverTime: noon, settings, products: [product(1), product(2)], lots: [lot(1, 1), lot(2, 2, { expiresOn: null })], ...more })
+const shop = { name: 'ร้านสมมติ', legalName: 'สมมติ จำกัด', addressShort: null, taxAddress: null, phone: '00', licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null }
+const set = (more: Partial<SaleSet> = {}): SaleSet => ({ ...here, epoch: 'a', position: 5, serverTime: noon, settings, shop, products: [product(1), product(2)], lots: [lot(1, 1), lot(2, 2, { expiresOn: null })], ...more })
 const change = (more: Partial<SaleChange> = {}): SaleChange => ({ ...set({ position: 6, products: [], lots: [] }), from: 5, goneProducts: [], goneLots: [], ...more })
 const all = (kept: SaleSet) => ({ is: 'ready', ...kept })
 
@@ -253,9 +254,9 @@ test.each([['a kind', { product: { ...right.product, kind: 'sham' } }], ['a reas
 test('OFF-01/S41 a set in another form counts as none, and any whole set takes its place', async () => {
   const store = await filled()
   const rows = store.db.table('sale')
-  await rows.put({ ...await rows.get('set 1'), key: 'set 0' })
-  await rows.delete('set 1')
+  await rows.put({ ...await rows.get('set 2'), key: 'set 0' })
+  await rows.delete('set 2')
   expect([await store.read(here), await store.change(change())]).toEqual([{ is: 'none' }, { is: 'refused', because: 'needs_all' }])
   expect([await store.replace(set({ position: 1 })), await store.read(here)]).toEqual([{ is: 'saved' }, all(set({ position: 1 }))])
-  expect(await rows.toCollection().primaryKeys()).toEqual(['set 1', 'till'])
+  expect(await rows.toCollection().primaryKeys()).toEqual(['set 2', 'till'])
 })
