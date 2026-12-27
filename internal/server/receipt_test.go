@@ -321,3 +321,43 @@ func TestPriceOfReceiptAndOfThePageAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestNextPriceInReceiptNeedsItsRight(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, text := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, text)
+	}
+	exec(madeUpGoods)
+	exec("insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 1, 'retail', 1, 700000, clock_timestamp() + interval '1 day', 1)")
+	if status, text := c.send(t, at(1, helper, firstKey), "POST", "/api/goods-receipts", `{"details":`+madeUpBill+`}`); status != http.StatusOK {
+		t.Fatal(status, text)
+	}
+	for _, one := range []struct {
+		what   string
+		who    int64
+		rights string // of the helper, who is an assistant
+		sees   bool
+	}{
+		{"the owner", boss, "", true},
+		{"an assistant", helper, "", false},
+		{"an assistant with every other right about prices and costs", helper, "'edit-prices', 'view-cost', 'edit-products'", false},
+		{"an assistant with this one", helper, "'price-on-receipt'", true},
+	} {
+		exec(fmt.Sprintf("delete from org.staff_permission where staff_id = %d", helper))
+		if one.rights != "" {
+			exec(fmt.Sprintf("insert into org.staff_permission (shop_id, staff_id, permission, allowed) select 1, %d, unnest(array[%s]), true", helper, one.rights))
+		}
+		for path, send := range map[string][2]string{"/api/goods-receipts/1": {"GET", ""}, "/api/goods-receipts/1/change": {"POST", `{"version":1,"details":` + madeUpBill + `}`}} {
+			status, text := c.send(t, at(1, one.who, ""), send[0], path, send[1])
+			if status != http.StatusOK || !strings.Contains(text, `"unitPrices"`) || strings.Contains(text, `"next":{"priceSatang":700000,`) != one.sees || strings.Contains(text, "700000") != one.sees {
+				t.Errorf("BUY-01/S66 %s, %s: %d %s", one.what, path, status, text)
+			}
+		}
+	}
+}

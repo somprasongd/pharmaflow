@@ -124,7 +124,7 @@ func TestNewPriceAgainstCost(t *testing.T) {
 	says("another unit", "เม็ด 1000 true", perTablet(200, 1000))
 	says("too little", "เม็ด 20 true", perTablet(200, 20))
 	says("both", "เม็ด 20 true, กล่อง 10000 true", perBox(2000, 10000), perTablet(200, 20))
-	huge := perTablet(200, 250)
+	huge := perTablet(200, 1000) // unusual for the tablet that there is
 	huge.UnitFactor = 2_147_483_647
 	says("a unit that is not", "", huge)
 	asks(t, pool, 2, "10000")
@@ -149,6 +149,56 @@ func TestNewPriceAgainstCost(t *testing.T) {
 		equal(t, "BUY-01/S68 as it was accepted", save(bad), "price+")
 	}
 	equal(t, "BUY-01/S68 accepted as it is", s.triedWith(t, till.Actor, one.Id, version, &newPrices{bad}), "2 set")
+}
+
+// Who accepts a line accepts the unusual prices that the screen showed, and no others.
+func TestAcceptedPricesAreThoseShown(t *testing.T) {
+	const markup = "insert into org.shop_setting (shop_id, key, value) values (1, 'unusual_markup_times', '%d')"
+	misnamed := perTablet(200, 20)
+	misnamed.UnitName = "เม็ดสมมติ"
+	for _, one := range []struct {
+		what   string
+		typed  newPrices
+		change string
+		then   newPrices // saved after the change. None: nobody saves
+		want   string    // of the line after that
+		stale  string    // of who accepts from the screen of before. Only when nobody saves
+	}{
+		{"nothing changed", newPrices{perTablet(200, 800), perBox(2000, 12000)}, "", newPrices{perBox(2000, 12000), perTablet(200, 800)}, "price+", ""},
+		{"other times, and the same prices", newPrices{perTablet(200, 800), perBox(2000, 12000)}, fmt.Sprintf(markup, 9), nil, "price+", ""},
+		{"other times, and one more price", newPrices{perTablet(200, 800), perBox(2000, 12000)}, fmt.Sprintf(markup, 7), nil, "price", "changed"},
+		{"other times, and one less", newPrices{perTablet(200, 1000), perBox(2000, 12000)}, fmt.Sprintf(markup, 11), nil, "price", "changed"},
+		{"another name of a unit", newPrices{misnamed, perBox(2000, 10000)}, "", newPrices{perTablet(200, 20), perBox(2000, 10000)}, "price", ""},
+	} {
+		s, pool := checking(t)
+		asks(t, pool, 1, "200")
+		asks(t, pool, 2, "2000")
+		line := billOf(boxes(10, 10000))
+		draft := s.begin(t, helper, priced(line, one.typed...))
+		equal(t, "BUY-01/S68 before: "+one.what, odd(draft.State.Checks), "price")
+		equal(t, "BUY-01/S68 accepted: "+one.what, s.accept(t, till.Actor, draft.Id, 1, 0, draft.State.Checks), "")
+		if one.change != "" {
+			run(t, pool, one.change)
+		}
+		version := int32(1)
+		if one.then != nil {
+			state, err := s.changeReceipt(t.Context(), helper, draft.Id, 1, priced(line, one.then...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			version = state.Version
+		} else {
+			equal(t, "BUY-01/S68 from the screen of before: "+one.what, s.accept(t, till.Actor, draft.Id, 1, 0, draft.State.Checks), one.stale)
+		}
+		now := s.receipt(t, draft.Id)
+		equal(t, "BUY-01/S68 "+one.what, odd(now.Checks), one.want)
+		got := s.triedWith(t, till.Actor, draft.Id, version, now.Details.NewPrices)
+		equal(t, "BUY-01/S68 confirmed: "+one.what, got == "unusual", one.want == "price")
+		if one.want == "price" {
+			equal(t, "BUY-01/S68 accepted again: "+one.what, s.accept(t, till.Actor, draft.Id, version, 0, now.Checks), "")
+			equal(t, "BUY-01/S68 confirmed then: "+one.what, s.triedWith(t, till.Actor, draft.Id, version, now.Details.NewPrices), "1 set, 2 set")
+		}
+	}
 }
 
 func setAtOnce(t *testing.T, s *Service, pool *pgxpool.Pool, hold string) []string {

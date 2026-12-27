@@ -82,12 +82,24 @@ func (c *checked) add(kind purchaseapi.GoodsReceiptCheck, isKnown, isUnusual boo
 func (c *checked) hide(kinds ...purchaseapi.GoodsReceiptCheck) {
 	isHidden := func(kind purchaseapi.GoodsReceiptCheck) bool { return slices.Contains(kinds, kind) }
 	c.unusual, c.unchecked = slices.DeleteFunc(slices.Clone(c.unusual), isHidden), slices.DeleteFunc(slices.Clone(c.unchecked), isHidden)
+	if isHidden(purchaseapi.CheckPrice) {
+		c.prices = nil
+	}
 }
 
-// seal makes the token from the numbers of rows, which never change once they are there, and the VAT of the shop. No amount
-// goes in, and nothing is in unusual that the person may not know.
+// oddPrices is the unusual prices as a screen shows them.
+func (c checked) oddPrices() string {
+	all := []string{}
+	for _, p := range c.prices {
+		all = append(all, fmt.Sprintf("%d %q %d %q %d %t", p.Unit.UnitId, p.Unit.UnitName, p.Unit.UnitFactor, p.Unit.BaseUnit, p.PriceSatang, p.IsNew))
+	}
+	return strings.Join(all, " ")
+}
+
+// seal makes the token from the numbers of rows, which never change once they are there, the VAT of the shop, and what is
+// unusual. Of that only what the person gets to see anyway: hide takes out the rest.
 func (c *checked) seal(vat org.VAT) {
-	sum := sha256.Sum256([]byte(text(c.rows, vat.Registered, vat.Rate, c.unusual)))
+	sum := sha256.Sum256([]byte(text(c.rows, vat.Registered, vat.Rate, c.unusual, c.oddPrices())))
 	c.token = hex.EncodeToString(sum[:16])
 }
 
@@ -196,7 +208,7 @@ func (b basis) line(d purchaseapi.GoodsReceiptDetails, l purchaseapi.GoodsReceip
 		amount = bought * *l.UnitPrice
 	}
 	c.add(purchaseapi.CheckAmount, isKnown, isKnown && differ(amount, *l.LineTotal, (bought+1)/2))
-	c.seen = text(l.ProductId, l.UnitId, l.Qty, l.FreeQty, l.UnitPrice, l.LineTotal, l.LineDiscount, cost, all, c.rows) + typed
+	c.seen = text(l.ProductId, l.UnitId, l.Qty, l.FreeQty, l.UnitPrice, l.LineTotal, l.LineDiscount, cost, all, c.rows) + typed + c.oddPrices()
 	return c
 }
 
