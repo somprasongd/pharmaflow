@@ -132,7 +132,7 @@ test('BUY-01/S100 every unit has a field next to what it costs now, one set for 
   await saved()
   const kept = { productId: 1, ...tablet, seenSatang: null, priceSatang: 1250 }
   expect(receipt.details.newPrices).toEqual([kept])
-  await push('เอาบรรทัด 1. Made-up A ออก')
+  await push('เอาบรรทัด 1. Made-up A ความแรงไม่ทราบ ออก')
   await saved()
   expect([receipt.details.lines.length, receipt.details.newPrices, field(perTablet).value]).toEqual([1, [kept], '12.50'])
   document.body.replaceChildren()
@@ -201,7 +201,7 @@ test('BUY-01/S102 who gets no costs reads nothing about them', async () => {
   await saved()
   await push(check)
   expect(dialog()).toContain('100.00 → 110.00')
-  const prices = document.querySelector('[role=group][aria-label="ราคาขายใหม่ของ Made-up A"]')?.textContent
+  const prices = document.querySelector('[role=group][aria-label="ราคาขายใหม่ของ Made-up A ความแรงไม่ทราบ"]')?.textContent
   expect(prices).toContain('ตอนนี้ 100.00')
   for (const shown of [prices, document.querySelector('[role=dialog] [aria-label="ราคาขายใหม่"]')?.textContent]) expect(shown).not.toMatch(/กำไร|ทุน/)
 })
@@ -221,9 +221,9 @@ test.each([
   await push(check)
   expect(dialog()).toContain(before)
   const rows = [...document.querySelectorAll('[role=dialog] [aria-label="ราคาขายใหม่"] li')].map((each) => each.textContent)
-  expect(rows[0]).toContain('Made-up A · เม็ด: ยังไม่ตั้ง → 900.00')
+  expect(rows[0]).toContain('Made-up A ความแรงไม่ทราบ · เม็ด: ยังไม่ตั้ง → 900.00')
   expect(rows[0]).toContain('ผิดปกติ · สมมติ หนึ่ง รับทราบแล้ว')
-  expect(rows[1]).toContain('Made-up A · กล่อง (10 เม็ด): 100.00 → 110.00')
+  expect(rows[1]).toContain('Made-up A ความแรงไม่ทราบ · กล่อง (10 เม็ด): 100.00 → 110.00')
   expect(rows[1]).not.toContain('ผิดปกติ')
   await push(confirm)
   expect(bodies('confirm')).toEqual([{ version: 1, sameBills: [], ...(maySet && { seenPrices: prices }) }])
@@ -266,7 +266,7 @@ test.each(['when it is opened', 'at the last check', 'when it is confirmed'])('B
   if (when === 'when it is confirmed') { change(); await push(confirm) }
   expect(dialog()).toBeUndefined()
   // The button that was pressed is off now, far below what is to be decided.
-  if (when !== 'when it is opened') expect(document.activeElement?.getAttribute('aria-label')).toBe('ราคาขายใหม่ของ Made-up A')
+  if (when !== 'when it is opened') expect(document.activeElement?.getAttribute('aria-label')).toBe('ราคาขายใหม่ของ Made-up A ความแรงไม่ทราบ')
   expect(text()).toContain('ตอนคีย์ กล่อง (10 เม็ด) ขาย 100.00')
   expect(text()).toContain('ตอนนี้ กล่อง (10 เม็ด) ขาย 120.00')
   expect(isOff(check)).toBe(true)
@@ -277,7 +277,7 @@ test.each(['when it is opened', 'at the last check', 'when it is confirmed'])('B
   expect(isOff(check)).toBe(true)
   await push('ใช้ราคาใหม่ 115 ต่อ')
   // The button went, and the keyboard is still at the prices.
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('ราคาขายใหม่ของ Made-up A')
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('ราคาขายใหม่ของ Made-up A ความแรงไม่ทราบ')
   await saved()
   await push(check)
   await push(confirm)
@@ -329,7 +329,7 @@ test.each([['เก็บตามจอนี้ แทนของคนอื
   save({ ...receipt.details, newPrices: [typed({ priceSatang: 15000 })] })
   await choose(field(perBox), '110')
   await saved()
-  expect(text()).toContain('ราคาขายใหม่ Made-up A กล่อง (10 เม็ด): คนอื่นบันทึก 150.00 (เดิม 100.00) จอนี้ 110 (เดิม 100.00)')
+  expect(text()).toContain('ราคาขายใหม่ Made-up A ความแรงไม่ทราบ กล่อง (10 เม็ด): คนอื่นบันทึก 150.00 (เดิม 100.00) จอนี้ 110 (เดิม 100.00)')
   expect(field(perBox).value).toBe('110')
   await push(choice)
   await saved()
