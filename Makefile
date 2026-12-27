@@ -18,7 +18,7 @@ override DB := $(value DB)
 override WORKERS := $(value WORKERS)
 export CMD TREE FILE ISSUE COMMENT DIR DB WORKERS
 
-.PHONY: help setup dev dev-shop gen check test build verify review merge trial trial-clean prove ready finish
+.PHONY: help setup dev dev-shop gen check test build verify review ask merge trial trial-clean prove ready finish
 
 help:
 	$(info make setup   Install dependencies (needs Go and Node.js))
@@ -34,6 +34,7 @@ help:
 	$(info make trial-clean  Remove what a killed trial left behind)
 	$(info make prove   Break the code as .verify/breaks.json says and show which tests notice. DB=1 for tests with a database)
 	$(info make ready   Take in main, run the gate and print what a reviewer needs. ISSUE=... writes the task file)
+	$(info make ask     Print what the owner has to allow before make merge. Changes and sends nothing)
 	$(info make merge   Merge this branch after the gate, the review and the owner's word)
 	$(info make finish  Remove this worktree and its branch after the merge)
 	$(info verify, ready, merge and test wait for each other across the worktrees of this machine)
@@ -68,6 +69,9 @@ verify:
 
 review:
 	@node tools/review.mjs
+
+ask:
+	@node tools/ask.mjs
 
 merge:
 	@node tools/merge.mjs

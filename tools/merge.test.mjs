@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { ask } from './ask.mjs'
 import { leftToTick, questions, resultOfMain } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
-import { closedBy, oddLines, openIn, reportOf, review, writeBrief } from './review.mjs'
+import { closedBy, oddLines, openIn, pointsIn, reportOf, review, writeBrief } from './review.mjs'
 import { root } from './run.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
@@ -82,6 +83,30 @@ test('merge/S17 the word without a number is a finding too, unless the line says
   await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*"ปิดแล้ว: ต้องแก้ <เลข>"/)
   w.reviewed(`${[...closed, ...other].join('\n')}\n${passed}`)
   await w.merge()
+})
+
+test('merge/S20 a line that only says the level belongs to the finding above it', async (t) => {
+  const point = 'ต้องแก้ 1: a.go:12 ผิด'
+  const level = '[ต้องแก้] (A06, A10)'
+  const odd = (...lines) => oddLines(`${lines.join('\n')}\n${passed}`)
+  for (const l of [level, '**[ต้องแก้]** (A06)', '`[ต้องแก้]` (A01 สิทธิ์ · A06:2025 ออกแบบ)', 'ต้องแก้ (A09 log)', '[ต้องแก้] (A06, A10 ผิดปกติ, สูง)']) {
+    assert.deepEqual(odd(point, l, 'หลักฐาน: a.go:12'), [], l)
+    // Under nothing, and as the head of what follows.
+    assert.deepEqual(odd(l, 'หลักฐาน: a.go:12'), [1], l)
+    assert.deepEqual(odd(point, l, 'b.go:3 ใครก็ลบได้'), [2], l)
+  }
+  assert.deepEqual(odd(`### ${point}`, '', level), [])
+  assert.deepEqual(odd(point, '', level), [3])
+  for (const above of ['ปิดแล้ว: ต้องแก้ 1: a.go:12', 'จดไว้ 1: a.go:12', 'หลักฐาน: a.go:12', '## ข้อที่พบ']) assert.deepEqual(odd(point, above, level), [3], above)
+  assert.deepEqual(odd(point, level, level), [3], 'the second one is of another finding')
+  for (const more of ['[ต้องแก้] (A06) ใครก็ลบได้', '[ต้องแก้] (A06 ใครก็ลบได้)', '[ต้องแก้] (A06, b.go:3)', '[ต้องแก้] ยอดผิด (A06)', '[ต้องแก้] (สิทธิ์)', '- [ต้องแก้] (A06)', '### ต้องแก้ (A06)', '[ต้องแก้]', '[ต้องแก้ 2] (A06)']) assert.deepEqual(odd(point, more), [2], more)
+  assert.deepEqual(pointsIn(`${point}\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`), ['a.go:12 ผิด'])
+  const w = await ready(t)
+  // The number of the finding still counts, and a level without one stops with how to write it.
+  w.reviewed(`${point}\n${level}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`, ['security-reviewer'])
+  await stopped(w, (e) => /ยังมีข้อที่ต้องแก้ 1 ข้อ ใน /.test(e.message) && !e.message.includes('รูปแบบ'))
+  w.reviewed(`${level}\n${passed}`, ['security-reviewer'])
+  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*บอกระดับ.*ติดใต้/)
 })
 
 test('merge/S15 an issue that people still have to check stays open', async (t) => {
@@ -246,6 +271,37 @@ test('merge/S3 the word of the owner is about what the work changes', async (t) 
   assert.notEqual(ask({}, { 20: 'a\r@@ -1 b' }), ask({}, { 20: 'a\r@@ -1 c' }), 'a line of the change that looks like the start of a part')
   assert.equal(ask({ ...jobs, 10: 'job(a):' }, { 15: '' }), ask(jobs, { 15: '' }), 'main changed the line that names this part')
   assert.notEqual(ask({}, { 20: 'mine', 30: 'more' }), first)
+})
+
+test('merge/S21 the questions for the owner are told and nothing is sent', async (t) => {
+  const w = work(t, 'tools/a.mjs')
+  w.write('tools/b.mjs', 'x()\n')
+  w.commit('two')
+  assert.throws(() => ask(w.root), /make verify/)
+  await w.verify()
+  w.reviewed()
+  const state = () => [w.git('rev-parse', 'HEAD'), w.git('status', '--porcelain'), w.onGitHub('work'), w.onGitHub('main'), w.calls.join()]
+  const before = state()
+  const listed = (text) => text.split('\n').filter((l) => l.startsWith('- '))
+  const items = listed(ask(w.root))
+  assert.equal(items.length, 2)
+  assert.deepEqual(items, listed((await w.merge().catch((e) => e)).message))
+  // With the word of the owner make merge would go on. This does not.
+  w.write('.verify/owner.md', `เจ้าของอนุญาต: ได้\n${items[0]}\n`)
+  const [open, allowed] = ask(w.root).split('อนุญาตแล้ว')
+  assert.deepEqual([listed(open), listed(allowed)], [[items[1]], [items[0]]])
+  assert.deepEqual(listed(open), listed((await w.merge().catch((e) => e)).message))
+  w.write('.verify/owner.md', `เจ้าของอนุญาต: ได้\n${items.join('\n')}\n`)
+  assert.deepEqual(listed(ask(w.root)), items)
+  assert.ok(!ask(w.root).includes('ขยับ'))
+  w.onMain({ 'docs/other.md': 'x\n' })
+  assert.match(ask(w.root), /main ขยับ.*อาจต่าง/)
+  assert.deepEqual(listed(ask(w.root)), items)
+  assert.deepEqual(state().toSpliced(3, 1), before.toSpliced(3, 1))
+  w.git('remote', 'set-url', 'origin', `${w.remote}-gone`)
+  assert.match(ask(w.root), /ติดต่อ GitHub ไม่ได้/)
+  const none = await ready(t)
+  assert.match(ask(none.root), /^ไม่มีรายการที่อาจลดด่าน/)
 })
 
 test('merge/S6 push, one PR with the evidence, merge', async (t) => {
