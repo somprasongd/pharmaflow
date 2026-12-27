@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "excludeFiles": ["src/**/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "regex": "^[^.]|/\\.\\.(/|$)", "message": "กติกาขายไม่ import ของอื่น (docs/design/10 ข้อ 5)" }
+        ] }],
+        "no-restricted-globals": ["error",
+          { "name": "Date", "message": "กติกาขายไม่อ่านนาฬิกา ให้ผู้เรียกส่งเวลาเข้ามา (docs/design/10 ข้อ 5)" },
+          { "name": "Intl", "message": "กติกาขายไม่อ่านนาฬิกา ให้ผู้เรียกส่งเวลาเข้ามา (docs/design/10 ข้อ 5)" },
+          { "name": "Function", "message": "กติกาขายไม่สร้างโค้ดจากข้อความ (docs/design/10 ข้อ 5)" },
+          { "name": "globalThis", "message": "กติกาขายไม่รู้จักสิ่งรอบตัว (docs/design/10 ข้อ 5)" }
+        ],
+        "no-restricted-properties": ["error", { "object": "Math", "property": "random", "message": "ข้อมูลเดิมต้องได้ผลเดิม (docs/design/10 ข้อ 5)" }],
+        "typescript/triple-slash-reference": ["error", { "lib": "never", "path": "never", "types": "never" }]
+      }
+    },
+    {
+      "files": ["src/*.ts"],
+      "excludeFiles": ["src/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "regex": "^[^.]|^\\.\\.|/\\.\\.(/|$)", "message": "กติกาขายไม่ import ของอื่น (docs/design/10 ข้อ 5)" }
+        ] }]
+      }
+    }
+  ]
+}

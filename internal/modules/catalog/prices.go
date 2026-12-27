@@ -257,8 +257,8 @@ const (
 )
 
 // pricesOf says what each line costs in the shop of the transaction at a time: the least of what the buyer may have
-// (docs/design/02-flows-rules.md section 2). It is the only place with this rule, and a sale asks nothing else. nil: the
-// price is not known, which is not 0. Prices begin by the clock of the database, so for now ask catalogdb.Clock. Whether a
+// (docs/design/02-flows-rules.md section 2). It is the only place on the server with this rule. The terminal has
+// it in packages/rules, and test/cases/line-price.json holds for both. nil: the price is not known, which is not 0. Prices begin by the clock of the database, so for now ask catalogdb.Clock. Whether a
 // drug may have a price by quantity is what the shop says now, not at that time. No topic lets members pay less for a drug,
 // so they do not.
 func (s *Service) pricesOf(ctx context.Context, r db.Reader, at time.Time, isMember bool, lines []soldLine) ([]*linePrice, error) {

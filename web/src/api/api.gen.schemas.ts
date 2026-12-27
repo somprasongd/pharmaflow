@@ -1294,6 +1294,145 @@ export interface ProductLots {
 }
 
 /**
+ * Null: not known
+ */
+export interface Lot {
+  id: number;
+  productId: number;
+  /** @nullable */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  madeOn: string | null;
+  /**
+     * Such as 2026-12-31: the last day on which it may be used
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** As in ProductLot */
+  isExpired: boolean;
+  receivedAt: string;
+  /** How often it was corrected. 0: it is as it came in */
+  version: number;
+}
+
+/**
+ * Null: not known
+ */
+export interface LotValues {
+  /** @nullable */
+  lotNo: string | null;
+  /** @nullable */
+  madeOn: string | null;
+  /** @nullable */
+  expiresOn: string | null;
+}
+
+export interface LotChange {
+  /** Of the lot after it */
+  version: number;
+  at: string;
+  /**
+     * The name of who did it
+     * @nullable
+     */
+  by: string | null;
+  reason: string;
+  before: LotValues;
+  after: LotValues;
+}
+
+export interface LotWithHistory {
+  lot: Lot;
+  /** The newest first, up to 50 */
+  changes: LotChange[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
+}
+
+export type LotField = typeof LotField[keyof typeof LotField];
+
+
+export const LotField = {
+  LotNumber: 'lotNo',
+  LotMade: 'madeOn',
+  LotExpires: 'expiresOn',
+} as const;
+
+/**
+ * A field that is null or not there stays as it is. Only clear makes one not known
+ */
+export interface LotCorrection {
+  /** Of the lot that the person saw */
+  version: number;
+  /** Why, up to 200 characters */
+  reason: string;
+  /**
+     * Up to 50 characters
+     * @nullable
+     */
+  lotNo?: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  madeOn?: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  expiresOn?: string | null;
+  /**
+     * What nobody knows any more, though the lot has something there. A lot without expiresOn can be sold, after the others
+     * @maxItems 3
+     */
+  clear?: LotField[];
+  /**
+     * The same day as expiresOn, when the person said that it is right though it is over
+     * @nullable
+     */
+  expiredSeen?: string | null;
+  /**
+     * The expiresOn that the lot has now and that is over, when the person said that the shop may sell the lot again
+     * @nullable
+     */
+  sellableAgainSeen?: string | null;
+}
+
+export interface SameLot {
+  id: number;
+  lotNo: string;
+  /** @nullable */
+  expiresOn: string | null;
+  receivedAt: string;
+  /**
+     * true: one of the two days may be wrong. Null: one of them is not known
+     * @nullable
+     */
+  isExpiryDifferent: boolean | null;
+}
+
+export interface LotCorrected {
+  lot: Lot;
+  /** false: the lot was like that, so its history has nothing new */
+  isChanged: boolean;
+  /** Up to 50 other lots of the product in this shop with the same number, whatever the case and the spaces, the newest first. Tell the person: they stay apart, and one whose lotNo is not written the same may be the same */
+  sameLots: SameLot[];
+  /** There are more than these */
+  hasMoreSameLots: boolean;
+}
+
+export interface LotConflict {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  lot: Lot;
+}
+
+/**
  * within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
  */
 export type ExpiryGroup = typeof ExpiryGroup[keyof typeof ExpiryGroup];
@@ -1354,7 +1493,7 @@ export interface ExpiringLot {
 export interface ExpiringLotPage {
   /** When this was so, by the clock of the server */
   asOf: string;
-  /** Which lots the group had. Pages with another one do not make one list, also when the counts are the same */
+  /** Which lots the group had, with which days and numbers. Pages with another one do not make one list, also when the counts are the same */
   version: string;
   /** How many lots each group has in all */
   counts: ExpiringLotPageCounts;
@@ -2090,7 +2229,7 @@ export interface GoodsReceiptVersion {
 }
 
 export interface GoodsReceiptLot {
-  /** As in ProductLot */
+  /** For GET /api/lots/{id}, which says what it was, who corrected it and why */
   id: number;
   /** Whether somebody corrected it after it came in */
   isCorrected: boolean;
@@ -2259,6 +2398,11 @@ export type ListExpiringLotsParams = {
    * @maxLength 40
    */
   page?: string;
+};
+
+export type GetLotParams = {
+  /** next of the answer before */
+  before?: number;
 };
 
 export type ListSuppliersParams = {
