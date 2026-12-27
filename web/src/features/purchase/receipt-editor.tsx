@@ -12,18 +12,18 @@ import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { UNKNOWN } from '@/ui/unknown'
+import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import type { BoxSaid, OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
 import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
-import { useProducts, useSupplier } from './receipt-view'
+import { seeKinds, useProducts, useSupplier } from './receipt-view'
 import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
-import { hadLine, nameOf, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
+import { hadLine, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
@@ -36,6 +36,7 @@ async function findProducts(q: string, signal: AbortSignal): Promise<Found<Produ
   const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
   if (here.status === 'rejected' && waiting.status === 'rejected') throw here.reason
   const [sold, others] = [here, waiting].map((each) => (each.status === 'fulfilled' ? each.value.products : [])) as [ProductToSell[], ProductToSell[]]
+  seeKinds([...sold, ...others])
   const room = most - Math.min(others.length, most / 2)
   const lacks = here.status === 'rejected' ? 'ค้นตัวที่สาขานี้ขายอยู่ไม่ได้' : waiting.status === 'rejected' ? 'ค้นตัวที่สาขานี้ยังไม่ได้เปิดขายไม่ได้' : undefined
   return { items: [...sold.slice(0, room), ...others, ...sold.slice(room)], lacks }
@@ -108,6 +109,7 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
       if (isMissing && made?.size) return { kind: 'warn', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า`, text: `ครั้งหน้ายิงก็ยังไม่เจอ ผูกได้ที่หน้ารายการสินค้า เปิดสินค้าแล้วกด “ยิงบาร์โค้ด” ที่หน่วยที่ตรงกับกล่อง ${kept}` }
       if (!answer || !isDone) return { kind: 'block', title: isMissing ? `เลข ${code} ไม่มีในร้าน` : `${code}: ${problem.fields?.[0]?.message ?? problem.message}`, text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อได้ ${kept}`, isMissing, isLacking: !!made }
       const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
+      seeKinds([product])
       const found = { unitId, unitName: unit, unitFactor: factor, baseUnit: product.baseUnit }
       const key = made?.get(product.id)
       if (key && work.view.draft.lines.some((line) => line.key === key)) putLines((lines) => lines.map((line) => (line.key === key && !line.unit ? { ...line, unit: found } : line)))
@@ -189,8 +191,8 @@ export function ReceiptEditor({ work, mayAdd, adder, onBack, onConfirmed }: Edit
         </section>
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
-          textOf={(one) => [nameOf(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
-          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: nameOf(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
+          textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
+          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: productName(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (

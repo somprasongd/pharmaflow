@@ -11,6 +11,7 @@ import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useScanField } from '@/ui/scan'
+import { productName } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
@@ -129,10 +130,10 @@ function Nothing({ isFiltered, mayEdit }: { isFiltered: boolean; mayEdit: boolea
 
 const column = columnsOf<ProductToSell>()
 const columns = column.columns([
-  column.accessor('tradeName', { header: 'ชื่อ', cell: ({ row: { original: { tradeName, strengthText, nameTh, genericName } } }) => (
+  column.accessor('tradeName', { header: 'ชื่อ', cell: ({ row: { original } }) => (
     <span className="block wrap-anywhere md:min-w-56">
-      {[tradeName, strengthText].filter(Boolean).join(' ')}
-      {(nameTh || genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[nameTh, genericName].filter(Boolean).join(' · ')}</span>}
+      {productName(original)}
+      {(original.nameTh || original.genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[original.nameTh, original.genericName].filter(Boolean).join(' · ')}</span>}
     </span>
   ) }),
   column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),

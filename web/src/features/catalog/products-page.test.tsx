@@ -98,7 +98,8 @@ function button(name: string) {
 const push = async (name: string) => { button(name).focus(); await click(button(name)); await settle() }
 const row = (name: string) => [...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name))
 const openProduct = async (name = 'Sommut 1') => { row(name)?.focus(); await click(row(name) ?? document.body); await settle() }
-const rows = () => [...document.querySelectorAll('tbody tr')].map((each) => each.querySelector('button')?.textContent)
+/** The names. PRD-01/S44 looks at what is said of a strength that is not known. */
+const rows = () => [...document.querySelectorAll('tbody tr')].map((each) => each.querySelector('button')?.textContent?.replace(' ความแรงไม่ทราบ', ''))
 const field = (label: string) => {
   const own = [...document.querySelectorAll('label')].find((each) => each.textContent.startsWith(label))
   return find<HTMLInputElement>(`[id="${own?.htmlFor}"]`)
@@ -135,6 +136,13 @@ test('PRD-01/S17 one search after a pause, and a late answer does not come over 
 test('PRD-01/S42 the search says that it also takes a strength', async () => {
   await open()
   expect(search().labels?.[0]?.textContent).toContain('ความแรง')
+})
+
+test('PRD-01/S44 a drug or herbal whose strength is not known says so, and other things do not', async () => {
+  products = [made(1), made(2, {}, { kind: 'herbal' }), made(3, {}, { kind: 'household', legalClass: null }), made(4, {}, { strengthText: '5 mg' })]
+  await open()
+  for (const name of ['Sommut 1 ความแรงไม่ทราบ', 'Sommut 2 ความแรงไม่ทราบ', 'Sommut 4 5 mg']) expect(document.body.textContent).toContain(name)
+  expect(document.body.textContent).not.toMatch(/Sommut [34][^S]*ความแรงไม่ทราบ/)
 })
 
 test('PRD-01/S18 filters ask the server, and more pages come after what is there', async () => {

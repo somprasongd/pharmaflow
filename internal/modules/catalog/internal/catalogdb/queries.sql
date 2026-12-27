@@ -68,18 +68,27 @@ select catalog.has_price(sqlc.arg(product))::boolean;
 -- name: HasProduct :one
 select exists (select from catalog.product p where p.id = sqlc.arg(id));
 
+-- name: FindByStrength :many
+-- What has one of these words in its names or ingredients, looked up in the index, and which of them, from 1. No words:
+-- all. Without has_strength only what may have the other words in its strength. The program compares the strengths.
+with hit as (select h.id, array_agg(w.n)::bigint[] as found from unnest(sqlc.arg(words)::text[]) with ordinality w (word, n)
+  cross join lateral (select catalog.find_products(array[w.word]) as id) h group by h.id)
+select p.id, p.kind, p.strength_text, coalesce(hit.found, '{}')::bigint[] as found, concat_ws(e'\n', p.trade_name, p.name_th, p.generic_name,
+  case when sqlc.arg(has_strength)::boolean then (select string_agg(i.substance_name, e'\n') from catalog.product_ingredient i where i.product_id = p.id) end)::text as names
+from catalog.product p left join hit on hit.id = p.id
+where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id is null then false
+  when cardinality(hit.found) = cardinality(sqlc.arg(words)::text[]) then sqlc.arg(has_strength)::boolean else p.strength_text is not null end;
+
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
--- begins with what was typed come first. strengths: patterns of those in what was typed, and names the rest of it. Who has
--- them all somewhere in the strength or the names is found by the rest, and comes before one that only has the same
--- digits in its name. A product whose strength nobody said may be the one, so it comes there too, when a unit was typed
--- and the numbers without one are in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
--- about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
+-- begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
+-- strengths. With has_strength those of same come before all others. unchecked: only what no pharmacist has checked, first
+-- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
   select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-    concat_ws(e'\n', p.strength_text, p.trade_name, p.name_th, p.generic_name) !~* any (sqlc.arg(strengths)::text[]) as is_other_strength,
+    sqlc.arg(has_strength)::boolean and p.id not in (select unnest(sqlc.arg(same)::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text)) then 0
       when starts_with(lower(p.trade_name), sqlc.arg(names)::text) or starts_with(lower(p.name_th), sqlc.arg(names)::text) then 1 else 2 end as later,
     case when sqlc.arg(unchecked)::boolean then coalesce(array_position(sqlc.arg(strictest)::text[], p.legal_class), cardinality(sqlc.arg(strictest)::text[]) + 1)
@@ -88,18 +97,16 @@ with x as not materialized (
 )
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
-where (cardinality(sqlc.arg(words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
-    or (cardinality(sqlc.arg(strengths)::text[]) > 0 and (cardinality(sqlc.arg(name_words)::text[]) = 0 or x.id in (select catalog.find_products(sqlc.arg(name_words)::text[])))
-      and (not x.is_other_strength or (x.strength_text is null and cardinality(sqlc.arg(name_words)::text[]) > 0 and cardinality(sqlc.arg(numbers)::text[]) < cardinality(sqlc.arg(strengths)::text[])
-        and concat_ws(e'\n', x.trade_name, x.name_th, x.generic_name) ~* all (sqlc.arg(numbers)::text[]))))
+where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
+    or x.id in (select unnest(sqlc.arg(same)::bigint[] || sqlc.arg(maybe)::bigint[]))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
       where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and (sqlc.narg(after)::bigint is null or (x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id) > (select coalesce(sqlc.narg(after_place)::integer, a.place), a.is_other_strength, a.later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
-order by x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
+  and (sqlc.narg(after)::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce(sqlc.narg(after_place)::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = sqlc.narg(after)::bigint))
+order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit sqlc.arg(most)::integer;
 
 -- name: CountPending :one
 -- Of what this shop sells and has not suspended, each in one of these at most. waiting: it cannot be sold, and not only

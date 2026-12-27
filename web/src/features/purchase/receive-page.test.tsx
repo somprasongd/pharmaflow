@@ -1103,6 +1103,21 @@ test.each(['confirmed', 'thrown away'])('BUY-01/S26 a draft that was %s on anoth
 
 const fifty = (from: number, name: string, cannotSellBecause: string[]): Reply => ({ status: 200, body: { products: Array.from({ length: 50 }, (_, i) => ({ id: from + i, tradeName: `${name} ${i}`, strengthText: null, nameTh: null, genericName: null, cannotSellBecause })) } })
 
+test('PRD-01/S44 a drug whose strength is not known says so where it is found and in its line, and other things do not', async () => {
+  begin(bill({ lines: [] }))
+  await open('?draft=1')
+  for (const [kind, name] of [['household', 'Made-up A'], ['drug', 'Made-up A ความแรงไม่ทราบ']]) {
+    replies['GET /api/products'] = [{ status: 200, body: { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, nameTh: null, genericName: null, kind, cannotSellBecause: [] }] } }]
+    await type('ยิง Barcode หรือค้นสินค้าที่มีในร้าน', `Made-up ${kind}`)
+    await settle(400)
+    await settle()
+    expect([...document.querySelectorAll('ul button')].map((each) => each.textContent)).toEqual([name])
+    await push(name ?? '')
+    expect(text()).toContain(`1. ${name}`)
+    expect(text()?.includes('ความแรงไม่ทราบ')).toBe(kind === 'drug')
+  }
+})
+
 test('BUY-01/S73 a short word also finds what is not sold here yet, next to many that are', async () => {
   begin(bill())
   mayAdd = true

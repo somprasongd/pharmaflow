@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import type { ProductToSell } from '@/api/api.gen.schemas'
+import { productName } from '@/ui/unknown'
 import type { BoxSaid, OpenDraft } from './open-draft'
 import { lineOf } from './receipt-draft'
 
@@ -26,9 +27,8 @@ export type Made = ReadonlyMap<number, string>
 /** The code of what is said of a product that had a line before. */
 export const hadLine = (id: number) => `มีบรรทัดแล้ว ${id}`
 
-export const nameOf = ({ tradeName, strengthText }: ProductToSell) => [tradeName, strengthText].filter(Boolean).join(' ')
 /** Of a product that this shop does not sell yet. */
-export const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${nameOf(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
+export const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${productName(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
 
 export const whoAdds = 'ให้เจ้าของ เภสัชกร หรือคนที่มีสิทธิ์แก้ทะเบียนสินค้า'
 const left: BoxSaid = { code: 'ที่กำลังเพิ่ม', name: 'ที่กำลังเพิ่ม', kind: 'unknown', title: 'ออกจากร่างนี้ขณะกำลังเพิ่มสินค้า ใบนี้อาจขาดกล่อง', text: 'เทียบกล่องจริงกับบรรทัดในใบนี้ ยิงหรือค้นตัวที่ขาด แล้วกด “ดูแล้ว”' }

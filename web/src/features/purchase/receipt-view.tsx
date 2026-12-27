@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine } from '@/api/api.gen.schemas'
+import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine, ProductToSell } from '@/api/api.gen.schemas'
 import { getListProductsToReceiveQueryKey, listProductsToReceive } from '@/api/catalog'
 import { getGetSupplierQueryKey, getSupplier } from '@/api/purchase'
 import { inTime, loaded } from '@/ui/answers'
@@ -8,9 +8,13 @@ import { formatDate } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { List } from '@/ui/part'
-import { UNKNOWN } from '@/ui/unknown'
+import { productName, UNKNOWN } from '@/ui/unknown'
 import { Checks, Warnings } from './receipt-checks'
 import { headNames, taxModes, unitText } from './receipt-draft'
+
+/** What searches and barcodes said since the program was opened. The answer with the names of a receipt does not say the kind. */
+const kindsSeen = new Map<number, string | null>()
+export const seeKinds = (products: ProductToSell[]) => products.forEach(({ id, kind }) => kindsSeen.set(id, kind))
 
 /** The names and units of the products of a receipt. */
 export function useProducts(ids: number[]) {
@@ -27,7 +31,7 @@ export function useProducts(ids: number[]) {
   const productOf = (id: number) => data?.products.find((each) => each.id === id)
   const nameOf = (id: number) => {
     const one = productOf(id)
-    return one ? [one.tradeName, one.strengthText].filter(Boolean).join(' ') : `สินค้าเลข ${id} (${error ? 'โหลดชื่อไม่ได้' : 'กำลังโหลดชื่อ'})`
+    return one ? productName({ ...one, kind: kindsSeen.get(id) }) : `สินค้าเลข ${id} (${error ? 'โหลดชื่อไม่ได้' : 'กำลังโหลดชื่อ'})`
   }
   return { productOf, nameOf, error, refetch }
 }

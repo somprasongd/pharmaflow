@@ -23,18 +23,28 @@ const (
 // that only who edits products needs. page is the number of the last product before it,
 // and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, NameWords: []string{}, Strengths: []string{}, Numbers: []string{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
 	var wrong []problem.Field
+	var strengths []strength
+	var names []string
 	if typed, ok := org.Detail(p.Q, 100); !ok || typed == nil && p.Q != nil && strings.TrimSpace(*p.Q) != "" { // only a dash
 		wrong = append(wrong, problem.Field{Name: "q", Message: "พิมพ์คำค้นที่มีตัวอักษรหรือตัวเลข ไม่เกิน 100 ตัวอักษร"})
 	} else if typed != nil {
-		ask.Typed, ask.Words = *typed, words(*typed)
-		ask.Strengths, ask.Numbers, ask.Names = strengths(*typed)
-		if ask.NameWords = words(ask.Names); ask.Names == "" {
-			ask.Names = strings.ToLower(*typed) // only a strength, and every name begins with nothing
+		ask.Typed, ask.Words, ask.Names = *typed, words(*typed), strings.ToLower(*typed)
+		plain := plainly(*typed)
+		if strengths, names, _ = strengthsIn(plain); len(strengths) == 0 {
+			names = words(plain)
+		} else if ask.HasStrength = true; len(names) > 0 {
+			if ask.Names = strings.TrimSpace(plain[:strengths[0].start]); ask.Names == "" {
+				ask.Names = strings.Join(names, " ")
+			}
 		}
 	}
-	if len(strings.Fields(ask.Typed)) > mostWords {
+	n := len(strings.Fields(ask.Typed))
+	if ask.HasStrength {
+		n = min(n, len(names)+len(strengths)) // 500 mg is one
+	}
+	if n > mostWords {
 		wrong = append(wrong, problem.Field{Name: "q", Message: "ค้นได้ครั้งละไม่เกิน 10 คำ"})
 	}
 	if p.Kind != nil && !slices.Contains(kinds, *p.Kind) {
@@ -78,6 +88,19 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 				return err
 			} else if !there {
 				return problem.Wrong(noPage)
+			}
+		}
+		if ask.HasStrength || len(names) > 1 { // the last ones may be in the strength
+			may, err := q.FindByStrength(ctx, catalogdb.FindByStrengthParams{Words: append([]string{}, names...), HasStrength: ask.HasStrength})
+			if err != nil {
+				return err
+			}
+			for _, p := range may {
+				if isSame, isMaybe := compare(strengths, names, p); isSame {
+					ask.Same = append(ask.Same, p.ID)
+				} else if isMaybe {
+					ask.Maybe = append(ask.Maybe, p.ID)
+				}
 			}
 		}
 		rows, err = q.ListProducts(ctx, ask)

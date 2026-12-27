@@ -328,6 +328,57 @@ func (q *Queries) FindBarcode(ctx context.Context, arg FindBarcodeParams) (FindB
 	return i, err
 }
 
+const findByStrength = `-- name: FindByStrength :many
+with hit as (select h.id, array_agg(w.n)::bigint[] as found from unnest($1::text[]) with ordinality w (word, n)
+  cross join lateral (select catalog.find_products(array[w.word]) as id) h group by h.id)
+select p.id, p.kind, p.strength_text, coalesce(hit.found, '{}')::bigint[] as found, concat_ws(e'\n', p.trade_name, p.name_th, p.generic_name,
+  case when $2::boolean then (select string_agg(i.substance_name, e'\n') from catalog.product_ingredient i where i.product_id = p.id) end)::text as names
+from catalog.product p left join hit on hit.id = p.id
+where case when cardinality($1::text[]) = 0 then true when hit.id is null then false
+  when cardinality(hit.found) = cardinality($1::text[]) then $2::boolean else p.strength_text is not null end
+`
+
+type FindByStrengthParams struct {
+	Words       []string
+	HasStrength bool
+}
+
+type FindByStrengthRow struct {
+	ID           int64
+	Kind         *string
+	StrengthText *string
+	Found        []int64
+	Names        string
+}
+
+// What has one of these words in its names or ingredients, looked up in the index, and which of them, from 1. No words:
+// all. Without has_strength only what may have the other words in its strength. The program compares the strengths.
+func (q *Queries) FindByStrength(ctx context.Context, arg FindByStrengthParams) ([]FindByStrengthRow, error) {
+	rows, err := q.db.Query(ctx, findByStrength, arg.Words, arg.HasStrength)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindByStrengthRow
+	for rows.Next() {
+		var i FindByStrengthRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.StrengthText,
+			&i.Found,
+			&i.Names,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findCopies = `-- name: FindCopies :many
 select p.id, p.item_id::bigint as item_id from catalog.product p where p.item_id = any ($1::bigint[])
 `
@@ -685,44 +736,42 @@ const listProducts = `-- name: ListProducts :many
 with x as not materialized (
   select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-    concat_ws(e'\n', p.strength_text, p.trade_name, p.name_th, p.generic_name) !~* any ($1::text[]) as is_other_strength,
-    case when starts_with(lower(p.trade_name), lower($2::text)) or starts_with(lower(p.name_th), lower($2::text)) then 0
-      when starts_with(lower(p.trade_name), $3::text) or starts_with(lower(p.name_th), $3::text) then 1 else 2 end as later,
-    case when $4::boolean then coalesce(array_position($5::text[], p.legal_class), cardinality($5::text[]) + 1)
-      + case when p.class_by_label is null then cardinality($5::text[]) + 1 else 0 end else 0 end as place
-  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $6::bigint
+    $1::boolean and p.id not in (select unnest($2::bigint[])) as is_other_strength,
+    case when starts_with(lower(p.trade_name), lower($3::text)) or starts_with(lower(p.name_th), lower($3::text)) then 0
+      when starts_with(lower(p.trade_name), $4::text) or starts_with(lower(p.name_th), $4::text) then 1 else 2 end as later,
+    case when $5::boolean then coalesce(array_position($6::text[], p.legal_class), cardinality($6::text[]) + 1)
+      + case when p.class_by_label is null then cardinality($6::text[]) + 1 else 0 end else 0 end as place
+  from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $7::bigint
 )
 select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
-where (cardinality($7::text[]) = 0 or x.id in (select catalog.find_products($7::text[]))
-    or (cardinality($1::text[]) > 0 and (cardinality($8::text[]) = 0 or x.id in (select catalog.find_products($8::text[])))
-      and (not x.is_other_strength or (x.strength_text is null and cardinality($8::text[]) > 0 and cardinality($9::text[]) < cardinality($1::text[])
-        and concat_ws(e'\n', x.trade_name, x.name_th, x.generic_name) ~* all ($9::text[]))))
+where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
+    or x.id in (select unnest($2::bigint[] || $9::bigint[]))
     or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
-      where b.gtin = catalog.gtin(replace($2::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
-  and not ($4::boolean and x.is_checked)
+      where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
+  and not ($5::boolean and x.is_checked)
   and ($10::text is null or x.kind = $10::text)
   and case $11::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($12::bigint is null or (x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id) > (select coalesce($13::integer, a.place), a.is_other_strength, a.later, lower(a.trade_name), a.id from x a where a.id = $12::bigint))
-order by x.place, x.is_other_strength, x.later, lower(x.trade_name), x.id limit $14::integer
+  and ($12::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($13::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $12::bigint))
+order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $14::integer
 `
 
 type ListProductsParams struct {
-	Strengths  []string
-	Typed      string
-	Names      string
-	Unchecked  bool
-	Strictest  []string
-	Shop       int64
-	Words      []string
-	NameWords  []string
-	Numbers    []string
-	Kind       *string
-	Status     string
-	After      *int64
-	AfterPlace *int32
-	Most       int32
+	HasStrength bool
+	Same        []int64
+	Typed       string
+	Names       string
+	Unchecked   bool
+	Strictest   []string
+	Shop        int64
+	Words       []string
+	Maybe       []int64
+	Kind        *string
+	Status      string
+	After       *int64
+	AfterPlace  *int32
+	Most        int32
 }
 
 type ListProductsRow struct {
@@ -741,23 +790,21 @@ type ListProductsRow struct {
 }
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
-// begins with what was typed come first. strengths: patterns of those in what was typed, and names the rest of it. Who has
-// them all somewhere in the strength or the names is found by the rest, and comes before one that only has the same
-// digits in its name. A product whose strength nobody said may be the one, so it comes there too, when a unit was typed
-// and the numbers without one are in its name. unchecked: only what no pharmacist has checked, first those whose sources differ
-// about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
+// begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
+// strengths. With has_strength those of same come before all others. unchecked: only what no pharmacist has checked, first
+// those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
 	rows, err := q.db.Query(ctx, listProducts,
-		arg.Strengths,
+		arg.HasStrength,
+		arg.Same,
 		arg.Typed,
 		arg.Names,
 		arg.Unchecked,
 		arg.Strictest,
 		arg.Shop,
 		arg.Words,
-		arg.NameWords,
-		arg.Numbers,
+		arg.Maybe,
 		arg.Kind,
 		arg.Status,
 		arg.After,
