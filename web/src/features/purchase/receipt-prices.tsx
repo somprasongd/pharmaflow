@@ -14,8 +14,8 @@ import type { View } from './open-draft'
 import { detailsOf, priceUnit, pricesOf, unitKey, withPrice, type PriceDraft } from './receipt-draft'
 
 /** A unit without a price is known to have none, which is neither 0 nor unknown. */
-const asked = (satang: number | null) => (satang === null ? 'ยังไม่ตั้ง' : bahtOf(satang))
-const nextOf = ({ next }: GoodsReceiptUnitPrice) => next && `ตั้งไว้แล้วว่า ${formatDateTime(next.startsAt)} จะ${next.priceSatang === null ? 'เลิกใช้ราคา' : `เป็น ${bahtOf(next.priceSatang)}`}`
+export const asked = (satang: number | null) => (satang === null ? 'ยังไม่ตั้ง' : bahtOf(satang))
+export const nextOf = ({ next }: Pick<GoodsReceiptUnitPrice, 'unit' | 'next'>) => next && `ตั้งไว้แล้วว่า ${formatDateTime(next.startsAt)} จะ${next.priceSatang === null ? 'เลิกใช้ราคา' : `เป็น ${bahtOf(next.priceSatang)}`}`
 
 /** All that the costs of a receipt are worked out from, apart from the VAT of the shop. */
 const basisOf = ({ taxMode, vatRate, billDiscount, lines }: GoodsReceiptDetails) =>

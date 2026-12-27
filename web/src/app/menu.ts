@@ -55,11 +55,16 @@ const groups: MenuGroup[] = [
   ] },
 ]
 
+/** Pages that are only opened from another one, such as the pending work. */
+const others: MenuPage[] = [{ path: '/stock/price-proposals', title: 'ข้อเสนอราคาขาย', icon: Tag, rights: ['price-on-receipt'] }]
+
+export const mayOpen = (held: ReadonlySet<Right>, page: MenuPage) => !page.rights || page.rights.some((right) => held.has(right))
+
 /** What this person sees. Hiding a page protects nothing: the server checks every request itself. */
 export const menuFor = (held: ReadonlySet<Right>): MenuGroup[] =>
   groups
-    .map((group) => ({ ...group, pages: group.pages.filter((page) => !page.rights || page.rights.some((right) => held.has(right))) }))
+    .map((group) => ({ ...group, pages: group.pages.filter((page) => mayOpen(held, page)) }))
     .filter((group) => group.pages.length > 0)
 
 /** The page at this address, also when this person may not open it. */
-export const pageAt = (path: string) => groups.flatMap((group) => group.pages).find((page) => page.path === path)
+export const pageAt = (path: string) => [...groups.flatMap((group) => group.pages), ...others].find((page) => page.path === path)

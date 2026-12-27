@@ -5,6 +5,7 @@ import { ProductsPage } from '@/features/catalog/products-page'
 import { SystemStatus } from '@/features/ops/system-status'
 import { SettingsPage } from '@/features/org/settings-page'
 import { StaffPage } from '@/features/org/staff-page'
+import { ProposalsPage } from '@/features/purchase/proposals-page'
 import { ReceiptsPage } from '@/features/purchase/receipts-page'
 import { ReceivePage } from '@/features/purchase/receive-page'
 import { SuppliersPage } from '@/features/purchase/suppliers-page'
@@ -15,7 +16,7 @@ import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
 import { follow, navigate, usePath, useSearch } from './location'
-import { menuFor, pageAt, type Right } from './menu'
+import { mayOpen, menuFor, pageAt, type Right } from './menu'
 import { Shell } from './shell'
 
 /** person: their menu, for the bar. */
@@ -40,7 +41,8 @@ export function AppView({ path: typed, search = '', rights, person, shopId }: Ap
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
-  const page = groups.flatMap((group) => group.pages).find((each) => each.path === path)
+  const closed = pageAt(path)
+  const page = closed && mayOpen(rights, closed) ? closed : undefined
   const pending = usePending(path)
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
@@ -54,13 +56,13 @@ export function AppView({ path: typed, search = '', rights, person, shopId }: Ap
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} />
-    if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} />
+    if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />
+    if (page?.path === '/stock/price-proposals') return <ProposalsPage title={page.title} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
-    const closed = pageAt(path)
     if (!closed) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>
     return (
       <Page>
