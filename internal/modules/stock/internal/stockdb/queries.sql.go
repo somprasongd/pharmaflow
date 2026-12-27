@@ -165,6 +165,37 @@ func (q *Queries) HasMoved(ctx context.Context, product int64) (bool, error) {
 	return column_1, err
 }
 
+const incompleteLines = `-- name: IncompleteLines :many
+select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'
+where l.shop_id = $1::bigint and (l.lot_no is null or l.exp_date is null) and split_part(m.ref, ':', 1) = $2::text
+`
+
+type IncompleteLinesParams struct {
+	Shop int64
+	Kind string
+}
+
+// The numbers of the lines of one kind of document whose lot has no number or no last day.
+func (q *Queries) IncompleteLines(ctx context.Context, arg IncompleteLinesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, incompleteLines, arg.Shop, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var line int64
+		if err := rows.Scan(&line); err != nil {
+			return nil, err
+		}
+		items = append(items, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiring = `-- name: ListExpiring :many
 select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - $1::text::date, 0)::integer as days_left,
   b.sellable, b.quarantined, b.to_destroy
@@ -331,6 +362,55 @@ type LockProductsParams struct {
 func (q *Queries) LockProducts(ctx context.Context, arg LockProductsParams) error {
 	_, err := q.db.Exec(ctx, lockProducts, arg.Shop, arg.Products)
 	return err
+}
+
+const lotsOfLines = `-- name: LotsOfLines :many
+select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
+  (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version
+from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where m.shop_id = $1::bigint and m.type = 'receive' and m.ref = any ($2::text[])
+`
+
+type LotsOfLinesParams struct {
+	Shop int64
+	Refs []string
+}
+
+type LotsOfLinesRow struct {
+	Ref     string
+	ID      int64
+	LotNo   *string
+	Made    string
+	Expires string
+	Version int32
+}
+
+// The lot that each of these lines of documents brought in, as it is now.
+func (q *Queries) LotsOfLines(ctx context.Context, arg LotsOfLinesParams) ([]LotsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, lotsOfLines, arg.Shop, arg.Refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LotsOfLinesRow
+	for rows.Next() {
+		var i LotsOfLinesRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.ID,
+			&i.LotNo,
+			&i.Made,
+			&i.Expires,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lotsToTake = `-- name: LotsToTake :many

@@ -139,6 +139,11 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 				l.UnitPrice, l.LineTotal, l.LineDiscount = nil, nil, nil
 			}
 		}
+		if !one.isDraft() {
+			if err := showLots(ctx, r, one, &out); err != nil {
+				return err
+			}
+		}
 		if who.seesCost {
 			costs := []*int64{}
 			for _, l := range one.lines {
@@ -158,6 +163,34 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 		return err
 	})
 	return out, err
+}
+
+// receiptLine is what the stock calls the lines of a receipt.
+const receiptLine = "purchase.goods_receipt_line"
+
+func refOf(line int64) string { return fmt.Sprintf("%s:%d", receiptLine, line) }
+
+// showLots puts the lots of a confirmed receipt as they are now in place of what its lines say, which stays what was typed.
+func showLots(ctx context.Context, r db.Reader, one receipt, out *purchaseapi.GoodsReceipt) error {
+	refs := []string{}
+	for _, l := range one.lines {
+		refs = append(refs, refOf(l.ID))
+	}
+	lots, err := stock.LotsOf(ctx, r, refs)
+	if err != nil {
+		return err
+	}
+	out.Details.Lines = slices.Clone(out.Details.Lines)
+	for i, ref := range refs {
+		lot, ok := lots[ref]
+		if !ok {
+			return errors.New("purchase: a line of a confirmed receipt has no lot")
+		}
+		l := &out.Details.Lines[i]
+		l.LotNo, l.MadeOn, l.ExpiresOn = lot.LotNo, lot.Made, lot.Expires
+		out.Lots = append(out.Lots, purchaseapi.GoodsReceiptLot{Id: lot.ID, IsCorrected: lot.IsCorrected})
+	}
+	return nil
 }
 
 // stateOf is what a screen shows about a receipt beside what was typed.
@@ -256,6 +289,11 @@ func (s *Service) goodsReceipts(ctx context.Context, who db.Actor, p purchaseapi
 	}
 	var rows []purchasedb.ListReceiptsRow
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) (err error) {
+		if ask.LotIncomplete {
+			if ask.IncompleteLines, err = stock.Incomplete(ctx, r, receiptLine); err != nil {
+				return err
+			}
+		}
 		rows, err = purchasedb.New(r).ListReceipts(ctx, ask)
 		return err
 	}); err != nil {
@@ -471,7 +509,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, IsCostUnusual: isUnusual, By: who.Staff}); err != nil {
 				return err
 			}
-			goods = append(goods, stock.Receipt{Ref: fmt.Sprintf("purchase.goods_receipt_line:%d", l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
+			goods = append(goods, stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
 				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
 		}
 		var asks []catalog.Retail

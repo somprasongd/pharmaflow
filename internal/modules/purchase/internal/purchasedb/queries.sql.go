@@ -126,19 +126,6 @@ func (q *Queries) ConfirmReceipt(ctx context.Context, arg ConfirmReceiptParams) 
 	return r_receipt_no, err
 }
 
-const countLotIncomplete = `-- name: CountLotIncomplete :one
-select count(distinct l.receipt_id) from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
-where l.shop_id = $1::bigint and r.status = 'confirmed' and (l.lot_no is null or l.exp_date is null)
-`
-
-// Receipts that are confirmed with a line without a lot number or a last day.
-func (q *Queries) CountLotIncomplete(ctx context.Context, shop int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countLotIncomplete, shop)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countProposals = `-- name: CountProposals :one
 select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.outcome = 'proposed'
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
@@ -146,6 +133,22 @@ select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint
 
 func (q *Queries) CountProposals(ctx context.Context, shop int64) (int64, error) {
 	row := q.db.QueryRow(ctx, countProposals, shop)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countReceiptsOf = `-- name: CountReceiptsOf :one
+select count(distinct l.receipt_id) from purchase.goods_receipt_line l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+`
+
+type CountReceiptsOfParams struct {
+	Shop  int64
+	Lines []int64
+}
+
+func (q *Queries) CountReceiptsOf(ctx context.Context, arg CountReceiptsOfParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReceiptsOf, arg.Shop, arg.Lines)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -658,16 +661,18 @@ const listReceipts = `-- name: ListReceipts :many
 select r.id, r.status, r.receipt_no, s.name as supplier_name, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on
 from purchase.goods_receipt r left join purchase.supplier s on s.id = r.supplier_id
 where r.shop_id = $1::bigint and r.status = any ($2::text[]) and ($3::bigint is null or r.id < $3::bigint)
-  and (not $4::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id and (l.lot_no is null or l.exp_date is null)))
-order by r.id desc limit $5::integer
+  and (not $4::boolean or exists (select from purchase.goods_receipt_line l where l.shop_id = r.shop_id and l.receipt_id = r.id
+    and case r.status when 'draft' then l.lot_no is null or l.exp_date is null else l.id = any ($5::bigint[]) end))
+order by r.id desc limit $6::integer
 `
 
 type ListReceiptsParams struct {
-	Shop          int64
-	Statuses      []string
-	Before        *int64
-	LotIncomplete bool
-	Most          int32
+	Shop            int64
+	Statuses        []string
+	Before          *int64
+	LotIncomplete   bool
+	IncompleteLines []int64
+	Most            int32
 }
 
 type ListReceiptsRow struct {
@@ -679,13 +684,14 @@ type ListReceiptsRow struct {
 	ReceivedOn   string
 }
 
-// The newest first. before: the last one of the page before.
+// The newest first. before: the last one of the page before. incomplete_lines: those of confirmed receipts, as stock.Incomplete says.
 func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]ListReceiptsRow, error) {
 	rows, err := q.db.Query(ctx, listReceipts,
 		arg.Shop,
 		arg.Statuses,
 		arg.Before,
 		arg.LotIncomplete,
+		arg.IncompleteLines,
 		arg.Most,
 	)
 	if err != nil {
