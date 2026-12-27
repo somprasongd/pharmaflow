@@ -7,7 +7,7 @@ import { FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { StatusBadge } from '@/ui/notice'
 import { productName, UNKNOWN } from '@/ui/unknown'
-import { amountOf, nearWords, priceWords, whyNot } from './sale-words'
+import { amountOf, formOf, nearWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** No list is longer: a few more letters find it sooner. */
@@ -107,7 +107,7 @@ function HitRow({ hit, offer, quantity, base }: { hit: Hit; offer: ReturnType<Sa
     <>
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1 text-sm text-muted-foreground">
         <span className={`text-base font-semibold wrap-anywhere ${stock === 'out' ? '' : 'text-foreground'}`}>{productName(product)}</span>
-        <span className="wrap-anywhere">รูปแบบยา {product.dosageForm ?? UNKNOWN}{others && ` · ${others}`}</span>
+        <span className="wrap-anywhere">{formOf(product)}{others && ` · ${others}`}</span>
         {hit.nearBecause.length > 0 && <StatusBadge kind="warn">{nearWords(hit)}</StatusBadge>}
         {stock === 'out' ? <span className="flex flex-wrap items-center gap-2"><StatusBadge kind="warn">หมด</StatusBadge>{left && `ยังมี ${left}`}</span>
           : <span>ขายได้ {stock === 'unknown' ? UNKNOWN : `${product.stock!.sellable.toLocaleString('en-US')} ${base}`}</span>}

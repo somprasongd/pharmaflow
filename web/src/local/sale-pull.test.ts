@@ -19,10 +19,10 @@ beforeEach(() => { last++; localStorage.clear(); server.mockReset(); vi.stubGlob
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 /** A tab of this browser. Every one opens the store by itself. */
-function tab(shopId = mine.shopId) {
+function tab(shopId = mine.shopId, more: { wait?: number; hear?: (server: number) => void } = { wait: 0 }) {
   const opened = openStore({ name: `p${last}` })
   const told: Held[] = []
-  const stop = keepSaleData({ store: saleStore(opened), shopId, tell: (held) => told.push(held) })
+  const stop = keepSaleData({ store: saleStore(opened), shopId, tell: (held) => told.push(held), ...more })
   stops.push(stop)
   return { stop, told, db: opened.db, now: () => ({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }), see: (at: number | null, pull: object | null) => vi.waitFor(() => expect({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }).toEqual({ at, pull })) }
 }
@@ -325,4 +325,55 @@ test('OFF-01/S55 a set of another shop is told apart from none', async () => {
   const its = tab(77)
   await its.see(null, { is: 'no_answer' })
   await vi.waitFor(() => expect(its.told.at(-1)!.store).toEqual({ is: 'other' }))
+})
+
+const online = () => dispatchEvent(new Event('online'))
+test('OFF-01/S62 a net that comes and goes asks once, a minute after the last time, and at once while there is no set', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  const until = (times: number) => vi.waitFor(() => { vi.advanceTimersByTime(0); expect(server).toHaveBeenCalledTimes(times) })
+  server.mockImplementation(async () => { throw new TypeError('net') })
+  const its = tab(mine.shopId, {})
+  await its.see(null, { is: 'no_answer' })
+  server.mockImplementation(async () => answer(sent(5)))
+  online()
+  await its.see(5, saved)
+  await until(2)
+  for (let i = 0; i < 5; i++) { online(); vi.advanceTimersByTime(10_000) }
+  expect(server).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(9_000)
+  expect(server).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(1_000)
+  await until(3)
+  vi.advanceTimersByTime(70_000)
+  expect(server).toHaveBeenCalledTimes(3) // however often it came
+  online()
+  await until(4)
+  // The round of five minutes comes first, and does for what waits.
+  vi.advanceTimersByTime(140_000)
+  online()
+  await until(5)
+  online()
+  vi.advanceTimersByTime(32_000)
+  await until(6)
+  vi.advanceTimersByTime(50_000)
+  await new Promise((done) => setImmediate(done))
+  expect(server).toHaveBeenCalledTimes(6)
+  online()
+  its.stop()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('OFF-01/S60 the time is heard from every answer that says whose it is, also when the rest is wrong, and from no other', async () => {
+  const hear = vi.fn<(server: number) => void>()
+  server.mockImplementation(async () => answer(sent(5, { productCount: 99 })))
+  const its = tab(mine.shopId, { hear })
+  await vi.waitFor(() => expect(its.now().pull).toMatchObject({ is: 'refused' }))
+  expect(hear.mock.calls).toEqual([[Date.UTC(2026, 5, 15, 5)]])
+  for (const says of [revoked, () => answer({}), () => new Response('<html>', { status: 502 })]) {
+    server.mockImplementation(async () => says())
+    const { length } = its.told
+    vi.advanceTimersByTime(every)
+    await vi.waitFor(() => expect(its.told.length).toBeGreaterThan(length))
+  }
+  expect(hear).toHaveBeenCalledTimes(1)
 })
