@@ -1,6 +1,9 @@
 // The rules of a sale (docs/adr/0007-sale-rules-on-terminal.md). They take data and give an answer, and know no screen,
 // network, database or clock.
+export { takeLots, type BillToTake, type LineToTake, type LotInShop, type PickedLot, type ShortLine, type TakenLot, type TakenLots } from './lots/take-lots'
+export { priceBill, type Ask, type BillLine, type BillToPrice, type LineInBill, type PricedBill } from './price/bill-discount'
+export { type ChargedLine, type NoDiscount } from './price/line-override'
 export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type ShopPrice } from './price/line-price'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 1
+export const rulesVersion = 3
