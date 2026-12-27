@@ -234,6 +234,24 @@ func (q *Queries) IsExpired(ctx context.Context, day string) (bool, error) {
 	return column_1, err
 }
 
+const isLotVoided = `-- name: IsLotVoided :one
+select exists (select from stock.stock_movement m join stock.stock_movement v on v.shop_id = m.shop_id and v.ref = m.ref and v.type = 'void'
+  where m.shop_id = $1::bigint and m.lot_id = $2 and m.type = 'receive')
+`
+
+type IsLotVoidedParams struct {
+	Shop int64
+	Lot  int64
+}
+
+// Whether the document that brought it in does not hold any more.
+func (q *Queries) IsLotVoided(ctx context.Context, arg IsLotVoidedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isLotVoided, arg.Shop, arg.Lot)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listExpiring = `-- name: ListExpiring :many
 select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - $1::text::date, 0)::integer as days_left,
   b.sellable, b.quarantined, b.to_destroy
@@ -680,7 +698,9 @@ func (q *Queries) ReadLot(ctx context.Context, arg ReadLotParams) (ReadLotRow, e
 
 const sameLots = `-- name: SameLots :many
 select l.id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, l.created_at
-from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and l.id <> $3 and lower(replace(l.lot_no, ' ', '')) = lower(replace($4::text, ' ', '')) order by l.id desc limit $5::integer
+from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and l.id <> $3 and lower(replace(l.lot_no, ' ', '')) = lower(replace($4::text, ' ', ''))
+  and not exists (select from stock.stock_movement m join stock.stock_movement v on v.shop_id = m.shop_id and v.ref = m.ref and v.type = 'void' where m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive')
+order by l.id desc limit $5::integer
 `
 
 type SameLotsParams struct {
@@ -698,7 +718,8 @@ type SameLotsRow struct {
 	CreatedAt pgtype.Timestamptz
 }
 
-// Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first.
+// Other lots of the product with this number, whatever the case and the spaces, also those with nothing left, the newest first. Not those
+// of a line that was voided: it says nothing any more.
 func (q *Queries) SameLots(ctx context.Context, arg SameLotsParams) ([]SameLotsRow, error) {
 	rows, err := q.db.Query(ctx, sameLots,
 		arg.Shop,

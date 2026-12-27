@@ -71,11 +71,19 @@ update purchase.supplier_license l set retired_at = now(), retired_by = sqlc.arg
 
 -- name: StartReceipt :one
 -- No row: this shop has one of the same request already, also when another device sends it at the same moment.
-insert into purchase.goods_receipt (request_key, created_by, updated_by) values (sqlc.arg(key), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+insert into purchase.goods_receipt (request_key, replaces_id, is_of_others, created_by, updated_by) values (sqlc.arg(key), sqlc.narg(replaces), sqlc.arg(is_of_others)::boolean, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (shop_id, request_key) do nothing returning id;
 
 -- name: FindStarted :one
-select r.id, r.status from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.request_key = sqlc.arg(key);
+select r.id, r.status, r.replaces_id from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.request_key = sqlc.arg(key);
+
+-- name: ReadLinked :many
+-- The receipt that this one replaces, and the one that replaces this one: at most one of each that is not discarded.
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, r.receipt_no, (r.id < this.id)::boolean as is_before
+from purchase.goods_receipt this join purchase.goods_receipt r on r.shop_id = this.shop_id
+  and r.id in (this.replaces_id, (select n.id from purchase.goods_receipt n where n.shop_id = this.shop_id and n.replaces_id = this.id and n.status <> 'discarded'))
+  left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id
+where this.shop_id = sqlc.arg(shop)::bigint and this.id = sqlc.arg(id);
 
 -- name: LockReceipt :exec
 -- Before it is read to be changed.
@@ -83,7 +91,7 @@ select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint an
 
 -- name: ReadReceipt :one
 -- The status voided is not in the table: purchase.goods_receipt_void says it.
-select r.id, case when v.id is null then r.status else 'voided' end::text as status, v.created_at as voided_at, v.created_by as voided_by, v.reason as void_reason, r.version, r.updated_by, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
+select r.id, case when v.id is null then r.status else 'voided' end::text as status, v.created_at as voided_at, v.created_by as voided_by, v.reason as void_reason, r.version, r.created_by, r.updated_by, r.replaces_id, r.is_rate_filled, r.is_of_others, r.receipt_no, r.supplier_id, r.bill_no, coalesce(to_char(r.received_date, 'YYYY-MM-DD'), '')::text as received_on, coalesce(to_char(r.due_date, 'YYYY-MM-DD'), '')::text as due_on,
   coalesce(r.tax_mode, 'unknown')::text as tax_mode, r.vat_rate, r.bill_discount, r.bill_total, purchase.is_future(r.received_date)::boolean as is_future
 from purchase.goods_receipt r left join purchase.goods_receipt_void v on v.shop_id = r.shop_id and v.receipt_id = r.id where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status <> 'discarded';
 
@@ -106,8 +114,9 @@ select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l
 from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = sqlc.arg(receipt) order by l.position;
 
 -- name: SaveReceipt :exec
+-- is_of_others stays null when nobody knows, unless it is somebody else now.
 update purchase.goods_receipt r set supplier_id = sqlc.narg(supplier), bill_no = sqlc.narg(bill_no), received_date = sqlc.narg(received_on)::text::date, due_date = sqlc.narg(due_on)::text::date,
-  tax_mode = nullif(sqlc.arg(tax_mode)::text, 'unknown'), vat_rate = sqlc.narg(vat_rate), bill_discount = sqlc.narg(bill_discount), bill_total = sqlc.narg(bill_total), version = r.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+  tax_mode = nullif(sqlc.arg(tax_mode)::text, 'unknown'), vat_rate = sqlc.narg(vat_rate), bill_discount = sqlc.narg(bill_discount), bill_total = sqlc.narg(bill_total), is_of_others = r.is_of_others or r.created_by <> sqlc.arg(by)::bigint, version = r.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id);
 
 -- name: SaveReceiptLine :exec
@@ -153,7 +162,7 @@ update purchase.goods_receipt_line l set cost_net = sqlc.narg(cost)::bigint, is_
 -- number twice. The month is the one of the Thai day of today. The version stays: it is of what was confirmed.
 -- confirmed_at is the moment after stock.Lock, not when the transaction began: ReceivedBefore needs the order of the stock.
 with this as (select purchase.period_now()::text as period)
-update purchase.goods_receipt r set status = 'confirmed', vat_registered = sqlc.narg(vat_registered), vat_rate = sqlc.narg(vat_rate), device_code = sqlc.arg(device)::text, period = this.period,
+update purchase.goods_receipt r set status = 'confirmed', vat_registered = sqlc.narg(vat_registered), vat_rate = sqlc.narg(vat_rate), is_rate_filled = r.vat_rate is null and sqlc.narg(vat_rate)::integer is not null, device_code = sqlc.arg(device)::text, period = this.period,
   running_no = (select coalesce(max(o.running_no), 0) + 1 from purchase.goods_receipt o where o.shop_id = r.shop_id and o.device_code = sqlc.arg(device)::text and o.period = this.period),
   confirmed_at = clock_timestamp(), confirmed_by = sqlc.arg(by)::bigint, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 from this where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) returning r.receipt_no::text;

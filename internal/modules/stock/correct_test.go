@@ -335,3 +335,16 @@ func TestVersionOfExpiringLots(t *testing.T) {
 		t.Errorf("STK-11/S9 the last day, and then the number: %s %s %s", first, later, named)
 	}
 }
+
+func TestLotOfVoidedReceipt(t *testing.T) {
+	s, pool := correcting(t)
+	one, other := in(2, 1, 1, nil), in(3, 1, 1, nil)
+	one.LotNo, other.LotNo = new("MADE-UP 7"), new("MADE-UP 7")
+	s.stocked(t, one, other)
+	equal(t, "voided", said(s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+		return s.VoidReceived(ctx, tx, []string{one.Ref}, "สมมติ")
+	})), "<nil>")
+	equal(t, "BUY-05/S22 only the other one", s.fixed(t, owner, 1, fix(0, "made-up 7", "", "")), "1 made-up 7 - - like 3 ?")
+	equal(t, "BUY-05/S22 it stays", s.fixed(t, owner, 2, fix(0, "MADE-UP 8", "", "")), "lot_voided 0 MADE-UP 7")
+	equal(t, "BUY-05/S22 nothing was saved", rows(t, pool, "select count(*)::text from stock.lot_change where lot_id = 2"), "0")
+}

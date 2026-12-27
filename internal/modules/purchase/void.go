@@ -78,7 +78,7 @@ func (s *Service) voidReceipt(ctx context.Context, who db.Actor, id int64, typed
 		} else if one.isDraft() {
 			return errIsDraft
 		} else if !ok || reason == nil {
-			return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่ยกเลิก ไม่เกิน 200 ตัวอักษร"})
+			return wrongReason()
 		}
 		if out.IsAgain = one.isVoided(); out.IsAgain && (*one.VoidedBy != who.Staff || *one.VoidReason != *reason) {
 			return refuseVoided(ctx, tx, one)
@@ -86,16 +86,7 @@ func (s *Service) voidReceipt(ctx context.Context, who db.Actor, id int64, typed
 			if err := audit.Do(ctx, tx, receiptVoided, ""); err != nil { // the voiding has the reason
 				return err
 			}
-			if err := q.VoidReceipt(ctx, purchasedb.VoidReceiptParams{Receipt: id, Reason: *reason}); err != nil {
-				return err
-			}
-			err := s.stock.VoidReceived(ctx, tx, one.refs(), "ยกเลิกใบรับ "+*one.ReceiptNo)
-			if lacks, is := errors.AsType[*stock.ShortError](err); is {
-				if short, err = shortLines(ctx, tx, one, lacks.Lines); err == nil {
-					err = errGoodsGone
-				}
-			}
-			if err != nil {
+			if short, err = s.voidNow(ctx, tx, one, *reason); err != nil {
 				return err
 			}
 			if one, err = readReceipt(ctx, tx, id); err != nil {
@@ -111,6 +102,24 @@ func (s *Service) voidReceipt(ctx context.Context, who db.Actor, id int64, typed
 		return err
 	})
 	return out, short, err
+}
+
+func wrongReason() error {
+	return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่ยกเลิก ไม่เกิน 200 ตัวอักษร"})
+}
+
+// voidNow voids a receipt that is locked and not voided, for who said with audit.Do what this is. short comes with errGoodsGone.
+func (s *Service) voidNow(ctx context.Context, tx *db.Tx, one receipt, reason string) (short []purchaseapi.GoodsReceiptShortLine, err error) {
+	if err := purchasedb.New(tx).VoidReceipt(ctx, purchasedb.VoidReceiptParams{Receipt: one.ID, Reason: reason}); err != nil {
+		return nil, err
+	}
+	err = s.stock.VoidReceived(ctx, tx, one.refs(), "ยกเลิกใบรับ "+*one.ReceiptNo)
+	if lacks, is := errors.AsType[*stock.ShortError](err); is {
+		if short, err = shortLines(ctx, tx, one, lacks.Lines); err == nil {
+			err = errGoodsGone
+		}
+	}
+	return short, err
 }
 
 // refs is what the stock calls the lines of a receipt.
@@ -137,6 +146,21 @@ func shortLines(ctx context.Context, r db.Reader, one receipt, short []stock.Sho
 func pricesSetBy(ctx context.Context, r db.Reader, id int64) ([]purchaseapi.GoodsReceiptSetPrice, error) {
 	rows, err := purchasedb.New(r).ListSetPrices(ctx, purchasedb.ListSetPricesParams{Shop: r.Actor().Shop, Receipt: id})
 	all := []purchaseapi.GoodsReceiptSetPrice{}
+	if err != nil || len(rows) == 0 {
+		return all, err
+	}
+	products := []int64{}
+	for _, p := range rows {
+		products = append(products, p.ProductID)
+	}
+	units, err := catalog.UnitsOf(ctx, r, products)
+	if err != nil {
+		return nil, err
+	}
+	now := basis{}
+	if now.prices, _, _, err = catalog.RetailOf(ctx, r, units); err != nil {
+		return nil, err
+	}
 	for _, p := range rows {
 		before := p.SeenSatang // confirmReceipt sets a price only while the shop asks what the person saw
 		if p.DecidedAt.Valid { // but who takes a proposal may see another one than who typed it, or the same as the new one, and who declines it sets none
@@ -147,7 +171,7 @@ func pricesSetBy(ctx context.Context, r db.Reader, id int64) ([]purchaseapi.Good
 				continue
 			}
 		}
-		all = append(all, purchaseapi.GoodsReceiptSetPrice{ProductId: p.ProductID, BeforeSatang: before, PriceSatang: p.PriceSatang,
+		all = append(all, purchaseapi.GoodsReceiptSetPrice{ProductId: p.ProductID, BeforeSatang: before, PriceSatang: p.PriceSatang, NowSatang: now.asked(p.UnitID),
 			Unit: purchaseapi.GoodsReceiptUnit{UnitId: p.UnitID, UnitName: p.UnitName, UnitFactor: p.UnitFactor, BaseUnit: p.BaseUnit}})
 	}
 	return all, err
