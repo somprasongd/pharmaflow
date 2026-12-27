@@ -56,7 +56,7 @@ func TestTraceOfAShop(t *testing.T) {
 		rights(true, "refund")(f)
 	}))
 	must(s.signOut(t.Context(), device(t, s, second), second, "owner-1", phrase))
-	must(s.db.Write(t.Context(), db.Actor{Shop: 1, Job: "made-up"}, func(ctx context.Context, tx *db.Tx) error {
+	must(dbtest.Write(t, s.db, db.Actor{Shop: 1, Job: "made-up"}, func(ctx context.Context, tx *db.Tx) error {
 		return audit.Event(ctx, tx, pauseLifted, "สมมติ เหตุผล", audit.Row{Table: "org.staff", ID: pharm})
 	}))
 	const none = `"reason":null`

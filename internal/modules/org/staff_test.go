@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -50,65 +47,12 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool) {
 	return New(db.New(d.App)), d.Owner
 }
 
-// answersWithin is how long one question to the database may take before the test fails: nothing here takes a second.
-var answersWithin = time.Minute
+var rows, meanwhile = dbtest.Rows, dbtest.Meanwhile
 
 func exec(t testing.TB, pool *pgxpool.Pool, sql string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
-	defer cancel()
-	if _, err := pool.Exec(ctx, sql); err != nil {
+	if err := dbtest.Exec(t, pool, sql); err != nil {
 		t.Fatalf("%s: %v", sql, err)
-	}
-}
-
-func rows(t testing.TB, pool *pgxpool.Pool, sql string) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
-	defer cancel()
-	found, err := pool.Query(ctx, sql)
-	if err != nil {
-		t.Fatalf("%s: %v", sql, err)
-	}
-	all, err := pgx.CollectRows(found, pgx.RowTo[string])
-	if err != nil {
-		t.Fatalf("%s: %v", sql, err)
-	}
-	return strings.Join(all, "\n")
-}
-
-// failing is a test that only writes down what it fails with.
-type failing struct {
-	testing.TB
-	said string
-}
-
-func (f *failing) Fatalf(format string, about ...any) {
-	f.said = fmt.Sprintf(format, about...)
-	runtime.Goexit()
-}
-
-func TestDatabaseThatDoesNotAnswer(t *testing.T) {
-	_, owner := setup(t)
-	old := answersWithin
-	defer func() { answersWithin = old }()
-	answersWithin = 200 * time.Millisecond
-	const slow = "select pg_sleep(20)::text"
-	for name, ask := range map[string]func(testing.TB){
-		"exec":      func(t testing.TB) { exec(t, owner, slow) },
-		"rows":      func(t testing.TB) { rows(t, owner, slow) },
-		"meanwhile": func(t testing.TB) { _ = meanwhile(t, owner, slow, func() error { return nil }) },
-	} {
-		t.Run("gate/S42 "+name, func(t *testing.T) {
-			f := &failing{TB: t}
-			start := time.Now()
-			ended := make(chan struct{})
-			go func() { defer close(ended); ask(f) }()
-			soon.From(t, name, ended)
-			if !strings.Contains(f.said, slow) || time.Since(start) > 10*time.Second {
-				t.Errorf("said %q after %s", f.said, time.Since(start))
-			}
-		})
 	}
 }
 
@@ -259,14 +203,14 @@ func TestShopsToEnter(t *testing.T) {
 	}
 	exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (2, 6, 'refund', true)")
 	var shops []int64
-	if err := s.db.Read(t.Context(), at(1, boss), func(ctx context.Context, r db.Reader) error {
+	if err := dbtest.Read(t, s.db, at(1, boss), func(ctx context.Context, r db.Reader) error {
 		return r.QueryRow(ctx, "select array_agg(shop_id) from (select distinct shop_id from org.staff_shop union all select distinct shop_id from org.staff_permission) x").Scan(&shops)
 	}); err != nil || !slices.Equal(shops, []int64{1, 1}) {
 		t.Errorf("SYS-02/S10 row security shows %v, %v", shops, err)
 	}
 	// The two functions that see past row security: only ids and yes or no, and nothing without a scope.
 	var mine *bool
-	if err := s.db.Read(t.Context(), at(1, both), func(ctx context.Context, r db.Reader) error {
+	if err := dbtest.Read(t, s.db, at(1, both), func(ctx context.Context, r db.Reader) error {
 		return r.QueryRow(ctx, "select org.owns_other_shops_of(6)").Scan(&mine)
 	}); err != nil || !*mine {
 		t.Errorf("SYS-02/S16 the owner of both shops: %v %v", mine, err)
@@ -288,7 +232,7 @@ func TestOnlyPharmacists(t *testing.T) {
 			t.Errorf("SYS-02/S5 %s: got %s, want %s", id, got, want)
 		}
 		// Without the check in Go. The list of rights in the migration must be the one in rights.go.
-		_, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, '"+string(id)+"', true)")
+		err := dbtest.Exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, '"+string(id)+"', true)")
 		if refused := db.Violated(err) == "staff_permission_needs_licence"; refused != inDatabase || !refused && err != nil {
 			t.Errorf("SYS-02/S5 the database on %s: %v", id, err)
 		}
@@ -296,7 +240,7 @@ func TestOnlyPharmacists(t *testing.T) {
 			t.Errorf("SYS-02/S5 taking %s away needs no licence: %v", id, err)
 		}
 	}
-	if _, err := owner.Exec(t.Context(), "insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'pharmacist')"); db.Violated(err) != "staff_shop_needs_licence" {
+	if err := dbtest.Exec(t, owner, "insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'pharmacist')"); db.Violated(err) != "staff_shop_needs_licence" {
 		t.Errorf("SYS-02/S5 the database on the role: %v", err)
 	}
 	if err := change(t, s, at(1, boss), helper, func(f *staffForm) {
@@ -324,7 +268,7 @@ func TestOnlyPharmacists(t *testing.T) {
 		if got := said(change(t, s, at(1, boss), helper, licence(&blank))); got != "invalid licenseNo" {
 			t.Errorf("SYS-02/S6 %q is no number: %s", blank, got)
 		}
-		if _, err := owner.Exec(t.Context(), "update org.staff set license_no = '"+blank+"' where id = 3"); err == nil {
+		if err := dbtest.Exec(t, owner, "update org.staff set license_no = '"+blank+"' where id = 3"); err == nil {
 			t.Errorf("SYS-02/S6 the database takes %q", blank)
 		}
 	}
@@ -352,7 +296,7 @@ func TestDrugRegisterNeedsALicence(t *testing.T) {
 	try(boss, "invalid changes.0", "SYS-02/S5 an owner to themselves", rights(true, edit), "true", "false")
 	try(books, "invalid changes.0", "SYS-02/S5 a single right", rights(true, edit), "true", "false")
 	try(books, "invalid roles.1", "SYS-02/S5 the role", roles(Accountant, Pharmacist), "true", "false")
-	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-drug-register', true)"); db.Violated(err) != "staff_permission_needs_licence" {
+	if err := dbtest.Exec(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-drug-register', true)"); db.Violated(err) != "staff_permission_needs_licence" {
 		t.Errorf("SYS-02/S5 the database: %v", err)
 	}
 	number := func(how func(*staffForm)) func(*staffForm) {
@@ -365,7 +309,7 @@ func TestDrugRegisterNeedsALicence(t *testing.T) {
 	}
 	try(pharm, "invalid roles.0", "SYS-02/S6 the role", licence(nil), "true", "true")
 	for name, sql := range map[string]string{"the right alone": "update org.staff set license_no = null where id = 1", "the role": "update org.staff set license_no = null where id = 2"} {
-		if _, err := owner.Exec(t.Context(), sql); !strings.HasSuffix(db.Violated(err), "_needs_licence") {
+		if err := dbtest.Exec(t, owner, sql); !strings.HasSuffix(db.Violated(err), "_needs_licence") {
 			t.Errorf("SYS-02/S6 the database, %s: %v", name, err)
 		}
 	}
@@ -479,7 +423,7 @@ func TestShopKeepsAnOwner(t *testing.T) {
 		t.Errorf("SYS-02/S14 closed in shop 1, last owner of shop 2: %v", err)
 	}
 	// Without that check, from a shop that does not see shop 2.
-	if err := s.db.Write(t.Context(), at(1, 9), func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Write(t, s.db, at(1, 9), func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, "staff.tried", ""); err != nil {
 			return err
 		}
@@ -490,7 +434,7 @@ func TestShopKeepsAnOwner(t *testing.T) {
 	}
 	for name, sql := range map[string]string{"closed": "update org.staff set active = false where id = 7", "removed": "delete from org.staff_shop where staff_id = 7", "another role": "update org.staff_shop set role = 'assistant' where staff_id = 7",
 		"last day": "update org.staff_shop set valid_until = '2099-12-31' where staff_id = 7", "right": "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (3, 7, 'manage-shop', false)"} {
-		if _, err := owner.Exec(t.Context(), sql); db.Violated(err) != "shop_keeps_owner" {
+		if err := dbtest.Exec(t, owner, sql); db.Violated(err) != "shop_keeps_owner" {
 			t.Errorf("SYS-02/S14 the database, %s: %v", name, err)
 		}
 	}
@@ -511,7 +455,7 @@ func TestShopKeepsAnOwner(t *testing.T) {
 	// The database holds it alone too: each of these sees the other owner still there, unless one waits.
 	exec(t, owner, "update org.staff set active = true where id in (1, 10)")
 	if err := meanwhile(t, owner, "update org.staff set active = false where id = 10", func() error {
-		_, err := owner.Exec(t.Context(), "update org.staff set active = false where id = 1")
+		err := dbtest.Exec(t, owner, "update org.staff set active = false where id = 1")
 		return err
 	}); db.Violated(err) != "shop_keeps_owner" {
 		t.Errorf("SYS-02/S14 the database, at the same moment: %v", err)
@@ -626,7 +570,7 @@ func TestTraceOfStaff(t *testing.T) {
 		t.Errorf("SYS-02/S17 actions %v, sentences %v", done, Sentences)
 	}
 	for scenario, sql := range map[string]string{"SYS-02/S17 update": "update org.staff_name_change set name = 'x'", "SYS-02/S17 delete": "delete from org.staff_name_change", "SYS-02/S17 read": "select from org.staff_name_change", "SYS-02/S25 an old name that nobody had": "insert into org.staff_name_change (organization_id, staff_id, name) values (1, 3, 'x')", "SYS-02/S18": "delete from org.staff where id = 3"} {
-		err := s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+		err := dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, "staff.tried", ""); err != nil {
 				return err
 			}
@@ -724,7 +668,7 @@ func TestOldNameStays(t *testing.T) {
 		t.Errorf("SYS-02/S25 without the program: got %s, want %s", got, want)
 	}
 	// SQL of a module, without the code that changes staff.
-	if err := s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, "staff.tried", ""); err != nil {
 			return err
 		}
@@ -741,7 +685,8 @@ func TestOldNameStays(t *testing.T) {
 func TestClosedWhileTheRequestIsChecked(t *testing.T) {
 	s, owner := setup(t)
 	exec(t, owner, "update org.staff set active = false where id = 4")
-	if shops, err := s.db.ShopsOf(t.Context(), 4); err != nil || len(shops) != 0 {
+	var shops []int64
+	if err := dbtest.Within(t, "the shops of somebody", func(ctx context.Context) (err error) { shops, err = s.db.ShopsOf(ctx, 4); return err }); err != nil || len(shops) != 0 {
 		t.Errorf("SYS-02/S3 somebody who is closed may enter %v: %v", shops, err)
 	}
 	exec(t, owner, "update org.staff set active = false where id = 3; create or replace function org.shops_of(staff bigint) returns setof bigint language sql stable as 'select 1::bigint'") // what it said a moment ago

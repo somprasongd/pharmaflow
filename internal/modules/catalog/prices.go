@@ -328,30 +328,60 @@ type Retail struct {
 	Satang int64
 }
 
+// NextRetail is the next change of it that somebody set for later. No Satang: it has no price from then on.
+type NextRetail struct {
+	Unit     int64
+	Satang   *int64
+	StartsAt time.Time
+}
+
 // RetailOf gives what the shop of the transaction asks now for those of these units that are in use, the smallest unit
-// first. One without a price is not there.
-func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, err error) {
+// first, when that was, and what comes next. One without a price is not there.
+func RetailOf(ctx context.Context, r db.Reader, units []Unit) (all []Retail, next []NextRetail, at time.Time, err error) {
 	ids, q := make([]int64, len(units)), catalogdb.New(r)
 	for i, u := range units {
 		ids[i] = u.ID
 	}
 	now, err := q.Clock(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, at, err
 	}
 	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: r.Actor().Shop, Units: ids, At: now})
 	if err != nil {
-		return nil, err
+		return nil, nil, at, err
+	}
+	rows = slices.DeleteFunc(rows, func(p catalogdb.PricesFromRow) bool {
+		return p.PriceType != string(catalogapi.PriceRetail) || p.MinQty != 1
+	})
+	for _, p := range rows { // in the order in which they begin
+		if !p.IsCancelled && p.StartsAt.Time.After(now.Time) && !slices.ContainsFunc(next, func(n NextRetail) bool { return n.Unit == p.ProductUnitID }) {
+			next = append(next, NextRetail{p.ProductUnitID, p.PriceSatang, p.StartsAt.Time})
+		}
 	}
 	for _, p := range prices(rows).at(now.Time) {
-		if u := units[slices.Index(ids, p.ProductUnitID)]; p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && !u.IsRetired {
+		if u := units[slices.Index(ids, p.ProductUnitID)]; !u.IsRetired {
 			all = append(all, Retail{p.ID, u, *p.PriceSatang})
 		}
 	}
 	slices.SortFunc(all, func(a, b Retail) int {
 		return cmp.Or(cmp.Compare(a.Unit.Factor, b.Unit.Factor), cmp.Compare(a.Unit.ID, b.Unit.ID))
 	})
-	return all, nil
+	return all, next, now.Time, nil
+}
+
+// SetRetail sets what the shop asks for one of each of these units from at on. RetailOf gave at after the caller called
+// KeepUnits, so savePrice waits, and took a lock that only one of those who call SetRetail for a product has at a time. So
+// nobody sets a price between what the caller compared and this. It says with audit.Do what it does.
+func SetRetail(ctx context.Context, tx *db.Tx, at time.Time, wanted []Retail) error {
+	if err := org.LockRights(ctx, tx, org.PriceOnReceipt); err != nil {
+		return err
+	}
+	for _, w := range wanted {
+		if err := catalogdb.New(tx).AddPrice(ctx, catalogdb.AddPriceParams{Unit: w.Unit.ID, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &w.Satang, StartsAt: pgtype.Timestamptz{Time: at, Valid: true}, By: tx.Actor().Staff}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // productPrices is what the page with the prices of a product shows, also a unit without any.

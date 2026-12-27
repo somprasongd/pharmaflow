@@ -16,6 +16,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const pharmacistLock, otherLock = "pharmacist_lock_minutes", "other_lock_minutes"
@@ -370,7 +371,7 @@ func TestWhoChangesSettings(t *testing.T) {
 
 	// A query that forgets the shop, and one that writes to another.
 	try := func(sql string) error {
-		return s.db.Write(t.Context(), on(1, both, 1), func(ctx context.Context, tx *db.Tx) error {
+		return dbtest.Write(t, s.db, on(1, both, 1), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, "settings.tried", ""); err != nil {
 				return err
 			}
@@ -400,7 +401,7 @@ func TestUnusualTimes(t *testing.T) {
 	who := on(1, manager, 1)
 	of := func(actor db.Actor) string {
 		var times UnusualTimes
-		if err := s.db.Read(t.Context(), actor, func(ctx context.Context, r db.Reader) (err error) {
+		if err := dbtest.Read(t, s.db, actor, func(ctx context.Context, r db.Reader) (err error) {
 			times, err = UnusualTimesOf(ctx, r)
 			return err
 		}); err != nil {

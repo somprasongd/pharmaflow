@@ -9,6 +9,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 var prices = []Topic{DrugItemDiscount, DrugBulkPrice, DrugBillDiscount}
@@ -31,7 +32,7 @@ func topicNow(t *testing.T, s *Service, who db.Actor, key Topic) orgapi.Unconfir
 
 func isOpen(t *testing.T, s *Service, who db.Actor, key Topic) (open bool) {
 	t.Helper()
-	if err := s.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) (err error) {
+	if err := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) (err error) {
 		open, err = IsOpen(ctx, r, key)
 		return err
 	}); err != nil {
@@ -71,7 +72,7 @@ func TestTopicsOfANewShop(t *testing.T) {
 	if err := s.openTopic(t.Context(), Session{Actor: who}, "free_gifts", because, 0, nil); said(err) != "invalid key" {
 		t.Errorf("SYS-09/S25 a topic nobody knows: %v", err)
 	}
-	if _, err := owner.Exec(t.Context(), "insert into org.shop_option (shop_id, key, enabled, updated_by) values (1, 'free_gifts', false, 1)"); db.Violated(err) != "shop_option_known" {
+	if err := dbtest.Exec(t, owner, "insert into org.shop_option (shop_id, key, enabled, updated_by) values (1, 'free_gifts', false, 1)"); db.Violated(err) != "shop_option_known" {
 		t.Errorf("SYS-09/S25 in the database: %v", err)
 	}
 }
@@ -255,7 +256,7 @@ func TestAnswers(t *testing.T) {
 	if err := s.openTopic(t.Context(), who, DrugItemDiscount, because, version, nil); said(err) != "answered_no" || isOpen(t, s, who.Actor, DrugItemDiscount) {
 		t.Errorf("SYS-09/S29 opened again: %v", err)
 	}
-	if _, err := owner.Exec(t.Context(), "update org.shop_option set enabled = true"); db.Violated(err) != "shop_option_refused" {
+	if err := dbtest.Exec(t, owner, "update org.shop_option set enabled = true"); db.Violated(err) != "shop_option_refused" {
 		t.Errorf("SYS-09/S29 in the database: %v", err)
 	}
 	for _, sql := range []string{"update org.shop_option_answer set answer = 'can'", "delete from org.shop_option_answer", "delete from org.shop_option"} {
@@ -366,7 +367,7 @@ func TestTopicsOfAnotherShop(t *testing.T) {
 	exec(t, owner, `insert into org.shop_option (shop_id, id, key, enabled, updated_by) overriding system value values (3, 77, 'sell_tramadol', false, 7);
 		insert into org.shop_option_answer (shop_id, option_id, answer, answered_by, answered_on, message, created_by) values (3, 77, 'can', 'x', '2026-01-01', 'x', 7)`)
 	seen := ""
-	if err := s.db.Read(t.Context(), on(1, boss, 1), func(ctx context.Context, r db.Reader) error { // a query that forgets the shop
+	if err := dbtest.Read(t, s.db, on(1, boss, 1), func(ctx context.Context, r db.Reader) error { // a query that forgets the shop
 		return r.QueryRow(ctx, "select (select count(*) from org.shop_option) || ' ' || (select count(*) from org.shop_option_answer)").Scan(&seen)
 	}); err != nil || seen != "1 1" {
 		t.Errorf("SYS-09/S31 rows of shop 3 are seen from shop 1: %s %v", seen, err)
@@ -386,7 +387,7 @@ func TestTopicThatCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := func(key Topic) (open bool, err error) {
-		failed := s.db.Read(t.Context(), who.Actor, func(ctx context.Context, r db.Reader) error {
+		failed := dbtest.Read(t, s.db, who.Actor, func(ctx context.Context, r db.Reader) error {
 			open, err = IsOpen(ctx, r, key)
 			return err
 		})

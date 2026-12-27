@@ -160,6 +160,47 @@ test('chores/S21 how many lines the job adds, and never a stop', async (t) => {
   assert.deepEqual([none.error, none.calls], ['', ['verify', 'review']])
 })
 
+test('chores/S22 boxes that do not count are named, and nothing stops', async (t) => {
+  const w = work(t)
+  const said = async (body) => { w.write('.verify/pr.md', `Add sale\n\n${body}\n`); return run(w) }
+  const some = await said('Part of #5\n\n## Done when\n- [x] ขายได้\n- [ ] คืนได้')
+  assert.deepEqual([some.error, some.calls], ['', ['verify', 'review']])
+  assert.match(some.text, /เตือน: ช่องติ๊ก 2 ช่องไม่ถูกนับ.*"เสร็จเมื่อ"[^\n]*\n- ขายได้\n- คืนได้\n/)
+  for (const body of ['Part of #5\n- [x] ขายได้', 'Part of #5\n## เสร็จเมื่อ\n- [x] ขายได้', 'What it does']) assert.ok(!(await said(body)).text.includes('ช่องติ๊ก'), body)
+})
+
+test('chores/S23 an issue that has to stay open stops before the gate', async (t) => {
+  const w = work(t)
+  const labels = { 5: ['bug'], 6: ['needs-pharmacist'], 7: ['Needs-Hardware'] }
+  const said = async (text, more) => {
+    const calls = []
+    const asked = []
+    const logged = []
+    w.write('.verify/pr.md', text)
+    const gh = (args) => { asked.push(args[2]); return JSON.stringify({ labels: (labels[args[2]] ?? assert.fail('no such issue')).map((name) => ({ name })) }) }
+    const error = await ready(w.root, { gh, tool: (name) => { calls.push(name); return 0 }, log: (l) => logged.push(l), ...more }).then(() => '', (e) => e.message)
+    return { calls, asked, error, text: logged.join('\n') }
+  }
+  for (const [text, why] of [['Add sale\n\nCloses #6\n', /#6 .*needs-pharmacist.*Part of #6/], ['Fix #7\n\nCloses #5\n', /#7 .*needs-hardware/]]) {
+    const { calls, error } = await said(text)
+    assert.deepEqual(calls, [])
+    assert.match(error, why)
+    assert.ok(!error.includes('#5'))
+  }
+  const fine = await said('Add sale\n\nCloses #5\nPart of #6\n')
+  assert.deepEqual([fine.error, fine.calls, fine.asked], ['', ['verify', 'review'], ['5']])
+  assert.ok(!fine.text.includes('เตือน'))
+  const unread = await said('Add sale\n\nCloses #9\n')
+  assert.deepEqual([unread.error, unread.calls], ['', ['verify', 'review']])
+  assert.match(unread.text, /เตือน: อ่านป้ายของ issue #9 ไม่ได้: .*no such issue/)
+  // One that nobody can read does not hide another.
+  assert.match((await said('Add sale\n\nCloses #9, closes #6\n')).error, /#6 .*needs-pharmacist/)
+  w.git('commit', '--quiet', '--amend', '--message', 'Add sale\n\nResolves #6')
+  const commit = await said('Add sale\n\nPart of #6\n')
+  assert.deepEqual(commit.calls, [])
+  assert.match(commit.error, /#6 .*needs-pharmacist/)
+})
+
 test('chores/S13 a conflict stays as Git leaves it', async (t) => {
   const w = work(t)
   w.onMain({ 'internal/modules/sale/sale.go': 'package other\n' })

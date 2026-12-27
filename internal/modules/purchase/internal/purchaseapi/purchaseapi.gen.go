@@ -52,6 +52,7 @@ func (e GoodsReceiptCheck) Valid() bool {
 const (
 	PriceProposed GoodsReceiptPriceResult = "proposed"
 	PriceSame     GoodsReceiptPriceResult = "same"
+	PriceSet      GoodsReceiptPriceResult = "set"
 )
 
 // Valid indicates whether the value is a known member of the GoodsReceiptPriceResult enum.
@@ -60,6 +61,8 @@ func (e GoodsReceiptPriceResult) Valid() bool {
 	case PriceProposed:
 		return true
 	case PriceSame:
+		return true
+	case PriceSet:
 		return true
 	default:
 		return false
@@ -275,6 +278,9 @@ type GoodsReceiptConfirm struct {
 	// SameBills The ids in sameBills of GoodsReceiptWarnings that the person saw
 	SameBills []int64 `json:"sameBills"`
 
+	// SeenPrices All of newPrices of the receipt as the screen showed them to who confirms, in any order. Not there: a page that did not show them, so none of them holds
+	SeenPrices *[]GoodsReceiptNewPrice `json:"seenPrices,omitempty"`
+
 	// Version Of GoodsReceipt
 	Version int32 `json:"version"`
 }
@@ -307,7 +313,7 @@ type GoodsReceiptDetails struct {
 	DueOn *string            `json:"dueOn"`
 	Lines []GoodsReceiptLine `json:"lines"`
 
-	// NewPrices What the person proposes that the shop asks. It changes no price. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away
+	// NewPrices What the person proposes that the shop asks. It changes no price before the receipt is confirmed: see seenPrices of GoodsReceiptConfirm. One for a unit, in any order. In an answer, not there: none. In a save, not there: those of the products that are still in lines stay as they are, so a page that does not know them loses none. An empty list takes them away
 	NewPrices *[]GoodsReceiptNewPrice `json:"newPrices,omitempty"`
 
 	// ReceivedOn Such as 2026-12-31
@@ -382,6 +388,13 @@ type GoodsReceiptNewPrice struct {
 	UnitName   string `json:"unitName"`
 }
 
+// GoodsReceiptNextPrice The next price that somebody set for later. It begins then, also when the receipt sets another one now. Not there: none, or the caller has no right price-on-receipt
+type GoodsReceiptNextPrice struct {
+	// PriceSatang Null: from then on it has no price
+	PriceSatang *int64    `json:"priceSatang"`
+	StartsAt    time.Time `json:"startsAt"`
+}
+
 // GoodsReceiptPage defines model for GoodsReceiptPage.
 type GoodsReceiptPage struct {
 	// Next before of the next page. Not there: this was the last
@@ -391,12 +404,12 @@ type GoodsReceiptPage struct {
 
 // GoodsReceiptPriceOutcome defines model for GoodsReceiptPriceOutcome.
 type GoodsReceiptPriceOutcome struct {
-	// Outcome same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+	// Outcome set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
 	Outcome GoodsReceiptPriceResult `json:"outcome"`
 	UnitId  int64                   `json:"unitId"`
 }
 
-// GoodsReceiptPriceResult same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
+// GoodsReceiptPriceResult set: the shop asks it since the receipt was confirmed. same: the shop asked that already. proposed: the shop asks what it asked before, and nobody decided about the new price yet. Say so
 type GoodsReceiptPriceResult string
 
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
@@ -468,6 +481,9 @@ type GoodsReceiptUnitChange struct {
 
 // GoodsReceiptUnitPrice defines model for GoodsReceiptUnitPrice.
 type GoodsReceiptUnitPrice struct {
+	// Next The next price that somebody set for later. It begins then, also when the receipt sets another one now. Not there: none, or the caller has no right price-on-receipt
+	Next *GoodsReceiptNextPrice `json:"next,omitempty"`
+
 	// PriceSatang What the shop asks everybody for one of it now. Null: it has no price
 	PriceSatang *int64           `json:"priceSatang"`
 	ProductId   int64            `json:"productId"`
@@ -483,6 +499,19 @@ type GoodsReceiptUnusual struct {
 
 	// Check cost: against the last time. price: what the shop asks against the cost. quantity: against the most that came before. unit: whether it ever came in this unit. amount: qty and unitPrice against lineTotal, apart from half a satang for each of qty. total: the lines against billTotal, apart from one satang for each line, and only of the bill. changed: the cost was checked for this person less than 24 hours ago with another cost for one of the product. It says nothing about the cost of now, and the line has to be accepted
 	Check GoodsReceiptCheck `json:"check"`
+
+	// Prices Of price in a draft: every price that is unusual. Show them all: who accepts the line accepts them all
+	Prices []GoodsReceiptUnusualPrice `json:"prices,omitempty"`
+}
+
+// GoodsReceiptUnusualPrice defines model for GoodsReceiptUnusualPrice.
+type GoodsReceiptUnusualPrice struct {
+	// IsNew true: one of newPrices. false: what the shop asks now
+	IsNew bool `json:"isNew"`
+
+	// PriceSatang For one of the unit
+	PriceSatang int64            `json:"priceSatang"`
+	Unit        GoodsReceiptUnit `json:"unit"`
 }
 
 // GoodsReceiptVersion defines model for GoodsReceiptVersion.

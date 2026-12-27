@@ -80,7 +80,7 @@ func (h handlers) ListGoodsReceipts(ctx context.Context, r purchaseapi.ListGoods
 
 func (h handlers) GetGoodsReceipt(ctx context.Context, r purchaseapi.GetGoodsReceiptRequestObject) (purchaseapi.GetGoodsReceiptResponseObject, error) {
 	who := org.CallerOf(ctx)
-	one, err := h.s.goodsReceipt(ctx, receiver{who.Actor, who.May(org.ViewCost)}, r.Id)
+	one, err := h.s.goodsReceipt(ctx, receiver{who.Actor, who.May(org.ViewCost), who.May(org.PriceOnReceipt)}, r.Id)
 	return purchaseapi.GetGoodsReceipt200JSONResponse(one), err
 }
 
