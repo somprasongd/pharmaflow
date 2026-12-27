@@ -15,7 +15,7 @@ const most = 20
 /** In milliseconds. Longer than between two keys of a scanner: to search thousands of products for each digit would hold up the scan. */
 const pause = 100
 
-type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around'> & {
+type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread'> & {
   input: RefObject<HTMLInputElement | null>
   /** A barcode that somebody typed. */
   onCode: (entry: Entry) => void
@@ -28,7 +28,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   const [last, setLast] = useState('')
@@ -70,7 +70,7 @@ export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }
   }
 
   const status = entry.is === 'wrong_quantity' ? 'จำนวนหน้า * ต้องเป็น 1 ถึง 9,999' : entry.is === 'code' ? `กด Enter เพื่อใส่ Barcode ${entry.code}`
-    : !found ? 'ยิงหรือพิมพ์ชื่อสินค้าต่อ' : found.isTooLong ? 'คำค้นยาวเกินไป' : !hits.length ? `ไม่มี "${entry.words}" ในสินค้าของร้าน`
+    : !found ? 'ยิงหรือพิมพ์ชื่อสินค้าต่อ' : found.isTooLong ? 'คำค้นยาวเกินไป' : !hits.length ? (found.stopped.length ? 'ไม่มีตัวที่ขายได้' : `ไม่มี "${entry.words}" ในสินค้าของร้าน${unread ? `ที่อ่านได้ · มีสินค้า ${unread} ตัวที่อ่านไม่ได้` : ''}`)
       : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? `${hits[0]!.nearBecause.length ? ' มีแต่ผลใกล้เคียง' : ''} กดลูกศรลงเพื่อเลือก` : ''}`
   return (
     <div className="flex min-h-0 flex-col gap-1 *:shrink-0">
@@ -85,7 +85,7 @@ export function SaleSearch({ catalogue, offerOf, around, input, onCode, onPick }
         {typed && <div className="absolute top-1/2 right-1.5 -translate-y-1/2"><IconButton label="ล้างคำค้น" onClick={() => { setTyped(''); input.current?.focus() }}><X className="size-5" /></IconButton></div>}
       </div>
       <p id={`${id}status`} role="status" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground empty:hidden">
-        {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span></>}
+        {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span>{found?.stopped.slice(0, 3).map((each) => <span key={each.product.id} className="w-full text-foreground wrap-anywhere">ขายไม่ได้: {productName(each.product)} · {whyNot(each.product)}{each.nearBecause.length > 0 && ` · ${nearWords(each)}`}</span>)}{found && found.stopped.length > 3 && <span>และอีก {found.stopped.length - 3} ตัวที่ขายไม่ได้</span>}</>}
       </p>
       <div id={`${id}list`} role="listbox" aria-label="ผลค้น" className={hits.length ? 'min-h-24 max-h-[45dvh] shrink! overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {hits.map((hit, i) => (

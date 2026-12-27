@@ -30,7 +30,7 @@ type GatePanelProps = Names & {
   /** The PIN of this person was right, for what is on the screen: approveAs. */
   onApprove?: (staffId: number, shown: CheckedCart) => Approved
   /** Only when nothing stops the bill, and what is on the screen is the latest. Missing: there is no page to pay on yet. */
-  onPay?: () => void
+  onPay?: ((shown: CheckedCart) => void) | undefined
   onClose: () => void
 }
 
@@ -163,7 +163,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
-          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={onPay}>ไปรับเงิน {bahtOf(total)}</Button>}
+          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={() => onPay(shown)}>ไปรับเงิน {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
