@@ -178,6 +178,13 @@ var (
 		52: `insert into purchase.goods_receipt (shop_id, request_key, replaces_id, is_rate_filled, is_of_others, created_by, updated_by) select 1, gen_random_uuid(), receipt_id, false, true, 1, 1 from purchase.goods_receipt_void;`,
 		53: `insert into stock.backorder (shop_id, ref, product_id, qty, why, claimed_lot, box_expires_on, sold_at, created_by) select 1, 'sale.made_up:1', product_id, 5, 'lot_short', id, '2099-12-31', now(), 1 from stock.lot where id in (select lot_id from stock.stock_balance);
 			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, in_hand, look, backorder_id, filled_by, created_by) select 1, claimed_lot, 'sellable', -1, 'sale', ref, true, 'expired_since', id, 'purchase.made_up:2', 1 from stock.backorder;`,
+		54: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate, created_by)
+				select d.shop_id, h.legal_entity_id, gen_random_uuid(), d.id, '{}', 'made up', now(), 1, 1, 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', true, 700, 1 from org.device d join org.shop h on h.id = d.shop_id where d.shop_id = 1 limit 1;
+			insert into sale.sale_line (shop_id, sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base, total, discount) select 1, id, 1, (select min(id) from catalog.product), 'x', 'x', 1, 1, 1, 1, 0 from sale.sale;
+			insert into sale.sale_line_lot (shop_id, line_id, lot_id, qty_base, unit_cost) select 1, id, (select min(id) from stock.lot where shop_id = 1), 1, 0.5 from sale.sale_line;
+			insert into sale.sale_payment (shop_id, sale_id, amount, tendered, change) select 1, id, 1, 1, 0 from sale.sale;
+			insert into sale.sale_check (shop_id, sale_id, line_id, why) select 1, sale_id, id, 'short' from sale.sale_line;
+			insert into sale.sale_other (shop_id, sale_id, device_id, content, content_hash, created_by) select 1, id, device_id, '{}', 'x', 1 from sale.sale;`,
 	}
 )
 
