@@ -112,7 +112,7 @@ var doors = map[string]door{
 	"stock.apply_movement()": {"7bdcd21a5f74205fdf0ac32a581a69730608817748b9f24c3da20b1da09c0b80",
 		"adds a movement that the server wrote to the balance of its own lot, refuses less than nothing, shows nothing, and the server may not call it (STK-01/S9, STK-02/S2, S3)"},
 	"stock.correct_lot()": {"15649cb4833c03db8f0d56ba2b305a29864e739c54f7fed25e7752b3e59be12f",
-		"writes the number and dates of a correction that the server added to the lot of its own shop, keeps what was there before in the same row, refuses a version out of turn, shows nothing, and the server may not call it (STK-11/S10, S11)"},
+		"writes the number and dates of a correction that the server added to the lot of its own shop, keeps what was there before in the same row, refuses a version out of turn, shows nothing, and the server may not call it (STK-11/S11)"},
 	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
 		"adds the entry that platform.trace or platform.trace_event made, shows nothing, and the server may not call it (SYS-06/S1)"},
 	"platform.add_file(bigint,text,text,text,bigint,bytea)": {"3528fc0787e32de998a66fbee09b7e6c422924bdcb722b7d67db537e5b562e67",
