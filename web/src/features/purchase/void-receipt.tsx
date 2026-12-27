@@ -1,0 +1,151 @@
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { GoodsReceipt, GoodsReceiptCorrected, GoodsReceiptShortLine, GoodsReceiptUnit, GoodsReceiptVoidConflict, GoodsReceiptVoided, Problem } from '@/api/api.gen.schemas'
+import { getGetShopQueryKey, getShop } from '@/api/org'
+import { correctGoodsReceipt, getPreviewGoodsReceiptVoidQueryKey, previewGoodsReceiptVoid, voidGoodsReceipt } from '@/api/purchase'
+import { inTime, loaded, problemOf, resultOf } from '@/ui/answers'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { TextField } from '@/ui/form-fields'
+import { bahtOf } from '@/ui/money'
+import { Notice } from '@/ui/notice'
+import { UNKNOWN } from '@/ui/unknown'
+import { hasVAT, newKey } from './receipt-draft'
+import { useProducts, useReceipt } from './receipt-view'
+
+const n = (count: number) => count.toLocaleString('en-US')
+/** 23 tablets that came in boxes of 10: 2 boxes and 3 tablets. */
+function amountOf(count: number, { unitName, unitFactor, baseUnit }: GoodsReceiptUnit) {
+  const [all, whole, rest] = [`${n(count)} ${baseUnit}`, Math.floor(count / unitFactor), count % unitFactor]
+  return whole === 0 || unitName === baseUnit ? all : `${n(whole)} ${unitName}${rest ? ` ${n(rest)} ${baseUnit}` : ''} (${all})`
+}
+
+/** Every list that shows the receipt, or what it brought into stock. Not what voiding it would do. */
+const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(goods-receipts(\/\d+)?|expiring-lots|pending|price-proposals|products(\/.*)?)$/.test(`${path}`) })
+
+/** Why not, and what to do next. The server has one text for both requests, and that does not always fit. */
+function refusalOf({ code, message = '' }: Partial<Problem>, isCorrecting: boolean, isVoided: boolean) {
+  if (code === 'receipt_of_other') return `คุณไม่มีสิทธิ์เห็นทุน และใบนี้มีคนอื่นคีย์หรือยืนยันด้วย หรือไม่ทราบว่าใครคีย์ ร่างใหม่จะแสดงยอดเงินที่คุณดูไม่ได้ ให้คนที่มีสิทธิ์เห็นทุนแก้ หรือ${isVoided ? '' : 'ยกเลิกใบแล้ว'}เริ่มใบใหม่ที่หน้ารับเข้า`
+  if (code === 'receipt_not_found') return isCorrecting ? 'ร่างที่มาแทนอาจเพิ่งถูกทิ้ง ลองอีกครั้ง' : 'ไม่พบใบนี้ในสาขานี้ กลับไปดูทุกใบ'
+  if (code === 'receipt_discarded') return 'ร่างที่เริ่มไว้ถูกทิ้งไปแล้ว กดอีกครั้งเพื่อเริ่มร่างใหม่'
+  if (code === 'request_reused') return 'คำขอซ้ำกับงานอื่น กดอีกครั้ง โปรแกรมจะส่งเป็นคำขอใหม่'
+  if (code === 'receipt_draft') return 'ใบนี้ยังเป็นร่าง ไม่มีของในสต็อกให้ยกเลิก ทำต่อหรือทิ้งร่างที่หน้ารับเข้า'
+  return message
+}
+
+/** now: what is known of the receipt since. */
+export type VoidCame = { said?: string; now?: Partial<GoodsReceipt> }
+type VoidReceiptProps = { receipt: GoodsReceipt; /** Begins a draft in its place too. */ isCorrecting: boolean; /** The same for every try of one receipt, also after the dialog was closed, so that they begin one draft. */ keyRef: RefObject<string | undefined>; onDraft: (id: number) => void; onClose: (came: VoidCame) => void }
+
+/** Voids a receipt or corrects it. One that is voided already only gets a draft. What was typed goes with the dialog, so with the lock too. */
+export function VoidReceipt({ receipt, isCorrecting, keyRef, onDraft, onClose }: VoidReceiptProps) {
+  const { id, details: { lines } } = receipt
+  const client = useQueryClient()
+  const [isVoided] = useState(receipt.status === 'voided')
+  const { nameOf } = useProducts(lines.map(({ productId }) => productId))
+  const { data, error, refetch } = useQuery({
+    queryKey: getPreviewGoodsReceiptVoidQueryKey(id),
+    queryFn: ({ signal }) => loaded(previewGoodsReceiptVoid(id, { signal: AbortSignal.any([signal, inTime()]) })),
+    enabled: !isVoided, retry: false, networkMode: 'always', refetchOnWindowFocus: false, staleTime: Infinity, gcTime: 0,
+  })
+  const [reason, setReason] = useState('')
+  const [wrong, setWrong] = useState<string>()
+  const [refused, setRefused] = useState<string>()
+  const [isUnsure, setIsUnsure] = useState(false)
+  /** What the server said when it was sent. It may differ from what it said before. */
+  const [gone, setGone] = useState<GoodsReceiptShortLine[]>()
+  const short = gone ?? data?.short ?? []
+  const isReady = isVoided || (!!data && !error && short.length === 0)
+  const isTooLate = problemOf(error).code === 'receipt_voided'
+
+  const body = useRef<HTMLDivElement>(null)
+  // On a small screen somebody may have scrolled down to the button.
+  useEffect(() => { if (refused || isUnsure || gone) body.current?.scrollIntoView({ block: 'start' }) }, [refused, isUnsure, gone])
+  useEffect(() => { if (wrong) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [wrong])
+  /** The page is closed or the screen is locked: another person may use the device by now, so it must not move under them. */
+  const isGone = useRef(false)
+  useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
+
+  function close(came: VoidCame) {
+    onClose(came)
+    void showNew(client)
+  }
+  const tooLate = () => close({ said: `มีคนยกเลิกใบนี้ไปก่อนแล้ว ${isCorrecting ? 'จึงยังไม่ได้เริ่มร่าง' : 'ไม่ได้ยกเลิกซ้ำ'}` })
+  async function send() {
+    if (isTooLate) return tooLate()
+    if (!isReady) { await refetch(); return setGone(undefined) }
+    const why = reason.trim()
+    setRefused(undefined)
+    setWrong(isVoided || why ? undefined : 'ใส่เหตุผลที่ยกเลิก')
+    if (!isVoided && !why) return
+    keyRef.current ??= newKey()
+    const answer = await (isCorrecting ? correctGoodsReceipt(id, isVoided ? {} : { reason: why }, { signal: inTime(), headers: { 'Idempotency-Key': keyRef.current } }) : voidGoodsReceipt(id, { reason: why }, { signal: inTime() })).catch(() => undefined)
+    if (isGone.current) return void showNew(client)
+    const { isDone, isUnsure: isLost, problem } = resultOf(answer)
+    if (!answer || isLost) return setIsUnsure(true)
+    if (isDone || problem.code === 'request_reused' || problem.code === 'receipt_discarded') keyRef.current = undefined
+    if (isDone) {
+      const { voided, draft } = answer.data as GoodsReceiptVoided & Partial<GoodsReceiptCorrected>
+      if (!draft) return close({ said: `ยกเลิกใบแล้ว ของออกจากสต็อก ${n(lines.length)} บรรทัด`, now: { status: 'voided', voided } })
+      // Without an answer before, it is most likely the one that this person began.
+      if (draft.isNew || isUnsure) { void showNew(client); return onDraft(draft.id) }
+      return close({ said: 'ไม่ได้เริ่มร่างเพิ่ม เพราะมีคนเริ่มไว้แล้ว เปิดดูก่อนว่าจะทำต่อหรือไม่', now: { status: 'voided', voided, replacedBy: { id: draft.id, status: draft.status, receiptNo: null } } })
+    }
+    if (problem.code === 'receipt_voided') return tooLate()
+    if (problem.code === 'goods_gone') { setIsUnsure(false); return setGone((answer.data as GoodsReceiptVoidConflict).short ?? []) }
+    const field = problem.fields?.find((each) => each.field === 'reason')?.message
+    setWrong(field)
+    if (!field) setRefused(refusalOf(problem, isCorrecting, isVoided))
+  }
+
+  const did = isVoided ? 'เริ่มร่าง' : isCorrecting ? 'แก้ใบ' : 'ยกเลิกใบ'
+  const unsure = `ไม่ทราบว่า${did}แล้วหรือยัง`
+  const lineOf = (line: number, productId: number, lotNo: string | null) => `${line + 1}. ${nameOf(productId)} · Lot ${lotNo ?? UNKNOWN} · `
+  return (
+    <ConfirmDialog startAtTop title={isVoided ? 'เริ่มร่างใหม่จากใบที่ยกเลิก' : `${did} ${receipt.receiptNo ?? ''}`} onConfirm={send} onCancel={() => (isUnsure ? close({ said: `${unsure} ดูสถานะของใบก่อนทำต่อ` }) : isTooLate ? tooLate() : onClose({}))}
+      description={isVoided ? 'ร่างมีทุกบรรทัดตามใบเดิม สต็อกไม่เปลี่ยนจนกว่าจะยืนยันร่าง' : isCorrecting ? 'ยกเลิกใบนี้ แล้วเริ่มร่างใหม่ที่มีทุกบรรทัดตามเดิมให้แก้ ของกลับเข้าสต็อกเมื่อยืนยันร่าง' : 'ของทุกบรรทัดออกจากสต็อก ใบเดิมยังดูได้ ยกเลิกแล้วเอากลับไม่ได้'}
+      confirm={isTooLate ? 'ดูใบล่าสุด' : !isReady ? (short.length > 0 ? 'ตรวจอีกครั้ง' : 'ลองใหม่') : isUnsure ? 'ส่งอีกครั้ง' : isVoided ? 'เริ่มร่างใหม่' : isCorrecting ? 'ยกเลิกใบนี้แล้วเริ่มร่าง' : `ยกเลิกใบ ของออก ${n(lines.length)} บรรทัด`}>
+      <div ref={body} className="flex flex-col gap-4">
+        {isUnsure && <Notice kind="unknown" title={unsure}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ผลไม่ซ้ำ</Notice>}
+        {refused && <Notice kind="block" title={isUnsure ? refused : `ยังไม่ได้${did} ${refused}`} />}
+        {!isVoided && !data && !error && <p role="status">กำลังโหลด…</p>}
+        {error && <Notice kind={isTooLate ? 'warn' : 'block'} title={isTooLate ? 'มีคนยกเลิกใบนี้ไปก่อนแล้ว' : error.message}>{!isTooLate && `โหลดไม่ได้ว่าของยังอยู่ครบหรือไม่ จึงยัง${did}ไม่ได้`}</Notice>}
+        {!error && short.length > 0 && (
+          <Notice kind="block" title={`${did}ไม่ได้ ของออกจากร้านไปแล้ว ${n(short.length)} บรรทัด`}>
+            <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}</li>)}</ul>
+            <p>ยังไม่มีอะไรเปลี่ยน ทำได้เมื่อของกลับมาครบ ถ้าผิดแค่เลข Lot หรือวัน แก้ที่บรรทัดนั้นได้โดยไม่ต้องยกเลิกใบ</p>
+          </Notice>
+        )}
+        {isReady && !isVoided && (
+          <>
+            <section aria-label="ของที่จะออกจากสต็อก" className="text-md">
+              <h3 className="font-display text-sm font-semibold">ของที่จะออกจากสต็อก รวมของแถม</h3>
+              <ul className="wrap-anywhere">{lines.map(({ productId, lotNo, qty, freeQty, unitId, unitName, unitFactor, baseUnit }, i) => <li key={i}>{lineOf(i, productId, lotNo)}ออก {unitId === null || !unitFactor || qty === null || freeQty === null ? UNKNOWN : amountOf((qty + freeQty) * unitFactor, { unitId, unitName: unitName ?? UNKNOWN, unitFactor, baseUnit: baseUnit ?? UNKNOWN })}</li>)}</ul>
+            </section>
+            {!!data?.prices.length && <Notice kind="warn" title={`ราคาขายที่ตั้งจากใบนี้ ${n(data.prices.length)} หน่วยไม่ย้อนกลับ`}>ดูที่หน้ารายการสินค้าว่าต้องตั้งใหม่หรือไม่</Notice>}
+            <TextField label="เหตุผลที่ยกเลิก" hint="เก็บไว้กับใบ แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong} readOnly={isUnsure} onChange={(next) => { setReason(next); setWrong(undefined) }} />
+          </>
+        )}
+      </div>
+    </ConfirmDialog>
+  )
+}
+
+const rate = (hundredths: number | null | undefined) => (typeof hundredths === 'number' ? `${bahtOf(hundredths)}%` : UNKNOWN)
+
+/** Of a draft that somebody began from a voided receipt. */
+export function InPlaceOf({ draft, onOpen }: { draft: GoodsReceipt; onOpen: (id: number) => void }) {
+  const old = useReceipt(draft.replaces?.id ?? 0, 'read', !!draft.replaces)
+  const isAsked = hasVAT(draft.details.taxMode) && draft.details.vatRate === null
+  const shop = useQuery({ queryKey: getGetShopQueryKey(), queryFn: ({ signal }) => loaded(getShop({ signal: AbortSignal.any([signal, inTime()]) })), enabled: !!draft.replaces && isAsked, retry: false, networkMode: 'always', refetchOnWindowFocus: false })
+  if (!draft.replaces) return null
+  const [was, now] = [old.data?.details, isAsked ? shop.data?.printed.vatRate : draft.details.vatRate]
+  const isLoaded = (!!was || !!old.error) && (!isAsked || !shop.isPending)
+  const isOther = hasVAT(draft.details.taxMode) && isLoaded && (!was || hasVAT(was.taxMode)) && (rate(was?.vatRate) !== rate(now) || rate(now) === UNKNOWN)
+  return (
+    <Notice kind="warn" title={`ร่างนี้แทนใบ ${draft.replaces.receiptNo ?? UNKNOWN} ที่ยกเลิกแล้ว`} actions={<Button variant="outline" size="sm" onClick={() => onOpen(draft.replaces?.id ?? 0)}>เปิดใบเดิม</Button>}>
+      <p>ของในร่างยังไม่อยู่ในสต็อกจนกว่าจะยืนยัน</p>
+      {isOther && <p>อัตรา VAT ใบเดิม {rate(was?.vatRate)} ร่างนี้ {rate(now)}{isAsked && ' (อัตราของร้านตอนนี้)'} ดูบิลแล้วใส่อัตราที่ถูกในช่องอัตรา VAT</p>}
+    </Notice>
+  )
+}

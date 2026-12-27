@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ReactNode } from 'react'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine, GoodsReceiptLot } from '@/api/api.gen.schemas'
 import { getListProductsToReceiveQueryKey, listProductsToReceive } from '@/api/catalog'
-import { getGetSupplierQueryKey, getSupplier } from '@/api/purchase'
+import { getGetGoodsReceiptQueryKey, getGetSupplierQueryKey, getGoodsReceipt, getSupplier } from '@/api/purchase'
 import { inTime, loaded } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -45,6 +45,18 @@ export const useSupplier = (id: number | null) => useQuery({
   refetchOnWindowFocus: false,
 })
 
+/** use: what it is loaded for. A draft that was just confirmed must not be shown as the draft that it was. */
+export const useReceipt = (id: number, use: 'edit' | 'read', enabled = true) => useQuery({
+  queryKey: [...getGetGoodsReceiptQueryKey(id), use],
+  queryFn: ({ signal }) => loaded(getGoodsReceipt(id, { signal: AbortSignal.any([signal, inTime()]) })),
+  enabled,
+  retry: false,
+  networkMode: 'always',
+  refetchOnWindowFocus: false,
+  staleTime: Infinity,
+  gcTime: 0, // opened again, it is as it is then
+})
+
 const money = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 const isWorth = ({ unusual, unchecked, atConfirm }: GoodsReceiptChecked) => unusual.length + unchecked.length + atConfirm.length > 0
 
@@ -66,7 +78,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
     const [name, lot] = [nameOf(line.productId), lots?.[index]]
     return { ...line, index, name, cost: costs?.[index], lot, onLot: () => { keepFocus(); setSaid(undefined); if (lot) setOpen({ lotId: lot.id, name: `${index + 1}. ${name}` }) } }
   })
-  const lacking = isDraft ? [] : rows.filter(({ lotNo, expiresOn }) => !lotNo || !expiresOn)
+  const lacking = status !== 'confirmed' ? [] : rows.filter(({ lotNo, expiresOn }) => !lotNo || !expiresOn)
   const columns = lots && lotEditor ? withLots : withoutLots
   return (
     <>

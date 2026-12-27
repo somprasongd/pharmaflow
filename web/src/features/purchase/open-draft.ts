@@ -1,7 +1,7 @@
 import type { FieldProblem, GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptNewPrice, GoodsReceiptState, GoodsReceiptUnitChange, Problem, ProductToSell } from '@/api/api.gen.schemas'
 import { acceptGoodsReceiptLine, changeGoodsReceipt, confirmGoodsReceipt, getGoodsReceipt } from '@/api/purchase'
 import { inTime, resultOf, same } from '@/ui/answers'
-import { asSent, detailsOf, draftOf, type ReceiptDraft } from './receipt-draft'
+import { asSent, detailsOf, draftOf, voidedText, type ReceiptDraft } from './receipt-draft'
 
 /** Long enough that a field is typed in one go. */
 const pause = 1_000
@@ -276,7 +276,7 @@ export class OpenDraft {
     if (!isDone) return this.#show({ message: { kind: 'block', title: problem.status === 404 ? 'ร่างนี้ถูกทิ้งไปแล้ว' : problem.message ?? '', lines: [left], stops: 'over' } })
     const now = data as GoodsReceipt
     const { draft, seen } = this.view
-    if (now.status !== 'draft') return this.#show({ seen: now, message: { kind: 'warn', title: `ร่างนี้ยืนยันรับเข้าไปแล้ว ${now.receiptNo ?? ''}`, lines: this.isDirty ? [left] : [], stops: 'over' } })
+    if (now.status !== 'draft') return this.#show({ seen: now, message: { kind: 'warn', title: `${now.voided ? 'ใบนี้ถูกยกเลิกแล้ว' : 'ร่างนี้ยืนยันรับเข้าไปแล้ว'} ${now.receiptNo ?? ''}`, lines: [...(now.voided ? [voidedText(now.voided)] : []), ...(this.isDirty ? [left] : [])], stops: 'over' } })
     if (now.isMoneyHidden) return this.#show({ message: { kind: 'block', title: 'คุณทำร่างนี้ต่อไม่ได้แล้ว', lines: [ofOther, ...(this.isDirty ? [left] : [])], stops: 'over' } })
     // Nobody changed it since this page saved it. Whatever is written in another way there was so when it was saved.
     const there = now.version === seen.version ? seen.details : asSent(now.details)

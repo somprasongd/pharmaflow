@@ -11,10 +11,11 @@ import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { isRoundOver } from '@/ui/round'
 import { mayLack, OpenDraft, ofOther } from './open-draft'
+import { newKey, voidedText } from './receipt-draft'
 import { ReceiptEditor, type EditorProps } from './receipt-editor'
 import { ReceiptList } from './receipt-list'
-import { ReceiptView } from './receipt-view'
-import { idIn, useReceipt } from './receipts-page'
+import { ReceiptView, useReceipt } from './receipt-view'
+import { idIn } from './receipts-page'
 
 type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder' | 'maySetPrices'> & { title: string; /** What is remembered of a draft is for this one. */ shopId: number | undefined; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
 
@@ -25,7 +26,7 @@ export function ReceivePage({ title, search, shopId, onSearch, onConfirmed, ...r
   const toList = () => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onSearch('') }
   return (
     <Page title={title}>
-      {id ? <Draft key={id} id={id} shopId={shopId} {...rest} onBack={toList} onConfirmed={() => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onConfirmed(id) }} /> : <Drafts shopId={shopId} onOpen={(draft) => onSearch(`?draft=${draft}`)} />}
+      {id ? <Draft key={id} id={id} shopId={shopId} {...rest} onBack={toList} onConfirmed={() => { void client.invalidateQueries({ queryKey: getListGoodsReceiptsQueryKey() }); onConfirmed(id) }} onReceipt={onConfirmed} /> : <Drafts shopId={shopId} onOpen={(draft) => onSearch(`?draft=${draft}`)} />}
     </Page>
   )
 }
@@ -92,18 +93,12 @@ function Left({ work, onOpen }: { work: OpenDraft; onOpen: (id: number) => void 
 /** A draft that a box may be missing from. After a lock only its number is known here. */
 function Lacking({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
   const { data, error } = useReceipt(id, 'read')
-  const isGone = data?.status === 'confirmed' || problemOf(error).code === 'receipt_not_found'
+  const isGone = (!!data && data.status !== 'draft') || problemOf(error).code === 'receipt_not_found'
   useEffect(() => { if (isGone) mayLack.forget(id) }, [isGone, id])
   if (isGone || (!data && !error)) return null
   const name = data?.details.billNo ? ` บิล ${data.details.billNo}` : data ? ` วันที่รับ ${formatDate(data.details.receivedOn)}` : ''
   const mayNot = data?.isMoneyHidden
   return <Notice kind="unknown" title={`ร่าง${name} อาจขาดกล่อง`} actions={!mayNot && <Button variant="outline" onClick={() => onOpen(id)}>เปิดร่างที่อาจขาดกล่อง</Button>}>มีกล่องที่ยิงหรือกำลังเพิ่มแล้วไม่ทราบผล {mayNot ? `คุณทำร่างนี้ต่อไม่ได้ ${ofOther} โดยเปิดที่เครื่องนี้` : 'เทียบกล่องจริงกับบรรทัดในร่างก่อนรับเข้า'}</Notice>
-}
-
-/** crypto.randomUUID is only there with https or on this machine, and the shop may use neither. */
-function newKey() {
-  const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((each, i) => (i === 6 ? (each & 15) | 64 : i === 8 ? (each & 63) | 128 : each).toString(16).padStart(2, '0')).join('')
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
 }
 
 /** The drafts that were open. They go with the client, so with the lock of the screen. */
@@ -134,6 +129,7 @@ function Loaded({ id, shopId, onOpen, ...rest }: DraftProps & { onOpen: (work: O
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดร่างไม่ได้</Notice>}
       {!data && !error && <p role="status">กำลังโหลด…</p>}
       {data?.status === 'confirmed' && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}>ใบนี้รับเข้าไปแล้ว {data.receiptNo}</Empty>}
+      {data?.voided && <Empty action={<Button onClick={onConfirmed}>เปิดใบรับ</Button>}><p className="font-semibold">ใบนี้ถูกยกเลิกแล้ว {data.receiptNo}</p><p className="wrap-anywhere">{voidedText(data.voided)}</p></Empty>}
       {data?.status === 'draft' && data.isMoneyHidden && <><Notice kind="block" title="คุณทำร่างนี้ต่อไม่ได้">{ofOther}</Notice><ReceiptView receipt={data} /></>}
     </>
   )
