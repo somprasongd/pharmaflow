@@ -14,7 +14,6 @@ export interface ProductToSell extends ProductToPrice {
 }
 
 export interface SaleLine extends LineInBill {
-  productId: number
   product: ProductToSell
   /** How many of the base unit are in one of the unit that is sold. */
   baseUnits: number
