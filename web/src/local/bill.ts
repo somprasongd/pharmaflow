@@ -56,6 +56,15 @@ export function contentOf({ cart, bill, checked }: CheckedCart, { products, at }
   }
 }
 
+/** Whether a sale is the one that was kept: the goods and what each costs. Another time, another amount given, a new name or other lots
+ *  that the rule chose make no other sale of it. */
+export function isSameSale({ content }: KeptBill, { bill, checked: { priced } }: CheckedCart) {
+  const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, l.newLotExpiresOn, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
+  const then = content.lines.map((l) => [l.product, l.unit, l.factor, l.qty, l.onBox, l.total, l.discount])
+  const isPicked = bill.lines.every(({ picked }, i) => !picked || JSON.stringify(picked.map((p) => [p.lotId, p.quantity])) === JSON.stringify(content.lines[i]?.picked?.map((p) => [p.lot, p.qty])))
+  return priced?.totalSatang === content.total && JSON.stringify(now) === JSON.stringify(then) && isPicked
+}
+
 /** took: all that leaves the lots here. picks: what the bill says of each line. A line that is short takes what there is, as on the server,
  *  and only names lots that somebody picked. So does one with a box in hand of a lot that nobody received yet. */
 export function lotsOf({ bill, checked: { taken } }: CheckedCart, { lots, today }: AroundSale): { took: PickedLot[]; picks: (PickedLot[] | null)[] } | null {
@@ -100,12 +109,19 @@ export function nextNumber({ code, seq, period, n }: LastNumber, at: number): La
   return { code, seq: seq + 1, ...(now > period ? { period: now, n: 1 } : { period, n: n + 1 }) }
 }
 export const numberOf = ({ code, period, n }: LastNumber) => `RX-${period}-${code}-${String(n).padStart(6, '0')}`
-export function readNumber(no: string): Omit<LastNumber, 'seq'> | null {
-  const [, period, code, n] = /^RX-(\d{4}-\d\d)-([A-Z]+)-(\d{6,15})$/.exec(no) ?? []
+export function readNumber(no: unknown): Omit<LastNumber, 'seq'> | null {
+  const [, period, code, n] = (typeof no === 'string' && /^RX-(\d{4}-\d\d)-([A-Z]+)-(\d{6,15})$/.exec(no)) || []
   return period && code && n ? { period, code, n: Number(n) } : null
 }
+type Place = Pick<LastNumber, 'period' | 'n'>
+const isAfter = (a: Place, b: Place) => a.period > b.period || (a.period === b.period && a.n > b.n)
 /** Of each the later one. */
-export function laterOf(a: LastNumber, b: LastNumber): LastNumber {
-  const isB = b.period > a.period || (b.period === a.period && b.n > a.n)
-  return { ...(isB ? b : a), seq: Math.max(a.seq, b.seq) }
+export const laterOf = (a: LastNumber, b: LastNumber): LastNumber => ({ ...(isAfter(b, a) ? b : a), seq: Math.max(a.seq, b.seq) })
+/** The last number after those of these bills, of which some may be damaged. A bill has its number twice, and one with only its seq gone
+ *  comes right after the one before it. null: one of them may be later than all that is known, so the next number could be there already. */
+export function lastOf(bills: readonly KeptBill[], known: LastNumber): LastNumber | null {
+  const all = bills.map(({ seq, no, content }) => ({ seq: isWhole(seq, 1) ? seq : null, no: readNumber(no) ?? readNumber(isObject(content) ? content.no : null) }))
+  const read = all.flatMap(({ seq, no }) => (no?.code === known.code ? [{ ...no, seq }] : []))
+  const last = read.toSorted((a, b) => (isAfter(a, b) ? 1 : -1)).reduce<LastNumber>((l, its) => laterOf(l, { ...its, seq: its.seq ?? (isAfter(its, l) ? l.seq + 1 : 0) }), known)
+  return all.some(({ seq, no }) => no?.code !== known.code && (seq ?? Infinity) > last.seq) ? null : last
 }
