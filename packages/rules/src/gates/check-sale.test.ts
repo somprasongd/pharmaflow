@@ -95,7 +95,7 @@ const danger = theCase('S27 ยาอันตราย')
 const plain = theCase('S26 ไม่มียา')
 
 test('POS-02/S26 the worst thing found is the outcome', () => {
-  const outcomes = ['ติดหลายด่าน', 'S27 ยาอันตราย', 'ของไม่พอ', 'S26 ไม่มียา'].map((words) => checkSale(theCase(words).bill, theCase(words).facts).outcome)
+  const outcomes = ['ติดหลายด่าน', 'S27 ยาอันตราย', 'ขายเป็นแพ็ก นับ', 'S26 ไม่มียา'].map((words) => checkSale(theCase(words).bill, theCase(words).facts).outcome)
   expect(outcomes).toEqual(['blocked', 'unknown', 'warning', 'nothing_found'])
 })
 
@@ -145,6 +145,7 @@ describe('POS-02/S38 what is not known never passes', () => {
     }
     expect(checkSale(danger.bill, null as unknown as SaleFacts).findings).toEqual(wrong)
     for (const [more, want] of [[{ lots: null }, '11 unknown wrong_input, by nobody'], [{ today: '2569-06-15' }, '11 unknown wrong_input, by nobody'], [{ at: NaN }, '15 unknown no_total, line 1, by nobody']] as const) expect(said(checkSale(plain.bill, { ...plain.facts, ...more } as unknown as SaleFacts))).toEqual([want])
+    for (const discount of ['share', 5, true, '', 0, false, [], undefined]) expect(said(checkSale({ ...plain.bill, discount } as unknown as SaleBill, plain.facts)), String(discount)).toEqual(['15 unknown no_total, by nobody'])
   })
 })
 
@@ -164,8 +165,17 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
 
   test('POS-02/S32 a good one passes, and one with too few of it is only short', () => {
     expect(pick({})).toEqual(['nothing found'])
-    expect(pick({}, {}, 6)).toEqual(['11 warning short, line 1, by seller'])
+    expect(pick({ expiresOn: today }, {}, 6), 'its last day is today').toEqual(['11 warning short, line 1, by seller'])
+    expect(pick({}, { picked: [{ lotId: 900, quantity: 6 }, { lotId: 1, quantity: 101 }] }, 107), 'two of them').toEqual(['11 warning short, line 1, by seller'])
     expect(pick({ expiresOn: null })).toEqual(['12 warning lot_day_unknown, line 1, by seller'])
+  })
+
+  test('POS-02/S32 too few in it needs the day on the box while more has expired, is wrong or is held, also over two lines', () => {
+    for (const [other, why] of [[{ expiresOn: '2026-06-14' }, 'expired'], [{ expiresOn: '2569-01-01' }, 'lot_wrong'], [{ sellable: 0, quarantined: 9 }, 'held'], [{ sellable: 0, toDestroy: 9 }, 'held']] as const) {
+      const sell = (quantities: number[], more: object = {}) => said(checkSale({ ...bill, lines: quantities.map((quantity) => ({ ...line!, quantity, picked: [{ lotId: 900, quantity }], ...more })) }, { ...facts, lots: [{ ...lot, sellable: 1 }, { ...lot, id: 901, ...other }] }))
+      for (const more of [{}, { picked: null }]) expect([[1], [5], [1, 4]].map((q) => sell(q, more)), why).toEqual([['nothing found'], ...[1, 2].map((n) => [`12 blocked short_some_${why}, line ${n}, by seller`])])
+      expect(sell([5], box), why).toEqual([`11 warning short${why === 'held' ? '_some_held' : ''}, line 1, by seller`])
+    }
   })
 
   test('POS-02/S32 one that cannot be right needs another lot or the day on the box', () => {

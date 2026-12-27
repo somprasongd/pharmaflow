@@ -83,7 +83,7 @@ export function perLine(gate: number | null, all: readonly (readonly Told[])[]):
     for (const one of told) {
       const key = `${one.because} ${one.by}`
       const is = found.get(key) ?? { gate, ...one, lines: [] }
-      is.lines.push(line)
+      if (is.lines.at(-1) !== line) is.lines.push(line)
       found.set(key, is)
     }
   }

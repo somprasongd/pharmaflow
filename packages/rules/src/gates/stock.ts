@@ -1,5 +1,5 @@
 // Gates 11 and 12: there is not enough, or what is taken has expired or may have.
-import { isDay, isLine, isLot, takeLots, type LineToTake } from '../lots/take-lots'
+import { isDay, isLine, isLot, takeLots, type LineToTake, type LotInShop } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
 
@@ -19,10 +19,11 @@ export function stockGates(bill: SaleBill, { today, lots }: SaleFacts, toTake: L
     const its = lots.filter((l) => isLot(l) && l.productId === line.productId)
     const hasNoDay = taken.lines ? taken.lines[n]!.some((l) => l.expiresOn === null) : its.some((l) => l.expiresOn === null && l.sellable > 0) // which ones is not known while something is short
     const short = (taken.lines ? [] : taken.short).filter((s) => s.line === n).flatMap((s) => {
-      const [blocked, needsDay] = s.lotId === null ? [null, whyLeft(s.expired, line.productId, lots, taken.wrongLots)] : whyPicked(s.lotId, line.productId, lots, today)
+      const [blocked, ofLot] = s.lotId === null ? [null, null] : whyPicked(s.lotId, line.productId, lots, today)
       if (blocked) return [blocked]
+      const needsDay = ofLot ?? whyLeft(its, line.productId, lots, taken.wrongLots, today)
       if (needsDay && day === null) return [of(12, 'blocked', needsDay)]
-      return box.length ? [] : [of(11, 'warning', s.keptApart ? 'short_some_held' : 'short')]
+      return box.length ? [] : [of(11, 'warning', its.some(isHeld) ? 'short_some_held' : 'short')]
     })
     return [...box, ...short, ...(hasNoDay ? [of(12, 'warning', 'lot_day_unknown')] : [])]
   })
@@ -30,10 +31,13 @@ export function stockGates(bill: SaleBill, { today, lots }: SaleFacts, toTake: L
   return [...whole, ...[11, 12].flatMap((gate) => perLine(gate, all.map((told) => told.flatMap(({ gate: its, ...one }) => (its === gate ? [one] : [])))))]
 }
 
-/** The box in hand may be what has expired, so the seller has to read the day on it, even when some of it is still good. */
-function whyLeft(expired: number, productId: number, lots: SaleFacts['lots'], wrongLots: number[]) {
+const isPast = (lot: LotInShop, today: string) => lot.expiresOn !== null && lot.expiresOn < today
+const isHeld = (lot: LotInShop) => lot.quarantined + lot.toDestroy > 0
+
+/** The box in hand may be one that cannot be sold, so the seller has to read the day on it, even when a good lot is named: that one has too few. */
+function whyLeft(its: LotInShop[], productId: number, lots: SaleFacts['lots'], wrongLots: number[], today: string) {
   const mayBeOfIt = (at: number) => lots[at]?.productId === productId || !isWhole(lots[at]?.productId as number, 1)
-  return expired ? 'short_some_expired' : wrongLots.some(mayBeOfIt) ? 'short_some_lot_wrong' : null
+  return its.some((l) => isPast(l, today) && l.sellable) ? 'short_some_expired' : wrongLots.some(mayBeOfIt) ? 'short_some_lot_wrong' : its.some(isHeld) ? 'short_some_held' : null
 }
 
 /** What stops this lot whatever the box says, or else why the day on the box is needed. */
@@ -42,7 +46,7 @@ function whyPicked(id: number, productId: number, lots: SaleFacts['lots'], today
   if (!lot) return [null, 'picked_lot_not_here']
   if (more.length || !isLot(lot)) return [null, 'picked_lot_wrong']
   if (lot.productId !== productId) return [of(12, 'blocked', 'picked_lot_of_another_product'), null]
-  if (lot.expiresOn !== null && lot.expiresOn < today) return [of(12, 'blocked', 'picked_lot_expired'), null]
-  if (lot.quarantined + lot.toDestroy) return [of(11, 'blocked', 'picked_lot_held'), null]
+  if (isPast(lot, today)) return [of(12, 'blocked', 'picked_lot_expired'), null]
+  if (isHeld(lot)) return [of(11, 'blocked', 'picked_lot_held'), null]
   return [null, lot.sellable ? null : 'picked_lot_empty']
 }

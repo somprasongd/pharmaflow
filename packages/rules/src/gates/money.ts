@@ -10,7 +10,7 @@ export function toldOf(bill: BillToPrice, priced: PricedBill): Told {
   if (priced.totalSatang !== null) return priced
   const rest = priced.why === 'line' ? priced.lines.flatMap((l, i) => (l.totalSatang === null ? [] : [i])) : []
   // A share is the same for any of the lines. An amount is for all of them, so it waits.
-  const discount = bill.discount && 'share' in bill.discount ? bill.discount : null
+  const discount = bill.discount && isObject(bill.discount) && 'share' in bill.discount ? bill.discount : null
   const part = priceBill({ ...bill, discount, lines: rest.map((i) => bill.lines[i]!) })
   if (part.totalSatang === null) return { lines: [], ask: [] }
   return { lines: priced.lines.map((_, i) => part.lines[rest.indexOf(i)] ?? null), ask: part.ask.flatMap((a) => (a.line === null ? [] : [{ ...a, line: rest[a.line]! }])) }
