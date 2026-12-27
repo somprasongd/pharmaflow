@@ -1116,6 +1116,23 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLots" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/expiring-lots:
+    get:
+      tags: [stock]
+      operationId: listExpiringLots
+      x-permission: person
+      summary: The lots of this shop that have something left, by how soon they expire, the first to expire first
+      parameters:
+        - { name: group, in: query, required: true, schema: { $ref: "#/components/schemas/ExpiryGroup" } }
+        - { name: page, in: query, schema: { type: string, maxLength: 40 }, description: "next of the answer before, with the same group" }
+      responses:
+        "200":
+          description: One page. No cost, for nobody
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpiringLotPage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -2372,6 +2389,46 @@ components:
       required: [perUnit]
       properties:
         perUnit: { type: [string, "null"], description: "Satang for one of the base unit as text, up to 6 decimals, such as 33.333333. Null: not known, which is not 0" }
+    ExpiryGroup:
+      type: string
+      enum: [expired, within30, within60, within90, unknown]
+      description: "within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired"
+    ExpiringLotPage:
+      type: object
+      required: [asOf, counts, lots]
+      properties:
+        asOf: { type: string, format: date-time, description: "When this was so, by the clock of the server" }
+        counts:
+          type: object
+          description: How many lots each group has in all
+          required: [expired, within30, within60, within90, unknown]
+          properties:
+            expired: { type: integer, format: int64 }
+            within30: { type: integer, format: int64 }
+            within60: { type: integer, format: int64 }
+            within90: { type: integer, format: int64 }
+            unknown: { type: integer, format: int64 }
+        lots:
+          type: array
+          items: { $ref: "#/components/schemas/ExpiringLot" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    ExpiringLot:
+      type: object
+      description: "Quantities are in the base unit. Null: not known"
+      required: [id, tradeName, strengthText, baseUnit, storagePlace, lotNo, expiresOn, isExpired, daysLeft, sellable, quarantined, toDestroy]
+      properties:
+        id: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        baseUnit: { type: string }
+        storagePlace: { type: [string, "null"], description: "In this shop: cabinet and shelf, such as A-2" }
+        lotNo: { type: [string, "null"] }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it may be used" }
+        isExpired: { type: boolean, description: "As in ProductLot" }
+        daysLeft: { type: [integer, "null"], format: int32, description: "From the Thai day of today to expiresOn. 0: today is the last day. Below 0: over since so many days" }
+        sellable: { type: integer, format: int32 }
+        quarantined: { type: integer, format: int32 }
+        toDestroy: { type: integer, format: int32 }
     CentralItemPage:
       type: object
       required: [items]

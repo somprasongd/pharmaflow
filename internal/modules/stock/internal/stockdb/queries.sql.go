@@ -106,6 +106,43 @@ func (q *Queries) Balances(ctx context.Context, arg BalancesParams) ([]BalancesR
 	return items, nil
 }
 
+const countExpiring = `-- name: CountExpiring :one
+select now()::timestamptz as as_of, count(*) filter (where stock.is_expired(l.exp_date)) as expired, count(*) filter (where l.exp_date is null) as unknown,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 30) as within30,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 60) as within60,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= 90) as within90
+from stock.lot l where l.shop_id = $2::bigint and exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0)
+`
+
+type CountExpiringParams struct {
+	Today string
+	Shop  int64
+}
+
+type CountExpiringRow struct {
+	AsOf     pgtype.Timestamptz
+	Expired  int64
+	Unknown  int64
+	Within30 int64
+	Within60 int64
+	Within90 int64
+}
+
+// How many lots each group of ListExpiring has.
+func (q *Queries) CountExpiring(ctx context.Context, arg CountExpiringParams) (CountExpiringRow, error) {
+	row := q.db.QueryRow(ctx, countExpiring, arg.Today, arg.Shop)
+	var i CountExpiringRow
+	err := row.Scan(
+		&i.AsOf,
+		&i.Expired,
+		&i.Unknown,
+		&i.Within30,
+		&i.Within60,
+		&i.Within90,
+	)
+	return i, err
+}
+
 const hasMoved = `-- name: HasMoved :one
 select stock.has_moved($1)::boolean
 `
@@ -115,6 +152,82 @@ func (q *Queries) HasMoved(ctx context.Context, product int64) (bool, error) {
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const listExpiring = `-- name: ListExpiring :many
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - $1::text::date, 0)::integer as days_left,
+  b.sellable, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
+    coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = $2::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = $2::bigint
+  and case $3::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
+    else not stock.is_expired(l.exp_date) and l.exp_date - $1::text::date <= $4::integer end
+  and ($5::bigint is null or (coalesce(l.exp_date, 'infinity'), l.id) > (coalesce($6::text::date, 'infinity'), $5::bigint))
+order by l.exp_date nulls last, l.id limit $7::integer
+`
+
+type ListExpiringParams struct {
+	Today    string
+	Shop     int64
+	InGroup  string
+	Within   int32
+	After    *int64
+	AfterDay *string
+	Most     int32
+}
+
+type ListExpiringRow struct {
+	ID          int64
+	ProductID   int64
+	LotNo       *string
+	Expires     string
+	IsExpired   bool
+	DaysLeft    int32
+	Sellable    int32
+	Quarantined int32
+	ToDestroy   int32
+}
+
+// A page of the lots of this shop with something left, the first to expire first. in_group is a group of the API, and within
+// how many days from today, the Thai day, it covers. after and after_day: the last lot of the page before, whatever happened to it since.
+func (q *Queries) ListExpiring(ctx context.Context, arg ListExpiringParams) ([]ListExpiringRow, error) {
+	rows, err := q.db.Query(ctx, listExpiring,
+		arg.Today,
+		arg.Shop,
+		arg.InGroup,
+		arg.Within,
+		arg.After,
+		arg.AfterDay,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiringRow
+	for rows.Next() {
+		var i ListExpiringRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.LotNo,
+			&i.Expires,
+			&i.IsExpired,
+			&i.DaysLeft,
+			&i.Sellable,
+			&i.Quarantined,
+			&i.ToDestroy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLots = `-- name: ListLots :many

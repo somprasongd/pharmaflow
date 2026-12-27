@@ -51,5 +51,28 @@ from stock.lot l cross join lateral (
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
 order by l.exp_date nulls last, l.id;
 
+-- name: ListExpiring :many
+-- A page of the lots of this shop with something left, the first to expire first. in_group is a group of the API, and within
+-- how many days from today, the Thai day, it covers. after and after_day: the last lot of the page before, whatever happened to it since.
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - sqlc.arg(today)::text::date, 0)::integer as days_left,
+  b.sellable, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
+    coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint
+  and case sqlc.arg(in_group)::text when 'expired' then stock.is_expired(l.exp_date) when 'unknown' then l.exp_date is null
+    else not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= sqlc.arg(within)::integer end
+  and (sqlc.narg(after)::bigint is null or (coalesce(l.exp_date, 'infinity'), l.id) > (coalesce(sqlc.narg(after_day)::text::date, 'infinity'), sqlc.narg(after)::bigint))
+order by l.exp_date nulls last, l.id limit sqlc.arg(most)::integer;
+
+-- name: CountExpiring :one
+-- How many lots each group of ListExpiring has.
+select now()::timestamptz as as_of, count(*) filter (where stock.is_expired(l.exp_date)) as expired, count(*) filter (where l.exp_date is null) as unknown,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 30) as within30,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 60) as within60,
+  count(*) filter (where not stock.is_expired(l.exp_date) and l.exp_date - sqlc.arg(today)::text::date <= 90) as within90
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0);
+
 -- name: HasMoved :one
 select stock.has_moved(sqlc.arg(product))::boolean;

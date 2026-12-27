@@ -372,6 +372,9 @@ union all select 'org.device_session', e.id, e.device_id from org.device_session
 -- Of the whole group: a handler sends only a name that belongs to something of this shop.
 select s.id, s.name from org.staff s;
 
+-- name: Today :one
+select org.today()::text;
+
 -- name: NameOfStaff :many
 select s.name from org.staff s where s.id = sqlc.arg(staff);
 

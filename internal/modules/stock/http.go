@@ -42,6 +42,11 @@ func (h handlers) ListLots(ctx context.Context, r stockapi.ListLotsRequestObject
 	return stockapi.ListLots200JSONResponse(out), nil
 }
 
+func (h handlers) ListExpiringLots(ctx context.Context, r stockapi.ListExpiringLotsRequestObject) (stockapi.ListExpiringLotsResponseObject, error) {
+	out, err := h.s.expiring(ctx, org.CallerOf(ctx).Actor, r.Params)
+	return stockapi.ListExpiringLots200JSONResponse(out), err
+}
+
 // known is nil for an empty text of the database.
 func known(text string) *string {
 	if text == "" {

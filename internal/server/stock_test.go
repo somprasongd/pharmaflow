@@ -1,7 +1,11 @@
 package server
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,5 +53,35 @@ func TestLotsThroughHTTP(t *testing.T) {
 	}
 	if status, _ := c.send(t, c.as(0), "GET", "/api/products/1/lots", ""); status != http.StatusUnauthorized {
 		t.Errorf("STK-01/S8 a locked device: %d", status)
+	}
+}
+
+func TestExpiringLotsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'เม็ดสมมติ', 1, true)"); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/expiring-lots?group="
+	// Every name in the answer, so one that comes in later, such as a cost, does not pass by itself.
+	const want = "200 MADE-UP-3 1 of 1: baseUnit daysLeft expiresOn id isExpired lotNo quarantined sellable storagePlace strengthText toDestroy tradeName"
+	for who, one := range map[string]*client{"the owner": c.as(boss), "the assistant": c.as(helper)} {
+		status, body := c.send(t, one, "GET", path+"expired", "")
+		var got struct {
+			Counts struct{ Expired int }
+			Lots   []map[string]any
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Lots) == 0 {
+			t.Errorf("STK-04/S7 %s: %d %s", who, status, body)
+		} else if said := fmt.Sprintf("%d %v %d of %d: %s", status, got.Lots[0]["lotNo"], len(got.Lots), got.Counts.Expired, strings.Join(slices.Sorted(maps.Keys(got.Lots[0])), " ")); said != want {
+			t.Errorf("STK-04/S7 %s got %s, want %s", who, said, want)
+		}
+	}
+	for _, wrong := range []string{"", "made-up", "expired&page=made-up"} {
+		if status, body := c.send(t, c.as(boss), "GET", path+wrong, ""); status != http.StatusUnprocessableEntity {
+			t.Errorf("STK-04/S6 %q: %d %s", wrong, status, body)
+		}
+	}
+	if status, _ := c.send(t, c.as(0), "GET", path+"expired", ""); status != http.StatusUnauthorized {
+		t.Errorf("STK-04/S7 a locked device: %d", status)
 	}
 }

@@ -565,6 +565,51 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 	return items, nil
 }
 
+const listOnShelf = `-- name: ListOnShelf :many
+select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place
+from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = any ($2::bigint[])
+`
+
+type ListOnShelfParams struct {
+	Shop     int64
+	Products []int64
+}
+
+type ListOnShelfRow struct {
+	ID           int64
+	TradeName    string
+	StrengthText *string
+	BaseUnit     string
+	StoragePlace *string
+}
+
+func (q *Queries) ListOnShelf(ctx context.Context, arg ListOnShelfParams) ([]ListOnShelfRow, error) {
+	rows, err := q.db.Query(ctx, listOnShelf, arg.Shop, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOnShelfRow
+	for rows.Next() {
+		var i ListOnShelfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.StrengthText,
+			&i.BaseUnit,
+			&i.StoragePlace,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPriceChanges = `-- name: ListPriceChanges :many
 select p.id, p.product_unit_id, u.name as unit, u.factor, (u.retired_at is not null)::boolean as is_retired, p.price_type, p.min_qty, p.price_satang, p.is_total, p.is_cancelled, p.starts_at, p.created_at, p.created_by
 from catalog.product_price p join catalog.product_unit u on u.id = p.product_unit_id
