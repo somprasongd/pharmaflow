@@ -23,20 +23,22 @@ const topics = ['drug_item_discount', 'drug_bill_discount', 'drug_bulk_price']
 
 function casesOf(raw: unknown) {
   const all = known(raw, ['about', 'products', 'bills'])
-  const products = new Map(Object.entries(all.products as Raw).map(([name, p]) => {
-    const { retail, member, from3, ...product } = known(p, ['kind', 'isInfantFormula', 'needsPharmacist', 'namedLikeDrug'], ['retail', 'member', 'from3'])
-    const prices = [[retail, {}], [member, { kind: 'member' }], [from3, { minQty: 3 }]].filter(([satang]) => satang !== undefined)
-    return [name, { product, prices: prices.map(([satang, more]) => price({ ...(more as object), satang: satang as number })) }]
+  const products = new Map(Object.entries(all.products as Raw).map(([name, p], i) => {
+    const { retail, member, from3, for3, ...product } = known(p, ['kind', 'isInfantFormula', 'needsPharmacist', 'namedLikeDrug'], ['retail', 'member', 'from3', 'for3'])
+    const prices = [[retail, {}], [member, { kind: 'member' }], [from3, { minQty: 3 }], [for3, { minQty: 3, isTotal: true }]].filter(([satang]) => satang !== undefined)
+    return [name, { productId: i + 1, product, prices: prices.map(([satang, more]) => price({ ...(more as object), satang: satang as number })) }]
   }))
+  const units: unknown[] = []
   return some(all.bills).map((b) => {
     const { name, lines, discount = null, ceiling, isMember = false, open = [], want } = known(b, ['name', 'lines', 'want'], ['discount', 'ceiling', 'isMember', 'open'])
     if ((open as string[]).some((t) => !topics.includes(t))) throw new Error('fields that nobody knows: a topic')
     const [drugItemDiscount, drugBillDiscount, drugBulkPrice] = topics.map((t) => (open as string[]).includes(t))
     const bill = {
       lines: some(lines).map((l) => {
-        const { product, quantity, override = null } = known(l, ['product', 'quantity'], ['override'])
+        const { product, quantity, override = null, unit = null } = known(l, ['product', 'quantity'], ['override', 'unit'])
         if (!products.has(product as string)) throw new Error('fields that nobody knows: a product')
-        return { ...products.get(product as string), unitRetiredAt: null, quantity, overrideSatang: override }
+        if (!units.includes(unit)) units.push(unit)
+        return { ...products.get(product as string), unitId: units.indexOf(unit) + 1, unitRetiredAt: null, quantity, overrideSatang: override }
       }),
       isMember, at: 1000, drugItemDiscount, drugBillDiscount, drugBulkPrice, discount, ceiling,
     } as unknown as BillToPrice
@@ -70,7 +72,9 @@ describe('POS-02/S16 the cases of the file', () => {
 })
 
 const sure = { isInfantFormula: false, needsPharmacist: false, namedLikeDrug: false }
-const line = (more: Partial<LineInBill> = {}): LineInBill => ({ product: { ...sure, kind: 'cosmetic' }, unitRetiredAt: null, prices: [price()], quantity: 1, overrideSatang: null, ...more })
+/** Each one is of another product, unless it says which. */
+let last = 0
+const line = (more: Partial<LineInBill> = {}): LineInBill => ({ productId: ++last, unitId: 1, product: { ...sure, kind: 'cosmetic' }, unitRetiredAt: null, prices: [price()], quantity: 1, overrideSatang: null, ...more })
 const bill = (more: Partial<BillToPrice> = {}): BillToPrice => ({ lines: [line()], isMember: false, at: 1000, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, discount: null, ceiling: 'unlimited', ...more })
 
 test('POS-02/S9 what a line with another price says', () => {

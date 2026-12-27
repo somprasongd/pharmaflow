@@ -1,0 +1,43 @@
+import type { ShopPrice } from '@pharmaflow/rules'
+import type { Refusal } from '@/local/cart'
+import type { Hit, Near, Place, SaleProduct } from '@/local/products'
+import { bahtOf } from '@/ui/money'
+import { UNKNOWN } from '@/ui/unknown'
+
+// What the page to sell on says (test/scenarios/POS-01.md, from S20 on).
+
+const reasons: Record<Place['because'][number] | SaleProduct['cannotSellBecause'][number], string> = {
+  suspended: 'ระงับขายในสาขานี้',
+  not_in_shop: 'สาขานี้ยังไม่ได้เปิดขาย',
+  needs_update: 'มีข้อมูลที่โปรแกรมรุ่นนี้ไม่รู้จัก ต้องอัปเดตโปรแกรมก่อน',
+  barcode_not_confirmed: 'Barcode นี้ยังไม่มีคนยืนยันว่าเป็นของกล่องนี้',
+  kind_unknown: 'ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด',
+  legal_class_unknown: 'ยังไม่ระบุประเภทยาตามกฎหมาย',
+  not_confirmed: 'รอเภสัชกรยืนยัน',
+  named_like_drug: 'ชื่อหรือเลขทะเบียนตรงกับยา ต้องให้เภสัชกรยืนยัน',
+}
+/** because: of a scan. It lacks what does not stop the scan and is for the gates, which is said all the same. */
+export const whyNot = ({ cannotSellBecause }: SaleProduct, because: Place['because'] = []) => [...new Set([...cannotSellBecause, ...because])].map((each) => reasons[each]).join(' · ')
+
+const near: Record<Near, string> = { name: 'ชื่อต่างไปหนึ่งตัวอักษร', strength_differs: 'ความแรงไม่เท่ากัน', strength_unclear: 'ไม่ทราบว่าความแรงเท่ากันหรือไม่', other_layout: 'แปลงจากแป้นอีกภาษา' }
+export const nearWords = ({ nearBecause }: Hit) => `ไม่ใช่ผลตรง: ${nearBecause.map((each) => near[each]).join(' · ')}`
+
+export const refusals: Record<Refusal, string> = {
+  not_the_seller: 'บิลนี้เป็นของคนอื่น',
+  not_here: 'เครื่องนี้ไม่มีสินค้าหรือหน่วยนี้แล้ว',
+  no_such_line: 'บรรทัดนี้ไม่อยู่ในบิลแล้ว',
+  quantity_wrong: 'จำนวนต้องเป็นเลขเต็ม 1 ถึง 9,999',
+  discount_wrong: 'ราคาหรือส่วนลดนี้ใช้ไม่ได้',
+  lots_wrong: 'Lot ที่เลือกไม่ตรงกับจำนวน',
+  day_wrong: 'วันบนกล่องใช้ไม่ได้',
+  changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
+}
+
+/** What PricedLine and the line of a bill have in common. */
+type Priced = { totalSatang: number; priceSatang: number; per: ShopPrice['minQty']; from: string } | { totalSatang: null }
+export const amountOf = (satang: number | null | undefined) => (typeof satang === 'number' ? bahtOf(satang) : UNKNOWN)
+export function priceWords(priced: Priced, unit: string) {
+  if (priced.totalSatang === null) return `ราคาต่อ${unit}${UNKNOWN}`
+  const { priceSatang, per, from } = priced
+  return `${bahtOf(priceSatang)} ต่อ${per > 1 ? ` ${per.toLocaleString('en-US')} ` : ''}${unit}${from === 'quantity' ? ' (ราคาตามจำนวน)' : ''}`
+}

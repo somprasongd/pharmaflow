@@ -36,7 +36,7 @@ function casesOf(raw: unknown) {
     const lot = { productId: i + 1, quarantined: 0, toDestroy: 0 }
     return {
       line: {
-        productId: i + 1, product: { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true }, baseUnits: pack, picked: null, unitRetiredAt: null,
+        productId: i + 1, unitId: 1, product: { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true }, baseUnits: pack, picked: null, unitRetiredAt: null,
         cost: cost === undefined ? null : { satang: cost, baseUnits: 1 }, prices: [{ kind: 'retail', minQty: 1, satang: noPrice ? null : 10_000, isTotal: false, isCancelled: false, startsAt: 0 }],
       },
       lots: [{ ...lot, id: i * 4 + 1, expiresOn: inDays(90), sellable: stock, quarantined: held }, { ...lot, id: i * 4 + 2, expiresOn: inDays(-1), sellable: expired },

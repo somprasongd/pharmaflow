@@ -1,6 +1,6 @@
 // What a line costs when somebody set another price for it (docs/design/02-flows-rules.md section 2, step 2), and what may
 // not cost less at all. Whoever approves a discount changes nothing here: no approval comes in.
-import { isAsDrug, isWhole, priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type Source } from './line-price'
+import { isAsDrug, isWhole, type LineToPrice, type PricedLine, type ProductToPrice, type Source } from './line-price'
 
 export interface LineToCharge extends LineToPrice {
   /** For one of the unit, whatever the quantity is or becomes. null: nobody set one. */
@@ -27,8 +27,8 @@ export function noDiscount(product: ProductToPrice, isOpen: boolean | undefined)
   return product.isInfantFormula !== false && (product.kind ?? 'food') === 'food' ? 'infant_formula_unknown' : null
 }
 
-export function chargeLine(line: LineToCharge): ChargedLine {
-  const normal = priceLine(line)
+/** normal: what it costs among the other lines of its bill (bill-lines.ts). */
+export function chargeLine(line: LineToCharge, normal: PricedLine): ChargedLine {
   if (normal.totalSatang === null && normal.why === 'wrong_input') return { ...normal, normal }
   const { overrideSatang } = line
   if (overrideSatang === null) return normal.totalSatang === null ? { ...normal, normal } : { totalSatang: normal.totalSatang, from: normal.from, overrideSatang, discountSatang: 0, normal }
