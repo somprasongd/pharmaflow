@@ -368,6 +368,7 @@ func TestOnlyFixedText(t *testing.T) {
 			log.Listen(private), log.Listen("Madeup-Name:80"), log.Listen("127.0.0.1:Madeup"),
 			routes.Route("GET", "/api/customers/"+private), routes.Route(private, "/api/customers/:id"), routes.Route("GET", "/"+private), routes.Route("GET", private),
 			log.Status(812345678), {},
+			log.Page("812345678"), log.Page(private),
 			log.Job(private), log.Job("sale.sold " + private), log.Job("sale.sold\n0812345678"), log.Job("0812345678.sold"), log.Job("Madeup.sold"),
 		} {
 			text, lines := written(t, func() { log.Info(t.Context(), "started", a) })

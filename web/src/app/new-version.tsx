@@ -1,75 +1,93 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/ui/button'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import { isOtherVersion } from './page-version'
 
 const minute = 60_000
-/** In minutes: how often an open page asks for a new version. */
+/** In minutes: how often an open page asks for a new version, and how long "later" is. */
 const hour = 60
 
-/** Has the browser keep the program on this machine (src/sw.ts), and tells when there is a new version of it. */
-export function NewVersion() {
-  const [isTold, setTold] = useState(false)
+/**
+ * Has the browser keep the program on this machine (src/sw.ts), and tells above the page when there is a new version of it.
+ * The message has a place of its own: over the page it would hide a button, and at the bottom move the one that takes money.
+ */
+export function NewVersion({ children }: { children?: ReactNode }) {
+  const [isNew, setNew] = useState(false)
+  const [isOther, setOther] = useState(false)
+  /** How many times in a row the browser could not keep a version. */
+  const [failed, setFailed] = useState(0)
+  const [isLater, setLater] = useState(false)
+  const laterFor = useRef(0)
   const registration = useRef<ServiceWorkerRegistration>(undefined)
+  const askNow = useRef(() => {})
   /** Somebody pressed in this tab. The other tabs may hold unsaved work, and stay as they are. */
   const isMine = useRef(false)
+  const page = useRef<HTMLDivElement>(null)
+  const keepFocus = useFocusKept(page)
 
   useEffect(() => {
+    if (!import.meta.env.PROD) return
     // Browsers have it on HTTPS and localhost only. Elsewhere the program works as without it.
     const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
-    if (!import.meta.env.PROD || !workers) return
     const over = new AbortController()
     const { signal } = over
     let waited = 0
     let tries = 0
-    let hadOne = false
+    let wasOther = false
+    // Without one this page came from the server, and the first worker is no news, also when another tab started it.
+    let hadOne = !!workers?.controller
+    workers?.addEventListener('controllerchange', () => {
+      if (isMine.current) {
+        isMine.current = false
+        location.reload()
+      } else if (hadOne) setNew(true)
+      hadOne = true
+    }, { signal })
     const timer = setInterval(() => {
+      if (laterFor.current && !--laterFor.current) setLater(false)
+      const isOtherNow = isOtherVersion()
+      // The browser gets a minute to find and keep the version of the server.
+      setOther(isOtherNow && wasOther && !registration.current?.installing)
       // After a failure twice in a minute, then every hour: a full disk stays full.
-      if (++waited >= (tries === 1 || tries === 2 ? 1 : hour)) void ask(workers)
+      if (++waited >= (tries === 1 || tries === 2 ? 1 : hour) || (isOtherNow && !wasOther)) void ask()
+      wasOther = isOtherNow
     }, minute)
-    void ask(workers)
+    askNow.current = () => { void ask() }
+    void ask()
     return () => {
       over.abort()
       clearInterval(timer)
     }
 
-    async function ask(from: ServiceWorkerContainer) {
+    async function ask() {
       waited = 0
       const before = registration.current
       try {
         if (before?.active) return void await before.update()
-        const here = await from.register('/sw.js')
-        if (here !== before && !signal.aborted) follow(here, from)
+        const here = await workers?.register('/sw.js')
+        if (here && here !== before && !signal.aborted) follow(here)
       } catch {
         // The browser may refuse, or the server may be down. Then the version that is here stays.
         if (!before?.active) tries++
       }
     }
 
-    function follow(here: ServiceWorkerRegistration, from: ServiceWorkerContainer) {
-      // The browser gives another one when the first version could not be kept.
-      const isFirst = !registration.current
+    function follow(here: ServiceWorkerRegistration) {
       registration.current = here
-      const tell = () => { if (here.waiting && here.active) setTold(true) }
+      const tell = () => { if (here.waiting && here.active) setNew(true) }
       const watch = () => {
         const next = here.installing
         let isKept = false
         next?.addEventListener('statechange', () => {
           isKept ||= next.state !== 'redundant'
           tries = isKept ? 0 : tries + 1
+          setFailed(tries)
           tell()
         }, { signal })
       }
       here.addEventListener('updatefound', watch, { signal })
       watch()
       tell()
-      if (!isFirst) return
-      hadOne = !!here.active
-      from.addEventListener('controllerchange', () => {
-        if (isMine.current) {
-          isMine.current = false
-          location.reload()
-        } else if (hadOne) setTold(true)
-        hadOne = true
-      }, { signal })
     }
   }, [])
 
@@ -80,16 +98,30 @@ export function NewVersion() {
     isMine.current = true
     next.postMessage('take over', [])
   }
+  function later() {
+    keepFocus()
+    laterFor.current = hour
+    setLater(true)
+  }
 
-  if (!isTold) return null
+  const canChange = isNew || isOther
   return (
-    <div role="status" className="fixed inset-x-4 bottom-20 z-40 mx-auto flex max-w-[30rem] flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground shadow-lg md:right-4 md:bottom-4 md:left-auto">
-      <p className="font-display font-semibold">มีโปรแกรมรุ่นใหม่</p>
-      <p>กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น</p>
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={change}>เปลี่ยนรุ่น</Button>
-        <Button variant="outline" onClick={() => setTold(false)}>ไว้ก่อน</Button>
-      </div>
+    <div className="flex h-dvh flex-col">
+      {(canChange || failed > 1) && !isLater && (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-3 text-card-foreground">
+          <div className="min-w-60 flex-1">
+            <p className="font-display font-semibold">{isOther ? 'หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์' : isNew ? 'มีโปรแกรมรุ่นใหม่' : 'เก็บโปรแกรมรุ่นใหม่ลงเครื่องนี้ไม่สำเร็จ'}</p>
+            <p>{canChange
+              ? 'กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น'
+              : 'เครื่องนี้ยังใช้รุ่นเดิม และจะลองใหม่เองทุกชั่วโมง ดูว่าดิสก์ของเครื่องนี้เต็มหรือไม่'}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canChange ? <Button onClick={change}>เปลี่ยนรุ่น</Button> : <Button onClick={() => askNow.current()}>ลองใหม่</Button>}
+            <Button variant="outline" onClick={later}>ไว้ก่อน</Button>
+          </div>
+        </div>
+      )}
+      <div ref={page} tabIndex={-1} className="min-h-0 flex-1 overflow-auto -outline-offset-2">{children}</div>
     </div>
   )
 }

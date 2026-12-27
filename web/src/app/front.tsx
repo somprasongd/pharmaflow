@@ -6,7 +6,7 @@ import mark from '../../../assets/pharmaflow-mark-dark.svg'
 export function Front({ children }: { children: ReactNode }) {
   useEffect(() => { document.title = 'PharmaFlow' }, [])
   return (
-    <div className="grid min-h-dvh grid-rows-[auto_1fr] bg-background text-foreground min-[56.25rem]:grid-cols-2 min-[56.25rem]:grid-rows-1">
+    <div className="grid min-h-full grid-rows-[auto_1fr] bg-background text-foreground min-[56.25rem]:grid-cols-2 min-[56.25rem]:grid-rows-1">
       <div className="relative flex flex-col gap-3 overflow-hidden bg-bar p-4 text-bar-foreground min-[56.25rem]:justify-center min-[56.25rem]:gap-6 min-[56.25rem]:p-12">
         <img src={logo} alt="PharmaFlow" className="h-8.5 self-start min-[56.25rem]:h-12" />
         <p className="font-display text-amount font-semibold max-[56.25rem]:hidden">ร้านของคุณ ข้อมูลของคุณ</p>
