@@ -384,7 +384,7 @@ func TestUnitIsWhatThePersonSaw(t *testing.T) {
 		equal(t, what+", seen", fmt.Sprint(changes(state.UnitChanges), state.Version, err), "3 <nil>")
 		equal(t, what+", goes on", strings.HasPrefix(s.confirm(t, till, before, 3), "RC-"), true)
 		equal(t, what+", as it was seen", rows(t, pool, "select string_agg(qty_delta::text, ' ' order by id) from stock.stock_movement"), one.in)
-		run(t, pool, "truncate stock.stock_balance, stock.stock_movement, stock.lot_change, stock.lot")
+		run(t, pool, "truncate stock.stock_balance, stock.stock_movement, stock.lot_change, stock.lot cascade")
 	}
 
 	d := bought()
