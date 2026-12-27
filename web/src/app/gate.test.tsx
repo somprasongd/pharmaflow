@@ -102,6 +102,18 @@ test('SYS-03/S48 the menu has only the pages of this person', async () => {
   await expect.poll(() => [...document.querySelectorAll('nav[aria-label="Menu หลัก"] a')].map((each) => each.textContent)).toEqual(['Dashboard', 'งานค้าง', 'บิล', 'ลูกค้าและสมาชิก'])
 })
 
+test.each([[['price-on-receipt'], 'ราคาขายใหม่ เม็ด'], [['edit-prices', 'view-cost'], 'เสนอราคาขาย เม็ด']])('BUY-01/S103 who signs in with %s reads what becomes of a new price: %s', async (rights, label) => {
+  history.replaceState(null, '', '/stock/receive?draft=1')
+  const unit = { unitId: 1, unitName: 'เม็ด', unitFactor: 1, baseUnit: 'เม็ด' }
+  const none = { seen: '', unusual: [], unchecked: [], atConfirm: [] }
+  const line = { productId: 1, ...unit, qty: 1, freeQty: 0, unitPrice: null, lineTotal: 100, lineDiscount: 0, lotNo: null, madeOn: null, expiresOn: null }
+  replies['/api/goods-receipts/1'] = { status: 200, body: { id: 1, version: 1, status: 'draft', receiptNo: null, isMoneyHidden: false, warnings: { license: 'valid', isSupplierRetired: false, sameBills: [] }, unitChanges: [], checks: { bill: none, lines: [none] }, unitPrices: [{ productId: 1, unit, priceSatang: null }],
+    details: { supplierId: null, billNo: null, receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: 0, billTotal: null, lines: [line] } } }
+  replies['/api/me'] = is(me({ rights: ['receive-goods', ...rights] }))
+  await mount(<Program />)
+  await expect.poll(() => [...document.querySelectorAll('label')].map((each) => each.textContent).filter((each) => each?.includes('ราคาขาย'))).toEqual([label])
+})
+
 test('SYS-03/S49 another person finds nothing of the one before, and the same person keeps the work', async () => {
   replies['/api/secret'] = { status: 204 }
   await open(is(me()))

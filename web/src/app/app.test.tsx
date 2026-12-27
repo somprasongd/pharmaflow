@@ -212,6 +212,7 @@ const pagesOf: Record<Right, string[]> = {
   'classify-drugs': ['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
   'view-cost': ['บิล'],
   'receive-goods': ['รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
+  'price-on-receipt': [], // only on a page that receive-goods opens
   'adjust-stock': ['Lot และวันหมดอายุ'],
   'count-stock': ['อุณหภูมิ'],
   'pay-suppliers': ['ใบรับและเจ้าหนี้', 'ผู้ขาย'],

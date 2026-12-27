@@ -16,7 +16,7 @@ import { ReceiptList } from './receipt-list'
 import { ReceiptView } from './receipt-view'
 import { idIn, useReceipt } from './receipts-page'
 
-type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder'> & { title: string; /** What is remembered of a draft is for this one. */ shopId: number | undefined; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
+type ReceivePageProps = Pick<EditorProps, 'mayAdd' | 'adder' | 'maySetPrices'> & { title: string; /** What is remembered of a draft is for this one. */ shopId: number | undefined; search: string; onSearch: (search: string) => void; /** Shows a receipt that is confirmed. */ onConfirmed: (id: number) => void }
 
 /** Who opens it may receive goods. The draft that is open stands in the address. */
 export function ReceivePage({ title, search, shopId, onSearch, onConfirmed, ...rest }: ReceivePageProps) {

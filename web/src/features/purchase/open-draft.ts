@@ -1,4 +1,4 @@
-import type { FieldProblem, GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptState, GoodsReceiptUnitChange, Problem, ProductToSell } from '@/api/api.gen.schemas'
+import type { FieldProblem, GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptNewPrice, GoodsReceiptState, GoodsReceiptUnitChange, Problem, ProductToSell } from '@/api/api.gen.schemas'
 import { acceptGoodsReceiptLine, changeGoodsReceipt, confirmGoodsReceipt, getGoodsReceipt } from '@/api/purchase'
 import { inTime, resultOf, same } from '@/ui/answers'
 import { asSent, detailsOf, draftOf, type ReceiptDraft } from './receipt-draft'
@@ -184,13 +184,13 @@ export class OpenDraft {
     else await this.#refused(problem)
   })
 
-  /** 'unsure': nobody knows whether the goods came in. The same again confirms once. */
-  async confirm(sameBills: number[]): Promise<Confirmed> {
+  /** 'unsure': nobody knows whether the goods came in. The same again confirms once. seenPrices: only what the person was shown. */
+  async confirm(sameBills: number[], seenPrices?: GoodsReceiptNewPrice[]): Promise<Confirmed> {
     // Something came on the screen that is not in what would be confirmed.
     if (!this.isSaved) return {}
     let came: Confirmed = 'unsure'
     await this.#run(async () => {
-      const { isDone, isUnsure, problem } = await this.#ask(() => confirmGoodsReceipt(this.#id, { version: this.view.seen.version, sameBills }, { signal: inTime() }))
+      const { isDone, isUnsure, problem } = await this.#ask(() => confirmGoodsReceipt(this.#id, { version: this.view.seen.version, sameBills, seenPrices }, { signal: inTime() }))
       came = isDone ? 'done' : isUnsure ? 'unsure' : problem
       if (isDone) this.#show({ boxes: [] })
       if (isDone || isUnsure) return
@@ -259,7 +259,8 @@ export class OpenDraft {
   #took(state: GoodsReceiptState, details: GoodsReceiptDetails, sent: ReceiptDraft) {
     this.#sent = []
     const { draft } = this.view
-    this.#show({ ...this.#from({ ...this.view.seen, ...state, details }, sent), draft, savedAt: new Date().toISOString(), message: undefined })
+    // These two are not in the answer when there are none.
+    this.#show({ ...this.#from({ ...this.view.seen, unitPrices: undefined, stalePrices: undefined, ...state, details }, sent), draft, savedAt: new Date().toISOString(), message: undefined })
   }
 
   async #refused(problem: Refusal) {
