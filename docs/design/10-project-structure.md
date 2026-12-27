@@ -123,7 +123,7 @@ web/
    ├─ local/               ข้อมูลในเครื่อง คิวบิล ซิงก์ PIN ออฟไลน์
    ├─ device/              โปรแกรมช่วยพิมพ์ และวาดฉลากเป็นภาพ
    ├─ api/                 โค้ดที่ Orval สร้าง ห้ามแก้มือ
-   └─ sw.ts                service worker และการเปลี่ยนรุ่น
+   └─ sw.ts                service worker เก็บหน้าเว็บไว้เปิดตอนเซิร์ฟเวอร์ดับ build เป็น /sw.js · ข้อความบอกรุ่นใหม่อยู่ที่ app/new-version.tsx
 
 packages/rules/            ชื่อ @pharmaflow/rules · tsconfig.json และ .oxlintrc.json ของตัวเอง เข้มกว่าของ web
 └─ src/
@@ -288,4 +288,4 @@ packages/rules/            ชื่อ @pharmaflow/rules · tsconfig.json แ�
 **ยังไม่ได้พิสูจน์**
 
 - การรับบิลจากทุกรุ่นที่เคยแจก ใน spike ลองแค่ย้อนหนึ่งรุ่น
-- PWA และ Dexie ในโครงใหม่ ใช้แล้วเฉพาะใน spike
+- Dexie ในโครงใหม่ ใช้แล้วเฉพาะใน spike · service worker ใช้แล้ว แต่ยังไม่ได้ลองกับ Windows, Edge, Safari และ Firefox ([06](06-offline-printing.md) ข้อ 2) และยังติดตั้งเป็นแอปไม่ได้

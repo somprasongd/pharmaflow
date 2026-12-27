@@ -1,0 +1,116 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { click, mount } from '@/ui/testing'
+import { NewVersion } from './new-version'
+
+class Worker extends EventTarget {
+  state = 'installing'
+  said: unknown[] = []
+  postMessage(what: unknown) { this.said.push(what) }
+  becomes(state: string) { this.state = state; this.dispatchEvent(new Event('statechange')) }
+}
+class Registration extends EventTarget {
+  installing: Worker | null = null
+  waiting: Worker | null = null
+  active: Worker | null = null
+  update = vi.fn(async () => {})
+  /** A version that the browser found on the server and kept. */
+  async finds() {
+    const worker = this.installing = new Worker()
+    await act(async () => {
+      this.dispatchEvent(new Event('updatefound'))
+      this.installing = null
+      this.waiting = worker
+      worker.becomes('installed')
+    })
+    return worker
+  }
+}
+
+let here: Registration
+let workers: EventTarget & { register: ReturnType<typeof vi.fn> }
+const reload = vi.fn()
+beforeEach(() => {
+  reload.mockClear()
+  here = new Registration()
+  here.active = new Worker()
+  workers = Object.assign(new EventTarget(), { register: vi.fn(async () => here) })
+  vi.stubEnv('PROD', true)
+  vi.stubGlobal('navigator', { serviceWorker: workers })
+  vi.stubGlobal('location', { reload })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+
+const text = () => document.body.textContent
+const push = (name: string) => click([...document.querySelectorAll('button')].find((each) => each.textContent === name)!)
+const takesOver = () => act(async () => { workers.dispatchEvent(new Event('controllerchange')) })
+
+test('OFF-01/S7 a new version is told, and the tab where somebody presses loads it', async () => {
+  await mount(<NewVersion />)
+  expect(workers.register).toHaveBeenCalledWith('/sw.js')
+  expect(text()).toBe('')
+  const next = await here.finds()
+  expect(text()).toContain('มีโปรแกรมรุ่นใหม่')
+  expect([next.said, reload.mock.calls.length]).toEqual([[], 0])
+  await push('เปลี่ยนรุ่น')
+  expect([next.said, reload.mock.calls.length]).toEqual([['take over'], 0])
+  await takesOver()
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('OFF-01/S7 a version that was already waiting is told', async () => {
+  here.waiting = new Worker()
+  await mount(<NewVersion />)
+  expect(text()).toContain('มีโปรแกรมรุ่นใหม่')
+})
+
+test('OFF-01/S7 a tab where nobody pressed keeps its version, says so, and loads when somebody presses there', async () => {
+  await mount(<NewVersion />)
+  await takesOver()
+  expect(reload).not.toHaveBeenCalled()
+  expect(text()).toContain('มีโปรแกรมรุ่นใหม่')
+  await push('เปลี่ยนรุ่น')
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('OFF-01/S7 the first visit has no new version', async () => {
+  here.active = null
+  await mount(<NewVersion />)
+  await here.finds()
+  await takesOver()
+  expect([text(), reload.mock.calls.length]).toEqual(['', 0])
+  // From now on it is one as any other.
+  await takesOver()
+  expect(text()).toContain('มีโปรแกรมรุ่นใหม่')
+})
+
+test('OFF-01/S7 later means that nothing changes', async () => {
+  await mount(<NewVersion />)
+  const next = await here.finds()
+  await push('ไว้ก่อน')
+  expect([text(), next.said, reload.mock.calls.length]).toEqual(['', [], 0])
+})
+
+test('OFF-01/S9 an open page asks for a new version every hour, also after the server did not answer', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  await mount(<NewVersion />)
+  here.update.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await act(async () => { await vi.advanceTimersByTimeAsync(2 * 3600_000) })
+  expect(here.update).toHaveBeenCalledTimes(2)
+})
+
+test('OFF-01/S11 without a service worker, or when the browser refuses it, nothing is said and nothing fails', async () => {
+  vi.stubGlobal('navigator', {})
+  await mount(<NewVersion />)
+  vi.stubGlobal('navigator', { serviceWorker: workers })
+  workers.register.mockRejectedValueOnce(new DOMException('no', 'SecurityError'))
+  await mount(<NewVersion />)
+  expect(text()).toBe('')
+})
+
+test('OFF-01/S11 make dev starts none', async () => {
+  vi.stubEnv('PROD', false)
+  await mount(<NewVersion />)
+  expect(workers.register).not.toHaveBeenCalled()
+})
