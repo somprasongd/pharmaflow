@@ -115,6 +115,26 @@ describe('POS-02/S12 POS-02/S13 who gets no discount', () => {
     }
   })
 
+  test('POS-02/S19 no discount makes a drug free, and the most that is said can be given', () => {
+    for (const product of [...asDrug, { kind: 'cosmetic' }]) {
+      const isDrug = product.kind !== 'cosmetic'
+      for (const [a, b, c] of [[1, 1, 1], [1, 1, 9], [2, 3, 1], [1, 100, 7], [5, 5, 5]]) {
+        const lines = [a, b, c].map((satang, i) => line({ prices: [price({ satang: satang! })], product: { ...sure, ...(i === 2 ? { kind: 'cosmetic' } : product) } as LineInBill['product'] }))
+        const less = (discount: BillToPrice['discount']) => priceBill(bill({ lines, discount, drugBillDiscount: true }))
+        const [total, most] = [a! + b! + c!, a! + b! + c! - (isDrug ? 2 : 0)]
+        for (let satang = 1; satang <= most; satang++) {
+          const is = less({ satang })
+          const left = is.lines.map((l) => l.totalSatang! - l.shareSatang!)
+          expect([is.totalSatang, left.reduce((x, y) => x + y), left.every((l, i) => l >= (isDrug && i < 2 ? 1 : 0))], `${JSON.stringify(product)} ${a} ${b} ${c} less ${satang}: ${left}`).toEqual([total - satang, total - satang, true])
+        }
+        expect(less({ satang: most + 1 })).toMatchObject({ totalSatang: null, why: 'discount_too_large', mostSatang: most })
+        expect(less({ share: 10_000 })).toMatchObject(isDrug ? { why: 'discount_too_large', mostSatang: most } : { totalSatang: 0 })
+      }
+    }
+    const one = line({ prices: [price({ satang: 1 })], product: { ...sure, kind: 'drug' } })
+    expect(priceBill(bill({ lines: [one], discount: { satang: 1 }, drugBillDiscount: true }))).toMatchObject({ totalSatang: null, mostSatang: 0 })
+  })
+
   test('POS-02/S13 formula for infants, and what may be', () => {
     const all = { drugItemDiscount: true, drugBillDiscount: true, drugBulkPrice: true, ceiling: 'unlimited' }
     for (const kind of ['food', 'drug', null, 'other']) expect([lower({ kind, isInfantFormula: true }, all), share({ kind, isInfantFormula: true }, all)]).toEqual(['refused: infant_formula', '10000 retail, no share: infant_formula'])

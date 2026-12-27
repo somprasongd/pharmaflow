@@ -13,6 +13,7 @@
     "ลูกอม": { "kind": "food", "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false, "retail": 100 },
     "ของยังไม่ตั้งราคา": { "kind": "household", "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false },
     "ยา": { "kind": "drug", "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false, "retail": 10000 },
+    "ยาราคาหนึ่งสตางค์": { "kind": "drug", "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false, "retail": 1 },
     "ยายังไม่ตั้งราคา": { "kind": "drug", "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false },
     "ยังไม่ระบุประเภท": { "kind": null, "isInfantFormula": false, "needsPharmacist": false, "namedLikeDrug": false, "retail": 10000 },
     "รอเภสัชกร": { "kind": "food", "isInfantFormula": false, "needsPharmacist": true, "namedLikeDrug": false, "retail": 10000 },
@@ -53,6 +54,11 @@
     { "name": "POS-02/S14 บรรทัดเดียวเกิน แต่ทั้งบิลไม่เกิน", "lines": [{ "product": "สบู่", "quantity": 1, "override": 8500 }, { "product": "สบู่", "quantity": 1 }], "discount": { "satang": 1 }, "ceiling": 1000, "want": ["8500 override of 10000 retail, less 0", "10000 retail, less 1", "18499, ask line 1"] },
     { "name": "POS-02/S14 แต่ละบรรทัดไม่เกิน แต่รวมส่วนลดท้ายบิลแล้วเกิน", "lines": [{ "product": "สบู่", "quantity": 1, "override": 9000 }], "discount": { "satang": 1 }, "ceiling": 1000, "want": ["9000 override of 10000 retail, less 1", "8999, ask bill"] },
     { "name": "POS-02/S14 ไม่รู้เพดาน", "lines": [{ "product": "สบู่", "quantity": 1 }], "discount": { "satang": 1 }, "want": ["10000 retail, less 1", "9999, ask bill"] },
-    { "name": "POS-02/S14 ราคายาไม่นับเป็นของที่ลดได้", "lines": [{ "product": "ยา", "quantity": 9 }, { "product": "สบู่", "quantity": 1 }], "discount": { "satang": 1001 }, "ceiling": 1000, "open": ["drug_item_discount"], "want": ["90000 retail, no share: drug", "10000 retail, less 1001", "98999, ask bill"] }
+    { "name": "POS-02/S14 ราคายาไม่นับเป็นของที่ลดได้", "lines": [{ "product": "ยา", "quantity": 9 }, { "product": "สบู่", "quantity": 1 }], "discount": { "satang": 1001 }, "ceiling": 1000, "open": ["drug_item_discount"], "want": ["90000 retail, no share: drug", "10000 retail, less 1001", "98999, ask bill"] },
+    { "name": "POS-02/S19 ลดยาเต็มราคาไม่ได้", "lines": [{ "product": "ยา", "quantity": 1 }], "discount": { "satang": 10000 }, "ceiling": "unlimited", "open": ["drug_bill_discount"], "want": ["10000 retail", "at most 9999"] },
+    { "name": "POS-02/S19 ลดยาเท่าที่บอกว่ามากสุด", "lines": [{ "product": "ยา", "quantity": 1 }], "discount": { "satang": 9999 }, "ceiling": "unlimited", "open": ["drug_bill_discount"], "want": ["10000 retail, less 9999", "1"] },
+    { "name": "POS-02/S19 ลดร้อยละ 100 ของบิลที่มียา", "lines": [{ "product": "ยา", "quantity": 1 }, { "product": "สบู่", "quantity": 1 }], "discount": { "share": 10000 }, "ceiling": "unlimited", "open": ["drug_bill_discount"], "want": ["10000 retail", "10000 retail", "at most 19999"] },
+    { "name": "POS-02/S19 ลดมากสุดของบิลที่มียา ของอื่นเหลือ 0 ได้", "lines": [{ "product": "ยา", "quantity": 1 }, { "product": "สบู่", "quantity": 1 }], "discount": { "satang": 19999 }, "ceiling": "unlimited", "open": ["drug_bill_discount"], "want": ["10000 retail, less 9999", "10000 retail, less 10000", "1"] },
+    { "name": "POS-02/S19 เศษสตางค์ไม่ทำให้ยาราคาน้อยเหลือ 0", "lines": [{ "product": "ยาราคาหนึ่งสตางค์", "quantity": 1 }, { "product": "ลูกอม", "quantity": 1 }], "discount": { "satang": 100 }, "ceiling": "unlimited", "open": ["drug_bill_discount"], "want": ["1 retail, less 0", "100 retail, less 100", "1"] }
   ]
 }

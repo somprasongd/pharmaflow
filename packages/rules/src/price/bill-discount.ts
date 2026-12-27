@@ -1,6 +1,6 @@
 // What a bill costs: its lines, the discount at the end of it shared among them, and whether somebody has to approve what
 // the seller gave (docs/design/02-flows-rules.md section 2, steps 2 and 5). Nothing here goes through a fraction.
-import { isObject, isWhole } from './line-price'
+import { isAsDrug, isObject, isWhole } from './line-price'
 import { chargeLine, noDiscount, type ChargedLine, type LineToCharge, type NoDiscount } from './line-override'
 
 type OfTheBill = 'isMember' | 'at' | 'drugBulkPrice' | 'drugItemDiscount'
@@ -52,23 +52,35 @@ export function priceBill(bill: BillToPrice): PricedBill {
 
   const why = bill.lines.map((line) => noDiscount(line.product, drugBillDiscount))
   const values = amounts.map((amount, i) => (why[i] ? 0n : amount))
-  const most = sum(values)
+  // A drug for nothing counts as a gift, which no topic or approval allows (section 12): a satang of it stays.
+  const limits = values.map((value, i) => (value && isAsDrug(bill.lines[i]!.product) ? value - 1n : value))
+  const most = sum(limits)
   // A share is rounded down, so that it is never more than the seller said or may give.
-  const off = !discount ? 0n : 'share' in discount ? (most * BigInt(discount.share)) / BigInt(whole) : BigInt(discount.satang)
+  const off = !discount ? 0n : 'share' in discount ? (sum(values) * BigInt(discount.share)) / BigInt(whole) : BigInt(discount.satang)
   if (off > most || (most === 0n && isAsked(discount))) return { totalSatang: null, why: 'discount_too_large', mostSatang: Number(most), lines }
 
-  const shares = share(off, values)
+  const shares = share(off, values, limits)
   const all = lines.map((l, i): BillLine => (isAsked(discount) ? { ...l, shareSatang: why[i] ? null : Number(shares[i]), noShare: why[i] ?? null } : l))
   return { totalSatang: Number(total - off), ask: toApprove(all, off, bill.ceiling), lines: all }
 }
 
-/** By value, and exactly off together. The satang that are left go to the largest rests, of two that are the same to the first. */
-function share(off: bigint, values: bigint[]): bigint[] {
-  const most = sum(values) || 1n
-  const shares = values.map((value) => (off * value) / most)
-  const byRest = values.map((value, i) => ({ i, rest: (off * value) % most })).toSorted((a, b) => (a.rest === b.rest ? 0 : a.rest < b.rest ? 1 : -1))
-  const lucky = new Set(byRest.slice(0, Number(off - sum(shares))).map(({ i }) => i))
-  return shares.map((one, i) => (lucky.has(i) ? one + 1n : one))
+/**
+ * By value, and exactly off together. The satang that are left go to the largest rests, of two that are the same to the
+ * first, and past a line that is at its limit. off is never more than the limits together.
+ */
+function share(off: bigint, values: bigint[], limits: bigint[]): bigint[] {
+  const all = sum(values) || 1n
+  const shares = values.map((value) => (off * value) / all)
+  const byRest = values.map((value, i) => ({ i, rest: (off * value) % all })).toSorted((a, b) => (a.rest === b.rest ? 0 : a.rest < b.rest ? 1 : -1))
+  let left = off - sum(shares)
+  while (left > 0n) {
+    for (const { i } of byRest) {
+      if (left === 0n || shares[i]! >= limits[i]!) continue
+      shares[i]! += 1n
+      left -= 1n
+    }
+  }
+  return shares
 }
 
 function toApprove(lines: BillLine[], off: bigint, ceiling: BillToPrice['ceiling']): Ask[] {
