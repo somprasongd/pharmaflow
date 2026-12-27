@@ -1,0 +1,225 @@
+package sale
+
+import (
+	"cmp"
+	"math/big"
+	"slices"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/platform/money"
+)
+
+const wholeShare = 10_000 // shares are in hundredths of a percent
+
+// atSale is what the server knows of the time of a sale, and does not ask the device. One entry for each unit, so it takes
+// as many queries for one line as for a thousand.
+type atSale struct {
+	units                        map[int64]catalog.ToPrice
+	isMember                     bool
+	drugBulk, drugItem, drugBill bool   // which discounts for drugs the shop opened: org.DrugBulkPrice, DrugItemDiscount and DrugBillDiscount
+	ceiling                      *int32 // the largest share that the seller gives without approval, in hundredths of a percent. nil: not known, which counts as 0
+	noCeiling                    bool
+}
+
+// pricedBill is what a bill costs, whatever the device said about that.
+type pricedBill struct {
+	lines []pricedLine
+	total *int64 // nil: not known, and why says why
+	why   string
+	most  int64 // the largest discount that it can have, when why is tooLarge
+	asks  []ask
+}
+
+type pricedLine struct {
+	normal  catalog.LinePrice // without the price that somebody set
+	total   *int64            // before the discount of the bill. nil: not known, and why says why
+	why     string
+	because string // which product gets no discount, when why is noLess
+	from    string
+	less    *int64 // what the other price takes off. nil: not known, because normal is not
+	share   *int64 // its part of the discount of the bill. nil: it has none
+	noShare string // why not, although the bill has a discount
+}
+
+// ask is what somebody with the right to do so has to approve.
+type ask struct {
+	line int // from 1. 0: the discounts of the whole bill
+	why  string
+}
+
+// These are the words of packages/rules too.
+const (
+	fromOverride = "override"
+
+	lineUnknown = "line"               // a line has no total, and says why
+	tooLarge    = "discount_too_large" // more than what may cost less
+	noLess      = "no_discount"        // the price is lower, and this product gets no discount
+
+	isFormula  = "infant_formula"
+	isDrug     = "drug"
+	mayFormula = "infant_formula_unknown"
+
+	normalUnknown = "normal_unknown"
+	overCeiling   = "over_ceiling"
+)
+
+// priceBill prices the lines, shares the discount of the bill among them, and says what somebody has to approve, as
+// packages/rules/src/price does on the terminal (docs/design/02-flows-rules.md section 2, steps 1, 2 and 5). Of b it reads
+// only what was sold, what the seller gave, and in which order. test/cases/bill-discount.json holds for both.
+func priceBill(b Bill, is atSale) (out pricedBill) {
+	if !isRight(b.Discount, is.ceiling) {
+		return pricedBill{why: catalog.WrongInput}
+	}
+	bought := make([]catalog.Bought, len(b.Lines))
+	for i, l := range b.Lines {
+		bought[i] = catalog.Bought{Unit: l.Unit, Quantity: l.Qty}
+	}
+	for i, normal := range catalog.PriceLines(is.units, bought, is.isMember, is.drugBulk) {
+		out.lines = append(out.lines, charge(b.Lines[i], normal, is))
+	}
+	if slices.ContainsFunc(out.lines, func(l pricedLine) bool { return l.total == nil }) {
+		out.why = lineUnknown
+		return out
+	}
+
+	var total, value, most int64
+	values, limits, why := make([]int64, len(out.lines)), make([]int64, len(out.lines)), make([]string, len(out.lines))
+	for i, l := range out.lines {
+		if total += *l.total; total > money.Most {
+			out.why = catalog.WrongInput
+			return out
+		}
+		u := is.units[b.Lines[i].Unit]
+		if why[i] = noDiscount(u, is.drugBill); why[i] != "" {
+			continue
+		}
+		values[i], limits[i] = *l.total, *l.total
+		if u.AsDrug() { // for nothing it counts as a gift, which no topic or approval allows (section 12): a satang of it stays
+			limits[i]--
+		}
+		value, most = value+values[i], most+limits[i]
+	}
+	off, isAsked := int64(0), false
+	if d := b.Discount; d != nil && d.Share != nil { // rounded down, so that it is never more than the seller said or may give
+		off, _, _ = money.Part(value, int64(*d.Share), wholeShare)
+		isAsked = *d.Share > 0
+	} else if d != nil {
+		off, isAsked = *d.Satang, *d.Satang > 0
+	}
+	if off > most || most == 0 && isAsked {
+		out.why, out.most = tooLarge, most
+		return out
+	}
+	if isAsked {
+		for i, share := range shareOut(off, value, values, limits) {
+			if out.lines[i].noShare = why[i]; why[i] == "" {
+				out.lines[i].share = &share
+			}
+		}
+	}
+	out.total, out.asks = new(total-off), toApprove(out.lines, off, value, values, is)
+	return out
+}
+
+func isRight(d *Discount, ceiling *int32) bool {
+	isShare := func(n int32) bool { return n >= 0 && n <= wholeShare }
+	if ceiling != nil && !isShare(*ceiling) {
+		return false
+	}
+	return d == nil || d.Satang == nil && d.Share != nil && isShare(*d.Share) || d.Share == nil && d.Satang != nil && *d.Satang >= 0 && *d.Satang <= money.Most
+}
+
+// noDiscount says why a product gets no discount from the seller. isOpen: the shop opened this one for drugs. Formula for
+// infants is food, and so may be what has no kind yet.
+func noDiscount(u catalog.ToPrice, isOpen bool) string {
+	switch {
+	case u.InfantFormula != nil && *u.InfantFormula:
+		return isFormula
+	case u.AsDrug() && !isOpen:
+		return isDrug
+	case u.InfantFormula == nil && (u.Kind == nil || *u.Kind == "food"):
+		return mayFormula
+	}
+	return ""
+}
+
+// charge uses the price that somebody set for a line, if there is one, in place of the normal one.
+func charge(l Line, normal catalog.LinePrice, is atSale) pricedLine {
+	out := pricedLine{normal: normal, total: normal.Total, why: normal.Why, from: normal.From}
+	if normal.Why == catalog.WrongInput || l.Override == nil {
+		if normal.Total != nil {
+			out.less = new(int64)
+		}
+		return out
+	}
+	if *l.Override < 1 { // a shop cannot set a price of 0 either
+		return pricedLine{normal: normal, why: catalog.WrongInput}
+	}
+	total, _, ok := money.Part(*l.Override, int64(l.Qty), 1)
+	if !ok {
+		return pricedLine{normal: normal, why: catalog.WrongInput}
+	}
+	out = pricedLine{normal: normal, total: &total, from: fromOverride}
+	if normal.Total != nil {
+		out.less = new(max(0, *normal.Total-total))
+	}
+	if out.less == nil || *out.less > 0 { // without a normal price nobody can tell that this is not less
+		if because := noDiscount(is.units[l.Unit], is.drugItem); because != "" {
+			return pricedLine{normal: normal, why: noLess, because: because}
+		}
+	}
+	return out
+}
+
+// shareOut shares off by value, exactly. The satang that are left go to the largest rests, of two that are the same to the
+// first, and past a line that is at its limit. off is never more than the limits together, and all is the values together.
+func shareOut(off, all int64, values, limits []int64) []int64 {
+	shares, rests, byRest, left := make([]int64, len(values)), make([]int64, len(values)), make([]int, len(values)), off
+	for i, value := range values {
+		shares[i], rests[i], _ = money.Part(off, value, max(1, all))
+		left, byRest[i] = left-shares[i], i
+	}
+	slices.SortStableFunc(byRest, func(a, b int) int { return cmp.Compare(rests[b], rests[a]) })
+	for left > 0 {
+		for _, i := range byRest {
+			if left > 0 && shares[i] < limits[i] {
+				shares[i]++
+				left--
+			}
+		}
+	}
+	return shares
+}
+
+// toApprove says what is over the ceiling. What a line gets of off counts here before it is rounded, or a discount of just
+// the ceiling would be over it where the satang that are left go. So everything is times all, which is the values together.
+func toApprove(lines []pricedLine, off, all int64, values []int64, is atSale) (asks []ask) {
+	times := func(a, b int64) *big.Int { return new(big.Int).Mul(big.NewInt(a), big.NewInt(b)) }
+	isOver := func(less, normal *big.Int) bool {
+		most := int64(0)
+		if is.ceiling != nil {
+			most = int64(*is.ceiling)
+		}
+		return !is.noCeiling && new(big.Int).Mul(less, big.NewInt(wholeShare)).Cmp(new(big.Int).Mul(normal, big.NewInt(most))) > 0
+	}
+	all = max(1, all)
+	// Only what costs less counts for the whole bill: neither a higher price nor a drug at its full price makes room.
+	less, normal := new(big.Int), new(big.Int)
+	for i, l := range lines {
+		if l.less == nil {
+			asks = append(asks, ask{i + 1, normalUnknown})
+			continue
+		}
+		lower, of := times(*l.less, all), times(*l.normal.Total, all)
+		if lower.Add(lower, times(off, values[i])); isOver(lower, of) { // so it is when the other price alone is over
+			asks = append(asks, ask{i + 1, overCeiling})
+		}
+		if less.Add(less, lower); lower.Sign() > 0 {
+			normal.Add(normal, of)
+		}
+	}
+	if isOver(less, normal) {
+		asks = append(asks, ask{0, overCeiling})
+	}
+	return asks
+}
