@@ -36,7 +36,7 @@ export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].ma
 export const drug = thing(10, 'Demo Drug A (สมมติ)', { product: { ...goods[0]!.product, kind: 'drug', legalClass: 'dangerous', hasIngredient: true } })
 export const withDrug = (first = 100) => setOf([...goods, drug], [...setOf().lots, lot(101, 10, { sellable: first }), lot(102, 10, { expiresOn: '2099-06-30' })])
 export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
-/** For this page only: everybody has the PIN 246810 here, and with 000000 it cannot be checked. */
+/** Of this page alone. Everybody has the PIN 246810 here, 111111 starts a pause, and 000000 cannot be checked. */
 export const demoPin: CheckPin = async (_, pin) => {
   await new Promise((done) => setTimeout(done, 600))
   return pin === '000000' ? 'cannot' : pin === '246810' ? 'right' : pin === '111111' ? { pausedSeconds: 30 } : 'wrong'
