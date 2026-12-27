@@ -1,5 +1,6 @@
 import type { ShopPrice } from '@pharmaflow/rules'
-import type { Refusal } from '@/local/cart'
+import type { Cleared, Refusal } from '@/local/cart'
+import type { Change } from '@/local/cart-check'
 import type { Hit, Near, Place, SaleProduct } from '@/local/products'
 import { bahtOf } from '@/ui/money'
 import { dosageForms } from '@/ui/product-words'
@@ -35,6 +36,12 @@ export const refusals: Record<Refusal, string> = {
   changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
 }
 
+/** What came from a scanner may be as long as a page. */
+export const cut = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
+
+const cleared: Record<Cleared['what'], string> = { given: 'ราคาหรือส่วนลดของบรรทัด', picked: 'Lot ที่เลือกไว้', newLotExpiresOn: 'วันหมดอายุบนกล่อง', discount: 'ส่วนลดท้ายบิล' }
+export const clearedWords = (all: readonly Cleared[]) => `ถูกล้างเพราะตะกร้าเปลี่ยน: ${all.map(({ what }) => cleared[what]).join(' · ')}`
+
 /** What PricedLine and the line of a bill have in common. */
 type Priced = { totalSatang: number; priceSatang: number; per: ShopPrice['minQty']; from: string } | { totalSatang: null }
 export const amountOf = (satang: number | null | undefined) => (typeof satang === 'number' ? bahtOf(satang) : UNKNOWN)
@@ -46,3 +53,15 @@ export function priceWords(priced: Priced, unit: string) {
 
 /** A code that this page does not know says nothing to whoever sells. */
 export const formOf = ({ dosageForm }: Pick<SaleProduct, 'dosageForm'>) => `รูปแบบยา ${dosageForms.find(([code]) => code === dosageForm)?.[1] ?? UNKNOWN}`
+
+/** In short, at the line. All of it is in the panel before payment. */
+export function changeWords(change: Change): string {
+  switch (change.what) {
+    case 'gone': return 'ไม่มีในเครื่องแล้ว ต้องเอาออกจากบิล'
+    case 'price': return `ราคาปกติของบรรทัดเปลี่ยนจาก ${amountOf(change.from.totalSatang)} เป็น ${amountOf(change.to.totalSatang)}`
+    case 'unit': return `${change.field === 'name' ? 'ชื่อหน่วย' : 'จำนวนต่อหน่วย'}เปลี่ยนจาก ${change.from} เป็น ${change.to}`
+    case 'lots': return change.to.lines ? `Lot ที่จะตัด${UNKNOWN}วันหมดอายุ` : change.to.why === 'short' ? 'ของที่ขายได้น้อยลงกว่าตอนที่ใส่' : 'อ่านข้อมูล Lot ไม่ได้'
+    case 'given': return 'มีราคาหรือส่วนลดที่คนอื่นให้ไว้'
+    default: return 'ข้อมูลหรือกติกาของสินค้านี้เปลี่ยน'
+  }
+}

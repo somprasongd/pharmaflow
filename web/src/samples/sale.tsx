@@ -2,9 +2,13 @@ import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
-import type { SaleInput } from '@/features/sale/use-sale'
+import type { SaleInput, ToPay } from '@/features/sale/use-sale'
 import type { CheckPin } from '@/local/approve'
+import { openBills } from '@/local/open-bill'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { bahtOf } from '@/ui/money'
 
 // The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products.
 
@@ -50,9 +54,35 @@ export const clock: SaleInput['clock'] = { now: () => ({ at: Date.UTC(2026, 11, 
 
 const many = (count: number) => Array.from({ length: Math.max(0, count - goods.length) }, (_, i) => thing(i + 100, `Demo Item ${i + 100} (สมมติ)`, { genericName: `fakecillin ${i % 50}`, nameTh: `ของสมมติ ${i + 100}` }))
 
+/** As if the server sent it while a bill is open: 1 costs more and nearly none is left, and 3 is suspended. */
+const later = (set: SaleSet): SaleSet => ({
+  ...set, lots: set.lots.map((each) => (each.productId === 1 ? { ...each, sellable: 1 } : each)),
+  products: set.products.map((each) => (each.id === 1 ? thing(1, each.tradeName, {}, [price(5_000)]) : each.id === 3 ? { ...each, cannotSellBecause: ['suspended'] } : each)),
+})
+
+/** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
 export function SaleSample({ count }: { count: number }) {
-  const [set] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...rest], [...first.lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
-  return <main className="h-dvh"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={people[0]!} clock={clock} billId="demo-bill" staffName={staffName} /></main>
+  const [bills] = useState(openBills)
+  const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)
+  const [n, setN] = useState(1)
+  const [isOpen, setOpen] = useState(false)
+  const [paying, setPaying] = useState<{ bill: ToPay; done: () => void }>()
+  const leave = () => { paying?.done(); setPaying(undefined) }
+  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...rest], [...first.lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  return (
+    <main className="flex h-dvh flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-2 text-sm">
+        {person ? <>ตัวอย่าง · {staffName(person.id)} · บิล {n}
+          <Button size="sm" variant="outline" onClick={() => setPerson(null)}>ล็อกจอ</Button>
+          <Button size="sm" variant="outline" onClick={() => setSet(later)}>ข้อมูลชุดใหม่</Button>
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
+        </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson(each)}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
+      </div>
+      {person && <div className="min-h-0 flex-1"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></div>}
+      {isOpen && <ConfirmDialog title="กล่องสมมติ" description="ยิงขณะกล่องนี้เปิดอยู่ ของต้องไม่เข้าบิล" confirm="ปิดกล่อง" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />}
+      {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave() }} onCancel={leave} />}
+    </main>
+  )
 }
 
 /** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1, and from what is kept of it. The people are made up. */

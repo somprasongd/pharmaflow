@@ -1,0 +1,292 @@
+// @vitest-environment happy-dom
+import { act, type ComponentProps } from 'react'
+import { expect, test, vi } from 'vitest'
+import type { Cart } from '@/local/cart'
+import { openBills } from '@/local/open-bill'
+import type { ProductInShop } from '@/local/sale-data'
+import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, setOf, shop, staffName, thing } from '@/samples/sale'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { Sheet, SheetContent } from '@/ui/sheet'
+import { choose, click, find, mount, press, scan } from '@/ui/testing'
+import { SalePage } from './sale-page'
+
+// Every name, price and number is made up (samples/sale.tsx). 1 costs 45.00 for one.
+type Props = ComponentProps<typeof SalePage>
+type OnPay = NonNullable<Props['onPay']>
+const page = (more: Partial<Props> = {}) => <SalePage set={setOf()} shop={shop} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} {...more} />
+const text = () => document.body.textContent
+const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name) || each.getAttribute('aria-label') === name)!
+const wait = (ms = 300) => act(async () => { await new Promise((done) => setTimeout(done, ms)) })
+const lines = () => [...document.querySelectorAll('ul[aria-label=ตะกร้า] > li')].map((li) => li.textContent)
+const quantities = () => [...document.querySelectorAll<HTMLInputElement>('ul[aria-label=ตะกร้า] input')].map((each) => each.value)
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const search = () => find<HTMLInputElement>('[role=combobox]')
+const look = async (typed: string) => { await choose(search(), typed); await wait(120); return find('[role=combobox]').closest('section')!.textContent }
+const told = () => text().split('ยังไม่ได้ใส่สินค้าที่ยิง').length - 1
+const twice = (it: HTMLElement) => act(async () => { it.click(); it.click() })
+
+/** A page to pay on that stays open until the test says so. */
+function paying() {
+  const ends: ((how?: Error) => void)[] = []
+  const onPay = vi.fn<OnPay>(() => new Promise((done, fail) => { ends.push((why) => (why ? fail(why) : done())) }))
+  return { onPay, paid: () => onPay.mock.calls.map(([{ checked }]) => checked.checked.priced?.totalSatang), end: (why?: Error) => act(async () => ends.at(-1)!(why)) }
+}
+const midnight = Date.UTC(2026, 11, 24, 17)
+/** A clock that the page does not hear of until it looks. */
+function going() {
+  let now = clock.now()
+  return { clock: { now: () => now }, to: (at: number) => { now = { at, today: at < midnight ? '2026-12-24' : '2026-12-25' } } }
+}
+/** 1 costs 45.00, and 50.00 and then 55.00 from one and two hours after the clock of the tests. Its first lot is good until that night. */
+const dearer = (first = 4_500) => setOf([thing(1, goods[0]!.tradeName, {}, [price(first), ...[5_000, 5_500].map((satang, i) => price(satang, { startsAt: clock.now().at + (i + 1) * 3_600_000 }))])], [lot(1, 1, { expiresOn: '2026-12-24' }), lot(2, 1)])
+
+test('POS-01/S28 new data while a bill is open changes nothing unsaid', async () => {
+  const { onPay, paid } = paying()
+  const show = await mount(page({ onPay }))
+  for (const id of [1, 8, 3]) await scan(codeOf(id))
+  const { lots } = setOf()
+  const changed = [thing(1, goods[0]!.tradeName, {}, [price(5_000)]), { ...goods[2]!, cannotSellBecause: ['suspended'] }, goods[7]!]
+  await show(page({ onPay, set: setOf(changed, [lots[0]!, lot(8, 8, { sellable: 0 })]) }))
+  expect([quantities(), total()]).toEqual([['1', '1', '1'], '140.00'])
+  for (const [i, words] of ['ราคาปกติของบรรทัดเปลี่ยนจาก 45.00 เป็น 50.00', 'ของที่ขายได้น้อยลง', 'ระงับขาย'].entries()) expect(lines()[i]).toContain(words)
+  expect(text()).toContain('ข้อมูลเปลี่ยนระหว่างขาย')
+  await show(page({ onPay, set: setOf([goods[0]!]) }))
+  expect(lines()[2]).toMatch(/Demo Gamma \(สมมติ\) 500 mg.*แผง.*ไม่มีในเครื่องแล้ว/)
+  await click(button('ไปรับเงิน'))
+  expect(panel()).toContain('Demo Gamma (สมมติ) 500 mg · แผง')
+  expect(paid()).toEqual([])
+})
+test('POS-01/S28 what was short, then enough, and is short again has to be accepted again', async () => {
+  const { onPay, paid } = paying()
+  const withLeft = (sellable: number) => page({ onPay, set: setOf([goods[0]!], [lot(1, 1, { sellable })]) })
+  const show = await mount(withLeft(5))
+  await scan(codeOf(1))
+  for (const times of [1, 2]) {
+    await show(withLeft(0))
+    await click(button('ไปรับเงิน'))
+    expect(panel(), `${times}`).toContain('ของที่มีเดิม พอ · ตอนนี้ ขาด 1 แผง')
+    await wait()
+    await click(button('รับทราบ'))
+    await press('Escape')
+    await show(withLeft(5))
+  }
+  expect(paid()).toEqual([])
+})
+
+test('POS-01/S33 what can be paid goes on once, as it is at the press, and comes back with the bill', async () => {
+  const [{ onPay, paid, end }, { clock: now, to }] = [paying(), going()]
+  const show = await mount(page({ onPay, clock: now }))
+  await scan(codeOf(1))
+  to(clock.now().at + 60_000)
+  await twice(button('ไปรับเงิน'))
+  expect([paid(), panel()]).toEqual([[4_500], ''])
+  const [{ around, checked }] = onPay.mock.calls[0]!
+  expect([around.at, around.lots.map(({ id }) => id), checked.mayPay, checked.cart.id, checked.cart.lines.length]).toEqual([clock.now().at + 60_000, [1], true, 'bill-1', 1])
+  await click(button('ไปรับเงิน'))
+  expect(paid()).toHaveLength(1)
+  await end()
+  await scan(codeOf(1))
+  await click(button('ไปรับเงิน'))
+  await end(new Error('made up'))
+  expect([paid(), quantities(), text().includes('เปิดหน้ารับเงินไม่สำเร็จ')]).toEqual([[4_500, 9_000], ['2'], true])
+  await show(page({ onPay, clock: now, billId: 'bill-2' }))
+  expect([quantities(), total()]).toEqual([[], '0.00'])
+  await scan(codeOf(1))
+  await click(button('ไปรับเงิน'))
+  expect(onPay.mock.calls.at(-1)![0].checked.bill.id).toBe('bill-2')
+})
+test.each([['a price', 3_600_000, 'เดิม 45.00 · ตอนนี้ 50.00'], ['the lot', midnight - clock.now().at, '']])('POS-01/S33 %s that changed since the page looked opens the panel instead', async (_, later, words) => {
+  const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
+  await mount(page({ onPay, clock: now, set: words ? dearer() : { ...dearer(), products: [goods[0]!] } }))
+  await scan(codeOf(1))
+  to(clock.now().at + later)
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel().includes('ตรวจก่อนรับเงิน'), panel().includes(words)]).toEqual([[], true, true])
+})
+test('POS-01/S33 what cannot be paid opens the panel, and without a page to pay on the button only checks', async () => {
+  const { onPay, paid } = paying()
+  const show = await mount(page({ onPay, shop: { ...shop, isShiftOpen: false }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }))
+  await scan(codeOf(1))
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel().includes('ยังไม่เปิดรอบขาย')]).toEqual([[], true])
+  await press('Escape')
+  await show(page())
+  expect(button('ไปรับเงิน')).toBeUndefined()
+  await click(button('ตรวจก่อนรับเงิน'))
+  expect(panel()).toContain('จึงยังขายบิลนี้ไม่ได้')
+})
+
+test('POS-01/S34 the panel checks again at its press, and what differs from the screen does not go on', async () => {
+  const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
+  await mount(page({ onPay, clock: now, set: dearer() }))
+  await scan(codeOf(1))
+  for (const [hours, was, is] of [[1, '50.00', '55.00'], [2, '55.00', '55.00']] as const) {
+    to(clock.now().at + hours * 3_600_000)
+    if (hours === 1) await click(button('ไปรับเงิน'))
+    await wait()
+    if (button('ดูผลใหม่')) await click(button('ดูผลใหม่'))
+    await wait()
+    await click(button('รับทราบ'))
+    await wait()
+    // Another price, and then another lot of the same amount.
+    to(hours === 1 ? clock.now().at + 2 * 3_600_000 : midnight)
+    await click(button(`ไปรับเงิน ${was}`))
+    expect([paid(), panel().includes('ผลเปลี่ยนไปแล้ว')], was).toEqual([[], true])
+    await click(button('ดูผลใหม่'))
+    await wait()
+    expect(panel()).toContain(is)
+  }
+  await twice(button('ไปรับเงิน 55.00'))
+  expect([paid(), panel()]).toEqual([[5_500], ''])
+})
+
+test('POS-01/S35 a scan while anything is open over the page is not in the bill, presses nothing, and is told', async () => {
+  const [pressed, closed] = [vi.fn(), vi.fn()]
+  const { onPay, end } = paying()
+  const show = await mount(page({ onPay }))
+  await scan(codeOf(1))
+  const over = async (places: (() => HTMLElement)[]) => {
+    for (const place of places) {
+      const before = told()
+      const it = place()
+      await act(async () => it.focus())
+      await scan(codeOf(3))
+      expect([quantities(), told(), document.activeElement === it]).toEqual([['1'], before + 1, true])
+    }
+  }
+  await show(<>{page({ onPay })}<ConfirmDialog title="กล่องสมมติ" confirm="ยืนยัน" onConfirm={pressed} onCancel={closed}><input aria-label="ช่องสมมติ" defaultValue="12" /></ConfirmDialog></>)
+  await over([() => find('[aria-label=ช่องสมมติ]'), () => button('ยืนยัน'), () => find('[role=dialog]')])
+  expect(find<HTMLInputElement>('[aria-label=ช่องสมมติ]').value).toBe('12')
+  await show(<>{page({ onPay })}<Sheet open><SheetContent aria-label="Menu"><button type="button" onClick={pressed}>ปิด Menu</button></SheetContent></Sheet></>)
+  await over([() => button('ปิด Menu')])
+  await show(page({ onPay }))
+  await click(button('ไปรับเงิน'))
+  await over([() => button('เพิ่ม Demo Alpha (สมมติ) 500 mg')])
+  // A scanner that is as slow as a person, before the focus is in what was opened.
+  await choose(search(), codeOf(3))
+  await act(async () => { search().focus(); search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  expect([quantities(), search().value]).toEqual([['1'], ''])
+  expect([pressed.mock.calls.length, closed.mock.calls.length]).toEqual([0, 0])
+  await end()
+  await scan(codeOf(3))
+  expect(quantities()).toEqual(['1', '1'])
+})
+
+/** Sells something, locks the screen, changes the bill as nobody can on this page yet, and opens the page again. */
+async function lockedWith(change: (cart: Cart) => Partial<Cart>, more: Partial<Props> = {}, codes = [codeOf(1), codeOf(1)]) {
+  const bills = openBills()
+  const show = await mount(page({ bills, ...more }))
+  for (const code of codes) await scan(code)
+  await show(null)
+  const { cart, names } = bills.of(setOf()) as { cart: Cart; names: Map<number, string> }
+  bills.keep(setOf(), { cart: { ...cart, ...change(cart) }, names })
+  await show(page({ bills, ...more }))
+  return { bills, show: (its: Partial<Props> | null) => show(its && page({ bills, ...more, ...its })) }
+}
+const by = { by: 1, okBy: 1 }
+
+test('POS-01/S36 what somebody gave and that went with a change is told until it is closed', async () => {
+  await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { off: 100 }, ...by }, picked: [{ lotId: 1, quantity: 2 }], newLotExpiresOn: '2027-01-31' }], discount: { how: { satang: 100 }, ...by } }))
+  await click(button('เพิ่ม Demo Alpha (สมมติ) 500 mg'))
+  const title = 'ถูกล้างเพราะตะกร้าเปลี่ยน: Lot ที่เลือกไว้ · ราคาหรือส่วนลดของบรรทัด · วันหมดอายุบนกล่อง'
+  expect(text()).toContain(`${title}Demo Alpha (สมมติ) 500 mg`)
+  await click(button('ลด Demo Alpha (สมมติ) 500 mg'))
+  await scan(codeOf(3))
+  expect(text()).toContain('ถูกล้างเพราะตะกร้าเปลี่ยน: ส่วนลดท้ายบิล')
+  await click(button(`ปิดข้อความ ${title}`))
+  expect(text()).not.toContain('Lot ที่เลือกไว้')
+})
+
+test('POS-01/S37 a line says why it cannot be paid, and lots that are wrong are not called short', async () => {
+  const unsure = { ...drug, cannotSellBecause: ['kind_unknown', 'not_confirmed'], product: { ...drug.product, kind: null, legalClass: null, needsPharmacist: true } }
+  const show = await mount(page({ set: setOf([goods[0]!, unsure]) }))
+  await scan(codeOf(10))
+  await scan(codeOf(1))
+  expect(lines()[0]).toContain('ยังรับเงินไม่ได้: ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด · รอเภสัชกรยืนยัน')
+  expect(lines()[1]).not.toContain('ยังรับเงินไม่ได้')
+  await show(page({ set: setOf([{ ...goods[0]!, cannotSellBecause: ['suspended'] }, unsure], [lot(1, 1, { sellable: -1 })]) }))
+  expect(lines()[1]).toContain('ยังรับเงินไม่ได้: ระงับขายในสาขานี้')
+  expect(lines()[1]).not.toMatch(/ของไม่พอ|ขาด/)
+  await show(page({ set: setOf([goods[0]!, unsure], [lot(1, 1, { sellable: -1 }), lot(9, 10)]) }))
+  expect(lines()[1]).toContain('ข้อมูล Lot ผิดไม่ทราบว่าของพอหรือไม่ · Lot เลขในระบบ 1')
+  expect(lines()[1]).not.toMatch(/ของไม่พอ|ขาด|น้อยลง/)
+  const found = await look('alpha')
+  expect([found.includes('ขายได้ ไม่ทราบ'), /หมด(?!อายุ)/.test(found)]).toEqual([true, false])
+})
+
+test('POS-01/S38 the search says that a product is suspended, and what could not be read', async () => {
+  const show = await mount(page())
+  expect(await look('delta')).toContain('ขายไม่ได้: Demo Delta (สมมติ) 500 mg · ระงับขายในสาขานี้ · รอเภสัชกรยืนยัน')
+  expect([text().includes('ไม่มี "delta"'), document.querySelectorAll('[role=option]').length]).toEqual([false, 0])
+  for (const broken of [{ ...goods[2]!, product: null }, { ...goods[2]!, units: null }, null] as unknown as ProductInShop[]) {
+    await show(page({ set: setOf([goods[0]!, broken]) }))
+    expect(await look('gamma')).toContain('มีสินค้า 1 ตัวที่อ่านไม่ได้')
+    await choose(search(), '')
+    await scan(codeOf(3))
+    expect(text()).toContain('มีสินค้า 1 ตัวที่อ่านไม่ได้ จึงไม่ทราบว่าร้านมีเลขนี้หรือไม่')
+    expect(text()).not.toContain('ไม่มีเลขนี้ในสินค้าของร้าน')
+    await click(document.querySelector<HTMLElement>('[aria-label^="ปิดข้อความ"]')!)
+  }
+  await scan(codeOf(1))
+  expect(quantities()).toEqual(['1'])
+})
+test('POS-01/S38 a choice counts with the data of the press, and a long code is cut', async () => {
+  const show = await mount(page())
+  const choice = 'ใส่ 1 Demo Twin One (สมมติ)'
+  await scan(codeOf(99))
+  await show(page({ set: setOf(goods.map((each) => (each.id === 6 ? { ...each, cannotSellBecause: ['suspended'] } : each))) }))
+  await click(button(choice))
+  expect([quantities(), text().includes('ยังไม่ได้ใส่ Demo Twin One (สมมติ) 500 mg (แผง)ระงับขายในสาขานี้')]).toEqual([[], true])
+  await show(page())
+  await scan(codeOf(99))
+  await show(page({ set: setOf(goods.slice(0, 5)) }))
+  await click(button(choice))
+  expect([quantities(), text().includes('ไม่ได้อยู่กับสินค้านี้แล้ว')]).toEqual([[], true])
+  await scan('9'.repeat(300))
+  expect(text()).toContain(`ไม่พบ Barcode ${'9'.repeat(40)}…`)
+  expect(text()).not.toContain('9'.repeat(41))
+})
+
+test('POS-01/S39 a locked screen has no page, and whoever sold goes on with the bill', async () => {
+  const bills = openBills()
+  const show = await mount(page({ bills, shop: pharmacy, checkPin: demoPin }))
+  await scan(codeOf(1))
+  await scan('9'.repeat(8))
+  await show(null)
+  expect(text()).toBe('')
+  await show(page({ bills, billId: 'bill-2' }))
+  expect([quantities(), total(), text().includes('ไม่พบ Barcode')]).toEqual([['1'], '45.00', false])
+  await click(button('เพิ่ม Demo Alpha (สมมติ) 500 mg'))
+  expect([quantities(), (bills.of(setOf()) as { cart: Cart }).cart.id]).toEqual([['2'], 'bill-1'])
+  await click(button('เอา Demo Alpha (สมมติ) 500 mg ออก'))
+  expect(bills.of(setOf())).toBeNull()
+})
+test('POS-01/S39 somebody else has to take the bill over first, also what was given in it', async () => {
+  const { onPay, paid } = paying()
+  const { show } = await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), { onPay })
+  await show(null)
+  await show({ person: people[1]! })
+  expect(text()).toContain('บิลนี้เป็นของ คนขายสมมติ')
+  await scan(codeOf(3))
+  await click(button('ไปรับเงิน'))
+  expect([quantities(), paid(), panel().includes('รับช่วงบิลก่อน')]).toEqual([['2'], [], true])
+  await press('Escape')
+  await click(button('รับช่วงบิลนี้มาขายต่อ'))
+  await scan(codeOf(3))
+  expect([quantities(), text().includes('บิลนี้เป็นของ คนขายสมมติ')]).toEqual([['2', '1'], false])
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel().includes('คนขายสมมติ เป็นคนให้')]).toEqual([[], true])
+})
+test('POS-01/S39 a bill of another shop or device is not used, and one that cannot be read is told', async () => {
+  const { bills, show } = await lockedWith(() => ({}))
+  for (const other of [{ shopId: 2 }, { deviceId: 2 }]) {
+    expect(bills.of({ ...setOf(), ...other })).toBeNull()
+  }
+  await show(null)
+  await show({ set: { ...setOf(), deviceId: 2 } })
+  expect(quantities()).toEqual([])
+  await show(null)
+  await lockedWith(() => ({ nextKey: 0 }))
+  expect([quantities(), text().includes('เปิดบิลที่ค้างไว้ไม่ได้')]).toEqual([[], true])
+})

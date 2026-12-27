@@ -172,28 +172,30 @@ function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: 
 /** For the search and for the cart, both without another conversion. */
 export interface ProductOnDay extends SaleProduct, ProductForSale { units: readonly UnitInShop[]; cost: null }
 
-/** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. */
+/** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
+ *  cannot be read is not there, and all others are. */
 export function onDay({ settings, products, lots }: Pick<SaleSet, 'settings' | 'products' | 'lots'>, today: string) {
   const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift } = settings
   const its = new Map<number, LotInShop[]>()
-  for (const l of lots) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
+  for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
     today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
-    products: new Map(products.map((p): [number, ProductOnDay] => {
+    products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
+      try { product(p) } catch { return [] }
       const isKnown = p.cannotSellBecause.every(isReason) && (p.product.kind === null || Object.hasOwn(kinds, p.product.kind))
       const why: SaleProduct['cannotSellBecause'] = [...p.cannotSellBecause.filter(isReason), ...(isKnown ? [] : ['needs_update' as const])]
       const isForSale = !why.some(isRefused)
       // The rules stop a kind that they do not know, and count it as one that may be a drug.
       const toSell = { ...p.product, kind: p.product.kind as ProductToSell['kind'], isForSale }
-      return [p.id, { ...p, cannotSellBecause: why, product: toSell, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]
+      return [[p.id, { ...p, cannotSellBecause: why, product: toSell, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]]
     })),
   }
 }
 
-/** null: not known, as no lots are sent for what is not for sale. The rule of the sale says what has expired. */
+/** null: not known, as no lots are sent for what is not for sale, or as one of them is wrong. The rule of the sale says what has expired. */
 function stockOn(today: string, productId: number, lots: readonly LotInShop[] | null): SaleProduct['stock'] {
   const taken = lots && takeLots({ today, lots, lines: [{ productId, quantity: most, picked: null }] })
-  if (!taken || taken.lines || taken.why !== 'short') return null
+  if (!taken || taken.lines || taken.why !== 'short' || taken.wrongLots.length) return null
   const { missing, expired, keptApart } = taken.short[0]!
   return { sellable: most - missing, expired, keptApart }
 }

@@ -8,7 +8,7 @@ import { Button, IconButton } from '@/ui/button'
 import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
-import { SalePage } from './sale-page'
+import { SalePage, type SalePageProps } from './sale-page'
 import { notesOf, timeOf, whyNothing, type Told } from './till-words'
 import type { SaleInput } from './use-sale'
 
@@ -38,13 +38,16 @@ function useSaleData(shopId: number) {
 }
 
 const lostBill = 'บิลที่ขายค้างอยู่เริ่มใหม่'
-type TillPageProps = Pick<SaleInput, 'person' | 'billId' | 'staffName'> & { /** Of whoever is signed in. */ shopId: number }
+type TillPageProps = Pick<SalePageProps, 'person' | 'billId' | 'staffName' | 'bills' | 'onPay'> & { /** Of whoever is signed in. */ shopId: number }
 
 /** The page to sell on, with the data that this device keeps. As high as what it is in. */
 export function TillPage(props: TillPageProps) {
   // To ask at once is to begin anew, which is offered only while there is no set, and so no bill.
   const [round, ask] = useReducer((n: number) => n + 1, 0)
   const [gone, setGone] = useState(0)
+  // Told as gone, so it may not come back. When the screen is locked this page goes too, and the bill stays.
+  const { bills } = props
+  useEffect(() => { if (gone) bills?.clear() }, [gone, bills])
   return (
     <div className="flex h-full min-h-0 flex-col">
       {gone > 0 && (
