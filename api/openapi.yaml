@@ -1619,7 +1619,7 @@ paths:
         signed in. What the bill says is no reason to refuse it.
       parameters:
         - { name: event, in: query, required: true, schema: { type: string }, description: "The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent" }
-        - { name: series, in: query, schema: { type: string }, description: "The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one is recorded, and people have to look at it" }
+        - { name: series, in: query, schema: { type: string }, description: "The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one, or of another series than the last one that this device got, is recorded, and people have to look at it" }
         - { name: seq, in: query, required: true, schema: { type: string }, description: "The number in order of the bill in its series: 1 for the first, and 1 more for each after it" }
       requestBody:
         required: true

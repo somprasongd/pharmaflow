@@ -118,6 +118,7 @@ const (
 	SeriesMissing  = "series_missing"  // the device does not say of which series the bill is
 	SeriesUnknown  = "series_unknown"  // this device has no such series, or the server forgot it when it was restored
 	SeriesOther    = "series_other"    // the number of the bill is not of the series that the device says
+	SeriesReplaced = "series_replaced" // the device got another series after this one, before the bill came
 	SoldBackwards  = "sold_backwards"  // the device says that it sold this before the bill with the number before it in the series, or after the next one
 	// SoldBeforeSeries: the device says that it sold this before the server gave it the series. Also of what waited while the server was
 	// restored and forgot the series.

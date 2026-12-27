@@ -50,6 +50,7 @@ insert into sale.sale_sent (series, device_seq, event_id, why, body) values (sql
 -- Whether the device used its number in order for something else, and all of what
 -- came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 -- order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
+-- is_series_replaced: the device got another series after this one. Their ids are in that order, because LockDevice comes first.
 with near as not materialized (
   select t.device_seq, b.sold_at from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
   where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and b.id <> sqlc.arg(sale)
@@ -58,6 +59,8 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
   (select n.sold_at from near n where n.device_seq > sqlc.narg(seq)::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
   exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text)::timestamptz as series_given,
+  exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
+    where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text) as is_series_replaced,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 

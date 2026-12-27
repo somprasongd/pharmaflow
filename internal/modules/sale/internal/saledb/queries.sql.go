@@ -407,6 +407,8 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
   (select n.sold_at from near n where n.device_seq > $5::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
   exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text)::timestamptz as series_given,
+  exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
+    where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text) as is_series_replaced,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = $1::bigint and s.id = $4
 `
@@ -420,18 +422,20 @@ type SentBeforeParams struct {
 }
 
 type SentBeforeRow struct {
-	CreatedAt   pgtype.Timestamptz
-	SoldAt      pgtype.Timestamptz
-	SoldBefore  pgtype.Timestamptz
-	SoldAfter   pgtype.Timestamptz
-	IsSeqUsed   bool
-	SeriesGiven pgtype.Timestamptz
-	First       []byte
+	CreatedAt        pgtype.Timestamptz
+	SoldAt           pgtype.Timestamptz
+	SoldBefore       pgtype.Timestamptz
+	SoldAfter        pgtype.Timestamptz
+	IsSeqUsed        bool
+	SeriesGiven      pgtype.Timestamptz
+	IsSeriesReplaced bool
+	First            []byte
 }
 
 // Whether the device used its number in order for something else, and all of what
 // came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 // order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
+// is_series_replaced: the device got another series after this one. Their ids are in that order, because LockDevice comes first.
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
 		arg.Shop,
@@ -448,6 +452,7 @@ func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBef
 		&i.SoldAfter,
 		&i.IsSeqUsed,
 		&i.SeriesGiven,
+		&i.IsSeriesReplaced,
 		&i.First,
 	)
 	return i, err

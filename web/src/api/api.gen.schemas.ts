@@ -2883,7 +2883,7 @@ export type ListPriceProposalsParams = {
 export type SendBillParams = {
   /** The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent */
   event: string;
-  /** The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one is recorded, and people have to look at it */
+  /** The series of the bill's number, as getBillSeries gave it to the store that made the bill. seq counts within it. A bill without one, or of another series than the last one that this device got, is recorded, and people have to look at it */
   series?: string;
   /** The number in order of the bill in its series: 1 for the first, and 1 more for each after it */
   seq: string;
