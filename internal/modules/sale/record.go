@@ -1,0 +1,202 @@
+package sale
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+const (
+	longestNumber = 100             // of a bill. The database has the same limit
+	fastClock     = 5 * time.Minute // a device may be ahead of the server by so much and nobody has to look
+)
+
+// Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
+// event is the event_id that the device gave the bill. An error is never about what the bill says: the caller has to try
+// again, and must not tell the device that the bill was refused. Locks: the device, the products, and then the stock.
+func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill) (Recorded, error) {
+	content, err := json.Marshal(b)
+	if err != nil {
+		return Recorded{}, err
+	}
+	q, shop, device, id := saledb.New(tx), tx.Actor().Shop, tx.Actor().Device, pgtype.UUID{Bytes: event, Valid: true}
+	if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: shop, Device: device}); err != nil {
+		return Recorded{}, err
+	}
+	now, no := time.Now(), []rune(*text(&b.No))
+	at, isMoment := moment(time.RFC3339, b.SoldAt)
+	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: b.Seller, Total: b.Total,
+		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
+		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
+	if db.NoRow(err) {
+		return again(ctx, tx, id, content)
+	} else if err != nil {
+		return Recorded{}, err
+	}
+
+	bill, checks := added.ID, saledb.AddChecksParams{Sale: added.ID}
+	add := func(is bool, line int64, why string) { // line 0: the whole bill
+		if is {
+			checks.Lines, checks.Whys = append(checks.Lines, line), append(checks.Whys, why)
+		}
+	}
+	add(len(no) == 0 || len(no) > longestNumber, 0, NumberWrong)
+	add(added.IsNumberUsed && len(no) > 0, 0, NumberUsed)
+	add(!isMoment || at.After(now.Add(fastClock)), 0, SoldAtWrong)
+	add(b.Seller == nil, 0, SellerUnknown)
+	add(b.Total == nil, 0, TotalUnknown)
+	add(b.Cash == nil || b.Cash.Amount == nil, 0, NotPaid)
+	add(len(b.Lines) == 0, 0, NoLines)
+	if b.Cash != nil {
+		if err := q.AddCash(ctx, saledb.AddCashParams{Sale: bill, Amount: b.Cash.Amount, Tendered: b.Cash.Tendered, Change: b.Cash.Change}); err != nil {
+			return Recorded{}, err
+		}
+	}
+
+	products := []int64{}
+	for _, l := range b.Lines {
+		products = append(products, l.Product)
+	}
+	units, err := catalog.KeepUnits(ctx, tx, products)
+	if err != nil {
+		return Recorded{}, err
+	}
+	goods, lines := []stock.Sale{}, []int64{} // of each of the goods
+	for i, l := range b.Lines {
+		one := saledb.AddLineParams{Sale: bill, Position: int32(i + 1), Name: *text(&l.Name), UnitName: *text(&l.UnitName), Factor: l.Factor, Qty: l.Qty, Total: l.Total, Discount: l.Discount}
+		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }) {
+			one.Product = &l.Product
+		}
+		if base := int64(l.Qty) * int64(l.Factor); l.Qty > 0 && base > 0 && base <= math.MaxInt32 {
+			one.QtyBase = new(int32(base))
+		}
+		line, err := q.AddLine(ctx, one)
+		if err != nil {
+			return Recorded{}, err
+		}
+		add(one.Product == nil, line, ProductUnknown)
+		add(one.Product != nil && !slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product && u.ID == l.Unit && u.Factor == l.Factor }), line, UnitOther)
+		add(one.QtyBase == nil, line, QtyWrong)
+		add(l.Total == nil, line, TotalUnknown)
+		if _, isDay := moment(time.DateOnly, *cmp.Or(l.OnBox, new(""))); l.OnBox != nil && !isDay {
+			add(true, line, OnBoxWrong)
+			l.OnBox = nil
+		}
+		if one.Product != nil && one.QtyBase != nil {
+			picked, isRight := fit(l.Picked, *one.QtyBase)
+			add(!isRight, line, PickedWrong)
+			goods, lines = append(goods, stock.Sale{Ref: fmt.Sprintf("sale.sale_line:%d", line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
+		}
+	}
+	if !isMoment || at.After(now) { // a day that is still to come would make good lots look expired
+		at = now
+	}
+	taken, err := s.stock.Take(ctx, tx, at, goods)
+	if err != nil {
+		return Recorded{}, err
+	}
+	for i, t := range taken {
+		for _, lot := range t.Lots {
+			if err := q.AddLineLot(ctx, saledb.AddLineLotParams{Line: lines[i], Lot: lot.Lot, Qty: lot.Qty, UnitCost: lot.Cost}); err != nil {
+				return Recorded{}, err
+			}
+			add(lot.Look != "", lines[i], string(lot.Look))
+		}
+		for _, lacks := range t.Backorders {
+			add(true, lines[i], string(lacks.Why))
+		}
+	}
+	if err := q.AddChecks(ctx, checks); err != nil {
+		return Recorded{}, err
+	}
+	return read(ctx, tx, bill)
+}
+
+// again answers for an event that this shop has already, and keeps what came now when it is not the same bill.
+func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte) (Recorded, error) {
+	q := saledb.New(tx)
+	was, err := q.FindBill(ctx, saledb.FindBillParams{Shop: tx.Actor().Shop, Event: event})
+	if err != nil {
+		return Recorded{}, err
+	}
+	var first, now Bill // as this program reads them, which may know more fields than the one that kept the first
+	if err := errors.Join(json.Unmarshal(was.Content, &first), json.Unmarshal(content, &now)); err != nil {
+		return Recorded{}, err
+	}
+	isOther := !reflect.DeepEqual(first, now)
+	if isOther {
+		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content}); err != nil {
+			return Recorded{}, err
+		}
+	}
+	out, err := read(ctx, tx, was.ID)
+	out.IsOther = isOther
+	return out, err
+}
+
+func read(ctx context.Context, r db.Reader, bill int64) (Recorded, error) {
+	q, out := saledb.New(r), Recorded{ID: bill}
+	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: r.Actor().Shop, Sale: bill})
+	if err != nil {
+		return out, err
+	}
+	for _, cost := range costs {
+		if out.Costs = append(out.Costs, &cost); cost == "" {
+			out.Costs[len(out.Costs)-1] = nil
+		}
+	}
+	checks, err := q.ListChecks(ctx, saledb.ListChecksParams{Shop: r.Actor().Shop, Sale: bill})
+	for _, c := range checks {
+		out.Checks = append(out.Checks, Check(c))
+	}
+	return out, err
+}
+
+// fit gives the stock lots that make up qty, whatever the seller typed, and only lots that the seller named: which one a
+// customer got matters when it is recalled. The last one gets what is missing, and if it has too few that is a backorder of
+// that lot. Not right: they do not make up qty, or a lot comes twice.
+func fit(picked []Picked, qty int32) (all []stock.Picked, isRight bool) {
+	isRight = true
+	for i, p := range picked {
+		some := max(0, min(p.Qty, qty))
+		if i == len(picked)-1 {
+			some = qty
+		}
+		at := slices.IndexFunc(all, func(one stock.Picked) bool { return one.Lot == p.Lot })
+		isRight = isRight && some == p.Qty && some > 0 && at < 0
+		if qty -= some; at >= 0 {
+			all[at].Qty += some
+		} else if some > 0 {
+			all = append(all, stock.Picked{Lot: p.Lot, Qty: some})
+		}
+	}
+	return all, isRight
+}
+
+// moment reads a time or a day of a device. The years are those that the stock takes for a lot, so not a Buddhist one.
+func moment(layout, said string) (time.Time, bool) {
+	at, err := time.Parse(layout, said)
+	return at, err == nil && at.Year() >= 2000 && at.Year() < 2400
+}
+
+// text is what a column can hold: PostgreSQL refuses two things that a text of Go may have. The content has all of it.
+func text(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	return new(strings.ToValidUTF8(strings.ReplaceAll(*s, "\x00", ""), "\uFFFD"))
+}
