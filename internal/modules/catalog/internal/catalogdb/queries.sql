@@ -251,10 +251,15 @@ insert into catalog.product_price (product_unit_id, price_type, min_qty, price_s
 values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price_satang), sqlc.arg(is_total), sqlc.arg(is_cancelled), sqlc.arg(starts_at), sqlc.arg(by)::bigint);
 
 -- name: PricedUnits :many
--- What the price of these units goes by, besides the prices. is_retired: at that time. is_changed: somebody saved the
--- product since, and nobody kept what it was.
-select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, (p.updated_at > sqlc.arg(at)::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= sqlc.arg(at)::timestamptz)::boolean as is_retired
-from catalog.product_unit u join catalog.product p on p.id = u.product_id where u.id = any (sqlc.arg(units)::bigint[]);
+-- What the price of these units goes by, besides the prices, and why this shop cannot sell them. is_retired: at that time.
+-- is_changed: somebody saved the product since, and nobody kept what it was. is_shop_changed: the same of what this shop
+-- does with it. The documents say nothing about selling the classes that are not named here.
+select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, coalesce(s.updated_at > sqlc.arg(at)::timestamptz, false)::boolean as is_shop_changed,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)
+    || case when p.legal_class not in ('general', 'dangerous', 'special') then array['class_without_rule'] end)::text[] as cannot_sell, (p.updated_at > sqlc.arg(at)::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= sqlc.arg(at)::timestamptz)::boolean as is_retired
+from catalog.product_unit u join catalog.product p on p.id = u.product_id
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and s.created_at <= sqlc.arg(at)::timestamptz
+where u.id = any (sqlc.arg(units)::bigint[]);
 
 -- name: KeepProducts :exec
 -- Until the transaction ends nobody changes these, and so nobody renames their base unit: who does takes LockProduct first.

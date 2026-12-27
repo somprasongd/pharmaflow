@@ -15,8 +15,10 @@ type ToPrice struct {
 	NamedLikeDrug   bool
 	InfantFormula   *bool // nil: nobody said, which is not no. No product says it yet
 	IsRetired       bool
-	IsChanged       bool    // somebody saved the product after that time, so the three first may have been others. No price here goes by it
-	Prices          []Price // those that hold then, of each kind the smallest MinQty first
+	IsChanged       bool     // somebody saved the product after that time, so the three first may have been others. No price here goes by it
+	IsShopChanged   bool     // the same of whether this shop sells it. Prices do not go by that
+	CannotSell      []string // why nobody may sell it, whatever it costs: the reasons of catalog.cannot_sell, and class_without_rule
+	Prices          []Price  // those that hold then, of each kind the smallest MinQty first
 }
 
 // Price is one that the shop set. A retail price for more than one is the price by quantity.
