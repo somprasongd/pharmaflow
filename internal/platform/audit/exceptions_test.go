@@ -18,6 +18,7 @@ var untraced = map[string]string{
 	"stock.lot: insert":                          "the row itself says who and when, and the document that it came with does too. Every later change leaves an entry (STK-02/S2)",
 	"stock.lot_change: insert":                   "the row itself says who, when, why and what was there before. The change of stock.lot that it makes leaves an entry (STK-11/S11)",
 	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
+	"stock.backorder: insert update delete":      "the row itself says who, when and why, the server may only add, and stock.stock_movement keeps what filled it (BUY-04/S2, S4)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
 	"purchase.supplier_change: insert":    "the row itself says who and when. Only purchase.keep_old_supplier writes it, with every change of what it holds (BUY-03/S16)",

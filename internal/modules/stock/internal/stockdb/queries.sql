@@ -4,10 +4,11 @@
 select pg_advisory_xact_lock(hashtextextended('stock.product ' || sqlc.arg(shop)::bigint || ' ' || p.id, 0)) from unnest(sqlc.arg(products)::bigint[]) p (id);
 
 -- name: MovedBefore :many
--- What these lines of documents have moved already, in the order in which it was written.
-select m.ref, m.type, m.lot_id, m.status, m.qty_delta, l.product_id
+-- What these lines of documents have moved already, in the order in which it was written, without what filled a backorder
+-- later. An empty text: the cost is not known, or there is nothing to look at.
+select m.ref, m.type, m.lot_id, m.status, m.qty_delta, l.product_id, m.in_hand, coalesce(m.look, '')::text as look, coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
-where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) order by m.id;
+where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.backorder_id is null order by m.id;
 
 -- name: AddLot :one
 -- line_cost is for all of qty. Six decimals of a satang give it back exactly for up to a million.
@@ -19,15 +20,41 @@ returning id;
 insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, reason, created_by)
 values (sqlc.arg(lot), sqlc.arg(status), sqlc.arg(delta), sqlc.arg(type), sqlc.arg(ref), sqlc.narg(reason), sqlc.narg(by));
 
+-- name: AddSale :exec
+insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, in_hand, look, backorder_id, filled_by, created_by)
+values (sqlc.arg(lot), 'sellable', -sqlc.arg(qty)::integer, 'sale', sqlc.arg(ref), sqlc.arg(in_hand), sqlc.narg(look), sqlc.narg(backorder), sqlc.narg(filled_by), sqlc.narg(by));
+
+-- name: AddBackorder :one
+insert into stock.backorder (ref, product_id, qty, why, claimed_lot, box_expires_on, sold_at, created_by)
+values (sqlc.arg(ref), sqlc.arg(product), sqlc.arg(qty), sqlc.arg(why), sqlc.narg(claimed), sqlc.narg(on_box)::text::date, sqlc.arg(sold_at), sqlc.narg(by)) returning id;
+
+-- name: BackordersOf :many
+-- What these lines of bills lacked when they came, in the order in which it was written.
+select b.id, b.ref, b.product_id, b.qty, b.why, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box
+from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) order by b.id;
+
+-- name: ReadBackorder :many
+-- A backorder, once for each movement that filled some of it. filled 0: nothing did yet.
+select b.ref, b.product_id, b.qty, b.sold_at, coalesce(m.filled_by, '')::text as filled_by, coalesce(m.lot_id, 0)::bigint as lot_id, coalesce(-m.qty_delta, 0)::integer as filled,
+  coalesce(m.look, '')::text as look, coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost
+from stock.backorder b left join stock.stock_movement m on m.shop_id = b.shop_id and m.backorder_id = b.id left join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where b.shop_id = sqlc.arg(shop)::bigint and b.id = sqlc.arg(id);
+
 -- name: LotsToTake :many
--- What can be taken of these products, the first to expire first. Lock the products first. The lots are locked too, in the
--- order of their numbers, because somebody may be changing a date.
+-- The lots of these products with something for sale, also those that have expired, and those that the seller named, the
+-- first to expire first. Lock the products first. The lots are locked too, in the order of their numbers, because
+-- somebody may be changing a date. held is what is kept apart or waits to be destroyed.
 with locked as materialized (
-  select l.id, l.product_id, l.exp_date, b.qty
-  from stock.lot l join stock.stock_balance b on b.shop_id = l.shop_id and b.lot_id = l.id and b.status = 'sellable' and b.qty > 0
-  where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and not stock.is_expired(l.exp_date)
+  select l.id, l.product_id, l.exp_date, l.unit_cost from stock.lot l
+  where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and (l.id = any (sqlc.arg(named)::bigint[])
+    or exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.status = 'sellable' and b.qty > 0))
   order by l.id for no key update of l)
-select k.id, k.product_id, k.qty from locked k order by k.exp_date nulls last, k.id;
+select k.id, k.product_id, coalesce(trim_scale(k.unit_cost)::text, '')::text as unit_cost, b.sellable, b.held,
+  (case when stock.is_expired(k.exp_date, sqlc.arg(sold_at)::timestamptz) then 'expired_when_sold' when stock.is_expired(k.exp_date) then 'expired_since' else '' end)::text as look
+from locked k cross join lateral (
+  select coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status <> 'sellable'), 0)::integer as held
+  from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.lot_id = k.id) b
+order by k.exp_date nulls last, k.id;
 
 -- name: ProductsOfLots :many
 -- A lot never becomes one of another product, so this may be read before the lock.
