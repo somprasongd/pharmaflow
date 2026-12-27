@@ -1,0 +1,154 @@
+import { takeLots, type LotInShop, type ProductToSell, type ShopPrice } from '@pharmaflow/rules'
+import { CannotSell } from '@/api/api.gen.schemas'
+import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
+import { isTime } from './clock'
+import { isStopped, type SaleProduct, type SaleUnit } from './products'
+
+// What a device keeps to sell without the server, and how it has to look (test/scenarios/OFF-01.md, from S27 on). Issue 301
+// sends it in this form. There is no cost in it: the server checks that when it takes the bill. Times are milliseconds since
+// 1970, and null is not known. A field that is not here is left out, so a cost that is sent all the same is never kept.
+
+export interface Till { shopId: number; deviceId: number }
+
+export interface UnitInShop extends SaleUnit, UnitForSale {}
+/** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
+export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units'> {
+  /** Whether it is for sale is in cannotSellBecause. */
+  product: Omit<ProductToSell, 'isForSale'>
+  units: readonly UnitInShop[]
+}
+export type SaleSettings = Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null>
+
+export interface SetInfo extends Till {
+  /** Another one after the database of the server was restored. */
+  epoch: string
+  /** How far the changes of the server are in it. Within an epoch it never goes down. */
+  position: number
+  serverTime: number
+  settings: SaleSettings
+}
+export interface SaleSet extends SetInfo { products: readonly ProductInShop[]; lots: readonly LotInShop[] }
+/** Only what is new or not the same any more since the position from. The settings are always all there. */
+export interface SaleChange extends SaleSet { from: number; goneProducts: readonly number[]; goneLots: readonly number[] }
+
+/** Has numbers and the name of the product, and never what was there instead. where: such as .units.0.prices.1.satang */
+export interface Wrong { what: 'set' | 'product' | 'lot'; id: number | null; name: string | null; because: 'not_right' | 'twice' | 'no_such_product'; where: string }
+
+class NotRight extends Error {
+  constructor(readonly where: string) { super('not right') }
+}
+/** Gives what it knows of x, or throws NotRight. */
+type Read<T> = (x: unknown) => T
+
+const is = <T>(isRight: (x: unknown) => boolean): Read<T> => (x) => {
+  if (!isRight(x)) throw new NotRight('')
+  return x as T
+}
+const orNull = <T>(read: Read<T>): Read<T | null> => (x) => (x === null ? null : read(x))
+function at<T>(name: string | number, x: unknown, read: Read<T>) {
+  try { return read(x) } catch (e) { throw e instanceof NotRight ? new NotRight(`.${name}${e.where}`) : e }
+}
+const list = <T>(read: Read<T>): Read<T[]> => (x) => Array.from(is<unknown[]>(Array.isArray)(x), (each, i) => at(i, each, read))
+/** A new field in one of the types does not compile until it is read here. */
+const fields = <T>(all: { [Name in keyof T]-?: Read<T[Name]> }): Read<T> => (x) => {
+  const from = is<Record<string, unknown>>(isObject)(x)
+  return Object.fromEntries(Object.entries<Read<unknown>>(all).map(([name, read]) => [name, at(name, from[name], read)])) as T
+}
+const oneOf = <T extends string>(all: Record<T, unknown>) => is<T>((x) => typeof x === 'string' && Object.hasOwn(all, x))
+
+const id = is<number>((x) => isWhole(x, 1))
+const text = is<string>((x) => typeof x === 'string' && x.trim() !== '')
+const yesOrNo = is<boolean>((x) => typeof x === 'boolean')
+const time = is<number>(Number.isSafeInteger)
+/** The database keeps no larger one. */
+const most = 2 ** 31 - 1
+const count = is<number>((x) => isWhole(x, 0, most))
+
+const kinds: Record<NonNullable<ProductToSell['kind']>, true> = { drug: true, herbal: true, medical_supply: true, supplement: true, food: true, cosmetic: true, household: true, other: true }
+const reasons = Object.fromEntries(Object.values(CannotSell).map((why) => [why, true])) as Record<CannotSell, true>
+
+const price = fields<ShopPrice>({ kind: oneOf({ retail: true, member: true }), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
+const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
+const product = fields<ProductInShop>({
+  id, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text),
+  cannotSellBecause: list(oneOf(reasons)), timesSold: orNull(count), units: list(unit),
+  product: fields({ kind: orNull(oneOf(kinds)), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
+})
+const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: day, lots: [], lines: [] }).lines !== null
+const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
+
+const position = is<number>((x) => isWhole(x, 0))
+const till = { shopId: id, deviceId: id }
+const info = { ...till, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }) }
+const anything = list((x) => x)
+
+export type Checked<T> = { data: T; wrong: null } | { data: null; wrong: Wrong[] }
+
+/** All of it is right, or none is taken. */
+export function readSet(x: unknown): Checked<SaleSet> {
+  const checked = readAll(x, fields({ ...info, products: anything, lots: anything }))
+  return checked.data ? together(checked.data) : checked
+}
+/** Whether it fits what is kept is only known together with that. */
+export const readChange = (x: unknown): Checked<SaleChange> =>
+  readAll(x, fields({ ...info, products: anything, lots: anything, from: position, goneProducts: list(id), goneLots: list(id) }))
+
+function readAll<T extends { products: unknown[]; lots: unknown[]; goneProducts?: number[]; goneLots?: number[] }>(x: unknown, read: Read<T>) {
+  const wrong: Wrong[] = []
+  const take = <Each>(what: Wrong['what'], each: unknown, readOne: Read<Each>): Each[] => {
+    try { return [readOne(each)] } catch (e) {
+      if (!(e instanceof NotRight)) throw e
+      const { id: its = null, tradeName = null } = what !== 'set' && isObject(each) ? each : {}
+      wrong.push({ what, id: isWhole(its, 1) ? its : null, name: typeof tradeName === 'string' ? tradeName : null, because: 'not_right', where: e.where })
+      return []
+    }
+  }
+  const [all] = take('set', x, read)
+  if (!all) return { data: null, wrong }
+  const products = all.products.flatMap((each) => take('product', each, product))
+  const lots = all.lots.flatMap((each) => take('lot', each, lot))
+  wrong.push(...twice('product', [...products, ...(all.goneProducts ?? []).map((gone) => ({ id: gone }))]), ...twice('lot', [...lots, ...(all.goneLots ?? []).map((gone) => ({ id: gone }))]))
+  return wrong.length ? { data: null, wrong } : { data: { ...all, products, lots }, wrong: null }
+}
+
+/** What is right alone, and not together. */
+export function together(set: SaleSet): Checked<SaleSet> {
+  const products = new Set(set.products.map((p) => p.id))
+  const units = new Set<number>()
+  const wrong: Wrong[] = set.products.flatMap(({ id: its, tradeName: name, units: all }) => all.flatMap((u, i): Wrong[] => {
+    if (!units.has(u.id)) { units.add(u.id); return [] }
+    return [{ what: 'product', id: its, name, because: 'twice', where: `.units.${i}.id` }]
+  }))
+  for (const l of set.lots) if (!products.has(l.productId)) wrong.push({ what: 'lot', id: l.id, name: null, because: 'no_such_product', where: '.productId' })
+  return wrong.length ? { data: null, wrong } : { data: set, wrong: null }
+}
+
+function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: string }[]): Wrong[] {
+  const seen = new Set<number>()
+  return all.flatMap(({ id: its, tradeName: name = null }): Wrong[] => (seen.size < seen.add(its).size ? [] : [{ what, id: its, name, because: 'twice', where: '.id' }]))
+}
+
+/** For the search and for the cart, both without another conversion. */
+export interface ProductOnDay extends SaleProduct, ProductForSale { units: readonly UnitInShop[]; cost: null }
+
+/** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. */
+export function onDay({ settings, products, lots }: Pick<SaleSet, 'settings' | 'products' | 'lots'>, today: string) {
+  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift } = settings
+  const its = new Map<number, LotInShop[]>()
+  for (const l of lots) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
+  return {
+    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
+    products: new Map(products.map((p): [number, ProductOnDay] => {
+      const isForSale = !p.cannotSellBecause.some(isStopped)
+      return [p.id, { ...p, product: { ...p.product, isForSale }, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]
+    })),
+  }
+}
+
+/** null: not known, as no lots are sent for what is not for sale. The rule of the sale says what has expired. */
+function stockOn(today: string, productId: number, lots: readonly LotInShop[] | null): SaleProduct['stock'] {
+  const taken = lots && takeLots({ today, lots, lines: [{ productId, quantity: most, picked: null }] })
+  if (!taken || taken.lines || taken.why !== 'short') return null
+  const { missing, expired, keptApart } = taken.short[0]!
+  return { sellable: most - missing, expired, keptApart }
+}

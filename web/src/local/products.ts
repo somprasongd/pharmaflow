@@ -129,7 +129,7 @@ const places = { in: 0, unknown: 1, out: 2 }
 const hitOf = (product: SaleProduct, nearBecause: Near[]): Hit =>
   ({ product, nearBecause, stock: stockOf(product), hasExpired: isSome(product.stock?.expired), hasKeptApart: isSome(product.stock?.keptApart) })
 
-const isStopped = (why: CannotSell) => why === 'suspended' || why === 'not_in_shop'
+export const isStopped = (why: CannotSell) => why === 'suspended' || why === 'not_in_shop'
 /** Zeros in front make no other barcode, as in the database (catalog.gtin). */
 const keyOf = (code: string) => (/^(\d{8}|\d{12,14})$/.test(code) ? code.padStart(14, '0') : code.toUpperCase())
 
