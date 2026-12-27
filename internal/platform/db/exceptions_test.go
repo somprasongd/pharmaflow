@@ -91,6 +91,8 @@ var doors = map[string]door{
 		"refuses the change that takes the last owner with an account from a shop, shows nothing, and the server may not call it (SYS-03/S9)"},
 	"org.end_unlocks()": {"8a324f8468a1be3908a48a0e8951d2a503afb050e254003f8c153a03ec7f6ce9",
 		"locks what a person has open, also in other shops, after a new PIN, another role or closing them, shows nothing, and the server may not call it (SYS-03/S35)"},
+	"org.is_revoked(bytea)": {"446ec7b1b378fcc141e25cb83f90738d7e7f7669ac1a1661aa2590b9daafc9b1",
+		"only yes or no, to who has the secret of a session: whether its device was revoked. Not which device or shop (BIL-01/S21)"},
 	"org.session_of(bytea)": {"f4d82d6740a392543651a62ca79abe3f938b3a1e0b8c70a4cf5a25d6d360017e",
 		"shows the ids of the shop, device and person of one session, to whoever has the hash of its token, and ends who worked there when the screen has to be locked. It is asked before there is a shop (SYS-03/S8, S13, S14, S26, S34, S39)"},
 	"org.begin_password(text,bytea,bytea)": {"b1c7d998fc9e78778f0c96020efa339f5ad39c951ca2ab5041c080f9150f6db8",

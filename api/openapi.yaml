@@ -1,8 +1,10 @@
 # Contract between the web app and the server. Run `make gen` after every change.
-# The tag of an operation is the module that serves it (internal/modules/<tag>), and files is internal/server/files.go.
+# The tag of an operation is the module that serves it (internal/modules/<tag>), and files is what the generated
+# code of the server cannot take: internal/server/files.go, internal/server/logo.go and internal/modules/sale/http.go.
 # x-permission is the right that the caller needs, from internal/modules/org/rights.go, or one of these. The server checks
 # it before the module is reached, and does not start when an operation has none.
 #   public: anybody · device: a device that is signed in, also when it is locked · person: anybody who unlocked it
+# x-tells-revoked: true lets a device that was revoked hear 401 device_revoked, and not signed_out as everywhere else.
 # The server takes only application/json, and refuses a request without a required property, or with null where the
 # schema has no null, before the module is reached. Mark a property as required unless leaving it out means something.
 openapi: 3.1.0
@@ -1602,6 +1604,34 @@ paths:
           description: Decided
         default:
           $ref: "#/components/responses/Problem"
+  /api/bills:
+    post:
+      tags: [files]
+      operationId: sendBill
+      x-permission: device
+      x-tells-revoked: true
+      summary: Give the server one bill that this device made, also when it is locked
+      description: >-
+        200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come
+        again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it
+        again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB, or too much of this device already waits for people. 401
+        device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that
+        signed in. What the bill says is no reason to refuse it.
+      parameters:
+        - { name: event, in: query, required: true, schema: { type: string }, description: "The event_id of the bill, a UUID that the device gave it. The same one each time that it is sent" }
+        - { name: seq, in: query, required: true, schema: { type: string }, description: "The number in order of the bill on this device: 1 for the first, and 1 more for each after it" }
+      requestBody:
+        required: true
+        content:
+          application/vnd.pharmaflow.bill+json: { schema: { type: string, format: binary, description: "JSON with every name that test/cases/sent-bill.json has. null for what is not known, but a bill without its no, soldAt, rulesVersion, or the product, name, unit, unitName, factor, qty or from of a line, or the lot or qty of one in hand, is only kept and not recorded. At most 1000 lines and lots together, and 1000 letters in a text" } }
+      responses:
+        "200":
+          description: The server has it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SentBill" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -1621,6 +1651,13 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    SentBill:
+      type: object
+      required: [result, billId, checks]
+      properties:
+        result: { type: string, enum: [recorded, same, other, kept], description: "same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two" }
+        billId: { type: [integer, "null"], format: int64, description: The bill with this event. Null for kept }
+        checks: { type: integer, format: int64, description: How many things people have to look at }
     Health:
       type: object
       required: [version, databaseVersion]

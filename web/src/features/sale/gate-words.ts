@@ -1,0 +1,106 @@
+import type { Ask, Finding, NoDiscount } from '@pharmaflow/rules'
+
+// What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
+// the rules give a reason that is not here.
+
+type Words = [title: string, next: string, isNotOfTheCart?: true]
+const readBox = 'ดูวันหมดอายุบนกล่องที่หยิบ แล้วใส่ในตะกร้า ส่วนที่ขาดเป็นค้างรับเข้า'
+const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
+const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
+const takeOut = 'เอาสินค้านี้ออกจากบิล'
+const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
+const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
+
+const ofAsk: Record<Ask['why'], Words> = {
+  normal_unknown: ['แก้ราคาไว้ แต่ไม่ทราบราคาปกติ', less],
+  over_ceiling: ['ส่วนลดเกินเพดานของคนขาย', less],
+}
+export const reasons: Record<string, Words> = {
+  ...ofAsk,
+  bill_over_ceiling: ['ส่วนลดรวมทั้งบิลเกินเพดานของคนขาย', less],
+  no_total: ['คิดยอดของบิลไม่ได้', 'แก้ราคา จำนวน หรือส่วนลดในตะกร้า'],
+  wrong_input: ['อ่านข้อมูลของบิลหรือ Lot ไม่ได้', 'ดูว่าในตะกร้ามีสินค้าและจำนวนครบ'],
+  not_for_sale: ['ร้านระงับขาย หรือไม่มีสินค้านี้ในเครื่องแล้ว', takeOut],
+  shift_closed: ['ยังไม่เปิดรอบขาย', 'เปิดรอบขาย'],
+  shift_unknown: ['ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง', 'ดูรอบขายของเครื่องนี้'],
+  kind_not_known_here: ['โปรแกรมรุ่นนี้ไม่รู้จักชนิดของสินค้านี้', takeOut],
+  kind_unknown: ['สินค้ายังไม่ระบุประเภท', 'ระบุประเภท ถ้าเลือก "ไม่ใช่ยา" จะเป็นงานค้างให้ตรวจ'],
+  named_like_drug: ['อาจเป็นยา เพราะชื่อ เลขทะเบียน หรือ Barcode ตรงกับฐานยา หรือยังไม่ได้เทียบ', 'ให้เภสัชกรเลือกประเภท'],
+  waits_for_pharmacist: ['ยังรอเภสัชกรตรวจสินค้านี้', 'ให้เภสัชกรตรวจ หรือเอาออกจากบิล'],
+  class_unknown: ['ยานี้ยังไม่ทราบประเภทตามกฎหมาย', 'ให้เภสัชกรระบุประเภท หรือเอาออกจากบิล'],
+  class_without_rule: ['โปรแกรมยังไม่มีกติกาขายของประเภทนี้', takeOut],
+  duty_unknown: ['ไม่ทราบว่ามีเภสัชกรลงเวรที่เครื่องนี้หรือไม่', onDuty],
+  nobody_on_duty: ['ไม่มีเภสัชกรลงเวรที่เครื่องนี้', onDuty],
+  posts_unknown: ['ไม่ทราบว่าเภสัชกรที่ลงเวรมีหน้าที่ที่สาขานี้หรือไม่', onDuty],
+  nobody_in_charge_on_duty: ['เภสัชกรที่ลงเวรไม่ใช่ผู้มีหน้าที่ปฏิบัติการของสาขานี้', onDuty],
+  needs_pharmacist: ['ยาอันตราย ยาควบคุมพิเศษ หรือยาที่ยังไม่ทราบประเภท ต้องให้เภสัชกรยืนยัน', 'เภสัชกรใส่ PIN'],
+  pin_too_old: ['ยังไม่ได้ใส่ PIN หรือเกิน 30 นาทีจาก PIN ครั้งล่าสุด', 'เภสัชกรใส่ PIN'],
+  quantity_wrong: ['จำนวนใช้ไม่ได้', 'แก้จำนวนในตะกร้า'],
+  picked_wrong: ['Lot ที่บอกว่าหยิบไม่ตรงกับจำนวนที่ขาย', 'เลือก Lot ในตะกร้าใหม่'],
+  picked_lot_held: ['Lot ที่บอกว่าหยิบถูกกักไว้', otherLot],
+  picked_lot_expired: ['Lot ที่บอกว่าหยิบหมดอายุแล้ว', otherLot],
+  picked_lot_of_another_product: ['Lot ที่บอกว่าหยิบเป็นของสินค้าอื่น', otherLot],
+  picked_lot_not_here: ['ไม่พบ Lot ที่บอกว่าหยิบในเครื่องนี้', readBox],
+  picked_lot_wrong: ['ข้อมูลของ Lot ที่บอกว่าหยิบผิด', readBox],
+  picked_lot_empty: ['ในระบบ Lot ที่บอกว่าหยิบไม่เหลือแล้ว', readBox],
+  new_lot_expired: ['วันบนกล่องหมดอายุแล้ว หรือไม่ใช่วันที่ที่มีจริง', 'หยิบกล่องที่ยังไม่หมดอายุ แล้วใส่วันบนกล่องใหม่'],
+  short: ['ของไม่พอ', 'ส่วนที่ขาดเป็นค้างรับเข้า'],
+  short_some_held: ['ของไม่พอ และมี Lot ที่กักไว้', readBox],
+  short_some_expired: ['ของไม่พอ และในระบบมี Lot หมดอายุ', readBox],
+  short_some_lot_wrong: ['ของไม่พอ และมี Lot ที่ข้อมูลผิด', readBox],
+  lot_day_unknown: ['ไม่ทราบวันหมดอายุของ Lot ที่จะตัด', 'ดูวันบนกล่องก่อนส่งให้ลูกค้า'],
+  below_cost: ['ขายต่ำกว่าทุน', 'ดูราคาอีกครั้งก่อนรับเงิน'],
+  cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
+  price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
+  not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
+}
+
+/** Of a reason that has more than one cause: what it is, and what helps. */
+export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit'
+const causes: Record<Cause, Words> = {
+  drug: ['คิดยอดไม่ได้: ร้านไม่ได้เปิดส่วนลดรายการของยา', normal],
+  infant_formula: ['คิดยอดไม่ได้: นมผงทารกลดราคาไม่ได้', normal],
+  infant_formula_unknown: ['คิดยอดไม่ได้: ไม่ทราบว่าเป็นนมผงทารกหรือไม่ จึงลดราคาไม่ได้', normal],
+  no_price: ['คิดยอดไม่ได้: หน่วยนี้ไม่มีราคาขาย', 'เลือกหน่วยอื่นที่มีราคา หรือเอาสินค้านี้ออกจากบิล'],
+  line_unreadable: ['คิดยอดไม่ได้: อ่านราคาหรือข้อมูลของสินค้านี้ในเครื่องไม่ได้', takeOut],
+  too_large: ['คิดยอดไม่ได้: ส่วนลดท้ายบิลมากเกินไป', 'ลดส่วนลดท้ายบิลให้ไม่เกินยอดนี้'],
+  nothing_to_lower: ['คิดยอดไม่ได้: บิลนี้ไม่มีรายการที่ลดท้ายบิลได้', 'เอาส่วนลดท้ายบิลออก'],
+  ceiling_unreadable: ['คิดยอดไม่ได้: อ่านเพดานส่วนลดของคนขาย หรือส่วนลดท้ายบิลไม่ได้', `เอาส่วนลดท้ายบิลออก ถ้ายังไม่หาย ${getNew}`, true],
+  total_too_large: ['ยอดของบิลมากเกินที่โปรแกรมคิดได้', 'ลดจำนวน หรือแยกเป็นหลายบิล'],
+  empty: ['ยังไม่มีสินค้าในบิล', 'ใส่สินค้าในตะกร้า'],
+  bill_unreadable: ['อ่านข้อมูลของบิลไม่ได้', 'เริ่มบิลใหม่', true],
+  day_or_lots_unreadable: ['อ่านวันของเครื่องหรือรายการ Lot ไม่ได้', `ตั้งวันและเวลาของเครื่องนี้ให้ถูก ถ้าถูกแล้ว ${getNew}`, true],
+  on_credit: [reasons.not_built![0], 'ไม่ขายบิลนี้เป็น Credit', true],
+}
+
+/** What a gate is about, for those that the program does not check yet. */
+export const topics: Record<number, string> = {
+  5: 'ใบสั่งยาของยาควบคุมพิเศษ', 6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 9: 'ชื่อผู้รับยา', 10: 'ใบสั่งยาครบช่อง ขย.12 หรือไม่', 13: 'วงเงิน Credit',
+  16: 'ทรามาดอล: เลขบัตร อายุ และจำนวนในใบสั่ง', 17: 'ทรามาดอล: อายุผู้ซื้อ', 18: 'ทรามาดอลสูตรผสม: จำนวนต่อครั้งการรักษา', 19: 'ทรามาดอลสูตรเดี่ยว: จำนวนเทียบกับใบสั่ง',
+  20: 'ทรามาดอล: ลูกค้าเป็นคลินิกหรือร้านอื่น', 21: 'ทรามาดอลสูตรเดี่ยว: เกิน 20 เม็ดตามใบสั่ง', 22: 'ทรามาดอล: คนเดียวกันซื้อใน 7 วันที่ผ่านมา', 23: 'ทรามาดอล: หน่วยหนึ่งมีกี่เม็ด',
+  24: 'INR และอาการของคนใช้วาร์ฟาริน', 25: 'ร้านขายทรามาดอลหรือไม่', 26: 'ยาอันตรายที่จำกัดจำนวนต่อคนต่อครั้ง', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
+}
+
+/** docs/design/03-screens-permissions.md section 3: whoever may set the class of a drug, in charge of this shop or not. */
+const ofKinds = 'เภสัชกรที่มีสิทธิ์กำหนดประเภทยา ไม่ต้องลงเวรที่สาขานี้'
+/** For the gates 3 and 4, a pharmacist is one of this shop. */
+const who: Record<string, string> = {
+  seller: 'คนขายทำได้', pharmacist: 'ต้องเป็นเภสัชกรผู้มีหน้าที่ปฏิบัติการของสาขานี้ หรือผู้แทนที่แจ้งแล้ว',
+  owner_or_pharmacist: 'เจ้าของหรือเภสัชกรยืนยันได้', nobody: 'ข้ามไม่ได้ ต้องแก้ตะกร้า',
+}
+
+export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
+
+/** Those that wait for a person in the document. The rules take an approval for no others (whatStops), and do not say so themselves. */
+const approvable: unknown[] = [4, 15]
+
+/** isStop: nobody approved it. An outcome that is not known here blocks. */
+export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {
+  const isApproved = outcome === 'blocked' && !isStop
+  const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
+  const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
+  if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
+  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
+  if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
+  return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
 	"github.com/somprasongd/pharmaflow/internal/modules/report"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
@@ -54,7 +55,7 @@ func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fib
 	at := db.New(pool)
 	staff := org.New(at)
 	shelf, goods := files.NewShelf(at, store), stock.New(at)
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New(), stock.HasMoved), report.New(at, pending...), goods, purchase.New(at, goods), fileAPI{shelf, sending}, uploadAPI{staff, shelf, sending})
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New(), stock.HasMoved), report.New(at, pending...), goods, purchase.New(at, goods), sale.New(at, goods), fileAPI{shelf, sending}, uploadAPI{staff, shelf, sending})
 }
 
 // mostBytes is the size of a request that is not a file. JSON takes far more memory than its text, and the machine of a shop is small.

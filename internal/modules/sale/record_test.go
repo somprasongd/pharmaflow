@@ -47,7 +47,7 @@ func setup(t *testing.T) shop {
 		t.Fatal(err)
 	}
 	server := db.New(d.App)
-	return shop{New(stock.New(server)), server, d.Owner}
+	return shop{New(server, stock.New(server)), server, d.Owner}
 }
 
 func (s shop) rows(t *testing.T, sql string) string {
