@@ -28,6 +28,18 @@ export type Made = ReadonlyMap<number, string>
 /** The code of what is said of a product that had a line before. */
 export const hadLine = (id: number) => `มีบรรทัดแล้ว ${id}`
 
+/** The code of one that was chosen and not scanned. Two can have the same name. */
+export const picked = (id: number) => `สินค้า ${id}`
+/**
+ * It has a new line, so nobody is told any more that the one that was chosen has none. isPicked: chosen in the search, which
+ * may be for a box of it that was scanned before. Of several boxes nobody knows for which one, so those warnings stay.
+ */
+export function gotLine(work: OpenDraft, id: number, isPicked = false) {
+  work.boxSeen(picked(id))
+  const [box, ...others] = work.view.boxes.filter(({ product }) => product?.id === id)
+  if (isPicked && box && others.length === 0) work.boxSeen(box.code)
+}
+
 /** Of a product that this shop does not sell yet. */
 export const notSold = (product: ProductToSell, text = '') => ({ kind: 'block' as const, title: `สาขานี้ยังไม่ได้เปิดขาย ${productName(product)}`, text: `${text}ยังไม่ได้เพิ่มบรรทัด`, product })
 
@@ -66,6 +78,7 @@ export function useAdding(work: OpenDraft, onDone: (code: string | undefined, ma
         const lines = ids.filter((id) => asked.product || !draft.lines.some(({ productId }) => productId === id)).map((id) => lineOf(id, null))
         for (const { productId, key } of lines) made.set(productId, key)
         if (lines.length > 0) work.change({ ...draft, lines: [...draft.lines, ...lines] })
+        for (const { productId } of lines) gotLine(work, productId)
       },
       onClose: (added, isUnsure, maybe, isLeftOut) => {
         isDone = added.length > 0

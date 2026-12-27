@@ -24,14 +24,12 @@ import { useProducts, useSupplier } from './receipt-view'
 import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
-import { hadLine, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
+import { gotLine, hadLine, notSold, picked, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
 
-/** The code of one that was chosen and not scanned. Two can have the same name. */
-const picked = ({ id }: ProductToSell) => `สินค้า ${id}`
 /** Also what only waits to be sold here, so that nobody adds it again. It has room in the list next to many that are sold here. */
 async function findProducts(q: string, signal: AbortSignal): Promise<Found<ProductToSell>> {
   const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
@@ -119,6 +117,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
       else if (product.cannotSellBecause.includes('not_in_shop')) return { ...notSold(product, `เลข ${code} `), isLacking: !!made }
       else {
         add(lineOf(product.id, found), isFree())
+        gotLine(work, product.id)
         if (made) work.boxSeen(hadLine(product.id))
       }
       return isConfirmed ? undefined : { kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` }
@@ -201,7 +200,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
           textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
-          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: productName(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
+          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one.id), name: productName(one), ...notSold(one) }) : (add(lineOf(one.id, null), false), gotLine(work, one.id, true)))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (
@@ -216,7 +215,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
           <Notice key={code} kind={kind} title={title} actions={(
             <>
               {mayAdd && isMissing && <Button variant="outline" size="sm" onClick={() => adding.begin({ code }, box)}>เพิ่มสินค้านี้</Button>}
-              {mayAdd && product && <Button variant="outline" size="sm" onClick={() => adding.begin({ product, ...(code !== picked(product) && { code }) }, box)}>เปิดดูสินค้านี้</Button>}
+              {mayAdd && product && <Button variant="outline" size="sm" onClick={() => adding.begin({ product, ...(code !== picked(product.id) && { code }) }, box)}>เปิดดูสินค้านี้</Button>}
               <Button variant="outline" size="sm" aria-label={`ดูแล้ว: ${name || 'กล่องก่อนล็อกจอ'}`} onClick={() => { keepAtScan(); work.boxSeen(code) }}>ดูแล้ว</Button>
             </>
           )}>{text}{(isMissing || product) && !mayAdd && ` · ${whoAdds}${product ? 'เปิดขาย' : 'เพิ่ม'}ก่อน ร่างนี้เก็บไว้ทำต่อได้`}{product && mayAdd && kind === 'block' && ' · เปิดดูแล้วกด “เปิดขายในสาขานี้” จึงจะได้บรรทัด'}</Notice>

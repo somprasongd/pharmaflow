@@ -267,6 +267,26 @@ func TestSeveralNumbersWithSlashes(t *testing.T) {
 	}
 }
 
+func TestWholeAndFraction(t *testing.T) {
+	s, _ := setup(t)
+	for i, between := range []string{" ", "-", "–", "—", "\u2010", "\u2011", "\u2212", " — ", "\u00a0", "\u202f"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(fmt.Sprintf("Zed %c", 'a'+i), "1"+between+"1/2 mg")))
+	}
+	const all = "Zed a, Zed b, Zed c, Zed d, Zed e, Zed f, Zed g, Zed h, Zed i, Zed j"
+	for name, strength := range map[string]string{"Qed Half": "1/2 mg", "Qed Sign": "1⁄2 mg", "Qed Pair": "1 1/2/5 mg", "Qed Range": "1-1 1/2 mg", "Qed Odd": "1-1/2/2/3 mg", "Qed B12": "1/2 mg", "Wed List": "1-1/2, 2 mg", "Qed 5": "1/2 mg"} {
+		inShop(t, s, owner, add(t, s, owner, false, strong(name, strength)))
+	}
+	for typed, want := range map[string]string{
+		"1/2 mg": "Qed 5, Qed B12, Qed Half, Qed Sign", "1 mg": "", "2 mg": "Wed List", "3 mg": "", "5 mg": "Qed Pair", "zed 1/2 mg": all, "zed 2 mg": all, "zed 1 mg": all, "zed 7 mg": all,
+		"1 1/2 mg": "Qed Odd, Qed Pair, " + all, "1—1/2 mg": "Qed Odd, Qed Pair, " + all, "zed 1 1/2 mg": all, "wed 5 mg": "Wed List",
+		"qed b12 1/2 mg": "Qed B12", "qed 5 1/2 mg": "Qed 5, Qed B12, Qed Half, Qed Odd, Qed Pair, Qed Range, Qed Sign",
+	} {
+		if got := found(t, s, owner, q(typed)); got != want {
+			t.Errorf("PRD-01/S46 %q finds %q, want %q", typed, got, want)
+		}
+	}
+}
+
 func TestListOfAShop(t *testing.T) {
 	s, _ := setup(t)
 	all := map[string]int64{"A drug": 0, "B food": add(t, s, owner, false, named("B food")), "C bare": 0, "D stopped": add(t, s, owner, false, named("D stopped")), "E elsewhere": 0,

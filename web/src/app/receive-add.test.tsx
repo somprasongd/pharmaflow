@@ -649,6 +649,14 @@ test.each<[string, () => Promise<void>]>([
     replies['POST /api/central-items/copy'] = ['no answer']
     await copy('Sommut 2')
   }],
+  ['nobody knows of one, which was taken out after that', async () => {
+    await copyForBox()
+    await push('เพิ่มอีก')
+    await type('ค้นในฐานกลาง', 'Sommut')
+    replies['POST /api/central-items/copy'] = ['no answer']
+    await copy('Sommut 2')
+    await push('เอาออก')
+  }],
   ['one had a line before', async () => {
     replies['POST /api/central-items/copy'] = [{ status: 200, body: { items: [{ id: 1, result: 'added', productId: make('Sommut 1') }, { id: 2, result: 'already_there', productId: 1 }] } }]
     await copyForBox('Sommut 2')
@@ -657,7 +665,7 @@ test.each<[string, () => Promise<void>]>([
   await open()
   await goOn()
   await push('ปิด')
-  if (buttons('ทิ้งที่เลือกไว้').length > 0) await push('ทิ้งที่เลือกไว้')
+  for (const name of ['ทิ้งที่เลือกไว้', 'ออก']) if (dialogs() > 0 && buttons(name).length > 0) await push(name)
   for (const name of ['อาจเพิ่มแล้ว', 'Sommut 2']) if (buttons(`ดูแล้ว: ${name}`).length > 0) await push(`ดูแล้ว: ${name}`)
   for (const each of buttons('ดูแล้ว: ')) if (!each.getAttribute('aria-label')?.includes(unknown)) { await click(each); await settle() }
   expect([dialogs(), isOff(check), ...says(`เลข ${unknown} ยังไม่ได้ผูกกับสินค้า`, isBox)]).toEqual([0, true, true, true])
@@ -708,4 +716,77 @@ test('BUY-01/S122 what is sold here since the search is found as that, and nothi
   expect(document.activeElement).not.toBe(document.body)
   await push('Made-up B')
   expect(lines()).toEqual(['1. Made-up A', '2. Made-up B'])
+})
+
+test('BUY-01/S121 what a person took out before it was sent does not hold back the last check', async () => {
+  await open()
+  await scanIn(place, unknown)
+  await push('เพิ่มสินค้านี้')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  await tick('Sommut 3')
+  await tick('Sommut 3')
+  await tick('Sommut 2')
+  await push('ต่อไป')
+  await settle(650)
+  await push('เอาออก')
+  await type('ค้นในฐานกลาง', 'Sommut')
+  await copy('Sommut 1')
+  await push('ปิด')
+  expect([dialogs(), lines(), ...says(`เลข ${unknown} ยังไม่ได้ผูกกับสินค้า`, isBox, lacking)]).toEqual([0, ['1. Made-up A', '2. Sommut 1'], true, false, false])
+})
+
+/** Opens B from the page that a search for its name opened, and says there that this shop sells it. */
+async function sellFromSearch() {
+  central[0] = { id: 1, name: 'Made-up B', productId: 2 }
+  await type(place, 'Made-up B')
+  await push('ไม่มีตัวที่ต้องการ เพิ่มสินค้าใหม่')
+  await found()
+  await push('เปิดดูสินค้า')
+  await sell()
+  await push('ปิด')
+}
+
+test.each([['one of the two', 1], ['both', 2]])('BUY-01/S122 no answer to %s of the searches after the page closes: the focus is kept', async (_, count) => {
+  makeB()
+  await open()
+  await sellFromSearch()
+  replies['GET /api/products'] = Array.from({ length: count }, () => 'no answer' as const)
+  await push('ปิด')
+  await settle(300)
+  expect([dialogs(), fields(place)[0]?.value, buttons('ลองใหม่').length]).toEqual([0, 'Made-up B', 1])
+  expect(document.activeElement).not.toBe(document.body)
+})
+
+const notSoldC = 'สาขานี้ยังไม่ได้เปิดขาย Made-up C'
+test.each(['searched', 'scanned'])('BUY-01/S123 the warning of a product that was %s goes when it has a line, and that of another one stays', async (how) => {
+  makeB()
+  make('Made-up C', { isInShop: false })
+  await open()
+  await type(place, 'Made-up C')
+  await push('Made-up C')
+  await (how === 'searched' ? pick('Made-up B') : scanIn(place, '2000000000046'))
+  expect(says(notSoldB, notSoldC)).toEqual([true, true])
+  await sellFromSearch()
+  await push('ปิด')
+  expect(says(notSoldB, notSoldC)).toEqual([true, true]) // it has no line yet
+  await push('Made-up B')
+  expect([lines(), ...says(notSoldB, notSoldC)]).toEqual([['1. Made-up A', '2. Made-up B'], false, true])
+})
+
+test.each(['opened', 'scanned again'])('BUY-01/S123 of two numbers of one product, only the one that was %s has its line', async (how) => {
+  makeB({ units: [{ id: 20, name: 'เม็ด', factor: 1, barcode: '2000000000046' }, { id: 21, name: 'กล่อง', factor: 10, barcode: '2000000000053' }] })
+  await open()
+  await pick('Made-up B')
+  await scanIn(place, '2000000000046')
+  await scanIn(place, '2000000000053')
+  if (how === 'opened') {
+    await click(buttons('เปิดดูสินค้านี้')[0]!) // of the last one
+    await settle()
+    await sell()
+    await push('ปิด')
+  } else {
+    products[1]!.isInShop = true
+    await scanIn(place, '2000000000053')
+  }
+  expect([lines(), buttons('ดูแล้ว: สินค้า').length + buttons('ดูแล้ว: Made-up B ความแรง').length, ...says('เลข 2000000000053 ยังไม่ได้เพิ่มบรรทัด', 'เลข 2000000000046 ยังไม่ได้เพิ่มบรรทัด')]).toEqual([['1. Made-up A', '2. Made-up B'], 0, false, true])
 })

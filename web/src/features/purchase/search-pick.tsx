@@ -57,7 +57,8 @@ export function SearchPick<Item>({ label, name, ask, keyOf, textOf, onPick, onEn
           {items.slice(0, most).map((item) => <li key={keyOf(item)}><Button variant="ghost" className="h-auto! min-h-control w-full justify-start py-2 text-left whitespace-normal! wrap-anywhere" onClick={() => { setTyped(''); onPick(item) }}>{textOf(item)}</Button></li>)}
         </ul>
       )}
-      {isCurrent && data && !lacks && renderAfter?.(q, { isNone: items.length === 0, isCut: items.length > most, isCode })}
+      {/* It goes when the same is searched again and a part does not come. The focus may have come back to it since. */}
+      <div className="contents" onFocus={keepFocus}>{isCurrent && data && !lacks && renderAfter?.(q, { isNone: items.length === 0, isCut: items.length > most, isCode })}</div>
     </div>
   )
 }
