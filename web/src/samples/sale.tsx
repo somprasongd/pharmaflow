@@ -12,7 +12,7 @@ export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}
 /** Its units have the numbers 10 and 11 times its own, and the barcodes 9000000<id>1 for one and 9000000<id>2 for a box. */
 export const codeOf = (id: number, unit: 1 | 2 = 1) => `9000000${`${id}`.padStart(5, '0')}${unit}`
 export const thing = (id: number, tradeName: string, more: Partial<ProductInShop> = {}, prices = [price(4_500)]): ProductInShop => ({
-  id, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: '500 mg', dosageForm: 'tablet', cannotSellBecause: [], timesSold: 0,
+  id, fingerprint: `made-up-${id}`, tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: '500 mg', dosageForm: 'tablet', cannotSellBecause: [], timesSold: 0,
   product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false },
   units: [
     { id: id * 10, name: 'แผง', factor: 1, retiredAt: null, prices, barcodes: [{ barcode: codeOf(id), isConfirmed: true }] },
@@ -29,6 +29,7 @@ export const goods = [
 ]
 export const setOf = (products = goods, lots = [lot(1, 1), lot(2, 2), lot(3, 3, { expiresOn: '2020-01-31', quarantined: 2 }), lot(5, 5), lot(6, 6), lot(8, 8)]): SaleSet => ({
   shopId: 1, deviceId: 1, epoch: 'demo', position: 1, serverTime: Date.UTC(2026, 11, 24, 7, 5), settings: { drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, needsShift: false }, products, lots,
+  shop: { name: 'ร้านสมมติ', legalName: 'สมมติ จำกัด', addressShort: null, taxAddress: null, phone: null, licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null },
 })
 export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].map((id) => ({ id, mayDispense: false, mayExceedDiscount: id === 2 })) }
 export const people = [1, 2].map((id) => ({ id, seesCost: false, ceiling: 0, sellerPinAt: null }))

@@ -8,10 +8,12 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	fiberlog "github.com/gofiber/fiber/v3/log"
+	"github.com/gofiber/fiber/v3/middleware/compress"
 	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valyala/fasthttp"
@@ -83,6 +85,8 @@ func build(spec []byte, web fs.FS, who signIn, staff *org.Service, modules ...mo
 	page := pageOf(web)
 	app.Use("/api", page.tell)
 	guard(app, all, page.compare(who), staff)
+	// Megabytes for a big shop, over the Wi-Fi of a till. Of the request it repeats only numbers, so its size tells nobody a secret.
+	app.Use("/api", compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: func(c fiber.Ctx) bool { return !strings.HasPrefix(c.Path(), "/api/sale-set") }}))
 	for _, m := range modules {
 		m.Register(app)
 	}
