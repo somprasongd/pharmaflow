@@ -139,12 +139,15 @@ async function open(request: Request) {
 
 /**
  * The script of a page of another version, which was opened just when this version took over. When the server has it no
- * more the page would stay empty, so it is opened again and gets this version: once, and never when somebody works in it.
+ * more the page would stay empty, so it is opened again and gets this version: once for each script, and not again before
+ * the program ran in that tab (app/new-version.tsx). So it always ends, also when the server gives pages of two versions
+ * in turn. Never when somebody works in it.
  */
 async function script(request: Request, path: string) {
   const answer = await fetch(request).catch(() => undefined)
   if (answer?.ok) return answer
-  const code = `if (document.readyState !== 'complete' && sessionStorage.getItem('pharmaflow-again') !== '${path}') { sessionStorage.setItem('pharmaflow-again', '${path}'); location.reload() }`
+  const code = `const [again, last] = ['pharmaflow-again', 'pharmaflow-again-for'], seen = sessionStorage
+if (document.readyState !== 'complete' && !seen.getItem(again) && seen.getItem(last) !== '${path}') { seen.setItem(again, 'yes'); seen.setItem(last, '${path}'); location.reload() }`
   return new Response(code, { headers: { ...PAGE_HEADERS, 'Content-Type': types.js! } })
 }
 

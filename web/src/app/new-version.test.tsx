@@ -239,3 +239,37 @@ test('OFF-01/S22 the program has the message, also before anybody signed in, and
   expect(document.activeElement?.contains(document.querySelector('main'))).toBe(true)
   expect(document.activeElement).not.toBe(document.body)
 })
+
+test('OFF-01/S25 a tab where the program runs may be loaded again another time', async () => {
+  sessionStorage.setItem('pharmaflow-again', 'yes')
+  await mount(<NewVersion />)
+  expect(sessionStorage.getItem('pharmaflow-again')).toBeNull()
+})
+
+test('OFF-01/S26 the browser does not change the version: the tab says so at once and what to do, and does not load by itself later', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  await mount(<NewVersion />)
+  const next = await here.finds()
+  await push('เปลี่ยนรุ่น')
+  expect(text()).toContain('กำลังเปลี่ยนรุ่น')
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(text()).toContain('ปิดโปรแกรมทุกแท็บแล้วเปิดใหม่')
+  await push('เปลี่ยนรุ่น')
+  expect([next.said.length, text().includes('กำลังเปลี่ยนรุ่น')]).toEqual([2, true])
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  // The browser does it after all, when somebody may work here again.
+  here.waiting = null
+  await takesOver()
+  expect([reload.mock.calls.length, text().includes('มีโปรแกรมรุ่นใหม่')]).toEqual([0, true])
+  await push('เปลี่ยนรุ่น')
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('OFF-01/S26 later, pressed while the version is changed, leaves the tab as it is', async () => {
+  await mount(<NewVersion />)
+  await here.finds()
+  await push('เปลี่ยนรุ่น')
+  await push('ไว้ก่อน')
+  await takesOver()
+  expect(reload).not.toHaveBeenCalled()
+})
