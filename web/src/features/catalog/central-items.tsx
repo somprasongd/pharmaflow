@@ -10,20 +10,29 @@ import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, outlookOf, resultOfCopy, startWith, typedWords, waitsFor } from './central-copy'
+import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
-import { nameIn, useChoices, usePaused } from './queries'
+import { nameIn, useChoices, usePaused, type ProductSeen } from './queries'
 import { inTime, legalClassOf, loaded, problemOf, resultOf } from './words'
 
-type CentralItemsProps = {
+export type CentralItemsProps = {
   mayEdit: boolean
   mayClassify: boolean
   mayPrice?: boolean
   /** Somebody typed one instead, and nothing here is left to do. As in ProductForm. */
   onAdded: (id: number, details: ProductDetails, asConfirmed: boolean) => void
   onClose: () => void
+  /** For another page that adds products. start: what was searched there. code: what was scanned there, and no product has. */
+  start?: string
+  code?: string
+  /** Those that are there now, as soon as that is known. */
+  onProducts?: (products: AddedProduct[]) => void
+  /** Somebody closed the details of this product, and what it is by then. */
+  onSeen?: (id: number, now?: ProductSeen) => void
+  /** Where the focus goes when it closes. Without it: where it was before. */
+  focusAfter?: () => HTMLElement | true | null
 }
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[] }
 type Copied = { wasUnsure: boolean; rows: (CentralItemCopied & { item: CentralItem })[] }
@@ -31,10 +40,10 @@ const noUnit = 'ใส่หน่วยเล็กที่สุดที่�
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
 /** Adds products: copies of what comes with the program, or else one that somebody types. */
-export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose }: CentralItemsProps) {
+export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, focusAfter }: CentralItemsProps) {
   const client = useQueryClient()
   const choices = useChoices().data
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(start)
   const q = usePaused(typed)
   const [step, setStep] = useState<'pick' | 'check' | 'done'>('pick')
   const [picked, setPicked] = useState<CentralItem[]>([])
@@ -131,6 +140,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
       void client.invalidateQueries({ queryKey: getFindCentralItemsQueryKey() })
     }
     if (answer?.status === 200) {
+      onProducts?.(answer.data.items.flatMap(({ id, result, productId }) => { const item = picked.find((each) => each.id === id); return item && productId ? [{ id: productId, name: nameOf(item), ...(result === 'added' && { isSoldHere: sellHere, isChecked: false }) }] : [] }))
       setCopied({ wasUnsure: isUnsure, rows: answer.data.items.flatMap((each) => { const item = picked.find(({ id }) => id === each.id); return item ? [{ ...each, item }] : [] }) })
       setPicked([])
       setUnits({})
@@ -168,6 +178,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
   /** What was taken, or came of it, is not lost because one was typed. */
   function added(id: number, details: ProductDetails, asConfirmed: boolean) {
     if (picked.length === 0 && !isUnsure && step !== 'done') return onAdded(id, details, asConfirmed)
+    onProducts?.([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
     setOwn(undefined)
     setOpened({ row: justTyped(id, details), done: { text: typedWords, asConfirmed } })
     void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
@@ -178,7 +189,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
   const counts = (result: 'added' | 'already_there') => copied?.rows.filter((each) => each.result === result).length ?? 0
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent className="sm:max-w-[52rem]">
+      <DialogContent className="sm:max-w-[52rem]" finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{step === 'pick' ? 'เพิ่มสินค้าจากฐานกลาง' : step === 'check' ? 'ตรวจก่อนคัดลอก' : 'ผลการคัดลอก'}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
@@ -186,6 +197,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
         <Saving value={busy}>
           <div key={step} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
             {step === 'pick' && <TextField label="ค้นในฐานกลาง" type="search" autoComplete="off" maxLength={100} hint="ชื่อ ตัวยา หรือเลขทะเบียนเต็ม · เป็นข้อมูลที่มากับโปรแกรม ยังไม่มีเภสัชกรตรวจ" value={typed} onChange={setTyped} error={isSearching ? undefined : wrong} />}
+            {step === 'pick' && scanned && <p className="text-sm wrap-anywhere">เลขที่ยิง {scanned} · ฐานกลางค้นด้วยบาร์โค้ดไม่ได้ ค้นด้วยชื่อหรือเลขทะเบียนบนกล่อง</p>}
             <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">
               {step === 'check' ? `เลือกไว้ ${picked.length} รายการ${empty.length > 0 ? ` ยังไม่มีหน่วยฐาน ${empty.length} รายการ` : ''}`
                 : step === 'done' ? `เพิ่มแล้ว ${counts('added')} · มีอยู่แล้ว ${counts('already_there')} · ไม่ได้เพิ่ม ${(copied?.rows.length ?? 0) - counts('added') - counts('already_there')}`
@@ -242,6 +254,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
 
             {step === 'done' && copied && (
               <>
+                {scanned && <Notice kind="warn" title="เลขที่ยิงต้องยืนยันกับหน่วยเอง" quiet>{notBound(scanned)}</Notice>}
                 {copied.wasUnsure && counts('already_there') > 0 && <Notice kind="warn" title="ตัวที่ขึ้นว่ามีอยู่แล้ว อาจเพิ่มไปตั้งแต่ครั้งก่อนที่ไม่ได้คำตอบ" quiet>ค่าที่ใช้คือของครั้งก่อน เปิดดูก่อนว่าหน่วยตรงกับที่ต้องการ</Notice>}
                 {mayEdit && mayClassify && counts('added') > 0 && <p>ตัวที่เพิ่มยังไม่มีใครยืนยัน คุณยืนยันทีละตัวได้ที่รายละเอียดสินค้า หรือดูทั้งหมดโดยเลือก “เฉพาะที่ยังไม่ตรวจ” ที่หน้ารายการสินค้า</p>}
                 <ul className="flex flex-col gap-4">
@@ -272,7 +285,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose 
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onCancel={() => setOwn(undefined)} onSaved={added} />}
-        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row) => setOpened({ row })} onClose={() => setOpened(undefined)} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} focusAfter={() => true} onOpen={(row, now) => { onSeen?.(opened.row.id, now); setOpened({ row }) }} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
         {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>

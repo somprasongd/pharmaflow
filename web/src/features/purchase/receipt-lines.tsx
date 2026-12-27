@@ -41,7 +41,7 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
   const choices = line.unit && !units.some((each) => valueOf(each) === valueOf(line.unit!)) ? [line.unit, ...units] : units
   const title = `${index + 1}. ${name}`
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+    <section aria-label={title} data-line={line.key} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-semibold wrap-anywhere">{title}</h3>
         <IconButton label={`เอาบรรทัด ${title} ออก`} onClick={onRemove}><X className="size-5" /></IconButton>
