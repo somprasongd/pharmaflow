@@ -112,7 +112,7 @@ export function Shell({ groups, path, person, tasks, children }: ShellProps) {
 
   const onSale = path === '/sale'
   return (
-    <div className={`grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-bar text-bar-foreground md:grid-cols-[4.25rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] ${onSale ? '' : 'min-[73.75rem]:grid-cols-[14.75rem_minmax(0,1fr)]'}`}>
+    <div className={`grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-bar text-bar-foreground md:grid-cols-[4.25rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] ${onSale ? '' : 'min-[73.75rem]:grid-cols-[14.75rem_minmax(0,1fr)]'}`}>
       <header className="on-plum col-span-full flex h-14 items-center gap-2 pr-2 pl-4">
         <a href="#main" className="absolute top-2 left-2 z-10 rounded-md bg-action px-4 py-2 font-display font-semibold text-action-foreground not-focus:sr-only">ข้ามไปเนื้อหา</a>
         <IconButton label="เปิด Menu" onBar aria-haspopup="dialog" onClick={() => setOpen(true)}><Menu className="size-5" /></IconButton>

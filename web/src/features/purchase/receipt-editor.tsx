@@ -26,6 +26,7 @@ import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
 import { gotLine, hadLine, notSold, picked, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
+import { InPlaceOf } from './void-receipt'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
@@ -48,9 +49,11 @@ export type EditorProps = {
   maySetPrices: boolean
   onBack: () => void
   onConfirmed: () => void
+  /** Shows another receipt, that this one came in place of. */
+  onReceipt: (id: number) => void
 }
 
-export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed }: EditorProps & { work: OpenDraft }) {
+export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed, onReceipt }: EditorProps & { work: OpenDraft }) {
   const client = useQueryClient()
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
@@ -181,10 +184,11 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
             {isDirty && <Button variant="outline" busy={view.isBusy || wrong.length > 0} onClick={() => { keepFocus(); void work.keepMine() }}>เก็บตามจอนี้ แทนของคนอื่น</Button>}
             <Button variant="outline" busy={view.isBusy} onClick={() => { keepFocus(); work.takeTheirs() }}>{isDirty ? 'ใช้ของคนอื่น ทิ้งที่พิมพ์บนจอนี้' : 'ดูแล้ว ใช้ค่าล่าสุดนี้'}</Button>
           </>
-        ) : seen.status === 'confirmed' && <Button variant="outline" onClick={onConfirmed}>เปิดใบรับ</Button>}>
+        ) : seen.status !== 'draft' && <Button variant="outline" onClick={onConfirmed}>เปิดใบรับ</Button>}>
           {[...message.lines, ...(view.theirs ? [...differences(view.theirs.details, draft, products.nameOf), ...(isDirty ? ['เลือกก่อนว่าจะใช้ของใคร'] : [])] : [])].map((line) => <p key={line} className="wrap-anywhere">{line}</p>)}
         </Notice>
       )}
+      {!isOver && <InPlaceOf draft={seen} onOpen={onReceipt} />}
       <Saving value={isOver}>
         <section aria-label="หัวใบ" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
           <SupplierPick id={draft.supplierId} error={errorOf('supplierId')} dueOn={draft.dueOn} receivedOn={draft.receivedOn} onPick={(supplierId) => put({ supplierId })} onDue={(dueOn) => put({ dueOn })} />

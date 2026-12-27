@@ -36,7 +36,7 @@ export function ConfirmReceipt({ work, view, supplier, maySetPrices, nameOf, onD
     onClose()
   }
   return (
-    <ConfirmDialog startAtTop title="ยืนยันรับเข้า" description={`ของ ${details.lines.length} บรรทัดจะเข้าสต็อก แล้วแก้หรือลบใบนี้ไม่ได้`} confirm={isUnsure ? 'ส่งยืนยันอีกครั้ง' : `รับเข้า ${details.lines.length} บรรทัด`} cancel="กลับไปตรวจต่อ" onConfirm={confirm} onCancel={cancel}>
+    <ConfirmDialog startAtTop title="ยืนยันรับเข้า" description={`ของ ${details.lines.length} บรรทัดจะเข้าสต็อก หลังจากนั้นแก้ได้เฉพาะเลข Lot และวัน อย่างอื่นต้องให้คนที่มีสิทธิ์ปรับสต็อกยกเลิกหรือแก้ทั้งใบ`} confirm={isUnsure ? 'ส่งยืนยันอีกครั้ง' : `รับเข้า ${details.lines.length} บรรทัด`} cancel="กลับไปตรวจต่อ" onConfirm={confirm} onCancel={cancel}>
       {isUnsure && <Notice kind="unknown" title="ไม่ทราบว่ารับเข้าแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ถ้ารับไปแล้วจะได้ใบเดิม ของไม่เข้าซ้ำ</Notice>}
       {isSameBill && <Notice kind="block" title="ยังไม่ได้รับเข้า มีใบรับของบิลเดียวกันเพิ่มมา">ดูรายการข้างล่าง ถ้าเป็นคนละบิล กดรับเข้าอีกครั้ง</Notice>}
       <p className="wrap-anywhere"><span className="font-display text-sm font-semibold">ผู้ขาย: </span>{supplier}</p>

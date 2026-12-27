@@ -139,12 +139,24 @@ async function open(request: Request) {
 
 /**
  * The script of a page of another version, which was opened just when this version took over. When the server has it no
- * more the page would stay empty, so it is opened again and gets this version: once, and never when somebody works in it.
+ * more the page would stay empty, so it is opened again and gets this version: once for each script, and not again before
+ * the program ran in that tab (app/new-version.tsx). So it always ends, also when the server gives pages of two versions
+ * in turn. Never when somebody works in it.
  */
 async function script(request: Request, path: string) {
   const answer = await fetch(request).catch(() => undefined)
   if (answer?.ok) return answer
-  const code = `if (document.readyState !== 'complete' && sessionStorage.getItem('pharmaflow-again') !== '${path}') { sessionStorage.setItem('pharmaflow-again', '${path}'); location.reload() }`
+  // A browser that remembers nothing for the tab does not load it again: nothing would end that.
+  const code = `if (document.readyState !== 'complete') {
+  const [again, last] = ['pharmaflow-again', 'pharmaflow-again-for']
+  let isFirst = false
+  try {
+    isFirst = !sessionStorage.getItem(again) && sessionStorage.getItem(last) !== '${path}'
+    if (isFirst) for (const key of [again, last]) sessionStorage.setItem(key, '${path}')
+  } catch { isFirst = false }
+  if (isFirst) location.reload()
+  else document.body.textContent = 'เปิดหน้าเว็บไม่ได้ ดูว่าเซิร์ฟเวอร์เปิดอยู่ แล้วโหลดหน้านี้ใหม่'
+}`
   return new Response(code, { headers: { ...PAGE_HEADERS, 'Content-Type': types.js! } })
 }
 
