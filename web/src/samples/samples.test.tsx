@@ -64,7 +64,7 @@ const looks: Look[] = [
   ...all<ComponentProps<typeof Notice>['kind']>({ block: true, warn: true, unknown: true }).map((kind) => look(Notice, kind, (props) => props.kind === kind)),
   look(Notice, 'with a button', (props) => !!props.actions),
   look(Notice, 'quiet', (props) => !!props.quiet),
-  ...all<ComponentProps<typeof StatusBadge>['kind']>({ done: true, warn: true, unknown: true }).map((kind) => look(StatusBadge, kind, (props) => props.kind === kind)),
+  ...all<ComponentProps<typeof StatusBadge>['kind']>({ done: true, block: true, warn: true, unknown: true }).map((kind) => look(StatusBadge, kind, (props) => props.kind === kind)),
   look(Page, 'with a title', (props) => !!props.title),
   look(Empty, 'with a button', (props) => !!props.action),
   look(Empty, 'with its own icon', (props) => !!props.icon),

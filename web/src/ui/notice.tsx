@@ -34,7 +34,7 @@ export function Notice({ kind, title, children, actions, quiet }: NoticeProps) {
   )
 }
 
-const badges = { warn: kinds.warn, unknown: kinds.unknown, done: { Icon: Check, look: 'border-transparent bg-done-surface text-done-foreground' } }
+const badges = { block: kinds.block, warn: kinds.warn, unknown: kinds.unknown, done: { Icon: Check, look: 'border-transparent bg-done-surface text-done-foreground' } }
 
 /** A few words about one row, in the look of a notice. The words say everything: the colour only helps. */
 export function StatusBadge({ kind, children }: { kind: keyof typeof badges; children: string }) {

@@ -1752,6 +1752,17 @@ func (q *Queries) SwitchTopic(ctx context.Context, arg SwitchTopicParams) error 
 	return err
 }
 
+const today = `-- name: Today :one
+select org.today()::text
+`
+
+func (q *Queries) Today(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, today)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const topicIsOpen = `-- name: TopicIsOpen :one
 select exists (select from org.shop_option o where o.shop_id = org.shop() and o.key = $1 and o.enabled)
 `
