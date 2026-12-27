@@ -33,7 +33,7 @@ function casesOf(raw: unknown) {
         name: `${group.name}: ${line.name}`,
         want: line.want,
         line: {
-          product: known(group.product, 'kind', 'mayBeDrug'), unitRetiredAt: group.unitRetiredAt === undefined ? null : time(group.unitRetiredAt), prices,
+          product: known(group.product, 'kind', 'needsPharmacist', 'namedLikeDrug'), unitRetiredAt: group.unitRetiredAt === undefined ? null : time(group.unitRetiredAt), prices,
           quantity: line.quantity, isMember: line.isMember ?? false, drugBulkPrice: line.drugBulkPrice, at: time(line.at, all.at),
         } as unknown as LineToPrice,
       }
@@ -47,7 +47,10 @@ const said = (line: LineToPrice) => {
 }
 
 describe('POS-02/S8 the cases that the server has too', () => {
-  test.each(casesOf(file))('$name', ({ name, line, want }) => expect(`${name}: ${said(line)}`).toBe(`${name}: ${want}`))
+  test.each(casesOf(file))('$name', ({ name, line, want }) => {
+    const is = priceLine(line)
+    expect(`${name}: ${said(line)}${is.totalSatang === null ? '' : `, ${is.priceSatang} for ${is.per}`}`).toBe(`${name}: ${want}`)
+  })
 
   test('POS-02/S8 a file that does not say what to test', () => {
     const [group] = file.groups
@@ -59,7 +62,8 @@ describe('POS-02/S8 the cases that the server has too', () => {
 })
 
 const price = (more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang: 1000, isTotal: false, isCancelled: false, startsAt: 0, ...more })
-const buy = (more: Partial<LineToPrice> = {}): LineToPrice => ({ product: { kind: 'food', mayBeDrug: false }, unitRetiredAt: null, prices: [price()], quantity: 1, isMember: false, drugBulkPrice: undefined, at: 1000, ...more })
+const sure = { needsPharmacist: false, namedLikeDrug: false }
+const buy = (more: Partial<LineToPrice> = {}): LineToPrice => ({ product: { ...sure, kind: 'food' }, unitRetiredAt: null, prices: [price()], quantity: 1, isMember: false, drugBulkPrice: undefined, at: 1000, ...more })
 
 test('POS-02/S1 POS-02/S3 what a line says, and the version of the rules', () => {
   const prices = [price({ satang: 4000 }), price({ minQty: 3, satang: 10_000, isTotal: true })]
@@ -75,9 +79,7 @@ test('POS-02/S4 the order of the prices matters only for the same time', () => {
   expect(said(buy({ prices: [price({ startsAt: 500 }), price({ satang: null, isCancelled: true, startsAt: 500 }), price({ satang: 700, startsAt: 500 })] }))).toBe('700 retail')
 })
 
-test('POS-02/S5 a price of 0 is not a price that nobody knows', () => {
-  // The server refuses to keep a price of 0 (PRD-08/S2), so this is not in the cases for both.
-  expect(priceLine(buy({ prices: [price({ satang: 0 })] }))).toEqual({ totalSatang: 0, priceSatang: 0, per: 1, from: 'retail' })
+test('POS-02/S5 no price is not 0', () => {
   expect(priceLine(buy({ prices: [] }))).toEqual({ totalSatang: null, why: 'no_price' })
   expect(priceLine(buy({ prices: [price({ satang: null })] }))).toEqual({ totalSatang: null, why: 'no_price' })
 })
@@ -90,9 +92,11 @@ describe('POS-02/S6 what is not right', () => {
     ...[NaN, 0.5].map((at): [string, Partial<LineToPrice>] => [`at ${at}`, { at }]),
     ['unitRetiredAt', { unitRetiredAt: NaN }],
     ...[
-      ...numbers.map((satang) => ({ satang })), ...[0, ...numbers].map((minQty) => ({ minQty })), ...[NaN, 0.5].map((startsAt) => ({ startsAt })),
+      ...[0, ...numbers].flatMap((n) => [{ satang: n }, { minQty: n }]), { kind: 'member', satang: 0 }, ...[NaN, 0.5].map((startsAt) => ({ startsAt })),
       { satang: undefined }, { isTotal: undefined }, { isCancelled: undefined }, { kind: 'wholesale' },
     ].map((one): [string, Partial<LineToPrice>] => [`a price of ${Object.entries(one).join()}`, { prices: [price(), price(one as Partial<ShopPrice>)] }]),
+    ...[undefined, null, {}, 'none', [null], [price(), 1], Array(2)].map((prices): [string, Partial<LineToPrice>] => [`prices ${JSON.stringify(prices)}`, { prices: prices as unknown as ShopPrice[] }]),
+    ...[undefined, null, [], 'food'].map((product): [string, Partial<LineToPrice>] => [`product ${JSON.stringify(product)}`, { product: product as unknown as LineToPrice['product'] }]),
     ['more than can be counted', { quantity: 2, prices: [price({ satang: most })] }],
   ]
   test.each(wrong)('POS-02/S6 %s', (_, one) => expect(priceLine(buy(one))).toEqual({ totalSatang: null, why: 'wrong_input' }))
@@ -104,10 +108,22 @@ describe('POS-02/S6 what is not right', () => {
   })
 })
 
-test('POS-02/S7 what nobody said counts as a drug, and as closed', () => {
+describe('POS-02/S7 what may be a drug', () => {
   const prices = [price(), price({ minQty: 2, satang: 800 }), price({ kind: 'member', satang: 500 })]
-  for (const product of [{ kind: undefined, mayBeDrug: false }, { kind: '', mayBeDrug: false }, { kind: 'food', mayBeDrug: undefined }]) {
-    expect(said(buy({ product: product as unknown as LineToPrice['product'], prices, quantity: 2, isMember: true }))).toBe('2000 retail')
-  }
-  for (const drugBulkPrice of [null, 'false', 1]) expect(said(buy({ product: { kind: 'drug', mayBeDrug: false }, prices, quantity: 2, drugBulkPrice: drugBulkPrice as unknown as boolean }))).toBe('2000 retail')
+  const sold = (product: object, drugBulkPrice?: unknown) => said({ ...buy({ prices, quantity: 2, isMember: true }), product, drugBulkPrice } as LineToPrice)
+
+  test('POS-02/S7 what nobody said counts as a drug, and as closed', () => {
+    for (const product of [{ ...sure }, { ...sure, kind: undefined }, { kind: 'food' }, { kind: 'food', needsPharmacist: false }, { kind: 'food', namedLikeDrug: false }, { ...sure, kind: 'food', namedLikeDrug: 0 }]) {
+      expect(sold(product), JSON.stringify(product)).toBe('2000 retail')
+    }
+    for (const open of [null, 'false', 1]) expect(sold({ ...sure, kind: 'drug' }, open)).toBe('2000 retail')
+  })
+
+  test('POS-02/S7 a kind that nobody knows has no price, also when the shop opened prices by quantity', () => {
+    for (const kind of ['Drug', ' drug', 'unknown', '', 1, true, {}, ['drug'], ['food'], 'toString']) {
+      for (const open of [false, true]) expect(priceLine(buy({ product: { ...sure, kind: kind as 'other' }, prices, isMember: true, drugBulkPrice: open })), JSON.stringify(kind)).toEqual({ totalSatang: null, why: 'wrong_input' })
+    }
+    for (const kind of ['herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']) expect(sold({ ...sure, kind }), kind).toBe('1000 member')
+    for (const kind of ['drug', null]) expect(`${sold({ ...sure, kind })}, ${sold({ ...sure, kind }, true)}`).toBe('2000 retail, 1600 quantity')
+  })
 })

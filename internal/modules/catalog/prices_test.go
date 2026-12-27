@@ -607,8 +607,8 @@ type priceCases struct {
 	Groups       []struct {
 		Name    string
 		Product struct {
-			Kind      *string
-			MayBeDrug bool
+			Kind                           *string
+			NeedsPharmacist, NamedLikeDrug *bool
 		}
 		UnitRetiredAt *time.Time
 		Prices        []struct {
@@ -642,6 +642,8 @@ func readPriceCases(file []byte) (all priceCases, err error) {
 	for _, g := range all.Groups {
 		if len(g.Lines) == 0 {
 			return all, errors.New("no cases")
+		} else if g.Product.NeedsPharmacist == nil || g.Product.NamedLikeDrug == nil {
+			return all, errors.New("nobody said whether it may be a drug")
 		}
 		for _, l := range g.Lines {
 			if l.Quantity == nil {
@@ -671,7 +673,7 @@ func TestPriceCasesThatTheTerminalHasToo(t *testing.T) {
 	for i, g := range all.Groups {
 		id, _, unit := strip(t, s, fmt.Sprint("Made-up Strip ", i))
 		put(`update catalog.product set kind = $2::text, kind_by = case when $2 is not null then kind_by end, kind_at = case when $2 is not null then kind_at end,
-			legal_class = case when $2 = 'drug' then 'dangerous' end, needs_pharmacist = $3 where id = $1`, id, g.Product.Kind, g.Product.MayBeDrug)
+			legal_class = case when $2 = 'drug' then 'dangerous' end, needs_pharmacist = $3, named_like_drug = $4 where id = $1`, id, g.Product.Kind, *g.Product.NeedsPharmacist, *g.Product.NamedLikeDrug)
 		if g.UnitRetiredAt != nil {
 			put("update catalog.product_unit set retired_at = $2, retired_by = 1 where id = $1", unit, g.UnitRetiredAt)
 		}
@@ -692,7 +694,17 @@ func TestPriceCasesThatTheTerminalHasToo(t *testing.T) {
 			if l.At != nil {
 				at = *l.At
 			}
-			if got := costs(t, s, owner, unit, *l.Quantity, l.IsMember, at); got != l.Want {
+			got := "unknown"
+			if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+				is, err := s.pricesOf(ctx, r, at, l.IsMember, []soldLine{{unit, *l.Quantity}})
+				if err == nil && is[0] != nil {
+					got = fmt.Sprintf("%d %s, %d for %d", is[0].total, is[0].from, is[0].satang, is[0].per)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(said(err))
+			}
+			if got != l.Want {
 				t.Errorf("POS-02/S8 %s: %s: %s, want %s", g.Name, l.Name, got, l.Want)
 			}
 		}
@@ -700,7 +712,7 @@ func TestPriceCasesThatTheTerminalHasToo(t *testing.T) {
 }
 
 func TestPriceCasesThatSayNothing(t *testing.T) {
-	for _, file := range []string{"", "{", "{}", `{"groups": []}`, `{"groups": [{"lines": []}]}`, `{"groups": [{"lines": [{}]}]}`, `{"note": ""}`, `{"groups": [{"note": ""}]}`,
+	for _, file := range []string{"", "{", "{}", `{"groups": []}`, `{"groups": [{"lines": []}]}`, `{"groups": [{"lines": [{"quantity": 1}]}]}`, `{"groups": [{"product": {"needsPharmacist": false, "namedLikeDrug": false}, "lines": [{}]}]}`, `{"note": ""}`, `{"groups": [{"note": ""}]}`,
 		`{"groups": [{"product": {"type": "drug"}}]}`, `{"groups": [{"prices": [{"min": 1}]}]}`, `{"groups": [{"lines": [{"member": true}]}]}`} {
 		if _, err := readPriceCases([]byte(file)); err == nil {
 			t.Errorf("POS-02/S8 %s is taken for cases", file)
