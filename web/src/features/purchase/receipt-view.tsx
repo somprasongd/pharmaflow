@@ -11,6 +11,7 @@ import { List } from '@/ui/part'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { Checks, Warnings } from './receipt-checks'
 import { headNames, taxModes, unitText } from './receipt-draft'
+import { PriceResults } from './receipt-prices'
 
 /** The names and units of the products of a receipt. */
 export function useProducts(ids: number[]) {
@@ -47,7 +48,8 @@ const isWorth = ({ unusual, unchecked, atConfirm }: GoodsReceiptChecked) => unus
 type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | null }
 
 /** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. */
-export function ReceiptView({ receipt: { status, receiptNo, details, isMoneyHidden, costs, checks, warnings } }: { receipt: GoodsReceipt }) {
+export function ReceiptView({ receipt }: { receipt: GoodsReceipt }) {
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings } = receipt
   const { nameOf } = useProducts(details.lines.map(({ productId }) => productId))
   const { data: supplier, error } = useSupplier(details.supplierId)
   const isDraft = status === 'draft'
@@ -61,6 +63,7 @@ export function ReceiptView({ receipt: { status, receiptNo, details, isMoneyHidd
       ]} />
       {isMoneyHidden && <p className="text-md text-muted-foreground">ไม่แสดงราคา ส่วนลด และทุน เพราะคุณไม่มีสิทธิ์เห็นทุน</p>}
       {isDraft && <Warnings of={warnings} />}
+      <PriceResults receipt={receipt} nameOf={nameOf} />
       <DataTable label="สินค้าในใบรับ" columns={isMoneyHidden ? plain : costs ? withCosts : withMoney} rows={rows} rowKey={({ index }) => `${index}`} />
       {[...checks.lines.map((one, i): [string, GoodsReceiptChecked] => [`บรรทัด ${i + 1}`, one]), ['ยอดท้ายบิล', checks.bill] as [string, GoodsReceiptChecked]].filter(([, one]) => isWorth(one)).map(([title, one]) => (
         <section key={title} aria-label={title}><h3 className="font-display text-sm font-semibold">{title}</h3><Checks checked={one} isHidden={isMoneyHidden} /></section>

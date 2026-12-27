@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react'
-import type { GoodsReceiptUnit, ProductToReceive } from '@/api/api.gen.schemas'
+import type { ReactNode } from 'react'
+import type { ProductToReceive } from '@/api/api.gen.schemas'
 import { Button, IconButton } from '@/ui/button'
 import { formatDate, wrongYear } from '@/ui/dates'
 import { DateField, SelectField, TextField } from '@/ui/form-fields'
@@ -7,7 +8,7 @@ import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import type { OpenDraft, View } from './open-draft'
 import { Checks } from './receipt-checks'
-import { codeHint, typedIn, unitText, type LineDraft } from './receipt-draft'
+import { codeHint, typedIn, unitKey as valueOf, unitText, type LineDraft } from './receipt-draft'
 
 type LineProps = {
   line: LineDraft
@@ -22,14 +23,14 @@ type LineProps = {
   onLot: () => void
   onRemove: () => void
   onAccept: (key: string) => void
+  /** The new prices of its product. */
+  prices: ReactNode
 }
 
 const dayHint = (day: string) => wrongYear(day) ?? (day ? formatDate(day) : 'เว้นว่างถ้าไม่ทราบ')
-/** The whole unit and not only its id: one that got another name meanwhile must not look like the one that was typed in. */
-const valueOf = (unit: GoodsReceiptUnit) => JSON.stringify([unit.unitId, unit.unitName, unit.unitFactor, unit.baseUnit])
 
 /** One lot. isFirst: it was just added, so the next thing to type is how many. */
-export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept }: LineProps) {
+export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept, prices }: LineProps) {
   const own = (field: 'qty' | 'freeQty' | 'unitPrice' | 'lineTotal' | 'lineDiscount' | 'lotNo' | 'madeOn' | 'expiresOn') => ({
     value: line[field], onChange: (typed: string) => put(typedIn(line, { [field]: typed })), error: errorOf(`lines.${index}.${field}`), autoComplete: 'off',
   })
@@ -62,6 +63,7 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
         <DateField label="วันผลิต" hint={dayHint(line.madeOn)} {...own('madeOn')} />
         <DateField label="วันหมดอายุ" hint={dayHint(line.expiresOn)} {...own('expiresOn')} />
       </div>
+      {prices}
       <Checks checked={view.checks.get(line.key)} baseUnit={line.unit?.baseUnit ?? UNKNOWN} what={`บรรทัด ${index + 1} `} isWaiting={!work.isSaved} isOld={work.isDirty} onAccept={view.message?.stops === 'over' ? undefined : () => onAccept(line.key)} />
       <div><Button variant="outline" size="sm" onClick={onLot}><Plus className="size-4" />อีก Lot ของตัวนี้</Button></div>
     </section>
