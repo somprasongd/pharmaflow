@@ -1641,7 +1641,9 @@ paths:
       summary: All that this device needs to sell without the server, also when it is locked
       description: >-
         All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say
-        why: those have no prices and no lots. It never has a cost, or the name of anybody. Null is not known. 401 device_revoked: the device
+        why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name
+        of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the
+        ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device
         has to forget what it kept. A set without products is a shop without any: what fails is never 200.
       responses:
         "200":

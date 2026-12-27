@@ -31,6 +31,9 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 	who = db.Actor{Shop: who.Shop, Device: who.Device, Job: "sale-set"}
 	out = saleapi.SaleSet{ShopId: who.Shop, DeviceId: who.Device, Products: []saleapi.ProductInSet{}, Lots: []saleapi.LotInSet{}}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		if err := org.MustNotBeRevoked(ctx, r); err != nil { // it may have waited since somebody looked
+			return err
+		}
 		point, err := db.PointOf(ctx, r)
 		if err != nil {
 			return err

@@ -75,8 +75,9 @@ func TestSaleSetOfADevice(t *testing.T) {
 func TestSizeOfASaleSet(t *testing.T) {
 	d := dbtest.New(t)
 	token := strings.Repeat("a", 43)
-	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name) values (1, 'a');
-		insert into org.shop (legal_entity_id, name) values (1, 'one'); insert into org.staff (organization_id, name) values (1, 'สมมติ เจ้าของ');
+	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name, tax_id, vat_registered, vat_rate) values (1, 'บริษัท ร้านยาสมมติและเพื่อนสมมติ จำกัด (สำนักงานใหญ่)', '0999999999999', true, 700);
+		insert into org.shop (legal_entity_id, name, address_short, tax_address, phone, license_no, tax_branch) values (1, 'ร้านยาสมมติ สาขาถนนสมมติ', '99/99 ถนนสมมติ แขวงสมมติ เขตสมมติ กรุงเทพมหานคร 10000',
+			'99/99 หมู่บ้านสมมติ ซอยสมมติ 99 แยก 9 ถนนสมมติ แขวงสมมติ เขตสมมติ กรุงเทพมหานคร 10000', '00-000-0000, 000-000-0000', 'สมมติ 999/2569', '00001'); insert into org.staff (organization_id, name) values (1, 'สมมติ เจ้าของ');
 		insert into org.staff_shop (shop_id, staff_id, role) values (1, 1, 'owner'); insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
 		insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (1, 1, 1, sha256('`+token+`'));
 		insert into catalog.product (organization_id, trade_name) select 1, 'Sommut ' || n from generate_series(1, 200) n`); err != nil {
@@ -115,7 +116,7 @@ func TestSizeOfASaleSet(t *testing.T) {
 			t.Errorf("OFF-01/S73 another content: %d and %d bytes, %v", len(again), len(plain), err)
 		}
 	}
-	if status, _, answer := send(t, app, setRequest(t, token, list(set.Products))); status != 200 || len(answer) > 1000 || !strings.Contains(answer, `"goneProducts":[],"lotCount":0,"lots":[]`) || !strings.Contains(answer, `"productCount":200,"products":[]`) {
+	if status, _, answer := send(t, app, setRequest(t, token, list(set.Products))); status != 200 || len(answer) > 2000 || strings.Count(answer, "null") != 1 || !strings.Contains(answer, `"goneProducts":[],"lotCount":0,"lots":[]`) || !strings.Contains(answer, `"productCount":200,"products":[]`) {
 		t.Errorf("OFF-01/S73 nothing changed: %d, %d bytes: %s", status, len(answer), answer)
 	}
 	many := make([]product, 20_001)

@@ -102,7 +102,7 @@ func TestSaleSetChanges(t *testing.T) {
 		{"2 becomes 3", "delete from catalog.shop_product where product_id = 2; delete from catalog.product_unit where product_id = 2; delete from catalog.product where id = 2; insert into catalog.product_barcode (organization_id, product_unit_id, barcode) values (1, 4, '2000000000084')", "[3] [1 2 3] [2]"},
 		{"a new product", "insert into catalog.product (organization_id, trade_name) values (1, 'Sommut F')", "[6] [] []"},
 		{"the settings and the shop", "update org.shop_option set enabled = false where shop_id = 1; update org.shop set phone = '01' where id = 1", "[] [] []"},
-		{"a price that begins soon", "insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 4, 'retail', 1, 1300, clock_timestamp() + interval '2 seconds', 1)", "[3] [1 2 3] []"},
+		{"a price that begins later", "insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 4, 'retail', 1, 1300, '2098-01-01Z', 1)", "[3] [1 2 3] []"},
 	} {
 		if err := dbtest.Exec(t, s.pool, step.sql); err != nil {
 			t.Fatal(step.name, err)
@@ -113,12 +113,38 @@ func TestSaleSetChanges(t *testing.T) {
 		same(t, "OFF-01/S70 all of it after "+step.name, next, s.set(t, till))
 		kept = next
 	}
+	isComing := func(set saleapi.SaleSet) (is bool) {
+		for _, p := range set.Products {
+			for _, u := range p.Units {
+				is = is || slices.ContainsFunc(u.Prices, func(p saleapi.PriceInSet) bool {
+					return p.StartsAt.After(set.ServerTime) && p.StartsAt.Before(set.ServerTime.Add(time.Hour))
+				})
+			}
+		}
+		return is
+	}
+	// Only a set from before the price begins shows anything. A slow machine gets another price, that begins later.
+	for wait := time.Second; ; wait *= 2 {
+		if err := dbtest.Exec(t, s.pool, "insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 4, 'retail', 1, 1400, clock_timestamp() + make_interval(secs => $1), 1)", wait.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+		if kept = s.set(t, till); isComing(kept) {
+			break
+		}
+		if wait > time.Minute {
+			t.Fatal("OFF-01/S70 every price began before it was sent")
+		}
+	}
 	began := saleapi.SaleSetChanges{}
-	for end := time.Now().Add(time.Minute); len(began.Products) == 0 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(5 * time.Minute); len(began.Products) == 0 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		began = s.changed(t, till, keptOf(kept))
 	}
 	equal(t, "OFF-01/S70 the price begins, and nobody changed anything", what(began), "[3] [1 2 3] []")
-	same(t, "OFF-01/S70 all of it after the price began", put(kept, began), s.set(t, till))
+	now := put(kept, began)
+	same(t, "OFF-01/S70 all of it after the price began", now, s.set(t, till))
+	if isComing(now) {
+		t.Error("OFF-01/S70 the price is still to come")
+	}
 }
 
 func TestSaleSetChangesFromAnything(t *testing.T) {
@@ -239,5 +265,27 @@ func TestOneSaleSetAtATime(t *testing.T) {
 	}
 	if n := s.sets.asking(till.Device); n != 0 {
 		t.Errorf("OFF-01/S76 %d are still counted", n)
+	}
+}
+
+func TestRevokedWhileItWaits(t *testing.T) {
+	s := stocked(t)
+	end, err := s.sets.take(t.Context(), till.Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := make(chan error, 2)
+	go func() { _, err := s.Service.set(t.Context(), till); answers <- err }()
+	go func() { _, err := s.changes(t.Context(), till, nil); answers <- err }()
+	for late := time.Now().Add(time.Minute); s.sets.asking(till.Device) < 3 && time.Now().Before(late); time.Sleep(time.Millisecond) {
+	}
+	if err := dbtest.Exec(t, s.pool, "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	end()
+	for range 2 {
+		if p, ok := errors.AsType[*problem.Problem](soon.From(t, "the answer to who waited", answers)); !ok || p.Code != "device_revoked" {
+			t.Errorf("OFF-01/S75 revoked while it waited: %v", p)
+		}
 	}
 }
