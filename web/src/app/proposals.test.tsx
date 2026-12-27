@@ -1,0 +1,72 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { click, find, mount } from '@/ui/testing'
+import { Program } from './program'
+
+let rights: string[]
+let asked: string[]
+let count: number
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+const unit = { unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด' }
+const proposal = { id: 1, receiptId: 1, receiptNo: 'RC-1', proposedAt: '2026-12-01T03:00:00Z', productId: 1, tradeName: 'Made-up A', strengthText: null, unit, unitNow: unit, thenSatang: null, nowSatang: null, priceSatang: 11000, isUnusual: false, keyedBy: null, savedBy: null }
+const none = { seen: 'made-up', unusual: [], unchecked: [], atConfirm: [] }
+const receipt = {
+  id: 1, version: 1, status: 'confirmed', receiptNo: 'RC-1', isMoneyHidden: true, unitChanges: [], warnings: { license: 'valid', isSupplierRetired: false, sameBills: [] }, checks: { bill: none, lines: [] }, priceOutcomes: [{ unitId: 2, outcome: 'proposed' }],
+  details: { supplierId: null, billNo: null, receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: null, billTotal: null, lines: [], newPrices: [{ productId: 1, ...unit, seenSatang: null, priceSatang: 11000 }] },
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  asked = []
+  count = 2
+  vi.stubGlobal('fetch', async (path: string, { method }: RequestInit = {}) => {
+    asked.push(path)
+    if (path === '/api/me') return answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
+    if (path === '/api/pending') return answer(200, Array.from({ length: count }, (_, i) => ({ kind: `made-up ${i}`, title: `ราคาขายใหม่ที่รอ ${i}`, isUrgent: false, count: 1, openAt: '/stock/price-proposals' })))
+    if (method === 'POST') { count = 1; return new Response(null, { status: 204 }) }
+    if (path.startsWith('/api/price-proposals')) return answer(200, { proposals: count === 2 ? [proposal] : [] })
+    if (path === '/api/goods-receipts/1') return answer(200, receipt)
+    return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 40)) })
+const questions = () => asked.filter((path) => path.startsWith('/api/price-proposals'))
+async function open(path: string, held: string[]) {
+  history.replaceState(null, '', path)
+  rights = held
+  await mount(<Program />)
+  await settle()
+}
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => (each.getAttribute('aria-label') ?? each.textContent).startsWith(name))
+const mark = () => find('nav[aria-label="Menu ล่าง"] a[href="/tasks"]').textContent
+const push = async (name: string) => { await click(button(name)!); await settle() }
+
+test('BUY-01/S110 S112 the pending work opens the page, which is not in the menu, and is counted again after a decision', async () => {
+  await open('/tasks', ['price-on-receipt'])
+  await click(find('main li a'))
+  await settle()
+  expect([location.pathname, find('main h1').textContent, questions().length]).toEqual(['/stock/price-proposals', 'ข้อเสนอราคาขาย', 1])
+  expect(document.querySelector('nav a[href="/stock/price-proposals"]')).toBeNull()
+  expect(mark()).toBe('งานค้าง2 เรื่อง')
+  await push('ไม่รับ 110.00 Made-up A')
+  await push('ไม่รับ ราคาขายไม่เปลี่ยน')
+  expect(mark()).toBe('งานค้าง1 เรื่อง')
+})
+
+test('BUY-01/S110 without the right there is no page and no question', async () => {
+  await open('/stock/price-proposals', ['receive-goods', 'edit-prices', 'view-cost'])
+  expect(find('main').textContent).toContain('ไม่มีสิทธิ์เปิดหน้านี้')
+  expect(questions()).toEqual([])
+})
+
+test.each([[['receive-goods', 'price-on-receipt'], true], [['receive-goods'], false]])('BUY-01/S110 with %s a receipt leads there: %s', async (held, leads) => {
+  await open('/stock/receipts?receipt=1', held)
+  expect(find('main').textContent).toContain('เป็นข้อเสนอ')
+  expect(!!button('ดูข้อเสนอราคา')).toBe(leads)
+  if (leads) await push('ดูข้อเสนอราคา')
+  expect(location.pathname).toBe(leads ? '/stock/price-proposals' : '/stock/receipts')
+})
