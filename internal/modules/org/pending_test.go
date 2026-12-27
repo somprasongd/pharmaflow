@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestPendingTopics(t *testing.T) {
@@ -13,7 +14,7 @@ func TestPendingTopics(t *testing.T) {
 	holds := func(scenario string, want int64) {
 		t.Helper()
 		var n, clinical int64
-		if err := l.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) (err error) {
+		if err := dbtest.Read(t, l.db, who, func(ctx context.Context, r db.Reader) (err error) {
 			if n, err = CountUnconfirmed(ctx, r); err != nil {
 				return err
 			}

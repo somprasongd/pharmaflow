@@ -1,11 +1,9 @@
 package org
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -109,32 +107,6 @@ func TestNobodyGivesWhatTheyDoNotHave(t *testing.T) {
 	try(pharm, helper, "<nil>", "a pharmacist to somebody with a number", rights(true, Dispense))
 	try(pharm, unlicensed, "invalid changes.0", "a pharmacist to somebody without", rights(true, Dispense))
 	try(boss, unlicensed, "invalid changes.0", "an owner to somebody without", rights(true, Dispense))
-}
-
-// meanwhile runs do while another connection holds sql open, waits until PostgreSQL makes it wait, and then saves sql.
-func meanwhile(t testing.TB, owner *pgxpool.Pool, sql string, do func() error) error {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), answersWithin)
-	defer cancel()
-	tx, err := owner.Begin(ctx)
-	if err != nil {
-		t.Fatalf("a connection for %s: %v", sql, err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, sql); err != nil {
-		t.Fatalf("%s: %v", sql, err)
-	}
-	ended := make(chan error, 1)
-	go func() { ended <- do() }()
-	for end := time.Now().Add(20 * time.Second); rows(t, owner, "select count(*)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()") == "0"; time.Sleep(10 * time.Millisecond) {
-		if len(ended) > 0 || time.Now().After(end) {
-			break // it did not wait, and what it answers says whether that is wrong
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatalf("saving %s: %v", sql, err)
-	}
-	return soon.From(t, "the end of what waited for the other connection", ended)
 }
 
 func TestRightsTakenAMomentAgo(t *testing.T) {

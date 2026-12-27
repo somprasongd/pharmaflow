@@ -8,6 +8,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const nextPhrase = "ประโยคใหม่ที่สมมติขึ้นมา"
@@ -191,7 +192,7 @@ func TestServerChangesNoPasswordItself(t *testing.T) {
 			t.Errorf("SYS-03/S76 %s: %v", sql, err)
 		}
 	}
-	if err := s.db.Unscoped(t.Context(), "test", func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Unscoped(t, s.db, func(ctx context.Context, tx *db.Tx) error {
 		is := true
 		if err := tx.QueryRow(ctx, "select org.is_password(1, $1)", hash).Scan(&is); err != nil || is {
 			t.Errorf("SYS-03/S76 without a shop it says %t, %v", is, err)

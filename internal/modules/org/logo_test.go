@@ -16,6 +16,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -147,7 +148,7 @@ func TestWhoChangesTheLogo(t *testing.T) {
 	// A bug that names the file of another shop, with the account of the program.
 	theirs := l.now(t, 3, other)
 	bug := func(do func(ctx context.Context, tx *db.Tx) error) error {
-		return l.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+		return dbtest.Write(t, l.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, logoChanged, ""); err != nil { // or the audit log is what refuses
 				return err
 			}

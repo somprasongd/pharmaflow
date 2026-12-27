@@ -1,14 +1,14 @@
 // Tests of make review. See test/scenarios/briefing.md.
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { repo, verified } from './gate-repo.mjs'
 import { weakened } from './guard.mjs'
 import { impact } from './impact.mjs'
-import { brief, closing, pointsIn, reportOf, review } from './review.mjs'
+import { brief, closesIn, closing, issuesIn, pointsIn, pointsOfIssue, reportOf, review, writeBrief } from './review.mjs'
 import { today } from './steps.mjs'
 import { passFor } from './verify.mjs'
 
@@ -399,6 +399,82 @@ test('briefing/S16 says what the job claims to have done, and nothing else of th
   assert.match(brief(r.order()), /^> เสร็จทุกข้อของ #7$/m)
   r.write('.verify/pr.md', 'Add sale\n\nCloses #7\n- [ ] คืนได้\n')
   assert.throws(() => r.order(), /Closes #7[^]*คืนได้[^]*เลือก/)
+})
+
+test('briefing/S18 boxes under another heading are not of the issue', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  const claims = (text) => { r.write('.verify/pr.md', `# Add sale\n\n${text}\n`); return r.order().claims }
+  assert.deepEqual(claims('- [x] ขายได้\n\n```sh\n# not a heading\n```\n- [x] พิมพ์ได้\n\n## ลองแล้ว\n- [ ] Windows\n\nCloses #7'), ['เสร็จทุกข้อของ #7', 'เสร็จ: ขายได้', 'เสร็จ: พิมพ์ได้'])
+  assert.deepEqual(claims('## ทำอะไร\n- [x] a\n## เสร็จเมื่อ (จาก issue)\n- [x] ขายได้\n### ส่วนที่สอง\n- [ ] คืนได้\n## ยังไม่ได้ลอง\n- [ ] b\n\nPart of #7'), ['เสร็จ: ขายได้', 'ยังไม่เสร็จ: คืนได้'])
+  assert.throws(() => claims('Closes #7\n## "เสร็จเมื่อ"\n- [ ] คืนได้'), /คืนได้/)
+})
+
+test('briefing/S19 a part of an issue without boxes is not all of it', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  for (const words of ['Part of #7', 'ส่วนหนึ่งของ #7', 'Part of #7\n\n## ลองแล้ว\n- [x] Windows']) {
+    r.write('.verify/pr.md', `Add sale\n\n${words}\n`)
+    const text = brief(r.order())
+    assert.match(text, /^> ทำบางส่วนของ #7 ไม่ได้บอกว่าข้อใดเสร็จ$/m, words)
+    assert.ok(!text.includes('เสร็จทุกข้อ'), words)
+  }
+  // The issue that this one closes is all done, and the one above it is not said to be.
+  r.write('.verify/pr.md', 'Add sale\n\nCloses #8\nPart of #7\n')
+  assert.deepEqual(r.order().claims, ['เสร็จทุกข้อของ #8', 'ทำบางส่วนของ #7 ไม่ได้บอกว่าข้อใดเสร็จ'])
+})
+
+test('briefing/S20 the ways to name an issue', () => {
+  const link = 'https://github.com/somprasongd/pharmaflow/issues/7'
+  for (const name of ['#7', 'somprasongd/pharmaflow#7', 'GH-7', link, `${link}#issuecomment-12`, link.replace('issues', 'pull')]) {
+    for (const word of ['Closes', 'fixed:', 'Resolve']) assert.deepEqual(closesIn(`a\n${word} ${name}.`), ['7'], `${word} ${name}`)
+    for (const word of ['Part of', 'ส่วนหนึ่งของ']) assert.deepEqual([closesIn(`${word} ${name}`), issuesIn(`${word} ${name}`)], [[], ['7']], `${word} ${name}`)
+  }
+  assert.deepEqual(closesIn(`Closes #7, closes a/b#8\nCloses ${link}`), ['7', '8'])
+  for (const text of ['#7', link, 'Encloses #7', 'Closes the door #7', 'Closes https://example.com/a/b/issues/7']) assert.deepEqual(closesIn(text), [], text)
+})
+
+test('briefing/S21 the order of the points does not matter', (t) => {
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  const written = (...points) => {
+    r.write('.verify/pr.md', `Add sale\n\nPart of #7\n${points.join('\n')}\n`)
+    const { file } = writeBrief(r.root, r.order())
+    return statSync(join(r.root, file)).mtimeMs
+  }
+  const file = () => join(r.root, `.verify/${r.change().tree}.review.md`)
+  written('- [x] ขายได้', '- [ ] คืนได้')
+  utimesSync(file(), new Date(1000), new Date(1000))
+  assert.equal(written('- [ ] คืนได้', '- [x] ขายได้'), 1000)
+  assert.notEqual(written('- [x] คืนได้', '- [x] ขายได้'), 1000)
+})
+
+test('briefing/S22 an order to close with marks, a link or a new line in it', () => {
+  const link = 'https://github.com/somprasongd/pharmaflow/issues/7'
+  const said = (word) => [`**${word}** #7`, `**${word}:** #7`, `${word} **#7**`, `_${word} #7_`, `${word} [#7](${link})`, `${word} [ขายยา](${link})`, `${word} [**#7**][sale]`, `${word} <${link}>`, `${word}\n#7`, `${word}\r\n  #7`, `${word}\u00a0#7`, `${word} \`#7\``]
+  for (const text of ['Closes', 'fixed', 'Resolve'].flatMap(said)) assert.deepEqual(closesIn(`a ${text}.`), ['7'], text)
+  for (const text of ['Part of', 'ส่วนหนึ่งของ'].flatMap(said)) assert.deepEqual([closesIn(text), issuesIn(text)], [[], ['7']], text)
+  for (const text of ['auto_closes #7', 'Closes\n\n#7', 'Closes [#x](https://example.com/a/b/issues/7)', '**Closes** the door #7', 'Closes#7']) assert.deepEqual(closesIn(text), [], text)
+})
+
+test('briefing/S23 code that opens and closes on one line hides no box', () => {
+  const what = (text) => pointsOfIssue(text).map((b) => b.what)
+  for (const code of ['```make verify```', '``` a ``` b', '````x````']) {
+    assert.deepEqual(what(`## เสร็จเมื่อ\n${code}\n- [ ] a\n## ลองแล้ว\n- [x] b`), ['a'], code)
+    assert.deepEqual(what(`## ลองแล้ว\n${code}\n- [x] b\n## เสร็จเมื่อ\n- [ ] a`), ['a'], code)
+  }
+  assert.deepEqual(what('- [ ] a\n~~~ `x`\n# not a heading\n~~~\n- [ ] b'), ['a', 'b'])
+})
+
+test('briefing/S24 a line in another form counts also when the number is right', (t) => {
+  const report = (...lines) => `${lines.join('\n')}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`
+  assert.deepEqual(pointsIn(report('ต้องแก้ 1: a')), ['a'])
+  assert.equal(pointsIn(report('ต้องแก้ 1: a', '[ต้องแก้] b.go:3 ผิด')), undefined)
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  for (const who of both) r.reported(who, ['a.go:1 ผิด', 'b.go:3 ผิด\n[ต้องแก้] c.go:4 ผิด'])
+  r.next({ [sale]: lines('// one') })
+  assert.match(brief(r.order()), /^รอบรีวิว: ตรวจทั้งงาน เพราะอ่านข้อที่ต้องแก้ใน /m)
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {

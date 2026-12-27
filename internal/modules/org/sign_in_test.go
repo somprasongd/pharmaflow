@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/argon2"
 
@@ -94,7 +95,7 @@ func hasPIN(t *testing.T, owner *pgxpool.Pool, pin string, staff ...int64) {
 	t.Helper()
 	salt := random(16)
 	for _, id := range staff {
-		if _, err := owner.Exec(t.Context(), "insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) values (1, $1, $2, $3, $4)", id, hashOf(pin), salt, hintOf(salt, pin)); err != nil {
+		if err := dbtest.Exec(t, owner, "insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) values (1, $1, $2, $3, $4)", id, hashOf(pin), salt, hintOf(salt, pin)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +218,9 @@ func TestDevices(t *testing.T) {
 
 	// A browser is one device: what it was before is free again.
 	id := func(code string) (id int64) {
-		if err := owner.QueryRow(t.Context(), "select id from org.device where shop_id = 1 and code = $1", code).Scan(&id); err != nil {
+		if err := dbtest.Within(t, "the number of a device", func(ctx context.Context) error {
+			return owner.QueryRow(ctx, "select id from org.device where shop_id = 1 and code = $1", code).Scan(&id)
+		}); err != nil {
 			t.Fatal(err)
 		}
 		return id
@@ -415,7 +418,7 @@ func TestLastAccountStaysAtOnce(t *testing.T) {
 		"take the right":  "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, %d, 'manage-shop', false)",
 	} {
 		all := atOnce(t, 2, func(i int) error {
-			_, err := owner.Exec(t.Context(), fmt.Sprintf(sql, []int64{boss, both}[i]))
+			err := dbtest.Exec(t, owner, fmt.Sprintf(sql, []int64{boss, both}[i]))
 			return err
 		})
 		refused := 0
@@ -636,16 +639,19 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	// The commit waits for a lock that this test holds.
 	exec(t, owner, `create function public.slow() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(1); return null; end $$;
 		create constraint trigger slow after insert on org.pin_attempt deferrable initially deferred for each row execute function public.slow()`)
-	hold, err := owner.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := hold.Exec(t.Context(), "select pg_advisory_xact_lock(1)"); err != nil {
+	var hold pgx.Tx
+	if err := dbtest.Within(t, "the lock of this test", func(ctx context.Context) (err error) {
+		if hold, err = owner.Begin(ctx); err == nil {
+			_, err = hold.Exec(ctx, "select pg_advisory_xact_lock(1)")
+		}
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	answer := make(chan error, 1)
 	go func() { answer <- s.unlock(t.Context(), at, helper, wrongPIN) }()
-	defer func() { _ = hold.Rollback(context.Background()) }()
+	free := func() error { return dbtest.Within(t, "giving the lock back", hold.Rollback) }
+	defer func() { _ = free() }()
 	waits := "select count(*)::text from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())"
 	never := time.After(time.Minute)
 	for rows(t, owner, waits) != "1" {
@@ -662,7 +668,7 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 		t.Errorf("SYS-03/S16 it answers %v before the attempt is saved", err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	_ = hold.Rollback(t.Context())
+	_ = free()
 	if err := soon.From(t, "the answer after the attempt is saved", answer); said(err) != "wrong_pin" {
 		t.Errorf("SYS-03/S16 after it is saved: %v", err)
 	}
@@ -1495,7 +1501,7 @@ func TestServerReadsNoSecret(t *testing.T) {
 	s, owner, token := shopWithAccounts(t)
 	hasPIN(t, owner, goodPIN, helper, other)
 	run := func(sql string) error {
-		return s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+		return dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, "staff.tried", ""); err != nil {
 				return err
 			}
@@ -1520,14 +1526,14 @@ func TestServerReadsNoSecret(t *testing.T) {
 		want  int
 	}{"somebody of the shop": {at(1, boss), helper, 1}, "somebody of another shop": {at(1, boss), other, 0}, "from their shop": {at(3, other), other, 1}} {
 		n := 0
-		if err := s.db.Write(t.Context(), one.who, func(ctx context.Context, tx *db.Tx) error {
+		if err := dbtest.Write(t, s.db, one.who, func(ctx context.Context, tx *db.Tx) error {
 			return tx.QueryRow(ctx, "select count(*) from org.pins_of($1)", one.staff).Scan(&n)
 		}); err != nil || n != one.want {
 			t.Errorf("SYS-03/S26 %s: %d PINs, %v", name, n, err)
 		}
 	}
 	// Outside a shop, nothing but what a function gives for one name or one token.
-	if err := s.db.Unscoped(t.Context(), "test", func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Unscoped(t, s.db, func(ctx context.Context, tx *db.Tx) error {
 		for _, sql := range []string{"select from org.staff", "select from org.shop", "select from org.device", "select from org.pin_attempt", "select from org.pins_of(3)", "select from org.pin_code_of(3)",
 			"select from org.session_of(sha256('x'))"} {
 			if tag, err := tx.Exec(ctx, sql); err != nil || tag.RowsAffected() != 0 {

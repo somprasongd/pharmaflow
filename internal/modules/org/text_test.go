@@ -1,14 +1,12 @@
 package org
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"unicode"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 // Different ways to type one name that look the same.
@@ -43,7 +41,7 @@ func TestNamesThatLookTheSame(t *testing.T) {
 			t.Errorf("SYS-02/S23 %s: %v", how, err)
 		}
 		// Without the program.
-		if _, err := owner.Exec(t.Context(), "update org.staff set name = btrim($1) where id = 3", typed); db.Violated(err) != "staff_name_once" {
+		if err := dbtest.Exec(t, owner, "update org.staff set name = btrim($1) where id = 3", typed); db.Violated(err) != "staff_name_once" {
 			t.Errorf("SYS-02/S23 the database, %s: %v", how, err)
 		}
 	}
@@ -52,7 +50,7 @@ func TestNamesThatLookTheSame(t *testing.T) {
 			t.Errorf("SYS-02/S23 %+q is a name: %v", nothing, err)
 		}
 	}
-	if _, err := owner.Exec(t.Context(), "update org.staff set name = $1 where id = 3", "\u200B"); db.Violated(err) != "staff_name_check" {
+	if err := dbtest.Exec(t, owner, "update org.staff set name = $1 where id = 3", "\u200B"); db.Violated(err) != "staff_name_check" {
 		t.Errorf("SYS-02/S23 the database, a name that shows nothing: %v", err)
 	}
 	if got := plain("สมมติ เก๋ Ünal 山田"); got != "สมมติ เก๋ Ünal 山田" || plain("U\u0308nal") != "Ünal" {
@@ -82,7 +80,7 @@ func TestOrderOfThaiMarks(t *testing.T) {
 		if err := add(early); said(err) != "invalid name" {
 			t.Errorf("SYS-02/S23 %+q is another name: %v", early, err)
 		}
-		if _, err := owner.Exec(t.Context(), "update org.staff set name = $1 where id = 3", early); db.Violated(err) != "staff_name_once" {
+		if err := dbtest.Exec(t, owner, "update org.staff set name = $1 where id = 3", early); db.Violated(err) != "staff_name_once" {
 			t.Errorf("SYS-02/S23 the database, %+q: %v", early, err)
 		}
 	}
@@ -111,7 +109,7 @@ func TestLicenceNumbersThatAreTheSame(t *testing.T) {
 		if err := number(books, no); said(err) != "invalid licenseNo" {
 			t.Errorf("SYS-02/S23 %s: %v", how, err)
 		}
-		if _, err := owner.Exec(t.Context(), "update org.staff set license_no = $1 where id = 3", no); db.Violated(err) != "staff_license_no_once" {
+		if err := dbtest.Exec(t, owner, "update org.staff set license_no = $1 where id = 3", no); db.Violated(err) != "staff_license_no_once" {
 			t.Errorf("SYS-02/S23 the database, %s: %v", how, err)
 		}
 	}
@@ -159,21 +157,9 @@ func TestEveryCharacterIsCleanedTheSameWay(t *testing.T) {
 			}
 		}
 	}
-	found, err := owner.Query(t.Context(), `select t.typed, t.cleaned from unnest($1::text[], $2::text[]) t (typed, cleaned)
-		where org.plain_text(t.typed) is distinct from org.plain_text(t.cleaned) limit 20`, typed, cleaned)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong, err := pgx.CollectRows(found, func(r pgx.CollectableRow) (string, error) {
-		var a, b string
-		err := r.Scan(&a, &b)
-		return fmt.Sprintf("%+q and %+q", a, b), err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range wrong {
-		t.Errorf("SYS-02/S23 the database tells apart %s", w)
+	if wrong := dbtest.Rows(t, owner, `select t.typed || ' and ' || t.cleaned from unnest($1::text[], $2::text[]) t (typed, cleaned)
+		where org.plain_text(t.typed) is distinct from org.plain_text(t.cleaned) limit 20`, typed, cleaned); wrong != "" {
+		t.Errorf("SYS-02/S23 the database tells apart %+q", wrong)
 	}
 }
 

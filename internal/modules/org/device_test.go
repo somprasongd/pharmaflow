@@ -12,6 +12,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const why = "เครื่องหาย"
@@ -159,7 +160,7 @@ func TestRenameDevice(t *testing.T) {
 
 func asServer(t *testing.T, s *Service, sql string) error {
 	t.Helper()
-	return s.db.Write(t.Context(), at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+	return dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, "device.tried", ""); err != nil {
 			return err
 		}
@@ -334,7 +335,7 @@ func TestDevicesOfADay(t *testing.T) {
 		t.Errorf("SYS-05/S12 the sixth: %v %s", err, message(err))
 	}
 	outside := 1
-	if err := s.db.Unscoped(t.Context(), "test", func(ctx context.Context, tx *db.Tx) error {
+	if err := dbtest.Unscoped(t, s.db, func(ctx context.Context, tx *db.Tx) error {
 		return tx.QueryRow(ctx, "select made from org.devices_added(5, 5)").Scan(&outside)
 	}); err != nil || outside != 0 {
 		t.Errorf("SYS-05/S12 without a shop it shows %d, %v", outside, err)

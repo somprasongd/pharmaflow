@@ -11,6 +11,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 )
 
@@ -185,7 +186,7 @@ func TestWhoAttachesAndOpens(t *testing.T) {
 	}
 	// A bug that names the file or the answer of another shop.
 	for _, c := range [][2]int64{{theirs, file}, {mine, file}} {
-		if err := l.db.Write(t.Context(), at(2, both), func(ctx context.Context, tx *db.Tx) error {
+		if err := dbtest.Write(t, l.db, at(2, both), func(ctx context.Context, tx *db.Tx) error {
 			if err := audit.Do(ctx, tx, DrugItemDiscount.attached(), ""); err != nil {
 				return err
 			}

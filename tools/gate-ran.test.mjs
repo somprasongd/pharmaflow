@@ -85,6 +85,8 @@ test('gate/S53 a Go package without a file for this machine is left out and name
   assert.ok(both.ok && /^ok\s+shop\/good\s/m.test(both.text) && both.text.includes(left), both.text)
   const only = run('./other')
   assert.ok(only.ok && only.text === left, only.text)
+  const all = run()
+  assert.ok(all.ok && /^ok\s+shop\/good\s/m.test(all.text) && all.text.split(left).length === 2, `gate/S54 ${all.text}`)
   // Wrong code and a folder that is gone are no reason to leave a package out.
   r.write('other/b.go', 'package a\n\nfunc (\n')
   for (const packages of [['./good', './other'], ['./good', './gone']]) assert.ok(!run(...packages).ok, packages[1])

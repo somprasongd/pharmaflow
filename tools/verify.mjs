@@ -230,6 +230,9 @@ async function vulnerabilities(root, base, changed) {
   return notes.filter(Boolean).join('\n')
 }
 
+// The code of a test without the lines that are only a comment, but with those that a tool reads.
+const withoutNotes = (text) => text.replace(/^[ \t]*\/\/(?!\/|\s*@).*$/gm, '')
+
 /** Which gates run for this change. does: what each gate calls, so a test can look without running them. */
 export function gatesFor(root, change, needs, remember, does = real) {
   const step = (name, reads, run, ...more) => ({ name, key: remember.key(name, reads, ...more), run })
@@ -237,7 +240,7 @@ export function gatesFor(root, change, needs, remember, does = real) {
   const all = does.checks(root)
   const left = untouched(all, change.changed)
   const goTests = needs.go ?? []
-  const texts = remember.files.filter((f) => isWebTest(f) && existsSync(join(root, f))).map((f) => readFileSync(join(root, f), 'utf8'))
+  const texts = remember.files.filter((f) => isWebTest(f) && existsSync(join(root, f))).map((f) => withoutNotes(readFileSync(join(root, f), 'utf8')))
   const webSees = change.changed.some((f) => seenByWeb(f) || texts.some((text) => text.includes(f)))
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],

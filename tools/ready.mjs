@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isGenerated } from './impact.mjs'
+import { closesIn, otherBoxes, plain } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { treeOf } from './verify.mjs'
@@ -17,6 +18,44 @@ const quietly = (run) => { try { return run() } catch { return undefined } }
 export function github(root) {
   const program = ['gh', 'C:/Program Files/GitHub CLI/gh.exe'].find((p) => quietly(() => execFileSync(p, ['--version'], { stdio: 'ignore' }) ?? true))
   return (args, more) => execFileSync(program ?? refuse('ไม่พบคำสั่ง gh ให้ลง GitHub CLI แล้วรัน gh auth login'), args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...more })
+}
+
+/** For what is only told: GitHub answers in this time, or nobody can tell. */
+export const soon = { timeout: 15_000 }
+
+// People still have to look at what these are about, and that is written in the issue (ADR 0035).
+const people = ['needs-pharmacist', 'needs-hardware']
+
+/** What a merge of this text would close and must not, or undefined, and the issues whose labels nobody could read. */
+export function needsPeople(text, gh) {
+  const unread = []
+  const wrong = closesIn(text).flatMap((issue) => {
+    try {
+      const labels = JSON.parse(gh(['issue', 'view', issue, '--json', 'labels'], soon)).labels.map(({ name }) => name.toLowerCase())
+      const found = people.filter((name) => labels.includes(name))
+      return found.length ? [`- #${issue} ติดป้าย ${found.join(' และ ')} ให้ใช้ Part of #${issue}`] : []
+    } catch (e) {
+      unread.push(`อ่านป้ายของ issue #${issue} ไม่ได้: ${plain(e.stderr || e.message)}`)
+      return []
+    }
+  })
+  return { unread, held: wrong.length ? `งานนี้จะปิด issue ที่ยังต้องมีบันทึกการตรวจก่อนปิด ให้แก้ใน .verify/pr.md และข้อความ commit:\n${wrong.join('\n')}` : undefined }
+}
+
+/** Looks at the text of the PR before anyone reviews it: to change it later is another review. make merge decides. */
+function checkText(root, gh) {
+  const file = join(root, '.verify/pr.md')
+  const text = existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+  const commits = quietly(() => git(root, ['log', '--format=%B', `${main}..HEAD`]))
+  const { held, unread } = needsPeople(`${text}\n${commits ?? ''}`, gh)
+  if (commits === undefined) unread.push('อ่านข้อความ commit ไม่ได้')
+  if (held) refuse(held)
+  // The first line is the title.
+  const boxes = otherBoxes(text.replace(/^.*/, ''))
+  return [
+    ...unread.map((why) => `เตือน: ${why} · make merge จะตรวจอีกครั้ง`),
+    ...(boxes.length ? [`เตือน: ช่องติ๊ก ${boxes.length} ช่องไม่ถูกนับเป็นข้อของ issue เพราะอยู่ใต้หัวข้ออื่น ถ้าเป็นข้อของ issue ให้ย้ายไปใต้หัวข้อ "เสร็จเมื่อ" ใน .verify/pr.md แล้วรันใหม่:`, ...boxes.map((b) => `- ${b.what}`)] : []),
+  ].join('\n')
 }
 
 function readyToMerge(root) {
@@ -93,6 +132,7 @@ export async function ready(root, { issue, comments = [], gh, tool, turn = () =>
     ['รวม main', () => takeMain(root)],
     ['ขนาดงาน', () => size(root)],
     ['ไฟล์โจทย์', () => (issue ? task(root, gh, issue, comments) : oldTask(root))],
+    ['คำอธิบาย PR', () => checkText(root, gh)],
     ['make verify', () => { if (tool('verify')) refuse('ด่านไม่ผ่าน') }],
     ['make review', () => { if (tool('review')) refuse('ออกใบสั่งไม่ได้') }],
   ]
