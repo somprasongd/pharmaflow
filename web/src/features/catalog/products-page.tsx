@@ -11,6 +11,7 @@ import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useScanField } from '@/ui/scan'
+import { productName } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
@@ -92,7 +93,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
     <Page title={title}>
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
-        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
+        <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา ความแรง หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
         <SelectField label="ชนิด" options={[['', 'ทุกชนิด'], ...kinds]} value={kind} onChange={(next) => filter({ kind: next })} />
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => filter({ status: next as Filters['status'] })} />
       </div>
@@ -129,10 +130,10 @@ function Nothing({ isFiltered, mayEdit }: { isFiltered: boolean; mayEdit: boolea
 
 const column = columnsOf<ProductToSell>()
 const columns = column.columns([
-  column.accessor('tradeName', { header: 'ชื่อ', cell: ({ row: { original: { tradeName, strengthText, nameTh, genericName } } }) => (
+  column.accessor('tradeName', { header: 'ชื่อ', cell: ({ row: { original } }) => (
     <span className="block wrap-anywhere md:min-w-56">
-      {[tradeName, strengthText].filter(Boolean).join(' ')}
-      {(nameTh || genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[nameTh, genericName].filter(Boolean).join(' · ')}</span>}
+      {productName(original)}
+      {(original.nameTh || original.genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[original.nameTh, original.genericName].filter(Boolean).join(' · ')}</span>}
     </span>
   ) }),
   column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),

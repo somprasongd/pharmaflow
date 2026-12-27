@@ -116,7 +116,7 @@ const place = 'ยิง Barcode หรือค้นสินค้าที�
 async function scanIn(name: string, code: string) { await choose(fields(name).at(-1)!, code); fields(name).at(-1)!.focus(); await press('Enter'); await settle() }
 const dialogs = () => document.querySelectorAll('[role=dialog]').length
 const posts = (path: string) => sent.filter((each) => each.path === path)
-const lines = () => [...document.querySelectorAll('main section h3')].map((each) => each.textContent)
+const lines = () => [...document.querySelectorAll('main section h3')].map((each) => each.textContent?.replace(' ความแรงไม่ทราบ', ''))
 const unknown = '2000000000039'
 const check = 'ตรวจครั้งสุดท้ายและรับเข้า'
 const isOff = (name: string) => !!buttons(name).at(-1)?.hasAttribute('data-disabled')
@@ -492,7 +492,7 @@ test('BUY-01/S76 once it is known that this shop does not sell it, that is what 
   replies['GET /api/products/2'] = ['no answer']
   await push('เปิดดูสินค้านี้')
   await push('ปิด')
-  const isUnknown = 'ไม่ทราบว่าสาขานี้เปิดขาย Made-up B แล้วหรือยัง'
+  const isUnknown = 'ไม่ทราบว่าสาขานี้เปิดขาย Made-up B ความแรงไม่ทราบ แล้วหรือยัง'
   expect([says(isUnknown), isOff(check)]).toEqual([[true], true])
   await push('เปิดดูสินค้านี้')
   await push('ปิด')
