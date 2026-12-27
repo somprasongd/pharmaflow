@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { repo, verified } from './gate-repo.mjs'
 import { weakened } from './guard.mjs'
 import { impact } from './impact.mjs'
-import { brief, closesIn, closing, issuesIn, pointsIn, reportOf, review, writeBrief } from './review.mjs'
+import { brief, closesIn, closing, issuesIn, pointsIn, pointsOfIssue, reportOf, review, writeBrief } from './review.mjs'
 import { today } from './steps.mjs'
 import { passFor } from './verify.mjs'
 
@@ -447,6 +447,34 @@ test('briefing/S21 the order of the points does not matter', (t) => {
   utimesSync(file(), new Date(1000), new Date(1000))
   assert.equal(written('- [ ] คืนได้', '- [x] ขายได้'), 1000)
   assert.notEqual(written('- [x] คืนได้', '- [x] ขายได้'), 1000)
+})
+
+test('briefing/S22 an order to close with marks, a link or a new line in it', () => {
+  const link = 'https://github.com/somprasongd/pharmaflow/issues/7'
+  const said = (word) => [`**${word}** #7`, `**${word}:** #7`, `${word} **#7**`, `_${word} #7_`, `${word} [#7](${link})`, `${word} [ขายยา](${link})`, `${word} [**#7**][sale]`, `${word} <${link}>`, `${word}\n#7`, `${word}\r\n  #7`, `${word}\u00a0#7`, `${word} \`#7\``]
+  for (const text of ['Closes', 'fixed', 'Resolve'].flatMap(said)) assert.deepEqual(closesIn(`a ${text}.`), ['7'], text)
+  for (const text of ['Part of', 'ส่วนหนึ่งของ'].flatMap(said)) assert.deepEqual([closesIn(text), issuesIn(text)], [[], ['7']], text)
+  for (const text of ['auto_closes #7', 'Closes\n\n#7', 'Closes [#x](https://example.com/a/b/issues/7)', '**Closes** the door #7', 'Closes#7']) assert.deepEqual(closesIn(text), [], text)
+})
+
+test('briefing/S23 code that opens and closes on one line hides no box', () => {
+  const what = (text) => pointsOfIssue(text).map((b) => b.what)
+  for (const code of ['```make verify```', '``` a ``` b', '````x````']) {
+    assert.deepEqual(what(`## เสร็จเมื่อ\n${code}\n- [ ] a\n## ลองแล้ว\n- [x] b`), ['a'], code)
+    assert.deepEqual(what(`## ลองแล้ว\n${code}\n- [x] b\n## เสร็จเมื่อ\n- [ ] a`), ['a'], code)
+  }
+  assert.deepEqual(what('- [ ] a\n~~~ `x`\n# not a heading\n~~~\n- [ ] b'), ['a', 'b'])
+})
+
+test('briefing/S24 a line in another form counts also when the number is right', (t) => {
+  const report = (...lines) => `${lines.join('\n')}\nสรุป: ต้องแก้ 1 · จดไว้ 0\n`
+  assert.deepEqual(pointsIn(report('ต้องแก้ 1: a')), ['a'])
+  assert.equal(pointsIn(report('ต้องแก้ 1: a', '[ต้องแก้] b.go:3 ผิด')), undefined)
+  const r = rounds(t)
+  r.next({ [sale]: lines() })
+  for (const who of both) r.reported(who, ['a.go:1 ผิด', 'b.go:3 ผิด\n[ต้องแก้] c.go:4 ผิด'])
+  r.next({ [sale]: lines('// one') })
+  assert.match(brief(r.order()), /^รอบรีวิว: ตรวจทั้งงาน เพราะอ่านข้อที่ต้องแก้ใน /m)
 })
 
 test('briefing/S5 names what may weaken the gate', async (t) => {

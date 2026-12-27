@@ -42,23 +42,51 @@ export const plain = (text) => text.replace(/\p{C}/gu, ' ').trim()
 export const pointLines = (report) => linesOf(report ?? '').filter(isPoint).length
 const isPoint = (l) => /^[\s*_#-]*ต้องแก้ \d+:/.test(l)
 
-/** The numbers of the lines that look like an open finding in another form. Nobody counts those, so the reviewer has to write them again. */
-export const oddLines = (report) => linesOf(report ?? '').flatMap((l, i) => (!isPoint(l) && isLikePoint(l) ? [i + 1] : []))
+/**
+ * The numbers of the lines that look like an open finding in another form. Nobody counts those, so the reviewer has to write
+ * them again. A line that can be read both ways is one of them: to write a line again is cheap.
+ */
+export const oddLines = (report) => linesOf(report ?? '').flatMap((l, i, all) => (!isPoint(l) && isLikePoint(l, all[i + 1] ?? '') ? [i + 1] : []))
 
-function isLikePoint(line) {
-  if (/^[\s>]*\|/.test(line)) {
-    const cells = line.split('|').map((c) => c.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, ''))
-    if (cells.includes('ปิดแล้ว')) return false
-    // A severity in a column of its own, in the row of a file.
-    if (cells.includes('ต้องแก้') && /\.[a-z]\w*|:\d/i.test(line)) return true
-  }
-  const [, marks, says] = /^\P{L}*ต้องแก้(?:\s*(?:ข้อที่|ข้อ|ที่))?(\P{L}*)(.*)$/u.exec(line) ?? []
-  // The words of a sentence, a heading or a count.
-  if (marks === undefined || /^(?:ปิดแล้ว|จดไว้|ไม่มี\P{L}*$)/u.test(says)) return false
-  const hasColon = /\p{N}[^\p{L}\p{N}]*[:：]/u.test(marks)
-  const isMarked = /^\s*\]|\p{N}[^\p{L}\p{N}]*[|\])*_.—–]|\p{N}\s+-\s/u.test(marks)
-  const isPlace = /^(?:[\w./ ()@-]*\.\w+|[^\s|:]+)[`*]*(?::|#L|\s*บรรทัด(?:ที่)?\s*)\d/.test(says)
-  return hasColon || (says !== '' && isMarked) || isPlace
+const hasPlace = (text) => /[^\s|:\d]:\d|#L\d|บรรทัด(?:ที่)?\s*\d/.test(text)
+
+/** Whether a text starts with the word that a finding is closed, and says nothing of a part that is not. */
+function saysClosed(text) {
+  const [, word, rest] = /^\P{L}*(?:ถูก|ได้)?(ปิด|แก้ไข|แก้)(?:ไป|ครบ|หมด)?แล้ว(?=$|\P{L}|ใน|โดย|ตาม|ที่|ทั้ง|ทุก|ครบ)(.*)$/u.exec(text) ?? []
+  if (!word || /บางส่วน|ยัง|เหลือ|ค้าง|แต่/.test(rest)) return false
+  // "After a repair the total is wrong" starts with the same word, so only a place or a commit may follow that one.
+  return word === 'ปิด' || !/[ก-๙]/.test(rest.replace(/^\P{L}*(?:ใน|โดย|ตาม|ที่)/u, ''))
+}
+
+// What may stand between the finding and that word: its number, its place, and that it is of an earlier round.
+const closedAfter = (says) => saysClosed(says.replace(/`[^`]*`|[\w@./-]*\w\.[a-z]\w*/gi, ' ').replace(/^(?:\P{L}|ข้อที่|ข้อ|และ|กับ|ถึง|ของรอบก่อน|ของรอบที่|บรรทัดที่|บรรทัด)*/u, ''))
+
+function isLikePoint(line, next) {
+  if (!/^[\s>]*\|/.test(line)) return isLikeText(line)
+  const cells = line.split('|').map((c) => c.trim())
+  const levels = cells.filter((c) => /^\P{L}*ต้องแก้(?:ไข)?\P{L}*$/u.test(c))
+  if (cells.some(saysClosed)) return false
+  if (!levels.length) return cells.some(isLikeText)
+  // A row of counts, or the head of a table.
+  if (cells.some((c) => /^\P{L}*จดไว้\P{L}*\p{N}\P{L}*$/u.test(c)) || levels.every((c) => /ต้องแก้\P{N}*0\P{N}*$/u.test(c))) return false
+  if (/^[\s>]*\|[\s:|-]*-[\s:|-]*$/.test(next) && !levels.some((c) => /\p{N}/u.test(c)) && !hasPlace(line)) return false
+  return cells.some((c) => /\p{L}/u.test(c) && !levels.includes(c) && !/^\P{L}*(?:จดไว้|ไม่มี|รวม)\P{L}*$/u.test(c))
+}
+
+function isLikeText(text) {
+  if (saysClosed(/^\P{L}*~~.*ต้องแก้.*~~(.*)$/u.exec(text)?.[1] ?? '')) return false
+  const line = text.replace(/^\P{L}*[\w./@-]+\.\w+:\d+/u, '')
+  const [, before, label, says] = /^(\P{L}*(?:(?:ข้อที่|ข้อ)\P{L}*|((?:ระดับ|ความรุนแรง|ความเสี่ยง|สถานะ|ประเภท|ผล)\P{L}*[:：]\P{L}*))?)ต้องแก้(?:ไข)?(?:\s*(?:ข้อที่|ข้อ|ที่)(?=\P{L}))?(.*)$/u.exec(line) ?? []
+  if (says === undefined || closedAfter(says)) return false
+  // The word as part of a sentence.
+  if (/^[\p{L}\p{M}]/u.test(says)) return hasPlace(says)
+  // None, a count, or what the word means.
+  if (/^\P{L}*(?:ไม่มี|ไม่พบ)\P{L}*$|^\P{L}*จดไว้|^[^\p{L}\p{N}]*0\P{L}*(?:ข้อ\P{L}*)?$|^[\s*_]*(?:\(\p{N}+(?:\s*ข้อ)?\)|[:：][\s*_]*\p{N}+|\p{N}+\s*ข้อ)\P{L}*$/u.test(says)) return false
+  if (/^\P{L}*<เลข>|^[^\p{L}\p{N}]*(?:=|คือ|หมายถึง)/u.test(says) && !hasPlace(says)) return false
+  const isHead = /^\s*#/.test(line)
+  if (isHead && /^[\s*_]*\([^)\p{N}]*\)[\s*_:]*$/u.test(says)) return false
+  // Only the word: a heading or a title, unless it has a number or a mark of its own.
+  return /[\p{L}\p{N}\]]/u.test(says) || label !== undefined || (/\p{N}/u.test(before) && (!isHead || before.includes('ข้อ')))
 }
 
 /** The findings that a report leaves open, or undefined unless there are as many as its last line says and all have the right form. */
@@ -73,26 +101,34 @@ export const boxesIn = (text) => linesOf(text).flatMap((l) => { const [, tick, w
 const closers = 'close[sd]?|fix(?:e[sd])?|resolve[sd]?'
 // And the ways to name one. The number is read as one of this repository, whichever is named.
 const named = '(?:(?:[\\w.-]+/[\\w.-]+)?#|gh-|https?://(?:www\\.)?github\\.com/[\\w.-]+/[\\w.-]+/(?:issues|pull)/)(\\d+)'
-const after = (words, text) => [...new Set([...text.matchAll(new RegExp(`(?<!\\w)(?:${words}):?[ \\t]+${named}`, 'gi'))].map(([, issue]) => issue))]
+// Between the two: marks of Markdown, a space of any kind or one new line, and the start of a link.
+const marks = '[*_~`]*'
+const gap = `${marks}:?${marks}(?=\\s)[^\\S\\r\\n]*(?:\\r?\\n[^\\S\\r\\n]*)?`
+const opening = `${marks}(?:\\[[^\\]\\n]*\\]\\(\\s*)?[*_~\`<[]*`
+const after = (words, text) => [...new Set([...text.matchAll(new RegExp(`(?<![a-z0-9]_*)(?:${words})${gap}${opening}${named}`, 'gi'))].map(([, issue]) => issue))]
 const parts = 'part of|ส่วนหนึ่งของ'
 /** The issues that the text of a PR closes, and all that it is about. */
 export const closesIn = (text) => after(closers, text)
 export const issuesIn = (text) => after(`${closers}|${parts}`, text)
 
-/** The boxes in the body of a PR that are points of its issue: those before the first heading, and those under "เสร็จเมื่อ". */
-export function pointsOfIssue(body) {
+// The boxes in the body of a PR, and whether each is a point of its issue: those before the first heading, and those under "เสร็จเมื่อ".
+function boxesOfBody(body) {
   let fence
   let head
   // Not the line ends that only linesOf knows: what follows them is no heading on GitHub.
   return body.split(/\r\n|[\n\r]/).flatMap((line) => {
-    const [, mark] = /^ {0,3}(`{3,}|~{3,})/.exec(line) ?? []
+    // Three marks that also close on their line are code in a sentence.
+    const [, mark] = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line) ?? []
     if (mark && !fence) fence = mark
     else if (mark?.startsWith(fence) && !/[^`~\s]/.test(line)) fence = undefined
     const [, level, title] = (!fence && /^ {0,3}(#{1,6})\s+(.*)/.exec(line)) || []
     if (level && !(head?.isOurs && level.length > head.level)) head = { level: level.length, isOurs: title.includes('เสร็จเมื่อ') }
-    return !head || head.isOurs ? boxesIn(line) : []
+    return boxesIn(line).map((box) => ({ box, isOurs: !head || head.isOurs }))
   })
 }
+/** The points of the issue in the body of a PR, and the boxes under other headings, which count for nothing. */
+export const pointsOfIssue = (body) => boxesOfBody(body).filter((b) => b.isOurs).map((b) => b.box)
+export const otherBoxes = (body) => boxesOfBody(body).filter((b) => !b.isOurs).map((b) => b.box)
 
 /** What the text of the PR says is done of the task. The rest of that text explains the work, and a reviewer must not see it. */
 function claimsOf(root) {

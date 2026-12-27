@@ -1,12 +1,13 @@
 // Tests of what make merge asks for and sends. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
-import { utimesSync, writeFileSync } from 'node:fs'
+import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { leftToTick, questions, resultOfMain } from './merge.mjs'
 import { passed, ready, stopped, work } from './merge-repo.mjs'
 import { publishable } from './publish.mjs'
 import { closedBy, oddLines, openIn, reportOf, review, writeBrief } from './review.mjs'
+import { root } from './run.mjs'
 
 test('merge/S1 nothing leaves before the work is committed and passed', async (t) => {
   const w = work(t)
@@ -62,6 +63,24 @@ test('merge/S16 a finding in another form is not passed over', async (t) => {
   w.reviewed(`${forms[0]}\n\n${forms[2]}\n${passed}`, ['security-reviewer'])
   await stopped(w, /:\nsecurity-reviewer: รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1, 3 .*"ต้องแก้ <เลข>: ".* ใน \.verify/)
   w.reviewed(`${said.join('\n')}\n${passed}`)
+  await w.merge()
+})
+
+test('merge/S17 the word without a number is a finding too, unless the line says it is closed', async (t) => {
+  const open = ['**ต้องแก้** ยอดเงินผิด', '**ต้องแก้**: ไม่ตรวจสิทธิ์', 'ต้องแก้: ยอดผิดเมื่อคืนของ a.go:12', 'ต้องแก้ 1 ยอดเงินผิด', 'ต้องแก้ไข 1: a.go:12 ผิด', '### ต้องแก้ 1',
+    '| 1 | ต้องแก้ | ยอดเงินผิด |', '| 1 | ต้องแก้ | สิทธิ์ |', '| 1 | **ต้องแก้ 1** | สิทธิ์ |', 'ข้อ 1 ต้องแก้: a.go:12 ผิด', 'ข้อที่ต้องแก้ 1: a.go:12', 'ระดับ: ต้องแก้ a.go:12', '- **ความรุนแรง:** ต้องแก้', 'a.go:12 [ต้องแก้] ผิด',
+    // Closed in part, or closed only in what it says is wrong.
+    'ต้องแก้ 1 ปิดแล้วบางส่วน ยังเหลือ a.go:12', 'ต้องแก้ 1 (a.go:12) ปิดแล้ว แต่ b.go:3 ค้าง', '| ต้องแก้ 1 | a.go:12 | ปิดแล้วบางส่วน |', 'ต้องแก้: บิลที่ปิดแล้วแก้ได้', '[ต้องแก้] a.go:12 ไม่กันบิลที่ปิดแล้ว', '| 1 | ต้องแก้ | บิลที่ปิดแล้ว |', '~~ต้องแก้ 1: ผิด~~ ปิดแล้วบางส่วน']
+  for (const line of open) assert.deepEqual(oddLines(`# ผล\n\n${line}\n${passed}`), [3], line)
+  const closed = ['ต้องแก้ 1 (a.go:12) ปิดแล้ว', 'ต้องแก้ 1 `web/src/a b.ts:12-14` ปิดแล้ว', 'ต้องแก้ 1 — แก้แล้ว', '~~ต้องแก้ 1: ผิด~~ ปิดแล้ว', '| ต้องแก้ 1 | a.go:12 | ปิดแล้วใน abc |', '| 1 | ต้องแก้ | a.go:12 | แก้แล้ว |', 'ข้อที่ต้องแก้ 1 (a.go:12) แก้แล้วใน abc']
+  const other = ['## ต้องแก้ (2)', '## 2. ต้องแก้', '- ต้องแก้: 0', '| ข้อ | ต้องแก้ | สถานะ |\n|---|:---:|---|', '| code-review | ต้องแก้ 0 | จดไว้ 14 |', '- **ต้องแก้** = ความรุนแรงสูงขึ้นไป', 'ข้อที่ต้องแก้: ไม่มี', 'ไม่พบข้อที่ต้องแก้ก่อน merge', 'ต้องแก้ก่อน merge ทุกข้อ', '- รอบก่อนต้องแก้ 1 (สิทธิ์): **ปิด** ดู a.go:12']
+  for (const line of [...closed, ...other]) assert.deepEqual(oddLines(line), [], line)
+  // What the reviewers are told to follow is no finding itself.
+  for (const file of ['.claude/skills/review-change/SKILL.md', '.claude/agents/security-reviewer.md']) assert.deepEqual(oddLines(readFileSync(join(root, file), 'utf8')), [], file)
+  const w = await ready(t)
+  w.reviewed(`${open[0]}\n${closed[0]}\n${passed}`, ['security-reviewer'])
+  await stopped(w, /รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด 1 .*"ปิดแล้ว: ต้องแก้ <เลข>"/)
+  w.reviewed(`${[...closed, ...other].join('\n')}\n${passed}`)
   await w.merge()
 })
 

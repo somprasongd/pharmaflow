@@ -6,10 +6,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { boxesOf, soon } from './finish.mjs'
+import { boxesOf } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
 import { briefed, callersIn, closedBy, closesIn, closing, issuesIn, oddLines, openIn, plain, pointLines, pointsOfIssue, reportOf, review } from './review.mjs'
+import { needsPeople, soon } from './ready.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
@@ -45,7 +46,7 @@ function standing(root, work, who, before) {
   if (waits) return { problem: `ผู้รีวิวยังตรวจทานไม่จบ ${waits.file} ไม่มีบรรทัดสุดท้าย "${closing(who)}" ให้รอ ${who} ตรวจทานทั้งไฟล์แล้วใส่เอง ห้ามใส่แทน` }
   const bad = reports.find((r) => r.open !== 0 || r.lines || r.odd.length)
   if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
-  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " และของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>"`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
+  if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
   return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
 }
@@ -201,22 +202,11 @@ export function resultOfMain(gh) {
   return conclusion === 'success' ? `ผลตรวจล่าสุดของ main ผ่าน: ${which}${running}` : `เตือน: ผลตรวจล่าสุดของ main ไม่ผ่าน (${conclusion}): ${which}${running}\nmerge ต่อได้ แต่ต้องมีคนแก้ main`
 }
 
-// People still have to look at what these are about, and that is written in the issue (ADR 0035).
-const needsPeople = ['needs-pharmacist', 'needs-hardware']
-
 /** Refuses when a merge of this text would close an issue that has to stay open. GitHub reads the commits too. */
 function staysOpen(text, gh) {
-  const wrong = closesIn(text).flatMap((issue) => {
-    let labels
-    try {
-      labels = JSON.parse(gh(['issue', 'view', issue, '--json', 'labels'], soon)).labels.map(({ name }) => name.toLowerCase())
-    } catch (e) {
-      refuse(`อ่านป้ายของ issue #${issue} ไม่ได้: ${plain(e.stderr || e.message)}\nงานนี้จะปิด issue นั้น จึงต้องรู้ก่อนว่าติดป้าย ${needsPeople.join(' หรือ ')} หรือไม่`)
-    }
-    const found = needsPeople.filter((name) => labels.includes(name))
-    return found.length ? [`- #${issue} ติดป้าย ${found.join(' และ ')} ให้ใช้ Part of #${issue}`] : []
-  })
-  if (wrong.length) refuse(`งานนี้จะปิด issue ที่ยังต้องมีบันทึกการตรวจก่อนปิด ให้แก้ใน .verify/pr.md และข้อความ commit:\n${wrong.join('\n')}`)
+  const { held, unread } = needsPeople(text, gh)
+  if (unread.length) refuse(`${unread.join('\n')}\nงานนี้จะปิด issue นั้น จึงต้องรู้ป้ายก่อน`)
+  if (held) refuse(held)
 }
 
 /** The boxes that the PR says are done and the issue does not. Nobody ticks them here. */

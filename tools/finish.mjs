@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { github } from './ready.mjs'
+import { github, soon } from './ready.mjs'
 import { boxesIn, issuesIn } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { treeOf } from './verify.mjs'
@@ -25,8 +25,6 @@ function repositories(folder, top = folder) {
   return all.filter((f) => f.isDirectory() && f.name !== '.git').flatMap((f) => repositories(join(folder, f.name), top))
 }
 
-/** For what is only told: GitHub answers in this time, or nobody can tell. */
-export const soon = { timeout: 15_000 }
 /** The boxes of an issue on GitHub, or undefined when nobody can tell. */
 export const boxesOf = (gh, issue) => quietly(() => boxesIn(JSON.parse(gh(['issue', 'view', issue, '--json', 'body'], soon)).body))
 
