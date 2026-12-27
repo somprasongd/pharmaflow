@@ -38,9 +38,9 @@ function casesOf(raw: unknown) {
       const bill = some(lines).map((l) => {
         const { product, quantity, picked } = known(l, ['product', 'quantity'], ['picked'])
         const inHand = picked === undefined ? null : some(picked).map((p) => {
-          const { lot, quantity } = known(p, ['lot', 'quantity'])
+          const { lot, quantity: count } = known(p, ['lot', 'quantity'])
           if (!names.includes(lot)) throw new Error('no cases: a lot that is not there')
-          return { lotId: names.indexOf(lot) + 1, quantity }
+          return { lotId: names.indexOf(lot) + 1, quantity: count }
         })
         return { productId: productId(product), quantity, picked: inHand } as LineToTake
       })
