@@ -24,14 +24,12 @@ import { useProducts, useSupplier } from './receipt-view'
 import { most, SearchPick, type Found } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
-import { hadLine, notSold, useAdding, whoAdds, type Adder, type Made } from './use-adding'
+import { gotLine, hadLine, notSold, picked, useAdding, whoAdds, type Adder, type Made } from './use-adding'
 import { useStrayScan } from './use-stray-scan'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
 
-/** The code of one that was chosen and not scanned. Two can have the same name. */
-const picked = ({ id }: ProductToSell) => `สินค้า ${id}`
 /** Also what only waits to be sold here, so that nobody adds it again. It has room in the list next to many that are sold here. */
 async function findProducts(q: string, signal: AbortSignal): Promise<Found<ProductToSell>> {
   const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
@@ -53,6 +51,7 @@ export type EditorProps = {
 }
 
 export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed }: EditorProps & { work: OpenDraft }) {
+  const client = useQueryClient()
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
   const products = useProducts(draft.lines.map(({ productId }) => productId))
@@ -98,16 +97,17 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
     setAdded(isFree ? line.key : undefined)
     putLines((lines) => [...lines, line])
   }
-  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: of one that has none. */
+  /** made: after something was added, the key of the new line of each product. The number may be of one of them by now, or isElse: the box may be of one that has none. */
   function scan(code: string, made?: Made, isElse = false) {
     const isFree = watch(made && scanField)
-    void work.find(code, async (): Promise<Omit<BoxSaid, 'code'> | undefined> => {
+    void work.find(code, async (before): Promise<Omit<BoxSaid, 'code'> | undefined> => {
       const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
       const { isDone, isUnsure, problem } = resultOf(answer)
       const kept = 'บรรทัดที่คีย์ไว้ยังอยู่ครบ'
       if (isUnsure && made?.size) return { kind: isElse ? 'unknown' : 'warn', title: `ไม่ทราบว่าเลข ${code} ผูกกับสินค้าแล้วหรือยัง`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ${isElse ? 'ถ้ากล่องนี้มีบรรทัดแล้ว กด “ดูแล้ว” ถ้ายังไม่มี ยิงอีกครั้ง' : 'ดูที่หน้ารายการสินค้า'} ${kept}`, isLacking: isElse }
       if (isUnsure) return { kind: 'unknown', title: `ไม่ทราบว่าเลข ${code} คือสินค้าใด`, text: `ติดต่อเซิร์ฟเวอร์ไม่ได้ ยิงอีกครั้ง ${kept}`, isLacking: !!made }
       const isMissing = problem.code === 'barcode_not_found'
+      if (isMissing && made?.size && isElse) return { kind: 'unknown', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า กล่องนี้อาจยังไม่มีบรรทัด`, text: `มีตัวที่เปิดดูหรือเลือกไว้แต่ไม่ได้บรรทัดใหม่ ถ้ากล่องนี้มีบรรทัดแล้ว กด “ดูแล้ว” ถ้ายังไม่มี ยิงอีกครั้งหรือค้นด้วยชื่อ ${kept}`, isLacking: true }
       if (isMissing && made?.size) return { kind: 'warn', title: `เลข ${code} ยังไม่ได้ผูกกับสินค้า`, text: `ครั้งหน้ายิงก็ยังไม่เจอ ผูกได้ที่หน้ารายการสินค้า เปิดสินค้าแล้วกด “ยิงบาร์โค้ด” ที่หน่วยที่ตรงกับกล่อง ${kept}` }
       if (!answer || !isDone) return { kind: 'block', title: isMissing ? `เลข ${code} ไม่มีในร้าน` : `${code}: ${problem.fields?.[0]?.message ?? problem.message}`, text: `ยังไม่ได้เพิ่มบรรทัด ค้นด้วยชื่อได้ ${kept}`, isMissing, isLacking: !!made }
       const { product, unitId, unit, factor, isConfirmed } = answer.data as BarcodeFound
@@ -117,16 +117,17 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
       else if (product.cannotSellBecause.includes('not_in_shop')) return { ...notSold(product, `เลข ${code} `), isLacking: !!made }
       else {
         add(lineOf(product.id, found), isFree())
+        gotLine(work, product.id, before?.code, code)
         if (made) work.boxSeen(hadLine(product.id))
       }
       return isConfirmed ? undefined : { kind: 'warn', title: `ยังไม่มีใครยืนยันเลข ${code} กับกล่องจริง`, text: `เพิ่ม ${product.tradeName} หน่วย ${unit} ให้แล้ว ดูว่าสินค้าและหน่วยตรงกับกล่องที่ถืออยู่` }
     })
   }
 
-  const adding = useAdding(work, (code, made, isUnsure) => {
+  const adding = useAdding(work, (code, made, isElse) => {
     // The word that was searched finds them now.
     setSearches((n) => n + 1)
-    if (code) scan(code, made, isUnsure)
+    if (code) scan(code, made, isElse)
   }, scanField)
   // The units that can be chosen may have changed. The server only says so of those that a line has, so they are loaded again with
   // every answer of the draft, and after a page where somebody may have changed them.
@@ -135,9 +136,11 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
   const last = useRef({ seen, isAdding })
   useEffect(() => {
     const isOld = last.current.seen !== seen || (last.current.isAdding && !isAdding)
+    // What was found before may be sold here by now. The word that was searched stays, unless it was for what was added.
+    if (last.current.isAdding && !isAdding) void client.invalidateQueries({ queryKey: ['search', 'products'] })
     last.current = { seen, isAdding }
     if (isOld && work.view.draft.lines.length > 0) void refetch()
-  }, [seen, isAdding, work, refetch])
+  }, [seen, isAdding, work, refetch, client])
 
   // It may have been scanned far from where this is said.
   const newest = view.boxes[0]?.code
@@ -197,7 +200,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
           textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
-          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one), name: productName(one), ...notSold(one) }) : add(lineOf(one.id, null), false))}
+          onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one.id), name: productName(one), ...notSold(one) }) : (add(lineOf(one.id, null), false), gotLine(work, one.id), work.boxSeen(picked(one.id))))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
             : (
@@ -212,7 +215,7 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
           <Notice key={code} kind={kind} title={title} actions={(
             <>
               {mayAdd && isMissing && <Button variant="outline" size="sm" onClick={() => adding.begin({ code }, box)}>เพิ่มสินค้านี้</Button>}
-              {mayAdd && product && <Button variant="outline" size="sm" onClick={() => adding.begin({ product, ...(code !== picked(product) && { code }) }, box)}>เปิดดูสินค้านี้</Button>}
+              {mayAdd && product && <Button variant="outline" size="sm" onClick={() => adding.begin({ product, ...(code !== picked(product.id) && { code }) }, box)}>เปิดดูสินค้านี้</Button>}
               <Button variant="outline" size="sm" aria-label={`ดูแล้ว: ${name || 'กล่องก่อนล็อกจอ'}`} onClick={() => { keepAtScan(); work.boxSeen(code) }}>ดูแล้ว</Button>
             </>
           )}>{text}{(isMissing || product) && !mayAdd && ` · ${whoAdds}${product ? 'เปิดขาย' : 'เพิ่ม'}ก่อน ร่างนี้เก็บไว้ทำต่อได้`}{product && mayAdd && kind === 'block' && ' · เปิดดูแล้วกด “เปิดขายในสาขานี้” จึงจะได้บรรทัด'}</Notice>

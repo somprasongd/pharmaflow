@@ -388,6 +388,17 @@ test('PRD-03/S26 when the right to classify goes, nothing is confirmed, and it c
   expect(sent.map(({ body }) => body.confirm)).toEqual([true, false])
 })
 
+test.each([[null, 'Sommut ความแรงไม่ทราบ'], ['5 mg', 'Sommut 5 mg']])('PRD-01/S47 what is like the name says its strength: %s', async (strengthText, words) => {
+  await open()
+  await begin()
+  await type('ชื่ออังกฤษ', 'Sommut')
+  replies = ['no answer']
+  await push(add)
+  product = made({ tradeName: 'Sommut', strengthText }, { shop: null })
+  await push('ค้นชื่อนี้ดูก่อน')
+  expect([...document.querySelectorAll('[role=dialog] p')].map((each) => each.textContent).filter((each) => each.startsWith(words))).toHaveLength(1)
+})
+
 test.each<[string, Reply]>([['no answer', 'no answer'], ['500', refused(500, 'internal', 'ระบบผิดพลาด')], ['503', refused(503, 'busy', 'ระบบไม่ว่าง')]])('PRD-03/S27 after %s it may be there already, so it is looked for before it is added again', async (_, reply) => {
   await open()
   await begin()

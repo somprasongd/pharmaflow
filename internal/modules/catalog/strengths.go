@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"math/big"
 	"regexp"
 	"slices"
@@ -41,6 +42,9 @@ var (
 	thousands = regexp.MustCompile(`^[1-9][0-9]{0,2}(,[0-9]{3})+$`)
 )
 
+// signs are the other ways to write - and / between numbers. In a name they stay as they are.
+var signs = map[string]string{"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2014": "-", "\u2015": "-", "\u2043": "-", "\u2212": "-", "\uff0d": "-", "\u2044": "/", "\u2215": "/"}
+
 // plainly is without brackets, in small letters, with one sign for micro and Thai digits as the others.
 func plainly(text string) string {
 	return strings.Map(func(r rune) rune {
@@ -51,7 +55,7 @@ func plainly(text string) string {
 			return 'u'
 		case r == '–':
 			return '-'
-		case strings.ContainsRune("()[]", r):
+		case strings.ContainsRune("()[]", r) || unicode.IsSpace(r):
 			return ' '
 		}
 		return r
@@ -84,7 +88,8 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 		if i < 0 || i >= len(all) {
 			return " "
 		}
-		return text[all[i][0]:all[i][1]]
+		piece := text[all[i][0]:all[i][1]]
+		return cmp.Or(signs[piece], piece)
 	}
 	isNumber := func(i int) bool { return strings.ContainsAny(at(i)[len(at(i))-1:], "0123456789") }
 	isWord := func(i int) bool { return at(i) == "%" || !isNumber(i) && strings.ContainsFunc(at(i), unicode.IsLetter) }
@@ -101,15 +106,37 @@ func strengthsIn(text string) (found []strength, words, numbers []string) {
 		}
 		number, isPlain := numberOf(at(i))
 		numbers = append(numbers, number)
-		next := i + 1
-		for at(next) == "-" && isNumber(next+1) || next == i+1 && at(next) == "/" && at(next+2) != "/" && isFraction(at(i), at(next+1)) {
-			isPlain, next = false, next+2
+		// isWhole: a - came before, so 1/2 goes with it in 1-1/2, whatever follows
+		next, isWhole := i+1, false
+		isName := i > used && isGlued(i) && at(i - 1)[0] >= 'a' && at(i - 1)[0] <= 'z' // B12
+		// The numbers after the first one of 1/2/3 mg are strengths too.
+		isListed := at(i-1) == "/" && used == i-1 && len(found) > 0 && found[len(found)-1].unit == "" && !found[len(found)-1].isBroken
+		for at(next) == "-" && isNumber(next+1) || at(next) == "/" && isFraction(at(next-1), at(next+1)) && (isWhole || next == i+1 && !isListed && at(next+2) != "/") {
+			isPlain, isWhole, next = false, at(next) == "-", next+2
+		}
+		// Also 1 1/2 and 1-1 1/2. It may be 1.5, or a number of the name before 1/2, so nobody can tell.
+		if (next == i+1 && !isName || isWhole) && isNumber(next) && at(next+1) == "/" && isFraction(at(next), at(next+2)) {
+			isPlain, next = false, next+3
+			for at(next) == "-" && isNumber(next+1) {
+				next += 2
+				if isNumber(next) && at(next+1) == "/" && isFraction(at(next), at(next+2)) { // 1 1/2-2 1/2
+					next += 3
+				} else if at(next) == "/" && isFraction(at(next-1), at(next+1)) { // 1 1/2-2-1/2
+					next += 2
+				}
+			}
 		}
 		if next > i+1 {
-			number = strings.ReplaceAll(text[all[i][0]:all[next-1][1]], " ", "")
+			number = at(i)
+			for n := i + 1; n < next; n++ {
+				if isNumber(n-1) && isNumber(n) {
+					number += "-"
+				}
+				number += at(n)
+			}
 		}
 		s := strength{number: number, isBroken: !isPlain, unit: strengthUnits[at(next)], start: all[i][0]}
-		if number == "0" || s.unit == "" && (isWord(next) && isGlued(next) || i > used && isGlued(i) && at(i - 1)[0] >= 'a' && at(i - 1)[0] <= 'z') {
+		if number == "0" || s.unit == "" && (isWord(next) && isGlued(next) || isName) {
 			for ; i+1 < next; i++ { // each piece is read once, however long the text is
 				if isNumber(i + 1) {
 					numbers = append(numbers, at(i+1))
@@ -247,8 +274,15 @@ func compare(typed []strength, words []string, p catalogdb.FindByStrengthRow) (i
 	isSame = true
 	for _, one := range typed {
 		best := unclear
+		isUnread := false // a strength that may be of the same sort is broken, so the others do not say that it is different
+		wanted, _ := sizeOf(one.number, one.unit)
 		for _, s := range strengths {
 			best = max(best, one.is(s))
+			sort, _ := sizeOf(s.number, s.unit)
+			isUnread = isUnread || s.isBroken && (one.unit == "" || s.unit == "" || sort == wanted)
+		}
+		if best == different && isUnread {
+			best = unclear
 		}
 		if one.unit == "" && slices.Contains(numbers, one.number) || slices.ContainsFunc(named, func(s strength) bool { return one.is(s) == same }) {
 			best = same

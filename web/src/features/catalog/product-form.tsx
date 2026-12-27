@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { productName } from '@/ui/unknown'
 import { IngredientPicker } from './ingredient-picker'
 import { nameOf } from './central-copy'
 import { barcodesToScan, clean, confirmedBySaving, emptyDetails, isChanged, merge, missingFrom, unitsChanged, warningOf } from './product-draft'
@@ -220,5 +221,5 @@ export function ProductForm({ product, start, mayEdit, mayClassify, onSaved, onC
   )
 }
 
-const lineOf = ({ tradeName, strengthText, nameTh, baseUnit, cannotSellBecause }: ProductToSell) =>
-  [tradeName, strengthText, nameTh, `หน่วยฐาน ${baseUnit}`, cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')
+const lineOf = ({ nameTh, baseUnit, cannotSellBecause, ...one }: ProductToSell) =>
+  [productName(one), nameTh, `หน่วยฐาน ${baseUnit}`, cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')
