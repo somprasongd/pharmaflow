@@ -3,8 +3,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { drugSet } from './drug-sample'
-import { every, keepSaleData, type Held } from './sale-pull'
-import type { SaleSet } from './sale-data'
+import { every, keepSaleData, wholeEvery, type Held } from './sale-pull'
+import { readSent, type SaleSet } from './sale-data'
 import { saleStore, type Kept } from './sale-store'
 import { openStore } from './store'
 
@@ -14,13 +14,16 @@ const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body
 const revoked = () => answer({ code: 'device_revoked' }, 401)
 const no = (name: string) => () => { throw new DOMException('', name) }
 
-const [server, drugs] = [vi.fn<typeof fetch>(), vi.fn<typeof fetch>()]
+const nothing = { point: null, sent: [], products: null, sinceWhole: NaN }
+
+/** server: all of a set. changes: only what changed, which it does not take unless a test says so, and then all of it is asked for. */
+const [server, drugs, changes] = [vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>()]
 let [last, stops] = [0, [] as (() => void)[]]
-beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); changes.mockReset().mockImplementation(async () => answer({}, 422)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : url === '/api/sale-set/changes' ? changes : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 /** A tab of this browser. Every one opens the store by itself. */
-function tab(shopId = mine.shopId, more: { wait?: number; hear?: (server: number) => void } = { wait: 0 }) {
+function tab(shopId = mine.shopId, more: { wait?: number; within?: number; hear?: (server: number) => void } = { wait: 0 }) {
   const opened = openStore({ name: `p${last}` })
   const told: Held[] = []
   const stop = keepSaleData({ store: saleStore(opened), shopId, tell: (held) => told.push(held), ...more })
@@ -72,7 +75,7 @@ test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays
   const its = tab()
   await its.see(5, saved)
   for (const [said, told] of [
-    [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => new Response('<html>', { status: 502 }), { is: 'no_answer' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
+    [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => new Response('<html>', { status: 502 }), { is: 'server_error' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
     [async () => answer(sent(6, { productCount: 99 })), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] }],
     [async () => answer({}), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '.shopId' }] }],
     [async () => new Response(`${'['.repeat(200_000)}${']'.repeat(200_000)}`), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] }],
@@ -278,10 +281,10 @@ function madeUp(more: Partial<ReturnType<typeof saleStore>>) {
   stops.push(keepSaleData({ store: whole, shopId: 1, tell: (now) => told.push(now) }))
   return told
 }
-test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: async () => ({ till: null, point: null, sent: [] }) }]])('OFF-01/S54 while others are always first it asks once more, not again and again, and says so: %s', async (_, said, more) => {
+test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: async () => ({ ...nothing, till: null }) }]])('OFF-01/S54 while others are always first it asks once more, not again and again, and says so: %s', async (_, said, more) => {
   const first = { is: 'refused' as const, because: 'other_till' as const }
   server.mockImplementation(async () => said())
-  const told = madeUp({ asking: async () => ({ till: { shopId: 1, deviceId: 7 }, point: null, sent: [] }), belongTo: async () => first, take: async () => first, ...more })
+  const told = madeUp({ asking: async () => ({ ...nothing, till: { shopId: 1, deviceId: 7 } }), belongTo: async () => first, take: async () => first, ...more })
   await vi.waitFor(() => expect(told.at(-1)!.pull).toEqual(first))
   await pause()
   expect(server).toHaveBeenCalledTimes(2)
@@ -305,6 +308,7 @@ test('OFF-01/S55 a store that comes back without the net gives the set, and it i
   first.stop()
   breakStore(first)
   server.mockImplementation(down)
+  changes.mockImplementation(down)
   const its = tab()
   await its.see(null, { is: 'no_answer' })
   expect(its.told.at(-1)!.store).toMatchObject({ because: 'no_room' })
@@ -314,10 +318,12 @@ test('OFF-01/S55 a store that comes back without the net gives the set, and it i
   vi.advanceTimersByTime(every)
   await vi.waitFor(() => expect(its.told.at(-1)).toMatchObject({ set: { position: 5 }, store: null }))
   await pause()
-  const count = reads.mock.calls.length
+  // Before the server is asked only the products are read, for their fingerprints.
+  const count = () => reads.mock.contexts.filter((each) => (each as IDBObjectStore).name === 'lots').length
+  expect(count()).toBe(1)
   vi.advanceTimersByTime(every)
   await pause()
-  expect([count, reads.mock.calls.length]).toEqual([2, 2]) // products and lots
+  expect(count()).toBe(1)
 })
 test('OFF-01/S55 a set of another shop is told apart from none', async () => {
   server.mockImplementation(async () => answer(sent(5)))
@@ -401,7 +407,7 @@ test('OFF-01/S87 what drugs are checked with is asked for after each set, with t
   expect([inSet(later), later.told.at(-1)!.drugPull, drugs.mock.calls.length]).toEqual(['v1', undefined, 2]) // nobody asked twice of a server that is down
 })
 test.each<[string, () => Promise<Response>, object]>([
-  ['no net', down, { is: 'no_answer' }], ['a page of something else', async () => new Response('<html>'), { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'sale_set_busy' }, 429), { is: 'no_answer' }], ['nobody signed in any more', async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
+  ['no net', down, { is: 'no_answer' }], ['a page of something else', async () => new Response('<html>'), { is: 'server_error' }], ['the device is asking already', async () => answer({ code: 'sale_set_busy' }, 429), { is: 'busy' }], ['nobody signed in any more', async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
   ['a wrong answer', gives({ data: { conditions: 7 } }), { is: 'refused', because: 'wrong', where: '.data.conditions' }], ['another device', gives({ deviceId: 99 }), { is: 'refused', because: 'other_till' }],
 ])('OFF-01/S87 %s: the set to sell with is kept all the same, and the drugs of before stay', async (_, says, told) => {
   server.mockImplementation(async () => answer(sent(5)))
@@ -521,4 +527,165 @@ test('OFF-01/S55 a page that is closed while it waits does not leave the store o
   await pause()
   expect([its.db, opened.db, early.db].map((db) => db.isOpen())).toEqual([false, false, false])
   expect([await store.asking(), opened.db.isOpen()]).toEqual([{ is: 'failed', because: 'storage', error: 'AbortError' }, false])
+})
+
+type Whole = ReturnType<typeof sent>
+const had = (call = -1) => (JSON.parse(changes.mock.calls.at(call)![1]!.body as string) as { products: { id: number; fingerprint: string }[] }).products
+/** As the server compares it: by the fingerprints that came. */
+function changed(now: Whole, its = had()) {
+  const [then, ids] = [new Map(its.map((p) => [p.id, p.fingerprint])), new Set(now.products.map((p) => p.id))]
+  const products = now.products.filter((p) => then.get(p.id) !== p.fingerprint)
+  return { ...now, products, lots: now.lots.filter((l) => products.some((p) => p.id === l.productId)), goneProducts: [...then.keys()].filter((id) => !ids.has(id)) }
+}
+const [one, , three] = file.set.products
+/** 1 has another name, 2 is gone, 3 lost two lots, and the rest are as they were. */
+const next = (position = 6, more = {}) => {
+  const products = [{ ...one!, fingerprint: 'new-1', tradeName: 'Made-up A2' }, { ...three!, fingerprint: 'new-3' }, ...file.set.products.slice(3)]
+  return sent(position, { products, lots: file.set.lots.slice(0, 1), productCount: products.length, lotCount: 1, ...more }) as Whole
+}
+const names = (its: ReturnType<typeof tab>) => its.told.at(-1)!.set?.products.map((p) => p.tradeName)
+const calls = () => [server.mock.calls.length, changes.mock.calls.length]
+async function sells(more?: Parameters<typeof tab>[1]) {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab(mine.shopId, more)
+  await its.see(5, saved)
+  return its
+}
+
+test('OFF-01/S110 OFF-01/S118 after a whole set it asks for only what changed, keeps the same as all of it would be, and then asks for the drugs', async () => {
+  const its = await sells()
+  changes.mockImplementation(async () => answer(changed(next())))
+  drugs.mockImplementation(gives())
+  online()
+  await its.see(6, saved)
+  expect(had()).toEqual(file.set.products.map(({ id, fingerprint }) => ({ id, fingerprint })))
+  expect(changes.mock.calls[0]).toMatchObject(['/api/sale-set/changes', { method: 'POST', cache: 'no-store' }])
+  await seeDrugs(its, 'v1', saved)
+  const { is: _, drugs: __, ...kept } = { is: 0, ...its.told.at(-1)!.set! }
+  expect(kept).toEqual(readSent(next()).data)
+  changes.mockImplementation(async () => answer(changed(next(7, { settings: { ...file.set.settings, needsShift: true } }))))
+  online()
+  await its.see(7, saved)
+  expect([had().find((p) => p.id === one!.id), its.told.at(-1)!.set!.settings.needsShift, calls()]).toEqual([{ id: one!.id, fingerprint: 'new-1' }, true, [1, 2]])
+})
+
+test('OFF-01/S111 another tab was first: it asks for what changed once more, and not for all of it', async () => {
+  const [slow, quick] = [await sells(), await sells()]
+  const before = calls()
+  let say!: () => void
+  changes.mockImplementationOnce(() => new Promise((done) => { const late = changed(sent(5)); say = () => done(answer(late)) }))
+  changes.mockImplementation(async () => answer(changed(next())))
+  online() // the first tab waits, and the other one gets its answer
+  await vi.waitFor(() => expect(slow.now().at).toBe(6))
+  say()
+  await pause()
+  await slow.see(6, saved)
+  await quick.see(6, saved)
+  expect([names(slow)![0], calls()]).toEqual(['Made-up A2', [before[0], before[1]! + 3]])
+})
+test.each([['a shop', { shopId: 77 }], ['a device', { deviceId: 99 }]])('OFF-01/S111 what changed for %s that is another one goes onto nothing', async (_, who) => {
+  const its = await sells()
+  server.mockImplementation(down)
+  changes.mockImplementation(async () => answer(changed(next(6, who))))
+  online()
+  await its.see(null, { is: 'no_answer' })
+  expect([await its.db.table('products').count(), await its.db.table('lots').count()]).toEqual([0, 0])
+})
+test('OFF-01/S111 a device that was revoked hears it also when it asks for what changed', async () => {
+  const its = await sells()
+  changes.mockImplementation(async () => revoked())
+  online()
+  await its.see(null, { is: 'revoked', left: null })
+  expect(calls()).toEqual([1, 1])
+})
+
+test.each<[string, () => Response]>([
+  ['fewer products than there are', () => answer({ ...changed(next()), productCount: 9 })], ['another count of lots', () => answer({ ...changed(next()), lotCount: 2 })], ['no counts', () => answer({ ...changed(next()), lotCount: undefined })],
+  ['something that cannot be read', () => answer({ ...changed(next()), products: [{ id: 1 }] })], ['another epoch', () => answer(changed(next(1, { epoch: 'restored' })))],
+  ['no', () => answer({ code: 'invalid' }, 422)], ['that there is no such thing', () => answer({}, 404)],
+])('OFF-01/S111 OFF-01/S112 the server says %s: all of it comes in the same round', async (_, says) => {
+  const its = await sells()
+  const all = next(7, { epoch: 'restored' })
+  server.mockImplementation(async () => answer(all))
+  changes.mockImplementation(async () => says())
+  online()
+  await its.see(7, saved)
+  expect([its.told.some(({ set }) => set?.position === 6 || set?.position === 1), calls()]).toEqual([false, [2, 1]])
+})
+test('OFF-01/S112 while all of it is wrong too, the set before stays, and it does not go on asking', async () => {
+  const its = await sells()
+  server.mockImplementation(async () => answer(next(6, { productCount: 9 })))
+  changes.mockImplementation(async () => answer({}))
+  online()
+  await its.see(5, { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] })
+  await pause()
+  expect(calls()).toEqual([2, 1])
+})
+
+const at = (ms: number) => ({ serverTime: new Date(Date.parse(file.set.serverTime) + ms).toISOString() })
+test('OFF-01/S113 all of it comes again twelve hours after it did, by the clock of the server, and when that went back', async () => {
+  const its = await sells()
+  const goes = async (position: number, ms: number, want: number[]) => {
+    server.mockImplementation(async () => answer(sent(position, at(ms))))
+    changes.mockImplementation(async () => answer(changed(sent(position, at(ms)))))
+    online()
+    await its.see(position, saved)
+    expect(calls(), `${position}`).toEqual(want)
+  }
+  await goes(6, wholeEvery - 1, [1, 1])
+  await goes(7, wholeEvery, [1, 2])
+  await goes(8, wholeEvery + 1, [2, 2])
+  await goes(9, wholeEvery, [2, 3])
+  await goes(10, wholeEvery, [3, 3])
+  await its.db.table('lots').limit(1).delete()
+  await goes(11, wholeEvery, [4, 3])
+})
+
+test.each<[string, () => Promise<Response>, string, number]>([
+  ['it is asking already', async () => answer({ code: 'sale_set_busy' }, 429), 'busy', 0], ['the server is wrong', async () => answer({ code: 'internal' }, 500), 'server_error', 1],
+  ['something else answers', async () => new Response('<html>'), 'server_error', 1], ['there is no net', down, 'no_answer', 0], ['nobody is signed in', async () => answer({ code: 'signed_out' }, 401), 'signed_out', 0],
+])('OFF-01/S115 %s: that is told, the set stays, and all of it is asked for next only when what changed may be what is wrong', async (_, says, is, whole) => {
+  const its = await sells()
+  changes.mockImplementation(says)
+  drugs.mockClear()
+  online()
+  await its.see(5, { is })
+  await pause()
+  expect([calls(), drugs.mock.calls.length]).toEqual([[1, 1], 0])
+  changes.mockImplementation(async () => answer(changed(sent(6))))
+  server.mockImplementation(async () => answer(sent(6)))
+  online()
+  await its.see(6, saved)
+  expect(calls()).toEqual([1 + whole, 2 - whole])
+})
+
+const hangs: typeof fetch = (_, init) => new Promise((_done, fail) => { const { signal } = init!; signal!.addEventListener('abort', () => fail(signal!.reason as Error)) })
+test('OFF-01/S116 a server that never answers is given up in time, whatever was asked, and the next round goes on', async () => {
+  server.mockImplementation(hangs)
+  const its = tab(mine.shopId, { wait: 0, within: 60 })
+  await its.see(null, { is: 'no_answer' })
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(hangs)
+  online()
+  await its.see(5, saved)
+  await seeDrugs(its, null, { is: 'no_answer' })
+  changes.mockImplementation(hangs)
+  online()
+  await its.see(5, { is: 'no_answer' })
+  server.mockImplementation(async () => answer(sent(6)))
+  online()
+  await its.see(6, saved)
+  expect(calls()).toEqual([3, 1])
+})
+
+test('OFF-01/S117 a tab from before this one was made takes turns with it, and both sell all the time', async () => {
+  const its = await sells()
+  await its.db.table('bills').add({ id: 'b1', state: 'waiting' })
+  // As that one keeps it: all of it, without what is new in the row.
+  await its.db.table('sale').where('key').equals('set 2').modify((row) => { delete row.mark; delete row.wholeAt; row.position = 6 })
+  await its.see(6, saved)
+  server.mockImplementation(async () => answer(sent(7)))
+  online()
+  await its.see(7, saved)
+  expect([calls(), its.told.slice(its.told.findIndex(({ set }) => set)).every(({ set }) => set), await its.db.table('bills').count()]).toEqual([[2, 0], true, 1])
 })

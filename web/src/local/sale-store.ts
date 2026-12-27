@@ -1,28 +1,31 @@
 import Dexie from 'dexie'
 import { soldFrom, type KeptBill, type LastNumber } from './bill'
 import { drugStore } from './drug-store'
-import { formKey, readChange, readSent, together, type ProductInShop, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { formKey, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
 
 /** broken: something of it is gone, so all of it has to be asked for again. */
 export type Kept = ({ is: 'ready' } & SaleSet) | { is: 'none' | 'other' | 'broken' } | Failed
-/** needs_all: a change does not go on from what is here. other_till: this browser is not that device any more. older: there is a later
- *  one. unclear: another tab kept one of another epoch meanwhile, and nothing tells which is newer. Then ask again. */
+/** needs_all: what changed does not make a whole set of what is here, so ask for all of it. other_till: this browser is not that device any
+ *  more. older: there is a later one. unclear: another tab kept one meanwhile, and nothing tells which is newer. Then ask again. */
 export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'other_till' | 'older' | 'unclear' } | { is: 'refused'; because: 'wrong'; wrong: Wrong[] } | Failed
 
 type Lot = SaleSet['lots'][number]
-/** With how many there have to be, so that half of it is never taken for all. */
-type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number }
+/** With how many there have to be, so that half of it is never taken for all. mark: another one each time that something is kept. wholeAt:
+ *  the serverTime of the last set that came whole. A page from before 28 Dec 2026 keeps neither, and then the next one comes whole. */
+type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number; mark?: number; wholeAt?: number }
 /** last: the number that was given last (bill-store.ts). It goes with the row, so whoever is this device again has to ask the server. */
 export type TillRow = Till & { key: 'till'; last?: LastNumber }
-type Point = Pick<SetInfo, 'epoch' | 'position' | 'serverTime'>
-/** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. */
-export interface Asked { till: Till | null; point: Point | null; sent: readonly string[] }
+type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
+/** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. products: what to
+ *  ask with for only what changed, as the server gave it. Null: there is no whole set here. sinceWhole: how long after the last whole one,
+ *  by the clock of the server, this is from. NaN: not known. */
+export interface Asked { till: Till | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number }
 
 export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
-const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime
+const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
 export function saleStore({ db, inOne, onLetGo }: Store) {
@@ -33,13 +36,15 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const clear = () => Promise.all(mine.map((each) => each.clear()))
-  const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet) =>
-    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots })
+  const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
+    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt })
+  /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
+  const settle = ({ sent }: Asked, { shopId }: Till) => bills.where('id').anyOf(sent).filter((b) => b.state === 'sent' && b.shopId === shopId).modify({ state: 'settled' })
 
   async function all(): Promise<SaleSet | 'none' | 'broken'> {
     const [is, itsProducts, itsLots] = await Promise.all([info(), products.toArray(), lots.toArray()])
     if (!is) return 'none'
-    const { key: _, ...rest } = is
+    const { key: _, mark: __, wholeAt: ___, ...rest } = is
     return is.products === itsProducts.length && is.lots === itsLots.length ? { ...rest, products: itsProducts, lots: itsLots } : 'broken'
   }
 
@@ -59,10 +64,11 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
     drugs: drugStore({ db, inOne }),
     belongTo,
 
-    /** Before the server is asked for all of it. */
+    /** Before the server is asked. */
     asking: () => inOne('r', [...mine, bills], async (): Promise<Asked> => {
-      const [whose = null, kept = null, sent] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys()])
-      return { till: whose, point: kept, sent }
+      const [whose = null, kept = null, sent, its, ofLots] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count()])
+      const isWhole = kept?.products === its.length && kept.lots === ofLots
+      return { till: whose, point: kept, sent, products: isWhole ? its.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN }
     }),
 
     /** sent: what the server answered, as it came. It says whose browser this is, too. */
@@ -81,29 +87,33 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
           if (kept.epoch !== set.epoch) return refused('unclear')
           if ((set.position - kept.position || set.serverTime - kept.serverTime) < 0) return refused('older')
         }
-        await Promise.all([products.clear(), lots.clear(), rows.where('key').notEqual('till').delete()]) // also one in another form
+        await Promise.all([products.clear(), lots.clear(), rows.where('key').notEqual('till').delete()]) // also one in an older form, whose pages let go of the store
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
-        await noteInfo(set)
-        await bills.where('id').anyOf(asked.sent).filter((b) => b.state === 'sent' && b.shopId === set.shopId).modify({ state: 'settled' })
+        await noteInfo(set, set.serverTime)
+        await settle(asked, set)
         return { is: 'saved' }
       })
     },
 
-    /** given: a SaleChange as it came. Nothing asks for one yet. Bills that were sent stay off the lots until a whole set comes (take). */
-    async change(given: unknown): Promise<Saved> {
-      const { data: its, wrong } = readChange(given)
+    /** sent: what the server answered to asked.products, as it came. It only goes onto that very set, and makes the whole one of now. */
+    async change(sent: unknown, asked: Asked): Promise<Saved> {
+      const { data: its, wrong } = readChange(sent)
       if (!its) return { is: 'refused', because: 'wrong', wrong }
-      return inOne('rw', mine, async (): Promise<Saved> => {
+      return inOne('rw', [...mine, bills], async (): Promise<Saved> => {
         if (!isSame(await till(), its)) return refused('other_till')
-        const kept = await all()
-        if (typeof kept === 'string' || kept.epoch !== its.epoch || kept.position !== its.from || its.position < its.from) return refused('needs_all')
-        const next = together({ ...its, products: merged(kept.products, its.products, its.goneProducts), lots: merged(kept.lots, its.lots, its.goneLots) })
+        const [is, kept] = [await info(), await all()]
+        if (!is || typeof kept === 'string' || kept.epoch !== its.epoch) return refused('needs_all')
+        if (!isSamePoint(is, asked.point)) return refused('unclear')
+        const { set, goneLots } = changed(kept, its)
+        const next = together(set)
         if (!next.data) return { is: 'refused', because: 'wrong', wrong: next.wrong }
-        await Promise.all([products.bulkDelete([...its.goneProducts]), lots.bulkDelete([...its.goneLots])])
+        if (set.products.length !== its.productCount || set.lots.length !== its.lotCount) return refused('needs_all')
+        await Promise.all([products.bulkDelete([...its.goneProducts]), lots.bulkDelete(goneLots)])
         await products.bulkPut(its.products)
         await lots.bulkPut(its.lots)
-        await noteInfo(next.data)
+        await noteInfo(set, is.wholeAt)
+        await settle(asked, its)
         return { is: 'saved' }
       })
     },
@@ -131,7 +141,11 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
   }
 }
 
-function merged<T extends { id: number }>(kept: readonly T[], changed: readonly T[], gone: readonly number[]) {
-  const without = new Set([...gone, ...changed.map(({ id }) => id)])
-  return [...kept.filter(({ id }) => !without.has(id)), ...changed]
+/** One that would be there twice is missing in the count then. */
+const byId = <T extends { id: number }>(all: T[]) => [...new Map(all.map((each) => [each.id, each])).values()]
+function changed(kept: SaleSet, { products, lots, goneProducts, epoch, position, serverTime, settings, shop }: SaleChange) {
+  const without = new Set([...goneProducts, ...products.map(({ id }) => id)])
+  const staying = kept.lots.filter((l) => !without.has(l.productId))
+  const set: SaleSet = { shopId: kept.shopId, deviceId: kept.deviceId, epoch, position, serverTime, settings, shop, products: byId([...kept.products.filter(({ id }) => !without.has(id)), ...products]), lots: byId([...staying, ...lots]) }
+  return { set, goneLots: kept.lots.filter((l) => without.has(l.productId)).map(({ id }) => id) }
 }

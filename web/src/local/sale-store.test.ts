@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
 import { catalogueOf } from './products'
-import { onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
+import { formKey, forms, onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { openStore, versions } from './store'
 
@@ -22,7 +22,7 @@ const lot = (id: number, productId: number, more = {}) => ({ id, productId, expi
 const settings = { drugBulkPrice: null, drugItemDiscount: false, drugBillDiscount: null, needsShift: false }
 const shop = { name: 'ร้านสมมติ', legalName: 'สมมติ จำกัด', addressShort: null, taxAddress: null, phone: '00', licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null }
 const set = (more: Partial<SaleSet> = {}): SaleSet => ({ ...here, epoch: 'a', position: 5, serverTime: noon, settings, shop, products: [product(1), product(2)], lots: [lot(1, 1), lot(2, 2, { expiresOn: null })], ...more })
-const change = (more: Partial<SaleChange> = {}): SaleChange => ({ ...set({ position: 6, products: [], lots: [] }), from: 5, goneProducts: [], goneLots: [], ...more })
+const change = (more: Partial<SaleChange> = {}): SaleChange => ({ ...set({ position: 6, products: [], lots: [] }), goneProducts: [], productCount: 2, lotCount: 2, ...more })
 const all = (kept: SaleSet) => ({ is: 'ready', ...kept })
 
 let last = 0
@@ -35,7 +35,11 @@ function open(options: Parameters<typeof openStore>[0] = {}) {
     const { products, lots } = (given ?? {}) as Partial<SaleSet>
     return 'is' in asked ? asked : store.take(given && { ...given, productCount: products?.length, lotCount: lots?.length }, asked)
   }
-  return { ...store, replace, db: opened.db }
+  const changing = async (given: unknown, at?: Asked) => {
+    const asked = at ?? await store.asking()
+    return 'is' in asked ? asked : store.change(given, asked)
+  }
+  return { ...store, replace, change: changing, db: opened.db }
 }
 const before = async (store: ReturnType<typeof open>) => (await store.asking()) as Asked
 async function filled(options = {}) {
@@ -86,13 +90,13 @@ test('OFF-01/S54 what the server says of another device clears what was here, al
   expect(await store.read({ shopId: 2 })).toEqual(all(set(other)))
 })
 
-test('OFF-01/S28 only what changed goes on from the same place, or all has to be asked for again', async () => {
+test('OFF-01/S28 OFF-01/S110 OFF-01/S112 only what changed goes onto the set that it was asked with, or all has to be asked for again', async () => {
   const store = await filled()
-  const changed = change({ serverTime: noon + 9, settings: { ...settings, needsShift: null }, products: [product(3), product(1, { timesSold: 4 })], lots: [lot(3, 3)], goneProducts: [2, 99], goneLots: [2] })
+  const changed = change({ serverTime: noon + 9, settings: { ...settings, needsShift: null }, products: [product(3), product(1, { timesSold: 4 })], lots: [lot(1, 1), lot(3, 3)], goneProducts: [2, 99] })
   expect(await store.change(changed)).toEqual({ is: 'saved' })
   const now = all(set({ position: 6, serverTime: noon + 9, settings: changed.settings, products: [product(1, { timesSold: 4 }), product(3)], lots: [lot(1, 1), lot(3, 3)] }))
   expect(await store.read(here)).toEqual(now)
-  for (const more of [{ from: 5 }, { from: 7, position: 8 }, { from: 6, epoch: 'b' }]) expect(await store.change(change(more))).toEqual({ is: 'refused', because: 'needs_all' })
+  for (const more of [{ epoch: 'b' }, { productCount: 3 }, { lotCount: 1 }]) expect(await store.change(change(more))).toEqual({ is: 'refused', because: 'needs_all' })
   expect(await store.read(here)).toEqual(now)
 })
 
@@ -119,12 +123,12 @@ test.each<[string, unknown, object]>([
 })
 test('OFF-01/S29 a change has to be right too, alone and with what is kept, and a cost is never kept', async () => {
   const store = await filled()
-  expect(await store.change(change({ goneProducts: [2] }))).toEqual({ is: 'refused', because: 'wrong', wrong: [about(2, '.productId', 'no_such_product', 'lot')] })
-  expect(await store.change(change({ lots: [lot(1, 1)], goneLots: [1] }))).toMatchObject({ wrong: [about(1, '.id', 'twice', 'lot')] })
+  expect(await store.change(change({ lots: [lot(3, 9)], lotCount: 3 }))).toEqual({ is: 'refused', because: 'wrong', wrong: [about(3, '.productId', 'no_such_product', 'lot')] })
+  expect(await store.change(change({ lots: [lot(1, 1), lot(1, 1)] }))).toMatchObject({ wrong: [about(1, '.id', 'twice', 'lot')] })
   expect(await store.read(here)).toEqual(all(set()))
-  const cost = { satang: 777, baseUnits: 1 }
+  const cost = { satang: 987_654_321, baseUnits: 1 }
   await store.change(change({ products: [{ ...right, cost, units: [{ ...right.units[0]!, cost }] } as never], lots: [{ ...lot(1, 1), cost } as never] }))
-  expect(JSON.stringify(await Promise.all(store.db.tables.map((t) => t.toArray())))).not.toMatch(/cost|777/)
+  expect(JSON.stringify(await Promise.all(store.db.tables.map((t) => t.toArray())))).not.toMatch(/cost|987654321/)
 })
 
 test('OFF-01/S30 half a set is never given', async () => {
@@ -200,7 +204,47 @@ test('OFF-01/S33 another tab is told when a set is kept, changed or cleared', as
   stop()
 })
 
-test('OFF-01/S34 a newer page changes the store: bills stay, and an old page lets go, says so and writes nothing', async () => {
+test('OFF-01/S110 a change has the lots of its products all anew, and it is all kept or nothing of it', async () => {
+  const store = await filled()
+  await store.replace(set({ lots: [lot(1, 1), lot(2, 2), lot(4, 1), lot(5, 2)] }))
+  const more = change({ products: [product(1, { fingerprint: 'new' })], lots: [lot(4, 1, { sellable: 9 }), lot(6, 1)], lotCount: 4 })
+  const real = IDBObjectStore.prototype.put
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value) { return this.name === 'sale' ? says('QuotaExceededError')() : real.call(this, value) })
+  expect(await store.change(more)).toMatchObject({ is: 'failed', because: 'no_room' })
+  expect(await store.read(here)).toMatchObject({ position: 5, products: [product(1), product(2)], lots: [1, 2, 4, 5].map((id) => ({ id, sellable: 5 })) })
+  vi.restoreAllMocks()
+  expect(await store.change(more)).toEqual(saved)
+  expect(await store.read(here)).toEqual(all(set({ position: 6, products: [product(1, { fingerprint: 'new' }), product(2)], lots: [lot(2, 2), lot(4, 1, { sellable: 9 }), lot(5, 2), lot(6, 1)] })))
+  expect((await before(store)).products).toEqual([{ id: 1, fingerprint: 'new' }, { id: 2, fingerprint: 'made-up-2' }])
+})
+test('OFF-01/S111 an answer does not go onto another set than it was asked with, also when all numbers of that are the same', async () => {
+  const store = await filled()
+  const asked = await before(store)
+  const unclear = { is: 'refused', because: 'unclear' }
+  await store.replace(set({ products: [product(1, { fingerprint: 'other' }), product(2)] }))
+  expect(await store.change(change(), asked)).toEqual(unclear)
+  const again = await before(store)
+  expect([await store.change(change(), again), await store.change(change({ position: 7 }), again)]).toEqual([saved, unclear])
+  expect(await store.read(here)).toMatchObject({ position: 6, products: [{ fingerprint: 'other' }, {}] })
+})
+test('OFF-01/S113 it knows how long ago the last whole set came, and not when an older page kept it', async () => {
+  const store = await filled()
+  const since = async () => (await before(store)).sinceWhole
+  await store.change(change({ serverTime: noon + 5 }))
+  await store.change(change({ serverTime: noon + 9 }))
+  expect(await since()).toBe(9)
+  await store.replace(set({ serverTime: noon + 20 }))
+  expect(await since()).toBe(0)
+  await store.db.table('sale').where('key').equals('set 2').modify((row) => { delete row.mark; delete row.wholeAt })
+  expect([await since(), await store.read(here)]).toEqual([NaN, all(set({ serverTime: noon + 20 }))])
+})
+test('OFF-01/S117 a form of the set that is new comes with a version of the store that is new, so no older page still writes', () => {
+  const since = Object.entries(forms)
+  expect(since.at(-1)![0]).toBe(formKey)
+  expect(since.every(([, version], i) => version <= versions.length && version > (since[i - 1]?.[1] ?? 0))).toBe(true)
+})
+
+test('OFF-01/S34 OFF-01/S117 a newer page changes the store: bills stay, and an old page lets go, says so and writes nothing', async () => {
   const [old, name] = [await filled(), `t${last}`]
   await old.db.table('bills').add({ id: 'b1' })
   const told = vi.fn()
