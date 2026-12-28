@@ -8,14 +8,15 @@ import { PinPad } from '@/ui/pin-pad'
 
 type NewPinProps = {
   attempt: Attempt
-  /** What shows who it is: the PIN of now, or a code. */
-  proof: { label: string; length: number }
+  /** What shows who it is: the PIN of now, or a code. Without it whoever shows this has it already, and only the new PIN is asked for. */
+  proof?: { label: string; length: number }
   onSend: (proof: string, newPin: string) => Promise<Refusal | undefined>
 }
 
 /** Asks for the proof, and twice for the new PIN. Nothing of it is in the page or in the state of React. */
 export function NewPin({ attempt, proof, onSend }: NewPinProps) {
-  const [step, setStep] = useState(0)
+  const first = proof ? 0 : 1
+  const [step, setStep] = useState(first)
   const typed = useRef({ proof: '', pin: '' })
 
   function next(digits: string) {
@@ -42,9 +43,9 @@ export function NewPin({ attempt, proof, onSend }: NewPinProps) {
     const refused = await onSend(shown, pin)
     const isProofGood = !!refused?.fields?.length && refused.fields.every(({ field }) => field === 'newPin')
     if (!isProofGood) typed.current.proof = ''
-    setStep(isProofGood ? 1 : 0)
+    setStep(isProofGood ? 1 : first)
   }
-  const { label, length } = [proof, { label: 'ตั้ง PIN ใหม่ 6 หลัก', length: 6 }, { label: 'ใส่ PIN ใหม่อีกครั้ง', length: 6 }][step]!
+  const { label, length } = [proof ?? { label: '', length: 0 }, { label: 'ตั้ง PIN ใหม่ 6 หลัก', length: 6 }, { label: 'ใส่ PIN ใหม่อีกครั้ง', length: 6 }][step]!
   return <PinPad label={label} length={length} attempt={attempt} onFull={next} />
 }
 

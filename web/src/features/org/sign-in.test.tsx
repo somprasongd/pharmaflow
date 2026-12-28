@@ -526,3 +526,86 @@ test('SYS-03/S72 without an answer the gate asks whether the device has left the
   await push('ออกจากบัญชี')
   expect([done, find('[role=dialog]').textContent?.includes('ติดต่อเซิร์ฟเวอร์ไม่ได้')]).toEqual([1, true])
 })
+
+const codePath = '/api/staff/2/pin-code'
+const given = { status: 200, body: { code: '01234567', minutes: 15 } }
+const openMine = async () => { await openPad(); await push('ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน'); await typeAccount() }
+const twice = async (pin: string) => { await type(pin); await type(pin) }
+
+test('SYS-03/S100 an owner sets their own PIN in one dialog, and never sees the code', async () => {
+  const written = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level))
+  await openMine()
+  replies[codePath] = given
+  await push('ต่อไป ตั้ง PIN')
+  expect([document.querySelectorAll('[role=dialog]').length, padSays()]).toEqual([1, 'ตั้ง PIN ใหม่ 6 หลัก'])
+  const isKept = /0123 ?4567|804026|made up words/
+  const kept = () => page() + JSON.stringify({ ...localStorage, ...sessionStorage }) + JSON.stringify(written.flatMap((each) => each.mock.calls))
+  expect(kept()).not.toMatch(isKept)
+  await type('804026')
+  expect(kept()).not.toMatch(isKept)
+  await type('804026')
+  expect(sent).toEqual([{ path: codePath, body: account }, { path: setPath, body: { code: '01234567', newPin: '804026' } }, { path: '/api/device/unlock', body: { staffId: 2, pin: '804026' } }])
+  expect([done, document.querySelector('[role=dialog]')]).toEqual([1, null])
+  expect(kept()).not.toMatch(isKept)
+})
+
+test('SYS-03/S101 without a PIN both ways are told: of an owner, and of anybody else', async () => {
+  await openPad()
+  replies['/api/device/unlock'] = refuse(409, 'no_pin', 'made up')
+  await type('804026')
+  expect(find('[role=alert]').textContent).toMatch(/ยังไม่ได้ตั้ง PIN.*เจ้าของตั้งเองได้.*คนอื่นขอรหัสตั้ง PIN จากเจ้าของ/)
+  button('ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน')
+  button('ตั้ง PIN ด้วยรหัสจากเจ้าของ')
+})
+
+test('SYS-03/S102 a new PIN that differs or is refused is asked for again with the same code', async () => {
+  await openMine()
+  replies[codePath] = given
+  await push('ต่อไป ตั้ง PIN')
+  await type('804026')
+  await type('804027')
+  expect([padSays(), find('[role=alert]').textContent]).toEqual(['ตั้ง PIN ใหม่ 6 หลัก', 'PIN ใหม่สองครั้งไม่ตรงกัน ตั้งใหม่อีกครั้ง'])
+  replies[setPath] = newPin
+  await twice('111111')
+  expect([padSays(), find('[role=alert]').textContent]).toEqual(['ตั้ง PIN ใหม่ 6 หลัก', 'PIN นี้เดาง่าย'])
+  delete replies[setPath]
+  await twice('804026')
+  expect([bodies(codePath).length, bodies(setPath).map(({ code }) => code), done]).toEqual([1, ['01234567', '01234567'], 1])
+})
+
+test('SYS-03/S103 an answer that is lost, for the code or for the PIN, can be tried again until it is done', async () => {
+  await openMine()
+  replies[codePath] = 'no answer'
+  await push('ต่อไป ตั้ง PIN')
+  expect(find('[role=dialog] [role=alert]').textContent).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้')
+  replies[codePath] = given
+  await push('ต่อไป ตั้ง PIN')
+  replies[setPath] = 'no answer'
+  await twice('804026')
+  expect([padSays(), document.querySelector('[role=dialog]'), text()?.includes('ลองใส่ PIN ใหม่ก่อน ถ้าไม่ผ่านจึงกด “ฉันเป็นเจ้าของ')]).toEqual(['ใส่ PIN 6 หลัก', null, true])
+  replies['/api/device/unlock'] = refuse(409, 'no_pin', 'made up')
+  await type('804026')
+  delete replies['/api/device/unlock']
+  // Another code took the place of this one.
+  replies[setPath] = refuse(403, 'wrong_code', 'made up')
+  await push('ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน')
+  await typeAccount()
+  await push('ต่อไป ตั้ง PIN')
+  await twice('804026')
+  expect([find('[role=dialog]').textContent?.includes('ใส่รหัสผ่านอีกครั้งเพื่อเริ่มใหม่'), field('รหัสผ่าน').value, done]).toEqual([true, '', 0])
+  delete replies[setPath]
+  await typeAccount()
+  await push('ต่อไป ตั้ง PIN')
+  await twice('804026')
+  expect(done).toBe(1)
+})
+
+test.each([
+  ['a wrong password', 403, 'wrong_login', 'ชื่อเข้าใช้หรือรหัสผ่านไม่ถูกต้อง'],
+  ['no code left today', 409, 'codes_used', 'ออกรหัสตั้ง PIN ให้คนนี้ครบ 5 รหัสใน 24 ชั่วโมงแล้ว ออกรหัสใหม่ได้ในอีกราว 7 ชั่วโมง'],
+])('SYS-03/S104 %s is told in the dialog, and no PIN is asked for', async (_, status, code, words) => {
+  await openMine()
+  replies[codePath] = refuse(status, code, words)
+  await push('ต่อไป ตั้ง PIN')
+  expect([find('[role=dialog] [role=alert]').textContent?.includes(words), document.querySelector('[aria-label^="ใส่แล้ว"]')]).toEqual([true, null])
+})

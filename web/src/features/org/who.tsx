@@ -10,7 +10,7 @@ import { PinPad } from '@/ui/pin-pad'
 import { Avatar } from './avatar'
 import { useLeftAlone } from './left-alone'
 import { NewPin } from './new-pin'
-import { GiveCode, OwnerDialog } from './owner-dialog'
+import { GiveCode, OwnerDialog, OwnPin } from './owner-dialog'
 
 /** sent: the server is asked now. left: it said so. refused: it did not let them. lost: nobody knows. */
 export type Leaving = 'sent' | 'left' | 'refused' | 'lost'
@@ -76,8 +76,9 @@ function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => void; onDo
 function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void> }) {
   // One for the PIN and the code: a pause holds for both.
   const attempt = useAttempt()
-  const [view, setView] = useState<'pin' | 'code' | 'owner'>('pin')
-  const [isUnsure, setUnsure] = useState(false)
+  const [view, setView] = useState<'pin' | 'code' | 'owner' | 'mine'>('pin')
+  /** No answer came to a new PIN, and what to do when it does not open the screen. */
+  const [unsure, setUnsure] = useState<string>()
   const isOwnerBusy = useRef(false)
   useLeftAlone(() => attempt.busy || isOwnerBusy.current, onBack)
 
@@ -89,15 +90,17 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
     await attempt.send(async () => {
       const answer = await unlockDevice({ staffId: person.id, pin }, inTime())
       if (answer.status < 300) await onDone()
+      // The server does not say who is an owner here, so this is for both.
+      else if (answer.data?.code === 'no_pin') answer.data.message = 'ยังไม่ได้ตั้ง PIN เจ้าของตั้งเองได้ที่ปุ่มข้างล่าง คนอื่นขอรหัสตั้ง PIN จากเจ้าของ'
       return answer
     }, () => onLost(person.id))
   }
   async function setWithCode(code: string, newPin: string) {
-    setUnsure(false)
+    setUnsure(undefined)
     const refused = await attempt.send(() => setPin(person.id, { code, newPin }, inTime()))
     if (refused === noAnswer) {
       // The code works once, so sending it again could be a wrong try.
-      setUnsure(true)
+      setUnsure(view === 'mine' ? 'กด “ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน” แล้วตั้งใหม่' : 'ใส่รหัสอีกครั้ง')
       show('pin')
     }
     if (!refused) {
@@ -117,13 +120,17 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
       </div>
       {view === 'pin' && (
         <>
-          {isUnsure && <Notice kind="unknown" title="ไม่รู้ว่าตั้ง PIN สำเร็จหรือไม่">ไม่ได้คำตอบจากเซิร์ฟเวอร์ ลองใส่ PIN ใหม่ก่อน ถ้าไม่ผ่านจึงใส่รหัสอีกครั้ง</Notice>}
+          {unsure && <Notice kind="unknown" title="ไม่รู้ว่าตั้ง PIN สำเร็จหรือไม่">ไม่ได้คำตอบจากเซิร์ฟเวอร์ ลองใส่ PIN ใหม่ก่อน ถ้าไม่ผ่านจึง{unsure}</Notice>}
           <PinPad label="ใส่ PIN 6 หลัก" attempt={attempt} onFull={unlock} />
-          <Button variant="ghost" className="self-center" busy={attempt.busy} onClick={() => show('code')}>ตั้ง PIN ด้วยรหัสจากเจ้าของ</Button>
+          <div className="flex flex-col items-center">
+            <Button variant="ghost" busy={attempt.busy} onClick={() => show('mine')}>ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน</Button>
+            <Button variant="ghost" busy={attempt.busy} onClick={() => show('code')}>ตั้ง PIN ด้วยรหัสจากเจ้าของ</Button>
+          </div>
         </>
       )}
       {/* The pad takes every digit on the page, so it is not there while the owner types. */}
       {view === 'owner' && <GiveCode person={person} onGiven={attempt.endPause} onBusy={(is) => { isOwnerBusy.current = is }} onClose={() => show('code')} />}
+      {view === 'mine' && <OwnPin person={person} attempt={attempt} onSend={setWithCode} onBusy={(is) => { isOwnerBusy.current = is }} onClose={() => show('pin')} />}
       {view === 'code' && (
         <>
           <NewPin attempt={attempt} proof={{ label: 'ใส่รหัสตั้ง PIN 8 หลัก', length: 8 }} onSend={setWithCode} />
