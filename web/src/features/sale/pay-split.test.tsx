@@ -216,7 +216,7 @@ test('PAY-01/S41 PAY-01/S45 PAY-01/S47 PAY-05/S20 PAY-05/S21 a bill that is paid
   // What the server takes, as POST /api/bills says it in api/openapi.yaml: every name of this file and no other.
   const file = JSON.parse(readFileSync(`${import.meta.dirname}/../../../../test/cases/sent-bill.json`, 'utf8')) as { bill: { payments: object[] } }
   const [each] = file.bill.payments
-  expect(names({ ...bill, discount: null, lines: [] })).toEqual(names({ ...file.bill, discount: null, lines: [], payments: [each, each] }))
+  expect(names({ ...bill, discount: null, lines: [] })).toEqual(names({ ...file.bill, discount: null, lines: [], payments: [each, each], approvals: [] }))
   for (const words of ['ยอด100.50', 'ปัดเศษ-0.25', `${bank.name}50.25อ้างอิง REF-สมมติ`, 'รับเงินสด100.00', 'เงินทอน50.00']) expect(dialog()).toContain(words)
 })
 test('PAY-01/S41 PAY-01/S45 cash that is not enough stays, the way that comes after it takes the rest, and a missing reference stops nothing', async () => {

@@ -1,5 +1,6 @@
 import { takeLots, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
+import { discountOf, overrideOf, toSend, type Proven, type SentApproval } from './approval'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay, thaiTime } from './clock'
@@ -31,6 +32,8 @@ export interface BillContent {
   /** In place of those two, in a bill that this device made before there were any. It is sent as it is. */
   cash?: { amount: number; tendered: number; change: number }
   lines: LineOfSale[]
+  /** Empty: nobody approved anything. Missing: made before there were any, and it is sent as it is. */
+  approvals?: SentApproval[]
 }
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
@@ -60,25 +63,26 @@ export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<numb
 export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tendered: number }
 
 /** Each field is named here, so that a new one in the cart or in the data does not get into a bill by itself. */
-export function contentOf({ cart, bill, checked }: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[]): BillContent {
+export function contentOf(sold: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[], approvals: readonly Proven[]): BillContent {
+  const { bill, checked } = sold
   const { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate } = shop
-  const { discount } = cart
   const total = checked.priced!.totalSatang!
   const cash = { method: 'cash' as const, channel: 'เงินสด', amount: cashSatang, reference: null, confirmedBy: null, tendered, change: tendered - cashSatang }
   return {
     no, soldAt: thaiTime(at), seller: bill.sellerId, rulesVersion: bill.rulesVersion,
     shop: { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate },
-    discount: discount && { satang: 'satang' in discount.how ? discount.how.satang : null, share: 'share' in discount.how ? discount.how.share : null, by: discount.by },
+    discount: discountOf(sold),
     total, rounding: roundingSatang,
     payments: [...others.map(({ method, channel, amount, reference }) => ({ method, channel, amount, reference, confirmedBy: person.id, tendered: null, change: null })), ...(cashSatang || !others.length ? [cash] : [])],
     lines: bill.lines.map((l, i): LineOfSale => {
       const [its, priced] = [products.get(l.productId)!, checked.priced!.lines[i]!]
       return {
         product: l.productId, name: its.tradeName, unit: l.unitId, unitName: its.units.find((u) => u.id === l.unitId)!.name, factor: l.baseUnits, qty: l.quantity,
-        from: 'from' in priced ? priced.from : '', normal: priced.normal.totalSatang, override: l.overrideSatang, overrideBy: l.overrideSatang === null ? null : (cart.lines[i]!.given?.by ?? null),
+        from: 'from' in priced ? priced.from : '', normal: priced.normal.totalSatang, ...overrideOf(sold, i),
         total: priced.totalSatang, discount: priced.shareSatang, picked: picks[i]?.map(({ lotId, quantity }) => ({ lot: lotId, qty: quantity })) ?? null, onBox: l.newLotExpiresOn,
       }
     }),
+    approvals: toSend(approvals, checked.seal),
   }
 }
 

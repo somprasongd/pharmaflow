@@ -1,13 +1,11 @@
-import { getSendDeviceEventsUrl } from '@/api/org'
 import { getSendShiftEventsUrl } from '@/api/sale'
-import { askServer, json } from './ask'
 import { first, longest, rest } from './bill-send'
-import { isObject } from './cart'
+import { give, screenUrl, type Events, type One } from './event-give'
 import { shiftStore } from './shift-store'
-import { openStore, type Failed } from './store'
+import { openStore } from './store'
 import { unlockStore, type Unsent } from './unlock-store'
 
-// Gives the server what this device did with its screen without it, so that it looks at the PINs (test/scenarios/OFF-01.md, from S232 on). Nobody has to
+// Gives the server what this device did with its screen without it, and what people approved, so that it looks at the PINs (test/scenarios/OFF-01.md, from S232 on). Nobody has to
 // press anything. What the server says of a PIN is only for whoever has to enter it again: nothing else here may show it.
 // And, by itself, what happened to the cash (test/scenarios/PAY-03.md, from S50 on): neither waits for the other, nor for a bill.
 
@@ -16,26 +14,10 @@ const patience = 30_000
 /** The server takes no more at once. */
 export const most = 50
 
-/** What waits here. answered: gives those that the server does not have. giveUp: this device was revoked. */
-interface Store<Its> {
-  toSend: () => Promise<Its[] | Failed>; answered: (sent: Its[], results: readonly unknown[]) => Promise<string[] | Failed>
-  giveUp?: (its: Its) => Promise<unknown>; watchEvents: (tell: () => void) => () => void
-}
 /** lock: only the tab that has this sends. */
-interface Kind<Its> { url: string; lock: string; of: (opened: ReturnType<typeof openStore>) => Store<Its> }
-type One = { id: string; text: string }
-const ofScreen = { url: getSendDeviceEventsUrl(), lock: 'pharmaflow-send-events', of: (opened: ReturnType<typeof openStore>) => unlockStore(opened) }
+interface Kind<Its> { url: string; lock: string; of: (opened: ReturnType<typeof openStore>) => Events<Its> }
+const ofScreen = { url: screenUrl, lock: 'pharmaflow-send-events', of: (opened: ReturnType<typeof openStore>) => unlockStore(opened) }
 const ofShifts = { url: getSendShiftEventsUrl(), lock: 'pharmaflow-send-shifts', of: shiftStore }
-/** Gives what of it stays here. later: nobody knows what became of it. bad: the server is there, and something is wrong with it or with what was sent. */
-async function give<Its extends One>(url: string, store: Store<Its>, some: Its[], signal: AbortSignal): Promise<string[] | 'later' | 'bad'> {
-  const { status, data } = await askServer(url, { ...json({ events: some.map(({ text }) => text) }), cache: 'no-store', signal })
-  if (status === 401 && isObject(data) && data.code === 'device_revoked') await store.giveUp?.(some[0]!)
-  const results: unknown = status === 200 && isObject(data) && data.results
-  if (!Array.isArray(results) || results.length !== some.length) return !status || status === 401 ? 'later' : 'bad'
-  const left = await store.answered(some, results)
-  return 'is' in left ? 'later' : left
-}
-
 interface How { opened?: ReturnType<typeof openStore>; within?: number }
 /** For as long as this browser is signed in as a device, also when it is locked. Gives what stops it. */
 export const keepSendingEvents = (how?: How) => keepGiving(ofScreen, how)

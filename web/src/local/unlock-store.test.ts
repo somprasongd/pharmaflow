@@ -3,7 +3,9 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import pins from '../../../test/cases/sealed-pin.json'
+import bills from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
+import { answerOf } from './approve'
 import { forgetter, owed } from './forget'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -251,6 +253,52 @@ test('OFF-01/S231 the PIN is nowhere but in the seal, and the seal only in the e
   const others = JSON.stringify([told, { ...localStorage }, says.map((s) => s.mock.calls), await page.rows('unlock'), event])
   for (const secret of [right, wrong, sealedPin as string]) expect(others).not.toContain(secret)
   expect(JSON.stringify(await page.rows('events'))).not.toContain(right)
+})
+
+const { content } = bills.approvals[0]!
+/** By the time of the sale: the clock of the device is two days behind it. */
+const toApprove = { content, at: issued + 2 * day }
+test('OFF-01/S279 an approval is an event in the one order, bound to its hash and to no place, and nobody has the screen after it', async () => {
+  const page = await ready()
+  const encrypt = vi.spyOn(crypto.subtle, 'encrypt')
+  await page.unlock(1, right)
+  const is = await page.approve(2, right, toApprove)
+  await page.noteLock()
+  const [, its, lock] = (await page.events()) as [object, Record<string, unknown>, object]
+  expect(is).toEqual({ is: 'approved', proof: { event: its.eventId, content } })
+  expect(its).toEqual({ eventId: expect.stringMatching(/^[\da-f-]{36}$/), series: 'A', seq: 2, at: '2026-12-03T10:00:00.000+07:00', kind: 'approve', staffId: 2, keyId: pins.key.id, contentHash: expect.any(String), sealedPin: expect.any(String) })
+  expect([Buffer.from(its.contentHash as string, 'base64').toString('hex'), atob(its.sealedPin as string).length]).toEqual([bills.contentHashes[0], 65 + 6 + 16])
+  expect(Buffer.from((encrypt.mock.calls[1]![0] as AesGcmParams).additionalData as Uint8Array).toString().split('\n')).toEqual(['approve', String(deviceId), its.eventId, '', bills.contentHashes[0]])
+  expect(lock).toMatchObject({ seq: 3, kind: 'lock' })
+})
+const say = async (page: Page, id: number, pin: string) => { const is = await page.approve(id, pin, toApprove); return [is.is, answerOf(is, clock)] }
+test('OFF-01/S280 an approval has the answers of an unlock, which a screen can show, and both count the same tries of one person', async () => {
+  expect(await say(open(), 1, right)).toEqual(['no_data', 'cannot'])
+  const page = await ready({ people: [person(1), person(2), person(3, { pinCheck: null }), person(4, { roles: [role('2026-11-30')] })] })
+  expect([await say(page, 3, right), await say(page, 4, right), await say(page, 5, right)]).toEqual([['no_pin', 'cannot'], ['no_role', 'cannot'], ['no_role', 'cannot']])
+  await miss(page, 2)
+  expect([await say(page, 1, wrong), await page.unlock(1, wrong)]).toEqual([['wrong', 'wrong'], { is: 'wrong', left: 1 }])
+  expect(await say(page, 1, wrong)).toEqual(['paused', { pausedSeconds: pause / 1000 }])
+  goOn(minute + 1)
+  expect([await page.unlock(1, right), await say(page, 1, right), await say(page, 2, right)]).toMatchObject([{ is: 'paused' }, ['paused', { pausedSeconds: 240 }], ['approved', 'right']])
+  goOn(pause)
+  await miss(page, most - 1)
+  expect(await say(page, 1, right)).toEqual(['approved', 'right'])
+  expect(await page.unlock(1, wrong)).toEqual({ is: 'wrong', left: most - 1 })
+  goOn(7 * day)
+  expect(await say(page, 1, right)).toEqual(['expired', 'cannot'])
+})
+test('OFF-01/S281 the PIN of an approval is nowhere but in the seal of its event', async () => {
+  const says = (['log', 'info', 'warn', 'error', 'debug'] as const).map((how) => vi.spyOn(console, how))
+  const page = await ready()
+  const told: unknown[] = [await page.approve(1, wrong, toApprove), await page.approve(1, right, toApprove)]
+  const [{ sealedPin, ...event }] = (await page.events()) as [Record<string, unknown>]
+  vi.spyOn(crypto.subtle, 'encrypt').mockRejectedValue(new Error(right))
+  told.push(await page.approve(1, right, toApprove))
+  expect(told.at(-1)).toEqual({ is: 'cannot', because: 'crypto' })
+  const others = JSON.stringify([told, { ...localStorage }, says.map((s) => s.mock.calls), await page.rows('unlock'), event])
+  for (const secret of [right, wrong, sealedPin as string]) expect(others).not.toContain(secret)
+  expect(JSON.stringify(await Promise.all(page.db.tables.map((each) => each.toArray())))).not.toContain(right)
 })
 
 test('OFF-01/S222 the data and the counts go with the device, the shop and the installation, and events stay', async () => {
