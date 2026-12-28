@@ -25,18 +25,26 @@ const (
 
 func (h handlers) GetBillSeries(ctx context.Context, r saleapi.GetBillSeriesRequestObject) (saleapi.GetBillSeriesResponseObject, error) {
 	who := org.CallerOf(ctx).Actor
-	name, err := h.s.series(ctx, who, r.Body.Store, r.Body.Held)
+	name, isLast, err := h.s.series(ctx, who, r.Body.Store, r.Body.Held)
 	if err != nil {
 		return nil, err
 	}
-	return saleapi.GetBillSeries200JSONResponse{ShopId: who.Shop, DeviceId: who.Device, Series: name}, nil
+	return saleapi.GetBillSeries200JSONResponse{ShopId: who.Shop, DeviceId: who.Device, Series: name, IsLast: isLast}, nil
 }
 
 // series is the series of a store of the device of who. It keeps the one held, which the server may have forgotten, unless
 // somebody else could have used it: a new one is always safe, and one that two stores have gives two bills the same number.
-func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held *string) (name string, err error) {
-	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+// isLast: a new bill of it is no reason to look (SeriesReplaced).
+func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held *string) (name string, isLast bool, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) (err error) {
 		q, id := saledb.New(tx), pgtype.UUID{Bytes: store, Valid: true}
+		defer func() {
+			if err == nil {
+				var isReplaced bool
+				isReplaced, err = q.IsSeriesReplaced(ctx, saledb.IsSeriesReplacedParams{Shop: who.Shop, Device: who.Device, Series: &name})
+				isLast = !isReplaced
+			}
+		}()
 		if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 			return err
 		}
@@ -89,7 +97,7 @@ func (s *Service) series(ctx context.Context, who db.Actor, store [16]byte, held
 		name = add.Name
 		return q.AddSeries(ctx, add)
 	})
-	return name, err
+	return name, isLast, err
 }
 
 // heldOf is which series of the device with this code a store says that it has. 0: none, or it cannot be one of this device.

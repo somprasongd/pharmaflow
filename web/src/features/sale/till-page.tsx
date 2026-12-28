@@ -1,8 +1,10 @@
 import { X } from 'lucide-react'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useEffectEvent, useReducer, useState } from 'react'
 import { saleClock, thaiDay } from '@/local/clock'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
+import { keepSeries, type Numbers } from '@/local/series-pull'
+import { seriesStore } from '@/local/series-store'
 import { openStore } from '@/local/store'
 import { Button, IconButton } from '@/ui/button'
 import { formatDate } from '@/ui/dates'
@@ -19,26 +21,33 @@ const nothing: Held = { set: null, store: null, pull: null, isLasting: null }
 /** Long enough for the server of the shop to send all of it. Whoever is asked for the day every time says yes without looking. */
 const wait = 5_000
 
-/** The data to sell with, as long as this is shown. isHeard: the server said the time since. isLate: it had the time to. */
-function useSaleData(shopId: number) {
+/** The data to sell with, and the numbers for bills, as long as this is shown. isHeard: the server said the time since. isLate: it had the time to. */
+function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: Numbers) => void) {
   const [clock] = useState(() => saleClock())
   const [held, setHeld] = useState(nothing)
   const [isHeard, setHeard] = useState(false)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
   const [, look] = useReducer((n: number) => n + 1, 0)
+  const tellNumbers = useEffectEvent((numbers: Numbers) => onNumbers?.(numbers))
   useEffect(() => {
     const opened = openStore()
     const hear = (time: number) => { if (clock.hear(time)) setHeard(true) }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
+    const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (numbers) => tellNumbers(numbers) })
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
-    return () => { stop(); clearInterval(timer); clearTimeout(late); opened.db.close() }
-  }, [clock, shopId])
+    return () => { stop(); stopSeries(); clearInterval(timer); clearTimeout(late); opened.db.close() }
+  }, [clock, shopId, deviceCode])
   return { held, clock, isHeard, isLate, look }
 }
 
 const lostBill = 'บิลที่ขายค้างอยู่เริ่มใหม่'
-type TillPageProps = Pick<SalePageProps, 'person' | 'billId' | 'staffName' | 'bills' | 'onPay'> & { /** Of whoever is signed in. */ shopId: number }
+type TillPageProps = Pick<SalePageProps, 'person' | 'billId' | 'staffName' | 'bills' | 'onPay'> & {
+  /** Of whoever is signed in, as GET /api/me says both. */
+  shopId: number; deviceCode: string
+  /** Whether bills can get a number yet, and why not (series-pull.ts), each time that it is not the same. Without one the cart still works. */
+  onNumbers?: (numbers: Numbers) => void
+}
 
 /** The page to sell on, with the data that this device keeps. As high as what it is in. */
 export function TillPage(props: TillPageProps) {
@@ -56,13 +65,13 @@ export function TillPage(props: TillPageProps) {
           <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => setGone(undefined)}><X className="size-5" /></IconButton>
         </div>
       )}
-      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${round}`} {...props} onAsk={ask} onGone={(lines) => setGone({ lines })} /></div>
+      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${props.deviceCode} ${round}`} {...props} onAsk={ask} onGone={(lines) => setGone({ lines })} /></div>
     </div>
   )
 }
 
-function Till({ shopId, onAsk, onGone, ...sale }: TillPageProps & { onAsk: () => void; onGone: (lines: number) => void }) {
-  const { held, clock, isHeard, isLate, look } = useSaleData(shopId)
+function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPageProps & { onAsk: () => void; onGone: (lines: number) => void }) {
+  const { held, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   const notes = set ? notesOf(held, clock) : []

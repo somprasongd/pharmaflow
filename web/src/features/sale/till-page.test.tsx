@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { drugSet } from '@/local/drug-sample'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
+import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
 import { choose, click, find, mount, scan } from '@/ui/testing'
 import { TillPage } from './till-page'
@@ -20,7 +21,7 @@ const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTim
 const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
 const down = async () => { throw new TypeError('net') }
 const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
-const server = { says: vi.fn<typeof fetch>(), drugs: vi.fn<() => Promise<Response>>(), time: () => Date.now() }
+const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), time: () => Date.now() }
 
 /** The clock of this device is this much ahead of the real one. */
 let ahead = 0
@@ -30,9 +31,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', ((url: string, init) => {
     // Only what changed is asked for in sale-pull.test.ts. Here all of it comes each time.
     if (url === '/api/sale-set/changes') return Promise.resolve(new Response('{}', { status: 422 }))
+    if (url === '/api/bill-series') return server.series()
     return url.startsWith('/api/sale-set/drugs') ? server.drugs() : server.says(url, init)
   }) as typeof fetch)
   server.says.mockReset().mockImplementation(async () => said())
+  server.series.mockReset().mockImplementation(down)
   server.drugs.mockReset().mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
   const real = Date.now
   ahead = 0
@@ -42,7 +45,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const page = (shopId = 1, bills?: OpenBills) => <TillPage shopId={shopId} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
+const page = (shopId = 1, bills?: OpenBills, onNumbers?: (numbers: Numbers) => void) => <TillPage shopId={shopId} deviceCode="A" onNumbers={onNumbers} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
 const text = () => document.body.textContent
 const see = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).toContain(words) })
 const isGone = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).not.toContain(words) })
@@ -60,6 +63,21 @@ async function openedBefore() {
   server.says.mockImplementation(down)
   return () => show(page())
 }
+
+test('OFF-01/S121 OFF-01/S126 the page asks for numbers by itself, tells what came of it, and sells into the cart without them', async () => {
+  server.series.mockImplementation(refuses('locked'))
+  const told: Numbers[] = []
+  const show = await mount(page(1, undefined, (numbers) => told.push(numbers)))
+  await see('ค้นหาหรือยิง Barcode')
+  await vi.waitFor(() => expect(told.at(-1)).toEqual({ series: null, ask: { is: 'locked' } }))
+  await scan(code)
+  expect(total()).toBe('10.00')
+  server.series.mockImplementation(async () => new Response(JSON.stringify({ shopId: 1, deviceId: file.set.deviceId, series: 'A2', isLast: true })))
+  dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(told.at(-1)).toEqual({ series: 'A2', ask: { is: 'taken', series: 'A2' } }))
+  expect(total()).toBe('10.00')
+  await show(null)
+})
 
 test('OFF-01/S56 OFF-01/S57 a page that is opened without the server finds and scans, and says how old the data is', async () => {
   const open = await openedBefore()

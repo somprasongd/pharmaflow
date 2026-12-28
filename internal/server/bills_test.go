@@ -79,7 +79,7 @@ func TestBillsOfADevice(t *testing.T) {
 	if err := dbtest.Exec(t, d.Owner, "delete from org.staff_permission"); err != nil {
 		t.Fatal(err)
 	}
-	asks("OFF-01/S100", token, series, "application/json", ask, 200, `{"deviceId":1,"series":"A","shopId":1}`)
+	asks("OFF-01/S100", token, series, "application/json", ask, 200, `{"deviceId":1,"isLast":true,"series":"A","shopId":1}`)
 	asks("OFF-01/S105", token, strings.Replace(bills, "?", "?series=A&", 1)+"8", "application/vnd.pharmaflow.bill+json", bill, 200, `"recorded"`)
 	if got := dbtest.Rows(t, d.Owner, "select series from sale.sale_sent where event_id::text like '%8'"); got != "A" {
 		t.Errorf("OFF-01/S105 it is kept with series %q", got)

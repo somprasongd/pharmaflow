@@ -36,7 +36,7 @@ function readMark(text: string): Mark {
 export interface NoData { is: 'no_answer' | 'signed_out' | 'busy' | 'server_error' }
 const noData = (status: number): NoData => ({ is: status === 401 ? 'signed_out' : status === 429 ? 'busy' : status ? 'server_error' : 'no_answer' })
 /** In place of an answer, when there is none that can be read. */
-const unread = (e: unknown) => {
+export const unread = (e: unknown) => {
   const { name } = e as { name?: unknown }
   return { status: name === 'SyntaxError' ? 500 : 0, data: null } as const
 }
