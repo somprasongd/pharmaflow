@@ -41,6 +41,7 @@ const goods = `insert into catalog.product (organization_id, trade_name, name_th
 	insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', 10, 'receive', 'a.b:1', null), (1, 2, 'sellable', 2, 'receive', 'a.b:2', null), (1, 2, 'quarantined', 3, 'adjust', 'a.b:3', 'x'),
 		(1, 3, 'sellable', 1, 'receive', 'a.b:4', null), (1, 3, 'to_destroy', 4, 'adjust', 'a.b:5', 'x'), (1, 4, 'sellable', 1, 'receive', 'a.b:6', null), (1, 4, 'sellable', -1, 'sale', 'a.b:7', null), (1, 5, 'sellable', 8, 'receive', 'a.b:8', null), (2, 6, 'sellable', 6, 'receive', 'a.b:9', null);
 	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2);
+	insert into org.shop_setting (shop_id, key, value) values (1, 'cash_rounding', '50'), (2, 'cash_rounding', '25');
 	update org.shop set name = 'ร้านสมมติ', address_short = '1 ถนนสมมติ', phone = '00', license_no = 'สมมติ 1', tax_branch = '00001' where id = 1;
 	update org.legal_entity set name = 'สมมติ จำกัด', tax_id = '0999999999999', vat_registered = true, vat_rate = 700 where id = 1; update org.legal_entity set tax_id = '0888888888888' where id = 2`
 
@@ -105,7 +106,7 @@ func TestSaleSet(t *testing.T) {
 	}
 
 	other := s.set(t, db.Actor{Shop: 2, Device: 3})
-	has := fmt.Sprint(other.ShopId, other.DeviceId, other.Settings.DrugBulkPrice, other.Settings.DrugItemDiscount)
+	has := fmt.Sprint(other.ShopId, other.DeviceId, other.Settings.DrugBulkPrice, other.Settings.DrugItemDiscount, other.Settings.CashRounding)
 	for _, p := range other.Products {
 		has += fmt.Sprint(" ", p.Id, p.CannotSellBecause)
 		for _, u := range p.Units {
@@ -117,7 +118,7 @@ func TestSaleSet(t *testing.T) {
 	for _, l := range other.Lots {
 		has += fmt.Sprint(" lot ", l.Id, " of ", l.ProductId, ": ", l.Sellable)
 	}
-	equal(t, "OFF-01/S45 another legal entity", has, "2 3 false true 1 [kind_unknown not_confirmed] 1:5433 2 [kind_unknown not_confirmed not_in_shop] 3 [] 4:5432 4 [not_confirmed named_like_drug not_in_shop] 5 [not_in_shop] lot 6 of 3: 6")
+	equal(t, "OFF-01/S45 another legal entity", has, "2 3 false true 25 1 [kind_unknown not_confirmed] 1:5433 2 [kind_unknown not_confirmed not_in_shop] 3 [] 4:5432 4 [not_confirmed named_like_drug not_in_shop] 5 [not_in_shop] lot 6 of 3: 6")
 }
 
 // utc makes the same text of the same moment.

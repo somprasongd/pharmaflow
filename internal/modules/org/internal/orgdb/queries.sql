@@ -433,7 +433,9 @@ select exists (select from org.shop_option o where o.shop_id = org.shop() and o.
 select h.name, h.address_short, h.tax_address, h.phone, h.license_no, h.tax_branch, e.name as legal_name, e.tax_id, e.vat_registered, e.vat_rate,
   coalesce(greatest(h.updated_at, e.updated_at) > sqlc.arg(at)::timestamptz, false)::boolean as is_shop_changed,
   array(select o.key from org.shop_option o where o.shop_id = h.id and o.enabled)::text[] as open,
-  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any (sqlc.arg(topics)::text[]) and o.switched_at > sqlc.arg(at)::timestamptz) as is_topic_changed
+  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any (sqlc.arg(topics)::text[]) and o.switched_at > sqlc.arg(at)::timestamptz) as is_topic_changed,
+  org.setting(h.id, 'cash_rounding')::bigint as cash_rounding,
+  exists (select from org.shop_setting g where g.shop_id = h.id and g.key = 'cash_rounding' and g.updated_at > sqlc.arg(at)::timestamptz) as is_rounding_changed
 from org.shop h join org.legal_entity e on e.id = h.legal_entity_id where h.id = org.shop();
 
 -- name: LockIdle :exec

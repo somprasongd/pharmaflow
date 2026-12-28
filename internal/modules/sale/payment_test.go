@@ -1,6 +1,8 @@
 package sale
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -35,6 +37,11 @@ func (p Payment) but(change func(*Payment)) Payment {
 	return p
 }
 
+// rounds sets to what a shop rounds cash down, and when it did.
+func rounds(shop, step int, since string) string {
+	return fmt.Sprintf("insert into org.shop_setting (shop_id, key, value, updated_at) values (%d, 'cash_rounding', '%d', '%s') on conflict (shop_id, key) do update set value = excluded.value, updated_at = excluded.updated_at", shop, step, since)
+}
+
 const (
 	payments = `select concat_ws(' ', coalesce(p.method, '-'), coalesce(p.channel, '-'), coalesce(p.amount::text, '-'), coalesce(p.reference, '-'), coalesce(p.confirmed_by::text, '-'), coalesce(p.tendered::text, '-'), coalesce(p.change::text, '-'))
 		from sale.sale_payment p join sale.sale s on s.id = p.sale_id where s.event_id = '%s' order by p.id`
@@ -43,7 +50,7 @@ const (
 
 func TestManyPayments(t *testing.T) {
 	s := setup(t)
-	s.run(t, more+";"+crew)
+	s.run(t, more+";"+crew+";"+rounds(1, 100, "2026-01-01Z"))
 	all := func(rounding int64, all ...Payment) Bill { return pays(sold(soaps(2, 1000)), rounding, all...) }
 	total := func(satang int64, b Bill) Bill { return with(b, func(b *Bill) { b.Total = &satang }) }
 	transfer, long := seenBy(3, "transfer", 1000), strings.Repeat("ก", 101)
@@ -84,14 +91,14 @@ func TestManyPayments(t *testing.T) {
 		{"BIL-01/S74 in the old way too", with(all(0, coins(2000)), func(b *Bill) { b.Cash = paid(b.Total) }), wrong},
 		{"BIL-01/S34 BIL-01/S72 the change of the last", all(0, transfer, coins(1000).but(func(p *Payment) { p.Change = new(int64(1)) })), "0:change_other "},
 		{"BIL-01/S34 BIL-01/S72 nobody knows the change", all(0, coins(1000).but(func(p *Payment) { p.Change = nil }), transfer), "0:change_unknown "},
-		{"BIL-01/S75 down", all(-25, coins(975), transfer), ""},
-		{"BIL-01/S75 just under a baht", all(-99, transfer, coins(901)), ""},
+		{"BIL-01/S75 down", all(-25, coins(900), seenBy(3, "transfer", 1075)), ""},
+		{"BIL-01/S75 just under a baht", all(-99, seenBy(3, "transfer", 1001), coins(900)), ""},
 		{"BIL-01/S75 a baht", all(-100, coins(900), transfer), rounding},
 		{"BIL-01/S75 up", all(1, coins(1001), transfer), rounding},
 		{"BIL-01/S75 no cash", all(-25, transfer, seenBy(3, "card", 975)), rounding},
 		{"BIL-01/S75 cash of nothing", all(-25, transfer, seenBy(3, "card", 975), coins(0)), rounding},
 		{"BIL-01/S75 until nothing is left", total(50, all(-50, coins(0))), rounding + "0:total_other "},
-		{"BIL-01/S75 a satang is left", total(51, all(-50, coins(1))), "0:total_other "},
+		{"BIL-01/S75 a baht is left", total(150, all(-50, coins(100))), "0:total_other "},
 		{"BIL-01/S75 less than can be", all(math.MinInt64, coins(2000)), other + rounding},
 		{"BIL-01/S76 nobody", all(0, coins(1000), nobody), "0:confirmer_unknown "},
 		{"BIL-01/S76 nobody, and nobody knows when", with(all(0, nobody, nobody), func(b *Bill) { b.SoldAt = "x" }), "0:sold_at_wrong 0:confirmer_unknown "},
@@ -119,8 +126,83 @@ func TestManyPayments(t *testing.T) {
 	equal(t, "BIL-01/S75 only the bill says what was rounded", s.rows(t, "select concat_ws(' ', s.total, s.rounding, l.total, coalesce(l.discount, 0), p.total) from sale.sale s join sale.sale_line l on l.sale_id = s.id join sale.sale_priced p on p.sale_id = s.id and p.line_id is null where s.rounding between -99 and -1 and s.total = 2000 and s.id = (select min(id) from sale.sale where rounding = -99)"), "2000 -99 2000 0 2000")
 }
 
+func TestRoundingOfTheShop(t *testing.T) {
+	s := setup(t)
+	s.run(t, more+";"+crew+";"+rounds(2, 25, "2026-01-01Z"))
+	const wrong, changed, before, after = "0:rounding_wrong ", "0:rounding_changed ", "2026-05-01Z", "2026-07-01Z"
+	event := byte(0)
+	is := func(what, want string, b Bill) {
+		t.Helper()
+		event++
+		equal(t, what, s.reasons(t, event, b), want)
+	}
+	// of is a bill of 20 baht with so much on a card, and the rest in cash in two parts with this between them.
+	of := func(card, rounded int64) Bill {
+		return pays(sold(soaps(2, 1000)), rounded, coins(100), seenBy(3, "card", card), coins(1900-card+rounded))
+	}
+	is("BIL-01/S111 nobody set it, and another shop did", wrong, of(1010, -15))
+	is("BIL-01/S113 nobody set it", "", of(1010, 0))
+	for _, one := range []struct {
+		step  int
+		right int64 // of 9.90 baht in cash
+		wrong []int64
+	}{{25, -15, []int64{-14, -25, -40, -90}}, {50, -40, []int64{-15, -39, -90}}, {100, -90, []int64{-15, -40, -89}}, {0, 0, []int64{-15, -40, -90}}} {
+		s.run(t, rounds(1, one.step, before))
+		is(fmt.Sprintf("BIL-01/S110 to %d", one.step), "", of(1010, one.right))
+		for _, other := range one.wrong {
+			is(fmt.Sprintf("BIL-01/S111 to %d, by %d", one.step, other), wrong, of(1010, other))
+		}
+		is(fmt.Sprintf("BIL-01/S113 it could be to %d", one.step), "", of(1010, 0))
+		is("BIL-01/S113 it does not say", "", with(of(1010, 0), func(b *Bill) { b.Rounding = nil }))
+	}
+	s.run(t, rounds(1, 50, before))
+	is("BIL-01/S111 out of the total, which needs none", wrong, of(1010, -10))
+	for _, step := range []int{0, 50, 100} {
+		s.run(t, rounds(1, step, after))
+		is(fmt.Sprintf("BIL-01/S112 %d since", step), changed, of(1010, -40))
+		is("BIL-01/S112 what no shop gives", wrong, of(1010, -41))
+		is("BIL-01/S113 changed since", "", of(1010, 0))
+	}
+	s.run(t, rounds(1, 50, before)+"; insert into org.shop_setting (shop_id, key, value, updated_at) values (1, 'theme', 'sea', '"+after+"')")
+	is("BIL-01/S112 something else changed since", "", of(1010, -40))
+	never := func(b *Bill) { b.SoldAt = "x" }
+	is("BIL-01/S114 not what the shop set", "0:sold_at_wrong ", with(of(1010, -90), never))
+	is("BIL-01/S114 what no shop gives", "0:sold_at_wrong "+wrong, with(of(1010, -89), never))
+}
+
+func TestCashRoundingAsOnTheTerminal(t *testing.T) {
+	text, err := os.ReadFile("../../../test/cases/cash-rounding.json")
+	var file struct {
+		About []string
+		Cases []struct {
+			Name                                string
+			Total, Others, Step, Rounding, Cash int64
+			Wrong                               []int64
+		}
+	}
+	in := json.NewDecoder(bytes.NewReader(text))
+	in.DisallowUnknownFields()
+	if err := errors.Join(err, in.Decode(&file)); err != nil || len(file.Cases) == 0 {
+		t.Fatal("PAY-05/S3 no cases ", err)
+	}
+	for _, c := range file.Cases {
+		by := func(rounded int64) Bill {
+			return pays(Bill{Total: &c.Total}, rounded, seenBy(1, "card", c.Others), coins(c.Total-c.Others+rounded))
+		}
+		if right := by(c.Rounding); !right.isRoundedTo(c.Step) || *right.Payments[1].Amount != c.Cash {
+			t.Errorf("PAY-05/S3 BIL-01/S110 %s: %d is refused", c.Name, c.Rounding)
+		}
+		for _, other := range c.Wrong {
+			if by(other).isRoundedTo(c.Step) {
+				t.Errorf("PAY-05/S3 BIL-01/S111 %s: %d is right", c.Name, other)
+			}
+		}
+	}
+}
+
 func TestSendManyPayments(t *testing.T) {
 	s := setup(t)
+	s.run(t, rounds(1, 50, "2026-01-01Z"))
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
 	old := bill(1, soaps(1, 1000)) // as every device sent it before
 	text := body(old)

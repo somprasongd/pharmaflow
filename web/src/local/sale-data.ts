@@ -31,7 +31,11 @@ export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units' | 'ca
   product: Omit<ProductToSell, 'isForSale' | 'kind'> & { kind: string | null }
   units: readonly UnitInShop[]
 }
-export type SaleSettings = Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null>
+export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null> {
+  /** In satang, for roundCash. Missing: kept before 28 Dec 2026, or from a server before that. The shop does not round then, as far as this page
+   *  knows, and it still sells: so this needed no other form of the set. */
+  cashRounding?: number | undefined
+}
 
 /** For the receipt, and for shop in the bill, which has the same names. The server checks the bill against it. */
 export interface ShopInSet extends Record<'name' | 'legalName' | 'addressShort' | 'taxAddress' | 'phone' | 'licenseNo' | 'taxId' | 'taxBranch', string | null> {
@@ -86,7 +90,7 @@ const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay
 
 const position = is<number>((x) => isWhole(x, 0))
 const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
-const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }),
+const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count) }),
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 
@@ -170,11 +174,11 @@ export interface ProductOnDay extends SaleProduct, ProductForSale { units: reado
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */
 export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settings' | 'products' | 'lots' | 'drugs'>, today: string) {
-  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift } = settings
+  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding = 0 } = settings
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
-    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
+    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, cashRounding,
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),
     products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
       try { product(p) } catch { return [] }

@@ -494,7 +494,7 @@ type ProductInSet struct {
 	Units []UnitInSet `json:"units"`
 }
 
-// SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
+// SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts). Not so for a field that a page can sell without, as cashRounding: that file reads it as one that may be missing, and what a device kept before stays of use
 type SaleSet struct {
 	// DeviceAddedAt Microseconds since 1970. A server that was restored may give the deviceId of a device that it forgot to a new one, and then this is another one
 	DeviceAddedAt int64 `json:"deviceAddedAt"`
@@ -560,6 +560,8 @@ type SaleSetChanges struct {
 
 // SettingsInSet The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
 type SettingsInSet struct {
+	// CashRounding To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out
+	CashRounding     int64 `json:"cashRounding"`
 	DrugBillDiscount bool  `json:"drugBillDiscount"`
 	DrugBulkPrice    bool  `json:"drugBulkPrice"`
 	DrugItemDiscount bool  `json:"drugItemDiscount"`

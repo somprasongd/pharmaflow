@@ -1995,7 +1995,7 @@ components:
   schemas:
     SaleSet:
       type: object
-      description: "web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)"
+      description: "web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts). Not so for a field that a page can sell without, as cashRounding: that file reads it as one that may be missing, and what a device kept before stays of use"
       required: [shopId, deviceId, epoch, installation, deviceAddedAt, position, serverTime, productCount, lotCount, settings, shop, products, lots]
       properties:
         shopId: { type: integer, format: int64 }
@@ -2014,12 +2014,13 @@ components:
     SettingsInSet:
       type: object
       description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift]
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding]
       properties:
         drugBulkPrice: { type: boolean }
         drugItemDiscount: { type: boolean }
         drugBillDiscount: { type: boolean }
         needsShift: { type: [boolean, "null"] }
+        cashRounding: { type: integer, format: int64, description: "To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out" }
     ShopInSet:
       type: object
       description: "What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown"
@@ -2691,7 +2692,7 @@ components:
       type: object
       required: [key, value, isSet, version]
       properties:
-        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. A newer server may have more" }
+        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more" }
         value: { type: string }
         isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
         version: { type: integer, format: int32 }

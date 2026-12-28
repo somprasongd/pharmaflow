@@ -71,8 +71,8 @@ func shows(t *testing.T, s *Service, who db.Actor) string {
 
 const allSettings = "select concat_ws(' ', shop_id, key, value, version, updated_by) from org.shop_setting union all select concat_ws(' ', 'device', id, color_mode, version, updated_by) from org.device order by 1"
 
-// unusualTimes is what nobody set about the checks of a goods receipt (BUY-02/S15).
-const unusualTimes = `{"isSet":false,"key":"unusual_cost_times","value":"2","version":0},{"isSet":false,"key":"unusual_markup_times","value":"10","version":0},{"isSet":false,"key":"unusual_loss_times","value":"5","version":0},{"isSet":false,"key":"unusual_quantity_times","value":"10","version":0}`
+// unusualTimes is what nobody set about the checks of a goods receipt (BUY-02/S15), and after it the rounding of cash (PAY-05/S1).
+const unusualTimes = `{"isSet":false,"key":"unusual_cost_times","value":"2","version":0},{"isSet":false,"key":"unusual_markup_times","value":"10","version":0},{"isSet":false,"key":"unusual_loss_times","value":"5","version":0},{"isSet":false,"key":"unusual_quantity_times","value":"10","version":0},{"isSet":false,"key":"cash_rounding","value":"0","version":0}`
 
 func TestSettings(t *testing.T) {
 	s, owner, _, _ := shopWithTwoTills(t)
@@ -117,6 +117,20 @@ func TestSettings(t *testing.T) {
 			t.Errorf("BUY-02/S15 %s: %v", key, err)
 		}
 	}
+	for _, value := range []string{"100", "25", "0", "50"} {
+		if err := set(t, s, who, cashRounding, value); err != nil {
+			t.Errorf("PAY-05/S1 %s: %v", value, err)
+		}
+	}
+	if got := rows(t, owner, "select concat_ws(' ', before, after) from platform.audit_log where action = 'settings.cash_rounding_changed' order by id"); got != `{"key": "cash_rounding", "value": "100"}
+{"value": "100"} {"value": "25"}
+{"value": "25"} {"value": "0"}
+{"value": "0"} {"value": "50"}` {
+		t.Errorf("PAY-05/S1 got\n%s", got)
+	}
+	if got := rows(t, owner, "select org.setting(1, 'cash_rounding') || ' ' || org.setting(3, 'cash_rounding')"); got != "50 0" {
+		t.Errorf("PAY-05/S1 this shop and another: %s", got)
+	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log order by 1"), "\n")
 	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "settings.") })
 	if !slices.Equal(done, known) {
@@ -130,6 +144,7 @@ func TestWhatASettingMayBe(t *testing.T) {
 	for key, wrong := range map[string][]string{
 		pharmacistLock: {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null", "2\x00"},
 		otherLock:      {"0", "16", "", "100", "1e1", "never"},
+		cashRounding:   {"", "10", "75", "200", "-25", "0.25", "025", "none", "25\n", "๒๕"},
 		"theme":        {"", "Pandan", "red", "pandan ", "\x00"},
 	} {
 		for _, value := range wrong {

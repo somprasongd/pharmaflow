@@ -40,6 +40,9 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 				return err
 			}
 		}
+		if out.Settings.CashRounding, err = org.CashRoundingOf(ctx, r); err != nil {
+			return err
+		}
 		its, err := org.PrintedOf(ctx, r)
 		if err != nil {
 			return err

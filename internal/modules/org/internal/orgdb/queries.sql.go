@@ -287,7 +287,9 @@ const atTime = `-- name: AtTime :one
 select h.name, h.address_short, h.tax_address, h.phone, h.license_no, h.tax_branch, e.name as legal_name, e.tax_id, e.vat_registered, e.vat_rate,
   coalesce(greatest(h.updated_at, e.updated_at) > $1::timestamptz, false)::boolean as is_shop_changed,
   array(select o.key from org.shop_option o where o.shop_id = h.id and o.enabled)::text[] as open,
-  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any ($2::text[]) and o.switched_at > $1::timestamptz) as is_topic_changed
+  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any ($2::text[]) and o.switched_at > $1::timestamptz) as is_topic_changed,
+  org.setting(h.id, 'cash_rounding')::bigint as cash_rounding,
+  exists (select from org.shop_setting g where g.shop_id = h.id and g.key = 'cash_rounding' and g.updated_at > $1::timestamptz) as is_rounding_changed
 from org.shop h join org.legal_entity e on e.id = h.legal_entity_id where h.id = org.shop()
 `
 
@@ -297,19 +299,21 @@ type AtTimeParams struct {
 }
 
 type AtTimeRow struct {
-	Name           string
-	AddressShort   *string
-	TaxAddress     *string
-	Phone          *string
-	LicenseNo      *string
-	TaxBranch      *string
-	LegalName      string
-	TaxID          *string
-	VatRegistered  *bool
-	VatRate        *int32
-	IsShopChanged  bool
-	Open           []string
-	IsTopicChanged bool
+	Name              string
+	AddressShort      *string
+	TaxAddress        *string
+	Phone             *string
+	LicenseNo         *string
+	TaxBranch         *string
+	LegalName         string
+	TaxID             *string
+	VatRegistered     *bool
+	VatRate           *int32
+	IsShopChanged     bool
+	Open              []string
+	IsTopicChanged    bool
+	CashRounding      int64
+	IsRoundingChanged bool
 }
 
 // What this shop knows of a time that is over. Only the last change of each thing has a time: one that changed since is
@@ -331,6 +335,8 @@ func (q *Queries) AtTime(ctx context.Context, arg AtTimeParams) (AtTimeRow, erro
 		&i.IsShopChanged,
 		&i.Open,
 		&i.IsTopicChanged,
+		&i.CashRounding,
+		&i.IsRoundingChanged,
 	)
 	return i, err
 }

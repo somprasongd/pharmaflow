@@ -13,6 +13,8 @@ export interface SettingsInSet {
   drugBillDiscount: boolean;
   /** @nullable */
   needsShift: boolean | null;
+  /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
+  cashRounding: number;
 }
 
 /**
@@ -167,7 +169,7 @@ export interface LotInSet {
 }
 
 /**
- * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
+ * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts). Not so for a field that a page can sell without, as cashRounding: that file reads it as one that may be missing, and what a device kept before stays of use
  */
 export interface SaleSet {
   shopId: number;
@@ -1036,7 +1038,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
