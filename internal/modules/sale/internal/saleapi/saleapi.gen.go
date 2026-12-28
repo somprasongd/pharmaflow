@@ -131,6 +131,27 @@ func (e PriceType) Valid() bool {
 	}
 }
 
+// Defines values for ShiftEventResult.
+const (
+	Kept    ShiftEventResult = "kept"
+	NotKept ShiftEventResult = "not_kept"
+	Ok      ShiftEventResult = "ok"
+)
+
+// Valid indicates whether the value is a known member of the ShiftEventResult enum.
+func (e ShiftEventResult) Valid() bool {
+	switch e {
+	case Kept:
+		return true
+	case NotKept:
+		return true
+	case Ok:
+		return true
+	default:
+		return false
+	}
+}
+
 // AllergyTopic Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
 type AllergyTopic struct {
 	// Code As in group of an answer
@@ -759,6 +780,20 @@ type SettingsInSet struct {
 	PayChannels []PayChannelInSet `json:"payChannels"`
 }
 
+// ShiftEventResult ok: the server has it, also when people have to look at it, which the device does not hear. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After both the device need not send it again. not_kept: the server does not have it, so the device keeps it
+type ShiftEventResult string
+
+// ShiftEventResults defines model for ShiftEventResults.
+type ShiftEventResults struct {
+	Results []ShiftEventResult `json:"results"`
+}
+
+// ShiftEvents defines model for ShiftEvents.
+type ShiftEvents struct {
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+	Events []string `json:"events"`
+}
+
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
 type ShopInSet struct {
 	AddressShort *string `json:"addressShort"`
@@ -849,6 +884,9 @@ type GetBillSeriesJSONRequestBody = BillSeriesAsked
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
+// SendShiftEventsJSONRequestBody defines body for SendShiftEvents for application/json ContentType.
+type SendShiftEventsJSONRequestBody = ShiftEvents
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
@@ -875,6 +913,9 @@ type ServerInterface interface {
 	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/drugs)
 	GetDrugSet(c fiber.Ctx, params GetDrugSetParams) error
+	// SendShiftEvents Give the server what happened to the cash of this device, also when it is locked
+	// (POST /api/shift-events)
+	SendShiftEvents(c fiber.Ctx) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1161,6 +1202,24 @@ func (siw *ServerInterfaceWrapper) GetDrugSet(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// SendShiftEvents operation middleware
+func (siw *ServerInterfaceWrapper) SendShiftEvents(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SendShiftEvents(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1191,6 +1250,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
+
+	router.Post(options.BaseURL+"/api/shift-events", wrapper.SendShiftEvents)
 
 	router.Post(options.BaseURL+"/api/bill-series", wrapper.GetBillSeries)
 
@@ -1435,6 +1496,35 @@ func (response GetDrugSetdefaultJSONResponse) VisitGetDrugSetResponse(ctx fiber.
 	return ctx.JSON(&response.Body)
 }
 
+type SendShiftEventsRequestObject struct {
+	Body *SendShiftEventsJSONRequestBody
+}
+
+type SendShiftEventsResponseObject interface {
+	VisitSendShiftEventsResponse(ctx fiber.Ctx) error
+}
+
+type SendShiftEvents200JSONResponse ShiftEventResults
+
+func (response SendShiftEvents200JSONResponse) VisitSendShiftEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type SendShiftEventsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SendShiftEventsdefaultJSONResponse) VisitSendShiftEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
@@ -1461,6 +1551,9 @@ type StrictServerInterface interface {
 	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/drugs)
 	GetDrugSet(ctx context.Context, request GetDrugSetRequestObject) (GetDrugSetResponseObject, error)
+	// SendShiftEvents Give the server what happened to the cash of this device, also when it is locked
+	// (POST /api/shift-events)
+	SendShiftEvents(ctx context.Context, request SendShiftEventsRequestObject) (SendShiftEventsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1726,6 +1819,45 @@ func (sh *strictHandler) GetDrugSet(ctx fiber.Ctx, params GetDrugSetParams) erro
 		return err
 	} else if validResponse, ok := response.(GetDrugSetResponseObject); ok {
 		if err := validResponse.VisitGetDrugSetResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SendShiftEvents operation middleware
+func (sh *strictHandler) SendShiftEvents(ctx fiber.Ctx) error {
+	var request SendShiftEventsRequestObject
+
+	var body SendShiftEventsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SendShiftEvents(ctx.Context(), request.(SendShiftEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendShiftEvents")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SendShiftEventsResponseObject); ok {
+		if err := validResponse.VisitSendShiftEventsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

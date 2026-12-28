@@ -35,6 +35,7 @@ var untraced = map[string]string{
 	"sale.sale_check: insert update delete":    "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_priced: insert update delete":   "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S43)",
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
+	"sale.shift_event: insert update delete":   "the row itself says which device, who and when. The database refuses every later change (PAY-03/S13)",
 	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",

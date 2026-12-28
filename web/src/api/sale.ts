@@ -38,7 +38,9 @@ import type {
   ListBillsParams,
   ProblemResponse,
   SaleSet,
-  SaleSetChanges
+  SaleSetChanges,
+  ShiftEventResults,
+  ShiftEvents
 } from './api.gen.schemas';
 
 
@@ -622,6 +624,107 @@ export const useCloseBillQueueEntry = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getCloseBillQueueEntryMutationOptions(options), queryClient);
+    }
+    export type sendShiftEventsResponse200 = {
+  data: ShiftEventResults
+  status: 200
+}
+
+export type sendShiftEventsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendShiftEventsResponseSuccess = (sendShiftEventsResponse200) & {
+  headers: Headers;
+};
+export type sendShiftEventsResponseError = (sendShiftEventsResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendShiftEventsResponse = (sendShiftEventsResponseSuccess | sendShiftEventsResponseError)
+
+export const getSendShiftEventsUrl = () => {
+
+
+
+
+  return `/api/shift-events`
+}
+
+/**
+ * The device has the shifts, and works without the server. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in.
+ * @summary Give the server what happened to the cash of this device, also when it is locked
+ */
+export const sendShiftEvents = async (shiftEvents: ShiftEvents, options?: RequestInit): Promise<sendShiftEventsResponse> => {
+
+  const res = await fetch(getSendShiftEventsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shiftEvents)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendShiftEventsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendShiftEventsResponse
+}
+
+
+
+
+
+export const getSendShiftEventsMutationKey = () => ['sendShiftEvents'] as const;
+
+export const getSendShiftEventsMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendShiftEvents>>, TError,SendShiftEventsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendShiftEvents>>, TError,SendShiftEventsMutationVariables, TContext> => {
+
+const mutationKey = getSendShiftEventsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendShiftEvents>>, SendShiftEventsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendShiftEvents(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendShiftEventsMutationResult = NonNullable<Awaited<ReturnType<typeof sendShiftEvents>>>
+    export type SendShiftEventsMutationBody = ShiftEvents
+    export type SendShiftEventsMutationError = ProblemResponse
+    export type SendShiftEventsMutationVariables = {data: ShiftEvents}
+
+    /**
+ * The device has the shifts, and works without the server. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in.
+ * @summary Give the server what happened to the cash of this device, also when it is locked
+ */
+export const useSendShiftEvents = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendShiftEvents>>, TError,SendShiftEventsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendShiftEvents>>,
+        TError,
+        SendShiftEventsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendShiftEventsMutationOptions(options), queryClient);
     }
     export type getBillSeriesResponse200 = {
   data: BillSeries

@@ -321,6 +321,55 @@ func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
 	return err
 }
 
+const addShiftEvent = `-- name: AddShiftEvent :exec
+insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+  $11, $12, $13, $14, $15, $16, $17)
+`
+
+type AddShiftEventParams struct {
+	Content       []byte
+	Why           *string
+	Event         pgtype.UUID
+	Shift         pgtype.UUID
+	Series        *string
+	Seq           *int64
+	Kind          *string
+	HappenedAt    pgtype.Timestamptz
+	Staff         *int64
+	IsByProgram   *bool
+	Amount        *int64
+	Removed       *int64
+	Reason        *string
+	Pieces        []byte
+	ShownExpected *int64
+	ShownCash     *int64
+	Checks        []string
+}
+
+func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) error {
+	_, err := q.db.Exec(ctx, addShiftEvent,
+		arg.Content,
+		arg.Why,
+		arg.Event,
+		arg.Shift,
+		arg.Series,
+		arg.Seq,
+		arg.Kind,
+		arg.HappenedAt,
+		arg.Staff,
+		arg.IsByProgram,
+		arg.Amount,
+		arg.Removed,
+		arg.Reason,
+		arg.Pieces,
+		arg.ShownExpected,
+		arg.ShownCash,
+		arg.Checks,
+	)
+	return err
+}
+
 const billLines = `-- name: BillLines :many
 select l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
@@ -1402,4 +1451,56 @@ func (q *Queries) SeriesOfStore(ctx context.Context, arg SeriesOfStoreParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const shiftEventBefore = `-- name: ShiftEventBefore :one
+select e.content from sale.shift_event e where e.shop_id = $1::bigint and e.device_id = $2 and e.why is null
+  and (e.event_id = $3 or coalesce(e.series, '') = coalesce($4::text, '') and e.device_seq = $5::bigint)
+order by e.event_id = $3 desc limit 1
+`
+
+type ShiftEventBeforeParams struct {
+	Shop   int64
+	Device int64
+	Event  pgtype.UUID
+	Series *string
+	Seq    int64
+}
+
+// After LockDevice. What counts of the device under this event_id, or else under this number of the series.
+func (q *Queries) ShiftEventBefore(ctx context.Context, arg ShiftEventBeforeParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, shiftEventBefore,
+		arg.Shop,
+		arg.Device,
+		arg.Event,
+		arg.Series,
+		arg.Seq,
+	)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
+const shiftEventsKept = `-- name: ShiftEventsKept :one
+select count(*) as kept, coalesce(bool_or(e.content = $1), false)::boolean as is_there
+from sale.shift_event e where e.shop_id = $2::bigint and e.device_id = $3 and e.why is not null
+`
+
+type ShiftEventsKeptParams struct {
+	Content []byte
+	Shop    int64
+	Device  int64
+}
+
+type ShiftEventsKeptRow struct {
+	Kept    int64
+	IsThere bool
+}
+
+// After LockDevice. How many of the device wait for people, and whether this is one of them.
+func (q *Queries) ShiftEventsKept(ctx context.Context, arg ShiftEventsKeptParams) (ShiftEventsKeptRow, error) {
+	row := q.db.QueryRow(ctx, shiftEventsKept, arg.Content, arg.Shop, arg.Device)
+	var i ShiftEventsKeptRow
+	err := row.Scan(&i.Kept, &i.IsThere)
+	return i, err
 }
