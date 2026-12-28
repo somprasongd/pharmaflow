@@ -2100,7 +2100,7 @@ components:
     BillQueueEntry:
       type: object
       description: "Null is not known. Without a bill, what it says of one is from the newest in kept"
-      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, lastClosing, reasons, lines, kept]
+      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, lastClosing, reasonCounts, reasons, lines, lineCount, kept]
       properties:
         ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
         since: { type: string, format: date-time, description: "When the first of it came that nobody closed. The entries are in this order" }
@@ -2118,14 +2118,19 @@ components:
         series: { type: [string, "null"], description: "The series of the number, as the device said, such as A2. Times and numbers in order can only be compared within one" }
         totalSatang: { type: [integer, "null"], format: int64, description: What the device says that the bill comes to }
         serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
+        reasonCounts:
+          type: array
+          description: "Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them"
+          items: { $ref: "#/components/schemas/BillQueueReasonCount" }
         reasons:
           type: array
-          description: In the order in which they were found
+          description: "In the order in which they were found: those of the whole bill, and those of lines"
           items: { $ref: "#/components/schemas/BillQueueReason" }
         lines:
           type: array
-          description: Only those that a reason here is about
+          description: "Those that something waits about. At most 100 of them, first those with the reason that the fewest lines have, and in the order of the bill"
           items: { $ref: "#/components/schemas/BillQueueLine" }
+        lineCount: { type: integer, format: int64, description: "How many lines something waits about. More than lines has: the bill is too large for a list, and of the others there is only what reasonCounts says" }
         kept:
           type: array
           description: What came and is not the bill, the newest first
@@ -2149,6 +2154,13 @@ components:
       properties:
         line: { type: integer, format: int32, description: "From 1. Not there: it is about the whole bill" }
         why: { type: string, description: "A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too" }
+    BillQueueReasonCount:
+      type: object
+      required: [why, lines, isOfBill]
+      properties:
+        why: { type: string, description: As in BillQueueReason }
+        lines: { type: integer, format: int64, description: "How many lines have it. 0: none, it is only about the whole bill" }
+        isOfBill: { type: boolean, description: The whole bill has it }
     BillQueueLine:
       type: object
       required: [line, name, unitName, qty, totalSatang, discountSatang, serverTotalSatang, serverDiscountSatang]
@@ -2165,7 +2177,7 @@ components:
       type: object
       required: [why, receivedAt, deviceId, deviceName, series, seq, bytes, isReadable, no, soldAt, sellerId, sellerName, totalSatang]
       properties:
-        why: { type: string, description: "other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more" }
+        why: { type: string, description: "other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more" }
         receivedAt: { type: string, format: date-time }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }

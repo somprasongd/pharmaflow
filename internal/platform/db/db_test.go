@@ -198,6 +198,7 @@ var (
 		62: `update catalog.product set picture_to_check = true where picture_file_id is not null;`,
 		63: `select set_config('pf.staff_id', '1', true); insert into sale.queue_closing (shop_id, entry, reason, is_by_party) select 1, entry, 'made up', false from sale.queue_thing limit 1;
 			insert into sale.queue_closed (shop_id, closing_id, check_id, other_id, sent_id) select 1, c.id, t.check_id, t.other_id, t.sent_id from sale.queue_closing c join sale.queue_thing t on t.entry = c.entry;`,
+		64: `insert into sale.sale_sent (shop_id, device_id, why, body, parties, has_all_parties) select 1, min(id), 'unreadable', 'x', '{1}', true from org.device where shop_id = 1;`,
 	}
 )
 

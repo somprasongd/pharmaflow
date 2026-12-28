@@ -369,6 +369,15 @@ export interface BillQueueClosing {
   isByParty: boolean | null;
 }
 
+export interface BillQueueReasonCount {
+  /** As in BillQueueReason */
+  why: string;
+  /** How many lines have it. 0: none, it is only about the whole bill */
+  lines: number;
+  /** The whole bill has it */
+  isOfBill: boolean;
+}
+
 export interface BillQueueReason {
   /** From 1. Not there: it is about the whole bill */
   line?: number;
@@ -402,7 +411,7 @@ export interface BillQueueLine {
 }
 
 export interface BillQueueKept {
-  /** other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more */
+  /** other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more */
   why: string;
   receivedAt: string;
   deviceId: number;
@@ -481,10 +490,14 @@ export interface BillQueueEntry {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** In the order in which they were found */
+  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them */
+  reasonCounts: BillQueueReasonCount[];
+  /** In the order in which they were found: those of the whole bill, and those of lines */
   reasons: BillQueueReason[];
-  /** Only those that a reason here is about */
+  /** Those that something waits about. At most 100 of them, first those with the reason that the fewest lines have, and in the order of the bill */
   lines: BillQueueLine[];
+  /** How many lines something waits about. More than lines has: the bill is too large for a list, and of the others there is only what reasonCounts says */
+  lineCount: number;
   /** What came and is not the bill, the newest first */
   kept: BillQueueKept[];
 }

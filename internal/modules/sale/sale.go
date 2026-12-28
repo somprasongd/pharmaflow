@@ -173,12 +173,13 @@ const (
 
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
 const (
-	OtherFields = "other_fields" // the event came before, and what a Bill has no field for was not the same
+	OtherFields = "other_fields" // the event came before, and only what a Bill has no field for was not the same
 	Unreadable  = "unreadable"   // no JSON of a bill, or it leaves out what would become 0 or an empty text
 	TooMuch     = "too_much"     // more lines, lots or letters than a bill can have
 	EventWrong  = "event_wrong"  // the device gave no event_id
 	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
 )
 
-// OtherContent is what the queue says of sale.sale_other: the event came before, and what a Bill holds was not the same.
+// OtherContent is what the queue says of sale.sale_other: the event came before, and what a Bill holds was not the same. sale.sale_sent
+// has it too, when what a Bill has no field for was not the same either.
 const OtherContent = "other_content"
