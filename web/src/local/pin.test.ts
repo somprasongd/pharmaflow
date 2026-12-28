@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, expectTypeOf, test, vi } from 'vitest'
 import file from '../../../test/cases/sealed-pin.json'
 import bills from '../../../test/cases/sent-bill.json'
 import { hashOf, mayBePin, sealPin, type SealedFor } from './pin'
@@ -41,9 +41,10 @@ test('OFF-01/S279 an approval is sealed for the hash that the server makes of it
   const { content } = bills.approvals[0]!
   expect(Buffer.from(await hashOf(content)).toString('hex')).toBe(bills.contentHashes[0])
   const its = { kind: 'approve' as const, deviceId: 12, eventId: file.seals[1]!.use.eventId, contentHash: await hashOf(content) }
-  // @ts-expect-error The server would say that the PIN is wrong.
-  const wrong: SealedFor = { ...its, deviceSeq: 7 }
-  const [right, bound] = [its satisfies SealedFor, vi.spyOn(crypto.subtle, 'encrypt')]
-  for (const use of [right, wrong]) await sealPin(file.key, use, '271604')
-  expect(bound.mock.calls.map(([how]) => Buffer.from((how as AesGcmParams).additionalData as Uint8Array).toString().split('\n').slice(3))).toEqual([['', bills.contentHashes[0]], ['7', bills.contentHashes[0]]])
+  // With a place the server would say that the PIN is wrong. The compiler looks at these two.
+  expectTypeOf(its).toExtend<SealedFor>()
+  expectTypeOf({ ...its, deviceSeq: 7 }).not.toExtend<SealedFor>()
+  const bound = vi.spyOn(crypto.subtle, 'encrypt')
+  await sealPin(file.key, its, '271604')
+  expect(Buffer.from((bound.mock.calls[0]![0] as AesGcmParams).additionalData as Uint8Array).toString().split('\n').slice(3)).toEqual(['', bills.contentHashes[0]])
 })
