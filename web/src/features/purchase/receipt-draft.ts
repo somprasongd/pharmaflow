@@ -140,6 +140,9 @@ export function neededIn({ supplierId, receivedOn, lines }: GoodsReceiptDetails)
   return [supplierId === null && headNames.supplierId, !receivedOn && headNames.receivedOn, numbers && `หน่วย จำนวนซื้อ และแถมของบรรทัด ${numbers} (ไม่มีแถมใส่ 0)`].filter(Boolean).join(' · ')
 }
 
+/** An amount is there, and only for want of the tax its cost is not known. A line of 0 costs 0 with any tax. */
+export const wantsTax = ({ taxMode }: GoodsReceiptDetails, l?: GoodsReceiptLine) => taxMode === 'unknown' && !!l?.lineTotal && l.lineTotal !== l.lineDiscount
+
 const noAmount = (l: GoodsReceiptLine) => l.lineTotal === null || l.lineDiscount === null
 /**
  * What is not known and does not stop the goods, and what comes of that. When a cost is unknown: costsOf in

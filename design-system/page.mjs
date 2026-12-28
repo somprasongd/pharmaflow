@@ -236,8 +236,8 @@ ${section('table', 'ตาราง', 'ตัวเลขชิดขวา ค�
 ${section('dialog', 'กล่องโต้ตอบ', 'ใช้เมื่อต้องหยุดตัดสินใจจริง ๆ รวมทุกเรื่องไว้กล่องเดียว ไม่เด้งซ้อนกัน', `<div class="flex flex-wrap gap-3"><button type="button" data-open="pin" class="${btn.primary}">เปิดกล่องยืนยันของเภสัชกร</button><button type="button" data-open="void" class="${btn.outline}">เปิดกล่องยกเลิกบิล</button><button type="button" data-toast class="${btn.outline}">แสดงข้อความแจ้งผล</button></div>`)}
 
 ${section('nav', 'Menu', 'แปดกลุ่ม พื้นม่วง ชื่อกลุ่มเป็นหัวข้อเล็ก หน้าที่เปิดอยู่ใช้ตัวอักษรเขียวตองและพื้นสว่างขึ้น ไอคอนใช้ชุด Lucide', demo('Menu หลัก (สองกลุ่มแรก)', '', `<nav aria-label="ตัวอย่าง Menu หลัก" class="on-plum w-59 rounded-md bg-bar px-2 pb-4 font-display text-bar-foreground">
-${[['วันนี้', 'Dashboard', 'งานค้าง'], ['ขาย', 'ขายยา', 'บิล', 'รอบขาย']].map(([group, ...pages]) => `  <h4 class="px-3 pt-3.5 pb-1 text-xs font-semibold text-bar-foreground/70">${group}</h4>
-${pages.map((t) => `  <a href="#nav"${t === 'ขายยา' ? ' aria-current="page"' : ''} class="flex h-control-sm items-center rounded-md px-3 text-md hover:bg-bar-hover aria-[current=page]:bg-bar-hover aria-[current=page]:font-semibold aria-[current=page]:text-action">${t}</a>`).join('\n')}`).join('\n')}
+${[['วันนี้', 'Dashboard', 'งานค้าง'], ['ขาย', 'ขาย', 'บิล', 'รอบขาย']].map(([group, ...pages]) => `  <h4 class="px-3 pt-3.5 pb-1 text-xs font-semibold text-bar-foreground/70">${group}</h4>
+${pages.map((t) => `  <a href="#nav"${t === 'ขาย' ? ' aria-current="page"' : ''} class="flex h-control-sm items-center rounded-md px-3 text-md hover:bg-bar-hover aria-[current=page]:bg-bar-hover aria-[current=page]:font-semibold aria-[current=page]:text-action">${t}</a>`).join('\n')}`).join('\n')}
 </nav>`))}
 
 ${section('sale', 'หน้าขาย', 'ชิ้นส่วนทั้งหมดเมื่ออยู่ด้วยกัน เลือกสถานการณ์เพื่อดูว่าหน้าจอเปลี่ยนอย่างไร', `<div>

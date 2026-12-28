@@ -32,7 +32,16 @@ type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: numbe
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
 
 export function App(props: AppProps) {
-  return <AppView path={usePath()} search={useSearch()} {...props} />
+  const [path, search] = [usePath(), useSearch()]
+  const sale = pageAt('/sale')
+  // Who may sell begins there. The address without a page is replaced, so that going back does not come here again.
+  const isHome = path === '/' && !!sale && mayOpen(props.rights, sale)
+  useEffect(() => {
+    if (!isHome) return
+    history.replaceState(null, '', '/sale')
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, [isHome])
+  return <AppView path={isHome ? '/sale' : path} search={isHome ? '' : search} {...props} />
 }
 
 /** What the page that receives goods opens to add a product. */
@@ -68,7 +77,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (path === '/') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />

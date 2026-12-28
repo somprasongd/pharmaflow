@@ -23,7 +23,7 @@ const groups: MenuGroup[] = [
     { path: '/tasks', title: 'งานค้าง', icon: ListTodo },
   ] },
   { title: 'ขาย', pages: [
-    { path: '/sale', title: 'ขายยา', icon: ShoppingCart, rights: ['sell'] },
+    { path: '/sale', title: 'ขาย', icon: ShoppingCart, rights: ['sell'] },
     { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'refund', 'view-customers', 'view-cost'] },
     { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash'] },
   ] },
