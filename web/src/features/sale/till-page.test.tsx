@@ -3,12 +3,13 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
+import { openStore } from '@/local/store'
 import { formatDateTime } from '@/ui/dates'
 import type { SaleSet } from '@/local/sale-data'
 import { choose, click, find, mount, scan, settled, until } from '@/ui/testing'
@@ -426,4 +427,18 @@ test('OFF-01/S141 OFF-01/S142 an old page with something in the cart asks before
   reload.mockImplementation(() => { expect(leaves()).toBe(true) }) // Somebody said so already.
   await click(button('ทิ้งของในตะกร้าแล้วโหลดใหม่')!)
   expect(reload).toHaveBeenCalledTimes(2)
+})
+
+const bill = (seq: number, state: string, more = {}) => { const no = `RX-2569-12-A-00000${seq}`; return { id: `${seq}`, shopId: 1, deviceId: file.set.deviceId, series: 'A', seq, no, state, content: { no, total: 0, lines: [{}] }, took: [], sentAt: null, ...more } }
+test('OFF-01/S146 the page says when somebody has to look at a bill, and nothing of those that only wait', async () => {
+  await mount(page())
+  await shows(() => expect(canSell()).toBe(true))
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await db.table('bills').add(bill(1, 'waiting'))
+  await act(settled)
+  expect(text()).not.toContain('มีบิล')
+  await db.table('bills').bulkAdd([bill(2, 'stuck', { why: 'kept' }), bill(3, 'waiting', { deviceId: 99 }), bill(4, 'waiting', { epoch: 'made-up' })])
+  for (const words of ['มีบิล 1 ใบที่ต้องให้คนดู', 'RX-2569-12-A-000002', 'มีบิล 1 ใบของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง', 'มีบิล 1 ใบจากฐานข้อมูลเดิมของเซิร์ฟเวอร์']) await see(words)
+  expect(canSell()).toBe(true)
 })

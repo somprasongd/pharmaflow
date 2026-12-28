@@ -62,6 +62,9 @@ export function keepForgetting() {
   const store = saleStore(opened)
   const { marked, forget } = forgetter(store)
   let isOut = false
+  /** That the sign-in screen came is kept. Without it nobody can tell whether the bills here are of this server (origin.ts). */
+  let isNoted = false
+  const note = async () => { if (!isNoted) isNoted = (await store.noteOut()) === null }
 
   /** Without a session only some answers say that the device was revoked (guard.go). This is the smallest of them. */
   async function askRevoked() {
@@ -72,6 +75,7 @@ export function keepForgetting() {
     if (answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') await forget({ gone: its.till, but: null })
   }
   async function turn() {
+    if (isOut) await note()
     const left = marked()
     if (left !== null) await forget(left)
     if (isOut && !signal.aborted) await askRevoked()
@@ -81,10 +85,10 @@ export function keepForgetting() {
   return {
     signedOut: () => void forget(all),
     /** deviceId null: a new one, so nothing here is of it. */
-    signedIn: ({ shopId, deviceId }: { shopId: number | null; deviceId: number | null }) => void forget({ gone: null, but: tillIn({ shopId, deviceId }) }),
+    signedIn: ({ shopId, deviceId }: { shopId: number | null; deviceId: number | null }) => { void note(); void forget({ gone: null, but: tillIn({ shopId, deviceId }) }) },
     /** While nobody is signed in on this device. Gives what ends that. */
     whileOut() {
-      isOut = true
+      ;[isOut, isNoted] = [true, false]
       void turn()
       return () => { isOut = false }
     },

@@ -270,3 +270,22 @@ test('OFF-01/S137 the page to sell on is of the shop that this browser signed in
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   await shows('ข้อมูลขายในเครื่องนี้เป็นของสาขาอื่น')
 })
+
+const url = (seq: number) => `/api/bills?event=made-up-${seq}&seq=${seq}&series=A`
+test('OFF-01/S144 OFF-01/S149 a bill goes on any page, also while the screen is locked, and not once somebody has to sign in', async () => {
+  const { db } = opened()
+  const { epoch } = file.set
+  await db.table('series').put({ key: `${shopId} ${deviceId}`, series: 'A', of: 'made-up', epoch })
+  const bill = (seq: number) => { const no = `RX-2569-12-A-${String(seq).padStart(6, '0')}`; return { id: `made-up-${seq}`, shopId, deviceId, series: 'A', seq, no, epoch, state: 'waiting', content: { no, total: 0, lines: [{}] }, took: [], sentAt: null } }
+  replies[url(1)] = { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } }
+  await db.table('bills').add(bill(1))
+  await open(locked)
+  await until(async () => expect(await db.table('bills').get('made-up-1')).toMatchObject({ state: 'sent' }))
+  replies['/api/me'] = signedOut
+  await pass(30_000)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await until(async () => expect(await db.table('server').get('origin')).toMatchObject({ epoch, isOut: true }))
+  await db.table('bills').add(bill(2))
+  await act(settled)
+  expect(sent.filter((path) => path.startsWith('/api/bills'))).toEqual([url(1)])
+})

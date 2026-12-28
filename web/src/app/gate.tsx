@@ -4,6 +4,7 @@ import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLoc
 import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who, type Leaving } from '@/features/org/who'
+import { keepSending } from '@/local/bill-send'
 import { keepForgetting } from '@/local/forget'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -168,6 +169,10 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
 
   const isOut = state.at === 'sign-in'
   useEffect(() => (isOut ? forgetting.current?.whileOut() : undefined), [isOut])
+
+  // Also while it is locked: the server takes bills then too.
+  const isDevice = state.at !== 'sign-in' && state.at !== 'asking' && state.at !== 'no-answer'
+  useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
 
   const { at } = state
   useEffect(() => {

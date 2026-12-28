@@ -1,3 +1,4 @@
+import type { Queue } from '@/local/bill-store'
 import type { saleClock } from '@/local/clock'
 import type { Held } from '@/local/sale-pull'
 import { formatDateTime } from '@/ui/dates'
@@ -90,4 +91,17 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   if (moved !== null && off?.is !== 'unsure' && !(off && isNow)) warn('นาฬิกาของเครื่องนี้เปลี่ยนไประหว่างเปิดหน้านี้', `${moved > 0 ? 'เดินหน้า' : 'ถอย'}ไปราว ${howLong(Math.abs(moved))} อาจมีคนตั้งเวลา หรือเครื่องพักไป ตอนนี้โปรแกรมใช้เวลา ${timeOf(clock.peek())} ดูของหมดอายุและราคา ถ้าไม่ตรงกับนาฬิกาจริง อย่าเพิ่งขาย ให้ต่อกับเซิร์ฟเวอร์ก่อน`)
   if (back !== null) warn('เวลาของเซิร์ฟเวอร์ถอยหลัง', `ถอยไป ${howLong(back)} จากที่เคยบอก ให้เจ้าของดูวันและเวลาของเครื่องเซิร์ฟเวอร์ก่อน แล้วจึงดูของเครื่องนี้`)
   return all
+}
+
+/** Of the bills that are not on the server only those that somebody has to do something about. The others go by themselves. */
+export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'elsewhere'> | undefined): Told[] {
+  if (!queue) return []
+  const { stuck, unreadable, otherServer, elsewhere } = queue
+  const [all, keep] = [stuck.length + unreadable, 'อย่าล้างข้อมูลของเบราว์เซอร์ และแจ้งเจ้าของร้าน']
+  const names = [...stuck.slice(0, 3).map(({ no }) => no), all > 3 || unreadable ? `รวม ${all.toLocaleString('en-US')} ใบ` : ''].filter(Boolean).join(', ')
+  return [
+    ...(all ? [{ kind: 'warn' as const, title: `มีบิล ${all.toLocaleString('en-US')} ใบที่ต้องให้คนดู`, text: `เซิร์ฟเวอร์ยังไม่ได้บันทึกบิลนี้ บิลยังอยู่ในเครื่องนี้ (${names}) ${keep}` }] : []),
+    ...(elsewhere ? [{ kind: 'warn' as const, title: `มีบิล ${elsewhere.toLocaleString('en-US')} ใบของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง`, text: `บิลเหล่านี้ขายตอนที่เบราว์เซอร์นี้เป็นเครื่องอื่น จะส่งเองเมื่อเจ้าของเข้าใช้เบราว์เซอร์นี้เป็นเครื่องเดิม ${keep}` }] : []),
+    ...(otherServer ? [{ kind: 'warn' as const, title: `มีบิล ${otherServer.toLocaleString('en-US')} ใบจากฐานข้อมูลเดิมของเซิร์ฟเวอร์`, text: `เซิร์ฟเวอร์ใช้ฐานข้อมูลอื่นแล้ว ไม่ทราบว่ากู้คืนหรือติดตั้งใหม่ จึงยังไม่ส่งบิลเหล่านี้ ${keep}` }] : []),
+  ]
 }
