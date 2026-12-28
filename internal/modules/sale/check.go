@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	rulesVersion      = 13   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 14   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
@@ -107,7 +107,7 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 			products[i] = &u
 		}
 	}
-	return found{slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), asks, ofGates(products)), sums}, nil
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people), asks, ofGates(products)), sums}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
@@ -200,6 +200,17 @@ func ofShop(s Shop, then org.Then) (all []ask) {
 	all = addTo(all, !reflect.DeepEqual([]any{s.VATRegistered, s.VATRate}, []any{is.VATRegistered, is.VATRate}), 0, VATOther)
 	is.VATRegistered, is.VATRate = s.VATRegistered, s.VATRate
 	return addTo(all, !reflect.DeepEqual(s, is), 0, ShopOther)
+}
+
+// ofRounding compares what was rounded off with what the shop had set. A bill that is not rounded is right in every shop.
+func ofRounding(b Bill, then org.Then) []ask {
+	switch {
+	case amount(b.Rounding) == 0, !b.canBeRounded(): // ofPayments said the last
+		return nil
+	case then.IsRoundingChanged:
+		return []ask{{0, StepChanged}}
+	}
+	return addTo(nil, !b.isRoundedTo(then.CashRounding), 0, RoundingWrong)
 }
 
 // ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.

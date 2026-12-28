@@ -379,6 +379,17 @@ from unnest(sqlc.arg(keys)::text[]) with ordinality k (key, nr) left join org.sh
 insert into org.shop_setting as s (shop_id, key, value, updated_by) values (org.shop(), sqlc.arg(key), sqlc.arg(value), sqlc.arg(by)::bigint)
 on conflict (shop_id, key) do update set value = excluded.value, version = s.version + 1, updated_at = now(), updated_by = excluded.updated_by;
 
+-- name: ReadPayChannels :many
+-- Also those that are not in use any more. After LockShop when one is to change.
+select c.id, c.name, c.method, c.needs_reference, (c.retired_at is not null)::boolean as is_retired, c.version, c.created_by from org.pay_channel c where c.shop_id = org.shop() order by c.id;
+
+-- name: AddPayChannel :exec
+insert into org.pay_channel (name, method, needs_reference, created_by, updated_by) values (sqlc.arg(name), sqlc.arg(method), sqlc.arg(needs_reference), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
+
+-- name: ChangePayChannel :exec
+update org.pay_channel set name = sqlc.arg(name), method = sqlc.arg(method), needs_reference = sqlc.arg(needs_reference), retired_at = case when sqlc.arg(is_retired)::boolean then coalesce(retired_at, now()) end,
+  version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where shop_id = org.shop() and id = sqlc.arg(id);
+
 -- name: ReadTopics :many
 -- Of this shop, also those that nobody touched: closed, version 0 and no answer. After LockShop when it is to change.
 select k.key::text as key, coalesce(o.enabled, false)::boolean as enabled, coalesce(o.version, 0)::integer as version, coalesce(o.answer, '')::text as answer,
@@ -433,7 +444,9 @@ select exists (select from org.shop_option o where o.shop_id = org.shop() and o.
 select h.name, h.address_short, h.tax_address, h.phone, h.license_no, h.tax_branch, e.name as legal_name, e.tax_id, e.vat_registered, e.vat_rate,
   coalesce(greatest(h.updated_at, e.updated_at) > sqlc.arg(at)::timestamptz, false)::boolean as is_shop_changed,
   array(select o.key from org.shop_option o where o.shop_id = h.id and o.enabled)::text[] as open,
-  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any (sqlc.arg(topics)::text[]) and o.switched_at > sqlc.arg(at)::timestamptz) as is_topic_changed
+  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any (sqlc.arg(topics)::text[]) and o.switched_at > sqlc.arg(at)::timestamptz) as is_topic_changed,
+  org.setting(h.id, 'cash_rounding')::bigint as cash_rounding,
+  exists (select from org.shop_setting g where g.shop_id = h.id and g.key = 'cash_rounding' and g.updated_at > sqlc.arg(at)::timestamptz) as is_rounding_changed
 from org.shop h join org.legal_entity e on e.id = h.legal_entity_id where h.id = org.shop();
 
 -- name: LockIdle :exec

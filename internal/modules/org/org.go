@@ -49,6 +49,9 @@ var Sentences = map[string]string{
 	markupTimesChanged:    "เปลี่ยนเกณฑ์เตือนราคาขายสูงกว่าทุน",
 	lossTimesChanged:      "เปลี่ยนเกณฑ์เตือนทุนสูงกว่าราคาขาย",
 	quantityTimesChanged:  "เปลี่ยนเกณฑ์เตือนจำนวนรับมากกว่าที่เคย",
+	cashRoundingChanged:   "เปลี่ยนการปัดเศษเงินสด หน่วยเป็นสตางค์",
+	channelAdded:          "เพิ่มช่องทางรับเงิน",
+	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
 
 	DrugItemDiscount.action(): aboutTopic + "ลดราคายาทีละรายการ",
@@ -96,6 +99,9 @@ const (
 	markupTimesChanged    = "settings.unusual_markup_changed"
 	lossTimesChanged      = "settings.unusual_loss_changed"
 	quantityTimesChanged  = "settings.unusual_quantity_changed"
+	cashRoundingChanged   = "settings.cash_rounding_changed"
+	channelAdded          = "pay_channel.added"
+	channelChanged        = "pay_channel.changed"
 	colorModeChanged      = "settings.color_mode_changed"
 )
 

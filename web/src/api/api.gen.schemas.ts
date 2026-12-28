@@ -4,6 +4,14 @@
  * PharmaFlow
  * OpenAPI spec version: 1
  */
+export interface PayChannelInSet {
+  /** For channel in the bill */
+  name: string;
+  /** promptpay, transfer, card or other. A newer server may have more */
+  method: string;
+  needsReference: boolean;
+}
+
 /**
  * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
  */
@@ -13,6 +21,10 @@ export interface SettingsInSet {
   drugBillDiscount: boolean;
   /** @nullable */
   needsShift: boolean | null;
+  /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
+  cashRounding: number;
+  /** Those in use. Cash is always there and is not one of them */
+  payChannels: PayChannelInSet[];
 }
 
 /**
@@ -167,7 +179,7 @@ export interface LotInSet {
 }
 
 /**
- * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
+ * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts). Not so for a field that a page can sell without, as cashRounding: that file reads it as one that may be missing, and what a device kept before stays of use
  */
 export interface SaleSet {
   shopId: number;
@@ -1036,7 +1048,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
@@ -1063,6 +1075,38 @@ export interface SettingChange {
   /** The one that came with the settings */
   version: number;
   value: string;
+}
+
+export type PayMethod = typeof PayMethod[keyof typeof PayMethod];
+
+
+export const PayMethod = {
+  promptpay: 'promptpay',
+  transfer: 'transfer',
+  card: 'card',
+  other: 'other',
+} as const;
+
+export interface PayChannel {
+  id: number;
+  name: string;
+  method: PayMethod;
+  /** The till reminds the seller of the reference, who may go on without */
+  needsReference: boolean;
+  isRetired: boolean;
+  version: number;
+}
+
+export interface PayChannelToSave {
+  /** Without it a new one is added */
+  id?: number;
+  /** At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it */
+  name: string;
+  method: PayMethod;
+  needsReference: boolean;
+  isRetired: boolean;
+  /** The one that came with it. 0 for a new one */
+  version: number;
 }
 
 export type UnconfirmedTopicMissingItem = typeof UnconfirmedTopicMissingItem[keyof typeof UnconfirmedTopicMissingItem];
