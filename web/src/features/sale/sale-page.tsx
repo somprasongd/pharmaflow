@@ -20,7 +20,7 @@ import { KeysDialog } from './keys-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
-import { amountOf, formOf, nameInSale, whyNot } from './sale-words'
+import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
@@ -46,8 +46,6 @@ export interface SalePageProps extends SaleInput {
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
-
-const waits = 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้'
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
 export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
@@ -80,15 +78,25 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   // A dialog says so itself, also one that is not of this page.
   const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
   function refuseScan(before?: string) { sale.refuseScan(before); onRefusedScan?.() }
-  useScans(search, isCovered, (code, before) => (isCovered() ? refuseScan(before) : sale.takeScan(code, before)))
+  useScans(search, isCovered, (code, before) => {
+    if (isCovered()) return refuseScan(before)
+    // The next key is for what was just scanned (doKey).
+    if (lineInHand() !== undefined) goBack()
+    sale.takeScan(code, before)
+  })
   /** The bill as the page knows it when somebody asks, which may be long after the press that began the payment. */
   const checkNow = useRef(sale.checkNow)
   useEffect(() => { checkNow.current = sale.checkNow })
+  const seeWhy = useEffectEvent((now: string | undefined) => sale.closeOf(notPaying.stopped, now))
+  useEffect(() => seeWhy(whyNoPay), [whyNoPay])
+  /** Whatever comes of a new press to pay, what the last one said is over. */
+  const pressedAgain = () => { for (const its of [notPaying.typing, notPaying.failed]) sale.closeOf(its) }
   /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
    *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {
     // At once, for two presses that come before the page is drawn again.
     if (bills.stateOf(cart.id)) return
+    pressedAgain()
     const bill = sale.checkNow()
     if (contentOf(bill.checked) !== contentOf(shown)) return setChecking('moved')
     if (!onPay || !bill.checked.mayPay || (!isInPanel && sale.newOf(bill.checked).length)) return setChecking('asked')
@@ -98,7 +106,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
-    if (whyNoPay) return sale.warn({ kind: 'block', title: 'ยังรับเงินไม่ได้', text: whyNoPay })
+    pressedAgain()
+    sale.closeOf(notPaying.stopped)
+    if (whyNoPay) return sale.warn({ kind: 'block', title: notPaying.stopped, text: whyNoPay })
     function again(others: readonly OtherPaid[]) {
       const now = checkNow.current()
       const isSame = contentOf(now.checked) === contentOf(bill.checked)
@@ -109,7 +119,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     try {
       await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'))
     } catch {
-      sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
+      sale.warn({ kind: 'block', title: notPaying.failed, text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
   }
   function confirmInDate(shown: CheckedCart, pays: boolean) {
@@ -120,7 +130,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** since: what is told from there on is of what was typed: that it does not count, or that a discount went with it. Somebody has to see that
    *  before the money is taken, and the next press goes on. */
   function payTyped(since: number) {
-    for (const { id, title } of troubles) if (title === waits) sale.close(id)
+    pressedAgain()
     if (!troubles.some(({ id }) => id >= since)) void pay(result)
   }
   const typedNow = useRef(payTyped)
@@ -136,7 +146,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (isCovered()) {
       // Of a price or a discount: it counts only once somebody takes it, and the dialog with it shows this (since).
       const isTyping = !checking && !payment && !!document.querySelector('[role=dialog] input')
-      if (isTyping && !troubles.some(({ title }) => title === waits)) sale.warn({ kind: 'warn', title: waits, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
+      if (!isTyping) return
+      // Anew each time: one of before would be behind this dialog.
+      sale.closeOf(notPaying.typing)
+      sale.warn({ kind: 'warn', title: notPaying.typing, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
       return
     }
     takeTyped()
@@ -158,9 +171,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     const at = cart.lines.findIndex(({ key }) => key === chosen)
     pick(cart.lines[at < 0 ? (by > 0 ? 0 : length - 1) : Math.max(0, Math.min(length - 1, at + by))]!.key)
   }
-  /** When the page itself chose the line to take out. The second of two presses that somebody meant as one comes too soon after it. */
-  const showedAt = useRef(-Infinity)
-  function doKey(does: SaleAction, at: number, before: typeof said) {
+  /** When a key took a line out. The second of two presses that somebody meant as one comes too soon after it. */
+  const removedAt = useRef(-Infinity)
+  /** before: what was said when the key was pressed. inHand: the line that had the focus then. lines: how many there were. */
+  function doKey(does: SaleAction, at: number, { before, inHand, lines }: { before: typeof said; inHand: number | undefined; lines: number }) {
     // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
     const news = said !== before && said?.text
     const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
@@ -170,12 +184,14 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
     if (does === 'billDiscount' || does === 'checks') return void (click(document) || choose(null, 'ไม่พบคำเตือนจากข้อมูลที่มี', result))
-    const line = chosen ?? cart.lines.find(({ key }) => key === said?.line)?.key ?? cart.lines.at(-1)!.key
-    if (does === 'remove' && line !== chosen) {
-      showedAt.current = at
-      return choose(line, `กด ${keys.remove} อีกครั้งเพื่อเอาออก`)
+    const keyOf = (which: number | null | undefined) => cart.lines.find(({ key }) => key === which)?.key
+    const line = keyOf(inHand) ?? chosen ?? keyOf(said?.line) ?? cart.lines.at(-1)!.key
+    if (does === 'remove') {
+      if (at - removedAt.current < 300) return
+      removedAt.current = at
+      // The unit that was typed made two lines one, and nobody meant to take out both.
+      if (cart.lines.length < lines) return choose(line, `กด ${keys.remove} อีกครั้งเพื่อเอาออก`)
     }
-    if (does === 'remove' && at - showedAt.current < 300) return
     const row = document.querySelector(`[data-line="${line}"]`)
     const field = does === 'quantity' ? row?.querySelector('input') : does === 'unit' ? row?.querySelector('select') : null
     if (does !== 'remove') choose(line, does === 'unit' && !field ? 'มีหน่วยเดียว' : '')
@@ -187,8 +203,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   useKeys((does, at) => {
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
     if (isCovered()) return
+    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length }
     takeTyped()
-    keyNow.current(does, at, said)
+    keyNow.current(does, at, then)
   })
   const tellLost = useEffectEvent((lines: number, isDoubt: boolean) => (isDoubt ? onGone?.(lines, true) : onGone?.(lines)))
   const { shopId, deviceId, installation, deviceAddedAt } = set
@@ -220,9 +237,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
             sale.add(product, sale.offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
           }}
         />
-        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
-        <p role="status" className="shrink-0 font-semibold wrap-anywhere empty:hidden">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
+        {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
+        <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
+        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
@@ -232,29 +250,43 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
-        <div className="flex items-center justify-between gap-2">
+        {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
+        <div className={`flex items-center justify-between gap-2 ${around.products.size ? 'max-md:hidden' : ''}`}>
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
-        {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
-        {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
-        <div className="flex flex-wrap items-end justify-between gap-x-3" role="status" aria-label="ต้องชำระ">
-          <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
-          <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
+        {cart.lines.length > 0 && <div className={beside}>
+          <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />
+          <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />
+        </div>}
+        <div className={beside}>
+          <div className="flex flex-wrap items-end justify-between gap-x-3 max-[60rem]:flex-col max-[60rem]:items-start" role="status" aria-label="ต้องชำระ">
+            <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
+            <span className="font-display text-amount min-[60rem]:ml-auto font-semibold text-link tabular-nums">{amountOf(total)}</span>
+          </div>
+          {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
+          {cart.lines.length > 0 && <div className="flex min-w-40 flex-1 flex-col gap-2"><Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button></div>}
         </div>
-        {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={takenNote} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
+          onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
     </div>
   )
 }
+
+/** The line of the bill that has the focus, in any field or button of it. */
+function lineInHand() {
+  const key = document.activeElement?.closest<HTMLElement>('[data-line]')?.dataset.line
+  return key === undefined ? undefined : Number(key)
+}
+
+/** One beside the other as long as both fit, on a page that is narrow. */
+const beside = 'flex flex-col gap-2 max-[60rem]:flex-row max-[60rem]:flex-wrap max-[60rem]:items-end'
 
 /** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
  *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
@@ -263,7 +295,7 @@ function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { r
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
   const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
-    <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
+    <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm min-w-0 shrink-0 grow items-center justify-between gap-2 text-sm max-[60rem]:shrink">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>
       {words && <Button size="sm" variant="outline" data-does="checks" shortcut={shortcut} aria-label="ดูผลตรวจของบิล" busy={isPaying} onClick={onOpen}>ดู</Button>}
     </div>

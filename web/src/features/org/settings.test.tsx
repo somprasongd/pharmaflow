@@ -323,3 +323,13 @@ test('SYS-09/S24 what was saved stands beside the word saved, also when the page
   await push('ลองใหม่')
   expect(list(0).value).toBe('4')
 })
+
+test.each([
+  [{ persisted: async () => true }, 'เบราว์เซอร์นี้รับปากว่าจะเก็บข้อมูลไว้ถาวร'], [{ persisted: async () => false }, 'เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'], [undefined, 'เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'],
+  [{ persisted: async () => { throw new Error('made up') } }, 'ไม่ทราบว่าเบราว์เซอร์นี้จะเก็บข้อมูลไว้ถาวรหรือไม่'],
+])('POS-02/S143 the section of this device says whether the browser promised to keep the data: %o', async (storage, says) => {
+  vi.stubGlobal('navigator', { storage })
+  await open()
+  await search('เก็บถาวร')
+  expect([texts('[role=tab]'), texts('h2'), texts('section').join().includes(says)]).toEqual([['เครื่องนี้'], ['ที่เก็บข้อมูลของเครื่องนี้'], true])
+})

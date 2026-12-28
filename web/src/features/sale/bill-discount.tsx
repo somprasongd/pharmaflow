@@ -7,7 +7,7 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice, StatusBadge } from '@/ui/notice'
-import { AskNotice, NotYours } from './price-dialog'
+import { AskNotice, NotYours, Outcome } from './price-dialog'
 import { askWords, ceilingWords, howWords, noShareWords, overWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
@@ -34,13 +34,11 @@ export function BillDiscountRow({ sale, shortcut, staffName, search }: BillDisco
 const offOf = (lines: readonly { shareSatang: number | null }[]) => lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0)
 
 function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountProps & { onClose: () => void }) {
-  const { ceiling, cart: { discount }, run, tryOnBill, troubles, nextId } = sale
+  const { ceiling, cart: { discount }, run, tryOnBill } = sale
   const [typed, setTyped] = useState(discount ? ('share' in discount.how ? `${discount.how.share / 100}` : bahtOf(discount.how.satang)) : '')
   const [by, setBy] = useState<Amount>(discount && 'share' in discount.how ? 'share' : 'off')
   const [isPressed, setPressed] = useState(false)
-  /** What is told from now on, such as a scan, would be behind this. */
-  const [since] = useState(nextId)
-  const told = troubles.find(({ id }) => id >= since)
+  const [errorAt, setErrorAt] = useState<Element | null>(null)
 
   const room = sale.roomOfBill()
   const read = readAmount(typed, by, true)
@@ -70,15 +68,14 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
   const canGive = !!room?.mostSatang
   return (
     <ConfirmDialog {...its} confirm={canGive ? 'ใช้ส่วนลด' : undefined} cancel={canGive ? 'ไม่ลด' : 'กลับไปขายต่อ'} startAtTop={!canGive} onConfirm={use}>
-      {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
       {!room && <Notice kind="block" title="ยังลดท้ายบิลไม่ได้ เพราะมีรายการที่คิดยอดไม่ได้" quiet>แก้หรือเอารายการนั้นออกก่อน</Notice>}
       {room && canGive && <>
         <p className="tabular-nums">ลดจากยอด {bahtOf(room.fromSatang)} · ลดได้มากสุด {bahtOf(room.mostSatang)}</p>
-        <TextField label="ส่วนลด" hint={`${ceilingWords(ceiling, sale.around.blocksOverCeiling === true)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
+        <TextField label="ส่วนลด" hint={`${ceilingWords(ceiling, sale.around.blocksOverCeiling === true)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} errorAt={errorAt} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
       </>}
       {room && room.without.length > 0 && <Without room={room} sale={sale} />}
-      <div role="status" className="flex flex-col gap-3 empty:hidden">
+      <Outcome sale={sale} errorAt={setErrorAt} isShort={!canGive}>
         {room && after && after.totalSatang !== null && !wrong && <>
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums *:odd:text-muted-foreground *:even:text-right">
             <dt>ยอดก่อนลดท้ายบิล</dt><dd>{bahtOf(after.totalSatang + off)}</dd>
@@ -87,7 +84,7 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
           </dl>
           {tried?.refused === null && tried.approvers && <AskNotice isStopped={tried.isStopped} why={overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
-      </div>
+      </Outcome>
     </ConfirmDialog>
   )
 }
