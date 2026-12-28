@@ -1467,6 +1467,24 @@ export interface PictureSaved {
   pictureToCheck: boolean;
 }
 
+export interface PictureSent {
+  /** For GET /api/files/product_picture/{id}. While it waits only who sent it and who may edit products can open it */
+  pictureId: number;
+  /** false: it was sent before, and somebody has taken, declined or replaced it since */
+  isWaiting: boolean;
+}
+
+export interface PictureDecision {
+  /** false: it is declined, and its file goes */
+  isTaken: boolean;
+  /** The picture that waits and that the page shows */
+  waitingPictureId: number;
+  /** The picture that the product has and that the page shows next to it, or 0 for none */
+  pictureId: number;
+  /** Of Product: the name and strength that the page shows */
+  version: number;
+}
+
 export interface PictureSeen {
   /** The picture that the page shows */
   pictureId: number;
@@ -3006,6 +3024,11 @@ export type ChangeProductPictureParams = {
   replaces: number;
   /** Of Product: the name and strength that the page shows. When it is another one now the picture is saved all the same, and pictureToCheck is true until somebody who read the product again says that it fits, with picture/keep */
   version: number;
+};
+
+export type SendProductPictureParams = {
+  /** The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture */
+  event: string;
 };
 
 export type ListPriceChangesParams = {

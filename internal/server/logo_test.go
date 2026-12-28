@@ -41,7 +41,7 @@ func (f *fileServer) logosIn(folder string, limit time.Duration) {
 	staff, goods := org.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, goods, sale.New(at, stock.New(at)), fileAPI{f.shelf, limit}, uploadAPI{staff, goods, f.shelf, limit})
+		staff, goods, sale.New(at, stock.New(at)), fileAPI{f.shelf, goods, limit}, uploadAPI{staff, goods, f.shelf, limit})
 }
 
 // noise is a made-up picture that cannot be made smaller, of some 3 bytes for each point.

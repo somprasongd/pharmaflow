@@ -36,6 +36,7 @@ import type {
   ListPriceChangesParams,
   ListProductsParams,
   ListProductsToReceiveParams,
+  PictureDecision,
   PictureKept,
   PictureSeen,
   PriceChangePage,
@@ -1158,6 +1159,104 @@ export const useKeepProductPicture = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getKeepProductPictureMutationOptions(options), queryClient);
+    }
+    export type decideProductPictureResponse204 = {
+  data: void
+  status: 204
+}
+
+export type decideProductPictureResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type decideProductPictureResponseSuccess = (decideProductPictureResponse204) & {
+  headers: Headers;
+};
+export type decideProductPictureResponseError = (decideProductPictureResponseDefault) & {
+  headers: Headers;
+};
+
+export type decideProductPictureResponse = (decideProductPictureResponseSuccess | decideProductPictureResponseError)
+
+export const getDecideProductPictureUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/picture/decide`
+}
+
+/**
+ * @summary Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
+ */
+export const decideProductPicture = async (id: number,
+    pictureDecision: PictureDecision, options?: RequestInit): Promise<decideProductPictureResponse> => {
+
+  const res = await fetch(getDecideProductPictureUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pictureDecision)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: decideProductPictureResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as decideProductPictureResponse
+}
+
+
+
+
+
+export const getDecideProductPictureMutationKey = () => ['decideProductPicture'] as const;
+
+export const getDecideProductPictureMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideProductPicture>>, TError,DecideProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof decideProductPicture>>, TError,DecideProductPictureMutationVariables, TContext> => {
+
+const mutationKey = getDecideProductPictureMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideProductPicture>>, DecideProductPictureMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  decideProductPicture(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideProductPictureMutationResult = NonNullable<Awaited<ReturnType<typeof decideProductPicture>>>
+    export type DecideProductPictureMutationBody = PictureDecision
+    export type DecideProductPictureMutationError = ProblemResponse
+    export type DecideProductPictureMutationVariables = {id: number;data: PictureDecision}
+
+    /** @summary Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it */
+export const useDecideProductPicture = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideProductPicture>>, TError,DecideProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decideProductPicture>>,
+        TError,
+        DecideProductPictureMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecideProductPictureMutationOptions(options), queryClient);
     }
     export type saveProductInShopResponse204 = {
   data: void

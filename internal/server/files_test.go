@@ -23,7 +23,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
@@ -58,7 +61,7 @@ func (f *fileServer) keepIn(folder string, limit time.Duration) {
 	at := db.New(f.db.App)
 	staff := org.New(at)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
-	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf, limit})
+	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf, catalog.New(at, drugref.New(), stock.HasMoved), limit})
 }
 
 func (f *fileServer) add(t *testing.T, kind files.Kind, content []byte) int64 {

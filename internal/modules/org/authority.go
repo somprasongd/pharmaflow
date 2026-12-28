@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -61,23 +62,36 @@ func lockCaller(ctx context.Context, tx *db.Tx, q *orgdb.Queries, staff ...int64
 // LockRights is for a command of another module, before it locks anything else: like lockAuthority, but it refuses a
 // caller who does not have all of these rights any more.
 func LockRights(ctx context.Context, tx *db.Tx, rights ...Right) error {
+	held, err := lockHeld(ctx, tx)
+	for _, r := range rights {
+		if err == nil && held[r] == "" {
+			err = ErrForbidden
+		}
+	}
+	return err
+}
+
+// LockOneRight is LockRights for a command that any one of these rights is enough for.
+func LockOneRight(ctx context.Context, tx *db.Tx, rights ...Right) error {
+	held, err := lockHeld(ctx, tx)
+	if err == nil && !slices.ContainsFunc(rights, func(r Right) bool { return held[r] != "" }) {
+		err = ErrForbidden
+	}
+	return err
+}
+
+func lockHeld(ctx context.Context, tx *db.Tx) (map[Right]lastDay, error) {
 	q := orgdb.New(tx)
 	if err := lockCaller(ctx, tx, q); err != nil {
-		return err
+		return nil, err
 	}
 	now, err := q.Working(ctx, tx.Actor().Staff)
 	if db.NoRow(err) {
-		return errSignedOut
+		return nil, errSignedOut
 	} else if err != nil {
-		return err
+		return nil, err
 	}
-	held := personOf(now).rights()
-	for _, r := range rights {
-		if held[r] == "" {
-			return ErrForbidden
-		}
-	}
-	return nil
+	return personOf(now).rights(), nil
 }
 
 // readAuthority is what somebody who may manage the shop may do now. Somebody else is refused.

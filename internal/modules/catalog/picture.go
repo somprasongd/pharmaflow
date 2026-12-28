@@ -35,37 +35,48 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 		} else if now.File != seen {
 			return errPictureChanged
 		}
-		added, err := files.PicturesAdded(ctx, r)
-		if err == nil && added.Files >= mostPictures {
-			p := problem.New(problem.TooMany, "too_many_pictures", "ส่งรูปสินค้าครบ 10,000 ครั้งใน 24 ชั่วโมงแล้ว รอก่อนแล้วส่งใหม่")
-			p.Wait = added.Wait
-			return p
-		}
-		return err
+		return mayAddPicture(ctx, r)
 	})
 	if err != nil {
 		return SavedPicture{}, err
 	}
-	if picture, err = files.Picture(picture); err == nil {
-		saved.ID, err = shelf.Add(ctx, who, files.ProductPicture, picture, pictureChanged, "", func(ctx context.Context, tx *db.Tx, file int64) error {
-			now, err := lockPicture(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			if now.File != seen {
-				return errPictureChanged
-			}
-			saved.ToCheck = now.Version != version
-			return savePicture(ctx, tx, id, seen, file, saved.ToCheck)
-		})
-	}
-	if why := files.Refused(err); why != nil {
-		err = problem.Wrong(problem.Field{Name: "picture", Message: why.Error()})
-	}
+	saved.ID, err = addPicture(ctx, who, shelf, picture, pictureChanged, func(ctx context.Context, tx *db.Tx, file int64) error {
+		now, err := lockPicture(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if now.File != seen {
+			return errPictureChanged
+		}
+		saved.ToCheck = now.Version != version
+		return savePicture(ctx, tx, id, seen, file, saved.ToCheck)
+	})
 	if err != nil {
 		return SavedPicture{}, err
 	}
 	return saved, nil
+}
+
+// addPicture keeps the file of a picture, and refer the number of its row. What is no picture is refused in the field of the form.
+func addPicture(ctx context.Context, who db.Actor, shelf *files.Shelf, picture io.Reader, action string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
+	if picture, err = files.Picture(picture); err == nil {
+		id, err = shelf.Add(ctx, who, files.ProductPicture, picture, action, "", refer)
+	}
+	if why := files.Refused(err); why != nil {
+		err = problem.Wrong(problem.Field{Name: "picture", Message: why.Error()})
+	}
+	return id, err
+}
+
+// mayAddPicture refuses one more after too many in a day.
+func mayAddPicture(ctx context.Context, r db.Reader) error {
+	added, err := files.PicturesAdded(ctx, r)
+	if err == nil && added.Files >= mostPictures {
+		p := problem.New(problem.TooMany, "too_many_pictures", "ส่งรูปสินค้าครบ 10,000 ครั้งใน 24 ชั่วโมงแล้ว รอก่อนแล้วส่งใหม่")
+		p.Wait = added.Wait
+		return p
+	}
+	return err
 }
 
 func (s *Service) removePicture(ctx context.Context, who db.Actor, id, seen int64) error {

@@ -38,6 +38,8 @@ var onPerson = map[string]string{
 	"POST /api/device/lock":      "ends only what you opened on this device",
 	"POST /api/device/active":    "says that you are still there, on this device",
 
+	"POST /api/products/:id/picture/send": "for either of two rights, and a contract names only one: the module asks for receive-goods or count-stock and refuses everybody else. The picture waits, and only who sent it and who may edit products can open it (PRD-01/S78, S79)",
+
 	"POST /api/device/color-mode": "light or dark, for this device only and for whoever stands at it (SYS-09/S8)",
 
 	"GET /api/barcode":         "who sells needs it: one product by its code. More than the list of products says: the unit, how many it holds and whether the barcode is confirmed, also for one that is not. What the shop asks for it too. No cost, and nobody's name",
