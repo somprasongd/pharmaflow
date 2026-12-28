@@ -13,6 +13,7 @@ export const versions: readonly Record<string, string | null>[] = [
   { bills: 'id, state, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]', series: 'key', numbers: '[shopId+deviceId+series]' },
   // server: which database the bills are of (origin.ts), and what keeps them from being sent.
   { bills: 'id, state, epoch, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]', server: 'key' },
+  { carts: 'id' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

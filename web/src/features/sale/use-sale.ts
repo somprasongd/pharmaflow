@@ -16,7 +16,7 @@ import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
   /** As it was kept (sale-store.ts). Give a new one whenever something in it changed. */
-  set: Pick<SaleSet, 'shopId' | 'deviceId' | 'settings' | 'products' | 'lots' | 'serverTime' | 'drugs'>
+  set: Pick<SaleSet, 'shopId' | 'deviceId' | 'settings' | 'products' | 'lots' | 'serverTime' | 'drugs' | 'installation' | 'deviceAddedAt'>
   shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts' | 'blocksOverCeiling' | 'asksPinAgain'>
   /** Who is at this device now, with their rights. */
   person: Around['person']

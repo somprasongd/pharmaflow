@@ -22,7 +22,7 @@ const steps = {
  * The message has a place of its own: over the page it would hide a button, and at the bottom move the one that takes money.
  */
 export function NewVersion({ bills, children }: { bills?: Pick<OpenBills, 'watch' | 'now'>; children?: ReactNode }) {
-  /** A bill is not over, and it is in memory alone. */
+  /** A bill is not over. A newer version may not read all that is kept of it. */
   const isSelling = useSyncExternalStore(bills?.watch ?? unwatched, () => !!bills?.now())
   const [isNew, setNew] = useState(false)
   // Asked at that moment: a bill may have begun since somebody pressed.
