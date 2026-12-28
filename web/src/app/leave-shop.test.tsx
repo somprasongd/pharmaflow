@@ -486,3 +486,10 @@ test('OFF-01/S160 the sign-in screen says how many another installation did not 
   await billStore(opened()).seeLeft()
   await until(async () => { await act(settled); expect(document.body.textContent).not.toContain('มีบิล') })
 })
+test('PAY-03/S73 the sign-in screen says how much of what happened to the shifts is still in this browser, apart from the bills', async () => {
+  const { db } = opened()
+  await db.table('shifts').bulkAdd([1, 2].map((seq) => ({ id: `made-up-${seq}`, seq })))
+  await open(signedOut)
+  await shows('มีรายการของรอบขาย 2 รายการที่ยังไม่ถึงเซิร์ฟเวอร์')
+  expect(document.body.textContent).not.toContain('มีบิล')
+})
