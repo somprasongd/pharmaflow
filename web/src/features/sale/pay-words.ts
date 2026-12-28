@@ -1,7 +1,12 @@
 import type { KeptBill } from '@/local/bill'
 import type { Sold } from '@/local/bill-store'
+import { isObject, isWhole } from '@/local/cart'
+import { cashFor, isOtherWay, mostPayments, type OtherPaid } from '@/local/paid'
+import type { PayChannel } from '@/local/sale-data'
 import { bahtOf, satangOf } from '@/ui/money'
+import { UNKNOWN } from '@/ui/unknown'
 import { failures, inBrowser, type Told } from './till-words'
+import type { ToPay } from './use-sale'
 
 // What the page to pay on says (test/scenarios/PAY-01.md).
 
@@ -18,6 +23,35 @@ export function moneyOf({ content: { payments, cash } }: Pick<KeptBill, 'content
   const all = given.every((each) => typeof each === 'object' && each !== null) ? given.filter((each) => cash || each!.method === 'cash') : []
   const sum = (of: 'tendered' | 'change') => (all.length ? all.reduce<number | null>((n, each) => { const its = each![of]; return n === null || typeof its !== 'number' ? null : n + its }, 0) : null)
   return { tendered: sum('tendered'), change: sum('change') }
+}
+
+/** The rest of how a bill that is kept was paid. hasCash: also when nobody can say, and then moneyOf does not know the amount. rounding: null when nobody knows. */
+export function waysOf({ content: { payments, cash, rounding } }: Pick<KeptBill, 'content'>) {
+  // What is kept here may be anything.
+  const all: unknown = cash ? [] : payments
+  const isRead = Array.isArray(all) && all.every((each) => isObject(each) && typeof each.method === 'string')
+  const others = isRead ? (all as Record<string, unknown>[]).filter(({ method }) => method !== 'cash') : []
+  return {
+    others: others.map(({ channel, amount, reference }) => ({ channel: typeof channel === 'string' && channel.trim() ? channel : `ช่องทาง${UNKNOWN}`, amount: isWhole(amount, 0) ? amount : null, reference: typeof reference === 'string' ? reference : null })),
+    hasCash: !others.length || others.length < (all as unknown[]).length, rounding: cash ? 0 : isWhole(rounding, -99, 0) ? rounding : null,
+  }
+}
+
+/** One way to pay on the page, with what stands in its fields. */
+export interface TypedPaid { key: number; channel: PayChannel; amount: string; reference: string }
+/** What stands on the page. left: for cash and before it is rounded, below 0 when the others are too much. cash: what to take in it. null: none is needed, or it cannot be told. */
+export function readPaid(bill: ToPay, typed: readonly TypedPaid[], given: string | null) {
+  const total = bill.checked.checked.priced?.totalSatang ?? 0
+  const others = typed.map(({ channel: { method, name }, amount, reference }): OtherPaid => ({ method: isOtherWay(method) ? method : 'other', channel: name, amount: satangOf(amount) ?? 0, reference: reference.trim() || null }))
+  const left = total - others.reduce((n, { amount }) => n + amount, 0)
+  const rounded = cashFor(bill, others)
+  const cash = rounded && (left || !others.length) ? rounded : null
+  const read = cash ? (given === null ? { tendered: cash.cashSatang } : readTendered(given, cash.cashSatang)) : { tendered: 0 }
+  const empty = others.find(({ amount }) => !amount)
+  const wrong = left < 0 ? `เกินยอดไป ${bahtOf(-left)} วิธีอื่นไม่มีเงินทอน แก้ยอดให้พอดี`
+    : empty ? `ใส่ยอดที่รับทาง ${empty.channel} หรือเอารายการออก`
+      : others.length + (cash ? 1 : 0) > mostPayments ? `บิลหนึ่งใบจ่ายได้ไม่เกิน ${mostPayments} รายการ เอาออกบ้าง` : 'wrong' in read ? read.wrong : null
+  return { total, others, left, cash, tendered: 'tendered' in read ? read.tendered : 0, wrong }
 }
 
 /** In satang. Nobody gives so much more than it costs. It is a code of a scanner that sends no Enter, or a digit too many. */
@@ -46,7 +80,7 @@ export function whyNoBill(its: Unsold, isUnsure: boolean): NoBill {
     return (isUnsure ? unknown : no)([isUnsure && ask, title, text].filter(Boolean).join(' · '), can !== 'load')
   }
   switch (its.because) {
-    case 'data_changed': case 'lots_changed': return no(`${its.because === 'data_changed' ? 'ข้อมูลของสินค้าในบิลนี้เพิ่งเปลี่ยน' : 'Lot ของสินค้าในบิลนี้เพิ่งเปลี่ยน อาจถูกบิลอื่นขายไป หรือถูกกัก'} แต่หน้าขายยังไม่ได้อ่านข้อมูลใหม่ รอสักครู่แล้วลองอีกครั้ง ถ้ายังเป็นอยู่ให้โหลดหน้าใหม่`)
+    case 'data_changed': case 'lots_changed': return no(`${its.because === 'data_changed' ? 'ข้อมูลของสินค้าในบิลนี้ หรือการปัดเศษของร้านเพิ่งเปลี่ยน' : 'Lot ของสินค้าในบิลนี้เพิ่งเปลี่ยน อาจถูกบิลอื่นขายไป หรือถูกกัก'} แต่หน้าขายยังไม่ได้อ่านข้อมูลใหม่ รอสักครู่แล้วลองอีกครั้ง ถ้ายังเป็นอยู่ให้โหลดหน้าใหม่`)
     case 'number_unknown': return no('เครื่องนี้ยังไม่มีชุดเลขบิล โปรแกรมกำลังขอจากเซิร์ฟเวอร์ รอสักครู่แล้วลองอีกครั้ง')
     case 'other_till': return (isUnsure ? unknown : no)('เบราว์เซอร์นี้เปลี่ยนเครื่องหรือสาขา หรือเพิ่งเข้าใช้ร้านใหม่และยังไม่ได้ข้อมูลขาย กลับไปที่บิลแล้วรอข้อมูลของเครื่องนี้', false)
     case 'money_short': return no('เงินที่รับไม่พอกับยอด ใส่จำนวนใหม่')

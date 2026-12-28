@@ -2,6 +2,7 @@ import { takeLots, type LotInShop, type ProductToSell, type ShopPrice } from '@p
 import { CannotSell } from '@/api/api.gen.schemas'
 import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
 import { isTime } from './clock'
+import { isOtherWay } from './paid'
 import { codesOf, lookIn, type Drugs } from './drug-data'
 import { isRefused, type SaleProduct, type SaleUnit } from './products'
 import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
@@ -32,11 +33,13 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   units: readonly UnitInShop[]
 }
 export interface PayChannel { name: string; method: string; needsReference: boolean }
+/** Of a shop that named none itself. */
+export const firstChannels: readonly PayChannel[] = [['พร้อมเพย์', 'promptpay'], ['โอนเงิน', 'transfer'], ['บัตร', 'card']].map(([name = '', method = '']) => ({ name, method, needsReference: false }))
 export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null> {
-  /** In satang, for roundCash. Missing: kept before 28 Dec 2026, or from a server before that. The shop does not round then, as far as this page
-   *  knows, and it still sells: so this needed no other form of the set. */
+  /** In satang, for roundCash. Missing: kept before 28 Dec 2026, or from a server before that. Then nobody here knows whether the shop rounds, and it
+   *  still sells without: so this needed no other form of the set. */
   cashRounding?: number | undefined
-  /** Those in use, without cash. Missing as above, and then there are none. method: as a newer server says it, one that this page does not know. */
+  /** Those in use, without cash. Missing as above, or none: firstChannels. method: as a newer server says it, one that this page does not know. */
   payChannels?: readonly PayChannel[] | undefined
 }
 
@@ -177,11 +180,13 @@ export interface ProductOnDay extends SaleProduct, ProductForSale { product: Pro
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */
 export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settings' | 'products' | 'lots' | 'drugs'>, today: string) {
-  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding = 0, payChannels = [] } = settings
+  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, payChannels = [] } = settings
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
-    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, cashRounding, payChannels: payChannels.filter(({ method }) => ['promptpay', 'transfer', 'card', 'other'].includes(method)),
+    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, 
+    // null: not known, which is not the same as a shop that does not round.
+    cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels,
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),
     products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
       try { product(p) } catch { return [] }

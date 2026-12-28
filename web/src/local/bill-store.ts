@@ -3,6 +3,7 @@ import { contentOf, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, code
 import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
+import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type OtherPaid } from './paid'
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
@@ -13,15 +14,16 @@ import type { Failed, Store } from './store'
 
 /** may_not_pay: the cart was not ready. number_unknown: there is no series of numbers yet, and series-pull.ts says why. other_till: also when somebody
  *  had to sign in and no set came since, as nobody knows yet which server the bill would be of. data_changed: what the
- *  shop sells changed since the cart was checked. lots_changed: another bill took them, a new set has fewer, or
+ *  shop sells, or to what it rounds cash, changed since the cart was checked. lots_changed: another bill took them, a new set has fewer, or
  *  something else is to be said of them now, such as that one is in quarantine. With both read the data
  *  and check the cart again. unreadable: it was finished before, and what was kept of it is damaged. */
 type Because = 'may_not_pay' | 'money_short' | 'bill_wrong' | 'data_changed' | 'lots_changed' | 'number_unknown' | 'other_till' | 'unreadable'
 /** Only sold is a sale: with anything else take no money, print nothing and keep the cart. isAgain: this event was finished before, with the
  *  same goods for the same money. sold_otherwise: it was finished before with others, which bill has, and what is in the cart is not sold. */
 export type Sold = { is: 'sold'; bill: KeptBill; isAgain: boolean } | { is: 'sold_otherwise'; bill: KeptBill } | { is: 'refused'; because: Because } | Failed
-/** set and around: what the page sold from, and what checked was made with. code: of the device that is signed in, as GET /api/me says it. tendered: what the buyer gave, in satang. */
-export interface Sale { set: Till; code: string; around: AroundSale; checked: CheckedCart; tendered: number }
+/** set and around: what the page sold from, and what checked was made with. code: of the device that is signed in, as GET /api/me says it. tendered: what the buyer gave in cash, in satang.
+ *  others: what came in other ways. Whoever is at the device saw that it did. */
+export interface Sale { set: Till; code: string; around: AroundSale; checked: CheckedCart; tendered: number; others?: readonly OtherPaid[] }
 
 /** What is not on the server yet, of all that this browser sold. This is the one place that says it. */
 export interface Queue {
@@ -58,6 +60,8 @@ const isOver = (then: unknown, now: number) => isWhole(then, 0) && now - then > 
 const isEvent = (id: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 
+const isPaid = ({ method, channel, amount, reference }: OtherPaid) => isOtherWay(method) && !!channel.trim() && isWhole(amount, 1) && (reference === null || reference.length <= longestReference)
+
 type Placed = Pick<KeptBill, 'series' | 'seq'>
 /** Whoever gets another series gets a later one. */
 const placeOf = ({ series }: Placed) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
@@ -76,7 +80,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   /** What is kept now, when the cart would still be the same with it. Other products may have changed. Of the lots only that counts which somebody
    *  has to see first, as when one was put in quarantine since: how many there are changes all day. */
-  async function stillSo({ checked, around, set }: Pick<Sale, 'checked' | 'around' | 'set'>) {
+  async function stillSo({ checked, around, set, others }: Pick<Sale, 'checked' | 'around' | 'set'> & { others: readonly OtherPaid[] }) {
     const info = await db.table<SetInfo, string>('sale').get(formKey)
     const ids = checked.cart.lines.map((l) => l.productId)
     const its = (await products.bulkGet(ids)).filter((p) => p !== undefined)
@@ -86,7 +90,7 @@ export function billStore({ db, inOne, watch }: Store) {
     const here = (await lots.toArray()).filter((l) => ids.includes(l.productId)).map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) }))
     const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: here }, around.today) }
     const again = checkCart(checked.cart, now)
-    if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots')) return refused('data_changed')
+    if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots') || !isSameCash({ checked, around }, { checked, around: now }, others)) return refused('data_changed')
     const before = new Set(ofLots(checked))
     return ofLots(again).every((one) => before.has(one)) ? { is: 'same' as const, info, sold } : refused('lots_changed')
   }
@@ -103,7 +107,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. */
-    sell: ({ set, code, around, checked, tendered }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events')], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered, others = [] }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events')], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -118,9 +122,11 @@ export function billStore({ db, inOne, watch }: Store) {
       if (codeOf(given.series) !== code) return refused('other_till')
       const total = checked.checked.priced?.totalSatang
       if (!checked.mayPay || !isWhole(total, 0)) return refused('may_not_pay')
-      if (!isWhole(tendered, total)) return refused('money_short')
+      const cash = cashFor({ checked, around }, others)
+      if (!cash || !others.every(isPaid) || others.length + (cash.cashSatang ? 1 : 0) > mostPayments) return refused('bill_wrong')
+      if (!isWhole(tendered, cash.cashSatang)) return refused('money_short')
       if (!isEvent(id) || !isTime(around.at)) return refused('bill_wrong')
-      const same = await stillSo({ around, checked, set })
+      const same = await stillSo({ around, checked, set, others })
       if (same.is !== 'same') return same
       const { info, sold } = same
 
@@ -140,7 +146,7 @@ export function billStore({ db, inOne, watch }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks), took: its.took, sentAt: null }
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
       return { is: 'sold', bill, isAgain: false }

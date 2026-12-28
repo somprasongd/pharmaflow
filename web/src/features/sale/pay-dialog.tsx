@@ -1,24 +1,30 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react'
+import { flushSync } from 'react-dom'
 import type { JustSold } from '@/local/open-bill'
+import { longestReference, mostPayments, type OtherPaid } from '@/local/paid'
+import type { PayChannel } from '@/local/sale-data'
+import { nameOfKey } from '@/local/sale-keys'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { TextField } from '@/ui/form-fields'
-import { bahtOf } from '@/ui/money'
-import { Notice } from '@/ui/notice'
+import { bahtOf, satangOf } from '@/ui/money'
+import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { likelyAmounts, moneyOf, readTendered, type NoBill } from './pay-words'
+import { likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type TypedPaid } from './pay-words'
+import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
 import { afterStray } from './use-scans'
 
 /** In milliseconds. Two presses that somebody meant as one are closer. Whoever presses Enter twice on purpose is slower, or nearly. */
 const rest = 300
-/** False for a moment after it came, when a press may still be meant for what was there before. By the clock and not by a timer: those are late on a
+/** isRested: false for a moment after it came, and after wait, when a press may still be meant for what was there before. By the clock and not by a timer: those are late on a
  *  busy machine, and then a press that was meant would do nothing. */
 function useRested() {
   const since = useRef(Infinity)
-  useEffect(() => { since.current = performance.now() }, [])
-  return () => performance.now() - since.current >= rest
+  const wait = () => { since.current = performance.now() }
+  useEffect(wait, [])
+  return { isRested: () => performance.now() - since.current >= rest, wait }
 }
 
 const NotInBill = () => <Notice kind="warn" title="ยังไม่ได้ใส่สินค้าที่ยิง">ของที่ยิงขณะรับเงินไม่อยู่ในบิล กลับไปที่หน้าขายแล้วยิงใหม่</Notice>
@@ -30,40 +36,107 @@ interface PayDialogProps {
   busy: 'busy' | 'long' | undefined
   /** Something was scanned while this is open. */
   isRefused: boolean
-  pay: (tendered: number) => Promise<void>
+  pay: (tendered: number, others: readonly OtherPaid[]) => Promise<void>
   back: () => void
 }
-/** Cash for one bill. The amount stands in the field already, so Enter takes just that. */
+/** What is rounded off is below 0. */
+const Rounded = ({ satang }: { satang: number | null }) => <><dt>ปัดเศษ</dt><dd>{satang === null ? UNKNOWN : `-${bahtOf(-satang)}`}</dd></>
+const rows = 'grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right'
+
+/** The money for one bill. All of it in cash stands there already, so Enter takes just that. What comes in other ways is put before it, and cash is what is left. */
 export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialogProps) {
-  const total = bill.checked.checked.priced?.totalSatang ?? 0
-  const [typed, setTyped] = useState(() => bahtOf(total))
-  const isRested = useRested()
+  const [typed, setTyped] = useState<readonly TypedPaid[]>([])
+  /** In the field for cash. null: just what is left, whatever that is. */
+  const [given, setGiven] = useState<string | null>(null)
+  const { total, others, left, cash, tendered, wrong } = readPaid(bill, typed, given)
+  const { payChannels, cashRounding } = bill.around
+  const { isRested, wait } = useRested()
+  const [isOfPerson] = useState(personKeys)
   const form = useRef<HTMLFormElement>(null)
-  const read = readTendered(typed, total)
   const mayPay = !noBill || noBill.canRetry
-  function give(amount: number) {
-    setTyped(bahtOf(amount))
-    form.current?.querySelector('input')?.focus()
+  const toCash = () => form.current?.querySelector<HTMLInputElement>('[data-cash]')
+  function give(amount: number | null) {
+    setGiven(amount === null ? null : bahtOf(amount))
+    toCash()?.focus()
+  }
+  /** Takes what is still missing, also after cash that is not enough. With nothing missing the last way was meant to be this one. */
+  function payBy(channel: PayChannel) {
+    const last = typed.at(-1)
+    const isInstead = !!last && (left <= 0 || !satangOf(last.amount))
+    if (busy || !total || (last?.channel === channel && isInstead) || (!isInstead && typed.length === mostPayments)) return
+    const part = given === null ? 0 : (satangOf(given) ?? 0)
+    const isPart = !!cash && part > 0 && part < cash.cashSatang
+    const key = isInstead ? last.key : (last?.key ?? 0) + 1
+    // The second of two presses that somebody meant as one may land on the button to pay.
+    wait()
+    flushSync(() => {
+      if (!isPart) setGiven(null)
+      setTyped([...(isInstead ? typed.slice(0, -1) : typed), { key, channel, amount: left > 0 ? bahtOf(left - (isPart ? part : 0)) : last!.amount, reference: '' }])
+    })
+    form.current?.querySelector<HTMLInputElement>(`[data-paid="${key}"] input`)?.focus()
+  }
+  const change = (key: number, its: Partial<TypedPaid>) => setTyped(typed.map((each) => (each.key === key ? { ...each, ...its } : each)))
+  function remove(key: number) {
+    wait()
+    flushSync(() => setTyped(typed.filter((each) => each.key !== key)))
+    toCash()?.focus()
+  }
+  function onKeyDown({ nativeEvent }: KeyboardEvent) {
+    const channel = isOfPerson(nativeEvent) && payChannels[Number(/^Alt\+([1-9])$/.exec(nameOfKey(nativeEvent))?.[1]) - 1]
+    if (!channel) return
+    nativeEvent.preventDefault()
+    payBy(channel)
+  }
+  function submit(event: SubmitEvent) {
+    event.preventDefault()
+    if (!isRested() || !mayPay || wrong) return
+    const at = document.activeElement
+    // Enter where another way is typed: nobody took the cash yet that is left with it.
+    if (cash && at instanceof HTMLInputElement && at !== toCash()) return toCash()?.focus()
+    void pay(tendered, others)
   }
   return (
     <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press') back() }}>
-      <DialogContent>
+      <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">รับเงินสด</DialogTitle>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{typed.length ? 'รับเงิน' : 'รับเงินสด'}</DialogTitle>
           <IconButton label="ปิด" busy={!!busy} onClick={back}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <form ref={form} className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); if (isRested() && mayPay && 'tendered' in read) void pay(read.tendered) }}>
+        <form ref={form} className="flex min-h-0 flex-col" onSubmit={submit}>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
             {isRefused && <NotInBill />}
             {noBill && <Notice kind={noBill.kind} title={noBill.title}>{noBill.text}</Notice>}
             {busy === 'long' && <Notice kind="unknown" title="ยังไม่รู้ผล กำลังรอที่เก็บข้อมูลในเครื่อง">อย่าเพิ่งรับหรือคืนเงิน ถ้ายังไม่เสร็จ ให้ปิดแท็บอื่นของโปรแกรมนี้</Notice>}
-            <DialogDescription className="flex items-end justify-between gap-3"><span>ต้องชำระ</span><span className="font-display text-amount font-semibold text-link tabular-nums">{bahtOf(total)}</span></DialogDescription>
-            <TextField label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
-            <div role="group" aria-label="จำนวนที่ใช้บ่อย" className="grid grid-cols-3 gap-2">
-              {[total, ...likelyAmounts(total)].map((amount) => <Button key={amount} variant="outline" busy={!!busy} onClick={() => give(amount)}>{amount === total ? 'พอดี' : (amount / 100).toLocaleString('en-US')}</Button>)}
-            </div>
+            {cash && (typed.length > 0 || cash.roundingSatang !== 0) && <dl className={rows}><dt>ยอดบิล</dt><dd>{bahtOf(total)}</dd>{cash.roundingSatang !== 0 && <Rounded satang={cash.roundingSatang} />}</dl>}
+            <DialogDescription className="flex items-end justify-between gap-3">
+              <span>{!cash || (!typed.length && !cash.roundingSatang) ? 'ต้องชำระ' : typed.length ? 'เหลือรับเป็นเงินสด' : 'รับเป็นเงินสด'}</span>
+              <span className="font-display text-amount font-semibold text-link tabular-nums">{bahtOf(cash ? cash.cashSatang : total)}</span>
+            </DialogDescription>
+            {cash && cashRounding === null && cash.cashSatang % 100 > 0 && <p className="text-sm text-muted-foreground">{UNKNOWN}ว่าร้านปัดเศษเงินสดหรือไม่ จึงไม่ปัด</p>}
+            {typed.map(({ key, channel: { name, needsReference }, amount, reference }) => (
+              <div key={key} data-paid={key} role="group" aria-label={name} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1 wrap-anywhere"><TextField label={`${name} (บาท)`} inputMode="decimal" autoComplete="off" readOnly={!!busy} value={amount} onChange={(its) => change(key, { amount: its })} onFocus={(event) => event.target.select()} /></div>
+                  <IconButton label={`เอา ${name} ออก`} busy={!!busy} onClick={() => remove(key)}><X className="size-5" /></IconButton>
+                </div>
+                {needsReference && <TextField label="เลขอ้างอิง" hint="ห้ามใส่เลขบัตรหรือเลขบัญชี" autoComplete="off" maxLength={longestReference} readOnly={!!busy} value={reference} onChange={(its) => change(key, { reference: its })} />}
+                {needsReference && !reference.trim() && <StatusBadge kind="warn">ยังไม่ได้ใส่เลขอ้างอิง รับเงินได้</StatusBadge>}
+              </div>
+            ))}
+            {cash && <>
+              <TextField data-cash label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={given ?? bahtOf(cash.cashSatang)} onChange={(its) => setGiven(its === bahtOf(cash.cashSatang) ? null : its)} onFocus={(event) => event.target.select()} />
+              <div role="group" aria-label="จำนวนที่ใช้บ่อย" className="grid grid-cols-3 gap-2">
+                {[null, ...likelyAmounts(cash.cashSatang)].map((amount) => <Button key={amount} variant="outline" busy={!!busy} onClick={() => give(amount)}>{amount === null ? 'พอดี' : (amount / 100).toLocaleString('en-US')}</Button>)}
+              </div>
+            </>}
+            {total > 0 && payChannels.length > 0 && (
+              <div role="group" aria-label="จ่ายวิธีอื่น" className="flex flex-wrap gap-2">
+                {payChannels.map((channel, i) => <Button key={channel.name} variant="outline" className="h-auto! min-h-control flex-1 py-1.5 whitespace-normal! wrap-anywhere" shortcut={i < 9 ? `Alt+${i + 1}` : undefined} busy={!!busy} onClick={() => payBy(channel)}>{channel.name}</Button>)}
+              </div>
+            )}
+            {typed.length > 0 && <p className="text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
             <p role="status" className="flex min-h-13 items-end justify-between gap-3">
-              {'wrong' in read ? <span className="text-lg font-semibold">{read.wrong}</span> : <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(read.tendered - total)}</span></>}
+              {wrong ? <span className="text-lg font-semibold">{wrong}</span> : cash ? <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(tendered - cash.cashSatang)}</span></> : <span>ครบยอดแล้ว ไม่มีเงินสด</span>}
             </p>
           </div>
           <DialogFooter>
@@ -83,10 +156,11 @@ const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf
 
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
 export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
-  const isRested = useRested()
+  const { isRested } = useRested()
   const described = useId()
   const { no, content: { total, lines } } = bill
   const { tendered, change } = moneyOf(bill)
+  const { others, hasCash, rounding } = waysOf(bill)
   /** When a letter or a digit last came. The page to sell on, which keeps slow scanners away, may not be shown yet. */
   const stray = useRef(-Infinity)
   function onKeyDown(event: KeyboardEvent) {
@@ -102,16 +176,20 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onS
         <DialogHeader><DialogTitle className="text-lg font-semibold">{titles[how]}</DialogTitle></DialogHeader>
         <div id={described} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
           {isRefused && <NotInBill />}
-          {how === 'again' && <Notice kind="warn" title="ไม่ได้ขายซ้ำ">เงินที่รับและเงินทอนข้างล่างเป็นของครั้งแรก ดูว่าลูกค้าจ่ายแล้วหรือยัง</Notice>}
+          {how === 'again' && <Notice kind="warn" title="ไม่ได้ขายซ้ำ">บิลที่เก็บจริงจ่ายตามข้างล่าง ซึ่งเป็นของครั้งแรก ไม่ใช่ที่กดครั้งนี้ ดูว่าลูกค้าจ่ายแล้วหรือยัง</Notice>}
           {how === 'left' && <Notice kind="warn" title="หน้าขายปิดไปก่อนบอกผล">ไม่ต้องขายของข้างล่างซ้ำ ดูว่ารับเงินและทอนเงินแล้วหรือยัง</Notice>}
           {how === 'otherwise' && <Notice kind="block" title="อย่าเพิ่งรับเงินของในตะกร้า">ข้างล่างเป็นบิลเดิมที่ขายไปแล้ว กลับไปเอาของที่อยู่ในบิลเดิมออกจากตะกร้า แล้วรับเงินส่วนที่เหลือเป็นบิลใหม่</Notice>}
           {isMore && <Notice kind="warn" title="ของที่ใส่เพิ่มหลังกดรับเงินไม่อยู่ในบิลนี้">เทียบกับรายการข้างล่าง แล้วใส่ของที่ขาดในบิลถัดไป</Notice>}
           {isLess && <Notice kind="warn" title="ของที่ลดหรือเอาออกหลังกดรับเงินขายไปในบิลนี้แล้ว">เทียบกับรายการข้างล่าง ยอดและเงินทอนเป็นของทั้งบิลนี้</Notice>}
-          <dl className="grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right">
+          <dl className={rows}>
             <dt>เลขบิล</dt><dd className="font-semibold">{no}</dd>
             <dt>ยอด</dt><dd>{bahtOf(total)}</dd>
-            <dt>รับเงินสด</dt><dd>{knownBaht(tendered)}</dd>
-            <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{knownBaht(change)}</dd>
+            {rounding !== 0 && <Rounded satang={rounding} />}
+            {others.map(({ channel, amount, reference }, i) => <Fragment key={i}><dt className="wrap-anywhere">{channel}</dt><dd className="wrap-anywhere">{knownBaht(amount)}{reference && <span className="block text-sm text-muted-foreground">อ้างอิง {reference}</span>}</dd></Fragment>)}
+            {hasCash && <>
+              <dt>รับเงินสด</dt><dd>{knownBaht(tendered)}</dd>
+              <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{knownBaht(change)}</dd>
+            </>}
           </dl>
           {(how === 'otherwise' || how === 'left' || isMore || isLess) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>
