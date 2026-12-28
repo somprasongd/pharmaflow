@@ -11,8 +11,11 @@ import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from
 // takes the bill. Times are milliseconds since 1970, and null is not known. A field that is not here is left out, so a cost that
 // is sent all the same is never kept.
 
-/** The number of this form goes up whenever something in it is new or means something else. What was kept in another one is not used. */
-export const formKey = 'set 2'
+/** From which version of the store on (store.ts) each form is kept. What was kept in another one is not used. Whenever something in it is
+ *  new or means something else it gets the next number, and the store one more version too. So a page with an older form lets go of the
+ *  store, and two that are open at once never take the set away from each other. */
+export const forms = { 'set 1': 1, 'set 2': 3 } as const
+export const formKey = 'set 2' satisfies keyof typeof forms
 export interface Till { shopId: number; deviceId: number }
 /** Null: it does not say which. */
 export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.shopId, 1) && isWhole(x.deviceId, 1) ? { shopId: x.shopId, deviceId: x.deviceId } : null)
@@ -51,8 +54,9 @@ export interface SaleSet extends SetInfo {
   /** Only in what a page holds (sale-pull.ts), as it comes and is kept apart. Null or missing: no drug can be checked. */
   drugs?: Drugs | null
 }
-/** Only what is new or not the same any more since the position from. The settings are always all there. */
-export interface SaleChange extends SaleSet { from: number; goneProducts: readonly number[]; goneLots: readonly number[] }
+/** What is not as in the set that the server was told of (POST /api/sale-set/changes). lots: all of those products, and what is here of them or
+ *  of goneProducts goes. The settings are always all there. The counts are those of the whole set. */
+export interface SaleChange extends SetInfo { products: readonly ProductInShop[]; lots: readonly LotInShop[]; goneProducts: readonly number[]; productCount: number; lotCount: number }
 
 /** Has numbers and the name of the product, and never what was there instead. where: such as .units.0.prices.1.satang. not_all: it is
  *  not as many as the server said. */
@@ -103,9 +107,7 @@ export function readSet(x: unknown): Checked<SaleSet> {
 }
 /** What GET /api/sale-set sent, as it came. A set that lost something on the way is not taken for all of it. */
 export function readSent(x: unknown): Checked<SaleSet> {
-  let checked: Checked<SaleSet>
-  // Lists in lists without an end are too much for it.
-  try { checked = readSet(timed(x)) } catch { return { data: null, wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] } }
+  const checked = readable(() => readSet(timed(x)))
   if (!checked.data) return checked
   const { productCount, lotCount } = x as Record<string, unknown>
   const wrong: Wrong[] = []
@@ -113,11 +115,16 @@ export function readSent(x: unknown): Checked<SaleSet> {
   if (lotCount !== checked.data.lots.length) wrong.push({ what: 'set', id: null, name: null, because: 'not_all', where: '.lotCount' })
   return wrong.length ? { data: null, wrong } : checked
 }
-/** Whether it fits what is kept is only known together with that. */
+/** What POST /api/sale-set/changes sent, as it came. Whether it fits what is kept is only known together with that. */
 export const readChange = (x: unknown): Checked<SaleChange> =>
-  readAll(x, fields({ ...info, products: anything, lots: anything, from: position, goneProducts: list(id), goneLots: list(id) }))
+  readable(() => readAll(timed(x), fields({ ...info, products: anything, lots: anything, goneProducts: list(id), productCount: count, lotCount: count })))
 
-function readAll<T extends { products: unknown[]; lots: unknown[]; goneProducts?: number[]; goneLots?: number[] }>(x: unknown, read: Read<T>) {
+/** Lists in lists without an end are too much for it. */
+function readable<T>(read: () => Checked<T>): Checked<T> {
+  try { return read() } catch { return { data: null, wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] } }
+}
+
+function readAll<T extends { products: unknown[]; lots: unknown[]; goneProducts?: number[] }>(x: unknown, read: Read<T>) {
   const wrong: Wrong[] = []
   const take = <Each>(what: Wrong['what'], each: unknown, readOne: Read<Each>): Each[] => {
     try { return [readOne(each)] } catch (e) {
@@ -131,7 +138,7 @@ function readAll<T extends { products: unknown[]; lots: unknown[]; goneProducts?
   if (!all) return { data: null, wrong }
   const products = all.products.flatMap((each) => take('product', each, product))
   const lots = all.lots.flatMap((each) => take('lot', each, lot))
-  wrong.push(...twice('product', [...products, ...(all.goneProducts ?? []).map((gone) => ({ id: gone }))]), ...twice('lot', [...lots, ...(all.goneLots ?? []).map((gone) => ({ id: gone }))]))
+  wrong.push(...twice('product', [...products, ...(all.goneProducts ?? []).map((gone) => ({ id: gone }))]), ...twice('lot', lots))
   return wrong.length ? { data: null, wrong } : { data: { ...all, products, lots }, wrong: null }
 }
 
