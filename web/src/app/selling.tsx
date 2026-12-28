@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
-import { TillPage } from '@/features/sale/till-page'
+import { TillPage, type Day } from '@/features/sale/till-page'
 import { ceilingOf } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
 import { Notice } from '@/ui/notice'
 
 // The page to sell on, for whoever the server says is here (test/scenarios/PAY-01.md, from S14 on).
 
-/** bills and names are made above the lock. names: of those who had the page open since the program was loaded, for a bill that somebody else began. */
-export interface Selling { me: Me; bills: OpenBills; names: Map<number, string> }
+/** bills, day and names are made above the lock. names: of those who had the page open since the program was loaded, for a bill that somebody else began. */
+export interface Selling { me: Me; bills: OpenBills; day?: Day; names: Map<number, string> }
 
 /** What GET /api/me says of this person. Of anybody else, a duty or a shift it says nothing, so nothing is known of those. */
 export function sellerOf({ id, roles, rights }: Pick<Me, 'id' | 'roles' | 'rights'>) {
@@ -19,11 +19,11 @@ export function sellerOf({ id, roles, rights }: Pick<Me, 'id' | 'roles' | 'right
   }
 }
 
-export function SellPage({ me, bills, names }: Selling) {
+export function SellPage({ me, bills, day, names }: Selling) {
   const { person, staff } = useMemo(() => sellerOf(me), [me])
   const { id, name } = me
   useEffect(() => { names.set(id, name) }, [names, id, name])
-  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} staffName={(its) => (its === id ? name : (names.get(its) ?? null))} bills={bills} />
+  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} staffName={(its) => (its === id ? name : (names.get(its) ?? null))} bills={bills} {...(day && { day })} />
 }
 
 const words = {
