@@ -2,16 +2,19 @@ package org
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
@@ -212,15 +215,105 @@ func TestPINsOfAPause(t *testing.T) {
 	if n := rows(t, owner, "select count(*)::text from org.pin_attempt where staff_id = 5"); n != "5" {
 		t.Errorf("OFF-01/S201 a PIN of the pause was counted: %s", n)
 	}
-	people, err := revoke(t, s, token, till.Device, "owner-1")
-	if err != nil {
+	if _, err := revoke(t, s, token, till.Device, "owner-1"); err != nil {
 		t.Fatal(err)
-	}
-	if names := fmt.Sprint(people); len(people) != 2 || !strings.Contains(names, "{3 ") || !strings.Contains(names, "{5 ") {
-		t.Errorf("OFF-01/S202 who changes the PIN: %s", names)
 	}
 	if _, err := s.takeEvents(t.Context(), till, []string{lockAt3}); said(err) != "device_revoked" {
 		t.Errorf("OFF-01/S192 revoked after the guard: %v", err)
+	}
+}
+
+// Everybody is there for one reason only, so that each reason is needed.
+func TestWhoChangesThePIN(t *testing.T) {
+	s, owner, at, token := tills(t)
+	const right, wrong, old, unknown, left, pausedRight, pausedWrong, pausedOld, pausedUnknown, collided, broken, foreign, nobody = 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 99
+	exec(t, owner, `insert into org.staff (id, organization_id, name) overriding system value select n, 1, 'สมมติ ' || n from generate_series(20, 31) n;
+		insert into org.staff_shop (shop_id, staff_id, role) select case n when 31 then 3 else 1 end, n, 'assistant' from generate_series(20, 31) n;
+		update org.staff_shop set valid_until = '2020-01-01' where staff_id = 24`)
+	hasPIN(t, owner, goodPIN, right, wrong, old, unknown, left, pausedRight, pausedWrong, pausedOld, pausedUnknown, collided, broken, foreign)
+	hasPIN(t, owner, nextPIN, old, pausedOld)
+	exec(t, owner, "insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) select 1, staff, 1, 1, 'unlock', 'wrong' from unnest(array[25, 26, 27, 28, 31]) staff, generate_series(1, 5)")
+	key, till := offline(t, s, at[1]).Key, device(t, s, token)
+	lost := key
+	lost.Id = "00000000-0000-4000-8000-00000000dead"
+	one := func(key orgapi.PinKey, staff, seq int64, pin string) string {
+		return unlocked(t, key, till.Device, staff, seq, pin)
+	}
+	if got := sends(t, s, till, one(key, right, 1, goodPIN), one(key, wrong, 2, wrongPIN), one(key, old, 3, goodPIN), one(lost, unknown, 4, goodPIN), one(key, left, 5, goodPIN),
+		one(key, pausedRight, 6, goodPIN), one(key, pausedWrong, 7, wrongPIN), one(key, pausedOld, 8, goodPIN), one(lost, pausedUnknown, 9, goodPIN),
+		one(key, collided, 1, goodPIN), strings.Replace(one(key, broken, 10, goodPIN), `"series":"A",`, "", 1)); got != "ok enter_pin enter_pin cannot_check cannot_check later later later later kept kept" {
+		t.Errorf("OFF-01/S202 %s", got)
+	}
+	if got := sends(t, s, till, one(key, foreign, 11, goodPIN), one(key, nobody, 12, goodPIN), one(lost, foreign, 1, goodPIN)); got != "cannot_check cannot_check kept" || wrongOf(t, owner, foreign) != "5" {
+		t.Errorf("OFF-01/S204 somebody who never was in this shop, and nobody: %s", got)
+	}
+	who := func() string {
+		people, err := []orgdb.WhoUsedDeviceRow{}, error(nil)
+		if err := dbtest.Read(t, s.db, at[1], func(ctx context.Context, r db.Reader) error {
+			people, err = orgdb.New(r).WhoUsedDevice(ctx, till.Device)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ids := []int64{}
+		for _, p := range people {
+			ids = append(ids, p.ID)
+		}
+		slices.Sort(ids)
+		return fmt.Sprint(ids)
+	}
+	want := fmt.Sprint([]int64{right, unknown, left, pausedRight, pausedWrong, pausedOld, pausedUnknown, collided, broken})
+	if got := who(); got != want {
+		t.Errorf("OFF-01/S202 while some wait: %s, want %s", got, want)
+	}
+	later(t, owner, "6 minutes")
+	if err := s.CheckWaitingPINs(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(t, owner, "select string_agg(result, ' ' order by device_seq) from org.device_event where in_pause"); n != "right wrong old unknown" {
+		t.Fatalf("OFF-01/S202 the PINs of the pause: %s", n)
+	}
+	if got := who(); got != want {
+		t.Errorf("OFF-01/S202 after they were checked: %s, want %s", got, want)
+	}
+	if people, err := revoke(t, s, token, till.Device, "owner-1"); err != nil || len(people) != 9 {
+		t.Errorf("OFF-01/S202 the answer has %v, %v", people, err)
+	}
+}
+
+// A till that writes the PIN in another way than it should must not leave it here.
+func TestSealedPINIsNotKeptForPeople(t *testing.T) {
+	s, owner, at, token := tills(t)
+	key, till := offline(t, s, at[1]).Key, device(t, s, token)
+	good := strings.Replace(unlocked(t, key, till.Device, helper, 1, goodPIN), `"seq":1`, `"seq":0`, 1) // never an event, however it says the PIN
+	var e struct{ SealedPIN []byte }
+	if err := json.Unmarshal([]byte(good), &e); err != nil {
+		t.Fatal(err)
+	}
+	text := base64.StdEncoding.EncodeToString(e.SealedPIN)
+	numbers, object, chunks := "", "", []string{}
+	for i, b := range e.SealedPIN {
+		numbers += fmt.Sprintf(",%d", b)
+		object += fmt.Sprintf(`,"%d":%d`, i, b)
+	}
+	for part := range slices.Chunk([]byte(text), 20) {
+		chunks = append(chunks, string(part))
+	}
+	numbers = numbers[1:]
+	as := func(value string) string { return strings.Replace(good, `"`+text+`"`, value, 1) }
+	for name, sent := range map[string]string{"text": good, "numbers": as("[" + numbers + "]"), "object": as("{" + object[1:] + "}"), "hex": as(fmt.Sprintf(`"%x"`, e.SealedPIN)),
+		"pieces": as(`["` + strings.Join(chunks, `","`) + `"]`), "lines": as(`"` + strings.Join(chunks, `\n`) + `"`), "cut off": strings.TrimSuffix(as("["+numbers+"]"), "}"), "a PIN": as(`"` + goodPIN + `"`), "alone": numbers, "another name": strings.Replace(as("["+numbers+"]"), "sealedPin", "pin", 1)} {
+		exec(t, owner, "delete from org.device_event_other")
+		if got := sends(t, s, till, sent); got != "kept" {
+			t.Errorf("OFF-01/S194 OFF-01/S196 %s: %s", name, got)
+		}
+		body := rows(t, owner, "select convert_from(body, 'UTF8') from org.device_event_other")
+		if strings.Contains(body, chunks[1]) || strings.Contains(body, numbers[10:20]) || strings.Contains(body, object[20:30]) || strings.Contains(body, fmt.Sprintf("%x", e.SealedPIN[10:20])) || strings.Contains(body, goodPIN) {
+			t.Errorf("OFF-01/S194 OFF-01/S196 %s: a PIN is in %s", name, body)
+		}
+		if name != "alone" && (!strings.Contains(body, `"staffId":3`) || !strings.Contains(body, `"at":"2026-12-28T10:00:00+07:00"`)) {
+			t.Errorf("OFF-01/S196 %s: people do not see who and when: %s", name, body)
+		}
 	}
 }
 
@@ -233,7 +326,7 @@ func TestBrokenEvents(t *testing.T) {
 	exec(t, owner, `create function public.fail() returns trigger language plpgsql as $$ begin raise exception '% of %', new.result, new.staff_id; end $$;
 		create trigger fail before insert on org.device_event for each row when (new.device_seq = 66) execute function public.fail()`)
 	broken := []string{"", "{", "null", "[1]", strings.Replace(good(11), `"seq":11`, `"seq":0`, 1), strings.Replace(good(12), `"staffId":3`, `"staffId":"3"`, 1), strings.Replace(good(13), key.Id, "x", 1),
-		strings.Replace(good(14), `"unlock"`, `"open"`, 1), strings.Replace(good(15), `"sealedPin":"`, `"sealedPin":"AAAA`, 1), strings.Replace(lockAt3, "2026", "x", 1), strings.Replace(lockAt3, `"A"`, `"\u0000"`, 1)}
+		strings.Replace(good(14), `"unlock"`, `"open"`, 1), strings.Replace(good(15), `"sealedPin":"`, `"sealedPin":"AAAA`, 1), strings.Replace(lockAt3, "2026", "x", 1), strings.Replace(lockAt3, `"A"`, `"\u0000"`, 1), strings.Replace(lockAt3, `"series":"A",`, "", 1)}
 	all := append([]string{good(1)}, broken...)
 	all = append(all, good(2), strings.Repeat(" ", longestEvent)+lockAt3, good(66), good(3), "{", good(4))
 	want := "ok" + strings.Repeat(" kept", len(broken)) + " ok not_kept not_kept ok kept ok"

@@ -102,15 +102,16 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 }
 
 const addOtherEvent = `-- name: AddOtherEvent :one
-with new as (insert into org.device_event_other (why, content, body) select $1, $2, $3
-  where (select count(*) from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $4) < $5::integer
+with new as (insert into org.device_event_other (why, staff_id, content, body) select $1, nullif($2::bigint, 0), $3, $4
+  where (select count(*) from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $5) < $6::integer
   on conflict do nothing returning id)
 select (exists (select from new) or exists (select from org.device_event_other o
-  where o.shop_id = org.shop() and o.device_id = $4 and o.content = $2))::boolean as is_kept
+  where o.shop_id = org.shop() and o.device_id = $5 and o.content = $3))::boolean as is_kept
 `
 
 type AddOtherEventParams struct {
 	Why     string
+	Staff   int64
 	Content []byte
 	Body    []byte
 	Device  int64
@@ -121,6 +122,7 @@ type AddOtherEventParams struct {
 func (q *Queries) AddOtherEvent(ctx context.Context, arg AddOtherEventParams) (bool, error) {
 	row := q.db.QueryRow(ctx, addOtherEvent,
 		arg.Why,
+		arg.Staff,
 		arg.Content,
 		arg.Body,
 		arg.Device,
@@ -2368,7 +2370,9 @@ func (q *Queries) WaitingEvent(ctx context.Context, id int64) (WaitingEventRow, 
 const whoUsedDevice = `-- name: WhoUsedDevice :many
 select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
   where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = $1 and a.result = 'right')
-  or exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.staff_id = s.id and e.result in ('right', 'unknown', 'waiting')))
+  or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $1 and o.staff_id = s.id)))
 order by s.name, s.id
 `
 
@@ -2378,6 +2382,8 @@ type WhoUsedDeviceRow struct {
 }
 
 // Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
+// org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
+// or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
 func (q *Queries) WhoUsedDevice(ctx context.Context, device int64) ([]WhoUsedDeviceRow, error) {
 	rows, err := q.db.Query(ctx, whoUsedDevice, device)
 	if err != nil {

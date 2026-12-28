@@ -34,7 +34,8 @@ create table org.device_event_other (
   device_id  bigint not null default nullif(current_setting('pf.device_id', true), '')::bigint,
   why        text not null check (why in ('unreadable', 'other_content')), -- other_content: the device used its event_id or device_seq for something else
   content    bytea not null check (octet_length(content) = 32),
-  body       bytea not null,
+  staff_id   bigint, -- as the device said, like in org.device_event
+  body       bytea not null, -- the fields that an event has, but not the PIN
   created_at timestamptz not null default now(),
   primary key (shop_id, id),
   foreign key (shop_id, device_id) references org.device,
@@ -62,7 +63,7 @@ create policy see on org.device_event_other for select using (shop_id = any ((se
 create policy add on org.device_event_other for insert with check (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]));
 grant select, insert (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at),
   update (result, pin_key_id, sealed_pin, checked_at) on org.device_event to pharmaflow_app;
-grant select, insert (why, content, body) on org.device_event_other to pharmaflow_app;
+grant select, insert (why, staff_id, content, body) on org.device_event_other to pharmaflow_app;
 
 -- The PINs that wait, of every shop, for the job that checks them. Only which ones.
 create function org.pins_waiting() returns table (shop_id bigint, id bigint, device_id bigint, staff_id bigint)

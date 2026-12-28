@@ -307,7 +307,7 @@ type DeviceEventResults struct {
 
 // DeviceEvents defines model for DeviceEvents.
 type DeviceEvents struct {
-	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none. seq: device_seq, which counts within the series together with the bills. kind: unlock or lock. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock or lock. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does
 	Events []string `json:"events"`
 }
 

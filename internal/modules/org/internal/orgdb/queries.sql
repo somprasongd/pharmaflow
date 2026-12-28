@@ -163,9 +163,13 @@ where shop_id = org.shop() and id = sqlc.arg(device);
 
 -- name: WhoUsedDevice :many
 -- Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
+-- org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
+-- or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
 select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
   where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right')
-  or exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.staff_id = s.id and e.result in ('right', 'unknown', 'waiting')))
+  or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device) and o.staff_id = s.id)))
 order by s.name, s.id;
 
 -- name: AddSession :exec
@@ -299,7 +303,7 @@ values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(
 
 -- name: AddOtherEvent :one
 -- Whether it is there, also from before. Not when the device has as many as most.
-with new as (insert into org.device_event_other (why, content, body) select sqlc.arg(why), sqlc.arg(content), sqlc.arg(body)
+with new as (insert into org.device_event_other (why, staff_id, content, body) select sqlc.arg(why), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), sqlc.arg(body)
   where (select count(*) from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device)) < sqlc.arg(most)::integer
   on conflict do nothing returning id)
 select (exists (select from new) or exists (select from org.device_event_other o

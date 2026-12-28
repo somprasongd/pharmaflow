@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -50,7 +51,8 @@ type deviceEvent struct {
 
 var (
 	seriesForm = regexp.MustCompile(`^[0-9A-Za-z]{1,20}$`)
-	longRun    = regexp.MustCompile(`[0-9A-Za-z+/=_\\-]{60,}`) // a sealed PIN, and nothing else that a device says
+	// What people see of a text that is no event: only these, and each too short for a sealed PIN, in whatever way that was written.
+	knownField = regexp.MustCompile(`(?i)"(?:eventId|series|seq|kind|at|staffId|keyId)"\s*:\s*(?:"(?:[^"\\]|\\.){0,40}"|-?\d{1,19}|null)`)
 )
 
 // whole reports whether e says everything that an event of its kind has.
@@ -86,7 +88,7 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 	if len(text) > longestEvent {
 		return orgapi.NotKept, nil
 	}
-	var e deviceEvent
+	e := deviceEvent{Series: new("")} // which is wrong, and stays when the text does not say a series. A null takes it away
 	isRead := json.Unmarshal([]byte(text), &e) == nil && e.whole()
 	free, err := s.inside.take(ctx)
 	if err != nil {
@@ -137,9 +139,14 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 	return out, err
 }
 
-// checkEvent looks at the PIN of an unlock, or lets it wait while its person is paused. After LockPeople with that person, so of PINs that
+// checkEvent looks at the PIN of an unlock, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
+// device hears that they are paused. After LockPeople with that person, so of PINs that
 // arrive together each one sees the count that the one before it left.
 func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row *orgdb.AddEventParams) error {
+	if has, err := orgdb.New(tx).HasPin(ctx, e.StaffID); err != nil || !has {
+		row.Result = string(PINUnknown)
+		return err
+	}
 	paused, err := pausedPIN(ctx, tx, e.StaffID)
 	if err != nil {
 		return err
@@ -204,9 +211,12 @@ func heard(kind string, is PINResult, inPause bool) orgapi.DeviceEventResult {
 }
 
 // keepOther keeps for people what is no event, or not the one that the device sent first. A PIN in it is not looked at, and not kept.
+// But whose it was: they typed it on this device.
 func keepOther(ctx context.Context, tx *db.Tx, why, text string) (orgapi.DeviceEventResult, error) {
-	isKept, err := orgdb.New(tx).AddOtherEvent(ctx, orgdb.AddOtherEventParams{Device: tx.Actor().Device, Why: why, Content: digest(text),
-		Body: []byte(longRun.ReplaceAllString(text, "...")), Most: mostOther})
+	body := "{" + strings.Join(knownField.FindAllString(text, -1), ",") + "}"
+	var e deviceEvent
+	_ = json.Unmarshal([]byte(body), &e) // what is wrong in it leaves the rest
+	isKept, err := orgdb.New(tx).AddOtherEvent(ctx, orgdb.AddOtherEventParams{Device: tx.Actor().Device, Why: why, Staff: e.StaffID, Content: digest(text), Body: []byte(body), Most: mostOther})
 	if err != nil || !isKept {
 		return orgapi.NotKept, err
 	}
