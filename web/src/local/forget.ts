@@ -18,9 +18,13 @@ export function readMark(text: string): Mark {
   try { const { gone, but } = JSON.parse(text) as Record<string, unknown>; return { gone: tillIn(gone), but: tillIn(but) } } catch { return all }
 }
 
+/** As owed, when the browser keeps nothing. Of the page. */
+let unkept: string | null = null
 /** For what is read by itself: this is still here, and has to go. */
 export function hasToGo(its: Till) {
-  try { const text = localStorage.getItem(owed); return text !== null && goesWith(readMark(text), its) } catch { return false }
+  let text = unkept
+  try { text = localStorage.getItem(owed) ?? unkept } catch { /* Then only this page knows. */ }
+  return text !== null && goesWith(readMark(text), its)
 }
 
 const hearers = new Set<(mark: Mark) => void>()
@@ -50,14 +54,14 @@ export function forgetter(store: Pick<ReturnType<typeof saleStore>, 'belongTo'>,
       // Two that differ: nobody knows any more whose it is.
       const text = (marked() ?? asText) === asText ? asText : JSON.stringify(all)
       // Not both: another tab may be done with it, and this one would not know.
-      try { localStorage.setItem(owed, text); mine = null } catch { mine = text }
+      try { localStorage.setItem(owed, text); mine = null } catch { mine = unkept = text }
       onMark()
       const { gone, but } = readMark(text)
       for (const hear of hearers) hear({ gone, but })
       // Another tab may be done with it before this one has its turn, and have a new set since.
       const done = await store.belongTo(but, gone ?? undefined, { isOwed: () => marked() === text })
       if (done.is !== 'failed') {
-        mine = null
+        mine = unkept = null
         // Not what another tab marked since.
         try { if (localStorage.getItem(owed) === text) localStorage.removeItem(owed) } catch { /* See above. */ }
       }
