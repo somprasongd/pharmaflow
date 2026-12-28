@@ -1,6 +1,8 @@
 import { isPharmacistHere, wholeOf, whyLost, type Approval, type Finding, type Lost, type Seal } from '@pharmaflow/rules'
+import { approvedText, type Proof, type Proven, type ToApprove } from './approval'
 import type { Around, Cart } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
+import type { TriedToApprove } from './unlock-store'
 
 // Somebody confirms a bill with a PIN before payment (test/scenarios/POS-02.md, from S69 on). What an approval is for has
 // the answers about health in it (seal.ts), so it stays in memory: it is never kept on the device and never in a log.
@@ -8,6 +10,11 @@ import { checkCart, type CheckedCart } from './cart-check'
 /** paused: after too many wrong ones. cannot: nobody knows whether it is right. Only right counts. */
 export type PinAnswer = 'right' | 'wrong' | 'cannot' | { pausedSeconds: number }
 export type CheckPin = (staffId: number, pin: string, signal: AbortSignal) => Promise<PinAnswer>
+/** What a screen may say of it. now: by the clock that until goes by. */
+export function answerOf(its: TriedToApprove, now = Date.now()): PinAnswer {
+  if (its.is === 'paused') return { pausedSeconds: Math.max(1, Math.ceil((its.until - now) / 1000)) }
+  return its.is === 'approved' ? 'right' : its.is === 'wrong' ? 'wrong' : 'cannot'
+}
 
 /** All of a result that is shown or acted on, and what is in the drugs. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
 export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate }: CheckedCart) => JSON.stringify([seal?.whole, seal?.drugs, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate])
@@ -73,10 +80,17 @@ export function approversOf(cart: Cart, around: Around, was: CheckedCart, approv
   })
 }
 
-export interface Approved { refused: 'changed' | 'not_allowed' | 'no_reason' | null; goesOnDuty: boolean; approval: Approval | null }
+export interface Approved { refused: 'changed' | 'not_allowed' | 'no_reason' | null; goesOnDuty: boolean; approval: Proven | null }
 
-/** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. reason: gate 6 needs one. */
-export function approveAs(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = [], reason = ''): Approved {
+/** Before the PIN of this person: what it is sealed for. shown: as in approveAs. Null: it approves nothing, as when somebody only goes on duty with it. */
+export function toApprove(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = []): ToApprove | null {
+  const gates = tryAs(cart, around, staffId, shown, approvals, 'any').approval?.gates ?? []
+  return gates.length ? { content: approvedText(shown, staffId, gates), at: around.at } : null
+}
+
+/** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. reason: gate 6 needs one. proof: of the PIN,
+ *  which counts only for the very bill that it was sealed for. */
+export function approveAs(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = [], reason = '', proof?: Proof): Approved {
   const now = checkCart(cart, around, approvals)
   const refuse = (refused: Approved['refused']) => ({ refused, goesOnDuty: false, approval: null })
   if (contentOf(now) !== contentOf(shown)) return refuse('changed')
@@ -84,7 +98,8 @@ export function approveAs(cart: Cart, around: Around, staffId: number, shown: Ch
   if (!its) return refuse('not_allowed')
   if (waiting(its.confirms, 6).length && !isReason(reason)) return refuse('no_reason')
   const { goesOnDuty, approval } = tryAs(cart, around, staffId, now, approvals, reason.trim())
-  return { refused: null, goesOnDuty, approval }
+  if (!proof) return { refused: null, goesOnDuty, approval }
+  return approval && approvedText(now, staffId, approval.gates) === proof.content ? { refused: null, goesOnDuty, approval: { ...approval, proof } } : refuse('changed')
 }
 
 /** Why the last approval of each does not hold any more. The two are lost one without the other. null: it was not lost. unsure: it does not count, and
@@ -93,7 +108,7 @@ export interface Losses { drugs: Lost | 'unsure' | null; discount: Lost | 'unsur
 export const noLosses: Losses = { drugs: null, discount: null }
 
 /** The approvals without the gates that they do not hold for any more. The same ones, when that is none. */
-export function stillHeld(approvals: readonly Approval[], now: Seal | null, before: Losses): { approvals: readonly Approval[]; lost: Losses } {
+export function stillHeld(approvals: readonly Proven[], now: Seal | null, before: Losses): { approvals: readonly Proven[]; lost: Losses } {
   const gone = approvals.flatMap(({ seal, gates }) => gates.flatMap((gate) => { const why = whyLost(seal, now, gate); return why ? [{ why, isDiscount: gate === 15 }] : [] }))
   if (!gone.length) return { approvals, lost: before }
   const held = approvals.map((a) => ({ ...a, gates: a.gates.filter((gate) => whyLost(a.seal, now, gate) === null) })).filter((a) => a.gates.length)

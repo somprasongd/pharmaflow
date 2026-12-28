@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { rulesVersion } from '@pharmaflow/rules'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
+import { mostApprovals, toSend, type Proven } from './approval'
+import { approveAs, toApprove } from './approve'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
@@ -387,7 +390,7 @@ test('OFF-01/S95 a bill is just as the one that the server takes, with no reason
   const page = await ready()
   const it = await ready2pay(page, 1, whole)
   const is = await page.bills.sell({ ...it, tendered: 2000 })
-  const want = { ...file.bill, rulesVersion, soldAt: '2026-12-01T10:15:00.000+07:00' } // the server has no other with this name
+  const want = { ...file.bill, rulesVersion, soldAt: '2026-12-01T10:15:00.000+07:00', approvals: [] } // the server has no other with this name
   expect(is).toMatchObject({ is: 'sold', bill: { id: uuid(1), ...here } })
   expect((await list(page)).bills[0]!.content).toEqual(want)
 })
@@ -425,15 +428,51 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   // No drug can be sold yet, so what an approval has of one is put in.
   const seal = { ...it.checked.checked.seal!, drugs: { 'ยาในการยืนยันสมมติ': 1 }, warnings: ['คำเตือนในการยืนยันสมมติ'] }
   const checked: CheckedCart = { ...it.checked, checked: { ...it.checked.checked, seal }, costs: [{ costSatang: 777, profitSatang: 1 }] }
-  expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
+  const approvals: Proven[] = [{ seal: it.checked.checked.seal!, staffId: 1, gates: [15], reason: 'แพ้สมมติ', proof: { event: uuid(2), content: toApprove(it.checked.cart, it.around, 1, checkCart(it.checked.cart, it.around))!.content } }]
+  expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set, approvals }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
-  expect(names(content)).toEqual(names(file.bill))
+  expect(names(content)).toEqual(names({ ...file.bill, approvals: file.approvals }))
+  expect(names(JSON.parse(content.approvals![0]!.content))).toEqual(names(JSON.parse(file.approvals[0]!.content)))
   expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: placeOf(1), no: no(1), epoch: 'a', soldWith: { epoch: 'a', at: noon }, state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
   const parts = Object.values(seal).flatMap((part) => (typeof part === 'string' ? [part] : Array.isArray(part) ? part : Object.keys(part ?? {}))).filter((part) => part.length > 4)
   expect(parts).toEqual(expect.arrayContaining([seal.whole, seal.answers, 'ยาในการยืนยันสมมติ', 'คำเตือนในการยืนยันสมมติ']))
   for (const part of parts) expect(all).not.toContain(JSON.stringify(part).slice(1, -1))
+})
+
+/** The bill of the example, and what its seller approves in it. */
+async function approvedBill(page: Page) {
+  const it = await ready2pay(page, 1, whole)
+  const { cart } = it.checked
+  const shown = checkCart(cart, it.around)
+  const its = toApprove(cart, it.around, 1, shown)!
+  const { approval, refused } = approveAs(cart, it.around, 1, shown, [], '', { event: uuid(2), content: its.content })
+  expect(refused).toBeNull()
+  return { it: { ...it, tendered: 2000 }, its, approval: approval! }
+}
+test('OFF-01/S282 OFF-01/S284 what is approved is the text that the server has as its example, and the bill has that very text', async () => {
+  const page = await ready()
+  const { it, its, approval } = await approvedBill(page)
+  expect(its).toEqual({ content: file.approvals[0]!.content, at: noon })
+  expect(await page.bills.sell({ ...it, approvals: [approval] })).toMatchObject({ is: 'sold', bill: { content: { approvals: file.approvals } } })
+  expect((await list(page)).bills[0]!.content.approvals).toEqual(file.approvals)
+})
+test('OFF-01/S284 an approval that is lost by the time of the payment is not in the bill, nor one without a PIN', async () => {
+  const page = await ready()
+  const { it, approval } = await approvedBill(page)
+  const { proof: _, ...bare } = approval
+  const lost = { ...approval, seal: { ...approval.seal, money: 'another' } }
+  expect(await page.bills.sell({ ...it, approvals: [lost, bare] })).toMatchObject({ is: 'sold', bill: { content: { approvals: [] } } })
+})
+test('OFF-01/S285 with more approvals than the server reads the last ones go, and the bill is sold', async () => {
+  const page = await ready()
+  const { it, approval } = await approvedBill(page)
+  const approvals = Array.from({ length: mostApprovals + 2 }, (_, i) => ({ ...approval, proof: { ...approval.proof!, event: uuid(i + 10) } }))
+  const is = await page.bills.sell({ ...it, approvals })
+  expect(is.is === 'sold' && is.bill.content.approvals!.map((a) => a.event)).toEqual(approvals.slice(2).map((a) => a.proof.event))
+  expect(toSend(approvals, null)).toEqual([])
+  expect(readFileSync(`${import.meta.dirname}/../../../internal/modules/sale/approvals.go`, 'utf8')).toMatch(new RegExp(`mostApprovals\\s+= ${mostApprovals}\\b`))
 })
 
 test('OFF-01/S97 what was sold stays off the lots until a set that was asked for after the server had the bill', async () => {

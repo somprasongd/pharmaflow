@@ -1,0 +1,40 @@
+import { whyLost, type Approval, type Seal } from '@pharmaflow/rules'
+import type { CheckedCart } from './cart-check'
+
+// What people approved with their PIN, as the server compares it with the bill (test/scenarios/OFF-01.md, from S279 on, and BIL-01.md, from S170 on).
+// internal/modules/sale/approvals.go reads it, and test/cases/sent-bill.json holds both to the same. Bills are never deleted there, so no
+// answer, name, warning or reason may get in here (ADR 0039).
+
+/** event: the event_id of the PIN. content: the very text whose hash that is sealed for. It goes with the bill as it is. */
+export interface Proof { event: string; content: string }
+/** proof: missing when no PIN was looked at. Then the bill does not say it. */
+export interface Proven extends Approval { proof?: Proof }
+/** Before the PIN. at: the time by which the bill is sold, which the server compares the two by. */
+export interface ToApprove { content: string; at: number }
+/** In a bill. gates: those of content for which it still holds. */
+export interface SentApproval { event: string; staff: number; gates: number[]; content: string }
+
+/** The server reads no more of one bill. */
+export const mostApprovals = 10
+
+type Sold = Pick<CheckedCart, 'cart' | 'bill' | 'checked'>
+export const discountOf = ({ cart: { discount } }: Sold) =>
+  discount && { satang: 'satang' in discount.how ? discount.how.satang : null, share: 'share' in discount.how ? discount.how.share : null, by: discount.by }
+export const overrideOf = ({ cart, bill }: Sold, i: number) => {
+  const override = bill.lines[i]!.overrideSatang
+  return { override, overrideBy: override === null ? null : (cart.lines[i]!.given?.by ?? null) }
+}
+
+/** Each field is named here, and the server cannot read it with one more or one less. */
+export function approvedText(its: Sold, staffId: number, gates: readonly number[]) {
+  const { bill, checked } = its
+  const lines = bill.lines.map((l, i) => ({ product: l.productId, unit: l.unitId, factor: l.baseUnits, qty: l.quantity, ...overrideOf(its, i) }))
+  return JSON.stringify({ billEvent: bill.id, staff: staffId, gates, seller: bill.sellerId, lines, discount: discountOf(its), total: checked.priced?.totalSatang ?? null })
+}
+
+/** What the bill says, with this seal. The last ones when there are too many: a sale never waits for that. */
+export const toSend = (approvals: readonly Proven[], now: Seal | null): SentApproval[] =>
+  approvals.flatMap(({ seal, staffId, gates, proof }) => {
+    const held = gates.filter((gate) => whyLost(seal, now, gate) === null)
+    return proof && held.length ? [{ event: proof.event, staff: staffId, gates: held, content: proof.content }] : []
+  }).slice(-mostApprovals)

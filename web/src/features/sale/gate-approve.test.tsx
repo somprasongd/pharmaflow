@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { approveAs, approversOf, lossesNow, noLosses, openOf, stillHeld, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
+import { toSend } from '@/local/approval'
+import { approveAs, approversOf, lossesNow, noLosses, openOf, stillHeld, toApprove, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { addProduct, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { drugSet } from '@/local/drug-sample'
@@ -11,7 +12,8 @@ import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { discountsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { SalePage } from './sale-page'
-import type { SaleInput } from './use-sale'
+import { openBills } from '@/local/open-bill'
+import { useSale, type Sale, type SaleInput } from './use-sale'
 
 // Every name, price and PIN is made up. 1 helps, 2 owns the shop, 3 is the pharmacist in charge.
 const post = (more = {}) => ({ staffId: 3, type: 'in_charge' as const, startsOn: '2026-01-01', endsOn: null, notifiedOn: null, ...more })
@@ -129,6 +131,48 @@ test('POS-02/S72 what is not as it was seen is not confirmed, nor by who lost th
   for (const now of [byHelper({ lots: [] }), byHelper({ goods: [thing(1, {}, 12_000)] }), byHelper({ isShiftOpen: false }), byHelper({ today: '2028-01-01' })]) expect(approveAs(cart, now, 3, shown)).toEqual({ refused: 'changed', goesOnDuty: false, approval: null })
   expect(approveAs(setPrice(cart, around, 1, { price: 4_000 }).cart, around, 3, shown).refused).toBe('changed')
   for (const now of [byHelper({ staff: [] }), byHelper({ staff: around.staff.map((s) => ({ ...s, mayDispense: false, mayExceedDiscount: false })) })]) expect(approveAs(cart, now, 3, shown)).toEqual({ refused: 'not_allowed', goesOnDuty: false, approval: null })
+})
+/** As it goes with a PIN: what it is sealed for, and then what counts of it. */
+function proven(cart: Cart, around: Around, id: number) {
+  const shown = checkCart(cart, around)
+  const proof = { event: 'made-up', content: toApprove(cart, around, id, shown)!.content }
+  return { shown, proof, approval: approveAs(cart, around, id, shown, [], '', proof).approval! }
+}
+test('OFF-01/S283 a PIN for another bill, person or content approves nothing', () => {
+  const [around, cart] = [byHelper(), both(byHelper())]
+  const { shown, proof, approval } = proven(cart, around, 3)
+  expect(approval).toMatchObject({ staffId: 3, gates: [4, 15], proof })
+  expect(approveAs(setPrice(cart, around, 1, { price: 4_000 }).cart, around, 3, shown, [], '', proof).refused).toBe('changed')
+  const others = [{ ...cart, id: 'bill-2' }, setPrice(cart, around, 1, { price: 4_000 }).cart].map((its) => proven(its, around, 3).proof)
+  for (const other of [...others, proven(cart, around, 2).proof, { ...proof, content: '' }]) expect(approveAs(cart, around, 3, shown, [], '', other)).toEqual({ refused: 'changed', goesOnDuty: false, approval: null })
+  const own = shopWith({ person: 3, posts: [post()], onDuty: [] })
+  expect(toApprove(cartOf(own, [[2, 3]]), own, 3, checkCart(cartOf(own, [[2, 3]]), own)), 'it only puts them on duty').toBeNull()
+})
+test('OFF-01/S284 one PIN for a drug and a discount: when one of them is lost the bill names the other, with the same text', () => {
+  const around = byHelper({ onDuty: [3] })
+  const cart = both(around)
+  const { proof, approval } = proven(cart, around, 3)
+  const sent = (now: Cart) => toSend([approval], checkCart(now, around).checked.seal)
+  const its = { ...proof, staff: 3 }
+  expect(sent(cart)).toEqual([{ ...its, gates: [4, 15] }])
+  expect(sent(setPrice(cart, around, 1, { price: 4_000 }).cart)).toEqual([{ ...its, gates: [4] }])
+  expect(sent(addProduct(setPrice(cart, around, 1, { price: 4_000 }).cart, around, 2, 1, 1).cart)).toEqual([])
+})
+test('OFF-01/S284 the page to sell on gives what is approved to the payment, and nothing of it once it is lost', async () => {
+  let sale!: Sale
+  const [bills, set, shop] = [openBills(), withDrug(), { ...pharmacy, onDuty: [3] }]
+  function Page() { sale = useSale({ set, shop, person: people[0]!, clock, billId: 'bill-1', staffName, bills }); return null }
+  await mount(<Page />)
+  const price = (satang: number) => act(async () => sale.run('ราคา', (cart, around) => setPrice(cart, around, 2, { price: satang })))
+  const toPay = () => act(async () => sale.checkNow().approvals)
+  await act(async () => { for (const id of [10, 1]) sale.take({ is: 'code', code: codeOf(id), quantity: 1 }) })
+  await price(4_000)
+  const { result, around } = sale
+  const proof = { event: 'made-up', content: toApprove(result.cart, around, 3, result)!.content }
+  await act(async () => { expect(sale.approve(3, result, '', proof).refused).toBeNull() })
+  expect(await toPay()).toMatchObject([{ staffId: 3, gates: [4, 15], proof }])
+  await price(3_000)
+  expect(await toPay()).toMatchObject([{ staffId: 3, gates: [4], proof }])
 })
 
 // Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
