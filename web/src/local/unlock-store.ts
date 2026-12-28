@@ -1,7 +1,6 @@
 import type { OfflineUnlock } from '@/api/api.gen.schemas'
-import { codeOf } from './bill'
-import { inOrder } from './bill-store'
-import { elapsing, thaiDay } from './clock'
+import { codeOf, inOrder } from './bill'
+import { elapsing, thaiDay, thaiTime } from './clock'
 import { dropSeals, eventsOf, type EventRow } from './event'
 import { hasToGo } from './forget'
 import { newKey } from './new-key'
@@ -103,7 +102,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       if (!next) return { is: 'no_series' as const }
       if ('is' in next) return next
       const [series, seq] = [next.series, next.seq + 1]
-      const at = new Date(device() + 7 * 3_600_000).toISOString().replace('Z', '+07:00')
+      const at = thaiTime(device())
       const text = JSON.stringify({ eventId: id, series, seq, at, ...(await more(id, seq)) })
       const done = await inOne('rw', all, async () => {
         const is = await may()

@@ -1,5 +1,5 @@
 import { formKey, onDay, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
-import { contentOf, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
+import { contentOf, inOrder, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
 import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
@@ -7,6 +7,7 @@ import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type O
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
+import { addRow, join, noteGone, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -62,17 +63,17 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 
 const isPaid = ({ method, channel, amount, reference }: OtherPaid) => isOtherWay(method) && !!channel.trim() && isWhole(amount, 1) && (reference === null || reference.length <= longestReference)
 
-type Placed = Pick<KeptBill, 'series' | 'seq'>
-/** Whoever gets another series gets a later one. */
-const placeOf = ({ series }: Placed) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
-
 /** It keeps those, and people find them there. */
 export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
 
 /** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
 const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
 
-export const inOrder = (a: Placed, b: Placed) => placeOf(a) - placeOf(b) || a.seq - b.seq
+/** Nothing that is wrong with the shifts keeps the shop from selling: then the bill is kept without one, and the page says so (shift-store.ts). */
+async function withShift(keep: (isWithShift: boolean) => Promise<Sold>) {
+  const is = await keep(true)
+  return is.is === 'failed' && is.because === 'storage' ? keep(false) : is
+}
 
 export function billStore({ db, inOne, watch }: Store) {
   const [tables, origin] = [seriesTables(db), originTables(db)]
@@ -106,8 +107,8 @@ export function billStore({ db, inOne, watch }: Store) {
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
 
   return {
-    /** The number, the bill and what it takes of the lots, or nothing. */
-    sell: ({ set, code, around, checked, tendered, others = [] }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events')], async (): Promise<Sold> => {
+    /** The number, the bill and what it takes of the lots, or nothing. When no shift is open that is one more of these, and goes just before the bill. */
+    sell: ({ set, code, around, checked, tendered, others = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -115,7 +116,8 @@ export function billStore({ db, inOne, watch }: Store) {
       if (before && !isSame(before, set)) return refused('other_till')
       if (before) return isSameSale(before, checked) ? { is: 'sold', bill: before, isAgain: true } : { is: 'sold_otherwise', bill: before }
       const till = await rows.get('till')
-      if (!till || !isSame(till, set) || (await originOf(origin))?.isOut) return refused('other_till')
+      const from = await originOf(origin)
+      if (!till || !isSame(till, set) || from?.isOut) return refused('other_till')
       const given = await lastNumberOf(tables, set)
       if (!given) return refused('number_unknown')
       // Somebody signed in as another device, and its set did not come yet.
@@ -137,20 +139,29 @@ export function billStore({ db, inOne, watch }: Store) {
       const days = new Map(around.lots.map((l) => [l.id, l.expiresOn]))
       if (here.some((l) => l!.expiresOn !== days.get(l!.id))) return refused('data_changed')
 
-      const last = nextNumber(given, around.at)
+      const device = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
+      const shifts = isWithShift ? (await rowsOf(db, device)).rows : []
+      const open = openOf(shifts)
+      const next = { series: given.series, seq: given.seq + 1 }
+      const last = nextNumber(isWithShift && !open ? { ...given, ...next } : given, around.at)
       const no = numberOf(last)
       // The last number is damaged when something has this place or a later one, or a bill such a number. ':' comes after every digit.
       const [place, { series, period }] = [[set.shopId, set.deviceId], last]
       const later = bills.where('[shopId+deviceId+no]').between([...place, no], [...place, `RX-${period}-${series}-:`])
-      if ((await isGiven(db, set, last)) || (await later.count())) {
+      if ((await isGiven(db, set, next)) || (await later.count())) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks), took: its.took, sentAt: null }
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }) }
+      if (isWithShift) {
+        const shift = open ?? rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
+        if (!open) await addRow(db, shifts, shift)
+        await join(db, shift)
+      }
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
       return { is: 'sold', bill, isAgain: false }
-    }),
+    })),
 
     /** Of this till, in their order: those of a series after all of the one before. unreadable: the ids of those that nobody can read, of any till. They stay. */
     list: (who: Till) => inOne('r', [bills], async () => {
@@ -193,8 +204,8 @@ export function billStore({ db, inOne, watch }: Store) {
     }),
     /** Whether it may be sent once more, though the server has it. */
     isOurs: (bill: KeptBill) => inOne('r', ofQueue, async () => isBillOf(await whose(), bill)),
-    /** Whether the bills of this browser may go now. Null: it has none. */
-    isReady: () => inOne('r', ofQueue, async () => ((await bills.count()) ? (await whose()).mayGo : null)),
+    /** Whether the bills of this browser, and what happened to its shifts, may go now. Null: it has none. */
+    isReady: () => inOne('r', [...ofQueue, shiftsOf(db)], async () => ((await bills.count()) || (await shiftsOf(db).count()) ? (await whose()).mayGo : null)),
     /** Somebody was told of those that the server has and could not record. Those that are only here go on being told. */
     see: () => inOne('rw', [bills], () => bills.where('state').equals('stuck').filter(isOnServer).modify({ isSeen: true })),
     /** Somebody was told of those of another installation. */
@@ -219,7 +230,9 @@ export function billStore({ db, inOne, watch }: Store) {
       const [here, from, isSent] = [Date.now(), await originOf(origin), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
       if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
-      if (from && !from.isOut) await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).delete()
+      const gone = from && !from.isOut ? await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).toArray() : []
+      await noteGone(db, gone)
+      await bills.bulkDelete(gone.map((b) => b.id))
       return { is: 'marked' }
     }),
   }

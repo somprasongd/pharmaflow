@@ -15,6 +15,8 @@ const [first, end] = [Date.UTC(2000), Date.UTC(2400)]
 export const isTime = (x: unknown): x is number => isWhole(x, first, end - 1)
 /** Thailand has no summer time. */
 export const thaiDay = (at: number) => new Date(at + 7 * 3_600_000).toISOString().slice(0, 10)
+/** As the server takes a time. */
+export const thaiTime = (at: number) => new Date(at + 7 * 3_600_000).toISOString().replace('Z', '+07:00')
 
 function readKept(text: string | null): Kept | null {
   const kept: unknown = JSON.parse(text ?? 'null')

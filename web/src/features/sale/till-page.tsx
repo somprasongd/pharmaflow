@@ -12,6 +12,7 @@ import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
+import { watchShift, type ShiftSeen } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -48,6 +49,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   const { clock } = day
   const [held, setHeld] = useState(nothing)
   const [queue, setQueue] = useState<Queue>()
+  const [shift, setShift] = useState<ShiftSeen>()
   const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
   const seller = useRef<ReturnType<typeof billStore>>(undefined)
   const asker = useRef<() => void>(undefined)
@@ -62,13 +64,13 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
     asker.current = stop.again
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
-    const stopQueue = watchQueue(opened, setQueue)
+    const [stopQueue, stopShift] = [watchQueue(opened, setQueue), watchShift(opened, setShift)]
     let last: Promise<Sold> | undefined
     const store = billStore(opened)
     seller.current = { ...store, sell: (sale) => (last = store.sell(sale)) }
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
     return () => {
-      stop(); stopSeries(); stopQueue(); clearInterval(timer); clearTimeout(late)
+      stop(); stopSeries(); stopQueue(); stopShift(); clearInterval(timer); clearTimeout(late)
       // A bill that is being kept is finished first, also when the screen is locked now.
       if (last) void last.catch(() => {}).finally(() => opened.db.close())
       else opened.db.close()
@@ -77,7 +79,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   const sell = (sale: Omit<Sale, 'code'>) => seller.current!.sell({ ...sale, code: deviceCode })
   const find = (who: { shopId: number; deviceId: number }, id: string) => seller.current!.find(who, id)
   const again = useCallback(() => asker.current?.(), [])
-  return { held, queue, numbers, sell, find, clock, isHeard, isLate, look, again }
+  return { held, queue, shift, numbers, sell, find, clock, isHeard, isLate, look, again }
 }
 
 /** With something in the cart that is not kept on this device, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -147,7 +149,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
 function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
+  const { held, queue, shift, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   // Only once a bill is kept, or what waits in the cart would lose its number.
@@ -198,7 +200,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
       <p role="status" className="sr-only">{[...(away ? [away] : []), ...notes].map(({ title }) => title).join(' · ')}</p>
-      {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} at={set.serverTime} />}
+      {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} shift={shift} at={set.serverTime} />}
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
