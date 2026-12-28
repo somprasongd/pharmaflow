@@ -1,7 +1,7 @@
 // Tests of make ready. See test/scenarios/chores.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { copyTools } from './gate-repo.mjs'
@@ -169,6 +169,8 @@ test('chores/S24 the size while writing counts what is not committed, and nothin
   w.write('docs/a.md', add(500))
   w.write('docs/ยา.md', `${add(97)}x`)
   w.write('web/src/routes.gen.ts', add(2000))
+  w.write('docs/รูป.png', `\0${add(700)}`)
+  if (process.platform !== 'win32') symlinkSync(w.root, join(w.root, 'docs/link')) // needs an administrator there
   w.onMain({ 'docs/new.md': add(500) })
   w.git('fetch', '--quiet', 'origin')
   const before = w.git('status', '--porcelain')
@@ -181,6 +183,10 @@ test('chores/S24 the size while writing counts what is not committed, and nothin
   w.write('docs/b.md', add(202))
   assert.match(sizeSoFar(w.root), /^เพิ่ม 801 บรรทัด.*หยุดและแบ่ง/)
   assert.match(sizeSoFar(w.root, 'nowhere'), /^นับไม่ได้/)
+  w.git('add', '--all')
+  w.commit('all')
+  w.git('merge', '--quiet', '--no-commit', '--no-ff', 'origin/main')
+  assert.match(sizeSoFar(w.root), /^เพิ่ม 80\d บรรทัด/)
 })
 
 test('chores/S22 boxes that do not count are named, and nothing stops', async (t) => {

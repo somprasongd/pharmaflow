@@ -1,6 +1,6 @@
 // node tools/size.mjs: how many lines this job adds so far, also those that are not committed yet. It changes nothing.
 // Whoever writes runs it while there is still time to stop (docs/design/11-ai-sdlc.md section 2, test/scenarios/chores.md).
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isGenerated } from './impact.mjs'
@@ -17,8 +17,12 @@ export const addedSince = (root, before, ...to) => quietly(() => git(root, ['dif
 /** What to tell somebody who still writes. New files are read here, as git does not compare those before they are added. */
 export function sizeSoFar(root, main = 'origin/main') {
   const lines = quietly(() => {
-    const known = addedSince(root, git(root, ['merge-base', main, 'HEAD']).trim())
-    const fresh = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter((f) => f && !isMade(f)).map((f) => readFileSync(join(root, f), 'utf8'))
+    // While main is being merged in, what it brings is not of this job.
+    const taken = quietly(() => git(root, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).trim()) ?? 'HEAD'
+    const known = addedSince(root, git(root, ['merge-base', main, taken]).trim())
+    // As git does: a picture has no lines, and a link is not what it leads to.
+    const fresh = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
+      .filter((f) => f && !isMade(f) && lstatSync(join(root, f)).isFile()).map((f) => readFileSync(join(root, f), 'utf8')).filter((text) => !text.includes('\0'))
     return known === undefined ? undefined : fresh.reduce((sum, text) => sum + text.split('\n').length - (text.endsWith('\n') || !text ? 1 : 0), known)
   })
   if (lines === undefined) return `นับไม่ได้ ดูว่ามี ${main} หรือไม่`
@@ -27,4 +31,4 @@ export function sizeSoFar(root, main = 'origin/main') {
   return `เพิ่ม ${lines.toLocaleString('en')} บรรทัด รวมที่ยังไม่ commit ไม่นับไฟล์ที่สร้างอัตโนมัติ${what}`
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) console.log(sizeSoFar(here))
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '.')).href) console.log(sizeSoFar(here))
