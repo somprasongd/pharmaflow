@@ -16,6 +16,10 @@ export interface Seal {
   whole: string
   /** What it costs and which discounts it has. */
   money: string
+  /** The discounts that somebody has to approve. More of them come with a lower ceiling, at the same price. */
+  asked: string[]
+  /** The fields that these rules do not know, of the bill and of each line. */
+  strange: string
   /** What the approval of drugs needs to be just as it was, and that has no name of its own here. */
   rest: string
   answers: string
@@ -29,8 +33,8 @@ export interface Seal {
   warnings: string[]
 }
 
-/** Why an approval does not hold any more. more: of a drug that was there. other: a field that these rules do not know, or another bill. */
-export type Lost = 'price' | 'drug' | 'more' | 'warning' | 'answers' | 'who' | 'other'
+/** Why an approval does not hold any more. more: of a drug that was there. ceiling: a discount that nobody had to approve then. other: a field that these rules do not know, or another bill. */
+export type Lost = 'price' | 'ceiling' | 'drug' | 'more' | 'warning' | 'answers' | 'who' | 'other'
 
 // A field that is in none of these lists has to be as it was, or the approval is lost. Whoever adds one to a bill decides here.
 const ofBill = ['lines', 'sellerId', 'receiver', 'buyer', 'isForAnother', 'answers', 'inDate', 'isMember', 'discount', 'discountBy'] satisfies (keyof SaleBill)[]
@@ -56,7 +60,7 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   if (whole === null) return null
   const known = readable(facts.drugs)
   const drugs: Seal['drugs'] = {}
-  const strange: string[] = []
+  const ofPlain: string[] = []
   const lines = bill.lines.map((line) => {
     const { productId, unitId, product, quantity, baseUnits, overrideSatang, givenBy } = line
     const more = [without(line, ofLine), without(product, ofProduct)]
@@ -66,8 +70,8 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
       const its = String(written([productId, without(product, ['isForSale']), more, ingredients.map(({ id }) => id).toSorted((a, b) => a - b)]))
       const baseQuantity = isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN
       drugs[its] = (drugs[its] ?? 0) + baseQuantity
-    } else if (more.some((fields) => Object.keys(fields).length)) strange.push(String(written([productId, more])))
-    return [productId, unitId, quantity, baseUnits, overrideSatang, givenBy, more]
+    } else if (more.some((fields) => Object.keys(fields).length)) ofPlain.push(String(written([productId, more])))
+    return { chosen: [productId, unitId, quantity, baseUnits, overrideSatang, givenBy], more }
   })
   const rest = without(bill, ofBill)
   const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
@@ -75,7 +79,9 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
     return products.flatMap((productId) => (f.gaps ?? [null]).map((gap) => String(written([told, f.ingredient?.id, gap, productId]))))
   })
   return {
-    whole, drugs, warnings, money: String(written([rest, bill.isMember, bill.discount, bill.discountBy, lines, priced])), rest: String(written([rest, strange.toSorted()])),
+    whole, drugs, warnings, rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
+    // Who has to approve hangs on who sells, and is no price.
+    money: String(written([bill.isMember, bill.discount, bill.discountBy, lines.map(({ chosen }) => chosen), without(priced, ['ask'])])), asked: ('ask' in priced ? priced.ask : []).map((each) => String(written(each))),
     answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer),
   }
 }
@@ -83,7 +89,11 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
 /** Whether the approval of this gate still holds. null: it does. was is always what that person saw, so what was taken out may come back. */
 export function whyLost(was: Seal, now: Seal | null, gate: number): Lost | null {
   if (!isObject(was) || !now) return 'other'
-  if (gate === 15) return was.money === now.money ? null : 'price'
+  if (gate === 15) {
+    if (was.money !== now.money) return 'price'
+    if (was.strange !== now.strange) return 'other'
+    return now.asked.every((each) => was.asked.includes(each)) ? null : 'ceiling'
+  }
   if (was.rest !== now.rest) return 'other'
   if (was.answers !== now.answers) return 'answers'
   if (was.isForAnother !== now.isForAnother || (['receiver', 'buyer'] as const).some((who) => was[who] !== null && was[who] !== now[who])) return 'who'

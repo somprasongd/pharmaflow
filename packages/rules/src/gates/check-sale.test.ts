@@ -387,6 +387,13 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
     expect(after(sells([NaN]), sells([NaN])), 'an amount that nobody can read').toContain(4)
   })
 
+  test('POS-02/S48 POS-02/S106 who sells may have another ceiling, and only a discount that nobody had to approve is a new one', () => {
+    const two = of({ ...soap, overrideSatang: 9_500 }, { ...soap, productId: 3, overrideSatang: 8_000 })
+    const why = (then: number, now: number) => whyLost(checkSale(two, { ...facts, ceiling: then }).seal!, checkSale({ ...two, sellerId: elsewhere }, { ...facts, ceiling: now }).seal, 15)
+    expect([why(0, 0), why(0, 1_000), why(1_000, 0)]).toEqual([null, null, 'ceiling'])
+    const was = checkSale(two, facts).seal!
+    expect(whyLost(was, checkSale({ ...two, note: 1 } as SaleBill, facts).seal, 15), 'no price changed').toBe('other')
+  })
   test('POS-02/S106 the drugs and the discount are lost one without the other', () => {
     for (const b of [line({ overrideSatang: 8_999 }, 1), line({ quantity: 3 }, 1), of(...bill.lines, extra)]) expect(after(bill, b)).toEqual([15])
     for (const b of [{ ...bill, receiver: 'ผู้รับยาคนที่สองสมมติ' }, { ...bill, answers: nothingAsked }, line({ product: { ...drug!.product, legalClass: 'special' } })]) expect(after(bill, b)).toEqual([4])
@@ -409,6 +416,20 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
     expect([5, 10, 11, 15].map((quantity) => stops(of({ ...ten!, quantity }), both, now))).toEqual([[], [], [4], [4]])
     const left = { ...now, onDuty: [pharmacist] }
     expect([stops(of(five!), both, left), stops(of(ten!), both, left)]).toEqual([[], [4]])
+  })
+
+  test('POS-02/S72 no two bills look the same as a whole, whatever is changed', () => {
+    const another = {
+      id: { ...bill, id: 'bill-2' }, seller: { ...bill, sellerId: elsewhere }, receiver: { ...bill, receiver: 'ผู้รับยาคนที่สองสมมติ' }, 'no receiver': { ...bill, receiver: null }, buyer: { ...bill, buyer: 'ผู้ซื้อสมมติ' }, 'for another': { ...bill, isForAnother: true },
+      answers: { ...bill, answers: nothingAsked }, member: { ...bill, isMember: true }, discount: { ...bill, discount: { satang: 1 } }, 'by whom': { ...bill, discountBy: 3 }, 'in date': { ...bill, inDate: { by: assistant, on: today, items: [] } }, rules: { ...bill, rulesVersion: 5 },
+      quantity: line({ quantity: 10, picked: [{ ...drug!.picked![0]!, quantity: 10 }] }), unit: line({ baseUnits: 10, picked: null }), product: line({ productId: 2, cost: null }, 1), price: line({ overrideSatang: 8_999 }, 1), given: line({ givenBy: elsewhere }, 1), 'a line less': of(drug!),
+      order: of(...bill.lines.toReversed()), 'no lot picked': line({ picked: null }), 'day on the box': line({ newLotExpiresOn: '2026-12-31' }), class: line({ product: { ...drug!.product, legalClass: 'special' } }),
+      'unknown field': { ...bill, prescription: undefined }, 'in a line': line({ dose: 'x' }), 'in a product': line({ product: { ...drug!.product, note: NaN } }), 'price of the shop': line({ prices: [{ ...drug!.prices[0]!, satang: 10_001 }] }),
+    }
+    const wholes = Object.values(another).map((b) => checkSale(b as SaleBill, facts).seal!.whole)
+    expect(new Set([approval.seal.whole, ...wholes]).size).toBe(wholes.length + 1)
+    const others = facts.lots.map((l) => (l.productId === drug!.productId ? { ...l, id: l.id + 500 } : l))
+    expect(checkSale(line({ picked: null }), { ...facts, lots: others }).seal!.whole, 'the rule takes another lot').not.toBe(checkSale(line({ picked: null }), facts).seal!.whole)
   })
 
   test('POS-02/S35 the same bill keeps it, also later and after it was stored', () => {
@@ -541,7 +562,8 @@ test('POS-05/S5 whatever somebody answers after an approval needs another one', 
   const stops = (more: object) => whatStops({ ...bill, ...more }, danger.facts, approvals).some((f) => f.gate === 4)
   expect(stops({})).toBe(false)
   for (const topic of topics) for (const is of ['unknown', 'not_asked']) expect(stops({ answers: answered({ [topic]: { is } }) }), topic).toBe(true)
-  expect(stops({ buyer: 'ผู้ซื้อสมมติ' }), 'nobody had said it').toBe(false)
+  // Always against what that person saw: a name of then may not change, and one that came later may.
+  for (const buyer of ['ผู้ซื้อสมมติ', 'ผู้ซื้อคนที่สองสมมติ', null]) expect(stops({ buyer }), 'nobody had said it').toBe(false)
   const before = { ...bill, answers: nothingAsked }
   const asked = { ...before, answers: { ...nothingAsked, allergies: { is: 'none' } } } as SaleBill
   expect(whatStops(asked, danger.facts, [{ seal: checkSale(before, danger.facts).seal!, staffId: pharmacist, gates: [4] }]).map((f) => f.gate)).toContain(4)

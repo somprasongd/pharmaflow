@@ -9,10 +9,10 @@ import { itemsOf, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
-export const changedWords: Record<Changed, string> = { lots: 'Lot ที่จะตัดเปลี่ยนไป เช่น เครื่องอื่นขายไปก่อน', around: 'ข้อมูลของร้าน เวลา หรือเภสัชกรที่ลงเวรเปลี่ยนไป' }
+export const changedWords: Record<Changed, string> = { lots: 'Lot ที่จะตัดเปลี่ยนไป เช่น เครื่องอื่นขายไปก่อน', around: 'ข้อมูลของร้านหรือของยา เวลา หรือเภสัชกรที่ลงเวรเปลี่ยนไป' }
 /** Never what somebody answered, nor a name. */
 export const lostWords: Record<Lost, string> = {
-  price: 'ราคา ส่วนลด หรือรายการในบิลเปลี่ยน', drug: 'มียาหรือสินค้าที่อาจมีตัวยาเพิ่มเข้ามา หรือข้อมูลของสินค้าเปลี่ยน', more: 'จำนวนยามากกว่าที่ยืนยันไว้', warning: 'มีด่านหรือคำเตือนเรื่องยาที่ตอนยืนยันยังไม่มี',
+  price: 'ราคา ส่วนลด หรือรายการในบิลเปลี่ยน', ceiling: 'มีส่วนลดเกินเพดานที่ตอนยืนยันยังไม่ต้องยืนยัน', drug: 'มียาหรือสินค้าที่อาจมีตัวยาเพิ่มเข้ามา หรือข้อมูลของสินค้าเปลี่ยน', more: 'จำนวนยามากกว่าที่ยืนยันไว้', warning: 'มีด่านหรือคำเตือนเรื่องยาที่ตอนยืนยันยังไม่มี',
   answers: 'คำตอบซักประวัติเปลี่ยน', who: 'ชื่อผู้รับยา ชื่อผู้ซื้อ หรือการซื้อแทนเปลี่ยน', other: 'ข้อมูลอื่นของบิลเปลี่ยน',
 }
 

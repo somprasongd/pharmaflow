@@ -1,6 +1,6 @@
-import { priceLine, type Approval } from '@pharmaflow/rules'
+import { isPharmacistHere, priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
-import { approveAs, approversOf, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
+import { approveAs, approversOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
@@ -202,9 +202,11 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const did = approveAs(cart, forBill(its), staffId, shown, approvals)
     const { goesOnDuty, approval, refused } = did
     const isOwn = staffId === cart.sellerId
+    // Then gate 4 waits for nobody else.
+    const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
     const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: { drugs: isOwn || gates.some((gate) => gate !== 15) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
+      ...before, lost: { drugs: isOwnDrug || gates.includes(4) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
     }, its))
     return did
   }
@@ -234,6 +236,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, takeOver }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, takeOver }
 }
 export type Sale = ReturnType<typeof useSale>

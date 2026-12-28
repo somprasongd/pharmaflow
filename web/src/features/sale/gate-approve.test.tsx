@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { approveAs, approversOf, noLosses, openOf, stillHeld, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
+import { approveAs, approversOf, lossesNow, noLosses, openOf, stillHeld, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { addProduct, sellAs, setAnswer, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { drugSet } from '@/local/drug-sample'
@@ -67,6 +67,50 @@ test('POS-02/S107 a pharmacist on duty who sells is asked for no PIN, unless the
     const around = shopWith({ person: 3, posts: [post()], onDuty: [3], ...more })
     expect(stopsOf(cartOf(around, [[2, 3]]), around)).toEqual([3, 4])
   }
+})
+/** Two pharmacists on duty: 3 confirms the drug, the price changes, and 4 is asked for the discount alone. */
+function byTwo(more: Parameters<typeof shopWith>[0] = {}) {
+  const posts = [post(), post({ staffId: 4 })]
+  const now = byHelper({ onDuty: [3, 4], posts, staff: [1, 2, 3, 4].map((id) => ({ id, mayDispense: id > 2, mayExceedDiscount: id > 1 })), ...more })
+  const [was, cart] = [both(now), setPrice(both(now), now, 1, { price: 4_000 }).cart]
+  const { approvals } = stillHeld([approveAs(was, now, 3, checkCart(was, now)).approval!], checkCart(cart, now).checked.seal, noLosses)
+  const shown = checkCart(cart, now, approvals)
+  return { now, cart, approvals, shown, without3: { ...now, posts: posts.slice(1) } }
+}
+test('POS-02/S106 POS-02/S109 a PIN confirms only what the panel says, so one for a discount is not one for the drugs', async () => {
+  const { now, cart, approvals, shown, without3 } = byTwo()
+  const four = approversOf(cart, now, shown, approvals).find((a) => a.staffId === 4)!
+  expect([...new Set(four.confirms.map((f) => f.gate))]).toEqual([15])
+  const approval = approveAs(cart, now, 4, shown, approvals).approval!
+  expect(approval).toMatchObject({ staffId: 4, gates: [15] })
+  const all = [...approvals, approval]
+  expect([stopsOf(cart, now, all), stopsOf(cart, without3, all)]).toEqual([[], [4]])
+  const left = checkCart(cart, without3, all)
+  expect(approveAs(cart, without3, 4, left, all).approval?.gates).toEqual([4])
+  // Nothing in the bill changed, so no reason is made up.
+  await mount(<GatePanel person={1} result={left} lost={lossesNow(all, noLosses)} productName={productName} staffName={(id) => `คนที่ ${id}`} onAccept={() => null} onClose={() => {}} />)
+  expect(panel()).toContain('การยืนยันเรื่องยาใช้ไม่ได้แล้วต้องให้เภสัชกรยืนยันใหม่')
+})
+test('POS-02/S109 what nobody could confirm is not lost, and nothing is while somebody else confirmed it', () => {
+  const staff = [1, 2, 3, 4].map((id) => ({ id, mayDispense: id > 2, mayExceedDiscount: id === 2 }))
+  const { now, cart } = byTwo({ staff })
+  const by = (id: number, of = cart) => approveAs(of, now, id, checkCart(of, now)).approval!
+  expect(by(3).gates, 'may not give so much').toEqual([4])
+  const cheaper = checkCart(setPrice(cart, now, 1, { price: 3_000 }).cart, now).checked.seal
+  expect(stillHeld([by(3)], cheaper, noLosses).lost).toEqual(noLosses)
+  // 3 saw three of the drug, and 4 saw five.
+  const five = addProduct(cart, now, 2, 1, 2).cart
+  const held = stillHeld([by(3), by(4, five)], checkCart(five, now).checked.seal, noLosses)
+  expect([held.approvals.map((a) => a.staffId), held.lost]).toEqual([[4], noLosses])
+})
+test('POS-02/S72 another ingredient while the PIN is typed is something to look at again, also without a new warning', () => {
+  const around = byHelper({ goods: [thing(2, { kind: 'drug', legalClass: 'dangerous', hasIngredient: true })] })
+  const cart = both(around)
+  const drugs = { ...around.drugs!, inProduct: (id: number) => { const its = around.drugs!.inProduct(id); return id === 2 ? { ...its, ingredients: its.ingredients.map((i) => ({ ...i, id: i.id + 5 })) } : its } }
+  const [shown, now] = [checkCart(cart, around), checkCart(cart, { ...around, drugs })]
+  expect(now.checked.findings).toEqual(shown.checked.findings)
+  expect(approveAs(cart, { ...around, drugs }, 3, shown).refused).toBe('changed')
+  expect(approveAs(cart, around, 3, shown).refused).toBeNull()
 })
 test('POS-02/S71 an owner confirms the discount alone, also when the owner sells, and nobody what cannot be skipped', () => {
   const now = byHelper({ onDuty: [3] })
@@ -221,7 +265,7 @@ test('POS-02/S73 POS-02/S103 POS-02/S105 POS-02/S109 a confirmation stays while 
   await more!(itsDrug!)
   await confirmed(its)
   await press('Escape')
-  const same = [() => scan(codeOf(1)), () => more!(thing1!), () => out!(thing1!), () => less!(itsDrug!), () => more!(itsDrug!), () => its.show({ set: withDrug(0) }), () => its.show()]
+  const same = [() => scan(codeOf(1)), () => more!(thing1!), () => out!(thing1!), () => less!(itsDrug!), () => more!(itsDrug!), async () => { await scan(codeOf(1)); await out!(itsDrug!); await scan(codeOf(10)); await more!(itsDrug!); await out!(thing1!) }, () => its.show({ set: withDrug(0) }), () => its.show()]
   for (const [i, change] of same.entries()) {
     await change()
     expect(await told(), `change ${i}`).toEqual([true, null])
@@ -235,11 +279,29 @@ test('POS-02/S73 POS-02/S103 POS-02/S105 POS-02/S109 a confirmation stays while 
   await press('Escape')
   expect(await told()).toEqual([true, null])
   await its.show({ shop: { ...pharmacy, posts: [] } })
-  expect((await told())[0], 'nobody is in charge now').toBe(false)
+  expect(await told(), 'nobody is in charge now').toEqual([false, expect.stringContaining('เพราะมีด่านหรือ')])
   await its.show()
   await out!(itsDrug!)
   await scan(codeOf(10))
   expect(await told(), 'a bill that was empty').toEqual([false, null])
+})
+test('POS-02/S109 an owner who sells confirms a discount, and why the drugs wait is still there', async () => {
+  const its = await selling({ shop: { ...pharmacy, blocksOverCeiling: true }, person: { ...people[0]!, id: 2 } })
+  await confirmed(its)
+  await press('Escape')
+  await more!(itsDrug!)
+  await scan(codeOf(1))
+  await click(find('[aria-label^="แก้ราคาหรือส่วนลด Demo Alpha"]'))
+  await choose(find<HTMLInputElement>('[role=dialog] input'), '10')
+  await click(button('ใช้ราคานี้')!)
+  const owner = 'ใส่ PIN ของ เจ้าของสมมติ'
+  await click(button(open)!)
+  await pass(750)
+  expect(panel()).toContain('เพราะจำนวนยามากกว่า')
+  await click(button(owner)!)
+  await type(pin)
+  await its.say('right')
+  expect([panel().includes(approved), panel().includes('เพราะจำนวนยามากกว่า')]).toEqual([true, true])
 })
 test.each([[false, 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่'], [true, 'ต้องยืนยันใหม่']])('POS-02/S106 POS-02/S109 with one PIN for both, the panel says which one is lost and why (the shop stops it: %s)', async (blocksOverCeiling, words) => {
   const around = byHelper({ onDuty: [3], blocksOverCeiling })

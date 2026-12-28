@@ -48,6 +48,7 @@ export function GatePanel(props: GatePanelProps) {
 /** In milliseconds. Longer than two presses that somebody meant as one: who confirms a bill stands for it. */
 const rest = 700
 const none: readonly Approver[] = []
+const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
 function Panel({ result, approvers = none, lost = noLosses, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost })
@@ -126,8 +127,8 @@ function Panel({ result, approvers = none, lost = noLosses, checkPin, productNam
   // It matters only while somebody still has to confirm.
   const { drugs, discount } = then.lost
   const before = [
-    ...(drugs && waiting(shown.stops, 3, 4).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว เพราะ${lostWords[drugs]}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
-    ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว เพราะ${lostWords[discount]}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
+    ...(drugs && waiting(shown.stops, 3, 4).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(drugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
+    ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว${because(discount)}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
   ]
   const isWaiting = its.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */

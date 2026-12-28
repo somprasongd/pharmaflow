@@ -388,16 +388,18 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
     return ok(setAnswer(ok(setAnswer(allergic, around, 'pregnancy', { is: 'yes' })), around, 'age', { is: 'yes', years: 77, months: null }))
   })
   expect(it.checked).toMatchObject({ mayPay: true, bill: { answers: { pregnancy: { is: 'yes' } } } })
-  const checked: CheckedCart = { ...it.checked, costs: [{ costSatang: 777, profitSatang: 1 }] }
+  // No drug can be sold yet, so what an approval has of one is put in.
+  const seal = { ...it.checked.checked.seal!, drugs: { 'ยาในการยืนยันสมมติ': 1 }, warnings: ['คำเตือนในการยืนยันสมมติ'] }
+  const checked: CheckedCart = { ...it.checked, checked: { ...it.checked.checked, seal }, costs: [{ costSatang: 777, profitSatang: 1 }] }
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
   expect(names(content)).toEqual(names(file.bill))
   expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), epoch: 'a', state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
-  const seal = Object.values(it.checked.checked.seal!).filter((part): part is string => typeof part === 'string' && part.length > 4)
-  expect(seal.length).toBeGreaterThan(3)
-  for (const part of seal) expect(all).not.toContain(JSON.stringify(part).slice(1, -1))
+  const parts = Object.values(seal).flatMap((part) => (typeof part === 'string' ? [part] : Array.isArray(part) ? part : Object.keys(part ?? {}))).filter((part) => part.length > 4)
+  expect(parts).toEqual(expect.arrayContaining([seal.whole, seal.answers, 'ยาในการยืนยันสมมติ', 'คำเตือนในการยืนยันสมมติ']))
+  for (const part of parts) expect(all).not.toContain(JSON.stringify(part).slice(1, -1))
 })
 
 test('OFF-01/S97 what was sold stays off the lots until a set that was asked for after the server had the bill', async () => {
