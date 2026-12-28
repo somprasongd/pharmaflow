@@ -105,7 +105,7 @@ func wanted(all []string) (out []string, err error) {
 		switch {
 		case isLeftOut && !strings.Contains(its[3], "by nobody"):
 		case !isSame:
-			return nil, fmt.Errorf("%q cannot be skipped, or is new, and the server does not look for it", one)
+			return nil, fmt.Errorf("%q is by nobody, or is new, and the server does not look for it", one)
 		case why == NoTotal: // the server says it of the bill, and of each line why
 			out = append(out, "0:"+why)
 		default:
@@ -166,7 +166,7 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 		t.Fatalf("BIL-01/S60 %v", err)
 	}
 	s := setup(t)
-	// The database holds two of these in another way only: "look at the registration" is no class, and what has the name of a drug has a kind.
+	// The database cannot hold two of these as they are here. "Look at the registration" is no class, and what has the name of a drug has a kind.
 	s.run(t, "alter table catalog.product drop constraint product_named_like_drug, drop constraint product_needs_class; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98), ('narcotic2', 'สมมติ', 99) on conflict do nothing")
 	if err := dbtest.Exec(t, s.pool, `with p as (insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, legal_class, needs_pharmacist, named_like_drug, has_ingredient, updated_at)
 			select 1, name, is_of->>'kind', case when is_of->>'kind' is not null then 1 end, case when is_of->>'kind' is not null then timestamptz '2026-01-01Z' end, nullif(is_of->>'class', 'unknown'), coalesce((is_of->>'waits')::boolean, false),
