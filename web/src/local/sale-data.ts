@@ -214,8 +214,8 @@ export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settin
 
 /** What a tablet or a bottle is counted in. null: nobody can tell, as no unit or more than one name is for one of it. */
 function baseUnitOf(units: readonly UnitInShop[]) {
-  const names = new Set(units.flatMap(({ name, factor }) => (factor === 1 ? [name.trim()] : [])))
-  return names.size === 1 ? [...names][0]! : null
+  const its = new Set(units.flatMap(({ name, factor }) => (factor === 1 ? [name.trim()] : [])))
+  return its.size === 1 ? [...its][0]! : null
 }
 
 /** null: not known, as no lots are sent for what is not for sale, or as one of them is wrong. The rule of the sale says what has expired. */

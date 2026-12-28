@@ -40,7 +40,7 @@ export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
       if (hasTramadol) return sellsTramadol === true ? [] : [say('blocked', sellsTramadol === false ? 'tramadol_not_sold' : 'tramadol_not_ready', 'nobody')]
       // Neither is ever in a general drug: tramadol by docs/design/04-legal.md section 6, and every product with warfarin in the central data is a
       // dangerous drug, which gates_test.go of the server looks at. A pharmacist sees this before the PIN for gate 4, or sells it. It is also said for gate 26,
-      // which is about dangerous drugs only: one thing to read, and not two.
+      // which is about the same drugs, so that there is one thing to read and not two.
       return !isAllKnown && mayBeControlled(line.product) ? [say('warning', 'tramadol_unknown', 'seller')] : []
     })),
   ]

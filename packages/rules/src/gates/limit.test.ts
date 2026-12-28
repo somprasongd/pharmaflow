@@ -34,6 +34,7 @@ function sold(lines: Line[], register: DrugFacts['ingredient'] = ingredient) {
   return { bill, facts, seal: seal!, findings, left, told: words(findings).filter((f) => !left.includes(f)) }
 }
 const left = (...lines: Line[]) => sold(lines).left
+const about = (lines: Line[], register?: DrugFacts['ingredient']) => sold(lines, register).findings.filter((f) => f.gate! > 9 && f.because !== 'not_built').map((f) => `${f.gate} ${f.because}`)
 
 test('POS-07/S11 tablets and capsules of every form, below, at and over 20, by one and by the strip', () => {
   for (const dosageForm of ['tablet', 'tablet_mr', 'tablet_ec', 'tablet_chew', 'tablet_odt', 'tablet_eff', 'tablet_disp', 'capsule', 'capsule_mr', 'capsule_ec']) for (const baseUnit of ['เม็ด', 'แคปซูล']) for (const has of [[221], [5, 221], [221, 155]]) {
@@ -85,7 +86,6 @@ test('POS-07/S15 what cannot be counted is stopped, one of it too', () => {
 })
 
 test('POS-07/S16 a dangerous drug with other ingredients has nothing of it, and what nobody knows is said once', () => {
-  const about = (lines: Line[], register?: DrugFacts['ingredient']) => sold(lines, register).findings.filter((f) => f.gate! > 9 && f.because !== 'not_built').map((f) => `${f.gate} ${f.because}`)
   expect(about([{ quantity: 500, has: [5] }])).toEqual([])
   for (const known of ['partial', 'unknown', 'not_here']) expect(about([{ quantity: 1, has: known === 'partial' ? [5] : [], known }]), known).toEqual(['25 tramadol_unknown'])
   expect(about([{ ...cough(21), known: 'partial' }])).toEqual(['25 tramadol_unknown', '26 over_limit', '26 limit_earlier_unchecked'])
