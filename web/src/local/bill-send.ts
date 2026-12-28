@@ -1,10 +1,10 @@
 import type { Problem } from '@/api/api.gen.schemas'
-import { sendBill } from '@/api/files'
+import { getSendBillUrl } from '@/api/files'
+import { askServer, bill as sentAs } from './ask'
 import type { KeptBill, Stuck } from './bill'
 import { billStore, type Queue } from './bill-store'
 import { isObject } from './cart'
 import type { Trouble } from './origin'
-import { unread } from './sale-pull'
 import { openStore } from './store'
 
 // Sends the bills that wait on this device to the server, one after the other (test/scenarios/OFF-01.md, from S144 on). Nobody has to press
@@ -27,7 +27,7 @@ type Answer = { is: 'sent'; isThere: boolean } | { is: 'stuck'; why: Stuck } | {
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
 async function send({ id, series, seq, soldWith, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
-  const { status, data } = await sendBill(new Blob([JSON.stringify(content)]), { event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }) }, { cache: 'no-store', signal }).catch(unread)
+  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }) }), { ...sentAs(content), cache: 'no-store', signal })
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
   if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same' }
   if (status === 200 && (result === 'kept' || result === 'other')) return { is: 'stuck', why: result }

@@ -12,7 +12,7 @@ type From = Pick<SetInfo, 'shopId' | 'deviceId' | 'epoch' | 'installation' | 'de
 
 /** outs: how often the sign-in screen came. isOut: since the last set it did, so whose browser this is, and of which server, is not known. */
 interface OriginRow extends Partial<Omit<From, 'epoch'>> { key: 'origin'; epoch: string | null; outs: number; isOut: boolean }
-/** Why the last bill did not get through. no_answer: nothing came, or not in time. server_error: also when what came is not from this program. storage: this device
+/** Why the last bill did not get through. no_answer: nothing came, or not in time, or a proxy says that the server is away. server_error: also when what came is not from this program. storage: this device
  *  could not read or keep what became of it. */
 export type Trouble = 'no_answer' | 'signed_out' | 'revoked' | 'server_error' | 'storage'
 interface TroubleRow { key: 'trouble'; because: Trouble | null }

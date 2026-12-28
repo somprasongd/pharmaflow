@@ -177,12 +177,12 @@ test('OFF-01/S126 a device that was revoked, or a store that cannot be used any 
     await back.see(null, { is: 'revoked' })
   }
 })
-test('OFF-01/S126 OFF-01/S121 each reason has its own name, a series stays through them, and it asks again by itself', async () => {
+test('OFF-01/S126 OFF-01/S121 OFF-01/S212 each reason has its own name, a series stays through them, and it asks again by itself', async () => {
   const says = 'ข้อความสมมติ ขอได้อีกในราว 5 ชั่วโมง'
   const all: [() => Promise<Response>, object][] = [
     [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }], [async () => answer({ code: 'locked' }, 401), { is: 'locked' }],
     [async () => answer({ code: 'forbidden' }, 403), { is: 'may_not_sell' }], [async () => answer({ code: 'series_used_up', message: says }, 409), { is: 'used_up', says }],
-    [async () => answer({}, 503), { is: 'server_error' }], [async () => answer(null, 500), { is: 'server_error' }], [async () => new Response('<html>', { status: 502 }), { is: 'server_error' }],
+    [async () => answer({}, 503), { is: 'no_answer' }], [async () => answer({ code: 'database_unavailable' }, 503), { is: 'server_error' }], [async () => answer(null, 500), { is: 'server_error' }], [async () => new Response('<html>', { status: 502 }), { is: 'no_answer' }], [async () => new Response('<html>', { status: 403 }), { is: 'server_error' }],
     [async () => given('B'), { is: 'refused', because: 'wrong' }], [async () => answer({}), { is: 'refused', because: 'wrong' }], [async () => given('A', true, { deviceId: 99 }), { is: 'refused', because: 'other_till' }],
   ]
   const page = tab()
