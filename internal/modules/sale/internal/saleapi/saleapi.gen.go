@@ -152,6 +152,57 @@ func (e ShiftEventResult) Valid() bool {
 	}
 }
 
+// Defines values for ShiftUnsureWhy.
+const (
+	AfterClose     ShiftUnsureWhy = "after_close"
+	BeforeOpen     ShiftUnsureWhy = "before_open"
+	ByTime         ShiftUnsureWhy = "by_time"
+	CashUnknown    ShiftUnsureWhy = "cash_unknown"
+	Clash          ShiftUnsureWhy = "clash"
+	ClosedAgain    ShiftUnsureWhy = "closed_again"
+	Missing        ShiftUnsureWhy = "missing"
+	NotOpened      ShiftUnsureWhy = "not_opened"
+	OpenedAgain    ShiftUnsureWhy = "opened_again"
+	OrderUnknown   ShiftUnsureWhy = "order_unknown"
+	Overlap        ShiftUnsureWhy = "overlap"
+	SeriesNotGiven ShiftUnsureWhy = "series_not_given"
+	Unread         ShiftUnsureWhy = "unread"
+)
+
+// Valid indicates whether the value is a known member of the ShiftUnsureWhy enum.
+func (e ShiftUnsureWhy) Valid() bool {
+	switch e {
+	case AfterClose:
+		return true
+	case BeforeOpen:
+		return true
+	case ByTime:
+		return true
+	case CashUnknown:
+		return true
+	case Clash:
+		return true
+	case ClosedAgain:
+		return true
+	case Missing:
+		return true
+	case NotOpened:
+		return true
+	case OpenedAgain:
+		return true
+	case OrderUnknown:
+		return true
+	case Overlap:
+		return true
+	case SeriesNotGiven:
+		return true
+	case Unread:
+		return true
+	default:
+		return false
+	}
+}
+
 // AllergyTopic Who is allergic to this should not get what its warnings are against, and nothing follows the other way round: those are not said to be members of one group, and whoever is allergic to one of them is not said to be allergic to this. For an ingredient of a product that is in warnsAgainst: with the area of the product in areas, the warning counts. With an area that is not known it counts too, and not all is checked. With another area there is no warning for such a form, and that is never nothing found: not all is checked. The same holds for an ingredient in notCoveredIngredientIds
 type AllergyTopic struct {
 	// Code As in group of an answer
@@ -782,8 +833,11 @@ type SettingsInSet struct {
 
 // Shift Null is not known. Times are by the clock of the device, apart from beganAt
 type Shift struct {
-	// BeganAt What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
+	// BeganAt What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
 	BeganAt time.Time `json:"beganAt"`
+
+	// Cash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
+	Cash *ShiftCash `json:"cash,omitempty"`
 
 	// Checks Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first
 	Checks       []string   `json:"checks"`
@@ -807,6 +861,41 @@ type Shift struct {
 	OpenedById    *int64     `json:"openedById"`
 	OpenedByName  *string    `json:"openedByName"`
 	RemovedSatang *int64     `json:"removedSatang"`
+}
+
+// ShiftCash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
+type ShiftCash struct {
+	// BillCount Null, as billsSatang and netSatang: nobody opened it, so nobody can tell which bills are its own
+	BillCount *int64 `json:"billCount"`
+
+	// BillsSatang The cash of its bills without those of which nobody can tell it. unsure counts those
+	BillsSatang *int64 `json:"billsSatang"`
+
+	// DifferenceSatang What was counted at the end less that. Null also while it is open
+	DifferenceSatang *int64 `json:"differenceSatang"`
+
+	// ExpectedSatang What should be in the drawer. Null: nobody knows what was in it
+	ExpectedSatang *int64 `json:"expectedSatang"`
+
+	// FloatSatang What was in the drawer at first, also when only a count during the shift told it
+	FloatSatang *int64 `json:"floatSatang"`
+	InSatang    int64  `json:"inSatang"`
+
+	// IsFloatFromCount true: somebody counted later, so what was missing before that does not show
+	IsFloatFromCount bool `json:"isFloatFromCount"`
+
+	// NetSatang The cash of the bills and what went in and out
+	NetSatang *int64 `json:"netSatang"`
+	OutSatang int64  `json:"outSatang"`
+
+	// ShownCashSatang As netSatang
+	ShownCashSatang *int64 `json:"shownCashSatang"`
+
+	// ShownExpectedSatang What the device showed when it was closed, as evidence, and the next
+	ShownExpectedSatang *int64 `json:"shownExpectedSatang"`
+
+	// Unsure Why the sums may still change or be wrong. Empty: all of it is here
+	Unsure []ShiftUnsure `json:"unsure"`
 }
 
 // ShiftDetails defines model for ShiftDetails.
@@ -863,6 +952,17 @@ type ShiftKept struct {
 	Why string `json:"why"`
 }
 
+// ShiftOutside Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page
+type ShiftOutside struct {
+	BillCount int64 `json:"billCount"`
+
+	// CashSatang Of the others
+	CashSatang int64 `json:"cashSatang"`
+
+	// UnknownCount Those that nobody can tell the cash of
+	UnknownCount int64 `json:"unknownCount"`
+}
+
 // ShiftPage defines model for ShiftPage.
 type ShiftPage struct {
 	From string `json:"from"`
@@ -871,9 +971,12 @@ type ShiftPage struct {
 	Kept []ShiftKept `json:"kept"`
 
 	// Next The page after this one. Not there: this was the last
-	Next   *string `json:"next,omitempty"`
-	Shifts []Shift `json:"shifts"`
-	To     string  `json:"to"`
+	Next *string `json:"next,omitempty"`
+
+	// Outside Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page
+	Outside *ShiftOutside `json:"outside,omitempty"`
+	Shifts  []Shift       `json:"shifts"`
+	To      string        `json:"to"`
 }
 
 // ShiftPiece defines model for ShiftPiece.
@@ -893,6 +996,17 @@ type ShiftShown struct {
 	// Reason What that person said of the difference
 	Reason *string `json:"reason"`
 }
+
+// ShiftUnsure defines model for ShiftUnsure.
+type ShiftUnsure struct {
+	Count int64 `json:"count"`
+
+	// Why missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+	Why ShiftUnsureWhy `json:"why"`
+}
+
+// ShiftUnsureWhy missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+type ShiftUnsureWhy string
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
 type ShopInSet struct {

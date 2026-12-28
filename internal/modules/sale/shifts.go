@@ -30,9 +30,9 @@ const (
 
 var errNoShift = problem.New(problem.NotFound, "not_found", "ไม่พบรอบขายนี้")
 
-// maySeeShifts says who asks, and whether they may see what a device showed to who closed one. The contract names one right for a request, so
+// maySeeShifts says who asks, and whether they may see the cash of one and what a device showed to who closed it. The contract names one right for a request, so
 // this asks here.
-func maySeeShifts(ctx context.Context) (who db.Actor, seesShown bool, err error) {
+func maySeeShifts(ctx context.Context) (who db.Actor, seesCash bool, err error) {
 	c := org.CallerOf(ctx)
 	if !c.May(org.Sell) && !c.May(org.ManageCash) && !c.May(org.ViewExpected) {
 		return who, false, org.ErrForbidden
@@ -41,29 +41,29 @@ func maySeeShifts(ctx context.Context) (who db.Actor, seesShown bool, err error)
 }
 
 func (h handlers) ListShifts(ctx context.Context, r saleapi.ListShiftsRequestObject) (saleapi.ListShiftsResponseObject, error) {
-	who, _, err := maySeeShifts(ctx)
+	who, seesCash, err := maySeeShifts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out, err := h.s.shifts(ctx, who, time.Now(), r.Params)
+	out, err := h.s.shifts(ctx, who, seesCash, time.Now(), r.Params)
 	return saleapi.ListShifts200JSONResponse(out), err
 }
 
 func (h handlers) GetShift(ctx context.Context, r saleapi.GetShiftRequestObject) (saleapi.GetShiftResponseObject, error) {
-	who, seesShown, err := maySeeShifts(ctx)
+	who, seesCash, err := maySeeShifts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out, err := h.s.shift(ctx, who, seesShown, r.Id)
+	out, err := h.s.shift(ctx, who, seesCash, r.Id)
 	return saleapi.GetShift200JSONResponse(out), err
 }
 
-func (s *Service) shifts(ctx context.Context, who db.Actor, now time.Time, p saleapi.ListShiftsParams) (out saleapi.ShiftPage, err error) {
+func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now time.Time, p saleapi.ListShiftsParams) (out saleapi.ShiftPage, err error) {
 	first, last, err := daysOf(now, typed(p.From), typed(p.To))
 	if err != nil {
 		return out, err
 	}
-	out = saleapi.ShiftPage{Kept: []saleapi.ShiftKept{}, From: first.Format(time.DateOnly), To: last.Format(time.DateOnly)}
+	out = saleapi.ShiftPage{Shifts: []saleapi.Shift{}, Kept: []saleapi.ShiftKept{}, From: first.Format(time.DateOnly), To: last.Format(time.DateOnly)}
 	ask := saledb.ListShiftsParams{Shop: who.Shop, Device: p.DeviceId, Closed: p.Closed, Most: onPage + 1,
 		Since: pgtype.Timestamptz{Time: first, Valid: true}, Until: pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}}
 	if p.Page != nil {
@@ -88,8 +88,19 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, now time.Time, p sal
 			rows = rows[:onPage]
 			out.Next = new(fmt.Sprintf("%d.%d", rows[onPage-1].Began.Time.UnixMicro(), rows[onPage-1].ID))
 		}
-		if out.Shifts, _, err = readShifts(ctx, r, rows); err != nil {
+		all, err := readShifts(ctx, r, rows, seesCash)
+		if err != nil {
 			return err
+		}
+		for _, one := range all {
+			out.Shifts = append(out.Shifts, one.out)
+		}
+		if seesCash && p.Page == nil { // once is enough, as it reads the bills of all these days
+			o, err := q.BillsOutside(ctx, saledb.BillsOutsideParams{Shop: who.Shop, Device: p.DeviceId, Since: ask.Since, Until: ask.Until})
+			if err != nil {
+				return err
+			}
+			out.Outside = &saleapi.ShiftOutside{BillCount: o.Bills, UnknownCount: o.Unknown, CashSatang: o.Cash}
 		}
 		kept, err := q.KeptOfShifts(ctx, saledb.KeptOfShiftsParams{Shop: who.Shop, Device: p.DeviceId})
 		if err != nil {
@@ -104,7 +115,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, now time.Time, p sal
 	return out, err
 }
 
-func (s *Service) shift(ctx context.Context, who db.Actor, seesShown bool, id int64) (out saleapi.ShiftDetails, err error) {
+func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int64) (out saleapi.ShiftDetails, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		if err := db.PlanEachTime(ctx, r); err != nil {
 			return err
@@ -115,17 +126,17 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesShown bool, id in
 		} else if len(rows) == 0 {
 			return errNoShift
 		}
-		all, events, err := readShifts(ctx, r, rows)
+		all, err := readShifts(ctx, r, rows, seesCash)
 		if err != nil {
 			return err
 		}
-		out = saleapi.ShiftDetails{Shift: all[0], Events: make([]saleapi.ShiftEvent, len(events[0]))}
+		out = saleapi.ShiftDetails{Shift: all[0].out, Events: make([]saleapi.ShiftEvent, len(all[0].events))}
 		names := map[*int64]**string{}
-		for i, e := range events[0] {
+		for i, e := range all[0].events {
 			to := &out.Events[i]
 			*to = saleapi.ShiftEvent{Kind: e.Kind, At: when(e.HappenedAt), ReceivedAt: e.CreatedAt.Time, StaffId: e.StaffID, AmountSatang: e.Amount, Reason: e.Reason, Checks: e.Checks}
 			if e.Kind == shiftClosed {
-				if to.Reason = nil; seesShown {
+				if to.Reason = nil; seesCash {
 					to.Shown = &saleapi.ShiftShown{ExpectedSatang: e.ShownExpected, CashSatang: e.ShownCash, Reason: e.Reason}
 				}
 			}
@@ -141,40 +152,45 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesShown bool, id in
 	return out, err
 }
 
-// readShifts makes shifts out of rows, in their order, and gives the events of each.
-func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow) ([]saleapi.Shift, [][]saledb.EventsOfShiftsRow, error) {
-	ids, all, of := make([]pgtype.UUID, len(rows)), make([]saleapi.Shift, len(rows)), make([][]saledb.EventsOfShiftsRow, len(rows))
+// readShifts makes shifts out of rows, in their order.
+func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, seesCash bool) ([]madeShift, error) {
+	ids, all := make([]pgtype.UUID, len(rows)), make([]madeShift, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ShiftID
 	}
 	events, err := saledb.New(r).EventsOfShifts(ctx, saledb.EventsOfShiftsParams{Shop: r.Actor().Shop, Shifts: ids})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	devices, err := org.DeviceNames(ctx, r)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	names := map[*int64]**string{}
 	for i, row := range rows {
 		for _, e := range events {
 			if e.DeviceID == row.DeviceID && e.ShiftID == row.ShiftID {
-				of[i] = append(of[i], e)
+				all[i].events = append(all[i].events, e)
 			}
 		}
-		one := &all[i]
-		*one = asShift(of[i])
+		all[i].arrange()
+		one := &all[i].out
 		one.Id, one.DeviceId, one.DeviceName, one.BeganAt = row.ID, row.DeviceID, devices[row.DeviceID], row.Began.Time
 		names[one.OpenedById], names[one.ClosedById] = &one.OpenedByName, &one.ClosedByName
 	}
-	return all, of, nameEach(ctx, r, names)
+	if seesCash {
+		if err := addCash(ctx, r, all); err != nil {
+			return nil, err
+		}
+	}
+	return all, nameEach(ctx, r, names)
 }
 
-// asShift finds what opened and closed a shift among its events, and what is odd about it. The numbers of the events tell, never the order in
+// arrange finds what opened and closed a shift among its events, and what is odd about it. The numbers of the events tell, never the order in
 // which they came. A close after the opening in the same series ends it before one of which nobody can tell that.
-func asShift(events []saledb.EventsOfShiftsRow) (out saleapi.Shift) {
+func (one *madeShift) arrange() {
 	var begin, end *saledb.EventsOfShiftsRow
-	count := map[string]int{}
+	events, out, count := one.events, &one.out, map[string]int{}
 	for i := range events {
 		e := &events[i]
 		if count[e.Kind]++; e.Kind == shiftOpened && begin == nil {
@@ -202,6 +218,9 @@ func asShift(events []saledb.EventsOfShiftsRow) (out saleapi.Shift) {
 		}
 		look(isAfter(begin, e), BeforeOpen)
 		look(isAfter(e, end), AfterClose)
+		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
+			one.counted = e
+		}
 		look(end != nil && e.Series != end.Series && e.Kind != shiftOpened && e.Kind != shiftClosed, OrderUnknown)
 		look(e.Kind == shiftOpened && (e.IsOver || isPassed(e, end)), Overlap)
 	}
@@ -211,7 +230,7 @@ func asShift(events []saledb.EventsOfShiftsRow) (out saleapi.Shift) {
 	if out.IsClosed = end != nil; out.IsClosed {
 		out.ClosedAt, out.ClosedById, out.CountedSatang, out.RemovedSatang = when(end.HappenedAt), end.StaffID, end.Amount, end.Removed
 	}
-	return out
+	one.begin, one.end = begin, end
 }
 
 // isAfter reports whether the numbers say that e came after other. Not when one of them is nil.

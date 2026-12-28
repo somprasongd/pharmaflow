@@ -1963,8 +1963,8 @@ paths:
       x-permission: person
       summary: The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
       description: >-
-        The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right.
-        The dates are as in listBills.
+        The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets
+        neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
       parameters:
         - { name: from, in: query, schema: { type: string, maxLength: 10 } }
         - { name: to, in: query, schema: { type: string, maxLength: 10 } }
@@ -2568,10 +2568,19 @@ components:
       required: [shifts, kept, from, to]
       properties:
         shifts: { type: array, items: { $ref: "#/components/schemas/Shift" } }
+        outside: { $ref: "#/components/schemas/ShiftOutside" }
         kept: { type: array, items: { $ref: "#/components/schemas/ShiftKept" }, description: "What came from these devices on any day and is in no shift, for people to look at" }
         from: { type: string }
         to: { type: string }
         next: { type: string, description: "The page after this one. Not there: this was the last" }
+    ShiftOutside:
+      type: object
+      description: "Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page"
+      required: [billCount, unknownCount, cashSatang]
+      properties:
+        billCount: { type: integer, format: int64 }
+        unknownCount: { type: integer, format: int64, description: Those that nobody can tell the cash of }
+        cashSatang: { type: integer, format: int64, description: Of the others }
     ShiftKept:
       type: object
       required: [deviceId, deviceName, why, count, lastAt]
@@ -2589,7 +2598,7 @@ components:
         id: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
-        beganAt: { type: string, format: date-time, description: "What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right" }
+        beganAt: { type: string, format: date-time, description: "What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right" }
         isClosed: { type: boolean }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
@@ -2608,6 +2617,36 @@ components:
             countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or
             after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first
           items: { type: string }
+        cash: { $ref: "#/components/schemas/ShiftCash" }
+    ShiftCash:
+      type: object
+      description: "As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known"
+      required: [billCount, billsSatang, inSatang, outSatang, netSatang, floatSatang, isFloatFromCount, expectedSatang, differenceSatang, shownExpectedSatang, shownCashSatang, unsure]
+      properties:
+        billCount: { type: [integer, "null"], format: int64, description: "Null, as billsSatang and netSatang: nobody opened it, so nobody can tell which bills are its own" }
+        billsSatang: { type: [integer, "null"], format: int64, description: The cash of its bills without those of which nobody can tell it. unsure counts those }
+        inSatang: { type: integer, format: int64 }
+        outSatang: { type: integer, format: int64 }
+        netSatang: { type: [integer, "null"], format: int64, description: The cash of the bills and what went in and out }
+        floatSatang: { type: [integer, "null"], format: int64, description: "What was in the drawer at first, also when only a count during the shift told it" }
+        isFloatFromCount: { type: boolean, description: "true: somebody counted later, so what was missing before that does not show" }
+        expectedSatang: { type: [integer, "null"], format: int64, description: "What should be in the drawer. Null: nobody knows what was in it" }
+        differenceSatang: { type: [integer, "null"], format: int64, description: "What was counted at the end less that. Null also while it is open" }
+        shownExpectedSatang: { type: [integer, "null"], format: int64, description: "What the device showed when it was closed, as evidence, and the next" }
+        shownCashSatang: { type: [integer, "null"], format: int64, description: As netSatang }
+        unsure: { type: array, items: { $ref: "#/components/schemas/ShiftUnsure" }, description: "Why the sums may still change or be wrong. Empty: all of it is here" }
+    ShiftUnsure:
+      type: object
+      required: [why, count]
+      properties:
+        why:
+          type: string
+          enum: [missing, unread, clash, series_not_given, cash_unknown, by_time, not_opened, opened_again, closed_again, overlap, before_open, after_close, order_unknown]
+          description: >-
+            missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the
+            device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock
+            puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+        count: { type: integer, format: int64 }
     ShiftDetails:
       type: object
       required: [shift, events]
