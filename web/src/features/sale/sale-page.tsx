@@ -26,7 +26,8 @@ export interface SalePageProps extends SaleInput {
   /** Opens the page to pay on, over this one and under the lock: it goes with the lock, or the next person would pay as the one before.
    *  End it with sold as soon as the bill is kept, also when both pages are gone by then, and give another billId. End it with back, or let it
    *  fail, when nothing was sold, so also when the page to pay on goes away. The bill waits for that end: it is not changed and not paid
-   *  again. Missing: there is no such page yet, and the bill is only checked. */
+   *  again. Missing: there is no such page yet, and the bill is only checked.
+   *  Its buttons wait a moment (usePaused): a second press meant for this page may land on them. */
   onPay?: ((bill: ToPay) => Promise<Paid>) | undefined
 }
 
@@ -118,7 +119,8 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
 
 /** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. */
 function FoundLine({ result, onOpen, ...names }: Names & { result: CheckedCart; onOpen: () => void }) {
-  const words = countsOf(itemsOf(result, names))
+  const isListed = result.listed.length > 0
+  const words = [...(isListed ? ['ส่วนลดจะลงรายการให้เจ้าของดู'] : []), countsOf(itemsOf(result, names))].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>

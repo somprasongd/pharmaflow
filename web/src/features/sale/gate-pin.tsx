@@ -5,7 +5,7 @@ import type { CheckedCart } from '@/local/cart-check'
 import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { PinPad } from '@/ui/pin-pad'
-import { itemsOf, type Item, type Names } from './gate-items'
+import { discountsOf, itemsOf, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
@@ -93,6 +93,10 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
           {goesOnDuty && <li>ลงเวรเภสัชกรที่เครื่องนี้</li>}
           {!isTwice && <Told items={items} />}
         </ul>
+        {!isTwice && waiting(confirms, 15).length > 0 && <>
+          <h4 className="font-semibold">เป็นเงิน</h4>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere tabular-nums">{discountsOf(result, names.productName).map((line, i) => <li key={i}>{line}</li>)}</ul>
+        </>}
         {toKnow.length > 0 && <>
           <h4 className="font-semibold">ดูก่อนยืนยัน</h4>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere"><Told items={toKnow} /></ul>

@@ -1,8 +1,8 @@
-import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
+import type { Finding, LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
 import { addProduct, newCart, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
-import { acceptChanges, checkCart } from '@/local/cart-check'
+import { acceptChanges, checkCart, type CheckedCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { CheckboxField } from '@/ui/form-fields'
 
@@ -59,15 +59,24 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
   ['ด่าน: ติดหลายข้อ', [[1, 1], [2, 3], [3, 1], [4, 5]], {}, { isShiftOpen: false }],
   ['ด่าน: ไม่พบคำเตือน', [[1, 1]], {}, {}],
   ['ด่าน: แพ้ยาและยาซ้ำ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic, answer],
+  ['ด่าน: คำเตือนที่ต้องรับทราบ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic],
   ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
   ['ด่าน: ขายต่อจากคนก่อนที่ให้ส่วนลด', [[1, 2], [4, 1]], {}, {}, (cart, before) => setBillDiscount(setPrice(cart, before, 1, { price: 9_000 }).cart, before, { share: 500 }).cart],
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],
 ]
 
+/** The day that every gate has its rules (not-built.ts): until then no bill with a drug can be paid, and nobody sees the button for a warning. */
+function asBuilt(its: CheckedCart): CheckedCart {
+  const isBuilt = (f: Finding) => f.because !== 'not_built'
+  const stops = its.stops.filter(isBuilt)
+  return { ...its, checked: { ...its.checked, findings: its.checked.findings.filter(isBuilt) }, stops, mayPay: its.isSeller && !stops.length && !its.changes.length && !its.raised.length }
+}
+
 export function SaleGates() {
   const [open, setOpen] = useState<{ cart: Cart; around: Around }>()
   const [isHelper, setIsHelper] = useState(false)
   const [isBusyShop, setIsBusyShop] = useState(false)
+  const [isAsBuilt, setIsAsBuilt] = useState(false)
   function show([, lines, before, now, act]: (typeof cases)[number]) {
     const person = isHelper ? 1 : 2
     const around = shopWith({ ...now, person })
@@ -82,9 +91,10 @@ export function SaleGates() {
       {cases.map((each) => <Button key={each[0]} variant="outline" onClick={() => show(each)}>{each[0]}</Button>)}
       <CheckboxField label="ด่าน: เป็นผู้ช่วยที่ไม่เห็นทุน" checked={isHelper} onChange={setIsHelper} />
       <CheckboxField label="ด่าน: เครื่องอื่นขายของหมดหลังเปิด 3 วินาที" checked={isBusyShop} onChange={setIsBusyShop} />
+      <CheckboxField label="ด่าน: สมมติว่าทุกด่านมีกติกาแล้ว" checked={isAsBuilt} onChange={setIsAsBuilt} />
       {open && (
         <GatePanel
-          person={open.around.person.id} result={checkCart(open.cart, open.around)} productName={productName} staffName={staffName}
+          person={open.around.person.id} result={isAsBuilt ? asBuilt(checkCart(open.cart, open.around)) : checkCart(open.cart, open.around)} productName={productName} staffName={staffName}
           onAccept={(shown) => {
             const { cart, refused } = acceptChanges(open.cart, open.around, shown)
             setOpen({ ...open, cart })

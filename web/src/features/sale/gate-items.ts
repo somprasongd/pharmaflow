@@ -38,6 +38,18 @@ export const byGroup = (items: readonly Item[]) => (Object.keys(groupNames) as G
 })
 export const countsOf = (items: readonly Item[]) => byGroup(items).map(({ title, count }) => `${title} ${count}`).join(' · ')
 
+/** What the discounts of a bill come to, for who confirms them. Of prices alone: who sells may not know a cost, and sees this screen. */
+export function discountsOf({ cart, checked: { priced } }: CheckedCart, productName: Names['productName']): string[] {
+  if (!priced) return []
+  const share = priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0)
+  const ofLines = priced.lines.flatMap(({ normal, totalSatang }, i) => {
+    const [from, line] = [normal.totalSatang, cart.lines[i]]
+    if (!line || (from === null ? !line.given : totalSatang === null || totalSatang >= from)) return []
+    return [`${productName(line.productId)}: ลด ${from === null || totalSatang === null ? UNKNOWN : `${bahtOf(from - totalSatang)} จาก ${bahtOf(from)}`}`]
+  })
+  return [...ofLines, ...(share ? [`ส่วนลดท้ายบิล ${bahtOf(share)}`] : []), `เหลือยอด ${priced.totalSatang === null ? UNKNOWN : bahtOf(priced.totalSatang)}`]
+}
+
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
 export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
   const unitName = (productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`

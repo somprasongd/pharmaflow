@@ -144,6 +144,27 @@ test('POS-02/S85 a discount is for the owner to see when the right to it goes be
   expect(onPay.mock.calls.length).toBe(1)
 })
 
+test.each([[false, true], [true, false]])('POS-02/S116 the bill says that the owner sees the discount, unless nobody has to or the shop stops it (%s)', async (blocksOverCeiling, isTold) => {
+  const [onPay, words] = [vi.fn(() => new Promise<never>(() => {})), 'ส่วนลดจะลงรายการให้เจ้าของดู']
+  const told = () => document.querySelector('[aria-label="ผลตรวจของบิล"]')!.textContent
+  await mount(page({ person: pharmacist, onPay, checkPin: demoPin, shop: { ...withRights(2, 3), blocksOverCeiling } }))
+  await scan(codeOf(1))
+  await give(newPrice, '40.50')
+  expect(told()).not.toContain(words)
+  await give(newPrice, '40.49')
+  expect([told().startsWith(words), told().includes(isTold ? 'เตือน' : 'รอคนอนุญาต')]).toEqual([isTold, true])
+  if (isTold) {
+    await click(button('ดูผลตรวจของบิล'))
+    await pass(1_000)
+    await click(button('ใส่ PIN ของ เจ้าของสมมติ'))
+    expect(dialog()).toMatch(/เป็นเงิน.*: ลด 4\.51 จาก 45\.00.*เหลือยอด 40\.49/)
+    await press('Escape')
+    await press('Escape')
+  }
+  await click(button('ไปรับเงิน'))
+  expect(onPay.mock.calls.length).toBe(isTold ? 1 : 0)
+})
+
 test('POS-02/S86 more than the seller may give is taken, and says at once who has to approve it', async () => {
   await mount(page({ person: pharmacist, checkPin: demoPin }))
   await scan(codeOf(1))
