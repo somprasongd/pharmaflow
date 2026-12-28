@@ -1956,6 +1956,29 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueueClosing" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/shift-events:
+    post:
+      tags: [sale]
+      operationId: sendShiftEvents
+      x-permission: device
+      x-tells-revoked: true
+      summary: Give the server what happened to the cash of this device, also when it is locked
+      description: >-
+        The device has the shifts, and works without the server. Any order, and sent again each gets the same answer. 503 and 500: send all of them
+        again later. 401 as for sendBill. The shop and the device are those that signed in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShiftEvents" }
+      responses:
+        "200":
+          description: One answer for each event, in the order in which they were sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShiftEventResults" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-series:
     post:
       tags: [sale]
@@ -2500,6 +2523,33 @@ components:
         sellerId: { type: [integer, "null"], format: int64 }
         sellerName: { type: [string, "null"] }
         totalSatang: { type: [integer, "null"], format: int64 }
+    ShiftEvents:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          maxItems: 50
+          description: >-
+            Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the
+            device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as
+            2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0.
+            Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so.
+            Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+          items: { type: string }
+    ShiftEventResults:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ShiftEventResult" }
+    ShiftEventResult:
+      type: string
+      enum: [ok, kept, not_kept]
+      description: >-
+        ok: the server has it, also when people have to look at it, which the device does not hear. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After both the device need
+        not send it again. not_kept: the server does not have it, so the device keeps it
     SentBill:
       type: object
       required: [result, billId, checks]

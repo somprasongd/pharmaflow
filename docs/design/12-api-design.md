@@ -148,6 +148,8 @@ taken, err := s.stock.Take(ctx, tx, soldAt, lines) // tx ตัวเดีย�
 
 **ปลดล็อกและล็อกจอตอนเน็ตหลุด** ส่งเป็นชุด ไม่เกิน 50 ตัว ที่ `POST /api/device/events` ส่วน `org` กันซ้ำและนับ PIN ผิดในธุรกรรมเดียวกัน ตัวละธุรกรรม ([ADR 0027](../adr/0027-entry-point-owns-the-transaction.md) แก้ 28 ธ.ค. 2569 · [OFF-01](../../test/scenarios/OFF-01.md) ข้อ 191 ถึง 204) · แต่ละตัวเป็นข้อความ JSON จึงมีตัวที่เสียได้โดยไม่ทำให้ทั้งชุดถูกปฏิเสธ · `not_kept` คือเซิร์ฟเวอร์ไม่ได้เก็บ เครื่องต้องเก็บไว้เอง · 503 และ 500 ส่งทั้งชุดใหม่ภายหลัง
 
+**เหตุการณ์ของรอบขาย** ส่งแบบเดียวกันที่ `POST /api/shift-events` ส่วน `sale` กันซ้ำและเก็บเอง ([PAY-03](../../test/scenarios/PAY-03.md))
+
 **งานชนิดอื่นจากเครื่องขาย** (ยังไม่สร้าง) แต่ละรายการเป็นธุรกรรมของตัวเอง
 
 1. `sync` เปิดธุรกรรมและบันทึก `event_id` พร้อมค่าแฮชของเนื้อหา
@@ -237,7 +239,7 @@ taken, err := s.stock.Take(ctx, tx, soldAt, lines) // tx ตัวเดีย�
 
 ### หนึ่งส่วนต่อหนึ่ง schema
 
-ฐานเดียว ชื่อ schema ตรงกับชื่อส่วนเสมอ เช่น `stock.lot`, `sale.sale`, `cash.shift` ส่วน `platform` เก็บ `audit_log`, `file_object`, `file_claim`, `file_loose`, `file_check`, `idempotency_key` และตารางของ River
+ฐานเดียว ชื่อ schema ตรงกับชื่อส่วนเสมอ เช่น `stock.lot`, `sale.sale` ส่วน `platform` เก็บ `audit_log`, `file_object`, `file_claim`, `file_loose`, `file_check`, `idempotency_key` และตารางของ River
 
 - เห็นชื่อตารางก็รู้เจ้าของ และตัวตรวจขอบเขตดูจากชื่อ schema ได้
 - ธุรกรรมเดียวและ foreign key ข้าม schema ใช้ได้ปกติ · migration ยังเป็นชุดเดียว แต่ละไฟล์แก้ได้เฉพาะ schema ของส่วนในชื่อไฟล์

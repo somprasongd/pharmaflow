@@ -252,3 +252,19 @@ select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from 
 select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
   left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.bill_id = sqlc.arg(sale)::bigint and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2;
+
+-- name: ShiftEventBefore :one
+-- After LockDevice. What counts of the device under this event_id, or else under this number of the series.
+select e.content from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is null
+  and (e.event_id = sqlc.arg(event) or coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq = sqlc.arg(seq)::bigint)
+order by e.event_id = sqlc.arg(event) desc limit 1;
+
+-- name: AddShiftEvent :exec
+insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks)
+values (sqlc.arg(content), sqlc.narg(why), sqlc.narg(event), sqlc.narg(shift), sqlc.narg(series), sqlc.narg(seq), sqlc.narg(kind), sqlc.narg(happened_at), sqlc.narg(staff), sqlc.narg(is_by_program),
+  sqlc.narg(amount), sqlc.narg(removed), sqlc.narg(reason), sqlc.narg(pieces), sqlc.narg(shown_expected), sqlc.narg(shown_cash), sqlc.arg(checks));
+
+-- name: ShiftEventsKept :one
+-- After LockDevice. How many of the device wait for people, and whether this is one of them.
+select count(*) as kept, coalesce(bool_or(e.content = sqlc.arg(content)), false)::boolean as is_there
+from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is not null;
