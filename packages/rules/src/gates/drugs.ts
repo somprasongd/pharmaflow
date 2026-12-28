@@ -2,7 +2,7 @@
 // takes them answered (docs/design/02-flows-rules.md section 1). A match is of the same ingredient, or of a list of what to avoid.
 // Nobody here guesses that two drugs are of one group. What is said here may tell what somebody answered, so it never goes
 // into a bill or a log (ADR 0039).
-import { contentsOf, gapsOfTopic, readable, type Ingredient, type NotKnown } from '../checks/drug-facts'
+import { contentsOf, gapsOfTopic, isDraft, readable, type Ingredient, type NotKnown } from '../checks/drug-facts'
 import { allergiesIn, medicinesIn } from '../history/answers'
 import { isDrugOrHerbal, linesOf, mayBeDrug, mayHaveIngredient } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -16,13 +16,14 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const drugs = readable(facts.drugs)
   const all = bill.lines.map(({ productId, product }) => {
     const its = contentsOf(drugs, productId, product.hasIngredient)
-    return mayHaveIngredient(product) || its.ingredients.length ? { productId, ...its } : null
+    return mayHaveIngredient(product) || its.ingredients.length || !its.isAgreed ? { productId, ...its } : null
   })
   const mainOf = (ids: readonly number[]) => ids.map((id) => drugs?.ingredient(id)?.id ?? null)
   const [allergies, medicines] = [allergiesIn(bill.answers, facts.codes), medicinesIn(bill.answers, facts.codes)]
   const allergic = mainOf(allergies.ingredientIds)
   // Words, or what this device does not know, may be about any drug. A bill without a drug or a herbal is only told, as with the gates that are not built.
   const isUnmatched = !allergies.isAll || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
+  const isAllergic = !allergies.isAll || allergic.length > 0 || allergies.groups.length > 0
   const unmatched = bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('blocked', 'allergy_unmatched', 'pharmacist') : say('unknown', 'allergy_unmatched', null)
 
   const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
@@ -41,14 +42,22 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     }
   })
 
-  const allergy = perLine(6, all.map((its, n) => (!its ? [] : [
-    ...(its.gap ? [say('unknown', notKnown[its.gap], null)] : []),
-    ...(isUnmatched ? [unmatched] : []),
-    ...its.ingredients.filter((i) => allergic.includes(i.id)).map((i) => ({ ...say('blocked', 'allergy', 'pharmacist'), ...about(i, its.isConfirmed) })),
-    // Nothing says yet which ingredients are of one group (issue 356).
-    ...(allergic.length && its.ingredients.some((i) => !allergic.includes(i.id)) ? [say('unknown', 'cross_allergy_unknown', null)] : []),
-    ...ofTopics[n]!.stops, ...ofTopics[n]!.gaps,
-  ])))
+  const allergy = perLine(6, all.map((its, n) => {
+    if (!its) return []
+    const { stops, warns, gaps } = ofTopics[n]!
+    const hits = its.ingredients.filter((i) => allergic.includes(i.id))
+    // What is found says itself that nobody checked what it goes by.
+    const isNothingFound = !hits.length && !stops.length && !warns.length
+    return [
+      ...(its.gap ? [say('unknown', notKnown[its.gap], null)] : []),
+      ...(isUnmatched ? [unmatched] : []),
+      ...hits.map((i) => ({ ...say('blocked', 'allergy', 'pharmacist'), ...about(i, its.isConfirmed) })),
+      // Nothing says yet which ingredients are of one group (issue 356).
+      ...(allergic.length && its.ingredients.some((i) => !allergic.includes(i.id)) ? [say('unknown', 'cross_allergy_unknown', null)] : []),
+      ...(isAllergic && isNothingFound && isDraft(its) ? [say('warning', 'ingredients_unchecked', null)] : []),
+      ...stops, ...gaps,
+    ]
+  }))
 
   const taken = mainOf(medicines.ingredientIds)
   const twice = [...new Map(all.flatMap((its) => its?.ingredients ?? []).map((i) => [i.id, i])).values()].flatMap((i): Finding[] => {

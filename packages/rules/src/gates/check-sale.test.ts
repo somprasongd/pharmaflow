@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import file from '../../../../test/cases/sale-gates.json'
 import { checkSale, nothingAsked, topics, whatStops, type Answers, type Approval, type CheckedSale, type DrugFacts, type SaleBill, type SaleFacts, type SaleLine } from '../index'
+import { mayHaveIngredient } from './kind'
+import type { ProductToSell } from './sale'
 
 type Raw = Record<string, unknown>
 
@@ -37,8 +39,10 @@ function casesOf(raw: unknown) {
     return { staff: { id: i + 1, mayDispense: dispense, mayExceedDiscount: exceed }, posts: post ? [{ staffId: i + 1, type, startsOn: inDays(from), endsOn: inDays(to), notifiedOn: inDays(notified) }] : [] }
   })
   const goods = Object.values(all.products as Raw).map((p, i) => {
-    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: isKnown = ingredient === false ? 'none' : kind === 'cosmetic' && !ingredient ? 'unknown' : 'complete', topic = {} } =
+    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: says, topic = {} } =
       known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient', 'has', 'known', 'topic'])
+    const asSold = { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true } as ProductToSell
+    const isKnown = says ?? (ingredient === false ? 'none' : mayHaveIngredient(asSold) ? 'complete' : 'unknown')
     oneOf(['complete', 'partial', 'unknown', 'none', 'not_here'], isKnown)
     const { warned = [], drafts = [], gaps = [] } = known(topic, [], ['warned', 'drafts', 'gaps'])
     const own = { id: 1_000 + i, nameEn: `ตัวยาสมมติของ ${products[i]}`, isGroup: false }
@@ -47,7 +51,7 @@ function casesOf(raw: unknown) {
     return {
       drugs: { in: { known: isKnown as string, ingredients: inIt, isConfirmed: true }, topic: { warnings: [...(drafts as number[]).map((ingredientId) => ({ warning: { isChecked: false }, ingredientId })), ...(warned as number[]).map((ingredientId) => ({ warning: { isChecked: true }, ingredientId }))], gaps: (gaps as string[]).map((why) => ({ why })) } },
       line: {
-        productId: i + 1, unitId: 1, product: { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true }, baseUnits: pack, picked: null, unitRetiredAt: null,
+        productId: i + 1, unitId: 1, product: { ...asSold, hasIngredient: ingredient ?? ({ complete: true, partial: true, none: false }[isKnown as string] ?? null) }, baseUnits: pack, picked: null, unitRetiredAt: null,
         cost: cost === undefined ? null : { satang: cost, baseUnits: 1 }, prices: [{ kind: 'retail', minQty: 1, satang: noPrice ? null : 10_000, isTotal: false, isCancelled: false, startsAt: 0 }],
       },
       lots: [{ ...lot, id: i * 4 + 1, expiresOn: inDays(90), sellable: stock, quarantined: held }, { ...lot, id: i * 4 + 2, expiresOn: inDays(-1), sellable: expired },
@@ -375,6 +379,9 @@ describe('what is in a product and what somebody answered', () => {
   const of = (answers: unknown, its: unknown = drugs, bill = allergic.bill) => checkSale({ ...bill, answers: answered(answers) }, { ...facts, drugs: its } as SaleFacts).findings.filter((f) => f.because !== 'not_built')
   const words = (all: ReturnType<typeof of>) => all.map((f) => `${f.because} ${f.lines.join('')} ${f.by}`)
   const allergy = { is: 'yes', these: [{ ingredientId: 1 }] }
+  /** For the three that the set to sell with may say of having an ingredient. */
+  const asSetsSay = (says: string, inIt: number[], more: object) => [true, false, null].map((hasIngredient) => words(of({}, { ...drugs, inProduct: () => ({ known: says, ingredients: inIt.map((id) => drugs.ingredient(id)!), isConfirmed: true }) }, { ...allergic.bill, lines: [{ ...extra!, product: { ...extra!.product, ...more, hasIngredient } }] })))
+  const twiceWith = (draft: number | null) => of({ medicines: allergy }, { ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed: id !== draft }) } satisfies DrugFacts).map((f) => [f.because, f.isChecked])
 
   test('POS-02/S77 it names the ingredient, and says when nobody checked what it went by', () => {
     const [first] = of({ allergies: allergy })
@@ -404,9 +411,32 @@ describe('what is in a product and what somebody answered', () => {
   })
 
   test('POS-02/S80 what the data say of a product has to fit it', () => {
-    const all = [['none', false], ['none', null], ['none', true], ['complete', null], ['made_up', null], ['unknown', false]] as const
-    const found = all.map(([says, hasIngredient]) => words(of({}, { ...drugs, inProduct: () => ({ known: says, ingredients: [], isConfirmed: true }) }, { ...allergic.bill, lines: [{ ...extra!, product: { ...extra!.product, hasIngredient } }] })))
-    expect(found).toEqual([[], [], ...Array.from({ length: 3 }, () => ['ingredients_unknown 0 null']), []])
+    // Of the set to sell with, which has been newer than the data of drugs: true, false and null for not known.
+    const [ok, unknown, partial, away] = [[], ['ingredients_unknown 0 null'], ['ingredients_partial 0 null'], ['not_in_drug_data 0 null']]
+    const want = { none: [unknown, ok, unknown], unknown: [unknown, unknown, unknown], partial: [partial, partial, partial], complete: [ok, partial, partial], not_here: [away, ok, away], made_up: [unknown, ok, unknown] }
+    for (const [says, each] of Object.entries(want)) expect(asSetsSay(says, ['partial', 'complete'].includes(says) ? [1] : [], {}), says).toEqual(each)
+    expect(asSetsSay('complete', [], {})).toEqual([unknown, unknown, unknown])
+    // Of what is no drug only a set that says otherwise counts.
+    expect(asSetsSay('none', [], { kind: 'household' })).toEqual([unknown, ok, unknown])
+    expect(asSetsSay('unknown', [], { kind: 'household' })).toEqual([unknown, unknown, ok])
+  })
+
+  test('POS-02/S80 no match goes by ingredients that nobody checked, and somebody has an allergy', () => {
+    const draft: DrugFacts = { ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed: false }) }
+    const other = { is: 'yes', these: [{ ingredientId: 9 }] }
+    expect(of({ allergies: other }, draft)).toContainEqual({ gate: 6, outcome: 'warning', because: 'ingredients_unchecked', by: null, lines: [0, 1, 2, 3] })
+    expect(words(of({ allergies: allergy }, draft))).toContain('ingredients_unchecked 1 null') // the others are found, and say it there
+    const empty: DrugFacts = { ...draft, inProduct: () => ({ known: 'none', ingredients: [], isConfirmed: false }) }
+    const alone = { ...allergic.bill, lines: [{ ...allergic.bill.lines[1]!, product: { ...allergic.bill.lines[1]!.product, hasIngredient: false } }] }
+    expect(words(of({ allergies: other }, empty, alone))).toEqual(['ingredients_unchecked 0 null'])
+    expect(whatStops({ ...alone, answers: answered({ allergies: other }) }, { ...facts, drugs: empty }, []).map((f) => f.because)).not.toContain('ingredients_unchecked')
+    const nobodyKnows: DrugFacts = { ...empty, inProduct: () => ({ known: 'unknown', ingredients: [], isConfirmed: false }) }
+    for (const [answers, its] of [[{}, draft], [{ allergies: { is: 'not_asked' } }, draft], [{ allergies: other }, drugs], [{ allergies: other }, nobodyKnows]] as const) expect(words(of(answers, its)).join(), JSON.stringify(answers)).not.toContain('ingredients_unchecked')
+  })
+
+  test('POS-02/S79 it says when nobody checked the ingredients that are there twice', () => {
+    expect(twiceWith(null)).toEqual([['duplicate_in_bill', true], ['duplicate_with_medicine', true]])
+    expect(twiceWith(allergic.bill.lines[2]!.productId)).toEqual([['duplicate_in_bill', false], ['duplicate_with_medicine', false]])
   })
 
   test('POS-02/S81 asked before or after makes no difference, and what changes needs the approval again', () => {

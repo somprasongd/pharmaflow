@@ -11,7 +11,7 @@ import type { ShopInSet } from './sale-data'
 
 // The gates with the data of drugs as a device has it (drug-sample.ts says what each product is). Everything is made up.
 const data = drugSet().data!
-const goods = [1, 2, 4, 5, 6, 7, 8, 9].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: null }))
+const goods = [1, 2, 4, 5, 6, 7, 8, 9].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: { none: false, unknown: null, partial: true, complete: true }[data.products.find((p) => p.id === id)?.ingredientsKnown ?? 'unknown'] }))
 const around = shopWith({ goods, lots: goods.map(({ id }) => lot(id * 10, id)), codes: codesOf(data), drugs: lookIn(data) })
 const allergic = (its: Around, lines: number[], ...these: Named[]) => setAnswer(cartOf(its, lines.map((id) => [id, 1])), its, 'allergies', these.length ? { is: 'yes', these } : { is: 'none' }).cart
 const said = (lines: number[], these: Named[] = [], its = around) =>

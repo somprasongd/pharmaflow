@@ -15,19 +15,29 @@ export interface DrugFacts {
 
 /** Why not all that is in a product is known. */
 export type NotKnown = 'no_data' | 'not_here' | 'unknown' | 'partial'
-/** gap: null when all of it is known. */
-export interface Contents { ingredients: readonly Ingredient[]; isConfirmed: boolean; gap: NotKnown | null }
+/** gap: null when all of it is known. isAgreed false: the set to sell with says something else. */
+export interface Contents { ingredients: readonly Ingredient[]; isConfirmed: boolean; isAgreed: boolean; gap: NotKnown | null }
 
 /** null: this device has no data of drugs, or nothing that can be asked. */
 export const readable = (x: unknown): DrugFacts | null => (isObject(x) && ['ingredient', 'inProduct', 'ofTopic'].every((ask) => typeof (x as Record<string, unknown>)[ask] === 'function') ? (x as DrugFacts) : null)
 
-/** hasIngredient: as the set to sell with says it, which may be newer. */
+/** What each says of having an ingredient at all, as the set to sell with has it. */
+const hasOne = new Map<string, boolean | null>([['none', false], ['partial', true], ['complete', true], ['unknown', null]])
+
+/**
+ * hasIngredient: as the set to sell with says it. The two come apart, and either may be older. Where they do not agree not all is known,
+ * and what is known is still compared.
+ */
 export function contentsOf(drugs: DrugFacts | null, productId: number, hasIngredient: boolean | null): Contents {
-  if (!drugs) return { ingredients: [], isConfirmed: false, gap: 'no_data' }
+  if (!drugs) return { ingredients: [], isConfirmed: false, isAgreed: true, gap: 'no_data' }
   const { known, ingredients, isConfirmed } = drugs.inProduct(productId)
-  const isAll = known === 'none' ? hasIngredient !== true : known === 'complete' && ingredients.length > 0
-  return { ingredients, isConfirmed, gap: isAll ? null : known === 'not_here' || known === 'partial' ? known : 'unknown' }
+  const isAgreed = !hasOne.has(known) || hasOne.get(known) === hasIngredient
+  const isAll = isAgreed && (known === 'none' || (known === 'complete' && ingredients.length > 0))
+  return { ingredients, isConfirmed, isAgreed, gap: isAll ? null : known === 'not_here' || known === 'partial' ? known : ingredients.length ? 'partial' : 'unknown' }
 }
+
+/** What is known of it was checked by no pharmacist. */
+export const isDraft = ({ isConfirmed, gap }: Contents) => !isConfirmed && (gap === null || gap === 'partial')
 
 /** Those of the topic that nobody could check, but for what contentsOf says too. */
 export const gapsOfTopic = (gaps: readonly { why: string }[]) => gaps.map(({ why }) => why).filter((why) => !['not_here', 'unknown', 'partial'].includes(why))
