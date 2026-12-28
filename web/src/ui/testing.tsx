@@ -1,9 +1,35 @@
 // For tests only: shows a component in a page, and presses keys the way a browser does.
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { onTestFinished } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
+import { quickestPerson } from './dialog'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+// As they are before a test puts a made-up clock in their place.
+const { setTimeout: later, setImmediate: soon } = globalThis
+const now = performance.now.bind(performance)
+
+/** Waits until check does not throw, however slow the machine is. A made-up clock stands still meanwhile, and does not under vi.waitFor. */
+export async function until<T>(check: () => T | Promise<T>): Promise<T> {
+  for (const end = now() + 20_000; ;) {
+    try { return await check() } catch (e) { if (now() > end) throw e }
+    await new Promise((done) => later(done, 5))
+  }
+}
+/**
+ * For what must not happen: comes back after everything that the code had begun, and all that this led to. It counts turns of the event
+ * loop and not milliseconds: a slow machine makes each of them longer, and no more of them are needed. These are 1000, and the most that a
+ * test needed was 64 (28 Dec 2026). Not for what waits for the clock: let that go on first.
+ */
+export async function settled() {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((done) => later(done, 0))
+    for (let j = 0; j < 50; j++) await new Promise((done) => soon(done))
+  }
+}
+/** Lets time go on for the page, on the clock that the test made up when it did (vi.useFakeTimers with setTimeout). */
+export const pass = (ms: number) => act(async () => { await (globalThis.setTimeout === later ? new Promise((done) => later(done, ms)) : vi.advanceTimersByTimeAsync(ms)) })
 
 /** Returns how to show something else in the same place. */
 export async function mount(element: ReactNode) {
@@ -12,7 +38,7 @@ export async function mount(element: ReactNode) {
   const show = async (next: ReactNode) => {
     await act(async () => root.render(next))
     // A dialog moves the focus just after it opens or closes.
-    await act(async () => { await new Promise((done) => setTimeout(done, 20)) })
+    await pass(20)
   }
   onTestFinished(async () => {
     await act(async () => root.unmount())
@@ -61,7 +87,10 @@ function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = f
 /** Presses a key and lets it go. */
 export async function press(key: string, options: Key = {}) {
   const { after = 300, at, shift } = options
-  clock = at ?? Math.max(clock, performance.now()) + after
+  // A made-up clock goes on with the keys, or nothing that waits for the next key would ever be too early.
+  if (globalThis.setTimeout !== later) await pass(after)
+  // The keys of a scanner are as far apart as they say, however long the page took for the one before.
+  clock = at ?? (after < quickestPerson ? clock : Math.max(clock, performance.now())) + after
   const target = document.activeElement
   await act(async () => {
     const down = send('keydown', key, clock, options)
@@ -72,7 +101,7 @@ export async function press(key: string, options: Key = {}) {
     if (down && up && key === ' ' && target instanceof HTMLButtonElement) target.click()
   })
   // Base UI moves the focus on from the edge of a dialog a moment later.
-  if (key === 'Tab') await act(async () => { await new Promise((done) => setTimeout(done, 20)) })
+  if (key === 'Tab') await pass(20)
 }
 
 /** With a key that nobody stopped. */
