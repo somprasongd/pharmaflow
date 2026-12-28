@@ -93,14 +93,14 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
         <ul className="flex flex-col gap-3">
           {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsOf(why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsOf(why)[1]}</p></li>)}
         </ul>
+        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว</Notice>}
       </Part>
       {kept.length > 0 && <Part title="ของที่เครื่องส่งมาและไม่ได้เป็นบิล"><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsOf(each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
-      {(lines.length > 0 || unseen > 0) && (
+      {lines.length > 0 && (
         <Part title="บรรทัดที่มีเรื่องต้องดู">
           <ul className="flex flex-col gap-2 text-md wrap-anywhere">
             {lines.map((each) => <li key={each.line}>บรรทัดที่ {each.line} · {lineWords(each)}<span className="block text-sm text-muted-foreground">{reasons.filter(({ line }) => line === each.line).map(({ why }) => wordsOf(why)[0]).join(' · ')}</span></li>)}
           </ul>
-          {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว</Notice>}
         </Part>
       )}
       {mayClose && <TextField label="เหตุผลที่ปิด" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={isUnsure || isMissing} />}
