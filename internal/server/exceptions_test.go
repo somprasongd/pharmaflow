@@ -38,6 +38,8 @@ var onPerson = map[string]string{
 	"GET /api/expiring-lots":     "for either of two rights, and a contract names only one: the module asks for receive-goods or adjust-stock, as the menu does, and refuses everybody else (STK-04/S7)",
 	"GET /api/bills":             "for either of two rights, and a contract names only one: the module asks for sell or view-sales-report and refuses everybody else (BIL-01/S131, S146, S147)",
 	"GET /api/bills/:id":         "as GET /api/bills (BIL-01/S131)",
+	"GET /api/shifts":            "for any of three rights, and a contract names only one: the module asks for sell, manage-cash or view-expected-cash and refuses everybody else (PAY-03/S22)",
+	"GET /api/shifts/:id":        "as GET /api/shifts (PAY-03/S22). What a device showed to who closed the shift is only there for view-expected-cash (PAY-03/S20)",
 	"GET /api/suppliers":         "for either of two rights, and a contract names only one: the module asks for receive-goods or pay-suppliers and refuses everybody else (BUY-03/S14)",
 	"GET /api/suppliers/:id":     "as GET /api/suppliers (BUY-03/S14)",
 	"POST /api/device/lock":      "ends only what you opened on this device",

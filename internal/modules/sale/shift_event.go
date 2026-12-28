@@ -2,6 +2,7 @@ package sale
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,6 +66,8 @@ type shiftEvent struct {
 	Removed       *int64  `json:"removedSatang"`
 	ShownExpected *int64  `json:"shownExpectedSatang"`
 	ShownCash     *int64  `json:"shownCashSatang"`
+	Epoch         *string `json:"epoch"`
+	SetAt         *string `json:"setAt"`
 }
 
 type piece struct {
@@ -164,6 +167,14 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, now time.Time) 
 	if !isRead {
 		return keepShiftEvent(ctx, tx, saledb.AddShiftEventParams{Content: []byte(said), Why: new(Unreadable)})
 	}
+	isStranger, err := e.namesStranger(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if isStranger {
+		row.Staff, e.Staff = nil, nil
+		row.Checks = append(row.Checks, StaffNotHere)
+	}
 	before, err := q.ShiftEventBefore(ctx, saledb.ShiftEventBeforeParams{Shop: shop, Device: device, Event: row.Event, Series: row.Series, Seq: e.Seq})
 	switch {
 	case err == nil && bytes.Equal(before, row.Content):
@@ -174,14 +185,29 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, now time.Time) 
 	case !db.NoRow(err):
 		return "", err
 	}
-	why, err := lookAtStaff(ctx, tx, e, row.HappenedAt, now)
-	if err != nil {
-		return "", err
-	}
-	if why != "" {
-		row.Checks = append(row.Checks, why)
+	if !isStranger {
+		why, err := lookAtStaff(ctx, tx, e, row.HappenedAt, now)
+		if err != nil {
+			return "", err
+		}
+		if why != "" {
+			row.Checks = append(row.Checks, why)
+		}
 	}
 	return saleapi.Ok, addShiftEvent(ctx, q, row)
+}
+
+// namesStranger reports whether the number of who did it is of somebody else since the server was restored, as with a bill.
+func (e shiftEvent) namesStranger(ctx context.Context, r db.Reader) (bool, error) {
+	if e.Epoch == nil || e.Staff == nil {
+		return false, nil
+	}
+	before, err := SoldWith{*e.Epoch, *cmp.Or(e.SetAt, new(""))}.before(ctx, r)
+	if err != nil || before == nil {
+		return false, err
+	}
+	others, err := org.NotAddedBy(ctx, r, []int64{*e.Staff}, *before)
+	return len(others) > 0, err
 }
 
 func addShiftEvent(ctx context.Context, q *saledb.Queries, row saledb.AddShiftEventParams) error {

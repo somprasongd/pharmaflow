@@ -36,11 +36,14 @@ import type {
   KeptSet,
   ListBillQueueParams,
   ListBillsParams,
+  ListShiftsParams,
   ProblemResponse,
   SaleSet,
   SaleSetChanges,
+  ShiftDetails,
   ShiftEventResults,
-  ShiftEvents
+  ShiftEvents,
+  ShiftPage
 } from './api.gen.schemas';
 
 
@@ -625,7 +628,294 @@ export const useCloseBillQueueEntry = <TError = ProblemResponse,
       > => {
       return useMutation(getCloseBillQueueEntryMutationOptions(options), queryClient);
     }
-    export type sendShiftEventsResponse200 = {
+    export type listShiftsResponse200 = {
+  data: ShiftPage
+  status: 200
+}
+
+export type listShiftsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listShiftsResponseSuccess = (listShiftsResponse200) & {
+  headers: Headers;
+};
+export type listShiftsResponseError = (listShiftsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listShiftsResponse = (listShiftsResponseSuccess | listShiftsResponseError)
+
+export const getListShiftsUrl = (params?: ListShiftsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/shifts?${stringifiedParams}` : `/api/shifts`
+}
+
+/**
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+ */
+export const listShifts = async (params?: ListShiftsParams, options?: RequestInit): Promise<listShiftsResponse> => {
+
+  const res = await fetch(getListShiftsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listShiftsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listShiftsResponse
+}
+
+
+
+
+
+export const getListShiftsQueryKey = (params?: ListShiftsParams,) => {
+    const queryKey = [
+    `/api/shifts`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listShifts>>, ProblemResponse>;
+    }
+
+
+export const getListShiftsQueryOptions = <TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(params?: ListShiftsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListShiftsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listShifts>>> = ({ signal }) => listShifts(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
+}
+
+export type ListShiftsQueryResult = NonNullable<Awaited<ReturnType<typeof listShifts>>>
+export type ListShiftsQueryError = ProblemResponse
+
+
+/**
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+ */
+export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
+ params: undefined |  ListShiftsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShifts>>,
+          TError,
+          Awaited<ReturnType<typeof listShifts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
+/**
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+ */
+export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
+ params?: ListShiftsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShifts>>,
+          TError,
+          Awaited<ReturnType<typeof listShifts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
+/**
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+ */
+export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
+ params?: ListShiftsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
+/**
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+ */
+export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
+ params?: ListShiftsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShifts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> } {
+
+  const queryOptions = getListShiftsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getShiftResponse200 = {
+  data: ShiftDetails
+  status: 200
+}
+
+export type getShiftResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getShiftResponseSuccess = (getShiftResponse200) & {
+  headers: Headers;
+};
+export type getShiftResponseError = (getShiftResponseDefault) & {
+  headers: Headers;
+};
+
+export type getShiftResponse = (getShiftResponseSuccess | getShiftResponseError)
+
+export const getGetShiftUrl = (id: number,) => {
+
+
+
+
+  return `/api/shifts/${id}`
+}
+
+/**
+ * 404 when there is none, and the same for one of another shop
+ * @summary One shift with all that happened in it. For who may see the list
+ */
+export const getShift = async (id: number, options?: RequestInit): Promise<getShiftResponse> => {
+
+  const res = await fetch(getGetShiftUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getShiftResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getShiftResponse
+}
+
+
+
+
+
+export const getGetShiftQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/shifts/${id}`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getShift>>, ProblemResponse>;
+    }
+
+
+export const getGetShiftQueryOptions = <TData = Awaited<ReturnType<typeof getShift>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetShiftQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getShift>>> = ({ signal }) => getShift(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> }
+}
+
+export type GetShiftQueryResult = NonNullable<Awaited<ReturnType<typeof getShift>>>
+export type GetShiftQueryError = ProblemResponse
+
+
+/**
+ * 404 when there is none, and the same for one of another shop
+ * @summary One shift with all that happened in it. For who may see the list
+ */
+export function useGetShift<TData = Awaited<ReturnType<typeof getShift>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShift>>,
+          TError,
+          Awaited<ReturnType<typeof getShift>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop
+ * @summary One shift with all that happened in it. For who may see the list
+ */
+export function useGetShift<TData = Awaited<ReturnType<typeof getShift>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShift>>,
+          TError,
+          Awaited<ReturnType<typeof getShift>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop
+ * @summary One shift with all that happened in it. For who may see the list
+ */
+export function useGetShift<TData = Awaited<ReturnType<typeof getShift>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop
+ * @summary One shift with all that happened in it. For who may see the list
+ */
+export function useGetShift<TData = Awaited<ReturnType<typeof getShift>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShift>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> } {
+
+  const queryOptions = getGetShiftQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShift>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type sendShiftEventsResponse200 = {
   data: ShiftEventResults
   status: 200
 }
