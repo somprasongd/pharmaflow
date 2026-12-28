@@ -52,3 +52,8 @@ func PeopleAt(ctx context.Context, r db.Reader, at time.Time, people []int64) (m
 	}
 	return all, err
 }
+
+// AddedAfter gives those of these people whom somebody added after a time, in any shop.
+func AddedAfter(ctx context.Context, r db.Reader, people []int64, at time.Time) ([]int64, error) {
+	return orgdb.New(r).PeopleAddedAfter(ctx, orgdb.PeopleAddedAfterParams{People: people, At: pgtype.Timestamptz{Time: at, Valid: true}})
+}

@@ -226,6 +226,43 @@ func (q *Queries) AddUnit(ctx context.Context, arg AddUnitParams) (int64, error)
 	return id, err
 }
 
+const addedAfter = `-- name: AddedAfter :many
+select p.id::bigint as product, 0::bigint as unit from catalog.product p where p.id = any ($1::bigint[]) and p.created_at > $2::timestamptz
+union all select 0, u.id from catalog.product_unit u where u.id = any ($3::bigint[]) and u.created_at > $2::timestamptz
+`
+
+type AddedAfterParams struct {
+	Products []int64
+	At       pgtype.Timestamptz
+	Units    []int64
+}
+
+type AddedAfterRow struct {
+	Product int64
+	Unit    int64
+}
+
+// Which of these products and units somebody added after a time. Of each row one number is not 0.
+func (q *Queries) AddedAfter(ctx context.Context, arg AddedAfterParams) ([]AddedAfterRow, error) {
+	rows, err := q.db.Query(ctx, addedAfter, arg.Products, arg.At, arg.Units)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AddedAfterRow
+	for rows.Next() {
+		var i AddedAfterRow
+		if err := rows.Scan(&i.Product, &i.Unit); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const askAgainForBarcodes = `-- name: AskAgainForBarcodes :exec
 update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = $1::bigint
 from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = $2 and b.removed_at is null and b.confirmed_at is not null

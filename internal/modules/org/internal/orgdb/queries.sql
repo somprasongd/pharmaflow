@@ -23,6 +23,9 @@ select s.id, s.active, s.licensed,
   array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
 from org.staff s where s.id = any (sqlc.arg(people)::bigint[]) and s.created_at <= sqlc.arg(at)::timestamptz;
 
+-- name: PeopleAddedAfter :many
+select s.id from org.staff s where s.id = any (sqlc.arg(people)::bigint[]) and s.created_at > sqlc.arg(at)::timestamptz;
+
 -- name: ListStaff :many
 -- Everyone who works or worked in this shop. Somebody of another shop only is not here.
 select s.id, s.name, s.license_no, s.active, s.sales_scope, s.version, org.owns_other_shops_of(s.id)::boolean as mine,

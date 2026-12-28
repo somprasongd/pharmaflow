@@ -86,6 +86,7 @@ type Picked struct {
 // Recorded is the same each time that the same bill comes, apart from isNew.
 type Recorded struct {
 	ID      int64
+	others  []int64   // people whom it does not mean, as somebody else got their number after the server was restored
 	isNew   bool      // this call made it. Two transactions may begin at the same moment, so no time tells
 	IsOther bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs   []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
@@ -109,6 +110,7 @@ const (
 	NotPaid        = "not_paid"        // it says nothing about a payment, or not how much
 	NoLines        = "no_lines"        // it says that nothing was sold
 	ProductUnknown = "product_unknown" // the group has none with this number, so nothing left the stock
+	GoodsOther     = "goods_other"     // since the server was restored the number of the product, the unit or a lot in hand is of something else, so nothing left the stock
 	UnitOther      = "unit_other"      // the product has no such unit, or it holds another number. The device was believed
 	QtyWrong       = "qty_wrong"       // it cannot be one, so nothing left the stock
 	PickedWrong    = "picked_wrong"    // the lots in hand do not make up the line. All of it was taken from those lots

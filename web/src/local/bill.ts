@@ -2,7 +2,7 @@ import { takeLots, type PickedLot } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
-import { thaiDay } from './clock'
+import { isTime, thaiDay } from './clock'
 import { tillIn, type ShopInSet, type Till } from './sale-data'
 
 // What a finished sale looks like, and its number (test/scenarios/OFF-01.md, from S90 on). bill-store.ts keeps it.
@@ -38,8 +38,9 @@ export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
  *  the server could not record it, and the server has it and tells too. sentHere: as sentAt, by the clock of this device. tries: how often it was sent
  *  since it is again. installation, deviceAddedAt: of the server and the device that it was sold with. Missing: those in origin.ts, while that
  *  has its epoch too, and else nobody knows. isLeft: somebody was told that it stays here, as it is of another installation, or was sent as
- *  another device before a restore. */
-export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
+ *  another device before a restore. soldWith: the epoch and the serverTime of the set that it was sold with. Unlike epoch it never changes, so the
+ *  server can tell what its numbers meant (BIL-01/S68). Missing: made before that was kept. */
+export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 /** What a page sells from. */
 export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }> }
@@ -109,6 +110,7 @@ export function isBill(x: unknown): x is KeptBill {
   const { no, total, lines } = x.content
   if (x.series !== undefined && x.series !== readNumber(x.no)?.series) return false
   if ([x.epoch, x.installation].some((each) => each !== undefined && typeof each !== 'string')) return false
+  if (x.soldWith !== undefined && !(isObject(x.soldWith) && typeof x.soldWith.epoch === 'string' && isTime(x.soldWith.at))) return false
   return typeof x.id === 'string' && tillIn(x) !== null && isWhole(x.seq, 1) && readNumber(x.no) !== null && no === x.no && (states as readonly unknown[]).includes(x.state) && isTook(x.took) && isWhole(total, 0) && Array.isArray(lines) && lines.length > 0 && lines.every(isObject)
 }
 

@@ -637,6 +637,29 @@ test('OFF-01/S159 after a restore all bills go again also when somebody had to s
   await page.pull({ ...its, epoch: 'c', sellable: 990 })
   expect([await page.states(), await page.left()]).toEqual([['settled', 'settled', 'settled', 'settled'], 990])
 })
+test('OFF-01/S167 a bill tells each time which data it was sold with, also after more of it came and the server was restored twice', async () => {
+  const page = await known()
+  await page.sell(1)
+  await page.pull({ ...its, serverTime: noon + 1 })
+  for (const n of [2, 3]) await page.sell(n)
+  await page.db.table('bills').update(uuid(3), (b: { soldWith?: object }) => { delete b.soldWith }) // from before that was kept
+  const said: string[] = []
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const query = new URL(url, 'http://made.up').searchParams
+    said.push(`${query.get('seq')} ${query.get('epoch')} ${query.get('setAt')}`)
+    return take(url, init)
+  })
+  const all = ['1 a 2026-12-01T03:15:00.000Z', '2 a 2026-12-01T03:15:00.001Z', '3 null null']
+  page.start()
+  await page.shows({ waiting: 0 })
+  expect(said).toEqual(all)
+  for (const epoch of ['b', 'c']) await page.pull({ ...its, epoch, serverTime: noon + day })
+  said.length = 0
+  await page.number()
+  await page.shows({ waiting: 0 })
+  expect(said).toEqual(all)
+  expect(server.bills.get(uuid(1))).not.toHaveProperty('soldWith')
+})
 test.each([true, false])('OFF-01/S160 no bill goes to another installation with the same shop and device, it is told once, and nothing waits for it (signed in anew: %s)', async (isNew) => {
   const page = await known()
   await page.sell(1)

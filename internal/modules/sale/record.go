@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -29,7 +30,7 @@ const (
 // Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
 // event is the event_id that the device gave the bill. An error is never about what the bill says: the caller has to try
 // again, and must not tell the device that the bill was refused. Locks: the device, the products, and then the stock.
-func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill) (Recorded, error) {
+func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith) (Recorded, error) {
 	content, err := json.Marshal(b)
 	if err != nil {
 		return Recorded{}, err
@@ -40,12 +41,26 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	}
 	now, no := time.Now(), []rune(*text(&b.No))
 	at, isMoment := moment(time.RFC3339, b.SoldAt)
-	parties, isAll := partiesIn(content)
-	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: b.Seller, Total: b.Total,
+	before, err := with.before(ctx, tx)
+	if err != nil {
+		return Recorded{}, err
+	}
+	var others []int64 // who have the number of somebody else now
+	if before != nil {
+		if others, err = org.AddedAfter(ctx, tx, named(b), *before); err != nil {
+			return Recorded{}, err
+		}
+	}
+	seller := b.Seller
+	if seller != nil && slices.Contains(others, *seller) {
+		seller = nil // lookAgain says why
+	}
+	parties, isAll := partiesBut(others, content)
+	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total,
 		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
 		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
 	if db.NoRow(err) {
-		return again(ctx, tx, id, content)
+		return again(ctx, tx, id, content, others)
 	} else if err != nil {
 		return Recorded{}, err
 	}
@@ -77,6 +92,13 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	if err != nil {
 		return Recorded{}, err
 	}
+	var other renumbered
+	if before != nil {
+		if other, err = goodsAfter(ctx, tx, *before, b); err != nil {
+			return Recorded{}, err
+		}
+		units = other.known(units)
+	}
 	goods, lines := []stock.Sale{}, []int64{} // of each of the goods
 	ids := []int64{0}                         // of the whole bill, and then of each line
 	for i, l := range b.Lines {
@@ -92,15 +114,17 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 			return Recorded{}, err
 		}
 		ids = append(ids, line)
-		add(one.Product == nil, line, ProductUnknown)
-		add(one.Product != nil && !isUnitOf(units, l), line, UnitOther)
+		isOther := other.has(l)
+		add(isOther, line, GoodsOther)
+		add(!isOther && one.Product == nil, line, ProductUnknown)
+		add(!isOther && one.Product != nil && !isUnitOf(units, l), line, UnitOther)
 		add(one.QtyBase == nil, line, QtyWrong)
 		add(l.Total == nil, line, TotalUnknown)
 		if _, isDay := moment(time.DateOnly, *cmp.Or(l.OnBox, new(""))); l.OnBox != nil && !isDay {
 			add(true, line, OnBoxWrong)
 			l.OnBox = nil
 		}
-		if one.Product != nil && one.QtyBase != nil {
+		if !isOther && one.Product != nil && one.QtyBase != nil {
 			picked, isRight := fit(l.Picked, *one.QtyBase)
 			add(!isRight, line, PickedWrong)
 			goods, lines = append(goods, stock.Sale{Ref: fmt.Sprintf("sale.sale_line:%d", line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
@@ -141,7 +165,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	}
 	asks := said(b, costs)
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
-		more, err := lookAgain(ctx, tx, at, b, units, costs)
+		more, err := lookAgain(ctx, tx, at, b, units, others, costs)
 		if err != nil {
 			return Recorded{}, err
 		}
@@ -161,12 +185,12 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 		return Recorded{}, err
 	}
 	out, err := read(ctx, tx, bill)
-	out.isNew = true
+	out.isNew, out.others = true, others
 	return out, err
 }
 
 // again answers for an event that this shop has already, and keeps what came now when it is not the same bill.
-func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte) (Recorded, error) {
+func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, others []int64) (Recorded, error) {
 	q := saledb.New(tx)
 	was, err := q.FindBill(ctx, saledb.FindBillParams{Shop: tx.Actor().Shop, Event: event})
 	if err != nil {
@@ -178,13 +202,13 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte) (R
 	}
 	isOther := !reflect.DeepEqual(first, now)
 	if isOther {
-		parties, isAll := partiesIn(content)
+		parties, isAll := partiesBut(others, content)
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
 			return Recorded{}, err
 		}
 	}
 	out, err := read(ctx, tx, was.ID)
-	out.IsOther = isOther
+	out.IsOther, out.others = isOther, others
 	return out, err
 }
 

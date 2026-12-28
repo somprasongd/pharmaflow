@@ -94,7 +94,7 @@ func (s shop) record(t *testing.T, who db.Actor, event byte, b Bill) string {
 	t.Helper()
 	var out Recorded
 	if err := dbtest.Write(t, s.db, who, func(ctx context.Context, tx *db.Tx) (err error) {
-		out, err = s.Record(ctx, tx, [16]byte{event}, b)
+		out, err = s.Record(ctx, tx, [16]byte{event}, b, SoldWith{})
 		return err
 	}); err != nil {
 		return err.Error()
@@ -153,7 +153,7 @@ func TestRecordBill(t *testing.T) {
 	box.Unit, box.UnitName, box.Factor = 2, "กล่อง", 10
 	b := bill(1, box, pieces(1, 4), pieces(2, 2), pieces(2, 4))
 	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
-		_, err := s.Record(ctx, tx, [16]byte{1}, b)
+		_, err := s.Record(ctx, tx, [16]byte{1}, b, SoldWith{})
 		return errors.Join(err, errors.New("made up"))
 	}); err.Error() != "made up" {
 		t.Fatal("BIL-01/S1 ", err)

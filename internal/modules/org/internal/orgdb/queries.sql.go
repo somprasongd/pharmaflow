@@ -1080,6 +1080,35 @@ func (q *Queries) OtherShops(ctx context.Context) (OtherShopsRow, error) {
 	return i, err
 }
 
+const peopleAddedAfter = `-- name: PeopleAddedAfter :many
+select s.id from org.staff s where s.id = any ($1::bigint[]) and s.created_at > $2::timestamptz
+`
+
+type PeopleAddedAfterParams struct {
+	People []int64
+	At     pgtype.Timestamptz
+}
+
+func (q *Queries) PeopleAddedAfter(ctx context.Context, arg PeopleAddedAfterParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, peopleAddedAfter, arg.People, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const peopleAt = `-- name: PeopleAt :many
 select s.id, s.active, s.licensed,
   (greatest(s.updated_at, (select max(p.updated_at) from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id),

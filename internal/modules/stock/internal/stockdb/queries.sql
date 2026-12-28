@@ -70,6 +70,9 @@ order by l.exp_date nulls last, l.id;
 -- A lot never becomes one of another product, so this may be read before the lock.
 select l.id, l.product_id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
 
+-- name: LotsAddedAfter :many
+select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) and l.created_at > sqlc.arg(at)::timestamptz;
+
 -- name: LockLots :exec
 select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) order by l.id for no key update;
 
