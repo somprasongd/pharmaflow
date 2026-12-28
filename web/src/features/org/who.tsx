@@ -18,8 +18,8 @@ export type Leaving = 'sent' | 'left' | 'refused' | 'lost'
 type WhoProps = {
   /** Somebody unlocked it, or the device left the shop. unlocked: who did. */
   onChange: (unlocked?: number) => Promise<void>
-  /** Somebody leaves the shop account. left and lost come before onChange. */
-  onLeaving?: (step: Leaving) => void
+  /** Somebody leaves the shop account. sent: it is sent once this is done. left and lost come before onChange. */
+  onLeaving?: (step: Leaving) => Promise<void> | void
   /** No answer came to the PIN of this person, so the server may have unlocked. */
   onLost: (staff: number) => Promise<void>
   /** That happened just now. */
@@ -60,14 +60,14 @@ export function Who({ onChange, onLeaving, onLost, isPinLost }: WhoProps) {
 }
 
 /** Without an answer it may have left the shop too, so onDone asks the server also then. */
-function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => void; onDone: () => Promise<void>; onCancel: () => void }) {
+function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => Promise<void> | void; onDone: () => Promise<void>; onCancel: () => void }) {
   const isBusy = useRef(false)
   useLeftAlone(() => isBusy.current, onCancel)
   async function leave(account: OwnerAccount) {
     // Before it is sent: the page may be gone when the answer comes.
-    tell('sent')
-    const answer = await signOutDevice(account, inTime()).catch(async (lost) => { tell('lost'); await onDone(); throw lost })
-    tell(answer.status < 300 ? 'left' : answer.status < 500 ? 'refused' : 'lost')
+    await tell('sent')
+    const answer = await signOutDevice(account, inTime()).catch(async (lost) => { void tell('lost'); await onDone(); throw lost })
+    void tell(answer.status < 300 ? 'left' : answer.status < 500 ? 'refused' : 'lost')
     return answer
   }
   return <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={leave} onDone={onDone} onCancel={onCancel} onBusy={(is) => { isBusy.current = is }} />

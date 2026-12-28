@@ -7,6 +7,7 @@ import { Who, type Leaving } from '@/features/org/who'
 import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
+import { keepSendingEvents, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { keepUnlockData, newPin, unlockedOnline } from '@/local/unlock-sync'
 import { Button } from '@/ui/button'
@@ -146,8 +147,11 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
 
   /** What was known of an earlier try. A try that is refused changes nothing. */
   const leftBefore = useRef<string>(null)
-  function onLeaving(step: Leaving) {
-    if (step === 'sent') leftBefore.current = read(leaving)
+  async function onLeaving(step: Leaving) {
+    if (step === 'sent') {
+      await sendLast()
+      leftBefore.current = read(leaving)
+    }
     if (step === 'left') forgetting.current?.signedOut()
     write(leaving, { sent: `${Date.now()}`, left: null, refused: leftBefore.current, lost: 'lost' }[step])
   }
@@ -179,6 +183,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   // Also while it is locked: the server takes bills then too.
   const isDevice = state.at !== 'sign-in' && state.at !== 'asking' && state.at !== 'no-answer'
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
+  useEffect(() => (isDevice ? keepSendingEvents() : undefined), [isDevice])
   const isOpen = state.at === 'open'
   useEffect(() => (isOpen ? keepUnlockData() : undefined), [isOpen])
 
