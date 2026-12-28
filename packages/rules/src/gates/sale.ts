@@ -41,8 +41,9 @@ export interface SaleBill {
   isForAnother: boolean | null
   /** Of who takes the drug. They are here for the gates and for an approval. A bill that is kept or sent must not have them (ADR 0039). */
   answers: Answers
-  /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts only for who said it. */
-  inDate?: { by: number; items: readonly { productId: number; quantity: number }[] } | null | undefined
+  /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts
+   *  only for who said it, on that Thai day, and while no more of it is held (quarantined or to destroy) than there was then. */
+  inDate?: { by: number; on: string; items: readonly { productId: number; quantity: number; held: number }[] } | null | undefined
   isMember: boolean
   discount: BillToPrice['discount']
   lines: readonly SaleLine[]

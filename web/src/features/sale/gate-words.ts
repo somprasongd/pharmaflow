@@ -68,7 +68,7 @@ export const reasons: Record<string, Words> = {
   allergy: ['มีตัวยาที่คนใช้ยาบอกว่าแพ้', byPharmacist],
   allergy_topic: ['มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', byPharmacist],
   allergy_topic_unchecked: ['ยังไม่ตรวจ: มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', askPharmacist],
-  allergy_unmatched: ['คนใช้ยาบอกว่าแพ้ยา แต่จับคู่กับตัวยาไม่ได้ จึงอาจแพ้ยาในบิลนี้', `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}`],
+  allergy_unmatched: ['คนใช้ยาบอกว่าแพ้ยา แต่จับคู่กับตัวยาไม่ได้ จึงอาจแพ้ยาในบิลนี้', `ถามชื่อยาที่แพ้ให้ชัด ${byPharmacist}`],
   cross_allergy_unknown: ['ไม่มีข้อมูลว่าคนใช้ยาอาจแพ้ข้ามมาถึงตัวยาอื่นหรือไม่', askPharmacist],
   allergy_no_warnings: ['ยังไม่มีข้อมูลยาที่ต้องเลี่ยงของเรื่องที่คนใช้ยาบอกว่าแพ้', askPharmacist],
   allergy_no_sources: ['ยังไม่มีเอกสารเรื่องแพ้ยาของตัวยานี้', askPharmacist],
@@ -134,7 +134,7 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (isDiscount) return { group, title, next: '', who: askWords(false) }
-  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
+  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
   return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }

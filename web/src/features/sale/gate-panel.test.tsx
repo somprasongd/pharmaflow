@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { nothingAsked, topics } from '@pharmaflow/rules'
+import { nothingAsked, topics, type Named } from '@pharmaflow/rules'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
+import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
@@ -59,7 +60,7 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts'], { query: '?raw', import: 'default', eager: true })
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal in_charge line lots mayDispense mayExceedDiscount nobody nothing_found
-    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement today undefined unitRetiredAt unknown warning`.split(/\s+/)
+    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)
   // The type of Ask in the rules names these two.
@@ -352,6 +353,34 @@ test('POS-02/S77 POS-02/S79 what an allergy and the same drug twice say, without
   expect(under('เตือน')).toMatch(/สินค้าคนละตัวในบิลมีตัวยาเดียวกันDemo Drug A.*สินค้าสมมติ 5 1 ชิ้นตัวยา: Demo Ingredient 2.*รับทราบพร้อมการรับเงิน/)
   expect(['Demo Ingredient 1', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
 })
+test('POS-02/S71 POS-02/S99 whoever confirms the drugs reads before the PIN what was said, what was not asked and what is there twice', async () => {
+  const drug = { kind: 'drug', legalClass: 'dangerous', hasIngredient: true } as const
+  const now = shopWith({ person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }], goods: [thing(5, drug), thing(6, drug)], lots: [lot(51, 5), lot(61, 6)], codes: { ingredients: new Set([2]), groups: new Set(['demo_topic']), conditions: new Set() } })
+  const around: Around = { ...now, drugs: { ingredient: ingredientOf, inProduct: () => ({ known: 'complete', ingredients: [2].map(ingredientOf), isConfirmed: true }), ofTopic: () => ({ warnings: [{ warning: { isChecked: false }, ingredientId: 2 }], gaps: [] }) } }
+  const atPin = async (...these: Named[]) => {
+    const cart = setAnswer(cartOf(around, [[5, 1], [6, 1]]), around, 'allergies', { is: 'yes', these }).cart
+    const result = checkCart(cart, around)
+    const { close } = await open(result, { approvers: approversOf(cart, around, result), checkPin: async () => 'right' })
+    await pass(750)
+    await click(button('ใส่ PIN ของ เภสัชกรสมมติ')!)
+    const words = text()!
+    await close()
+    return words
+  }
+  const unread = 'มีคำตอบที่เครื่องนี้ไม่รู้จักหรืออ่านไม่ได้ ถามชื่อยาที่แพ้อีกครั้ง'
+  const words = await atPin({ text: 'ยาสมมติที่จำชื่อไม่ได้' }, { group: 'demo_topic' })
+  expect(words).toMatch(/กำลังยืนยันบิลนี้ตามที่เห็น.*ต้องให้เภสัชกรยืนยัน.*ดูก่อนยืนยัน/)
+  for (const one of ['ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้', 'ยังไม่ได้ถาม: อายุ', 'สินค้าคนละตัวในบิลมีตัวยาเดียวกัน', 'ยังไม่ตรวจ: มีตัวยาที่ข้อมูลยาให้เลี่ยง']) expect(words).toContain(one)
+  expect([words.includes(unread), words.includes('ปลอดภัย')]).toEqual([false, false])
+  expect(await atPin({ ingredientId: 999 })).toContain(unread)
+})
+test('POS-02/S78 POS-02/S99 an allergy that this device cannot look up waits for a pharmacist, and what was said beside it only warns', async () => {
+  const now = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'general' })], lots: [lot(51, 5)] })
+  await open(checkCart(setAnswer(cartOf(now, [[5, 1]]), now, 'allergies', { is: 'yes', these: [{ ingredientId: 999 }, { text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart, now))
+  expect(under('รอคนอนุญาต')).toMatch(/จับคู่กับตัวยาไม่ได้.*มีคำตอบที่เครื่องนี้ไม่รู้จักหรืออ่านไม่ได้.*พร้อมเหตุผล.*ต้องเป็นเภสัชกร/)
+  expect(under('เตือน')).toMatch(/จับคู่กับตัวยาไม่ได้.*ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*ถามเภสัชกรก่อนส่งยา.*รับทราบพร้อมการรับเงิน/)
+})
+
 test('POS-02/S98 one button says that a warning was seen, and what may be folded does not ask for it', async () => {
   const pays = shopWith({ goods: [thing(6, { kind: 'drug', legalClass: 'general' })], lots: [lot(11, 1), lot(61, 6)] })
   const result = checkCart(cartOf(pays, [[1, 1]]), shopWith({ isShiftOpen: null }))

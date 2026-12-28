@@ -21,12 +21,13 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const mainOf = (ids: readonly number[]) => ids.map((id) => drugs?.ingredient(id)?.id ?? null)
   const [allergies, medicines] = [allergiesIn(bill.answers, facts.codes), medicinesIn(bill.answers, facts.codes)]
   const allergic = mainOf(allergies.ingredientIds)
-  // Words, or what this device does not know, may be about any drug. It warns with what was said, and a bill without a drug or a herbal is
-  // only told (docs/adr/0040-block-warn-or-review-later.md). What does match stops as it did.
-  const isUnmatched = !allergies.isAll || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
+  // Either may be about any drug. Words only warn, with what was said. A code that nobody can look up, or what cannot be read, stops
+  // (docs/adr/0040-block-warn-or-review-later.md). A bill without a drug or a herbal is only told.
+  const inWords = allergies.unmatched.filter((words) => words !== null)
+  const isUnreadable = allergies.unmatched.includes(null) || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
   const isAllergic = !allergies.isAll || allergic.length > 0 || allergies.groups.length > 0
-  const words = [...allergies.unmatched, ...(allergies.isAll ? [null] : [])]
-  const unmatched = { ...(bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('warning', 'allergy_unmatched', 'seller') : say('unknown', 'allergy_unmatched', null)), said: words }
+  const parts = [...(isUnreadable ? [{ ...say('blocked', 'allergy_unmatched', 'pharmacist'), said: [null] }] : []), ...(inWords.length ? [{ ...say('warning', 'allergy_unmatched', 'seller'), said: inWords }] : [])]
+  const unmatched = bill.lines.some((l) => isDrugOrHerbal(l.product)) || !parts.length ? parts : [{ ...say('unknown', 'allergy_unmatched', null), said: parts.flatMap(({ said }) => said) }]
 
   const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
   /** What the data say to avoid for the topics that somebody named. */
@@ -52,7 +53,7 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     const isNothingFound = !hits.length && !stops.length && !warns.length
     return [
       ...(its.gap ? [say('unknown', notKnown[its.gap], null)] : []),
-      ...(isUnmatched ? [unmatched] : []),
+      ...unmatched,
       ...hits.map((i) => ({ ...say('blocked', 'allergy', 'pharmacist'), ...about(i, its.isConfirmed) })),
       // Nothing says yet which ingredients are of one group (issue 356).
       ...(allergic.length && its.ingredients.some((i) => !allergic.includes(i.id)) ? [say('unknown', 'cross_allergy_unknown', null)] : []),

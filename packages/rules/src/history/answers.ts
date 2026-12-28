@@ -49,11 +49,12 @@ export interface Said { ingredientIds: number[]; groups: string[]; isAll: boolea
 function saidOf(topic: 'allergies' | 'medicines', answers: Answers | null | undefined, codes: Codes): Said {
   const its: unknown = answers?.[topic]
   if (!isObject(its) || (its as Raw).is !== 'yes') return { ingredientIds: [], groups: [], isAll: true, unmatched: [] }
-  if (!isAnswer(topic, its)) return { ingredientIds: [], groups: [], isAll: false, unmatched: [null] }
-  const { these } = its as { these: readonly Raw[] }
+  // One part that cannot be read does not hide the others.
+  const parts: unknown[] = Array.isArray((its as Raw).these) ? Array.from((its as { these: unknown[] }).these) : []
+  const these = parts.filter((each): each is Raw => isOneOf(fields[topic]!, each))
   const known = these.filter((each) => fits(topic, each, codes))
   const all = <T>(field: string) => known.flatMap((each) => (Object.hasOwn(each, field) ? [each[field] as T] : []))
-  const unmatched = these.filter((each) => !known.includes(each)).map(({ text }) => (isText(text) ? text : null))
+  const unmatched = [...these.filter((each) => !known.includes(each)).map(({ text }) => (isText(text) ? text : null)), ...(isAnswer(topic, its) ? [] : [null])]
   return { ingredientIds: all<number>('ingredientId'), groups: [...new Set(all<string>('group'))], isAll: !unmatched.length, unmatched }
 }
 export const allergiesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('allergies', answers, codes)

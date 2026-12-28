@@ -1,7 +1,7 @@
 // Gates 11 and 12: there is not enough, or what is taken has expired or may have.
 import { isDay, isLine, isLot, takeLots, type LineToTake, type LotInShop } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
-import { isDrugOrHerbal } from './kind'
+import { isPlain } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
 
 const of = (gate: number, outcome: 'blocked' | 'unknown' | 'warning', because: string) => ({ gate, ...say(outcome, because, 'seller') })
@@ -23,9 +23,10 @@ export function stockGates(bill: SaleBill, { today, lots }: SaleFacts, toTake: L
       const [blocked, ofLot] = s.lotId === null ? [null, null] : whyPicked(s.lotId, line.productId, lots, today)
       if (blocked) return [blocked]
       const left = whyLeft(its, line.productId, lots, taken.wrongLots, today)
+      const held = its.reduce((sum, l) => sum + heldOf(l), 0)
       if (ofLot && day === null) return [of(12, 'blocked', ofLot)]
-      if (left && day === null && !isInDate(bill, line.productId, right)) return [of(12, !isDrugOrHerbal(product) && product.hasIngredient === false ? 'warning' : 'blocked', left)]
-      return box.length ? [] : [of(11, 'warning', its.some(isHeld) ? 'short_some_held' : 'short')]
+      if (left.length && day === null && !isInDate(bill, line.productId, right, today, held)) return left.map((why) => of(12, isPlain(product) && !held ? 'warning' : 'blocked', why))
+      return box.length ? [] : [of(11, 'warning', held ? 'short_some_held' : 'short')]
     })
     return [...box, ...short, ...(hasNoDay ? [of(12, 'warning', 'lot_day_unknown')] : [])]
   })
@@ -34,19 +35,19 @@ export function stockGates(bill: SaleBill, { today, lots }: SaleFacts, toTake: L
 }
 
 const isPast = (lot: LotInShop, today: string) => lot.expiresOn !== null && lot.expiresOn < today
-const isHeld = (lot: LotInShop) => lot.quarantined + lot.toDestroy > 0
+const heldOf = (lot: LotInShop) => lot.quarantined + lot.toDestroy
 
 /** Whether whoever sells said it of all that the bill has of this product, also over more lines. */
-function isInDate({ sellerId, inDate }: SaleBill, productId: number, lines: LineToTake[]) {
-  if (!inDate || inDate.by !== sellerId || !Array.isArray(inDate.items)) return false
+function isInDate({ sellerId, inDate }: SaleBill, productId: number, lines: LineToTake[], today: string, held: number) {
+  if (!inDate || inDate.by !== sellerId || inDate.on !== today || !Array.isArray(inDate.items)) return false
   const inBill = lines.filter((l) => l.productId === productId).reduce((n, l) => n + l.quantity, 0)
-  return inDate.items.some((one) => isObject(one) && one.productId === productId && isWhole(one.quantity, inBill))
+  return inDate.items.some((one) => isObject(one) && one.productId === productId && isWhole(one.quantity, inBill) && isWhole(one.held, held))
 }
 
 /** The box in hand may be one that cannot be sold, so the seller has to say that it is not, or read the day on it, even when a good lot is named: that one has too few. */
 function whyLeft(its: LotInShop[], productId: number, lots: SaleFacts['lots'], wrongLots: number[], today: string) {
   const mayBeOfIt = (at: number) => lots[at]?.productId === productId || !isWhole(lots[at]?.productId as number, 1)
-  return its.some((l) => isPast(l, today) && l.sellable) ? 'short_some_expired' : wrongLots.some(mayBeOfIt) ? 'short_some_lot_wrong' : its.some(isHeld) ? 'short_some_held' : null
+  return [...(its.some((l) => isPast(l, today) && l.sellable) ? ['short_some_expired'] : []), ...(wrongLots.some(mayBeOfIt) ? ['short_some_lot_wrong'] : []), ...(its.some(heldOf) ? ['short_some_held'] : [])]
 }
 
 /** What stops this lot whatever the box says, or else why the day on the box is needed. */
@@ -56,6 +57,6 @@ function whyPicked(id: number, productId: number, lots: SaleFacts['lots'], today
   if (more.length || !isLot(lot)) return [null, 'picked_lot_wrong']
   if (lot.productId !== productId) return [of(12, 'blocked', 'picked_lot_of_another_product'), null]
   if (isPast(lot, today)) return [of(12, 'blocked', 'picked_lot_expired'), null]
-  if (isHeld(lot)) return [of(11, 'blocked', 'picked_lot_held'), null]
+  if (heldOf(lot)) return [of(11, 'blocked', 'picked_lot_held'), null]
   return [null, lot.sellable ? null : 'picked_lot_empty']
 }
