@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { golangciLint } from './pinned.mjs'
-import { bin, git, refuse, run } from './run.mjs'
+import { bin, git, refuse, run, testZone } from './run.mjs'
 import { scenarioProblems } from './scenarios.mjs'
 
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$|^design-system\/tokens\.mjs$/.test(f)
@@ -44,13 +44,14 @@ export async function lintGo(root, system, ...args) {
 /** { name, reads, run, ofTools }. A step without reads runs every time. ofTools: a test of the tools, see untouched. */
 export function checks(root) {
   const alsoRan = ['--test-reporter=spec', '--test-reporter-destination=stdout', `--test-reporter=${new URL('./node-results.mjs', import.meta.url).href}`, '--test-reporter-destination=stderr']
-  const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args)
+  const env = () => ({ ...process.env, ...testZone })
+  const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args, { env: env() })
   return [
     { name: 'รูปแบบโค้ด Go', run: () => gofmt(root) },
     { name: 'test scenario', run: () => { const p = scenarioProblems(root); if (p.length) refuse(p.join('\n')) } },
     ...systems.map((system) => ({ name: `lint โค้ด Go สำหรับ ${system}`, reads: (f) => go(f) || f === '.golangci.yml', run: () => lintGo(root, system, './...') })),
     // Reads the whole repo through other commands, which the Go cache does not notice.
-    { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...']) },
+    { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...'], { env: env() }) },
     { name: 'ชนิดของโค้ดเว็บ', reads: web, run: () => node('web', bin('typescript', 'tsc'), '--noEmit')() },
     { name: 'lint โค้ดเว็บ', reads: web, run: () => node('web', bin('oxlint'), '--config', '.oxlintrc.json', '--deny-warnings', 'src')() },
     // The two steps above allow what a screen may use. The rules of a sale know no screen, network, database or clock.
@@ -92,7 +93,7 @@ export const untouched = (steps, changed) => steps.filter((s) => s.ofTools && !c
 function machine(root) {
   const { GOGCCFLAGS, ...goSettings } = JSON.parse(execFileSync('go', ['env', '-json'], { cwd: root, encoding: 'utf8' }))
   const settings = Object.entries(process.env).filter(([k]) => /^(PF_|VITE_)|^(NODE_OPTIONS|NODE_ENV|TZ)$/.test(k)).sort()
-  return [process.version, goSettings, settings]
+  return [process.version, goSettings, settings, testZone]
 }
 
 export const today = () => new Date().toLocaleDateString('sv')
