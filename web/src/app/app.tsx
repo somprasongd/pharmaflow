@@ -1,6 +1,7 @@
 import { Construction, Lock } from 'lucide-react'
 import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { BillQueue } from '@/features/bills/bill-queue'
+import { BillsPage } from '@/features/bills/bills-page'
 import { AddProducts } from '@/features/catalog/add-products'
 import { ProductsPage } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
@@ -86,6 +87,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     }
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
+    if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />

@@ -55,10 +55,13 @@ const setsPin = (url: unknown) => url === getChangeMyPinUrl() || (typeof url ===
 const mayLeave = 15_000
 /** All that may go while the server does not know who is here: what is of the device, whoever has its screen. Everything else in /api would be done in the name of
  *  whoever unlocked it last. */
-const ofDevice = [getGetMeUrl(), getLockDeviceUrl(), getUnlockDeviceUrl(), getGetLockScreenUrl(), getSendDeviceEventsUrl(), getSendBillUrl({ event: '', seq: '' }), getGetBillSeriesUrl(), getGetSaleSetUrl(), getGetSaleSetChangesUrl(), getGetDrugSetUrl()].map((url) => url.split('?')[0])
-const isOfPerson = (its: RequestInfo | URL) => {
+const ofDevice = new Set([
+  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })],
+  ['POST', getGetBillSeriesUrl()], ['GET', getGetSaleSetUrl()], ['POST', getGetSaleSetChangesUrl()], ['GET', getGetDrugSetUrl()],
+].map(([method, url = '']) => `${method} ${url.split('?')[0]}`))
+const isOfPerson = (its: RequestInfo | URL, { method = its instanceof Request ? its.method : 'GET' }: RequestInit = {}) => {
   const { origin, pathname } = new URL(its instanceof Request ? its.url : its, location.href)
-  return origin === location.origin && pathname.startsWith('/api/') && !ofDevice.includes(pathname)
+  return origin === location.origin && pathname.startsWith('/api/') && !ofDevice.has(`${method.toUpperCase()} ${pathname}`)
 }
 const notSent = () => Response.json({ code: 'locked', message: 'ต้องใส่ PIN กับเซิร์ฟเวอร์ก่อน' } satisfies Problem, { status: 401 })
 const inTime = () => ({ signal: AbortSignal.timeout(10_000) })
@@ -347,7 +350,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     // One place for every request of every screen: the generated functions do not throw when they are refused.
     const send = globalThis.fetch
     const watched: typeof fetch = async (...request) => {
-      if (latest.current.at === 'open' && latest.current.isOwn && isOfPerson(request[0])) return notSent()
+      if (latest.current.at === 'open' && latest.current.isOwn && isOfPerson(...request)) return notSent()
       const going = send(...request)
       // Without a clear answer it may be another one too.
       if (setsPin(request[0])) void going.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
