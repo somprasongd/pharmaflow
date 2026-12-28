@@ -1,5 +1,6 @@
 import { Construction, Lock } from 'lucide-react'
 import { useEffect, type MouseEvent, type ReactNode } from 'react'
+import { BillQueue } from '@/features/bills/bill-queue'
 import { AddProducts } from '@/features/catalog/add-products'
 import { ProductsPage } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
@@ -76,6 +77,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   function content() {
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
+    if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
