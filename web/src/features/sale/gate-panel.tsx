@@ -154,7 +154,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
-  const moved = then.isMoved ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
+  const moved = then.isMoved ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'บิลนี้ยังไม่ได้ขาย ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
   const said = asked ? [] : [...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
   const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null

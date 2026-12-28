@@ -94,4 +94,4 @@ export function SaleSample({ count }: { count: number }) {
 
 /** /samples.html?till: from the server that make dev has, as the shop and the device that this browser signed in as, and from what is kept of
  *  it. The people are made up. */
-export const TillSample = () => <main className="h-dvh"><Gate>{(me) => <div className="h-dvh"><TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={people[0]!} billId="demo-bill" staffName={staffName} /></div>}</Gate></main>
+export const TillSample = () => <main className="h-dvh"><Gate>{(me) => <div className="h-dvh"><TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={people[0]!} staffName={staffName} /></div>}</Gate></main>

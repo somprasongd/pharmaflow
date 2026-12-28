@@ -8,6 +8,8 @@ import type { Failed } from './store'
 
 /** How long until it asks again when no series came. */
 export const again = 60_000
+/** The same when the store of this device could not be used: that is over in a moment, and nobody can sell until then. */
+export const soon = 2_000
 /** For one answer. */
 const patience = 30_000
 /** Another tab may ask at the same time, or a key turn out to be of no use. Each is over after once more. */
@@ -45,6 +47,7 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
 
   /** Nothing was given since this page opened. */
   let isOwed = true
+  let retry: ReturnType<typeof setTimeout> | undefined
   /** What it asked with last. The same is only asked again when it is due. */
   let tried = ''
 
@@ -55,6 +58,8 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
       if (asked.is === 'failed') {
         // Once it can be used again there is news to tell.
         [isOwed, tried] = [true, '']
+        clearTimeout(retry)
+        if (asked.because !== 'newer_page') retry = setTimeout(() => void turn(false), soon)
         return say({ series: null, ask: asked })
       }
       if (asked.is === 'none') return say({ series: null, ask: null })
@@ -99,5 +104,5 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
   const stopWatching = store.watch(() => void turn(false))
   const timer = setInterval(() => void turn(true), again)
   addEventListener('online', () => void turn(true), { signal })
-  return () => { stopped.abort(); clearInterval(timer); stopWatching() }
+  return () => { stopped.abort(); clearInterval(timer); clearTimeout(retry); stopWatching() }
 }
