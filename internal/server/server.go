@@ -124,6 +124,9 @@ func Jobs(pool *pgxpool.Pool, store *files.Store) []jobs.Work {
 	return []jobs.Work{
 		{Kind: "file.check", Every: time.Hour, Limit: time.Hour, Do: func(ctx context.Context, _ db.Actor, _ int64) error { return shelf.Compare(ctx) }},
 		{Kind: "org.old_pin_keys", Every: 24 * time.Hour, Do: func(ctx context.Context, _ db.Actor, _ int64) error { return org.New(db.New(pool)).ForgetPINKeys(ctx) }},
+		{Kind: "org.waiting_pins", Every: 2 * time.Minute, Do: func(ctx context.Context, _ db.Actor, _ int64) error {
+			return org.New(db.New(pool)).CheckWaitingPINs(ctx)
+		}},
 	}
 }
 

@@ -279,6 +279,11 @@ func (h handlers) GetOfflineUnlock(ctx context.Context, _ orgapi.GetOfflineUnloc
 	return orgapi.GetOfflineUnlock200JSONResponse(o.answer(who.Device)), nil
 }
 
+func (h handlers) SendDeviceEvents(ctx context.Context, r orgapi.SendDeviceEventsRequestObject) (orgapi.SendDeviceEventsResponseObject, error) {
+	all, err := h.s.takeEvents(ctx, CallerOf(ctx).Session, r.Body.Events)
+	return orgapi.SendDeviceEvents200JSONResponse{Results: all}, err
+}
+
 func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestObject) (orgapi.ChangeMyPinResponseObject, error) {
 	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Session, r.Body.Pin, r.Body.NewPin)
 }
