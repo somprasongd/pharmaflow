@@ -19,6 +19,7 @@ import { PricesPart } from './product-prices'
 import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
 import { loadProduct, type ProductSeen } from './queries'
 import { SellStatus } from './sell-status'
+import { SendPicture } from './send-picture'
 import { useMayConfirm } from './use-may-confirm'
 import { inTime, kindOf, legalClassOf, problemOf, resultOf, unitWords } from './words'
 
@@ -34,6 +35,8 @@ type ProductDialogProps = {
   mayClassify: boolean
   /** May see and set the prices of this shop. Not everybody who may edit products does. */
   mayPrice?: boolean
+  /** May send a picture that waits. Only for who may not edit products: the others change it at once. */
+  maySend?: boolean
   /** What was done just before it opened. */
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
@@ -49,7 +52,7 @@ type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
@@ -221,7 +224,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     : row.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง'
     : isCurrent ? undefined : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
-  const picture = (
+  const picture = <>
     <ProductPicture
       productId={row.id}
       name={productName(product?.details ?? row)}
@@ -234,7 +237,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
       isKeeping={isBusy || isSending}
       note={pictureNote}
     />
-  )
+    {maySend && isReader && <SendPicture productId={row.id} name={productName(row)} version={row.version} pictureId={pictureId} />}
+  </>
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]">

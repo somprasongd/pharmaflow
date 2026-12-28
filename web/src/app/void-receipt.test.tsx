@@ -51,6 +51,7 @@ function answer(method: string, url: URL, reason?: string): Reply {
   }
   const status = url.searchParams.get('status')
   if (url.pathname === '/api/goods-receipts') return { status: 200, body: { receipts: receipts.filter((each) => !status || each.status === status).map((each) => ({ ...linkOf(each), supplierName: null, billNo: null, receivedOn: '2026-12-01' })) } }
+  if (url.pathname === '/api/sent-pictures') return { status: 200, body: { pictures: [] } }
   if (url.pathname === '/api/products-to-receive') return { status: 200, body: { products: [1, 2].map((each) => ({ id: each, tradeName: `Made-up ${each}`, strengthText: '1 สมมติ', units: [] })) } }
   if (url.pathname === '/api/shop') return { status: 200, body: { printed: { vatRate: shopRate } } }
   return { status: 200, body: [] }
