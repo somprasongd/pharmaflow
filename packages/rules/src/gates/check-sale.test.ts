@@ -519,6 +519,8 @@ describe('POS-02/S97 a discount over the ceiling', () => {
 const seen = (words: string) => { const { bill, facts } = theCase(words); return checkSale(bill, facts).findings.filter(isToSee).map((f) => f.because) }
 test('POS-02/S98 what whoever sells has to have seen is told apart from what may be folded', () => {
   expect(['S79 ตัวยาซ้ำกันในบิล', 'S77 หัวข้อแพ้ที่ให้เลี่ยง ยังไม่ตรวจ เตือน', 'S78 ข้อความแพ้ยา'].map(seen)).toEqual([['duplicate_in_bill'], ['allergy_topic_unchecked'], ['allergy_unmatched']])
+  // Without a drug in the bill too, but for what is twice in the bill itself.
+  expect(['S98 อาหารเสริมซ้ำกับยา', 'S98 อาหารเสริมที่หัวข้อแพ้'].map(seen)).toEqual([['duplicate_with_medicine'], ['allergy_topic_unchecked']])
   for (const folded of ['S79 ตัวยาที่เป็นชื่อกลุ่ม', 'S80 ตอบว่าไม่แพ้', 'S78 ไม่มียา', 'S34 ไม่รู้ราคาปกติ', 'S32 ขายเป็นแพ็ก', 'S4 ยาอันตรายไม่มีชื่อ', 'S1 ยาทั่วไป', 'S77 แพ้ตัวยาที่อยู่ในสินค้า รวม']) expect(seen(folded).filter((why) => why !== 'duplicate_in_bill'), folded).toEqual([])
 })
 

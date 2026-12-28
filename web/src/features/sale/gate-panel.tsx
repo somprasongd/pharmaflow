@@ -1,4 +1,4 @@
-import { isToSee } from '@pharmaflow/rules'
+import { isToSee, type Finding } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { changedBy, contentOf, noLosses, openOf, waiting, type Approved, type Approver, type CheckPin, type Losses } from '@/local/approve'
@@ -11,7 +11,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
-import { itemsOf, type Names } from './gate-items'
+import { byGroup, countsOf, isLight, itemsOf, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords } from './gate-pin'
 import type { Group } from './gate-words'
 
@@ -26,6 +26,10 @@ type GatePanelProps = Names & {
   approvers?: readonly Approver[]
   /** Why an approval that there was does not hold any more. */
   lost?: Losses
+  /** Of the same result: the warnings that whoever sells took no note of yet (noted.ts). They are marked, when there are others. */
+  fresh?: readonly Finding[]
+  /** Somebody pressed to pay, and it was not as the page had shown it any more. */
+  isMoved?: boolean
   /** Missing: nobody can confirm anything here. */
   checkPin?: CheckPin | undefined
   /** The PIN of this person was right, for what is on the screen: approveAs. */
@@ -35,9 +39,7 @@ type GatePanelProps = Names & {
   onClose: () => void
 }
 
-const groups: [Group, title: string, kind: 'block' | 'warn' | 'unknown'][] = [
-  ['blocked', 'กั้น', 'block'], ['changed', 'ข้อมูลเปลี่ยน', 'block'], ['waits', 'รอคนอนุญาต', 'block'], ['unknown', 'ตรวจไม่ได้', 'unknown'], ['warning', 'เตือน', 'warn'],
-]
+const kinds: Record<Group, 'block' | 'warn' | 'unknown'> = { blocked: 'block', changed: 'block', waits: 'block', unknown: 'unknown', warning: 'warn' }
 
 /** All that stands between a bill and its payment, in one place (docs/design/02-flows-rules.md section 1). */
 export function GatePanel(props: GatePanelProps) {
@@ -50,8 +52,8 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
-  const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost })
+function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
+  const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, isMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
   /** Here, so that a pause stays when somebody goes back and comes again. What checks the PIN counts too. */
@@ -87,13 +89,14 @@ function Panel({ result, approvers = none, lost = noLosses, checkPin, productNam
     setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${changedWords[changedBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
   }
   function showNew() {
-    setShown({ shown: result, approvers, lost })
+    setShown({ shown: result, approvers, lost, fresh, isMoved: false })
     setIsRefused(false)
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
   const view = `${content}${asked?.staffId ?? ''}`
   const isReady = usePaused(view) === view && !isOld
-  const isRested = usePaused(view, rest) === view && !isOld
+  const isSettled = usePaused(view, rest) === view
+  const isRested = isSettled && !isOld
 
   function accept() {
     keepFocus()
@@ -120,25 +123,43 @@ function Panel({ result, approvers = none, lost = noLosses, checkPin, productNam
   }
 
   const items = itemsOf(shown, { productName, staffName })
-  const its = groups.map(([group, title, kind]) => {
-    const all = items.filter((item) => item.group === group)
-    return { group, title, kind, all, count: all.reduce((n, { count }) => n + count, 0) }
-  }).filter(({ count }) => count)
+  const [folded, open] = [items.filter((item) => isLight(shown, item)), items.filter((item) => !isLight(shown, item))]
+  const toSee = shown.checked.findings.filter(isToSee)
+  const isMarked = ({ finding }: Item) => !!finding && !!then.fresh && then.fresh.length < toSee.length && then.fresh.includes(finding)
   // It matters only while somebody still has to confirm.
   const { drugs, discount } = then.lost
   const before = [
     ...(drugs && waiting(shown.stops, 3, 4).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(drugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
     ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว${because(discount)}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
   ]
-  const isWaiting = its.some(({ group }) => group === 'waits')
+  const isWaiting = open.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */
   const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
-  const said = asked ? [] : told && (isWaiting || mayApprove) ? [told] : before
-  const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...its.map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
+  const moved = then.isMoved && shown.mayPay ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
+  const said = asked ? [] : [...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
+  const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
+  const sections = (these: readonly Item[]) => byGroup(these).map(({ group, title, all, count }) => (
+    <section key={group} className="flex flex-col gap-2">
+      <h3 className="font-semibold">{title} {count} ข้อ</h3>
+      {all.map((item, i) => (
+        <Notice key={i} kind={kinds[group]} title={item.title} quiet>
+          {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
+          {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
+          {item.next && <p>ทางไปต่อ: {item.next}</p>}
+          {item.who && <p>{item.who}</p>}
+        </Notice>
+      ))}
+      {mayApprove && these === folded && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
+      {(group === 'waits' || (mayApprove && these === folded && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
+      {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
+    </section>
+  ))
+
   return (
-    <Dialog open onOpenChange={onClose}>
+    // The second of two presses that opened it may be beside it.
+    <Dialog open onOpenChange={(_, { reason }) => { if (isSettled || reason !== 'outside-press') onClose() }}>
       {/* No field is in here. Chrome puts text that comes without key presses in the field behind that had the caret last. */}
       <DialogContent startAtTop className="sm:max-w-[38rem]" onBeforeInput={(event) => event.preventDefault()}>
         <DialogHeader>
@@ -153,27 +174,19 @@ function Panel({ result, approvers = none, lost = noLosses, checkPin, productNam
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
           {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} onRight={() => approve(asked.staffId)} productName={productName} staffName={staffName} />}
           {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
-          {its.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
-          {!asked && its.map(({ group, title, kind, all, count }) => (
-            <section key={group} className="flex flex-col gap-2">
-              <h3 className="font-semibold">{title} {count} ข้อ</h3>
-              {all.map((item, i) => (
-                <Notice key={i} kind={kind} title={item.title} quiet>
-                  {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
-                  {item.next && <p>ทางไปต่อ: {item.next}</p>}
-                  {item.who && <p>{item.who}</p>}
-                </Notice>
-              ))}
-              {mayApprove && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
-              {(group === 'waits' || (mayApprove && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
-              {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
-            </section>
-          ))}
+          {items.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
+          {!asked && sections(open)}
+          {!asked && folded.length > 0 && (
+            <details open={!open.length}>
+              <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">ไม่ต้องกด {folded.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(folded)}</summary>
+              <div className="flex flex-col gap-5 pt-3">{sections(folded)}</div>
+            </details>
+          )}
         </div>
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
-          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={() => onPay(shown)}>{shown.checked.findings.some(isToSee) ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
+          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.isMoved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
