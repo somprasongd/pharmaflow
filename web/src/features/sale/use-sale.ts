@@ -131,7 +131,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
-  if (!payment && !cart.lines.length && bills.isUnsure(cart.id)) { const next = newKey(); act((now) => nextBill(now, next, around, null, 'เริ่มบิลใหม่แล้ว · ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง')) }
+  if (!payment && !cart.lines.length && bills.isUnsure(cart.id)) { const next = newKey(); act((now) => nextBill(now, next, around, null, 'เริ่มบิลใหม่แล้ว')) }
   const lookAgain = useEffectEvent(() => setTime(look()))
   // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
   useEffect(() => {
@@ -218,7 +218,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
 
   /** What it would come to now. null: not known. */
   const totalOf = (its: Cart) => checkCart(its, withLotsOf(around, its)).checked.priced?.totalSatang ?? null
-
   /** Whoever sells saw these changes. */
   function accept(shown: readonly Change[]) {
     const { refused } = acceptChanges(cart, forBill(around), shown)

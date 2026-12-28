@@ -1,7 +1,7 @@
 import { isOnServer, type Queue } from '@/local/bill-store'
 import { mostWaiting, type CartTrouble, type NotMoved } from '@/local/cart-store'
 import type { saleClock } from '@/local/clock'
-import type { LeftOut, Words } from '@/local/open-bill'
+import type { Doubt, LeftOut, Words } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
@@ -128,6 +128,8 @@ export const broughtBack: Words = {
   waited: { kind: 'warn', title: 'บิลที่พักไว้ ยังไม่ได้ขาย', text: 'คิดราคาใหม่แล้ว ถ้ารับเงินจากลูกค้าไปแล้ว ให้กดรับเงินที่บิลนี้ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่' },
   partly: (no, goods) => ({ kind: 'block', title: 'ของบางอย่างในบิลนี้ขายไปแล้ว เอาออกก่อนรับเงิน', text: `${goods.filter(Boolean).join(', ')} ขายไปแล้วในบิล ${no} เทียบจำนวนกับบิลนั้น แล้วรับเงินเฉพาะส่วนที่เหลือ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่` }),
 }
+/** Beside the next bill: the same customer may be asked for the same goods twice. */
+export const doubtWords = ({ asked }: Doubt) => ({ kind: 'warn' as const, title: 'ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง', text: `${asked ? `กดรับเงินเมื่อ ${timeOf(asked.at)} ยอด ${asked.total === null ? UNKNOWN : bahtOf(asked.total)} · ` : ''}ก่อนขายของเดิมให้ลูกค้าคนเดิม ดูว่ารับเงินไปแล้วหรือยัง` })
 export function leftOutWords({ missing, isDiscountGone, others, areWaiting, latest }: LeftOut) {
   if (latest !== undefined) return { title: 'อ่านบิลที่ค้างจากก่อนปิดหน้าไม่ได้', text: `ไม่รู้ว่ามีของที่ยังไม่ได้ขาย หรือบิลที่ขายแล้วแต่ยังไม่มีใครเห็นผลหรือไม่ ${latest ? `บิลล่าสุดที่ขายแล้วในเครื่องนี้คือ ${latest.no} ยอด ${bahtOf(latest.content.total)} ` : ''}ดูก่อนขายของเดิมซ้ำ · โหลดหน้าใหม่เพื่อลองอ่านอีกครั้ง` }
   const title = missing.length ? `ของ ${missing.length.toLocaleString('en-US')} รายการในบิลที่ค้างไว้กลับมาไม่ได้` : isDiscountGone ? 'ส่วนลดของบิลที่ค้างไว้กลับมาไม่ได้' : 'มีบิลค้างจากแท็บที่ปิดไปอีก'

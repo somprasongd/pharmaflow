@@ -134,7 +134,7 @@ test.each([['got another number', async () => {
   await wait(1)
 }], ['nobody knows the end of, with all of it taken out', async () => {
   await click(find('[aria-label^="เอา "]'))
-  expect([total(), said()]).toEqual(['0.00', expect.stringContaining('ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง')])
+  expect([total(), said()]).toEqual(['0.00', expect.stringContaining('เริ่มบิลใหม่แล้ว')])
 }]])('POS-08/S5 POS-08/S26 after a bill that %s, the next customer with the same goods gets a bill too', async (_, change) => {
   await open()
   await scan(codeOf(1))
@@ -143,6 +143,28 @@ test.each([['got another number', async () => {
   await scan(codeOf(1))
   await pay()
   expect((await database().bills()).map(({ no, content }) => [Number(no.slice(-4)), content.total]).toSorted()).toEqual([[1, 4_500], [2, 4_500]])
+})
+test('POS-08/S26 that nobody knows whether the bill before was sold stays beside each bill after it, and in none, until one is sold, somebody closes it or it is known', async () => {
+  const { bills } = await open()
+  const doubt = 'ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง'
+  const begin = async () => { await scan(codeOf(1)); await loseAnswer(); await click(find('[aria-label^="เอา "]')); await see(doubt) }
+  await begin()
+  await scan(codeOf(2))
+  expect(text()).toMatch(new RegExp(`${doubt}กดรับเงินเมื่อ .* ยอด 45\\.00`))
+  await click(button('พักบิล'))
+  await wait(1)
+  await scan(codeOf(3))
+  await back()
+  expect([text().includes(doubt), JSON.stringify(await database().carts.toArray()).includes(doubt)]).toEqual([true, false])
+  await pay()
+  expect(text()).not.toContain(doubt)
+  await begin()
+  await click(find(`[aria-label="ปิดข้อความ ${doubt}"]`))
+  expect(text()).not.toContain(doubt)
+  await begin()
+  const before = (await database().bills()).find(({ id }) => id === bills.doubts()[0]!.id)!
+  await act(async () => bills.tellSold(before, 'again'))
+  expect(bills.doubts()).toEqual([])
 })
 test('POS-08/S2 a quantity that cannot be used stops it, and what waits in the search or was told of a bill does not go to the next one', async () => {
   await open()
@@ -168,7 +190,6 @@ test.each([[{ quantity: 'Alt+S' }, 'Alt+H'], [{ quantity: 'Alt+H', remove: 'Alt+
   localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: old }))
   expect(saleKeys()).toEqual({ ...old, park: free })
 })
-
 test('POS-08/S3 no more than thirty wait, none of them goes for another, and one still comes back in place of the bill on the screen', async () => {
   await open()
   await park(1)
@@ -203,7 +224,6 @@ test('POS-08/S4 POS-08/S14 nothing says that it was put aside or thrown away whe
   expect(document.querySelectorAll('[role=dialog] li')).toHaveLength(2)
   works()
 })
-
 test('POS-08/S7 POS-08/S8 POS-08/S11 all that waited is there when the browser is opened again, one takes the place of another, and what changed is told', async () => {
   const page = await open()
   await park(1)
@@ -242,7 +262,6 @@ test('POS-08/S12 the other bills of a page that was closed wait too, and say tha
   await back(1)
   expect(text()).toContain('ไม่รู้ว่าขายแล้วหรือยัง')
 })
-
 test('POS-08/S13 POS-08/S22 a scan, an Enter that is held or two presses at once neither bring back nor throw away, and what is thrown away is gone', async () => {
   await open()
   await park(1)

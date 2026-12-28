@@ -34,6 +34,8 @@ export interface Taken { id: string; by: number; all: readonly Pick<OtherPaid, '
 
 /** What this page alone knows of a bill that it put aside, with names and answers about health: never kept, and never in a log. mark: see Waits. isListed: it was seen among those that wait. */
 interface Aside { till: Here; mark: string; cart: Cart; taken: Taken | null; unsaid: (Unsaid & { id: string }) | null; isListed: boolean }
+/** A bill that may have been sold, and that somebody took all goods out of. asked: how much, and when. This page does not know it of one that a closed page left. */
+export interface Doubt { till: Here; id: string; asked: { at: number; total: number | null } | undefined }
 
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill, and those that wait (test/scenarios/POS-08.md). */
 export function openBills() {
@@ -56,6 +58,9 @@ export function openBills() {
   let gone: typeof none | null = null
   /** The bill that had nothing in it last. What still comes of it is not for the next customer, who gets the same number. */
   let emptied: string | null = null
+  const asked = new Map<string, Doubt['asked']>()
+  /** Told beside each bill after it, until somebody closes it, it is known what came of it, or another one is sold. */
+  let doubts: readonly Doubt[] = []
   let unsaid: (Unsaid & { id: string }) | null = null
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
@@ -147,6 +152,7 @@ export function openBills() {
       const mine = { till: { shopId, deviceId, installation, deviceAddedAt }, isDone: false, done: Promise.resolve() }
       brought = mine
       for (const [id, { till }] of asides) if (!isSameHere(till, set)) asides.delete(id)
+      doubts = doubts.filter(({ till }) => isSameHere(till, set))
       waiting = []
       // The numbers are the same, so nobody said that it goes (forget).
       if (its && isSame(its, set) && !isSameHere(its, set)) {
@@ -177,6 +183,9 @@ export function openBills() {
         if (taken?.id === cart.id) taken = null
       }
       if (follows?.id === cart.id && !inBoth(cart).length) follows = null
+      // Another bill began as its goods went out (use-sale.ts), and not as it was sold.
+      const was = !cart.lines.length && its?.cart.id !== cart.id && its && isSameHere(its, here) ? its.cart.id : null
+      if (was && unsure.has(was) && last?.bill.id !== was) doubts = [...doubts, { till: here, id: was, asked: asked.get(was) }]
       const went = its && !isSameHere(its, here) ? left(its) : lost
       if (went.lines) gone = went
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) && !disk.isAside(cart.id) ? { ...here, cart, names } : null
@@ -263,6 +272,7 @@ export function openBills() {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null; waiting = [] }
       untold = untold.filter(({ bill }) => !goesWith(mark, bill))
       for (const [id, { till }] of asides) if (goesWith(mark, till)) asides.delete(id)
+      doubts = doubts.filter(({ till }) => !goesWith(mark, till))
       if (!mark.but) { lost = none; gone = null }
       if (its && goesWith(mark, its)) {
         forgotten.add(its.cart.id)
@@ -278,8 +288,9 @@ export function openBills() {
     leave() { if (last && forgotten.has(last.bill.id)) { last = null; tell() } },
 
     /** Until open ends, or somebody says that it is over, the bill is not changed and not paid again. What it ends with counts, also when no page is there. */
-    async pay(id: string, open: () => Promise<Paid>) {
+    async pay(id: string, open: () => Promise<Paid>, what?: Doubt['asked']) {
       if (stateOf(id)) return
+      asked.set(id, what)
       const mine = { id, isOld: false }
       for (const each of attempts) if (each.id === id) each.isOld = true
       attempts.add(mine)
@@ -308,8 +319,10 @@ export function openBills() {
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
+    doubts: () => doubts,
+    seeDoubt(id: string) { doubts = doubts.filter((d) => d.id !== id); tell() },
     /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
-    leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id) || emptied === id) return; unsaid = { id, kind, title, text }; tell() },
+    leaveWord(id: string, { kind, title, text }: Unsaid) { if (kind !== 'unknown') bills.seeDoubt(id); if (forgotten.has(id) || emptied === id || (its && its.cart.id !== id)) return; unsaid = { id, kind, title, text }; tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
     /** Which goods in the cart were sold before. It stays when the bill goes to the payment and comes back. */
     soldBefore: (id: string) => (follows?.id === id ? (follows.word ?? null) : null),
@@ -322,6 +335,8 @@ export function openBills() {
       const how = as === 'sold' && !isHere && [...attempts].some(({ id, isOld }) => id === bill.id && isOld) ? 'again' : as
       if (taken?.id === bill.id && how !== 'otherwise') taken = null
       const here = its?.cart.id === bill.id ? its.cart.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) : []
+      // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
+      doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []
       const { lines } = bill.content
       type Goods = Pick<(typeof lines)[number], 'product' | 'unit' | 'qty'>
       const count = (all: readonly Goods[], { product, unit }: Goods) => all.reduce((n, l) => (l.product === product && l.unit === unit ? n + l.qty : n), 0)

@@ -22,7 +22,7 @@ import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
-import { notMovedWords, notParked } from './till-words'
+import { doubtWords, notMovedWords, notParked } from './till-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
@@ -59,6 +59,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
   const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
   const taken = useSyncExternalStore(bills.watch, () => bills.takenOf(cart.id))
+  const doubts = useSyncExternalStore(bills.watch, bills.doubts)
   const takenNote = taken && takenWords(taken.all, taken.by === around.person.id)
   const keys = useSyncExternalStore(watchSaleKeys, saleKeys)
   const search = useRef<HTMLInputElement>(null)
@@ -119,7 +120,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       return null
     }
     try {
-      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'))
+      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'), { at: bill.around.at, total: bill.checked.checked.priced?.totalSatang ?? null })
     } catch {
       sale.warn({ kind: 'block', title: notPaying.failed, text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
@@ -277,7 +278,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
-        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
+        {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}
+          {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
@@ -345,7 +347,7 @@ function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { r
 }
 
 type Place = NonNullable<Trouble['choices']>['places'][number]
-function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPick }: { trouble: Trouble; onClose: () => void; onPick: (code: string, place: Place, quantity: number) => void }) {
+function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPick }: { trouble: Omit<Trouble, 'id'>; onClose: () => void; onPick?: (code: string, place: Place, quantity: number) => void }) {
   return (
     <div className="flex shrink-0 items-start gap-1">
       <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={choices && (
@@ -353,7 +355,7 @@ function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPic
           {choices.places.map((place) => {
             const words = `${nameInSale(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
             return <li key={place.unit.id} className="wrap-anywhere">{place.because.length ? <>{words}: เลือกไม่ได้ {whyNot(place.product, place.because)}</>
-              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
+              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick?.(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
           })}
         </ul>
       )}>{text && <p className="wrap-anywhere">{text}</p>}</Notice></div>
