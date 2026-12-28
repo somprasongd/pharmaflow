@@ -266,6 +266,7 @@ func TestWhoIsPartOfABill(t *testing.T) {
 	b = off(wrong(2, soaps(1, 1000)), 10, 10)
 	gave(&b, 3, 4)
 	b.Total = new(int64(1))
+	s.isUsedBy(t, 3)
 	s.send(t, 1, event(2), "2", body(b))
 	equal(t, "BIL-01/S57 who gave the discount", s.closes(t, 4, s.ref(t, 4), why), "own_bill")
 	equal(t, "BIL-01/S57 somebody else", s.closes(t, 4, ref, why), "สมมติ สี่ false")
@@ -395,13 +396,16 @@ func TestCountIsWhatCanBeClosed(t *testing.T) {
 	s.send(t, 1, event(2), "2", body(by(2, 3))) // another content, of another seller
 	s.send(t, 1, "none", "3", body(by(3, 4)))
 	s.send(t, 1, event(4), "4", "x")
+	s.isUsedBy(t, 3)
 	s.send(t, 1, event(4), "4", body(by(4, 3)))
+	s.isUsedBy(t, 1)
 	all := by(5, 1)
 	all.Lines = []Line{set(soaps(1, 1000), 1), set(soaps(1, 1000), 1)}
 	all.Lines[0].OverrideBy, all.Lines[1].OverrideBy = new(int64(3)), new(int64(4))
 	s.send(t, 1, event(5), "5", body(all))
 	s.send(t, 1, event(6), "6", "x")
 	s.closes(t, 3, s.ref(t, 3), why)
+	s.isUsedBy(t, 4)
 	s.send(t, 1, event(6), "6", strings.Replace(body(by(6, 4)), "{", `{"more":1,`, 1))
 	for _, one := range []struct{ staff, want int64 }{{5, 0}, {4, 3}, {1, 5}, {3, 1}} {
 		counted, closed := int64(-1), int64(0)

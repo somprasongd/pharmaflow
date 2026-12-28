@@ -2363,7 +2363,7 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 }
 
 const screenBefore = `-- name: ScreenBefore :one
-select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
 where e.shop_id = org.shop() and e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and e.device_seq < $3
   and e.kind in ('unlock', 'lock')
 order by e.device_seq desc limit 1
@@ -2377,6 +2377,7 @@ type ScreenBeforeParams struct {
 
 type ScreenBeforeRow struct {
 	Event      string
+	DeviceSeq  int64
 	Kind       string
 	Staff      int64
 	HappenedAt pgtype.Timestamptz
@@ -2390,6 +2391,44 @@ func (q *Queries) ScreenBefore(ctx context.Context, arg ScreenBeforeParams) (Scr
 	var i ScreenBeforeRow
 	err := row.Scan(
 		&i.Event,
+		&i.DeviceSeq,
+		&i.Kind,
+		&i.Staff,
+		&i.HappenedAt,
+		&i.Result,
+		&i.InPause,
+	)
+	return i, err
+}
+
+const screenByTime = `-- name: ScreenByTime :one
+select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = $1 and e.happened_at <= $2 and e.kind in ('unlock', 'lock')
+order by e.happened_at desc, e.device_seq desc limit 1
+`
+
+type ScreenByTimeParams struct {
+	Device int64
+	At     pgtype.Timestamptz
+}
+
+type ScreenByTimeRow struct {
+	Event      string
+	DeviceSeq  int64
+	Kind       string
+	Staff      int64
+	HappenedAt pgtype.Timestamptz
+	Result     string
+	InPause    bool
+}
+
+// The same by the clock of the device, whatever series it had: for the first things of a new one.
+func (q *Queries) ScreenByTime(ctx context.Context, arg ScreenByTimeParams) (ScreenByTimeRow, error) {
+	row := q.db.QueryRow(ctx, screenByTime, arg.Device, arg.At)
+	var i ScreenByTimeRow
+	err := row.Scan(
+		&i.Event,
+		&i.DeviceSeq,
 		&i.Kind,
 		&i.Staff,
 		&i.HappenedAt,
@@ -2539,6 +2578,52 @@ type UnlockParams struct {
 func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 	_, err := q.db.Exec(ctx, unlock, arg.Device, arg.Session, arg.Staff)
 	return err
+}
+
+const unlocksAround = `-- name: UnlocksAround :many
+select u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
+where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at <= $2
+  and u.unlocked_at >= coalesce((select max(l.unlocked_at) from org.staff_unlock l where l.shop_id = org.shop() and l.device_id = $1 and l.unlocked_at <= $3), '-infinity')
+order by u.unlocked_at, u.id
+`
+
+type UnlocksAroundParams struct {
+	Device int64
+	Until  pgtype.Timestamptz
+	Since  pgtype.Timestamptz
+}
+
+type UnlocksAroundRow struct {
+	StaffID    int64
+	UnlockedAt pgtype.Timestamptz
+	LockedAt   pgtype.Timestamptz
+	Why        string
+}
+
+// Who unlocked the device with the server: the last one until since, and all after it until the end.
+func (q *Queries) UnlocksAround(ctx context.Context, arg UnlocksAroundParams) ([]UnlocksAroundRow, error) {
+	rows, err := q.db.Query(ctx, unlocksAround, arg.Device, arg.Until, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnlocksAroundRow
+	for rows.Next() {
+		var i UnlocksAroundRow
+		if err := rows.Scan(
+			&i.StaffID,
+			&i.UnlockedAt,
+			&i.LockedAt,
+			&i.Why,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const waitingEvent = `-- name: WaitingEvent :one

@@ -28,7 +28,7 @@ const (
 // Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
 // event is the event_id that the device gave the bill. An error is never about what the bill says: the caller has to try
 // again, and must not tell the device that the bill was refused. Locks: the device, the products, and then the stock.
-func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith) (Recorded, error) {
+func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith, users ...int64) (Recorded, error) {
 	content, err := json.Marshal(b)
 	if err != nil {
 		return Recorded{}, err
@@ -43,7 +43,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	others, err := strangers(ctx, tx, before, content)
+	others, err := strangers(ctx, tx, before, content, users...)
 	if err != nil {
 		return Recorded{}, err
 	}
@@ -52,6 +52,11 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		seller = nil
 	}
 	parties, isAll := partiesBut(others, content)
+	for _, one := range users {
+		if !slices.Contains(others, one) && !slices.Contains(parties, one) {
+			parties = append(parties, one)
+		}
+	}
 	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total, Rounding: b.Rounding,
 		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
 		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
@@ -188,7 +193,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		return Recorded{}, err
 	}
 	out, err := read(ctx, tx, bill)
-	out.isNew, out.others, out.hasApproval = true, others, len(b.Approvals) > 0
+	out.isNew, out.isRestored, out.others, out.hasApproval = true, before != nil, others, len(b.Approvals) > 0
 	return out, err
 }
 

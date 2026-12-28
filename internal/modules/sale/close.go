@@ -23,7 +23,7 @@ var Sentences = map[string]string{queueClosed: "ปิดรายการใ�
 
 var (
 	errOwnBillsOnly = problem.New(problem.Forbidden, "own_bills_only", "คุณดูได้เฉพาะบิลที่ตัวเองขาย จึงปิดรายการไม่ได้ ให้คนที่ดูได้ทุกบิลปิดแทน")
-	errOwnBill      = problem.New(problem.Forbidden, "own_bill", "คุณมีส่วนในบิลนี้ คือขาย ให้ส่วนลด แก้ราคา หรือยืนยันว่าเงินเข้า ให้คนอื่นที่มีสิทธิ์ปิดรายการแทน")
+	errOwnBill      = problem.New(problem.Forbidden, "own_bill", "คุณมีส่วนในบิลนี้ คือขาย ใช้เครื่องอยู่ตอนขาย ให้ส่วนลด แก้ราคา หรือยืนยันว่าเงินเข้า ให้คนอื่นที่มีสิทธิ์ปิดรายการแทน")
 	errNoEntry      = problem.New(problem.NotFound, "not_found", "ไม่พบรายการนี้ในคิวตรวจ")
 	errEntryChanged = problem.New(problem.Conflict, "entry_changed", "รายการนี้มีของเพิ่มหลังจากที่คุณเปิดดู จึงยังไม่ได้ปิด โหลดคิวใหม่แล้วดูอีกครั้ง")
 )

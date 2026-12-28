@@ -971,6 +971,40 @@ func (q *Queries) KeptOfShifts(ctx context.Context, arg KeptOfShiftsParams) ([]K
 	return items, nil
 }
 
+const lacksNumbers = `-- name: LacksNumbers :one
+select $1::bigint - $2::bigint - 1 > (select count(distinct x.n) from (
+  select t.device_seq as n from sale.sale_sent t where t.shop_id = $3::bigint and t.device_id = $4 and t.series = $5::text and t.device_seq > $2::bigint and t.device_seq < $1::bigint
+  union all select e.device_seq from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is null and e.series = $5::text and e.device_seq > $2::bigint and e.device_seq < $1::bigint
+  union all select substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is not null
+    and substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"') = $5::text
+  union all select unnest($6::bigint[])) x where x.n > $2::bigint and x.n < $1::bigint) as is_so
+`
+
+type LacksNumbersParams struct {
+	Until  int64
+	After  int64
+	Shop   int64
+	Device int64
+	Series string
+	Others []int64
+}
+
+// Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. As in NumbersOfShifts, what
+// nobody could read came too.
+func (q *Queries) LacksNumbers(ctx context.Context, arg LacksNumbersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lacksNumbers,
+		arg.Until,
+		arg.After,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Others,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
+}
+
 const lineCosts = `-- name: LineCosts :many
 select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
 from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
@@ -1315,6 +1349,34 @@ type LockEntryParams struct {
 func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) error {
 	_, err := q.db.Exec(ctx, lockEntry, arg.Shop, arg.Entry)
 	return err
+}
+
+const numberSoldBefore = `-- name: NumberSoldBefore :one
+select coalesce((select t.device_seq from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
+  where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq < $4::bigint and b.sold_at < $5
+  order by t.device_seq desc limit 1), 0)::bigint as seq
+`
+
+type NumberSoldBeforeParams struct {
+	Shop   int64
+	Device int64
+	Series string
+	Seq    int64
+	At     pgtype.Timestamptz
+}
+
+// The number of the last bill before seq in the series that the device sold before a time, or 0.
+func (q *Queries) NumberSoldBefore(ctx context.Context, arg NumberSoldBeforeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, numberSoldBefore,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+		arg.At,
+	)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
 }
 
 const numbersOfShifts = `-- name: NumbersOfShifts :many

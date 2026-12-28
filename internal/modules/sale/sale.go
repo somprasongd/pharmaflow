@@ -112,6 +112,7 @@ type Recorded struct {
 	ID          int64
 	others      []int64   // people whom it does not mean, see strangers
 	hasApproval bool      // see told
+	isRestored  bool      // it was sold with the database of before the server was restored. Only told of a new one
 	isNew       bool      // this call made it. Two transactions may begin at the same moment, so no time tells
 	IsOther     bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs       []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
@@ -199,6 +200,15 @@ const (
 	ConfirmerNotHere = "confirmer_not_here" // who did that, when it is not who sold: the same as SellerNotHere
 	ConfirmerClosed  = "confirmer_closed"   // the same as SellerClosed
 	ConfirmerChanged = "confirmer_changed"  // the same as SellerChanged
+)
+
+// Whether who sold used the device then, as the unlocks of org tell (seller.go). One of them at most, and none when a reason above says that nobody knows
+// who that is or when it was sold. It stays when more comes later. No device hears of them.
+const (
+	SellerNotUnlocked = "seller_not_unlocked" // the screen was locked, somebody else used it, or nobody ever unlocked it
+	SellerPINWrong    = "seller_pin_wrong"    // who sold unlocked it without the server, with a PIN that was wrong or the one of before
+	SellerInPause     = "seller_in_pause"     // whoever used it entered the PIN during a pause. Nothing else is told of it, whatever became of the PIN
+	SellerUnproven    = "seller_unproven"     // nobody can tell: something of before did not come yet, or the PIN, the number, the clock or the database cannot be compared
 )
 
 // Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first

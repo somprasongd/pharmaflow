@@ -323,10 +323,23 @@ where shop_id = org.shop() and id = sqlc.arg(id) and result = 'waiting';
 
 -- name: ScreenBefore :one
 -- Not an approval: whoever approves may be somebody else than who uses the device.
-select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
 where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq < sqlc.arg(seq)
   and e.kind in ('unlock', 'lock')
 order by e.device_seq desc limit 1;
+
+-- name: ScreenByTime :one
+-- The same by the clock of the device, whatever series it had: for the first things of a new one.
+select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.happened_at <= sqlc.arg(at) and e.kind in ('unlock', 'lock')
+order by e.happened_at desc, e.device_seq desc limit 1;
+
+-- name: UnlocksAround :many
+-- Who unlocked the device with the server: the last one until since, and all after it until the end.
+select u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
+where u.shop_id = org.shop() and u.device_id = sqlc.arg(device) and u.unlocked_at <= sqlc.arg(until)
+  and u.unlocked_at >= coalesce((select max(l.unlocked_at) from org.staff_unlock l where l.shop_id = org.shop() and l.device_id = sqlc.arg(device) and l.unlocked_at <= sqlc.arg(since)), '-infinity')
+order by u.unlocked_at, u.id;
 
 -- name: Approvals :many
 select e.event_id::text as event, e.staff_id::bigint as staff, e.happened_at, e.result::text as result, e.in_pause, e.approved_hash from org.device_event e
