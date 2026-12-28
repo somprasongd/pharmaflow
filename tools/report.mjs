@@ -1,9 +1,9 @@
 // node tools/report.mjs <report>: whether make merge can read the report of a reviewer, before the reviewer says that it is
 // done. It only reads that file (docs/design/11-ai-sdlc.md section 6). What must hold is in test/scenarios/merge.md.
-import { readFileSync, realpathSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { closedBy, closing, oddLines, openIn, plain, pointLines } from './review.mjs'
+import { started } from './started.mjs'
 
 /** What is wrong with the form of a report. Nothing: make merge can read it. */
 export function wrongIn(report, reviewer) {
@@ -16,7 +16,7 @@ export function wrongIn(report, reviewer) {
   ]
 }
 
-if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '.')).href) {
+if (started(import.meta)) {
   const file = process.argv[2] ?? ''
   const reviewer = /\.([a-z-]+)\.md$/.exec(basename(file))?.[1]
   const wrong = reviewer ? wrongIn(readFileSync(file, 'utf8'), reviewer) : ['ใส่ที่อยู่ไฟล์ผลตามที่ใบสั่งบอก ซึ่งลงท้ายด้วย .<ชื่อผู้รีวิว>.md']

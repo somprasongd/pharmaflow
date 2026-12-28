@@ -2,10 +2,10 @@
 // Stops when a library has a licence we have not accepted, so a person decides.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { root } from './run.mjs'
+import { started } from './started.mjs'
 
 const accepted = ['MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'ISC', '0BSD', 'OFL-1.1']
 // Only for River, and only as it came (docs/adr/0011-no-extra-services.md). For another library a person decides again.
@@ -104,4 +104,4 @@ function write() {
 }
 
 // Also through a link: ending without a word would look like success.
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) write()
+if (started(import.meta)) write()

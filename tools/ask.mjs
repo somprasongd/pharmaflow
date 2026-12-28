@@ -1,8 +1,8 @@
 // make ask: what the owner has to allow, as make merge will ask it. It takes nothing in, sends nothing and merges nothing,
 // whatever .verify/owner.md says (docs/design/11-ai-sdlc.md section 4). What must hold is in test/scenarios/merge.md.
-import { pathToFileURL } from 'node:url'
 import { isIn, ownerSaid } from './merge.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
+import { started } from './started.mjs'
 import { changeSince, receiptFor } from './verify.mjs'
 
 export function ask(root, main = 'origin/main') {
@@ -22,7 +22,7 @@ export function ask(root, main = 'origin/main') {
   ].join('\n')
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try {
     console.log(ask(here))
   } catch (e) {

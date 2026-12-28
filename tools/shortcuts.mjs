@@ -3,7 +3,7 @@
 // author: a script can still call git. What must hold is in test/scenarios/merge.md.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { started } from './started.mjs'
 
 const name = (word) => word?.split(/[\\/]/).at(-1).replace(/\.exe$/i, '').toLowerCase()
 const shells = ['bash', 'sh', 'pwsh', 'powershell', 'cmd', 'eval', 'iex', 'invoke-expression']
@@ -114,7 +114,7 @@ export function shortcut(text, branch) {
   if (unclear && /\bpr\s+merge\b|\bpush\b.*\bmain\b/.test(code)) return 'ใช้คำสั่งที่เครื่องหมายคำพูดไม่ครบคู่กับการ merge หรือ push เข้า main'
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try {
     const { tool_input: { command = '' }, cwd } = JSON.parse(readFileSync(0, 'utf8'))
     let branch

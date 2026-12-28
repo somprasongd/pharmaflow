@@ -28,7 +28,7 @@ const isTest = (f) => /\.test\.mjs$/.test(f)
 export const testReads = (test) => (f) => f === test || f === '.gitleaks.toml' || (/^tools\//.test(f) && !isTest(f)) || alsoRead[test]?.test(f) === true
 
 export const reads = {
-  generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
+  generated: (f) => go(f) || npm(f) || /^(api|web\/src\/api)\/|^web\/(orval\.config\.ts|package\.json|tsconfig\.json)$|^design-system\/package\.json$|^sqlc\.yaml$|^tools\/(gen|claimed|notices|started)\.mjs$|^THIRD-PARTY-NOTICES\.md$/.test(f),
   go,
   libraries: (f) => go(f) || npm(f),
   build: (f) => go(f) || web(f),
@@ -76,7 +76,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|test|turn)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|started|test|turn)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 /** Whether a web test can see a file. The other tools are left out: they have tests of their own. */

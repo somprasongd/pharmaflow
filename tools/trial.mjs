@@ -8,9 +8,9 @@ import { constants as files, existsSync, globSync, lstatSync, mkdirSync, readdir
 import { cp } from 'node:fs/promises'
 import { constants, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import { git, given, refuse, Refused, root as here, run as output } from './run.mjs'
+import { started } from './started.mjs'
 import { sameAsRepo, treeOf } from './verify.mjs'
 
 const windows = process.platform === 'win32'
@@ -284,7 +284,7 @@ export function tellLeft(root, log = console.error) {
   if (old.length) log(`มีที่ทดลองค้างอยู่ ${old.length} ชุด ให้รัน make trial-clean`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   // The Makefile hands these over as they were typed, so no shell and not make itself runs a part of them here.
   const { CMD, DB, TREE } = given
   await stoppable(async (signal) => {

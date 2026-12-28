@@ -48,7 +48,7 @@ ADR ที่สถานะเป็น "เสนอ" ยังไม่ได
 
 ## คำสั่ง
 
-รันที่ราก repo ต้องมี Go, Node และ GNU Make ส่วน `make dev` และ `make test` ต้องมี Docker หรือตั้ง `PF_DEV_DATABASE_URL` ใน `.env` · พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
+รันที่ราก repo ต้องมี Go, Node และ GNU Make ส่วน `make dev`, `make test` และ `make verify` ใช้ PostgreSQL ใน Docker หรือที่ตั้งใน `PF_DEV_DATABASE_URL` ใน `.env` (ถ้าใช้แค่ทดสอบ ตั้ง `PF_TEST_DATABASE_URL` แทนได้) · การทดสอบที่เก็บไฟล์ยังต้องมี Docker หรือตั้ง `PF_TEST_S3_URL` · พิมพ์ `make` เพื่อดูคำสั่งทั้งหมด
 
 ```
 make setup    ลงของที่ต้องใช้
@@ -56,6 +56,7 @@ make dev      เปิดฐานข้อมูล เซิร์ฟเว�
 make gen      สร้างโค้ดใหม่ หลังแก้ api/, db/migrations/ หรือ queries.sql
 make verify   รันเฉพาะที่งานนี้ต้องตรวจ แล้วออกใบผ่าน ต้องผ่านก่อนส่งงาน รันซ้ำจะต่อจากขั้นที่ไม่ผ่าน
 make review   พิมพ์ใบสั่งให้ผู้รีวิว หลัง make verify ผ่าน
+make ask      พิมพ์รายการที่ต้องถามเจ้าของก่อน make merge ไม่แก้และไม่ส่งอะไร
 make merge    รวม main ตรวจซ้ำ เปิด PR แล้ว merge เมื่อมีใบผ่าน ผลรีวิว และคำอนุญาตที่ต้องมีครบ
 make check    ตรวจรูปแบบ ชนิด lint ขอบเขตส่วนงาน scenario และ DESIGN.md เทียบกับ tokens.css
 make test     ทดสอบทั้งหมดกับ PostgreSQL จริง
