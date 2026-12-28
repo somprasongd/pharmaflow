@@ -74,7 +74,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
 
   function content() {
-    if (path === '/') return <SystemStatus />
+    if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />

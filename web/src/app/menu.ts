@@ -1,4 +1,4 @@
-import { BookOpen, ChartColumn, FileText, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, BookOpen, ChartColumn, FileText, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
 const rights = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
@@ -55,10 +55,11 @@ const groups: MenuGroup[] = [
   ] },
 ]
 
-/** Pages that are only opened from another one, such as the pending work. */
+/** Pages that are only opened from another place, such as the pending work or the menu of the person. */
 const others: MenuPage[] = [
   { path: '/stock/price-proposals', title: 'ข้อเสนอราคาขาย', icon: Tag, rights: ['price-on-receipt'] },
   { path: '/catalog/waiting-pictures', title: 'รูปสินค้าที่รอกดรับ', icon: Image, rights: ['edit-products'] },
+  { path: '/settings/system', title: 'สถานะระบบ', icon: Activity },
 ]
 
 export const mayOpen = (held: ReadonlySet<Right>, page: MenuPage) => !page.rights || page.rights.some((right) => held.has(right))
