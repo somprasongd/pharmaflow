@@ -27,8 +27,9 @@ export interface BillContent {
   lines: LineOfSale[]
 }
 
-/** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. */
-export const states = ['waiting', 'sent', 'settled', 'stuck'] as const
+/** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
+ *  it was settled, and the server was restored since. It has to be sent once more, and most of those are off the lots there already. */
+export const states = ['waiting', 'sent', 'settled', 'stuck', 'again'] as const
 /** kept: the server has it, and could not read or record it. other: it has another bill with this event. not_kept: it did not take it. server_error:
  *  it fails with this one each time, and not with those after it. */
 export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
@@ -95,7 +96,7 @@ export const isOf = (bill: KeptBill, epoch: string) => (bill.epoch ?? epoch) ===
 const isTook = (x: unknown): x is PickedLot[] => Array.isArray(x) && x.every((p) => isObject(p) && isWhole(p.lotId, 1) && isWhole(p.quantity, 1))
 /** What the bills here took of the lots of a shop, and the server did not know when it gave them. Those of another database are of other lots. */
 export async function soldFrom(bills: Table<KeptBill, string>, shopId: number, epoch: string) {
-  const open = await bills.where('state').notEqual('settled').filter((b) => b.shopId === shopId && isOf(b, epoch) && isTook(b.took)).toArray()
+  const open = await bills.where('state').noneOf(['settled', 'again']).filter((b) => b.shopId === shopId && isOf(b, epoch) && isTook(b.took)).toArray()
   return sumOf(open.flatMap((b) => b.took))
 }
 

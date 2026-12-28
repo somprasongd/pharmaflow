@@ -123,7 +123,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
     queue: () => inOne('r', ofQueue, async (): Promise<Queue> => {
       const { till, epoch, at, mayGo } = await whose()
-      const [all, known, otherServer, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'stuck']).toArray()])
+      const [all, known, otherServer, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'again', 'stuck']).toArray()])
       const open = some.filter((b) => isBill(b) && isOf(b, epoch))
       const [mine, unreadable] = [open.filter((b) => !till || isSame(b, till)).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
       const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
@@ -142,14 +142,15 @@ export function billStore({ db, inOne, watch }: Store) {
     /** Whenever queue may say something else. */
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
 
-    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. Bills that were sent more than 30 days before at go now, and no others ever do. at: by the clock of the server, as that of the
+    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. settled: sent, and it was off the lots there
+     *  before. Bills that were sent more than 30 days before at go now, and no others ever do. at: by the clock of the server, as that of the
      *  device may be wrong. epoch: when it is not of that one any more, what is told here was said by the server before. */
-    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
+    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
-      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' ? at : null })
+      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' || state === 'settled' ? at : null })
       await bills.where('state').equals('settled').filter(({ sentAt }) => isWhole(sentAt, 0) && at - sentAt > longest).delete()
       return { is: 'marked' }
     }),

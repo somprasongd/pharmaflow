@@ -8,11 +8,13 @@ import { billStore, type Queue } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { onDay } from './sale-data'
+import { keepSaleData } from './sale-pull'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
 import { openStore } from './store'
 
 // Every name and number is made up.
+const day = 86_400_000
 const noon = Date.parse('2026-12-01T10:15:00+07:00')
 const here = { shopId: 1, deviceId: 7 }
 const product = { id: 2, fingerprint: 'made-up', tradeName: 'ของสมมติ', nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
@@ -212,4 +214,97 @@ test('OFF-01/S151 when somebody had to sign in and the database is another one, 
   await page.sell(3)
   await until(() => expect(has()).toEqual([uuid(3)]))
   expect(await page.bills.list(here)).toMatchObject({ bills: [{ epoch: 'a' }, { epoch: 'a' }, { epoch: 'new' }] })
+})
+test('OFF-01/S152 after a restore all of them go again, once the series is known, and none is off the lots twice', async () => {
+  const page = await ready()
+  for (const n of [1, 2]) await page.sell(n)
+  page.start()
+  await page.shows({ waiting: 0 })
+  await page.pull({ sellable: 997, serverTime: noon + 1 })
+  expect([await page.states(), await page.left()]).toEqual([['settled', 'settled'], 997])
+  // The backup was made between the two, and this browser was signed in then.
+  server.bills.delete(uuid(2))
+  server.asked = []
+  await page.sell(3)
+  await until(() => expect(events()).toHaveLength(1))
+  server.bills.delete(uuid(3))
+  await page.pull({ epoch: 'b', sellable: 999 })
+  await settled()
+  expect([events(), await page.states(), await page.left(), (await page.queue()).needsPeople]).toEqual([[uuid(3)], ['again', 'again', 'waiting'], 996, false])
+  await page.number('A')
+  await until(() => expect(has()).toEqual([1, 2, 3].map(uuid)))
+  await page.shows({ waiting: 0, otherServer: 0 })
+  expect([await page.states(), await page.left()]).toEqual([['settled', 'sent', 'sent'], 994])
+  await page.pull({ epoch: 'b', sellable: 994 })
+  expect([await page.states(), await page.left()]).toEqual([['settled', 'settled', 'settled'], 994])
+})
+test('OFF-01/S152 what the server said before the restore does not count after it', async () => {
+  const page = await ready()
+  await page.sell(1)
+  await page.bills.mark(here, uuid(1), 'stuck', noon, { why: 'kept' })
+  const bill = { ...(await page.db.table('bills').get(uuid(1))) } as Queue['ready'][number]
+  await page.pull({ epoch: 'b' })
+  expect([await page.bills.mark(here, uuid(1), 'sent', noon, { epoch: bill.epoch }), await page.bills.isNext(bill), await page.states()]).toEqual([{ is: 'refused', because: 'other_server' }, false, ['waiting']])
+  expect((await page.queue()).stuck).toEqual([])
+})
+test('OFF-01/S153 fifty bills while the server is down, with the browser closed in between, are all there once and with the right money', async () => {
+  let page = await ready()
+  server.says = down
+  let stop = page.start()
+  for (let n = 1; n <= 50; n++) {
+    await page.sell(n)
+    if (n !== 20) continue
+    stop()
+    page.db.close()
+    page = tab()
+    stop = page.start()
+  }
+  await page.shows({ waiting: 50, because: 'no_answer' })
+  let isLost = false
+  server.says = (event) => { if (event !== uuid(30) || isLost) return undefined; isLost = true; server.bills.set(event, { total: 36_000 }); return down() }
+  await later()
+  await later()
+  await page.shows({ waiting: 0 })
+  expect(has()).toEqual(Array.from({ length: 50 }, (_, i) => uuid(i + 1)))
+  expect([...server.bills.values()].reduce((sum, { total }) => sum + total, 0)).toBe(1200 * 1275)
+})
+test('OFF-01/S154 once a bill was sent the set is asked for again, not more than once a minute, and it is off the lots once', async () => {
+  const page = await ready()
+  let asks = 0
+  // The server had the bill already when it was asked first, and this device does not know that yet.
+  const its = () => ({ ...here, epoch: 'a', position: 6 + asks, serverTime: new Date(noon).toISOString(), products: [{ ...product, units: product.units.map((u) => ({ ...u, prices: [{ ...u.prices[0]!, startsAt: new Date(0).toISOString() }] })) }], productCount: 1, lotCount: 1, shop: file.bill.shop,
+    lots: [{ id: 2, productId: 2, expiresOn: '2099-12-31', sellable: 999, quarantined: 0, toDestroy: 0 }], settings: { drugBulkPrice: true, drugItemDiscount: true, drugBillDiscount: true, needsShift: false } })
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (url.startsWith('/api/bills?')) return take(url, init)
+    if (url === '/api/sale-set/changes') return Promise.resolve(answer({}, 422))
+    return url === '/api/sale-set' ? (asks++, Promise.resolve(answer(its()))) : down()
+  })
+  await page.sell(1)
+  const opened = openStore({ name: `send${last}` })
+  stops.push(() => opened.db.close(), keepSaleData({ store: saleStore(opened), shopId: 1, tell: () => {} }))
+  await until(async () => expect([asks, await page.left()]).toEqual([1, 998]))
+  page.start()
+  await until(async () => expect(await page.states()).toEqual(['sent']))
+  await settled()
+  expect([asks, await page.left()]).toEqual([1, 998])
+  vi.advanceTimersByTime(60_000)
+  await until(async () => expect([asks, await page.left(), await page.states()]).toEqual([2, 999, ['settled']]))
+  vi.advanceTimersByTime(120_000)
+  await settled()
+  expect(asks).toBe(2)
+})
+test('OFF-01/S155 a clock of this device that jumps ahead deletes no bill: only the time of the server counts', async () => {
+  const page = await ready()
+  await page.sell(1)
+  vi.spyOn(Date, 'now').mockReturnValue(noon + 400 * day)
+  page.start()
+  await page.shows({ waiting: 0 })
+  await page.pull({ serverTime: noon + day })
+  await page.sell(2)
+  await page.shows({ waiting: 0 })
+  expect(await page.states()).toEqual(['settled', 'sent'])
+  await page.pull({ serverTime: noon + 31 * day + 1 })
+  await page.sell(3)
+  await page.shows({ waiting: 0 })
+  expect(await page.states()).toEqual(['settled', 'sent']) // the first one is gone
 })

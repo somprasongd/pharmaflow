@@ -19,13 +19,14 @@ const tries = 3
 /** Only the tab that has this sends. The browser gives it to the next one when that tab goes, however it goes. */
 const lock = 'pharmaflow-send-bills'
 
-type Answer = { is: 'sent' } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
+/** isThere: the server had it already. */
+type Answer = { is: 'sent'; isThere: boolean } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
 async function send({ id, series, seq, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
   const { status, data } = await sendBill(new Blob([JSON.stringify(content)]), { event: id, seq: `${seq}`, ...(series !== undefined && { series }) }, { cache: 'no-store', signal }).catch(unread)
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
-  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent' }
+  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same' }
   if (status === 200 && (result === 'kept' || result === 'other')) return { is: 'stuck', why: result }
   if (status === 409 && code === 'bill_not_kept') return { is: 'stuck', why: 'not_kept' }
   if (status === 401 && (code === 'signed_out' || code === 'device_revoked')) return trouble(code === 'signed_out' ? 'signed_out' : 'revoked')
@@ -55,7 +56,9 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     if (its.is === 'trouble') return its.because
     const epoch = { epoch: bill.epoch }
     if (its.is === 'stuck') retried.add(bill.id)
-    const kept = await (its.is === 'stuck' ? store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...epoch }) : store.mark(bill, bill.id, 'sent', at, epoch))
+    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...epoch })
+      // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
+      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, epoch)
     if (kept.is === 'failed') return 'storage'
     failed.delete(bill.id)
     return 'done'
