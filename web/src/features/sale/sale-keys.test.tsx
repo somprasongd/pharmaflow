@@ -247,6 +247,34 @@ test('POS-10/S18 Esc gives the old unit back, Tab takes the one that is seen als
   expect([isBack(), bill(), text().includes('กับบรรทัดที่มีหน่วยนี้อยู่แล้ว')]).toEqual([true, ['Alpha 2 กล่อง', '800.00'], true])
 })
 
+test('PAY-01/S50 F4 right after a unit that takes the discount of the line away stops at the bill, and the next F4 goes on', async () => {
+  const paid: number[] = []
+  await mount(page(async ({ checked }) => { paid.push(checked.checked.priced!.totalSatang!); return 'back' }))
+  await scan(codeOf(1))
+  await does('price')
+  await pass(20)
+  await choose(field(), '40')
+  await press('Enter')
+  await pass(20)
+  expect(bill()).toEqual(['Alpha 1 แผง', '40.00'])
+  await does('unit')
+  await press('ArrowDown')
+  await does('pay')
+  expect([bill(), paid, text().includes('ถูกล้างเพราะตะกร้าเปลี่ยน')]).toEqual([['Alpha 1 กล่อง', '400.00'], [], true])
+  await does('pay')
+  expect(paid).toEqual([40_000])
+})
+test('PAY-01/S50 that two lines became one is still said when the key after it chooses a line', async () => {
+  await mount(page())
+  for (const code of [codeOf(1), codeOf(1, 2)]) await scan(code)
+  for (const _ of [1, 2]) await press('ArrowUp')
+  await does('unit')
+  await press('ArrowDown')
+  await does('quantity')
+  expect(bill()).toEqual(['Alpha 2 กล่อง', '800.00'])
+  expect(said()).toContain('กับบรรทัดที่มีหน่วยนี้อยู่แล้ว')
+})
+
 const places: [string, () => HTMLElement | null][] = [['the search', search], ['a quantity', () => find('[data-line] input')], ['a unit', () => find('[data-line] select')], ['a button', () => find('[data-does=remove]')], ['nothing', () => null]]
 test.each(places)('POS-10/S8 a scanner does nothing with any key, while the focus is on %s', async (_, place) => {
   const onPay = vi.fn(async () => 'back' as const)

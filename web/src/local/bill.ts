@@ -1,8 +1,9 @@
-import { takeLots, type PickedLot } from '@pharmaflow/rules'
+import { takeLots, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay } from './clock'
+import type { OtherPaid, OtherWay } from './paid'
 import { tillIn, type ShopInSet, type Till } from './sale-data'
 
 // What a finished sale looks like, and its number (test/scenarios/OFF-01.md, from S90 on). bill-store.ts keeps it.
@@ -25,7 +26,7 @@ export interface BillContent {
   total: number
   /** All of them make total + rounding. rounding is below 0 when less is paid. confirmedBy: who saw that the money came in. Null for cash, and
    *  only cash has tendered and change. */
-  payments?: { method: 'cash' | 'promptpay' | 'transfer' | 'card' | 'other'; channel: string; amount: number; reference: string | null; confirmedBy: number | null; tendered: number | null; change: number | null }[]
+  payments?: { method: 'cash' | OtherWay; channel: string; amount: number; reference: string | null; confirmedBy: number | null; tendered: number | null; change: number | null }[]
   rounding?: number
   /** In place of those two, in a bill that this device made before there were any. It is sent as it is. */
   cash?: { amount: number; tendered: number; change: number }
@@ -48,18 +49,22 @@ export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
 export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 /** What a page sells from. */
-export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }> }
+export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }>; cashRounding?: number | null }
+/** cash: what is left for it (cashFor). tendered: what the buyer gave in cash. */
+export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tendered: number }
 
 /** Each field is named here, so that a new one in the cart or in the data does not get into a bill by itself. */
-export function contentOf({ cart, bill, checked }: CheckedCart, { products, at }: AroundSale, shop: ShopInSet, no: string, tendered: number, picks: (PickedLot[] | null)[]): BillContent {
+export function contentOf({ cart, bill, checked }: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[]): BillContent {
   const { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate } = shop
   const { discount } = cart
   const total = checked.priced!.totalSatang!
+  const cash = { method: 'cash' as const, channel: 'เงินสด', amount: cashSatang, reference: null, confirmedBy: null, tendered, change: tendered - cashSatang }
   return {
     no, soldAt: new Date(at + 7 * 3_600_000).toISOString().replace('Z', '+07:00'), seller: bill.sellerId, rulesVersion: bill.rulesVersion,
     shop: { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate },
     discount: discount && { satang: 'satang' in discount.how ? discount.how.satang : null, share: 'share' in discount.how ? discount.how.share : null, by: discount.by },
-    total, rounding: 0, payments: [{ method: 'cash', channel: 'เงินสด', amount: total, reference: null, confirmedBy: null, tendered, change: tendered - total }],
+    total, rounding: roundingSatang,
+    payments: [...others.map(({ method, channel, amount, reference }) => ({ method, channel, amount, reference, confirmedBy: person.id, tendered: null, change: null })), ...(cashSatang || !others.length ? [cash] : [])],
     lines: bill.lines.map((l, i): LineOfSale => {
       const [its, priced] = [products.get(l.productId)!, checked.priced!.lines[i]!]
       return {

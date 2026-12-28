@@ -37,6 +37,6 @@ test('POS-02/S82 nothing of it gets into what is kept or sent', () => {
   const why = checked.checked.findings.map((f) => f.because)
   expect(why).toEqual(expect.arrayContaining(['allergy', 'duplicate_in_bill', 'duplicate_with_medicine']))
   const products = new Map(goods.map((g) => [g.id, { ...g, tradeName: `สินค้าสมมติ ${g.id}` }]))
-  const bill = JSON.stringify(contentOf(checked, { ...around, products }, {} as ShopInSet, 'RX-1', 100_000, [null, null]))
+  const bill = JSON.stringify(contentOf(checked, { ...around, products }, {} as ShopInSet, 'RX-1', { others: [], cash: { cashSatang: 100_000, roundingSatang: 0 }, tendered: 100_000 }, [null, null]))
   expect([...why, 'answers', 'Madeupine', 'Sample', 'ingredient', 'seal'].filter((word) => bill.includes(word))).toEqual([])
 })

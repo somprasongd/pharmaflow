@@ -5,6 +5,7 @@ import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { openBills, type Paid } from '@/local/open-bill'
+import { isSameCash, type OtherPaid } from '@/local/paid'
 import { saleKeys, watchSaleKeys, type SaleAction } from '@/local/sale-keys'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -16,6 +17,7 @@ import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { KeysDialog } from './keys-dialog'
+import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, whyNot } from './sale-words'
@@ -56,13 +58,15 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** How the last payment of this bill ended, when the page to pay on was gone by then. */
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
   const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
+  const taken = useSyncExternalStore(bills.watch, () => bills.takenOf(cart.id))
+  const takenNote = taken && takenWords(taken.all, taken.by === around.person.id)
   const keys = useSyncExternalStore(watchSaleKeys, saleKeys)
   const search = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
-  /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. */
-  const [checking, setChecking] = useState<'asked' | 'moved' | null>(null)
+  /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. rounding: only what is to be paid in cash was not. */
+  const [checking, setChecking] = useState<'asked' | 'moved' | 'rounding' | null>(null)
   const isUnsure = bills.isUnsure(cart.id)
   // What is on the panel may be a price of after the sale.
   const look = useEffectEvent((id: string, isHere: () => boolean) => { void onUnsure?.(id, isHere) })
@@ -95,10 +99,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
     if (whyNoPay) return sale.warn({ kind: 'block', title: 'ยังรับเงินไม่ได้', text: whyNoPay })
-    function again() {
+    function again(others: readonly OtherPaid[]) {
       const now = checkNow.current()
-      if (contentOf(now.checked) === contentOf(bill.checked)) return now
-      setChecking('moved')
+      const isSame = contentOf(now.checked) === contentOf(bill.checked)
+      if (isSame && isSameCash(bill, now, others)) return now
+      setChecking(isSame ? 'rounding' : 'moved')
       return null
     }
     try {
@@ -112,10 +117,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (bill?.checked.mayPay && pays) void go(bill, true)
     return !!bill
   }
-  /** since: what is told from there on is of what was typed. A block says that it does not count, so the amount is not what somebody means. */
+  /** since: what is told from there on is of what was typed: that it does not count, or that a discount went with it. Somebody has to see that
+   *  before the money is taken, and the next press goes on. */
   function payTyped(since: number) {
     for (const { id, title } of troubles) if (title === waits) sale.close(id)
-    if (!troubles.some(({ id, kind }) => id >= since && kind === 'block')) void pay(result)
+    if (!troubles.some(({ id }) => id >= since)) void pay(result)
   }
   const typedNow = useRef(payTyped)
   useEffect(() => { typedNow.current = payTyped })
@@ -142,7 +148,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const [picked, setPicked] = useState<{ line: number | null; text: string; said: typeof said; bill: string; keys: typeof keys; of?: typeof result | undefined }>()
   const isPicked = picked?.said === said && picked.bill === cart.id && picked.keys === keys
   const chosen = (isPicked && cart.lines.find(({ key }) => key === picked.line)?.key) || null
-  function choose(line: number | null, text = '', of?: typeof result) {
+  function pick(line: number | null, text = '', of?: typeof result) {
     const at = cart.lines.findIndex(({ key }) => key === line)
     setPicked({ line, said, bill: cart.id, keys, of, text: at < 0 ? text : `เลือกบรรทัดที่ ${at + 1} ${sale.nameOf(cart.lines[at]!.productId)}${text && ` · ${text}`}` })
   }
@@ -150,11 +156,14 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     const { length } = cart.lines
     if (!length) return
     const at = cart.lines.findIndex(({ key }) => key === chosen)
-    choose(cart.lines[at < 0 ? (by > 0 ? 0 : length - 1) : Math.max(0, Math.min(length - 1, at + by))]!.key)
+    pick(cart.lines[at < 0 ? (by > 0 ? 0 : length - 1) : Math.max(0, Math.min(length - 1, at + by))]!.key)
   }
   /** When the page itself chose the line to take out. The second of two presses that somebody meant as one comes too soon after it. */
   const showedAt = useRef(-Infinity)
-  function doKey(does: SaleAction, at: number) {
+  function doKey(does: SaleAction, at: number, before: typeof said) {
+    // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
+    const news = said !== before && said?.text
+    const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
@@ -179,7 +188,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
     if (isCovered()) return
     takeTyped()
-    keyNow.current(does, at)
+    keyNow.current(does, at, said)
   })
   const tellLost = useEffectEvent((lines: number, isDoubt: boolean) => (isDoubt ? onGone?.(lines, true) : onGone?.(lines)))
   const { shopId, deviceId, installation, deviceAddedAt } = set
@@ -218,6 +227,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
         {!payment && [soldBefore, word].map((its) => its && <Notice key={its.title} kind={its.kind} title={its.title}>{its.text}</Notice>)}
+        {takenNote && <Notice kind="warn" title={takenNote.title} actions={<Button variant="outline" onClick={() => { keepFocus(); bills.seeTaken() }}>รับทราบ</Button>}>{takenNote.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
@@ -238,7 +248,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} isUnsure={isUnsure} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={takenNote} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}

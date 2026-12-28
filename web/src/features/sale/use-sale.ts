@@ -8,6 +8,7 @@ import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import type { OpenBills } from '@/local/open-bill'
+import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import { UNKNOWN } from '@/ui/unknown'
@@ -39,9 +40,9 @@ export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; te
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
 export interface ToPay { set: Till; around: Now; checked: CheckedCart }
 /** again: just before it is kept, with the time and the data of then. null: it is not as it was shown any more, and the page to sell on says what
- *  changed. renew: what is in the cart goes on as another bill, as this one was kept before with something else. */
-export interface Payment extends ToPay { again: () => ToPay | null; renew: () => void }
-type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products'>
+ *  changed. others: what is paid in other ways than cash, as what is left for cash may be rounded in another way now. renew: what is in the cart goes on as another bill, as this one was kept before with something else. */
+export interface Payment extends ToPay { again: (others: readonly OtherPaid[]) => ToPay | null; renew: () => void }
+type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products' | 'cashRounding' | 'payChannels'>
 interface State {
   cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number
   /** Of the products in the bill, as they were known last. */
