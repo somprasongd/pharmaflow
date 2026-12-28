@@ -1,5 +1,5 @@
-import { KeyRound, Lock, Users, X } from 'lucide-react'
-import { useState } from 'react'
+import { Activity, KeyRound, Lock, Users, X } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
 import { Avatar } from '@/features/org/avatar'
 import { ChangePin } from '@/features/org/new-pin'
@@ -7,17 +7,20 @@ import { ColorModeForm } from '@/features/org/settings-page'
 import { roleNames } from '@/features/org/staff-form'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { navigate } from './location'
 
-/** Who is there, their PIN, and the way out. The last two buttons lock: the next person starts at the list of names. */
+/** Who is there, their PIN, the state of the system, and the way out. The last two buttons lock: the next person starts at the list of names. */
 export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
   const [open, setOpen] = useState(false)
   const [isChanging, setChanging] = useState(false)
   const [isChanged, setChanged] = useState(false)
+  /** The focus goes to the page that was chosen, and otherwise back to the button. */
+  const isLeaving = useRef(false)
   return (
     <>
-      <Button variant="bar" size="icon-sm" className="ml-auto" aria-label={`บัญชีของ ${me.name}`} title={me.name} aria-haspopup="dialog" onClick={() => { setChanged(false); setOpen(true) }}><Avatar name={me.name} /></Button>
+      <Button variant="bar" size="icon-sm" className="ml-auto" aria-label={`บัญชีของ ${me.name}`} title={me.name} aria-haspopup="dialog" onClick={() => { isLeaving.current = false; setChanged(false); setOpen(true) }}><Avatar name={me.name} /></Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent startAtTop>
+        <DialogContent startAtTop finalFocus={() => (isLeaving.current ? document.getElementById('main') : true)}>
           <DialogHeader>
             <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{me.name}</DialogTitle>
             <IconButton label="ปิด" onClick={() => setOpen(false)}><X className="size-5" /></IconButton>
@@ -27,6 +30,7 @@ export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
             <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>
+            <Button variant="outline" onClick={() => { isLeaving.current = true; setOpen(false); navigate('/settings/system') }}><Activity className="size-5" />สถานะระบบ</Button>
             <div className="border-t border-border pt-3"><ColorModeForm /></div>
           </div>
         </DialogContent>

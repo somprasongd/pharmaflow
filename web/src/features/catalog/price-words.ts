@@ -1,4 +1,4 @@
-import type { PriceType, ProductPrice, UnitPrices } from '@/api/api.gen.schemas'
+import type { PriceType, ProductPrice, ProductPrices, UnitPrices } from '@/api/api.gen.schemas'
 import { formatDateTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
@@ -20,6 +20,15 @@ export const whoSet = ({ setBy, setAt }: ProductPrice) => `โดย ${setBy ?? 
 export function whoAndSince(price: ProductPrice) {
   const begins = formatDateTime(price.startsAt)
   return begins === formatDateTime(price.setAt) ? whoSet(price) : `${whoSet(price)} · มีผลตั้งแต่ ${begins}`
+}
+
+/** Whether a sale uses such a price. The server says what this product uses. */
+export const isUsedBy = ({ usesMember, usesQuantity }: ProductPrices) => ({ priceType, minQty }: Which) => (priceType === 'member' ? usesMember : minQty === 1 || usesQuantity)
+export type PriceKnown = 'some' | 'none' | 'unknown'
+/** Whether somebody can buy it at any price now, in any unit. No sale knows a member yet, so a price for members does not count. */
+export function priceKnown(of?: ProductPrices): PriceKnown {
+  if (!of?.units) return 'unknown'
+  return of.units.some(({ now }) => now.some((each) => each.priceSatang !== null && each.priceType === 'retail' && isUsedBy(of)(each))) ? 'some' : 'none'
 }
 
 /** Every unit is counted in it. */

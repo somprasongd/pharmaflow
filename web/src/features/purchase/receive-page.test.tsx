@@ -4,7 +4,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptDetails, GoodsReceiptLine, GoodsReceiptUnit, GoodsReceiptWarnings } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
-import { choose, click, mount, press } from '@/ui/testing'
+import { choose, click, described, mount, press } from '@/ui/testing'
 import { ReceiptsPage } from './receipts-page'
 import { ReceivePage } from './receive-page'
 
@@ -1168,4 +1168,20 @@ test('BUY-01/S75 a unit that no line has goes from the choices with the next ans
   await type('Lot', 'MADE-UP-L2')
   await saved()
   expect(choices()).toEqual(['เม็ด (1 เม็ด)', 'กล่อง (10 เม็ด)'])
+})
+
+test('BUY-01/S130 an amount without the tax of the bill says there why the cost is not known, and what to choose', async () => {
+  begin(bill({ taxMode: 'unknown', lines: [line({ lineTotal: null, lineDiscount: null })] }))
+  await open('?draft=1')
+  const said = () => [described(field('ภาษีในบิลนี้')).join(), described(field('ยอดรวมบรรทัด')).join()].map((words) => words.includes('ทุนยังไม่ทราบ'))
+  expect(said()).toEqual([false, false])
+  await type('ยอดรวมบรรทัด', '100')
+  expect(said()).toEqual([true, true])
+  expect(described(field('ภาษีในบิลนี้')).join()).toMatch(/ไม่มี VAT.*ราคารวม VAT แล้ว.*VAT แยกท้ายบิล/)
+  // It costs 0 with any tax.
+  await type('ส่วนลดบรรทัด', '100')
+  expect(said()).toEqual([false, false])
+  await type('ส่วนลดบรรทัด', '')
+  await type('ภาษีในบิลนี้', 'none')
+  expect(said()).toEqual([false, false])
 })

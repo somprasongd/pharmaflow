@@ -834,3 +834,14 @@ test('BUY-01/S123 BUY-01/S57 a line that was made for another box does not answe
   await push('ปิด')
   expect([lines(), ...waiting()]).toEqual([['1. Made-up A', '2. Made-up B'], 0, 1, 0, true])
 })
+
+test('PRD-01/S112 PRD-01/S113 a product that is typed while receiving lists what is left before it can be sold, without receiving', async () => {
+  await open()
+  await type(place, 'Made-up new')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  await push('พิมพ์เอง “Made-up new”')
+  await type('หน่วยฐาน', 'ชิ้น')
+  await push('เพิ่มสินค้า')
+  expect([...document.querySelectorAll('[aria-label="ที่เหลือก่อนขายได้"] li')].map((each) => each.textContent)).toEqual(['เปิดขายในสาขานี้เปิดขาย', 'ราคาขาย: ไม่ทราบให้คนที่มีสิทธิ์แก้ราคาขายตั้ง', 'บาร์โค้ด (ไม่บังคับ)ไปยิงบาร์โค้ด'])
+})

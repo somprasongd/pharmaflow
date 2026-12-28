@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Product, ProductChoice, ProductUnit } from '@/api/api.gen.schemas'
-import { getListProductChoicesQueryKey, getProduct, listProductChoices, listProductUnits } from '@/api/catalog'
+import { getListProductChoicesQueryKey, getListProductPricesQueryKey, getProduct, listProductChoices, listProductPrices, listProductUnits } from '@/api/catalog'
 import { UNKNOWN } from '@/ui/unknown'
 import { inTime, loaded } from './words'
 
@@ -14,6 +14,17 @@ export async function loadProduct(id: number, signal: AbortSignal): Promise<Prod
   // Somebody may have saved between the two answers.
   return { ...product, units: all?.version === product.version ? all.units : undefined }
 }
+
+/** Asked only for who may set them. gcTime: opened again, it shows nothing of before. */
+export const usePrices = (productId: number, enabled = true) => useQuery({
+  queryKey: getListProductPricesQueryKey(productId),
+  queryFn: ({ signal }) => loaded(listProductPrices(productId, { signal: AbortSignal.any([signal, inTime()]) })),
+  enabled,
+  retry: false,
+  networkMode: 'always',
+  refetchOnWindowFocus: false,
+  gcTime: 0,
+})
 
 /** The codes of the central data. They change only with the program. */
 export const useChoices = () => useQuery({
