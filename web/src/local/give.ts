@@ -54,8 +54,9 @@ export function billRoom(cart: Cart, around: Around): BillRoom | null {
   if (!priced || priced.totalSatang === null) return null
   const { at, drugBulkPrice, drugItemDiscount, drugBillDiscount } = around
   const its = { ...bill, at, drugBulkPrice, drugItemDiscount, drugBillDiscount, ceiling: null }
-  // The same rule closes both, each by its own topic. So the lowest price is refused for what gets nothing here.
-  const lowest = priceBill({ ...its, drugItemDiscount: drugBillDiscount, discount: null, lines: bill.lines.map((line) => ({ ...line, overrideSatang: 1 })) }).lines
+  // The same rule closes both, each by its own topic. So the lowest price is refused for what gets nothing here,
+  // also where that is the normal price: without one nobody can tell that it is not less.
+  const lowest = priceBill({ ...its, drugItemDiscount: drugBillDiscount, discount: null, lines: bill.lines.map((line) => ({ ...line, prices: [], overrideSatang: 1 })) }).lines
   const without = priced.lines.flatMap(({ totalSatang }, line) => {
     const because = whyNotLower(lowest[line])
     return because ? [{ line, because, satang: totalSatang ?? 0 }] : []

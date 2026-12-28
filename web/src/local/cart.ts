@@ -233,10 +233,10 @@ function change(cart: Cart, line: CartLine, to: Partial<CartLine>, clears: Clear
   return isLess ? withoutAmount(now, cleared) : did(now, cleared)
 }
 
-/** An amount off the whole bill was for more than there is now. A share still means the same. */
+/** An amount off the whole bill was for more than there is now. A share still means the same, but not for whoever comes after an empty bill. */
 function withoutAmount(cart: Cart, cleared: Cleared[]): Did {
   const { discount } = cart
-  return discount && 'satang' in discount.how ? did({ ...cart, discount: null }, [...cleared, { key: null, what: 'discount', was: discount }]) : did(cart, cleared)
+  return discount && ('satang' in discount.how || !cart.lines.length) ? did({ ...cart, discount: null }, [...cleared, { key: null, what: 'discount', was: discount }]) : did(cart, cleared)
 }
 
 /** What was seen stays as it was when the same product comes again. Otherwise a new price would come in with it unsaid. */

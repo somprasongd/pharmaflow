@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { clock, codeOf, drug, goods, lot, people, pharmacy, priced, setOf, staffName, withDrug } from '@/samples/sale'
+import { clock, codeOf, drug, goods, lot, people, pharmacy, price, priced, setOf, staffName, withDrug } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 
@@ -25,12 +25,21 @@ const asks = () => ofBill().includes('ต้องให้เจ้าของ
 const text = () => document.body.textContent
 const open = async (name = 'ส่วนลดท้ายบิล') => { await click(button(name)); await pass(20) }
 const use = async () => { await click(button('ใช้ส่วนลด')); await pass(20) }
+/** Presses a button with the keyboard alone. */
+async function go(name: string) {
+  for (let i = 0; document.activeElement !== button(name); i++) {
+    if (i > 40) throw new Error(`Tab does not get to ${name}`)
+    await press('Tab')
+  }
+  await press('Enter')
+  await pass(20)
+}
 const scanAll = async (...ids: number[]) => { for (const id of ids) await scan(codeOf(id)) }
 
 test('POS-02/S91 what it comes off, how much and what is left are there before anybody takes it, and one press takes it out', async () => {
   await mount(page())
   await scanAll(1, 1, 3)
-  await open()
+  await go('ส่วนลดท้ายบิล')
   expect(document.activeElement).toBe(field())
   await choose(field(), '10')
   expect(dialog()).toContain('ลดจากยอด 135.00 · ลดได้มากสุด 135.00')
@@ -39,19 +48,20 @@ test('POS-02/S91 what it comes off, how much and what is left are there before a
   await press('Enter')
   await pass(20)
   expect([dialog(), total(), ofBill().includes('ท้ายบิล ลด 10.00'), document.activeElement]).toEqual(['', '125.00', true, find('[role=combobox]')])
-  await open('แก้ส่วนลดท้ายบิล')
+  await go('แก้ส่วนลดท้ายบิล')
   expect(field().value).toBe('10.00')
-  await click(percent())
+  await press('Tab')
+  await press('ArrowRight')
   await choose(field(), '7.5')
   expect(dialog()).toContain('ลดไป10.12ต้องชำระ124.88')
-  await use()
+  await go('ใช้ส่วนลด')
   expect([total(), ofBill().includes('ท้ายบิล ลด 7.5% · 10.12')]).toEqual(['124.88', true])
-  await open('แก้ส่วนลดท้ายบิล')
+  await go('แก้ส่วนลดท้ายบิล')
   await choose(field(), '1')
   await press('Escape')
   await pass(20)
   expect([total(), document.activeElement]).toEqual(['124.88', find('[role=combobox]')])
-  await click(button('เอาส่วนลดท้ายบิลออก'))
+  await go('เอาส่วนลดท้ายบิลออก')
   expect([total(), !!button('เอาส่วนลดท้ายบิลออก'), document.activeElement]).toEqual(['135.00', false, find('[role=combobox]')])
 })
 
@@ -101,6 +111,16 @@ test('POS-02/S93 it says what gets none of it and why, and a drug never goes for
   await scanAll(10)
   await open()
   expect([field(), button('ใช้ส่วนลด'), dialog().includes('บิลนี้ไม่มีรายการที่ลดท้ายบิลได้'), dialog().includes('ไม่ทราบว่าร้านเปิดส่วนลดท้ายบิลหรือไม่')]).toEqual([undefined, undefined, true, true])
+})
+
+test('POS-02/S93 a drug that costs a satang gets none of it either', async () => {
+  const cheap = { ...drug, units: drug.units.map((unit) => ({ ...unit, prices: [price(1)] })) }
+  await mount(page({ set: { ...setWith(), products: [cheap, ...goods] } }))
+  await scanAll(1)
+  await scan(`100*${codeOf(10)}`)
+  await open()
+  expect(dialog()).toContain('ลดจากยอด 45.00 · ลดได้มากสุด 45.00')
+  expect(dialog()).toContain('ไม่ลดให้ 1 รายการ เป็นเงิน 1.00')
 })
 
 test('POS-02/S94 more than the seller may give is taken, and says at once who has to approve it', async () => {
@@ -194,4 +214,20 @@ test('POS-02/S95 what a change does to it is said', async () => {
   await use()
   await show(page())
   expect(ofBill()).toContain('ส่วนลดท้ายบิลมากเกินไป ลดได้มากสุด 45.00')
+})
+
+test('POS-02/S96 a bill that got empty gives nothing off for whoever comes next, and says that it went', async () => {
+  await mount(page())
+  await scanAll(1, 3)
+  await open()
+  await click(percent())
+  await choose(field(), '10')
+  await use()
+  await click(button('เอา Demo Alpha (สมมติ) 500 mg ออก'))
+  expect([total(), text().includes('ถูกล้าง')]).toEqual(['40.50', false])
+  await click(button('เอา Demo Gamma (สมมติ) 500 mg ออก'))
+  expect(text()).toContain('ถูกล้างเพราะตะกร้าเปลี่ยน: ส่วนลดท้ายบิล')
+  expect(text()).toContain('เดิมลด 10% ท้ายบิล')
+  await scanAll(1)
+  expect([total(), !!button('เอาส่วนลดท้ายบิลออก')]).toEqual(['45.00', false])
 })
