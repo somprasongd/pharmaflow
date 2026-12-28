@@ -563,8 +563,8 @@ test('POS-02/S100 what the law asks for and what has no rules stops as before, w
   expect(whatStops(its, facts, []).map((f) => f.gate)).toContain(4)
 })
 
+const linesOf = ({ bill, facts }: Pick<(typeof cases)[number], 'bill' | 'facts'>, gate: number) => checkSale(bill, facts).findings.filter((f) => f.gate === gate && f.because === 'not_built').map((f) => f.lines)
 test('POS-07/S4 POS-07/S7 a gate of tramadol or warfarin is about its own line', () => {
-  const linesOf = ({ bill, facts }: Pick<(typeof cases)[number], 'bill' | 'facts'>, gate: number) => checkSale(bill, facts).findings.filter((f) => f.gate === gate && f.because === 'not_built').map((f) => f.lines)
   const { bill, facts } = theCase('S7 วาร์ฟารินติดด่าน 24')
   expect([linesOf({ bill, facts }, 24), linesOf({ bill: { ...bill, lines: bill.lines.toReversed() }, facts }, 24)]).toEqual([[[0]], [[1]]])
   const mixed = theCase('ที่มีทรามาดอล ขายคู่กับยา')
