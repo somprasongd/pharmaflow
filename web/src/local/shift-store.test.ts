@@ -58,7 +58,7 @@ function tab() {
   const its = opened()
   const [sale, store, series, shifts] = [saleStore(its), billStore(its), seriesStore(its), shiftStore(its)]
   const pull = async (more = {}) => expect(await sale.take(set(more), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
-  const number = async (who = here) => { const me = { shopId: who.shopId, code: 'A' }; expect(await series.take({ ...who, series: 'A', isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
+  const number = async (who = here, letters = 'A') => { const me = { shopId: who.shopId, code: 'A' }; expect(await series.take({ ...who, series: letters, isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
   async function toSell(n: number, { others = [], tendered = 5000, person = 1, at = noon + n }: { others?: OtherPaid[]; tendered?: number; person?: number; at?: number } = {}) {
     const { till: whose } = (await sale.whose()) as { till: typeof here }
     const kept = await sale.read(whose)
@@ -95,20 +95,20 @@ test.each([['cash', {}], ['only a card', { others: card, tendered: 0 }]])('PAY-0
 })
 
 /** The next write to this table fails so. */
-function breaks(table: string, because: string) {
-  const real = IDBObjectStore.prototype.add
-  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value, key) {
+function breaks(table: string, because: string, method: 'add' | 'put' = 'add') {
+  const real = IDBObjectStore.prototype[method]
+  vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (this: IDBObjectStore, value, key) {
     if (this.name !== table) return real.call(this, value, key)
-    vi.mocked(IDBObjectStore.prototype.add).mockRestore()
+    vi.mocked(IDBObjectStore.prototype[method]).mockRestore()
     const request = real.call(this, value, key)
     request.addEventListener('success', () => { Object.defineProperty(this.transaction, 'error', { value: new DOMException('', because) }); this.transaction.abort() })
     return request
   })
 }
-test.each(['shifts', 'bills'])('PAY-03/S42 with no room for one of the two (%s) neither is there, and both are the next time', async (table) => {
+test.each([['shifts', 'add'], ['shifts', 'put'], ['bills', 'add']] as const)('PAY-03/S42 with no room for one of the two (%s, %s) neither is there, and both are the next time', async (table, method) => {
   const page = await ready()
   const it = await page.toSell(1)
-  breaks(table, 'QuotaExceededError')
+  breaks(table, 'QuotaExceededError', method)
   expect(await page.store.sell(it)).toMatchObject({ is: 'failed', because: 'no_room' })
   expect([await page.rows(), await page.db.table('bills').count(), await page.now()]).toEqual([[], 0, { is: 'none' }])
   expect(await page.sell(1)).toMatchObject({ seq: 2 })
@@ -130,6 +130,56 @@ test('PAY-03/S43 a shift that cannot be opened stops no bill, the page is told, 
   await until(() => expect(seen).toEqual([{ is: 'unread' }]))
   broken.mockRestore()
   expect(await page.net()).toBe(2400)
+})
+test('PAY-03/S56 with nothing of the shifts to be read or written, not even how many there are, bills and locks go on without the server, and no place is given twice', async () => {
+  const page = await ready()
+  await page.sell(1)
+  await page.does(10, { kind: 'count', amountSatang: 5 })
+  const [real, fails] = [IDBTransaction.prototype.objectStore, () => { throw new DOMException('', 'UnknownError') }]
+  const all = Object.fromEntries(['add', 'put', 'get', 'getAll', 'count', 'openCursor', 'index'].map((name) => [name, { value: fails }]))
+  const broken = vi.spyOn(IDBTransaction.prototype, 'objectStore').mockImplementation(function (this: IDBTransaction, name) { const its = real.call(this, name); return name === 'shifts' ? Object.defineProperties(its, all) : its })
+  expect(await page.shifts.now()).toMatchObject({ is: 'failed', because: 'storage' })
+  expect([await page.sell(2), await page.sell(3)]).toMatchObject([{ seq: 4, no: 'RX-2569-12-A-000002', isNoShift: true }, { seq: 5, no: 'RX-2569-12-A-000003' }])
+  expect(await unlockStore(page.its).noteLock()).toBe(true)
+  broken.mockRestore()
+  await page.does(11, { kind: 'count', amountSatang: 5 })
+  expect((await page.rows()).map((r) => r.seq)).toEqual([1, 3, 7])
+  // The last number is damaged, and only the event of the shift has the place after it.
+  await page.db.table('numbers').toCollection().modify({ seq: 6 })
+  expect(await page.store.sell(await page.toSell(4))).toEqual(refused('number_unknown'))
+})
+test.each([['one that was used before', ['A', 'A12', 'A']], ['a lower one', ['A5', 'A3']]])('PAY-03/S57 after this device went back to %s and closed its shifts the next bills are all in one new shift', async (_, series) => {
+  const page = tab()
+  await page.pull()
+  let n = 0
+  for (const [i, its] of series.entries()) {
+    if (i) await page.db.table('series').clear()
+    await page.number(here, its)
+    await page.sell(++n)
+    await page.does(50 + i, { kind: 'close', amountSatang: 0 })
+  }
+  for (let i = 0; i < 3; i++) await page.sell(++n)
+  expect((await page.rows()).filter((r) => r.kind === 'open')).toHaveLength(series.length + 1)
+  expect((await page.now()).is).toBe('open')
+})
+test('PAY-03/S58 a damaged row of the shift is told and stops no bill, and what it says goes to the server as it was', async () => {
+  const page = await ready()
+  await page.sell(1)
+  const [row] = await page.rows()
+  await page.db.table('shifts').update(row!.id, { at: null })
+  expect(await page.now()).toEqual({ is: 'unread' })
+  await page.sell(2)
+  expect(await page.now()).toEqual({ is: 'unread' })
+  start()
+  await until(() => expect(bodies.flat()).toContain(row!.text))
+  expect(bodies.flat()).toHaveLength(2)
+  await page.db.table('shifts').update(row!.id, { at: noon })
+  await page.does(10, { kind: 'close', amountSatang: 0 })
+  await page.db.table('shifts').update(uuid(10), { amountSatang: 'x' })
+  expect(await page.now()).toEqual({ is: 'unread' })
+  // It is of another device, and says nothing of this one.
+  await page.db.table('shifts').update(uuid(10), { deviceId: 8 })
+  expect((await page.now()).is).toBe('open')
 })
 test('PAY-03/S44 PAY-03/S45 two tabs that sell first at once get one shift, the same bill again opens none, and it is open after a lock, for another person and in a page opened later', async () => {
   const [page, other] = [await ready(), tab()]

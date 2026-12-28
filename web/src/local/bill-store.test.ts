@@ -87,12 +87,14 @@ const numbers = async (page: Page) => (await list(page)).bills.map((b) => [b.seq
 const no = (n: number, period = '2569-12', series = 'A') => `RX-${period}-${series}-${String(n).padStart(6, '0')}`
 afterEach(() => { vi.restoreAllMocks() })
 
-test.each(['add', 'put'] as const)('OFF-01/S90 nothing is left of a sale that fails at %s, and the next one gets its number', async (method) => {
+test.each([['add', 'bills'], ['put', 'numbers']] as const)('OFF-01/S90 nothing is left of a sale that fails at %s to %s, and the next one gets its number', async (method, table) => {
   const page = await ready()
   const it = await ready2pay(page, 1)
   const real = IDBObjectStore.prototype[method]
-  vi.spyOn(IDBObjectStore.prototype, method).mockImplementationOnce(function (this: IDBObjectStore, value) {
+  vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (this: IDBObjectStore, value) {
     const request = real.call(this, value)
+    if (this.name !== table) return request
+    vi.mocked(IDBObjectStore.prototype[method]).mockRestore()
     request.addEventListener('success', () => { Object.defineProperty(this.transaction, 'error', { value: new DOMException('', 'QuotaExceededError') }); this.transaction.abort() })
     return request
   })

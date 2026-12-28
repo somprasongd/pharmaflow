@@ -49,9 +49,17 @@ export const isAnswered = ({ held }: Tables, till: Till, epoch: string) => held.
 /** In the same transaction as the bill. */
 export const keepNumber = ({ numbers }: Tables, { shopId, deviceId }: Till, last: LastNumber) => numbers.put({ shopId, deviceId, ...last })
 
+type Place = Pick<LastNumber, 'series' | 'seq'>
+/** The last place that an event of a shift has in each series, in the table of origin.ts. Bills ask this and not those events, as they have to get their numbers also when nothing of the shifts can be read. */
+const shiftPlaces = (db: Dexie) => db.table<{ key: string; seq: number }, string>('server')
+const placeKey = (till: Till, series: string) => `shift ${rowOf(till)} ${series}`
+/** In the same transaction as the event of the shift. */
+export const keepShiftPlace = (db: Dexie, till: Till, { series, seq }: Place) => shiftPlaces(db).put({ key: placeKey(till, series), seq })
 /** In a transaction. Whether a bill or an event here (unlock-store.ts, shift.ts) has this place in the series, or a later one. */
-export const isGiven = (db: Dexie, { shopId, deviceId }: Till, { series, seq }: Pick<LastNumber, 'series' | 'seq'>) =>
-  Promise.all(['bills', 'events', 'shifts'].map((its) => db.table(its).where('[shopId+deviceId+series+seq]').between([shopId, deviceId, series, seq], [shopId, deviceId, series, Infinity]).count())).then((all) => all.some(Boolean))
+export const isGiven = (db: Dexie, till: Till, { series, seq }: Place) => Promise.all([
+  shiftPlaces(db).get(placeKey(till, series)).then((row) => row !== undefined && !(row.seq < seq)),
+  ...['bills', 'events'].map((its) => db.table(its).where('[shopId+deviceId+series+seq]').between([till.shopId, till.deviceId, series, seq], [till.shopId, till.deviceId, series, Infinity]).count()),
+]).then((all) => all.some(Boolean))
 
 /** A bill has its number twice. One from before there were series was of the first, so when no number of it can be read it may be any of that. */
 function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
@@ -61,7 +69,7 @@ function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
 
 export function seriesStore({ db, inOne, watch }: Store) {
   const [rows, bills, tables] = [db.table<TillRow | SetInfo, string>('sale'), db.table<KeptBill, string>('bills'), seriesTables(db)]
-  const all = [rows, bills, tables.held, tables.numbers, db.table('events'), db.table('shifts')]
+  const all = [rows, bills, tables.held, tables.numbers, db.table('events'), db.table('server')]
 
   async function now(who: Who): Promise<AskedSeries | { is: 'none' }> {
     const [till, info] = [tillIn(await rows.get('till')), (await rows.get(formKey)) as SetInfo | undefined]

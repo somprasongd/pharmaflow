@@ -7,7 +7,7 @@ import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type O
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
-import { join, noteGone, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
+import { addRow, join, noteGone, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -108,7 +108,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. When no shift is open that is one more of these, and goes just before the bill. */
-    sell: ({ set, code, around, checked, tendered, others = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), shiftsOf(db)], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered, others = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -140,7 +140,8 @@ export function billStore({ db, inOne, watch }: Store) {
       if (here.some((l) => l!.expiresOn !== days.get(l!.id))) return refused('data_changed')
 
       const device = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
-      const open = isWithShift ? openOf(await rowsOf(db, device)) : null
+      const shifts = isWithShift ? (await rowsOf(db, device)).rows : []
+      const open = openOf(shifts)
       const next = { series: given.series, seq: given.seq + 1 }
       const last = nextNumber(isWithShift && !open ? { ...given, ...next } : given, around.at)
       const no = numberOf(last)
@@ -154,7 +155,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }) }
       if (isWithShift) {
         const shift = open ?? rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
-        if (!open) await shiftsOf(db).add(shift)
+        if (!open) await addRow(db, shifts, shift)
         await join(db, shift)
       }
       await bills.add(bill)
@@ -203,8 +204,8 @@ export function billStore({ db, inOne, watch }: Store) {
     }),
     /** Whether it may be sent once more, though the server has it. */
     isOurs: (bill: KeptBill) => inOne('r', ofQueue, async () => isBillOf(await whose(), bill)),
-    /** Whether the bills of this browser may go now. Null: it has none. */
-    isReady: () => inOne('r', ofQueue, async () => ((await bills.count()) ? (await whose()).mayGo : null)),
+    /** Whether the bills of this browser, and what happened to its shifts, may go now. Null: it has none. */
+    isReady: () => inOne('r', [...ofQueue, shiftsOf(db)], async () => ((await bills.count()) || (await shiftsOf(db).count()) ? (await whose()).mayGo : null)),
     /** Somebody was told of those that the server has and could not record. Those that are only here go on being told. */
     see: () => inOne('rw', [bills], () => bills.where('state').equals('stuck').filter(isOnServer).modify({ isSeen: true })),
     /** Somebody was told of those of another installation. */

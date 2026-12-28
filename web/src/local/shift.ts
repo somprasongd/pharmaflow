@@ -4,6 +4,7 @@ import { isObject, isWhole } from './cart'
 import { isTime, thaiTime } from './clock'
 import { newKey } from './new-key'
 import { isSameHere, type Here } from './origin'
+import { keepShiftPlace } from './series-store'
 
 // What happened to the cash of this device, one row for each time (test/scenarios/PAY-03.md, from S41 on). The device has the shifts, and the
 // server only what is sent of them. Everything here is for within a transaction: bill-store.ts opens a shift with a bill, and shift-store.ts does the rest.
@@ -16,11 +17,11 @@ export type What =
   | ({ kind: 'count'; amountSatang: number } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
 /** text: what is sent, always the very same. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
- *  has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
+ *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. */
 export interface ShiftRow extends Here {
   id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind']; amountSatang: number | null; isByProgram?: true
-  text: string; sentTo?: string; has?: number; floatSatang?: number | null
+  text: string; sentTo?: string; nth?: number; has?: number; floatSatang?: number | null
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000
@@ -28,17 +29,23 @@ const kinds: readonly unknown[] = ['open', 'count', 'cash_in', 'cash_out', 'clos
 
 export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 
-const isRow = (x: unknown): x is ShiftRow => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
-  kinds.includes(x.kind) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
+const isRow = (x: unknown): boolean => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
+  kinds.includes(x.kind) && (x.kind !== 'open' || isWhole(x.nth, 1)) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
 /** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
 export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
 const isSure = (r: ShiftRow, here: HereNow) => r.epoch === here.epoch || [r.installation, r.deviceAddedAt, here.installation, here.deviceAddedAt].every((each) => each !== undefined)
-/** Those of this very device that can be read, in their order. */
-export const rowsOf = (db: Dexie, here: HereNow) => shiftsOf(db).toArray().then((all) => all.filter((r) => isRow(r) && isSameHere(r, here) && isSure(r, here)).toSorted(inOrder))
+/** rows: those of this very device that can be read, in their order. damaged: all others that may be of it. */
+export const rowsOf = (db: Dexie, here: HereNow) => shiftsOf(db).toArray().then((all) => ({
+  rows: all.filter((r) => isRow(r) && isSameHere(r, here) && isSure(r, here)).toSorted(inOrder),
+  damaged: all.filter((r) => !isRow(r) && (isSameHere(r, here) ? isSure(r, here) : !(isWhole(r.shopId, 1) && isWhole(r.deviceId, 1)))),
+}))
+const nthOf = ({ nth = 0 }: ShiftRow) => nth
+/** Those that were opened, the last one first. */
+const opensOf = (rows: readonly ShiftRow[]) => rows.filter((r) => r.kind === 'open').toSorted((a, b) => nthOf(b) - nthOf(a))
 /** The one that is open now: only the last one may be. */
 export function openOf(rows: readonly ShiftRow[]) {
-  const last = rows.findLast((r) => r.kind === 'open')
+  const [last] = opensOf(rows)
   return last && !rows.some((r) => r.kind === 'close' && r.shiftId === last.shiftId) ? last : null
 }
 /** What was in the drawer at first, or what the first count made of it. */
@@ -51,6 +58,9 @@ export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' 
   if (new TextEncoder().encode(text).length > longest) return null
   return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, kind, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
 }
+/** rows: what is here before it. */
+export const addRow = (db: Dexie, rows: readonly ShiftRow[], row: ShiftRow) =>
+  shiftsOf(db).add(row.kind === 'open' ? { ...row, nth: nthOf(opensOf(rows)[0] ?? row) + 1 } : row).then(() => keepShiftPlace(db, row, row))
 /** Something more is in this shift. */
 export const join = (db: Dexie, { id, has }: ShiftRow) => shiftsOf(db).update(id, { has: (has ?? NaN) + 1 })
 

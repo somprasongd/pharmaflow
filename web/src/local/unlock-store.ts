@@ -55,7 +55,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   const [device, { ago, begin, since }] = [clocks?.device ?? (() => Date.now()), clocks ? elapsing(clocks) : ofPage]
   const [origin, numbers] = [originTables(db), seriesTables(db)]
   const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | DueRow | PersonRow | OnlineRow, string>('unlock'), eventsOf(db)]
-  const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills, db.table('shifts')]
+  const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills]
   const setRow = () => rows.get('set') as PromiseLike<SetRow | undefined>
   const order = () => rows.put({ key: 'due', id: newKey() })
   // What another tab began this one sees at once, before somebody sets the clock.
