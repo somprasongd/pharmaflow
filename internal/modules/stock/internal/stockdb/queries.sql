@@ -73,6 +73,12 @@ select l.id, l.product_id from stock.lot l where l.shop_id = sqlc.arg(shop)::big
 -- name: LotsAddedAfter :many
 select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) and l.created_at > sqlc.arg(at)::timestamptz;
 
+-- name: LotsByID :many
+-- These lots as they are now. An empty text: not known.
+select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
+  exists (select from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id) as is_corrected
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
+
 -- name: LockLots :exec
 select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) order by l.id for no key update;
 

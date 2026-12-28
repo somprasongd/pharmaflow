@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -88,6 +89,15 @@ func TestBillsOfADevice(t *testing.T) {
 	asks("OFF-01/S105", token, strings.Replace(bills, "?", "?series=A&", 1)+"8", "application/vnd.pharmaflow.bill+json", bill, 200, `"recorded"`)
 	if got := dbtest.Rows(t, d.Owner, "select series from sale.sale_sent where event_id::text like '%8'"); got != "A" {
 		t.Errorf("OFF-01/S105 it is kept with series %q", got)
+	}
+	for _, one := range []struct {
+		sql, want string
+		status    int
+	}{{"select 1", `"bills":[]`, 200}, {"alter table sale.sale_payment rename to gone", "", 500}, {"alter table sale.gone rename to sale_payment", `"bills":[]`, 200}} {
+		if err := dbtest.Exec(t, d.Owner, one.sql); err != nil {
+			t.Fatal(err)
+		}
+		asks("BIL-01/S135 what is searched is in no log", token, "/api/bills?no="+url.QueryEscape(madeUp[0]), "", "", one.status, one.want)
 	}
 	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
 		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)

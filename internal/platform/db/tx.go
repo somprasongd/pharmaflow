@@ -190,6 +190,12 @@ func (d *DB) Read(ctx context.Context, who Actor, fn func(context.Context, Reade
 	return d.run(ctx, who, o, func(ctx context.Context, b base) error { return fn(ctx, b) })
 }
 
+// PlanEachTime makes PostgreSQL plan every statement of the rest of this transaction for what it asks for.
+// It is for a search in which most of what can be asked is not: one plan for all of it would read far too much.
+func PlanEachTime(ctx context.Context, r Reader) error {
+	return accountdb.New(r).PlanEachTime(ctx)
+}
+
 func (d *DB) run(ctx context.Context, who Actor, o pgx.TxOptions, fn func(context.Context, base) error) error {
 	if InTx(ctx) {
 		return ErrNested

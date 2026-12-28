@@ -676,6 +676,52 @@ func (q *Queries) LotsAddedAfter(ctx context.Context, arg LotsAddedAfterParams) 
 	return items, nil
 }
 
+const lotsByID = `-- name: LotsByID :many
+select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
+  exists (select from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id) as is_corrected
+from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+`
+
+type LotsByIDParams struct {
+	Shop int64
+	Lots []int64
+}
+
+type LotsByIDRow struct {
+	ID          int64
+	LotNo       *string
+	Made        string
+	Expires     string
+	IsCorrected bool
+}
+
+// These lots as they are now. An empty text: not known.
+func (q *Queries) LotsByID(ctx context.Context, arg LotsByIDParams) ([]LotsByIDRow, error) {
+	rows, err := q.db.Query(ctx, lotsByID, arg.Shop, arg.Lots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LotsByIDRow
+	for rows.Next() {
+		var i LotsByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LotNo,
+			&i.Made,
+			&i.Expires,
+			&i.IsCorrected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lotsOfLines = `-- name: LotsOfLines :many
 select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
   (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version

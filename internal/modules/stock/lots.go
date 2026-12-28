@@ -28,6 +28,16 @@ func LotsOf(ctx context.Context, r db.Reader, refs []string) (map[string]Lot, er
 	return lots, err
 }
 
+// LotsByID gives these lots of this shop as they are now, by their numbers. No cost.
+func LotsByID(ctx context.Context, r db.Reader, ids []int64) (map[int64]Lot, error) {
+	rows, err := stockdb.New(r).LotsByID(ctx, stockdb.LotsByIDParams{Shop: r.Actor().Shop, Lots: ids})
+	lots := map[int64]Lot{}
+	for _, row := range rows {
+		lots[row.ID] = Lot{row.ID, row.LotNo, known(row.Made), known(row.Expires), row.IsCorrected}
+	}
+	return lots, err
+}
+
 // AddedAfter gives those of these lots that this shop got after a time.
 func AddedAfter(ctx context.Context, r db.Reader, lots []int64, at time.Time) ([]int64, error) {
 	return stockdb.New(r).LotsAddedAfter(ctx, stockdb.LotsAddedAfterParams{Shop: r.Actor().Shop, Lots: lots, At: pgtype.Timestamptz{Time: at, Valid: true}})
