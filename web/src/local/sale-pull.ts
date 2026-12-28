@@ -1,5 +1,5 @@
-import type { Problem } from '@/api/api.gen.schemas'
-import { getDrugSet, getSaleSet, getSaleSetChanges } from '@/api/sale'
+import type { KeptSet, Problem } from '@/api/api.gen.schemas'
+import { getDrugSet, getGetSaleSetChangesUrl, getSaleSet } from '@/api/sale'
 import type { SavedDrugs } from './drug-store'
 import { forgetter, owed, readMark } from './forget'
 import { tillIn, timed, type SaleSet } from './sale-data'
@@ -32,6 +32,14 @@ const noData = (status: number): NoData => ({ is: status === 401 ? 'signed_out' 
 export const unread = (e: unknown) => {
   const { name } = e as { name?: unknown }
   return { status: name === 'SyntaxError' ? 500 : 0, data: null } as const
+}
+
+/** What changed. An answer that is not from this program, as from something in between, keeps its status when that says that it does not take what
+ *  was sent. The function of the API would lose it. */
+async function getChanges(kept: KeptSet, options: RequestInit) {
+  const answer = await fetch(getGetSaleSetChangesUrl(), { ...options, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept) })
+  const [{ status }, text] = [answer, await answer.text()]
+  try { return { status, data: JSON.parse(text) as unknown } } catch { return { status: status >= 400 && status < 500 && status !== 401 && status !== 429 ? status : 500, data: null } }
 }
 
 export interface Held {
@@ -101,7 +109,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     askedAt = performance.now()
     const had = isUnknown || isWhole || (asked.products?.length ?? 0) > mostKept ? null : asked.products
     const options = { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) } as const
-    const answer = await (had ? getSaleSetChanges({ products: had }, options) : getSaleSet(options)).catch(unread)
+    const answer = await (had ? getChanges({ products: had }, options) : getSaleSet(options)).catch(unread)
     if (signal.aborted) return
     const { status } = answer
     // It does not take what this device has. 401 and 429 are the same for all of it.

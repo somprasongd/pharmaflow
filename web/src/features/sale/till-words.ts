@@ -53,37 +53,41 @@ export function whyNothing(held: Held): Told {
   return { kind: 'unknown', title: kept ?? 'กำลังดึงข้อมูลขายครั้งแรก', text: `${kept ? 'กำลังดึงข้อมูลของสาขานี้ใหม่' : 'ร้านที่มีสินค้ามากอาจใช้เวลาหลายนาที'} เสร็จแล้วหน้าขายจะเปิดเอง` }
 }
 
-/** What whoever sells should know while the page goes on. */
-export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'bothSaid' | 'silence' | 'wentBack'>): Told[] {
+/** What whoever sells should know while the page goes on. isAsked: somebody still has to say that the day is right, so nobody can sell yet. */
+export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'moved' | 'peek' | 'bothSaid' | 'silence' | 'wentBack'>, isAsked = false): Told[] {
   const { store, pull, drugPull, set } = held
   const all: Told[] = []
   const warn = (title: string, text: string, can?: Told['can']) => all.push({ kind: 'warn', title, text, can })
+  const failed = store?.is === 'failed' ? store : pull?.is === 'failed' ? pull : null
+  const isOld = failed?.because === 'newer_page'
+  const [maySell, finish] = [isAsked || isOld ? () => '' : (words = 'ขายต่อได้') => ` ${words}`, isAsked || isOld ? '' : 'จบบิลนี้ก่อน']
 
   const silence = clock.silence()
   const since = silence === null ? `มานานเท่าใด${UNKNOWN}` : `มา ${howLong(silence)}`
-  if (pull?.is === 'no_answer') warn('เน็ตหลุด ขายต่อได้', `ติดต่อเซิร์ฟเวอร์ไม่ได้${since} โปรแกรมจะลองใหม่เอง`)
-  if (pull?.is === 'signed_out') warn('เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้', `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
-  if (pull?.is === 'busy') warn('ยังไม่ได้ข้อมูลใหม่ ขายต่อได้', `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
-  if (pull?.is === 'server_error') warn('เซิร์ฟเวอร์ตอบว่าผิดพลาด ขายต่อได้', `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
+  if (pull?.is === 'no_answer') warn(`เน็ตหลุด${maySell()}`, `ติดต่อเซิร์ฟเวอร์ไม่ได้${since} โปรแกรมจะลองใหม่เอง`)
+  if (pull?.is === 'signed_out') warn(`เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่${maySell('ขายจากข้อมูลเดิมได้')}`, `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
+  if (pull?.is === 'busy') warn(`ยังไม่ได้ข้อมูลใหม่${maySell()}`, `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
+  if (pull?.is === 'server_error') warn(`เซิร์ฟเวอร์ตอบว่าผิดพลาด${maySell()}`, `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
   // Whatever keeps the set away is said above, and keeps this away too. That there are none is said all the same.
   const isWithout = !!pull && !!set && !set.drugs
   if (pull?.is === 'saved' ? drugPull && drugPull.is !== 'saved' : isWithout) warn('ดึงข้อมูลตัวยาไม่ได้', `${set?.drugs ? 'ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด' : 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
   if (!pull) all.push({ kind: 'unknown', title: 'กำลังติดต่อเซิร์ฟเวอร์', text: `ไม่ได้ข้อมูลใหม่${since}` })
 
-  const failed = store?.is === 'failed' ? store : pull?.is === 'failed' ? pull : null
-  // The data is in the store all the same, and a page of the new version reads it.
-  if (failed?.because === 'newer_page') warn(`${failures.newer_page.title} ขายต่อได้`, 'จบบิลนี้ก่อน แล้วโหลดหน้านี้ใหม่', 'load')
-  else if (failed) warn(`${failures[failed.because].title} ขายต่อได้ แต่อย่าปิดหน้านี้`, `ปิดหรือโหลดหน้านี้ใหม่แล้วอาจไม่มีข้อมูลขาย จบบิลนี้ก่อน แล้ว${failures[failed.because].text}`)
+  // It let go of the store, so it cannot keep a bill any more.
+  if (isOld) all.push({ kind: 'block', title: `${failures.newer_page.title} จบการขายที่หน้านี้ไม่ได้`, text: 'มีแท็บอื่นใช้รุ่นใหม่แล้ว หน้านี้จึงเก็บบิลไม่ได้ ถ้ามีของในตะกร้าให้จดไว้ แล้วโหลดหน้าใหม่', can: 'load' })
+  else if (failed) warn(`${failures[failed.because].title}${maySell('ขายต่อได้ แต่') || ' '}อย่าปิดหน้านี้`, `ปิดหรือโหลดหน้านี้ใหม่แล้วอาจไม่มีข้อมูลขาย ${finish && `${finish} แล้ว`}${failures[failed.because].text}`)
   const wrong = strange(held)
-  if (wrong) warn(`${wrong.title} ขายจากข้อมูลเดิมได้`, `จบบิลนี้ก่อน · ${wrong.text}`, failed ? undefined : wrong.can)
+  if (wrong) warn(`${wrong.title}${maySell('ขายจากข้อมูลเดิมได้')}`, `${finish && `${finish} · `}${wrong.text}`, failed ? undefined : wrong.can)
 
-  const [off, back] = [clock.off(), clock.wentBack()]
+  const [off, moved, back] = [clock.off(), clock.moved(), clock.wentBack()]
+  const { here, server, isNow } = clock.bothSaid()
   if (off?.is === 'unsure') warn('นาฬิกาของเครื่องนี้ถูกตั้งถอย', `ถอยไปราว ${howLong(off.byMs)} จึงไม่รู้ว่าเวลาใดถูก โปรแกรมใช้เวลาล่าสุดที่เคยใช้ไปก่อน ให้ตั้งวันและเวลาของเครื่องให้ตรง แล้วต่อกับเซิร์ฟเวอร์`)
   else if (off) {
     // Whoever sets this one by a server that is wrong sells what has expired.
-    const { here, server } = clock.bothSaid()
-    warn(`นาฬิกาของเครื่องนี้${off.is === 'fast' ? 'เร็ว' : 'ช้า'}กว่าเซิร์ฟเวอร์`, `ต่างกัน ${howLong(off.byMs)} เครื่องนี้บอก ${timeOf(here)} เซิร์ฟเวอร์บอก ${timeOf(server)} เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรง ถ้าเซิร์ฟเวอร์ผิด อย่าตั้งเครื่องนี้ตาม ให้แจ้งเจ้าของร้าน`)
+    warn(`นาฬิกาของเครื่องนี้${off.is === 'fast' ? 'เร็ว' : 'ช้า'}กว่าเซิร์ฟเวอร์`, `${isNow ? 'เวลาเซิร์ฟเวอร์ตอนติดต่อครั้งล่าสุด กับเวลาของเครื่องนี้ตอนนี้' : 'เป็นเวลาตอนติดต่อครั้งล่าสุด'} ต่างกัน ${howLong(off.byMs)} เครื่องนี้บอก ${timeOf(here)} เซิร์ฟเวอร์บอก ${timeOf(server)} เทียบกับนาฬิกาจริงก่อน ถ้าเครื่องนี้ผิด ให้ตั้งเครื่องนี้ให้ตรง ถ้าเซิร์ฟเวอร์ผิด อย่าตั้งเครื่องนี้ตาม ให้แจ้งเจ้าของร้าน`)
   }
+  // The two above say it already.
+  if (moved !== null && off?.is !== 'unsure' && !(off && isNow)) warn('นาฬิกาของเครื่องนี้เปลี่ยนไประหว่างเปิดหน้านี้', `${moved > 0 ? 'เดินหน้า' : 'ถอย'}ไปราว ${howLong(Math.abs(moved))} อาจมีคนตั้งเวลา หรือเครื่องพักไป ตอนนี้โปรแกรมใช้เวลา ${timeOf(clock.peek())} ดูของหมดอายุและราคา ถ้าไม่ตรงกับนาฬิกาจริง อย่าเพิ่งขาย ให้ต่อกับเซิร์ฟเวอร์ก่อน`)
   if (back !== null) warn('เวลาของเซิร์ฟเวอร์ถอยหลัง', `ถอยไป ${howLong(back)} จากที่เคยบอก ให้เจ้าของดูวันและเวลาของเครื่องเซิร์ฟเวอร์ก่อน แล้วจึงดูของเครื่องนี้`)
   return all
 }

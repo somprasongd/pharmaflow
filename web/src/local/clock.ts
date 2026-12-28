@@ -35,6 +35,8 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
   let last = { turn: -1, at: 0, tick: 0 }
   /** The latest time that this page knows the server said, and how far it went back from there. */
   let [latest, back] = [0, 0]
+  /** What both said when the server said the time of this turn, or when this page saw it first. */
+  let seen = { turn: -1, device: device(), tick: ticks() }
   // A browser may refuse to keep anything. Then this tab looks after itself.
   const read = () => {
     try {
@@ -78,6 +80,7 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     // So far ahead only a wrong clock of the device was, and the time may go back this once.
     write({ server, turn: turn + 1, off: ahead, used: server, floor: before > server + limit ? 0 : before, ahead })
     last = { turn: turn + 1, at: server, tick: ticks() }
+    seen = { turn: turn + 1, device: device(), tick: ticks() }
     return true
   }
   /** What to tell the people. slow and fast: until the server says a time again, so also when somebody has put the clock right
@@ -90,11 +93,21 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     if (setBack > limit) return { is: 'unsure', byMs: setBack }
     return kept.off > limit ? { is: 'fast', byMs: kept.off } : null
   }
+  /** How far somebody set the clock of this device while the page was open, and since the server said the time. Less than 0: back. Null: not more
+   *  than counts. A device that slept looks the same in some browsers, as there the ticks stood still. */
+  function moved() {
+    const { turn } = read()
+    if (seen.turn !== turn) seen = seen.turn < 0 ? { ...seen, turn } : { turn, device: device(), tick: ticks() }
+    const by = Math.round(device() - seen.device - (ticks() - seen.tick))
+    return Math.abs(by) > limit ? by : null
+  }
   /** For when it is off: what this device and the server said when the server answered last, or this device now when that is even
-   *  before it. Nobody here can tell which of them is right. */
+   *  before it, and then isNow. Nobody here can tell which of them is right. */
   function bothSaid() {
     const { server, off: ahead } = read()
-    return { here: Math.min(server + ahead, device() < server - limit ? device() : Infinity), server }
+    const [then, here] = [server + ahead, device()]
+    const isNow = here < server - limit && here < then
+    return { here: isNow ? here : then, server, isNow }
   }
   /** Since the server said a time. Null: it never did, or the clock was set back since. */
   function silence() {
@@ -104,5 +117,5 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
   }
   /** How far the time of the server went back while this page was open, or since the page before. Until it is past it again. */
   const wentBack = () => { read(); return back > limit ? back : null }
-  return { now, peek, hear, off, bothSaid, silence, wentBack }
+  return { now, peek, hear, off, moved, bothSaid, silence, wentBack }
 }

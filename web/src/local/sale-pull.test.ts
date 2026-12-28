@@ -846,3 +846,24 @@ test('OFF-01/S136 the time that comes with the set of another device is not clea
   await its.see(null, { is: 'revoked', left: null })
   expect([localStorage.getItem('pharmaflow-sale-clock'), clock.silence()]).toEqual([null, null])
 })
+
+test('OFF-01/S143 something in between that does not take what changed is not waited for: all of it comes in the same round', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await its.see(5, saved)
+  let position = 5
+  for (const [status, told, times] of [[413, saved, 1], [404, saved, 1], [401, { is: 'server_error' }, 0], [429, { is: 'server_error' }, 0]] as const) {
+    server.mockReset().mockImplementation(async () => answer(sent(position)))
+    changes.mockReset().mockImplementation(async () => answer({ ...file.set, products: [], lots: [], goneProducts: [], position }))
+    vi.advanceTimersByTime(every) // a round that goes well
+    await until(() => expect(changes).toHaveBeenCalledTimes(1))
+    await its.see(position, saved)
+    position += times
+    server.mockClear()
+    changes.mockReset().mockImplementation(async () => new Response('<html>', { status }))
+    vi.advanceTimersByTime(every)
+    await until(() => expect(changes).toHaveBeenCalledTimes(1))
+    await its.see(position, told)
+    expect([status, server.mock.calls.length]).toEqual([status, times])
+  }
+})
