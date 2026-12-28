@@ -28,6 +28,11 @@ insert into sale.sale_payment (sale_id, amount, tendered, change) values (sqlc.a
 insert into sale.sale_check (sale_id, line_id, why) select sqlc.arg(sale)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), (sqlc.arg(whys)::text[])[i]
 from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i on conflict do nothing;
 
+-- name: AddPriced :exec
+-- Line 0: the whole bill. The parts of a discount are only known when all of the bill is.
+insert into sale.sale_priced (sale_id, line_id, total, discount) select sqlc.arg(sale)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), (sqlc.arg(totals)::bigint[])[i],
+  case when sqlc.arg(is_whole)::boolean and (sqlc.arg(lines)::bigint[])[i] <> 0 then (sqlc.arg(discounts)::bigint[])[i] end from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i;
+
 -- name: AddOther :exec
 insert into sale.sale_other (sale_id, content, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
 
@@ -50,6 +55,7 @@ insert into sale.sale_sent (series, device_seq, event_id, why, body) values (sql
 -- Whether the device used its number in order for something else, and all of what
 -- came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 -- order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
+-- sold_in_other: when the device sold the last bill of another series, if that was after this one, and again without a time that cannot be right.
 -- is_series_replaced: the device got another series after this one. Their ids are in that order, because LockDevice comes first.
 with near as not materialized (
   select t.device_seq, b.sold_at from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
@@ -57,6 +63,9 @@ with near as not materialized (
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))
 select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < sqlc.narg(seq)::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
   (select n.sold_at from near n where n.device_seq > sqlc.narg(seq)::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
+  (select max(b.sold_at) from sale.sale b where b.shop_id = s.shop_id and b.device_id = sqlc.arg(device) and b.sold_at > s.sold_at
+    and (select t.series from sale.sale_sent t where t.shop_id = b.shop_id and t.event_id = b.event_id and t.device_id = b.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1) <> sqlc.narg(series)::text
+    and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))::timestamptz as sold_in_other,
   exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text)::timestamptz as series_given,
   exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id

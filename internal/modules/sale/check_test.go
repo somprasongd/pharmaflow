@@ -273,3 +273,49 @@ func TestRulesOfTheTerminal(t *testing.T) {
 		t.Errorf("BIL-01/S29 packages/rules has version %s and check.go %d: when priceBill gives the same prices, write that number there too", there, rulesVersion)
 	}
 }
+
+// amounts is what the server made of each bill and its lines, as total and discount.
+const amounts = "select string_agg(concat_ws(' ', coalesce(l.position, 0), p.total, coalesce(p.discount::text, '?')), ', ' order by l.position nulls first) from sale.sale_priced p left join sale.sale_line l on l.id = p.line_id group by p.sale_id order by p.sale_id"
+
+func TestWhatTheServerMadeOfABill(t *testing.T) {
+	s := setup(t)
+	s.run(t, more)
+	stranger := pieces(1, 1)
+	stranger.Unit = 3
+	low := off(sold(soaps(1, 900), soaps(1, 1000)), 100, 100, 0)
+	for i, one := range []struct {
+		what, want string
+		bill       Bill
+	}{
+		{"what the device said does not count", "0 1900 ?, 1 1000 50, 2 1000 50", low},
+		{"no discount", "0 1000 ?, 1 1000 0", sold(soaps(1, 1000))},
+		{"a line that nobody can price", "1 1000 ?", off(sold(soaps(1, 1000), stranger), 100, 100)},
+		{"nobody knows when", "", with(sold(soaps(1, 1000)), func(b *Bill) { b.SoldAt = "x" })},
+		{"no lines", "", sold()},
+	} {
+		s.run(t, "truncate sale.sale_priced")
+		s.record(t, till, byte(i+1), one.bill)
+		equal(t, "BIL-01/S43 "+one.what, s.rows(t, amounts), one.want)
+	}
+	s.run(t, "truncate sale.sale_priced")
+	s.record(t, till, 50, sold(soaps(1, 1000)))
+	s.run(t, "update catalog.product_price set price_satang = 1")
+	s.record(t, till, 50, sold(soaps(1, 1000)))
+	equal(t, "BIL-01/S43 again, after another price", s.rows(t, amounts), "0 1000 ?, 1 1000 0")
+	for _, sql := range []string{"update sale.sale_priced set total = 1", "delete from sale.sale_priced", "insert into sale.sale_priced (shop_id, sale_id, total) values (1, 1, 1)"} {
+		if err := dbtest.Exec(t, s.pool, sql); db.Violated(err) != "sale_stays" {
+			t.Errorf("BIL-01/S43 %s: %v", sql, err)
+		}
+	}
+	if err := dbtest.Read(t, s.db, branch, func(ctx context.Context, r db.Reader) error {
+		var n int
+		err := r.QueryRow(ctx, "select count(*) from sale.sale_priced").Scan(&n)
+		equal(t, "BIL-01/S43 another shop sees nothing", fmt.Sprint(n), "0")
+		return err
+	}); err != nil {
+		t.Error("BIL-01/S43 ", err)
+	}
+	s.run(t, "truncate sale.sale_priced; revoke select on catalog.product_price from pharmaflow_app")
+	s.record(t, till, 60, sold(soaps(1, 1000)))
+	equal(t, "BIL-01/S43 the comparison fails", s.rows(t, amounts), "")
+}
