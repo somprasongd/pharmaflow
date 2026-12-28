@@ -3,6 +3,8 @@ package org
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,6 +80,10 @@ func TestPayChannels(t *testing.T) {
 	if saves := strings.Split(got, "\n"); len(saves) != 5 || !strings.Contains(saves[4], `"sentence":"เพิ่มช่องทางรับเงิน"`) || !strings.Contains(saves[4], `{"after":"โอน","before":null,"isKept":true,"label":"วิธี","type":"text"}`) ||
 		!strings.Contains(saves[2], `"label":"เลิกใช้เมื่อ","type":"time"`) || !strings.Contains(saves[1], `{"after":"อื่น ๆ","before":"บัตร","isKept":true,"label":"วิธี","type":"text"}`) || !strings.Contains(saves[1], `{"after":"ธนาคาร สมมติ","before":"Card 1234"`) {
 		t.Errorf("PAY-05/S12 got\n%s", got)
+	}
+	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log where action like 'pay\\_channel.%' order by 1"), "\n")
+	if known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "pay_channel.") }); !slices.Equal(done, known) {
+		t.Errorf("PAY-05/S12 actions %v, sentences for %v", done, known)
 	}
 	exec(t, owner, "insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) select 1, 'n' || n, 'card', false, now(), 1, 1 from generate_series(1, 28) n")
 	is("PAY-05/S8 one more than 30", "too_many", me, 0, channel{Name: "x"})
