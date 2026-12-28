@@ -207,6 +207,7 @@ const pagesOf: Record<Right, string[]> = {
   sell: ['ขาย', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'],
   refund: [], // the list of bills is for who sells or sees the sales report
   'manage-cash': ['รอบขาย'],
+  'view-expected-cash': ['รอบขาย'],
   'edit-products': ['รายการสินค้า', 'เครื่องมือข้อมูล'],
   'edit-prices': ['รายการสินค้า'],
   'classify-drugs': ['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],

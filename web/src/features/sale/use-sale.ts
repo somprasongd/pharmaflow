@@ -1,5 +1,6 @@
-import { isPharmacistHere, priceLine, type Approval } from '@pharmaflow/rules'
+import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
+import type { Proof, Proven } from '@/local/approval'
 import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
@@ -39,7 +40,7 @@ interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number } }
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
-export interface ToPay { set: Till; around: Now; checked: CheckedCart }
+export interface ToPay { set: Till; around: Now; checked: CheckedCart; approvals: readonly Proven[] }
 /** again: just before it is kept, with the time and the data of then. null: it is not as it was shown any more, and the page to sell on says what
  *  changed. others: what is paid in other ways than cash, as what is left for cash may be rounded in another way now. renew: what is in the cart goes on as another bill, as this one was kept before with something else. */
 export interface Payment extends ToPay { again: (others: readonly OtherPaid[]) => ToPay | null; renew: () => void }
@@ -49,7 +50,7 @@ interface State {
   /** Of the products in the bill, as they were known last. */
   names: ReadonlyMap<number, string>
   /** Those that hold for this bill as it is now. They have the answers about health in them: never keep or log them. */
-  approvals: readonly Approval[]
+  approvals: readonly Proven[]
   lost: Losses
   /** Warnings that whoever sells took note of. Of health too: never keep or log them. */
   noted: Noted
@@ -224,10 +225,10 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!refused) run('', (its, now) => acceptChanges(its, now, shown))
     return refused
   }
-  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. */
-  function approve(staffId: number, shown: CheckedCart, reason?: string): Approved {
+  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. proof: of that PIN, for the bill. */
+  function approve(staffId: number, shown: CheckedCart, reason?: string, proof?: Proof): Approved {
     const its = present()
-    const did = approveAs(cart, forBill(its), staffId, shown, approvals, reason)
+    const did = approveAs(cart, forBill(its), staffId, shown, approvals, reason, proof)
     const { goesOnDuty, approval, refused } = did
     const isOwn = staffId === cart.sellerId
     // Then gate 4 waits for nobody else.
@@ -241,7 +242,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** The bill as it is at this moment, which the screen may not show yet. around: all that it was checked with. */
   function checkNow(): ToPay {
     const its = forBill(present())
-    return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals) }
+    return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals), approvals }
   }
   /** Whoever sells says that what is in hand has not expired, of what the panel showed. The bill after it. null: it is not as it was shown, and nothing was said. */
   function confirmInDate(shown: CheckedCart): ToPay | null {
@@ -251,7 +252,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const { cart: said, refused } = sayInDate(cart, its, shown.inHand)
     if (refused) return null
     act((before) => settle({ ...before, cart: sayInDate(before.cart, its, shown.inHand).cart }, its))
-    return { set: till, around: its, checked: checkCart(said, its, approvals) }
+    return { set: till, around: its, checked: checkCart(said, its, approvals), approvals }
   }
   /** Whoever sells took note of the warnings of this result, with the button to pay. */
   const note = (shown: CheckedCart) => act((now) => ({ ...now, noted: withNoted(shown, now.noted) }))
