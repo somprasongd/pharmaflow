@@ -1,5 +1,5 @@
 import type { Problem } from '@/api/api.gen.schemas'
-import { getDrugSet, getSaleSet } from '@/api/sale'
+import { getDrugSet, getSaleSet, getSaleSetChanges } from '@/api/sale'
 import type { SavedDrugs } from './drug-store'
 import { tillIn, timed, type SaleSet, type Till } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
@@ -8,8 +8,16 @@ import type { Failed } from './store'
 // Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on). After each
 // set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on).
 
-/** This asks for all of it every time: some 10 MB in a shop with 5,000 products, and 1 MB on the line. The server can also send only what changed, and nothing here asks for that yet: issue 302. */
 export const every = 5 * 60_000
+/** It asks for only what changed. All of it is some 10 MB in a shop with 5,000 products, and 1 MB on the line, so that is for when there is
+ *  no set, when the changes do not make one or do not come (see tries), and this long after the last whole one, by the clock of the server.
+ *  That is once in each day that a shop is open: a fingerprint tells what the device got once, and not that it was kept or put together right. */
+export const wholeEvery = 12 * 3_600_000
+/** After so many rounds in a row in which the changes did not come, or could not be kept, all of it is asked for too. The changes are always
+ *  asked for first, so a net that comes back does not bring all of it. */
+const tries = 2
+/** The server takes no more fingerprints than this (KeptSet in api/openapi.yaml). */
+const mostKept = 20_000
 /** At least between two of them when the net comes and goes. Without anything to sell from it does not wait. */
 const apart = 60_000
 /** For one answer, all of it, also over a slow net. */
@@ -23,22 +31,32 @@ function readMark(text: string): Mark {
   try { const { gone, but } = JSON.parse(text) as Record<string, unknown>; return { gone: tillIn(gone), but: tillIn(but) } } catch { return { gone: null, but: null } }
 }
 
+/** no_answer: nothing came, or not in time. busy: the server is answering this device already, as for another tab. server_error: it said that
+ *  something is wrong with it, or what came is not from this program. */
+export interface NoData { is: 'no_answer' | 'signed_out' | 'busy' | 'server_error' }
+const noData = (status: number): NoData => ({ is: status === 401 ? 'signed_out' : status === 429 ? 'busy' : status ? 'server_error' : 'no_answer' })
+/** In place of an answer, when there is none that can be read. */
+const unread = (e: unknown) => {
+  const { name } = e as { name?: unknown }
+  return { status: name === 'SyntaxError' ? 500 : 0, data: null } as const
+}
+
 export interface Held {
   /** All of it, as it was read last. It stays when the store cannot be read any more, as on a full disk. Null: there is nothing to sell from. */
   set: SaleSet | null
   /** What is wrong with the store. other: what is in it is of another shop. */
   store: Failed | { is: 'broken' | 'other' } | null
   /** What came of asking last. Null: nothing yet. left: why the data of a device that was revoked is still on the disk. */
-  pull: Saved | { is: 'no_answer' | 'signed_out' } | { is: 'revoked'; left: Failed | null } | null
+  pull: Saved | NoData | { is: 'revoked'; left: Failed | null } | null
   /** What came of asking last for what drugs are checked with, which is in set. Missing: nothing yet. */
-  drugPull?: SavedDrugs | { is: 'no_answer' | 'signed_out' }
+  drugPull?: SavedDrugs | NoData
   /** Whether the browser promised not to delete it when the disk is nearly full. Null: not known yet. */
   isLasting: boolean | null
 }
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
- *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. Gives what stops it. */
-export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number }) {
+ *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it. */
+export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
   let held: Held = { set: null, store: null, pull: null, isLasting: null }
@@ -90,7 +108,10 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
     return done
   }
 
-  async function pull(isAgain = false): Promise<void> {
+  /** In how many rounds in a row the changes did not come, or could not be kept. */
+  let failures = 0
+  /** isAgain, isWhole: this is once more, as the answer before did not fit. Each only once, so it ends. isExtra: what changed is kept already. */
+  async function pull({ isAgain = false, isWhole = false, isExtra = false } = {}): Promise<void> {
     const left = marked()
     if (left !== null) {
       const done = await forget(left)
@@ -105,10 +126,19 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
     if (!isUnknown && held.store) void look()
     const before = held.set
     askedAt = performance.now()
-    const answer = await getSaleSet({ cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]) }).catch(() => null)
+    const had = isUnknown || isWhole || (asked.products?.length ?? 0) > mostKept ? null : asked.products
+    const options = { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) } as const
+    const answer = await (had ? getSaleSetChanges({ products: had }, options) : getSaleSet(options)).catch(unread)
     if (signal.aborted) return
-    const isRevoked = answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked'
-    if (answer?.status !== 200 && !isRevoked) return say({ pull: { is: answer?.status === 401 ? 'signed_out' : 'no_answer' } })
+    const { status } = answer
+    // It does not take what this device has. 401 and 429 are the same for all of it.
+    if (had && status >= 400 && status < 500 && status !== 401 && status !== 429) return pull({ isAgain, isWhole: true })
+    if (had && (!status || status >= 500) && ++failures >= tries) return pull({ isAgain, isWhole: true })
+    const isRevoked = status === 401 && (answer.data as Problem | null)?.code === 'device_revoked'
+    if (status !== 200 && !isRevoked) {
+      // The set is as the server has it all the same. Nobody signed in is still told.
+      return isExtra && status !== 401 ? undefined : say({ pull: noData(status) })
+    }
 
     // Whose browser this is counts by itself, whatever else is wrong with the answer or the store. What was here when the server
     // was asked is older than the answer. What came since may not be.
@@ -120,30 +150,37 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart }: { stor
       const done = isOther ? await forget(JSON.stringify({ gone: isUnknown ? null : tillIn(asked.till), but: now } satisfies Mark)) : isRevoked ? await store.belongTo(null, null) : null
       if (isRevoked) {
         // Somebody signed in as another device since.
-        if (done?.is === 'refused') return isAgain ? say({ pull: done }) : pull(true)
+        if (done?.is === 'refused') return isAgain ? say({ pull: done }) : pull({ isAgain: true })
         return say({ pull: { is: 'revoked', left: done?.is === 'failed' ? done : null } })
       }
       if (done?.is === 'failed') return say({ pull: done })
     }
-    const saved = isUnknown ? asked : await store.take(answer.data, asked)
+    const saved = isUnknown ? asked : await (had ? store.change(answer.data, asked) : store.take(answer.data, asked))
     const because = saved.is === 'refused' && saved.because
+    // Then all of it also says what is wrong, if it is.
+    if (had && (because === 'needs_all' || because === 'wrong')) return pull({ isAgain, isWhole: true })
     // Another tab was first, and nothing tells which is right. What is asked for now is.
-    if ((because === 'other_till' || because === 'unclear') && !isAgain) return pull(true)
+    if ((because === 'other_till' || because === 'unclear') && !isAgain) return pull({ isAgain: true, isWhole, isExtra })
+    // As when a row here is damaged.
+    if (had && saved.is === 'failed' && saved.because === 'storage' && ++failures >= tries) return pull({ isAgain, isWhole: true })
     say({ pull: because === 'older' ? { is: 'saved' } : saved })
+    if (!had || isUnknown || saved.is !== 'saved') return
+    failures = 0
+    if (!(asked.sinceWhole >= 0 && asked.sinceWhole < wholeEvery)) return pull({ isAgain, isWhole: true, isExtra: true })
   }
 
   /** The data of drugs, unless it could not be asked for just now, or something came between. */
   async function pullDrugs(isAgain = false): Promise<void> {
-    if (['no_answer', 'signed_out', 'revoked'].includes(held.pull?.is ?? 'no_answer')) return
+    if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) return
     const asked = await store.drugs.asking()
     if ('is' in asked) return say({ drugPull: asked })
     waiting = new AbortController()
     if (signal.aborted || isWanted) return
-    const answer = await getDrugSet(asked.version === null ? undefined : { have: asked.version }, { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(patience)]) }).catch(() => null)
-    if (signal.aborted || (!answer && isWanted)) return
+    const answer = await getDrugSet(asked.version === null ? undefined : { have: asked.version }, { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(within)]) }).catch(unread)
+    if (signal.aborted || (!answer.status && isWanted)) return
     // The set to sell with is what tells whose browser this is.
-    if (answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
-    if (answer?.status !== 200) return say({ drugPull: { is: answer?.status === 401 ? 'signed_out' : 'no_answer' } })
+    if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
+    if (answer.status !== 200) return say({ drugPull: noData(answer.status) })
     const saved = await store.drugs.take(answer.data, asked)
     if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullDrugs(true)
     say({ drugPull: saved })

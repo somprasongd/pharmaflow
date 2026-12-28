@@ -6,7 +6,7 @@ import file from '../../../test/cases/sent-bill.json'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
-import { onDay, type ProductInShop, type SaleSet } from './sale-data'
+import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { openStore } from './store'
 
@@ -40,10 +40,15 @@ function open(name = `b${++last}`) {
     const its = set(more)
     expect(await sale.take({ ...its, productCount: its.products.length, lotCount: its.lots.length }, asked ?? await ask())).toEqual({ is: 'saved' })
   }
+  /** As the server answers to what is asked with: only products of which something is not the same any more. */
+  const change = async (more: Partial<SaleChange> = {}, asked?: Asked) => {
+    const its = set()
+    return sale.change({ ...its, position: 6, products: [], lots: [], goneProducts: [], productCount: its.products.length, lotCount: its.lots.length, ...more }, asked ?? await ask())
+  }
   const kept = async (shopId = 1) => { const is = await sale.read({ shopId }); if (is.is !== 'ready') throw new Error(is.is); return is }
   const left = async (shopId = 1) => (await kept(shopId)).lots.map((l) => l.sellable)
   const dump = async () => JSON.stringify(await Promise.all(opened.db.tables.map((t) => t.toArray())))
-  return { name, db: opened.db, sale, bills, ask, take, kept, left, dump }
+  return { name, db: opened.db, sale, bills, ask, take, change, kept, left, dump }
 }
 type Page = ReturnType<typeof open>
 async function ready() {
@@ -273,6 +278,41 @@ test('OFF-01/S97 a bill that has to be sent again meanwhile, or is of another sh
   await page.bills.mark(here, uuid(1), 'sent', noon)
   await page.take({ shopId: 2, deviceId: 9 })
   expect(await now()).toEqual(['sent'])
+})
+
+test('OFF-01/S114 what was sold is taken off once and not given back, whatever became of the bill when only what changed comes', async () => {
+  const page = await ready()
+  const left = async () => (await page.left())[1]
+  const states = async () => (await list(page)).bills.map((b) => b.state)
+  const asIs = (await page.ask()).products
+  for (const n of [1, 2, 3]) await soldBill(page, n, things(n))
+  // Not sent, stuck, and on its way: the server knows of none.
+  await page.bills.mark(here, uuid(2), 'stuck', noon)
+  const early = await page.ask()
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  expect([await page.change({}, early), await left(), await states()]).toEqual([{ is: 'saved' }, 24, ['sent', 'stuck', 'waiting']])
+  // The server has the first one, and so its product is not the same any more.
+  const now = { products: [{ ...products[1]!, fingerprint: 'sold-1' }], lots: [lot(2, 2, 29), lot(3, 2, 70, '2100-12-31')] }
+  expect([(await page.ask()).products, await page.change(now)]).toEqual([asIs, { is: 'saved' }])
+  expect([await left(), await states()]).toEqual([24, ['settled', 'stuck', 'waiting']])
+  expect([await page.change(now), await left()]).toEqual([{ is: 'saved' }, 24])
+})
+test('OFF-01/S114 the lots that came already had the bill out of them, and do not come again: it is not taken off twice', async () => {
+  const page = await ready()
+  await soldBill(page, 1, things(4))
+  // The server kept the bill, and this device does not know yet.
+  await page.take({ position: 6, lots: [lot(1, 1, 10), lot(2, 2, 26), lot(3, 2, 70, '2100-12-31')] })
+  expect((await page.left())[1]).toBe(22)
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  expect([await page.change({ position: 7 }), (await page.left())[1]]).toEqual([{ is: 'saved' }, 26])
+  expect((await soldBill(page, 2, things(26))).took).toEqual([{ lotId: 2, quantity: 26 }])
+})
+test('OFF-01/S114 an answer that is not kept, or is for another shop, ends no bill', async () => {
+  const page = await ready()
+  await soldBill(page, 1, things(4))
+  await page.bills.mark(here, uuid(1), 'sent', noon)
+  for (const more of [{ lotCount: 9 }, { epoch: 'b' }, { shopId: 2 }]) expect(await page.change(more)).toMatchObject({ is: 'refused' })
+  expect([(await list(page)).bills[0]!.state, (await page.left())[1]]).toEqual(['sent', 26])
 })
 
 test('OFF-01/S98 a bill stays with its till and is not deleted before it was sent and 30 days are over', async () => {

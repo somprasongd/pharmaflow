@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { drugSet } from '@/local/drug-sample'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
 import { formatDateTime } from '@/ui/dates'
@@ -13,21 +14,26 @@ import { whyNothing } from './till-words'
 
 // Every name, price and number is made up (test/cases/sale-set.json). C costs 10.00 for one.
 type Sent = { units: { prices: { satang: number | null }[] }[] }
-const file = JSON.parse(readFileSync(`${import.meta.dirname}/../../../../test/cases/sale-set.json`, 'utf8')) as { set: { products: Sent[] } }
+const file = JSON.parse(readFileSync(`${import.meta.dirname}/../../../../test/cases/sale-set.json`, 'utf8')) as { set: { deviceId: number; products: Sent[] } }
 const [minute, code] = [60_000, '2000000000022']
 const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTime: new Date(server.time()).toISOString(), ...more }))
 const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
 const down = async () => { throw new TypeError('net') }
 const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
-const server = { says: vi.fn<typeof fetch>(), time: () => Date.now() }
+const server = { says: vi.fn<typeof fetch>(), drugs: vi.fn<() => Promise<Response>>(), time: () => Date.now() }
 
 /** The clock of this device is this much ahead of the real one. */
 let ahead = 0
 beforeEach(() => {
   localStorage.clear()
   vi.stubGlobal('indexedDB', new IDBFactory())
-  vi.stubGlobal('fetch', server.says)
+  vi.stubGlobal('fetch', ((url: string, init) => {
+    // Only what changed is asked for in sale-pull.test.ts. Here all of it comes each time.
+    if (url === '/api/sale-set/changes') return Promise.resolve(new Response('{}', { status: 422 }))
+    return url.startsWith('/api/sale-set/drugs') ? server.drugs() : server.says(url, init)
+  }) as typeof fetch)
   server.says.mockReset().mockImplementation(async () => said())
+  server.drugs.mockReset().mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
   const real = Date.now
   ahead = 0
   vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
@@ -97,6 +103,37 @@ test('OFF-01/S56 OFF-01/S57 a new set that comes during a sale keeps the cart an
   expect([total(), titles()]).toEqual(['20.00', ''])
 })
 
+test('OFF-01/S115 a server that says that it is wrong or busy is not a lost net, and the page still sells', async () => {
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  for (const [status, title] of [[500, 'เซิร์ฟเวอร์ตอบว่าผิดพลาด ขายต่อได้'], [429, 'ยังไม่ได้ข้อมูลใหม่ ขายต่อได้']] as const) {
+    server.says.mockImplementation(async () => new Response('{}', { status }))
+    await pass(every)
+    await see(title)
+    expect([titles(), canSell()]).toEqual([title, true])
+  }
+})
+test('OFF-01/S118 drugs that cannot be asked for are told, and nothing says that they were checked', async () => {
+  server.drugs.mockImplementation(async () => new Response('{}', { status: 500 }))
+  await mount(page())
+  await see('ดึงข้อมูลตัวยาไม่ได้')
+  expect(text()).toContain('เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้')
+  for (const [says, title] of [[down, 'เน็ตหลุด ขายต่อได้'], [refuses('signed_out'), 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้']] as const) {
+    server.says.mockImplementation(says)
+    await pass(every)
+    await see(title)
+    expect([titles().includes('ดึงข้อมูลตัวยาไม่ได้'), text().includes('เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้')]).toEqual([true, true])
+  }
+  server.says.mockImplementation(async () => said())
+  server.drugs.mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
+  await pass(every)
+  await isGone('ดึงข้อมูลตัวยาไม่ได้')
+  server.drugs.mockImplementation(down)
+  await pass(every)
+  await see('ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด')
+  expect([titles(), canSell()]).toEqual(['ดึงข้อมูลตัวยาไม่ได้', true])
+})
+
 test('OFF-01/S58 without a set it says why and what to do, and asks at once when somebody presses', async () => {
   let answer!: () => void
   server.says.mockImplementationOnce(() => new Promise((_, no) => { answer = () => no(new TypeError('net')) }))
@@ -131,9 +168,9 @@ test('OFF-01/S58 the data of another shop is not sold from', async () => {
 })
 
 const failed = (because: 'no_room' | 'storage' | 'no_answer' | 'newer_page') => ({ is: 'failed', because, error: 'Secret' }) as const
-test('OFF-01/S58 every reason has its own words', () => {
+test('OFF-01/S58 OFF-01/S115 every reason has its own words', () => {
   const its: Partial<Held>[] = [
-    {}, { pull: { is: 'no_answer' } }, { pull: { is: 'signed_out' } }, { store: { is: 'other' }, pull: { is: 'no_answer' } }, { store: { is: 'broken' } }, { pull: failed('no_room') }, { store: failed('storage') }, { store: failed('no_answer') }, { store: failed('newer_page') },
+    {}, { pull: { is: 'no_answer' } }, { pull: { is: 'signed_out' } }, { pull: { is: 'busy' } }, { pull: { is: 'server_error' } }, { store: { is: 'other' }, pull: { is: 'no_answer' } }, { store: { is: 'broken' } }, { pull: failed('no_room') }, { store: failed('storage') }, { store: failed('no_answer') }, { store: failed('newer_page') },
     { pull: { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.lotCount' }] } }, { pull: { is: 'revoked', left: null } }, { pull: { is: 'revoked', left: failed('storage') } },
   ]
   its.push({ store: { is: 'other' }, pull: { is: 'saved' } }, { store: { is: 'broken' }, pull: { is: 'saved' } }, { pull: { is: 'saved' } }, { pull: { is: 'refused', because: 'other_till' } })
