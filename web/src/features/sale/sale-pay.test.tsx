@@ -467,13 +467,13 @@ test('POS-01/S40 a payment that never says how it ended does not keep the bill, 
 
 const takeOver = 'รับช่วงบิลนี้มาขายต่อ'
 /** A bill that the helper began, and somebody else at the device who pressed to pay. */
-async function ofAnother(change: Parameters<typeof lockedWith>[0], person: number) {
+async function ofAnother(change: Parameters<typeof lockedWith>[0], person: number, looks = 750) {
   const { onPay, paid } = paying()
   const { show } = await lockedWith(change, { onPay }, [codeOf(1)])
   await show(null)
   await show({ person: people[person]! })
   await click(button('ไปรับเงิน'))
-  await wait(750)
+  await wait(looks)
   const its = [...document.querySelectorAll<HTMLElement>('[role=dialog] button')].find((each) => each.textContent === takeOver)!
   return { paid, its }
 }
@@ -490,6 +490,14 @@ test.each([1, 2])('POS-02/S135 person %i takes the bill over in the panel with t
   await tabTo(() => button('ไปรับเงิน 45.00'))
   await press('Enter')
   expect(paid()).toEqual([4_500])
+})
+test('POS-02/S135 nobody takes the bill over in the first moment, before they can have read whose it is', async () => {
+  const { its } = await ofAnother(() => ({}), 1, 600)
+  await click(its)
+  expect([its.getAttribute('aria-disabled'), text().includes('บิลนี้เป็นของ คนขายสมมติ')]).toEqual(['true', true])
+  await wait(150)
+  await click(its)
+  expect(text()).not.toContain('บิลนี้เป็นของ')
 })
 test('POS-02/S135 what the one before gave has to be accepted after it', async () => {
   const { paid, its } = await ofAnother(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), 1)
@@ -531,5 +539,43 @@ test('POS-02/S139 why nothing can be paid goes as soon as that is over or someth
   await end(new Error('made up'))
   expect(toldNow()).toEqual(['เปิดหน้ารับเงินไม่สำเร็จ'])
   await click(button('ไปรับเงิน'))
+  expect(toldNow()).toEqual([])
+})
+const [typing, failed] = ['ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้', 'เปิดหน้ารับเงินไม่สำเร็จ']
+/** F4 while something that is not of this page is open and has a choice in it, as the menu of the account. */
+async function payInMenu() {
+  const menu = Object.assign(document.createElement('div'), { innerHTML: '<div role="dialog"><input></div>' })
+  document.body.append(menu)
+  await press('F4')
+  menu.remove()
+  expect(toldNow()[0]).toBe(typing)
+}
+test('POS-02/S139 what the last press to pay said goes with the next one, also when the panel comes, and not to the next bill', async () => {
+  const { onPay, end, paid } = paying()
+  const its = { onPay, set: setOf([goods[0]!], [lot(1, 1)]) }
+  const show = await mount(page(its))
+  await scan(codeOf(1))
+  await payInMenu()
+  // In the dialog of a price it is said again, and not only behind it.
+  await click(find('[data-does=price]'))
+  await wait(20)
+  await press('F4')
+  expect([find('[data-slot=outcome]').textContent.includes(typing), toldNow()]).toEqual([true, [typing]])
+  await press('Escape')
+  await wait(20)
+  await payInMenu()
+  await press('F4')
+  expect([paid().length, toldNow()]).toEqual([1, []])
+  await end(new Error('made up'))
+  await payInMenu()
+  expect(toldNow()).toEqual([typing, failed])
+  // Now there is something to see first.
+  await show(page({ ...its, set: setOf([goods[0]!], [lot(1, 1, { sellable: 0 })]) }))
+  await press('F4')
+  expect([panel().includes('ตรวจก่อนรับเงิน'), toldNow()]).toEqual([true, []])
+  await press('Escape')
+  await wait(20)
+  await payInMenu()
+  await show(page({ ...its, billId: 'bill-2' }))
   expect(toldNow()).toEqual([])
 })

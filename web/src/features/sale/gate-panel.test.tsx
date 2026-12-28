@@ -445,6 +445,13 @@ test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be 
   expect(folds[0]!.querySelector('summary')!.textContent).toContain(` ${ofDrug.reduce((n, { count }) => n + count, 0)} ข้อ: กั้น `)
   expect([folds[0]!.textContent.includes('แก้ราคาสูงกว่า'), under('กั้น 1 ข้อ')]).toEqual([false, expect.stringContaining('แก้ราคาสูงกว่าราคาปกติDemo Gauze')])
 })
+test('POS-02/S138 what is about a drug and about something else too is not folded with the drug', async () => {
+  const result = checkCart(cartOf(shopWith(), [[2, 1], [1, 1]]), shopWith())
+  const both = { gate: 99, outcome: 'blocked', because: 'made_up', by: 'nobody', lines: [0, 1] } as unknown as CheckedCart['stops'][number]
+  await open({ ...result, checked: { ...result.checked, findings: [...result.checked.findings, both] }, stops: [...result.stops, both] })
+  const at = [...document.querySelectorAll('section')].filter((each) => each.textContent.includes('made_up'))
+  expect(at.map((each) => each.closest('details'))).toEqual([null])
+})
 test('POS-02/S137 what has no kind yet is not called a drug, and its way on is not folded', async () => {
   await open(checkCart(cartOf(shopWith(), [[3, 1]]), shopWith()))
   expect(text()).not.toContain('โปรแกรมยังไม่เปิดให้ขายยา')

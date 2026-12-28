@@ -78,17 +78,25 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   // A dialog says so itself, also one that is not of this page.
   const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
   function refuseScan(before?: string) { sale.refuseScan(before); onRefusedScan?.() }
-  useScans(search, isCovered, (code, before) => (isCovered() ? refuseScan(before) : sale.takeScan(code, before)))
+  useScans(search, isCovered, (code, before) => {
+    if (isCovered()) return refuseScan(before)
+    // The next key is for what was just scanned (doKey).
+    if (lineInHand() !== undefined) goBack()
+    sale.takeScan(code, before)
+  })
   /** The bill as the page knows it when somebody asks, which may be long after the press that began the payment. */
   const checkNow = useRef(sale.checkNow)
   useEffect(() => { checkNow.current = sale.checkNow })
   const seeWhy = useEffectEvent((now: string | undefined) => sale.closeOf(notPaying.stopped, now))
   useEffect(() => seeWhy(whyNoPay), [whyNoPay])
+  /** Whatever comes of a new press to pay, what the last one said is over. */
+  const pressedAgain = () => { for (const its of [notPaying.typing, notPaying.failed]) sale.closeOf(its) }
   /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
    *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {
     // At once, for two presses that come before the page is drawn again.
     if (bills.stateOf(cart.id)) return
+    pressedAgain()
     const bill = sale.checkNow()
     if (contentOf(bill.checked) !== contentOf(shown)) return setChecking('moved')
     if (!onPay || !bill.checked.mayPay || (!isInPanel && sale.newOf(bill.checked).length)) return setChecking('asked')
@@ -98,7 +106,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
-    for (const its of [notPaying.stopped, notPaying.failed]) sale.closeOf(its)
+    pressedAgain()
+    sale.closeOf(notPaying.stopped)
     if (whyNoPay) return sale.warn({ kind: 'block', title: notPaying.stopped, text: whyNoPay })
     function again(others: readonly OtherPaid[]) {
       const now = checkNow.current()
@@ -121,6 +130,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** since: what is told from there on is of what was typed: that it does not count, or that a discount went with it. Somebody has to see that
    *  before the money is taken, and the next press goes on. */
   function payTyped(since: number) {
+    pressedAgain()
     if (!troubles.some(({ id }) => id >= since)) void pay(result)
   }
   const typedNow = useRef(payTyped)
@@ -136,7 +146,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (isCovered()) {
       // Of a price or a discount: it counts only once somebody takes it, and the dialog with it shows this (since).
       const isTyping = !checking && !payment && !!document.querySelector('[role=dialog] input')
-      if (isTyping && !troubles.some(({ title }) => title === notPaying.typing)) sale.warn({ kind: 'warn', title: notPaying.typing, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
+      if (!isTyping) return
+      // Anew each time: one of before would be behind this dialog.
+      sale.closeOf(notPaying.typing)
+      sale.warn({ kind: 'warn', title: notPaying.typing, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
       return
     }
     takeTyped()
@@ -160,7 +173,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   }
   /** When a key took a line out. The second of two presses that somebody meant as one comes too soon after it. */
   const removedAt = useRef(-Infinity)
-  function doKey(does: SaleAction, at: number, before: typeof said) {
+  /** before: what was said when the key was pressed. inHand: the line that had the focus then. lines: how many there were. */
+  function doKey(does: SaleAction, at: number, { before, inHand, lines }: { before: typeof said; inHand: number | undefined; lines: number }) {
     // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
     const news = said !== before && said?.text
     const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
@@ -170,10 +184,13 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
     if (does === 'billDiscount' || does === 'checks') return void (click(document) || choose(null, 'ไม่พบคำเตือนจากข้อมูลที่มี', result))
-    const line = chosen ?? cart.lines.find(({ key }) => key === said?.line)?.key ?? cart.lines.at(-1)!.key
+    const keyOf = (which: number | null | undefined) => cart.lines.find(({ key }) => key === which)?.key
+    const line = keyOf(inHand) ?? chosen ?? keyOf(said?.line) ?? cart.lines.at(-1)!.key
     if (does === 'remove') {
       if (at - removedAt.current < 300) return
       removedAt.current = at
+      // The unit that was typed made two lines one, and nobody meant to take out both.
+      if (cart.lines.length < lines) return choose(line, `กด ${keys.remove} อีกครั้งเพื่อเอาออก`)
     }
     const row = document.querySelector(`[data-line="${line}"]`)
     const field = does === 'quantity' ? row?.querySelector('input') : does === 'unit' ? row?.querySelector('select') : null
@@ -186,8 +203,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   useKeys((does, at) => {
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
     if (isCovered()) return
+    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length }
     takeTyped()
-    keyNow.current(does, at, said)
+    keyNow.current(does, at, then)
   })
   const tellLost = useEffectEvent((lines: number, isDoubt: boolean) => (isDoubt ? onGone?.(lines, true) : onGone?.(lines)))
   const { shopId, deviceId, installation, deviceAddedAt } = set
@@ -259,6 +277,12 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       )}
     </div>
   )
+}
+
+/** The line of the bill that has the focus, in any field or button of it. */
+function lineInHand() {
+  const key = document.activeElement?.closest<HTMLElement>('[data-line]')?.dataset.line
+  return key === undefined ? undefined : Number(key)
 }
 
 /** One beside the other as long as both fit, on a page that is narrow. */
