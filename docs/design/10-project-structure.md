@@ -55,7 +55,7 @@ pharmaflow/
 
 | ชั้น | ส่วน | ดูแล | ตารางที่เป็นเจ้าของ | เรียกใช้ |
 |:-:|---|---|---|---|
-| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, legal_entity_change, shop, shop_option, shop_option_answer, shop_option_file, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_code, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
+| 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา ปิดงวด | organization, legal_entity, legal_entity_change, shop, shop_option, shop_option_answer, shop_option_file, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_key, pin_code, pin_attempt, staff_unlock, staff_permission, staff_shop, staff_name_change, staff_document, time_clock, roster, period_lock | – |
 | 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
@@ -125,6 +125,7 @@ web/
    ├─ local/               ข้อมูลในเครื่อง คิวบิล ซิงก์ PIN ออฟไลน์ · มีแล้ว:
    │   ├─ products.ts       ค้นสินค้าและแปลบาร์โค้ดจากหน่วยความจำ
    │   ├─ strength.ts       เทียบความแรง
+   │   ├─ pin.ts            จับ PIN ที่พิมพ์ผิด และเข้ารหัส PIN ให้เซิร์ฟเวอร์เปิดได้ที่เดียว ยังไม่มีหน้าจอใช้
    │   ├─ entry.ts          แยกจำนวน (3*) เลข และคำค้น
    │   ├─ cart.ts           ตะกร้าของบิลที่กำลังขาย เป็นข้อมูลล้วน รวมคำตอบซักประวัติและการล้างเมื่อเก่า
    │   ├─ cart-check.ts     ยอด ล็อต ด่าน และสิ่งที่เปลี่ยนระหว่างขาย โดยถาม `rules`

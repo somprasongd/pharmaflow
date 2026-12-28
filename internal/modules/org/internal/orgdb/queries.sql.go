@@ -488,6 +488,15 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	return err
 }
 
+const forgetPinKeys = `-- name: ForgetPinKeys :exec
+select org.forget_pin_keys()
+`
+
+func (q *Queries) ForgetPinKeys(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, forgetPinKeys)
+	return err
+}
+
 const hasDevicesFromBefore = `-- name: HasDevicesFromBefore :one
 select exists (select from org.device d where d.shop_id = org.shop() and d.epoch <> $1::text)
 `
@@ -567,6 +576,20 @@ func (q *Queries) IsRevoked(ctx context.Context, tokenHash []byte) (bool, error)
 	var is_revoked bool
 	err := row.Scan(&is_revoked)
 	return is_revoked, err
+}
+
+const keepPinKey = `-- name: KeepPinKey :exec
+select org.keep_pin_key($1::bytea, $2::bytea)
+`
+
+type KeepPinKeyParams struct {
+	PublicKey  []byte
+	PrivateKey []byte
+}
+
+func (q *Queries) KeepPinKey(ctx context.Context, arg KeepPinKeyParams) error {
+	_, err := q.db.Exec(ctx, keepPinKey, arg.PublicKey, arg.PrivateKey)
+	return err
 }
 
 const liftsOfDay = `-- name: LiftsOfDay :one
@@ -1167,6 +1190,62 @@ func (q *Queries) PeopleAt(ctx context.Context, arg PeopleAtParams) ([]PeopleAtR
 	return items, nil
 }
 
+const peopleOffline = `-- name: PeopleOffline :many
+select s.id, s.name, s.licensed, extract(epoch from org.idle_limit(org.shop(), s.id))::integer as idle_seconds, h.hint_salt::bytea as hint_salt, coalesce(h.hint, 0)::smallint as hint,
+  array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles,
+  array(select coalesce(p.valid_until::text, '') from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as last_days,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and c.allowed)::text[] as given,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
+from org.staff s left join org.pin_hints() h on h.staff_id = s.id where org.idle_limit(org.shop(), s.id) is not null order by s.name, s.id
+`
+
+type PeopleOfflineRow struct {
+	ID          int64
+	Name        string
+	Licensed    bool
+	IdleSeconds int32
+	HintSalt    []byte
+	Hint        int16
+	Roles       []string
+	LastDays    []string
+	Given       []string
+	Taken       []string
+}
+
+// Everybody who can unlock a device of this shop today, as in ListPeople and Working. No salt: they have not set a PIN.
+func (q *Queries) PeopleOffline(ctx context.Context) ([]PeopleOfflineRow, error) {
+	rows, err := q.db.Query(ctx, peopleOffline)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PeopleOfflineRow
+	for rows.Next() {
+		var i PeopleOfflineRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Licensed,
+			&i.IdleSeconds,
+			&i.HintSalt,
+			&i.Hint,
+			&i.Roles,
+			&i.LastDays,
+			&i.Given,
+			&i.Taken,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const permissionsOf = `-- name: PermissionsOf :many
 select c.permission, c.allowed from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = $1 order by c.permission
 `
@@ -1210,6 +1289,34 @@ func (q *Queries) PinCodeOf(ctx context.Context, staff int64) (PinCodeOfRow, err
 	var i PinCodeOfRow
 	err := row.Scan(&i.ID, &i.Hash)
 	return i, err
+}
+
+const pinKeyNow = `-- name: PinKeyNow :one
+select k.id::text as id, k.public_key::bytea as public_key, now()::timestamptz as at from org.pin_key_now() k
+`
+
+type PinKeyNowRow struct {
+	ID        string
+	PublicKey []byte
+	At        pgtype.Timestamptz
+}
+
+func (q *Queries) PinKeyNow(ctx context.Context) (PinKeyNowRow, error) {
+	row := q.db.QueryRow(ctx, pinKeyNow)
+	var i PinKeyNowRow
+	err := row.Scan(&i.ID, &i.PublicKey, &i.At)
+	return i, err
+}
+
+const pinKeySecret = `-- name: PinKeySecret :one
+select org.pin_key_secret($1::text::uuid)::bytea
+`
+
+func (q *Queries) PinKeySecret(ctx context.Context, id string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, pinKeySecret, id)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const pinTries = `-- name: PinTries :one

@@ -257,6 +257,29 @@ select p.hash::text as hash, p.hint_salt::bytea as hint_salt, p.hint::smallint a
 -- name: HasPin :one
 select exists (select from org.pins_of(sqlc.arg(staff)::bigint))::boolean;
 
+-- name: PeopleOffline :many
+-- Everybody who can unlock a device of this shop today, as in ListPeople and Working. No salt: they have not set a PIN.
+select s.id, s.name, s.licensed, extract(epoch from org.idle_limit(org.shop(), s.id))::integer as idle_seconds, h.hint_salt::bytea as hint_salt, coalesce(h.hint, 0)::smallint as hint,
+  array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles,
+  array(select coalesce(p.valid_until::text, '') from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
+    and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as last_days,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and c.allowed)::text[] as given,
+  array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
+from org.staff s left join org.pin_hints() h on h.staff_id = s.id where org.idle_limit(org.shop(), s.id) is not null order by s.name, s.id;
+
+-- name: PinKeyNow :one
+select k.id::text as id, k.public_key::bytea as public_key, now()::timestamptz as at from org.pin_key_now() k;
+
+-- name: KeepPinKey :exec
+select org.keep_pin_key(sqlc.arg(public_key)::bytea, sqlc.arg(private_key)::bytea);
+
+-- name: PinKeySecret :one
+select org.pin_key_secret(sqlc.arg(id)::text::uuid)::bytea;
+
+-- name: ForgetPinKeys :exec
+select org.forget_pin_keys();
+
 -- name: PinCodeOf :one
 select c.id::bigint as id, c.hash::text as hash from org.pin_code_of(sqlc.arg(staff)::bigint) c;
 
