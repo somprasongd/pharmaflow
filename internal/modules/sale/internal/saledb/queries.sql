@@ -4,8 +4,8 @@ select pg_advisory_xact_lock(hashtextextended('sale.device ' || sqlc.arg(shop)::
 
 -- name: AddBill :one
 -- No row: this shop has this event already, also when another device sends it at the same moment.
-insert into sale.sale (event_id, content, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
-values (sqlc.arg(event), sqlc.arg(content), sqlc.arg(bill_no), sqlc.narg(sold_at), sqlc.narg(seller), sqlc.narg(total), sqlc.narg(shop_name), sqlc.narg(legal_name), sqlc.narg(address_short), sqlc.narg(tax_address),
+insert into sale.sale (event_id, content, parties, has_all_parties, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
+values (sqlc.arg(event), sqlc.arg(content), sqlc.arg(parties), sqlc.arg(has_all_parties), sqlc.arg(bill_no), sqlc.narg(sold_at), sqlc.narg(seller), sqlc.narg(total), sqlc.narg(shop_name), sqlc.narg(legal_name), sqlc.narg(address_short), sqlc.narg(tax_address),
   sqlc.narg(phone), sqlc.narg(license_no), sqlc.narg(tax_id), sqlc.narg(tax_branch), sqlc.narg(vat_registered), sqlc.narg(vat_rate))
 on conflict (shop_id, event_id) do nothing
 returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used;
@@ -34,7 +34,7 @@ insert into sale.sale_priced (sale_id, line_id, total, discount) select sqlc.arg
   case when sqlc.arg(is_whole)::boolean and (sqlc.arg(lines)::bigint[])[i] <> 0 then (sqlc.arg(discounts)::bigint[])[i] end from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i;
 
 -- name: AddOther :exec
-insert into sale.sale_other (sale_id, content, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
+insert into sale.sale_other (sale_id, content, parties, has_all_parties, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sqlc.arg(parties), sqlc.arg(has_all_parties), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
 
 -- name: LineCosts :many
 -- What all of each line cost, in satang. An empty text: the cost of a part of it is not known, such as of what the lots lacked.
@@ -48,8 +48,12 @@ select coalesce(l.position, 0)::integer as line, c.why from sale.sale_check c le
 where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by c.id;
 
 -- name: AddSent :exec
--- Sent again it is there already. With a body it is something that people have to look at.
-insert into sale.sale_sent (series, device_seq, event_id, why, body) values (sqlc.narg(series), sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body)) on conflict do nothing;
+-- Sent again it is there already. With a body it is something that people have to look at. An earlier version said other_fields of everything
+-- that is other_content now, and that is there already too, or what somebody closed would wait again.
+insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties)
+select sqlc.narg(series), sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body), sqlc.arg(parties)::bigint[], sqlc.arg(has_all_parties)::boolean
+where sqlc.narg(why)::text is distinct from 'other_content' or not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)::bigint
+  and t.event_id = sqlc.narg(event) and t.why = 'other_fields' and t.body = sqlc.narg(body)) on conflict do nothing;
 
 -- name: SentBefore :one
 -- Whether the device used its number in order for something else, and all of what
@@ -71,10 +75,12 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 
 -- name: CountKept :one
--- What the server holds of a device for people to look at, apart from its bills. Not what came with a bill that is recorded:
+-- What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
 -- a device with a newer program would soon have too much of it.
-select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.why <> 'unknown_fields')
-  + (select count(*) from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.device_id = sqlc.arg(device)))::bigint as kept;
+select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.why <> 'unknown_fields'
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id))
+  + (select count(*) from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.device_id = sqlc.arg(device)
+    and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id)))::bigint as kept;
 
 -- name: SeriesOfStore :many
 -- The one that it got last comes first.
@@ -128,12 +134,26 @@ select s.id, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id, s.tot
 from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = any (sqlc.arg(bills)::bigint[]);
 
+-- name: QueueReasonCounts :many
+-- Every reason of a bill that nobody closed, once, with how many lines have it. of_bill: the whole bill has it.
+select c.sale_id, c.why, count(distinct c.line_id) as lines, bool_or(c.line_id is null)::boolean as of_bill
+from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
+  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) group by c.sale_id, c.why order by min(c.id);
+
 -- name: QueueChecks :many
--- Each reason that nobody closed, with its line when it is about one.
-select c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount
-from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
-where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
-  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) order by c.id;
+-- Each of them, with its line when it is about one. A bill may have thousands, so of each only some lines, those with the reason that the
+-- fewest lines have first. line_count is how many have one. Hidden reasons count for none of this.
+with waits as materialized (
+  select c.id, c.sale_id, c.line_id, c.why from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
+    and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)),
+kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits w group by w.sale_id, w.why),
+ranked as (
+  select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
+  from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count
+from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_line l on l.shop_id = sqlc.arg(shop)::bigint and l.id = w.line_id
+  left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
 
 -- name: QueueKept :many
 -- What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
@@ -145,7 +165,7 @@ with kept as (
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = sqlc.arg(shop)::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id)
   union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
-  where o.shop_id = sqlc.arg(shop)::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why = 'other_fields'))
+  where o.shop_id = sqlc.arg(shop)::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
 select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
   case when octet_length(k.body) <= sqlc.arg(most_read)::integer then k.body end::bytea as body
 from kept k where k.bill = any (sqlc.arg(bills)::bigint[]) or k.sent = any (sqlc.arg(sents)::bigint[]) order by k.created_at desc, k.bill, k.sent;
@@ -162,11 +182,11 @@ select pg_advisory_xact_lock(hashtextextended('sale.queue ' || sqlc.arg(shop)::b
 select coalesce(t.bill_id, 0)::bigint as bill, t.why, coalesce(t.check_id, 0)::bigint as check_id, coalesce(t.other_id, 0)::bigint as other_id, coalesce(t.sent_id, 0)::bigint as sent_id, coalesce(t.closing_id, 0)::bigint as closing
 from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.entry = sqlc.arg(entry) and t.why <> all (sqlc.arg(hidden)::text[]);
 
--- name: EntryContents :many
--- Every text that the server has of one entry, closed or not. bill: 0 when there is none.
-select convert_to(s.content::text, 'UTF8')::bytea as content from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(bill)
-union all select convert_to(o.content::text, 'UTF8') from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.sale_id = sqlc.arg(bill)
-union all select t.body from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and coalesce(t.event_id::text, t.id::text) = sqlc.arg(entry)::text and t.body is not null;
+-- name: EntryParties :many
+-- By every text that the server has of one entry, closed or not. bill: 0 when there is none.
+select s.parties, s.has_all_parties from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(bill)
+union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.sale_id = sqlc.arg(bill)
+union all select t.parties, t.has_all_parties from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and coalesce(t.event_id::text, t.id::text) = sqlc.arg(entry)::text and t.body is not null;
 
 -- name: AddClosing :one
 insert into sale.queue_closing (entry, reason, is_by_party) values (sqlc.arg(entry), sqlc.arg(reason), sqlc.narg(is_by_party)) returning id;
@@ -175,3 +195,17 @@ insert into sale.queue_closing (entry, reason, is_by_party) values (sqlc.arg(ent
 -- Three lists of one length, and of each place one is not 0.
 insert into sale.queue_closed (closing_id, check_id, other_id, sent_id) select sqlc.arg(closing)::bigint, nullif((sqlc.arg(checks)::bigint[])[i], 0), nullif((sqlc.arg(others)::bigint[])[i], 0), nullif((sqlc.arg(sents)::bigint[])[i], 0)
 from generate_subscripts(sqlc.arg(checks)::bigint[], 1) i;
+
+-- name: CountEntries :many
+-- How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits.
+with waits as materialized (
+  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = sqlc.arg(costs)::text) as only_costs
+  from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and t.closing_id is null group by t.bill_id, t.entry),
+said as (
+  select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = sqlc.arg(shop)::bigint and s.id = w.bill
+  union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = sqlc.arg(shop)::bigint and o.sale_id = w.bill
+  union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = sqlc.arg(shop)::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null)
+select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, count(*) as entries from (
+  select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
+  from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
+group by e.parties, e.only_costs;

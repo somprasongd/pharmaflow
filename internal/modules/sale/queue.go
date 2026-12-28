@@ -35,9 +35,10 @@ func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequ
 }
 
 const (
-	onPage   = 50
-	mostRead = 64 << 10 // bytes of one thing that is kept. A list does not look into what is larger
-	longest  = 200      // letters of a name in a list. A device can send much more
+	onPage    = 50
+	mostRead  = 64 << 10 // bytes of one thing that is kept. A list does not look into what is larger
+	mostLines = 100      // of a bill, with a reason. One may have thousands, and every reason is counted
+	longest   = 200      // letters of a name in a list. A device can send much more
 )
 
 // A page is named after the last entry before it: when the first of that came, and its event, or its number when it has none.
@@ -83,7 +84,11 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		if err != nil {
 			return err
 		}
-		checks, err := q.QueueChecks(ctx, saledb.QueueChecksParams{Shop: who.Shop, Bills: bills, Hidden: ask.Hidden})
+		checks, err := q.QueueChecks(ctx, saledb.QueueChecksParams{Shop: who.Shop, Bills: bills, Hidden: ask.Hidden, Most: mostLines})
+		if err != nil {
+			return err
+		}
+		counts, err := q.QueueReasonCounts(ctx, saledb.QueueReasonCountsParams{Shop: who.Shop, Bills: bills, Hidden: ask.Hidden})
 		if err != nil {
 			return err
 		}
@@ -104,7 +109,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		entries := map[thing]*saleapi.BillQueueEntry{}
 		for _, row := range rows {
 			out.Entries = append(out.Entries, saleapi.BillQueueEntry{Ref: seen{row.Key, row.Bill, row.Things}.String(), Since: row.Since.Time, LastClosing: closed[row.Closing].answer(),
-				Reasons: []saleapi.BillQueueReason{}, Lines: []saleapi.BillQueueLine{}, Kept: []saleapi.BillQueueKept{}})
+				ReasonCounts: []saleapi.BillQueueReasonCount{}, Reasons: []saleapi.BillQueueReason{}, Lines: []saleapi.BillQueueLine{}, Kept: []saleapi.BillQueueKept{}})
 		}
 		for i, row := range rows { // after all of them have their place
 			entries[thing{row.Bill, row.Sent}] = &out.Entries[i]
@@ -114,6 +119,10 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			e.BillId, e.No, e.SoldAt, e.ReceivedAt, e.DeviceId, e.DeviceName = &b.ID, orNull(b.BillNo), when(b.SoldAt), b.CreatedAt.Time, b.DeviceID, devices[b.DeviceID]
 			e.SellerId, e.Series, e.TotalSatang, e.ServerTotalSatang = b.SellerID, orNull(b.Series), b.Total, b.ServerTotal
 		}
+		for _, c := range counts {
+			e := entries[thing{c.SaleID, 0}]
+			e.ReasonCounts = append(e.ReasonCounts, saleapi.BillQueueReasonCount{Why: c.Why, Lines: c.Lines, IsOfBill: c.OfBill})
+		}
 		type place struct {
 			bill int64
 			line int32
@@ -121,6 +130,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		has := map[place]bool{}
 		for _, c := range checks {
 			e := entries[thing{c.SaleID, 0}]
+			e.LineCount = max(e.LineCount, c.LineCount) // 0 with what is about the whole bill
 			e.Reasons = append(e.Reasons, saleapi.BillQueueReason{Line: c.Position, Why: c.Why})
 			if c.Position != nil && !has[place{c.SaleID, *c.Position}] {
 				has[place{c.SaleID, *c.Position}] = true

@@ -98,7 +98,7 @@ func lockLogo(ctx context.Context, tx *db.Tx) (now int64, err error) {
 
 // saveLogo lets the old file go only after nothing refers to it.
 func saveLogo(ctx context.Context, tx *db.Tx, old, file int64) error {
-	if err := orgdb.New(tx).SaveLogo(ctx, orgdb.SaveLogoParams{File: file, By: tx.Actor().Staff}); err != nil || old == 0 {
+	if err := orgdb.New(tx).SaveLogo(ctx, file); err != nil || old == 0 {
 		return err
 	}
 	return files.Drop(ctx, tx, old)

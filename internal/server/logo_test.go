@@ -22,6 +22,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
@@ -40,7 +41,7 @@ func (f *fileServer) logosIn(folder string, limit time.Duration) {
 	staff, goods := org.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, goods, fileAPI{f.shelf, limit}, uploadAPI{staff, goods, f.shelf, limit})
+		staff, goods, sale.New(at, stock.New(at)), fileAPI{f.shelf, limit}, uploadAPI{staff, goods, f.shelf, limit})
 }
 
 // noise is a made-up picture that cannot be made smaller, of some 3 bytes for each point.
@@ -253,5 +254,43 @@ func TestWhyALogoIsRefusedArrives(t *testing.T) {
 				t.Errorf("SYS-01/S26 got %d, want %d", res.StatusCode, r.status)
 			}
 		}
+	}
+}
+
+// What is printed on a bill was the same before and after another logo, so a bill that was sold before that says nothing.
+func TestLogoDoesNotTouchBills(t *testing.T) {
+	f := withLogos(t)
+	if _, err := f.db.Owner.Exec(t.Context(), "insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	locked := &client{who: org.Session{Actor: db.Actor{Shop: 1, Device: 1}}}
+	bill := func(n int) (changed int) {
+		t.Helper()
+		text := fmt.Sprintf(`{"no":"RX-%d","soldAt":%q,"rulesVersion":1,"shop":{"name":"one","legalName":"a"},"lines":[]}`, n, time.Now().Add(-time.Hour).Format(time.RFC3339))
+		if status, answer := f.sendAs(t, locked, http.MethodPost, fmt.Sprintf("/api/bills?seq=%d&event=00000000-0000-4000-8000-00000000000%d", n, n), "application/vnd.pharmaflow.bill+json", text); status != http.StatusOK || !strings.Contains(answer, `"recorded"`) {
+			t.Fatalf("SYS-01/S38 bill %d: %d %s", n, status, answer)
+		}
+		return count(t, f.db.Owner, fmt.Sprintf("select count(*) from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.bill_no = 'RX-%d' and c.why = 'shop_changed'", n))
+	}
+	if status, text := f.change(t, f.as(boss), 0, "image/png", noise(t, 20, 20)); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
+	if bill(1) != 0 {
+		t.Error("SYS-01/S38 a new logo is taken for a change of the shop")
+	}
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/shop/logo/remove", fmt.Sprintf(`{"logoId":%d}`, f.logoSeen(t, f.as(boss)))); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
+	if bill(2) != 0 {
+		t.Error("SYS-01/S38 without a logo it is taken for a change of the shop")
+	}
+	if n := count(t, f.db.Owner, "select count(*) from platform.audit_log where entity = 'org.shop' and staff_id = 1 and after ? 'logo_file_id'"); n != 2 {
+		t.Errorf("SYS-01/S38 the trace has %d changes of the logo", n)
+	}
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/shop/change", `{"version":1,"details":{"name":"one","addressShort":null,"taxAddress":null,"province":null,"phone":"02","licenseNo":null,"licenseHours":null,"taxBranch":null}}`); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
+	if bill(3) != 1 {
+		t.Error("SYS-01/S38 nobody hears that the shop has another telephone since")
 	}
 }
