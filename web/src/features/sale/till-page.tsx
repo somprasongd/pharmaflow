@@ -51,6 +51,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   const { clock } = day
   const [held, setHeld] = useState(nothing)
   const [queue, setQueue] = useState<Queue>()
+  const [isQueueUnread, setQueueUnread] = useState(false)
   const [shift, setShift] = useState<ShiftSeen>()
   const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
   const seller = useRef<ReturnType<typeof billStore>>(undefined)
@@ -67,7 +68,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
     asker.current = stop.again
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
-    const [stopQueue, stopShift] = [watchQueue(opened, setQueue), watchShift(opened, setShift)]
+    const [stopQueue, stopShift] = [watchQueue(opened, (its) => { setQueue(its); setQueueUnread(false) }, () => setQueueUnread(true)), watchShift(opened, setShift)]
     let last: Promise<Sold | Added> | undefined
     const store = billStore(opened)
     seller.current = { ...store, sell: (sale) => { const sold = store.sell(sale); last = sold; return sold } }
@@ -84,7 +85,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   const sell = (sale: Omit<Sale, 'code'>) => seller.current!.sell({ ...sale, code: deviceCode })
   const find = (who: { shopId: number; deviceId: number }, id: string) => seller.current!.find(who, id)
   const again = useCallback(() => asker.current?.(), [])
-  return { held, queue, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again }
+  return { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again }
 }
 
 /** With something in the cart that is not kept on this device, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -156,7 +157,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
 function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, mayMoveCash = false, seesExpected = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
+  const { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   // Only once a bill is kept, or what waits in the cart would lose its number.
@@ -189,6 +190,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
   const [isRefused, setRefused] = useState(false)
   const place = useRef<HTMLDivElement>(null)
   const toSearch = () => place.current?.querySelector<HTMLElement>('[role=combobox]') ?? null
+  const parked = useSyncExternalStore(bills.watch, bills.waiting)
   /** What there was of the shift when somebody opened it. Read before the dialog comes, so that it begins at its first field. */
   const [viewed, setViewed] = useState<ShiftDialogProps['first']>()
   const looks = useRef(0)
@@ -229,7 +231,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
-      {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
+      {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} queue={isQueueUnread ? undefined : queue} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>
   )
 }
