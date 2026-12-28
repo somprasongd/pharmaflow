@@ -23,7 +23,8 @@ export const isPlain = (p: ProductToSell) => !isDrugOrHerbal(p) && p.hasIngredie
 /** A dangerous or specially controlled drug, or what may be one. */
 export const mayBeControlled = (p: ProductToSell) => mayBeDrug(p) && !isClass(p, 'general')
 
-export const mayBeSpecial = (p: ProductToSell) => mayBeControlled(p) && !isClass(p, 'dangerous')
+/** Of what may be one, and is not surely, gate 2 stops the bill. */
+export const isSpecial = (p: ProductToSell) => isClass(p, 'special')
 
 export const linesOf = (bill: SaleBill, is: (p: ProductToSell) => boolean) => bill.lines.flatMap(({ product }, i) => (is(product) ? [i] : []))
 

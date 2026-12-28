@@ -2,12 +2,14 @@ package sale
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,7 +27,8 @@ type gateCases struct {
 		Kind, Class                                     json.RawMessage // null is an answer, and nothing is not
 		Waits, LikeDrug, Ingredient, NoPrice            *bool
 		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
-		Has, Known, Topic                               json.RawMessage
+		Known, Topic                                    json.RawMessage
+		Has                                             []int64
 	}
 	Bills []gateCase
 }
@@ -44,6 +47,7 @@ type gateCase struct {
 	Receiver, Buyer, ForAnother, Answers, Approved       json.RawMessage
 	Blocks                                               json.RawMessage // of a discount over the ceiling, which the server looks at itself
 	AsksPin                                              json.RawMessage // no bill says when somebody gave a PIN
+	SellsTramadol                                        json.RawMessage // the server does not look at it yet: see ahead
 }
 
 func readGateCases(file []byte) (in gateCases, err error) {
@@ -66,7 +70,7 @@ func readGateCases(file []byte) (in gateCases, err error) {
 				return in, errors.New("a line of a product that is not there, or without a quantity")
 			}
 		}
-		if _, err := wanted(b.Want); err != nil {
+		if _, _, _, err := wanted(b.Want); err != nil {
 			return in, err
 		}
 	}
@@ -87,32 +91,74 @@ var (
 		"of the lots that were taken, in S42":                   {"short", "short_some_expired", "short_some_lot_wrong", "short_some_held", "new_lot_expired", "lot_day_unknown"},
 		"of the cost and who gave the discount, in S30 and S31": {"below_cost", "cost_unknown", "over_ceiling", "bill_over_ceiling", "normal_unknown"},
 	}
-	finding = regexp.MustCompile(`^\d+ (?:blocked|unknown|warning) (\w+)(?:, line ([\d ]+))?(.*)$`)
+	// ahead is what the terminal looks at already and the server does not yet (POS-07/S10): each row of notBuilt, and what of it still has no
+	// rules there, which is now only about the drugs that it is for. Here every bill with such a drug still waits for people, which is
+	// stricter. Whoever builds one here takes it out of this list.
+	ahead = map[string]string{
+		"5": "",
+		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
+	}
+	// aheadSays is what the terminal finds with them, and what the server has to say of the same line until then.
+	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked}
+	// silent is where the server says nothing yet although the terminal stops: what has tramadol or warfarin in it and is no drug, as gates.go
+	// goes by the kind of a product. silentSays is all that it says of such a line. Whoever closes this takes the products out.
+	silent     = []string{"อาหารเสริมมีทรามาดอลสมมติ", "ของใช้มีทรามาดอลสมมติ", "อาหารเสริมมีวาร์ฟารินสมมติ"}
+	silentSays = []string{HistoryUnchecked, TotalUnknown}
+	someGates  = regexp.MustCompile(`(\d+)(?:-(\d+))?`)
+	finding    = regexp.MustCompile(`^\d+ (?:blocked|unknown|warning) (\w+)(?:, line ([\d ]+))?(.*)$`)
 )
 
-// wanted says in the words of the server what the terminal finds, each with its line, and then the gates that are not built.
-func wanted(all []string) (out []string, err error) {
-	built := "all built"
+func nameOf(gates []int) string {
+	return strings.Trim(strings.ReplaceAll(fmt.Sprint(gates), " ", ", "), "[]")
+}
+
+func isAhead(gate int) bool {
+	return slices.ContainsFunc(notBuilt, func(row gatesWithoutRules) bool {
+		_, is := ahead[nameOf(row.gates)]
+		return is && slices.Contains(row.gates, gate)
+	})
+}
+
+// wanted says in the words of the server what the terminal finds, each with its line, and then the gates that are not built, without those
+// where the terminal is ahead. Of these, atLeast is what the server has to say, and those without rules are in unbuilt, without a line.
+func wanted(all []string) (out, atLeast []string, unbuilt []int, err error) {
+	gates := []int{}
 	for _, one := range all {
 		if one == "nothing found" || strings.HasPrefix(one, "not built ") {
 			if one != "nothing found" && !strings.HasSuffix(one, ", only told") {
-				built = one
+				for _, run := range someGates.FindAllStringSubmatch(one, -1) {
+					first, _ := strconv.Atoi(run[1])
+					last, _ := strconv.Atoi(cmp.Or(run[2], run[1]))
+					for gate := first; gate <= last; gate++ {
+						if !isAhead(gate) {
+							gates = append(gates, gate)
+						} else {
+							unbuilt = append(unbuilt, gate)
+						}
+					}
+				}
 			}
 			continue
 		}
 		its := finding.FindStringSubmatch(one)
 		if its == nil {
-			return nil, fmt.Errorf("%q says nothing that is known", one)
+			return nil, nil, nil, fmt.Errorf("%q says nothing that is known", one)
 		}
 		why, isSame := sameAs[its[1]]
 		isLeftOut := false
 		for _, words := range notHere {
 			isLeftOut = isLeftOut || slices.Contains(words, its[1])
 		}
+		if says, is := aheadSays[its[1]]; is {
+			for _, line := range strings.Fields(its[2]) {
+				atLeast = append(atLeast, line+":"+says)
+			}
+			continue
+		}
 		switch {
 		case isLeftOut && !strings.Contains(its[3], "by nobody"):
 		case !isSame:
-			return nil, fmt.Errorf("%q is by nobody, or is new, and the server does not look for it", one)
+			return nil, nil, nil, fmt.Errorf("%q is by nobody, or is new, and the server does not look for it", one)
 		case why == NoTotal: // the server says it of the bill, and of each line why
 			out = append(out, "0:"+why)
 		default:
@@ -122,16 +168,16 @@ func wanted(all []string) (out []string, err error) {
 		}
 	}
 	slices.Sort(out)
-	return append(out, built), nil
+	return append(out, runsOf(gates)), atLeast, unbuilt, nil
 }
 
-// gatesIn is the same of what the server says.
+// gatesIn is the same of what the server says, also without the gates where the terminal is ahead.
 func gatesIn(reasons string) (out []string) {
 	gates := []int{}
 	for _, one := range strings.Fields(reasons) {
 		_, why, _ := strings.Cut(one, ":")
 		for _, row := range notBuilt {
-			if row.why == why {
+			if _, is := ahead[nameOf(row.gates)]; row.why == why && !is {
 				gates = append(gates, row.gates...)
 			}
 		}
@@ -142,6 +188,10 @@ func gatesIn(reasons string) (out []string) {
 		}
 	}
 	slices.Sort(out)
+	return append(out, runsOf(gates))
+}
+
+func runsOf(gates []int) string {
 	slices.Sort(gates)
 	gates = slices.Compact(gates)
 	runs := []string{}
@@ -158,9 +208,9 @@ func gatesIn(reasons string) (out []string) {
 		i = last + 1
 	}
 	if len(runs) == 0 {
-		return append(out, "all built")
+		return "all built"
 	}
-	return append(out, "not built "+strings.Join(runs, ", "))
+	return "not built " + strings.Join(runs, ", ")
 }
 
 func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
@@ -188,6 +238,7 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(p.trade_name, array[p.id, u.id])::text from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2")), &ids); err != nil || len(ids) != len(all.Products) {
 		t.Fatal(err, ids)
 	}
+	wereSilent := map[string]bool{}
 	for i, one := range all.Bills {
 		b := sold()
 		for _, l := range one.Lines {
@@ -200,9 +251,43 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 		if b.Discount = one.Discount; b.Discount != nil {
 			b.Discount.By = b.Seller
 		}
-		want, _ := wanted(one.Want) // which readGateCases asked too
-		equal(t, "BIL-01/S60 BIL-01/S63 "+one.Name, strings.Join(gatesIn(s.everything(t, byte(i+1), b)), " "), strings.Join(want, " "))
+		want, atLeast, unbuilt, _ := wanted(one.Want) // which readGateCases asked too
+		says := s.everything(t, byte(i+1), b)
+		equal(t, "BIL-01/S60 BIL-01/S63 "+one.Name, strings.Join(gatesIn(says), " "), strings.Join(want, " "))
+		for _, gate := range unbuilt {
+			about := int64(752)
+			if gate == 24 {
+				about = 788
+			}
+			before := len(atLeast)
+			for n, l := range one.Lines {
+				if slices.Contains(all.Products[l.Product].Has, about) {
+					atLeast = append(atLeast, fmt.Sprint(n+1, ":", DrugRulesUnchecked))
+				}
+			}
+			if len(atLeast) == before {
+				t.Errorf("POS-07/S10 %s: gate %d is about no line", one.Name, gate)
+			}
+		}
+		for _, its := range atLeast {
+			line, _, _ := strings.Cut(its, ":")
+			n, _ := strconv.Atoi(line)
+			if product := one.Lines[n-1].Product; !slices.Contains(silent, product) {
+				if !slices.Contains(strings.Fields(says), its) {
+					t.Errorf("POS-07/S10 %s: the terminal is ahead, and the server says %q without %q", one.Name, says, its)
+				}
+				continue
+			} else {
+				wereSilent[product] = true
+			}
+			for _, one := range strings.Fields(says) {
+				if at, why, _ := strings.Cut(one, ":"); at == line && !slices.Contains(silentSays, why) {
+					t.Errorf("POS-07/S10 the server says %q, so it is not silent any more: change the list and POS-07.md", one)
+				}
+			}
+		}
 	}
+	equal(t, "POS-07/S10 every product of silent is in a case", fmt.Sprint(len(wereSilent)), fmt.Sprint(len(silent)))
 	equal(t, "BIL-01/S60 each is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(len(all.Bills)))
 }
 
@@ -231,10 +316,41 @@ func TestGatesThatNobodyBuilt(t *testing.T) {
 		there = append(there, string(row[1])+string(row[2]))
 	}
 	here := []string{}
+	found := 0
 	for _, row := range notBuilt {
-		here = append(here, strings.Trim(strings.ReplaceAll(fmt.Sprint(row.gates), " ", ", "), "[]"))
+		name := nameOf(row.gates)
+		left, is := ahead[name]
+		if !is {
+			left = name
+		} else {
+			found++
+		}
+		if left != "" {
+			here = append(here, left)
+		}
 	}
-	equal(t, "BIL-01/S63 the terminal has other gates without rules than gates.go", strings.Join(there, "; "), strings.Join(append(here, fmt.Sprint(onCredit)), "; "))
+	equal(t, "POS-07/S10 every row of ahead is one that the server has no rules for", fmt.Sprint(found), fmt.Sprint(len(ahead)))
+	equal(t, "BIL-01/S63 POS-07/S10 the terminal has other gates without rules than gates.go", strings.Join(there, "; "), strings.Join(append(here, fmt.Sprint(onCredit)), "; "))
+}
+
+// The terminal knows these drugs by their numbers, and a device gets the number of the row.
+func TestNumbersOfTheRegulatedDrugs(t *testing.T) {
+	code, err := os.ReadFile("../../../packages/rules/src/gates/law.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dbtest.NewWithCentralData(t)
+	its := regexp.MustCompile(`\{ id: (\d+), nameEn: '(\w+)' \}`).FindAllSubmatch(code, -1)
+	equal(t, "POS-07/S8 tramadol and warfarin", fmt.Sprint(len(its)), "2")
+	for _, one := range its {
+		id, name := string(one[1]), string(one[2])
+		// Also by the names of its salts, and of what was merged into it: all of them lead to this one.
+		equal(t, "POS-07/S8 "+name+" in the central data", dbtest.Rows(t, d.Owner, `select distinct concat_ws(' ', m.id, m.code, m.name_en) from drugref.ingredient i join drugref.ingredient m on m.id = coalesce(i.merged_into_id, i.id)
+			left join drugref.ingredient_alias a on a.ingredient_id = i.id where i.name_en ~* $1 or a.alias ~* $1`, name), id+" ING-00"+id+" "+name)
+		// Why the terminal says nothing of a general drug of which nobody knows all that is in it.
+		equal(t, "POS-07/S6 "+name+" is in no general drug", dbtest.Rows(t, d.Owner, `select distinct (count(*) > 0 and bool_and(coalesce(g.legal_class in ('dangerous', 'special'), false)))::text from drugref.ingredient_main m
+			join drugref.item_ingredient x on x.ingredient_id = m.id join drugref.item i on i.current_revision_id = x.item_revision_id left join drugref.drug_registration g on g.id = i.registration_id where m.main_id = $1::bigint`, id), "true")
+	}
 }
 
 // everything is what reasons gives, and the gates too.

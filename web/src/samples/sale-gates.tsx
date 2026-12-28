@@ -23,7 +23,9 @@ const names = new Map([[1, 'Demo Gauze (สมมติ)'], [2, 'Demo Drug A (�
 export const productName = (id: number) => names.get(id) ?? `สินค้าสมมติ ${id}`
 export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
 
-const itsOwn = (id: number) => ({ id, nameEn: `Sample ${id}`, isGroup: false })
+/** The two that the rules look for, as the central data have them. Every other one here is made up. */
+const regulated: Record<number, string> = { 752: 'Tramadol', 788: 'Warfarin' }
+const itsOwn = (id: number) => ({ id, nameEn: regulated[id] ?? `Sample ${id}`, isGroup: false })
 /** A product that has an ingredient has one that nothing else has, and there is nothing to say about any of them. */
 const drugsOf = (products: Around['products']): NonNullable<Around['drugs']> => ({
   ingredient: itsOwn, ofTopic: () => ({ warnings: [], gaps: [] }),
@@ -46,7 +48,7 @@ export const cartOf = (around: Around, lines: [product: number, quantity: number
 
 /** 5 has all of it, 6 has an ingredient of 5 too, and nobody knows what is in 7. Of the topic, only what is said of 3 was checked. */
 const inThem: Record<number, number[]> = { 5: [1, 2, 3], 6: [2] }
-const ingredient = (id: number) => ({ id, nameEn: `Demo Ingredient ${id} (สมมติ)`, isGroup: false })
+const ingredient = (id: number) => ({ id, nameEn: regulated[id] ?? `Demo Ingredient ${id} (สมมติ)`, isGroup: false })
 const allergic: Parameters<typeof shopWith>[0] = {
   onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
   goods: [5, 6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: inThem[id] ? true : null })), lots: [5, 6, 7].map((id) => lot(id, id)),
@@ -55,6 +57,11 @@ const allergic: Parameters<typeof shopWith>[0] = {
     ingredient, inProduct: (id) => ({ known: inThem[id] ? 'complete' : 'unknown', ingredients: (inThem[id] ?? []).map(ingredient), isConfirmed: true }),
     ofTopic: () => ({ warnings: [2, 3].map((id) => ({ warning: { isChecked: id === 3 }, ingredientId: id })), gaps: [] }),
   },
+}
+/** 5 needs a prescription, 6 has tramadol, and nobody knows all that is in 7. */
+export const byLaw: Parameters<typeof shopWith>[0] = {
+  goods: [thing(5, { kind: 'drug', legalClass: 'special' }), ...[6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'dangerous', hasIngredient: true }))], lots: [5, 6, 7].map((id) => lot(id, id)),
+  drugs: { ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: (id) => ({ known: ['none', 'complete', 'partial'][id - 5]!, ingredients: [[], [ingredient(752)], [ingredient(1)]][id - 5]!, isConfirmed: false }) },
 }
 const answer = (cart: Cart, around: Around) => setAnswer(cart, around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }, { group: 'demo_topic' }, { text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
 
@@ -69,6 +76,7 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
   ['ด่าน: ไม่พบคำเตือน', [[1, 1]], {}, {}],
   ['ด่าน: แพ้ยาและยาซ้ำ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic, answer],
   ['ด่าน: คำเตือนที่ต้องรับทราบ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic],
+  ['ด่าน: ใบสั่งยาและทรามาดอล', [[5, 1], [6, 1], [7, 1]], shopWith(byLaw), byLaw],
   ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
   ['ด่าน: ขายต่อจากคนก่อนที่ให้ส่วนลด', [[1, 2], [4, 1]], {}, {}, (cart, before) => setBillDiscount(setPrice(cart, before, 1, { price: 9_000 }).cart, before, { share: 500 }).cart],
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],
