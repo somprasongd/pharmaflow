@@ -241,8 +241,7 @@ test('OFF-01/S240 OFF-01/S242 what is of another device, shop or installation is
 
 /** As the browser has it: one tab at a time, and the next one when that lets go. */
 function withLocks() {
-  const waiting: (() => void)[] = []
-  let isHeld = false
+  let [waiting, isHeld]: [(() => void)[], boolean] = [[], false]
   Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_: string, { signal }: { signal: AbortSignal }, act: () => Promise<void>) => new Promise<void>((done) => {
     const go = () => { if (signal.aborted) return waiting.shift()?.(); isHeld = true; void act().then(() => { isHeld = false; done(); waiting.shift()?.() }) }
     if (isHeld) waiting.push(go); else go()

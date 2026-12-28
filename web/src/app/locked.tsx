@@ -7,7 +7,6 @@ import { Notice } from '@/ui/notice'
 
 type Store = ReturnType<typeof unlockStore>
 type People = Extract<Awaited<ReturnType<Store['people']>>, { is: 'people' }>['people']
-const often = 30_000
 
 /** Who could unlock this device without the server, as long as this is shown. Undefined: not looked yet. */
 function usePeople(store: Store) {
@@ -23,7 +22,7 @@ function usePeople(store: Store) {
       })
     }
     const stop = store.watchEvents(look)
-    const timer = setInterval(look, often)
+    const timer = setInterval(look, 30_000)
     look()
     return () => { last = -1; stop(); clearInterval(timer) }
   }, [store])

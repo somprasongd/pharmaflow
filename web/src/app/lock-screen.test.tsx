@@ -8,6 +8,7 @@ import type { KeptBill } from '@/local/bill'
 import { openStore } from '@/local/store'
 import { codeOf, lot, setOf, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { lastUse } from './between-tabs'
 import { navigate } from './location'
 import { Program } from './program'
 
@@ -75,30 +76,31 @@ async function online() {
   await shows(async () => expect((await db().table('unlock').toArray()).map((r: { key: string }) => r.key)).toContain('set'))
   return show
 }
-/** As online, and then the server is away and this person has the screen. */
-async function offline(id = 2) {
+/** As online, and then the server is away and the screen is locked. */
+async function away() {
   const show = await online()
   await scan(code)
   await net(false)
   await lock()
-  await isList(1, 2, 3)
-  await choose(id)
+  return show
+}
+/** And then the second person has it. */
+async function offline() {
+  const show = await away()
+  await choose(2)
+  await sells()
   return show
 }
 
 test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second person unlocks without the server and sells, and goes on when it is back, never in the name of the first', async () => {
-  await online()
-  await scan(code)
-  await net(false)
-  await lock()
+  await away()
   await isList(1, 2, 3)
   expect(text()).not.toContain('กำลังล็อก')
   await choose(2)
   await sells()
   expect([cart(), localStorage.getItem(owed) !== null]).toEqual(['45.00', true])
   await push('รับช่วงบิลนี้มาขายต่อ') // the bill is of the first one until then
-  await press('F4')
-  await press('Enter')
+  for (const key of ['F4', 'Enter']) await press(key)
   await see('เริ่มบิลใหม่')
   await press('Enter')
   expect((await db().table<KeptBill>('bills').toArray()).map(({ content }) => (content as { seller: number }).seller)).toEqual([2])
@@ -113,35 +115,23 @@ test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second per
   expect(server.asked.filter(({ path }) => !ofDevice.test(path))).toEqual([])
   expect([cart(), text().includes('ใครใช้เครื่องนี้'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual(['45.00', false, true])
 })
-test('OFF-01/S247 a page that is opened without the server gives the list, and the bill that was open', async () => {
+test.each([['locks by itself', async () => pass(600_000)], ['is opened anew', async (show: Awaited<ReturnType<typeof online>>) => { await show(null); await show(program()) }]])('OFF-01/S247 a page that %s without the server gives the list, and the bill that was open', async (_, locks) => {
   const show = await online()
   await scan(code)
   await until(async () => expect(await db().table('carts').count()).toBe(1))
+  localStorage.setItem(lastUse, '0') // the clock on the wall does not go on here
   await net(false)
-  await show(null)
-  await show(program())
+  await locks(show)
   await isList(1, 2, 3)
   await choose(1)
   await shows(() => { if (text().includes('ใช่ เปิดหน้าขาย')) button('ใช่ เปิดหน้าขาย').click(); expect(cart()).toBe('45.00') })
-})
-test('OFF-01/S247 a screen that locks by itself without the server is unlocked just the same', async () => {
-  await online()
-  await scan(code)
-  await net(false)
-  await pass(600_000)
-  await isList(1, 2, 3)
-  await choose(1)
-  await sells()
-  expect(cart()).toBe('45.00')
 })
 test.each([
   ['no data', async () => { await db().table('unlock').clear() }, 'ไม่มีข้อมูลสำหรับปลดล็อกเอง'],
   ['too old', async () => { await db().table('unlock').where('key').equals('set').modify((row: { gone: number }) => { row.gone = 7 * day }) }, 'ครบอายุแล้ว · ดูว่าวันและเวลาของเครื่องนี้ถูก'],
   ['nobody', async () => { await db().table('unlock').where('key').equals('set').modify((row: { set: { people: object[] } }) => { row.set.people = [] }) }, 'ไม่มีใครปลดล็อกเครื่องนี้เองได้'],
 ] as const)('OFF-01/S248 with %s the locked screen says why, and has no list', async (_, spoil, words) => {
-  await online()
-  await net(false)
-  await lock()
+  await away()
   await spoil()
   await see(words)
   expect([document.querySelectorAll('main li').length, text().includes('ลองล็อกอีกครั้ง')]).toEqual([0, true])
@@ -181,7 +171,6 @@ test.each([[true, 'goes on'], [false, 'is locked out']])('OFF-01/S253 when the s
 })
 test('OFF-01/S254 OFF-01/S259 OFF-01/S260 a page that needs the server says so, and opens with the PIN once it is back, with the cart as it was', async () => {
   await offline()
-  await sells()
   await push(`บัญชีของ ${names[2]!}`)
   await see('เปลี่ยน PIN และตั้งค่าได้เมื่อใส่ PIN กับเซิร์ฟเวอร์')
   await press('Escape')
@@ -218,9 +207,7 @@ test('OFF-01/S259 OFF-01/S260 who may not sell is told what can be done, and the
   await isList(1, 2, 3)
 })
 test('OFF-01/S255 a net that comes and goes takes away neither who was chosen nor the digits', async () => {
-  await online()
-  await net(false)
-  await lock()
+  await away()
   await push(names[2]!)
   for (const digit of pin.slice(0, 3)) await press(digit)
   for (const isUp of [true, false, true, false]) { await net(isUp); expect(document.querySelector('[aria-label="ใส่แล้ว 3 หลัก"]')).toBeTruthy() }
@@ -228,9 +215,7 @@ test('OFF-01/S255 a net that comes and goes takes away neither who was chosen no
   await sells()
 })
 test('OFF-01/S256 a wrong PIN says how many are left, and then how long to wait', async () => {
-  await online()
-  await net(false)
-  await lock()
+  await away()
   await choose(2, wrong)
   await see('ใส่ได้อีก 4 ครั้งก่อนพัก')
   for (const left of [3, 2, 1]) { await enter(wrong); await see(`ใส่ได้อีก ${left} ครั้งก่อนพัก`) }
@@ -242,7 +227,6 @@ test('OFF-01/S256 a wrong PIN says how many are left, and then how long to wait'
 })
 test('OFF-01/S257 whose PIN has to be entered with the server leaves the screen, the cart stays, and the others go on', async () => {
   await offline()
-  await sells()
   server.says = 'enter_pin'
   await net(true)
   await see(`${names[2]!} ใช้จอนี้ต่อไม่ได้`)
@@ -256,14 +240,12 @@ test('OFF-01/S257 whose PIN has to be entered with the server leaves the screen,
 })
 test.each([['right', { rights: [] }, 'คุณไม่มีสิทธิ์ขาย'], ['role', { roles: [] }, 'วันนี้ไม่มีบทบาทที่ใช้เครื่องนี้ได้แล้ว']])('OFF-01/S258 a %s that is over is over on the open screen too', async (_, change, words) => {
   await offline()
-  await sells()
   await db().table('unlock').where('key').equals('set').modify((row: { set: { people: { id: number }[] } }) => { row.set.people = row.set.people.map((p) => (p.id === 2 ? { ...p, ...change } : p)) })
   await pass(30_000)
   await see(words)
 })
 test('OFF-01/S261 what another tab does with the screen counts here too', async () => {
   await offline()
-  await sells()
   // It sends the lock while an answer from before that is on its way here, which still says that the first one is there.
   let come!: () => void
   Object.assign(server, { isUp: true, slow: new Promise<void>((done) => { come = done }) })
@@ -286,7 +268,6 @@ test('OFF-01/S261 what another tab does with the screen counts here too', async 
 })
 test('OFF-01/S263 a page that was opened without the server sends what waits once it is back, and nobody presses anything', async () => {
   const show = await offline()
-  await sells()
   await show(null)
   await show(program())
   await isList(1, 2, 3)
