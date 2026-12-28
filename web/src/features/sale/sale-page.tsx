@@ -69,6 +69,7 @@ export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
   const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
   useEffect(() => () => tellGone(), [])
 
+  const nameOfStaff = (id: number) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0
   const serverTime = formatDateTime(new Date(props.set.serverTime).toISOString())
@@ -85,7 +86,7 @@ export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
         />
         {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
         <p role="status" className="shrink-0 font-semibold wrap-anywhere empty:hidden">{said?.text}</p>
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} onDone={goBack} onRemove={keepFocus} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
@@ -101,7 +102,7 @@ export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
       </section>
       {isChecking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} checkPin={props.checkPin} productName={sale.nameOf} staffName={(id) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(false)}
         />
       )}

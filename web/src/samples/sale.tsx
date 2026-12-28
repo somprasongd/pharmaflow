@@ -5,6 +5,7 @@ import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput, ToPay } from '@/features/sale/use-sale'
 import type { CheckPin } from '@/local/approve'
+import { ceilingOf } from '@/local/give'
 import { openBills, type Paid } from '@/local/open-bill'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { Button } from '@/ui/button'
@@ -47,11 +48,15 @@ export const demoPin: CheckPin = async (_, pin) => {
   await new Promise((done) => setTimeout(done, 600))
   return pin === '000000' ? 'cannot' : pin === '246810' ? 'right' : pin === '111111' ? { pausedSeconds: 30 } : 'wrong'
 }
-export const people = [1, 2].map((id) => ({ id, seesCost: false, ceiling: 0, sellerPinAt: null }))
+const roles = [['assistant'], ['owner'], ['pharmacist']] as const
+export const people: SaleInput['person'][] = roles.map((held, i) => ({ id: i + 1, seesCost: false, ceiling: ceilingOf({ roles: held, mayExceedDiscount: i > 0 }), sellerPinAt: null }))
 export const staffName = (id: number) => ['', 'คนขายสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? null
 
 /** The clock of the device, that stands still. */
 export const clock: SaleInput['clock'] = { now: () => ({ at: Date.UTC(2026, 11, 24, 8), today: '2026-12-24' }) }
+
+/** 11 costs less from 3 on. Nobody knows of 12 whether it is formula for infants. */
+export const priced = [thing(11, 'Demo Many (สมมติ)', {}, [price(10_000), price(8_000, { minQty: 3 })]), thing(12, 'Demo Powder (สมมติ)', { product: { ...goods[0]!.product, kind: 'food', isInfantFormula: null } })]
 
 const many = (count: number) => Array.from({ length: Math.max(0, count - goods.length) }, (_, i) => thing(i + 100, `Demo Item ${i + 100} (สมมติ)`, { genericName: `fakecillin ${i % 50}`, nameTh: `ของสมมติ ${i + 100}` }))
 
@@ -69,13 +74,14 @@ export function SaleSample({ count }: { count: number }) {
   const [isOpen, setOpen] = useState(false)
   const [paying, setPaying] = useState<{ bill: ToPay; done: (how: Paid) => void }>()
   const leave = (how: Paid) => { paying?.done(how); setPaying(undefined) }
-  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...rest], [...first.lots, ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest], [...first.lots, ...priced.map(({ id }) => lot(id, id)), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
   return (
     <main className="flex h-dvh flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-2 text-sm">
         {person ? <>ตัวอย่าง · {staffName(person.id)} · บิล {n}
           <Button size="sm" variant="outline" onClick={() => setPerson(null)}>ล็อกจอ</Button>
           <Button size="sm" variant="outline" onClick={() => setSet(later)}>ข้อมูลชุดใหม่</Button>
+          <Button size="sm" variant="outline" onClick={() => setSet({ ...set, settings: { ...set.settings, drugItemDiscount: !set.settings.drugItemDiscount } })}>เปิดหรือปิดการลดราคายา</Button>
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
         </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson(each)}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
       </div>

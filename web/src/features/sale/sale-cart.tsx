@@ -1,25 +1,30 @@
-import { Minus, Plus, ScanBarcode, X } from 'lucide-react'
+import { Minus, Pencil, Plus, ScanBarcode, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { isWhole, removeLine, setQuantity, setUnit, type CartLine } from '@/local/cart'
+import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
+import { asksFor } from '@/local/give'
 import { withDigits } from '@/ui/answers'
-import { IconButton } from '@/ui/button'
+import { Button, IconButton } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Input } from '@/ui/input'
 import { NativeSelect } from '@/ui/native-select'
+import { bahtOf } from '@/ui/money'
 import { StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, changeWords, cut, priceWords, whyNot } from './sale-words'
+import { PriceDialog } from './price-dialog'
+import { amountOf, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
-/** onDone: the next thing is a scan or a search again. */
-export function SaleCart({ sale, onDone, onRemove }: { sale: Sale; onDone: () => void; onRemove: () => void }) {
+/** onDone: the next thing is a scan or a search again. search: where that is. */
+interface SaleCartProps { sale: Sale; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string }
+export function SaleCart({ sale, ...rest }: SaleCartProps) {
   const { lines } = sale.cart
   if (!lines.length) return <Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty>
-  return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, onDone, onRemove }} />)}</ul>
+  return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }
 
-function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine; i: number; onDone: () => void; onRemove: () => void }) {
-  const { key, productId, unitId, quantity } = line
+function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartProps & { line: CartLine; i: number }) {
+  const { key, productId, unitId, quantity, given } = line
+  const [isPricing, setPricing] = useState(false)
   const { around, run, said, result } = sale
   const { priced, taken } = result.checked
   const name = sale.nameOf(productId)
@@ -38,13 +43,23 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
     .filter((c) => !(c.what === 'product' && c.field === 'isForSale') && !(c.what === 'lots' && (!isForSale || wrong.length)))
   const because = product ? whyNot(product) : ''
 
+  /** What is wrong with what was given, when that came of a change since. */
+  function gaveWhat(): [kind: 'block' | 'warn', words: string] | null {
+    if (charged?.totalSatang === null && charged.why === 'no_discount') return ['block', noDiscountWords(charged.because, product?.product ?? {}, around.drugItemDiscount)[0]]
+    if (!charged || charged.normal.totalSatang === null) return null
+    if (charged.totalSatang === null) return result.bill.lines[i]?.overrideSatang === 0 ? ['block', `ส่วนลดไม่น้อยกว่ายอดของบรรทัด ${bahtOf(charged.normal.totalSatang)} แก้ส่วนลดก่อน`] : null
+    const [more, isRaised] = [charged.totalSatang - charged.normal.totalSatang, result.raised.includes(key)]
+    return more > 0 ? [isRaised ? 'block' : 'warn', `แพงกว่าราคาปกติ ${bahtOf(more)}${isRaised ? ' ต้องให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล' : ''}`] : null
+  }
+  const gave = gaveWhat()
+
   const row = useRef<HTMLLIElement>(null)
   const isLast = said?.line === key
   useEffect(() => { if (said?.line === key) row.current?.scrollIntoView({ block: 'nearest' }) }, [said, key])
 
   const remove = () => {
     onRemove()
-    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว`, line: null }))
+    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว${given ? ` พร้อมที่แก้ไว้ (${howWords(given.how, unitName)}) ใส่ใหม่จะได้ราคาปกติ` : ''}`, line: null }))
   }
   /** From the cart as it is then: two presses may come before the page is drawn again. */
   const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by))
@@ -62,12 +77,22 @@ function Line({ sale, line, i, onDone, onRemove }: { sale: Sale; line: CartLine;
           : <span className="px-1 wrap-anywhere">{unitName}</span>}
         <span className="flex items-center gap-1">
           <IconButton label={`ลด ${name}`} onClick={() => (quantity > 1 ? more(-1) : remove())}><Minus className="size-5" /></IconButton>
-          <Quantity label={`จำนวน ${name}`} value={quantity} onDone={onDone} onSet={(to, typed) => run(`พิมพ์ "${cut(typed)}" ยังเป็น ${quantity.toLocaleString('en-US')} ${unitName} · ${name}`, (cart, now) => setQuantity(cart, now, key, to), () => ({ text: `เปลี่ยนจำนวน ${name} เป็น ${to.toLocaleString('en-US')} ${unitName}`, line: key }))} />
+          <Quantity label={`จำนวน ${name}`} value={quantity} onDone={onDone} onSet={(to, typed) => run(`พิมพ์ "${cut(typed)}" ยังเป็น ${quantity.toLocaleString('en-US')} ${unitName} · ${name}`, (cart, now) => setQuantity(cart, now, key, to), () => ({ text: `เปลี่ยนจำนวน ${name} เป็น ${to.toLocaleString('en-US')} ${unitName}`, line: key }), undefined, '', name)} />
           <IconButton label={`เพิ่ม ${name}`} onClick={() => more(1)}><Plus className="size-5" /></IconButton>
         </span>
         <span className="text-sm text-muted-foreground tabular-nums">{charged && priceWords(charged.normal, unitName)}</span>
-        <IconButton label={`เอา ${name} ออก`} className="ml-auto" onClick={remove}><X className="size-5" /></IconButton>
+        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
+        <IconButton label={`เอา ${name} ออก`} onClick={remove}><X className="size-5" /></IconButton>
       </div>
+      {given && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="wrap-anywhere tabular-nums">{howWords(given.how, unitName)} · ราคาปกติของบรรทัด {amountOf(charged?.normal.totalSatang)}</span>
+          <Button size="sm" variant="outline" aria-label={`ใช้ราคาปกติกับ ${name}`} onClick={() => { onDone(); run(name, (cart, now) => setPrice(cart, now, key, null), () => ({ text: `ใช้ราคาปกติกับ ${name} แล้ว`, line: key })) }}>ใช้ราคาปกติ</Button>
+        </div>
+      )}
+      {given && gave && <StatusBadge kind={gave[0]}>{gave[1]}</StatusBadge>}
+      {result.isSeller && asksFor(result.stops, i) && <StatusBadge kind="warn">ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน</StatusBadge>}
+      {isPricing && <PriceDialog {...{ sale, line, unitName, staffName }} focusAfter={search} onClose={() => setPricing(false)} />}
       {because && <StatusBadge kind="block">{`ยังรับเงินไม่ได้: ${because}`}</StatusBadge>}
       {[...new Set(changes.map(changeWords))].map((words) => <StatusBadge key={words} kind="warn">{words}</StatusBadge>)}
       {wrong.length > 0 && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="unknown">ข้อมูล Lot ผิด</StatusBadge>{UNKNOWN}ว่าของพอหรือไม่ · Lot เลขในระบบ {wrong.map((lot) => lot?.id ?? UNKNOWN).join(', ')}</span>}

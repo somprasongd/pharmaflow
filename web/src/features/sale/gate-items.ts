@@ -6,6 +6,7 @@ import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 import { gapWords, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
+import { howWords } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number }
@@ -14,8 +15,8 @@ export interface Names { productName: (id: number) => string; staffName: (id: nu
 const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.why === 'short' ? of.short.reduce((n, s) => n + (line === undefined || s.line === line ? s.missing : 0), 0) : 0)
 const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
-/** A lower price of what has no price at all: the normal price is no way on. */
-const causeOf = (line: BillLine): Cause => (line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
+/** override 0: an amount off that takes all of the line (overrideOf in cart.ts). A lower price of what has no price at all: the normal price is no way on. */
+const causeOf = (line: BillLine, override: number | null): Cause => (line.normal.totalSatang !== null && override === 0 ? 'off_too_large' : line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
 /** Never what somebody answered: others see this screen too. An ingredient is named only when the bill alone says it. */
 const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof typeof gapWords)[]).flatMap((why) => {
   const its = gaps.filter((g) => g.why === why)
@@ -24,7 +25,7 @@ const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof type
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, checked: { findings, priced, taken }, stops, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
+export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
   const unitName = (productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
   const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
@@ -47,7 +48,8 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
     if (because !== 'no_total' || !priced || priced.totalSatang !== null) return [{ lines }]
     if (priced.why === 'discount_too_large') return [priced.mostSatang ? { cause: 'too_large', lines, more: `ลดได้มากสุด ${bahtOf(priced.mostSatang)}` } : { cause: 'nothing_to_lower', lines }]
     if (priced.why === 'wrong_input') return [{ cause: priced.lines.length ? 'total_too_large' : 'ceiling_unreadable', lines }]
-    return [...new Set(lines.map((i) => causeOf(priced.lines[i]!)))].map((cause) => ({ cause, lines: lines.filter((i) => causeOf(priced.lines[i]!) === cause) }))
+    const causes = lines.map((i) => causeOf(priced.lines[i]!, bill.lines[i]!.overrideSatang))
+    return [...new Set(causes)].map((cause) => ({ cause, lines: lines.filter((_, n) => causes[n] === cause) }))
   }
   const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more }): Item => {
     const f = all[0]!
@@ -58,7 +60,7 @@ export function itemsOf({ cart, checked: { findings, priced, taken }, stops, cha
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
   function givenOf({ how }: Given<LineDiscount | { satang: number }>, i: number) {
     const [its, line] = [priced?.lines[i], cart.lines[i]]
-    const words = 'share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unitName(line!.productId, line!.unitId)}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`
+    const words = howWords(how, line && unitName(line.productId, line.unitId))
     if (line) return [`รายการที่ ${i + 1}: ${lineOf(i, false)}`, `${words}${its ? ` · ปกติ ${amountOf(its.normal)} · บิลนี้ ${its.totalSatang === null ? 'คิดยอดไม่ได้' : bahtOf(its.totalSatang)}` : ''}`]
     return [`${words}${priced && priced.totalSatang !== null ? ` · เป็นเงิน ${bahtOf(priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0))}` : ''}`]
   }
