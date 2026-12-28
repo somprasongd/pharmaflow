@@ -67,8 +67,9 @@ export interface Cart {
   areAnswersCleared: boolean
 }
 
-/** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another. */
-export type Refusal = 'not_the_seller' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'changed_again'
+/** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another.
+ *  no_right: to a price above normal (give.ts). right_unknown: this device does not know. */
+export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */
 export type Cleared = { key: number; what: Clears; was: CartLine[Clears] } | { key: null; what: 'discount'; was: Cart['discount'] }
@@ -173,7 +174,7 @@ export function removeLine(cart: Cart, around: Around, key: number): Did {
   })
 }
 
-/** null: the normal price again. Whether the seller may do so is for the gates. */
+/** null: the normal price again. Whether the seller may do so is for givePrice (give.ts) and the gates. */
 export function setPrice(cart: Cart, around: Around, key: number, how: LineDiscount | null): Did {
   return onLine(cart, around, key, (line, now) => {
     if (how === null) return change(now, line, { given: null })
