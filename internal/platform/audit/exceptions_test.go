@@ -160,6 +160,7 @@ var shown = map[string]string{
 	"catalog.product.manufacturer":          "a company that makes products, as the box says",
 	"catalog.product.registration_no":       "of the product, public",
 	"catalog.product.picture_file_id":       "a number: the picture before and after (PRD-01/S56)",
+	"catalog.product.picture_to_check":      "about the product",
 
 	"catalog.product_ingredient.product_id":     "a number",
 	"catalog.product_ingredient.position":       "the place in the list",

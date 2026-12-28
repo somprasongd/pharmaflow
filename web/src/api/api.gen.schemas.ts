@@ -1421,6 +1421,8 @@ export interface Product {
      * @nullable
      */
   pictureId: number | null;
+  /** The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product */
+  pictureToCheck: boolean;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -1428,6 +1430,13 @@ export interface Product {
 export interface PictureSeen {
   /** The picture that the page shows */
   pictureId: number;
+}
+
+export interface PictureKept {
+  /** The picture that the page shows */
+  pictureId: number;
+  /** Of Product: the name and strength that the page shows */
+  version: number;
 }
 
 export interface ProductInShopSave {
@@ -2930,6 +2939,8 @@ export type ListProductsParams = {
   status?: ProductStatus;
   /** true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first */
   unchecked?: boolean;
+  /** true: only what has no picture yet */
+  noPicture?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30

@@ -121,18 +121,33 @@ func TestPictureThroughTheServer(t *testing.T) {
 		t.Errorf("PRD-01/S58 files, without a row, let go, missing: %04d, want 2110", n)
 	}
 
+	renamed := strings.Replace(strings.Replace(madeUpDrug, "{", `{"version": 1, `, 1), "Tab", "Cap", 1)
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products/1/change", renamed); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
 	says := func(want string) {
 		t.Helper()
 		if _, text := f.send(t, f.as(boss), http.MethodGet, "/api/products/1", ""); !strings.Contains(text, want) {
-			t.Errorf("PRD-01/S48 want %s: %s", want, text)
+			t.Errorf("PRD-01/S54 PRD-01/S55 want %s: %s", want, text)
 		}
 	}
-	says(fmt.Sprintf(`"pictureId":%d`, last))
-	if status, text := f.send(t, f.as(helper), http.MethodPost, "/api/products/1/picture/remove", fmt.Sprintf(`{"pictureId":%d}`, last)); status != http.StatusForbidden {
-		t.Errorf("PRD-01/S50 taken away by an assistant: %d %s", status, text)
+	says(fmt.Sprintf(`"pictureId":%d,"pictureToCheck":true`, last))
+	for _, c := range []struct {
+		scenario, path, body string
+		from                 *client
+		status               int
+	}{
+		{"PRD-01/S50", "keep", fmt.Sprintf(`{"pictureId":%d,"version":2}`, last), f.as(helper), http.StatusForbidden},
+		{"PRD-01/S55", "keep", fmt.Sprintf(`{"pictureId":%d,"version":2}`, last), f.as(boss), http.StatusNoContent},
+		{"PRD-01/S50", "remove", fmt.Sprintf(`{"pictureId":%d}`, last), f.as(helper), http.StatusForbidden},
+	} {
+		if status, text := f.send(t, c.from, http.MethodPost, "/api/products/1/picture/"+c.path, c.body); status != c.status {
+			t.Errorf("%s %s: %d %s", c.scenario, c.path, status, text)
+		}
 	}
+	says(fmt.Sprintf(`"pictureId":%d,"pictureToCheck":false`, last))
 	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products/1/picture/remove", fmt.Sprintf(`{"pictureId":%d}`, last)); status != http.StatusNoContent || seen() != 0 {
 		t.Errorf("PRD-01/S48 taken away: %d %s", status, text)
 	}
-	says(`"pictureId":null`)
+	says(`"pictureId":null,"pictureToCheck":false`)
 }

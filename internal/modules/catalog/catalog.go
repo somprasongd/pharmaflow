@@ -46,6 +46,7 @@ var Sentences = map[string]string{
 	priceStopped:       "เลิกใช้ราคาขายของสินค้า",
 	priceCancelled:     "ยกเลิกราคาขายที่ตั้งไว้ล่วงหน้า",
 	pictureChanged:     "ใส่หรือเปลี่ยนรูปสินค้า",
+	pictureKept:        "ยืนยันว่ารูปยังตรงกับสินค้า",
 	pictureRemoved:     "ลบรูปสินค้า",
 }
 
@@ -68,5 +69,6 @@ const (
 	priceStopped       = "product.price_stopped"
 	priceCancelled     = "product.price_cancelled"
 	pictureChanged     = "product.picture_changed"
+	pictureKept        = "product.picture_kept"
 	pictureRemoved     = "product.picture_removed"
 )

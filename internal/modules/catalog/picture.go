@@ -24,7 +24,7 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 	err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		if now, err := pictureOf(ctx, r, id); err != nil {
 			return err
-		} else if now != seen {
+		} else if now.File != seen {
 			return errPictureChanged
 		}
 		added, err := files.PicturesAdded(ctx, r)
@@ -42,7 +42,7 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 		_, err = shelf.Add(ctx, who, files.ProductPicture, picture, pictureChanged, "", func(ctx context.Context, tx *db.Tx, file int64) error {
 			if now, err := lockPicture(ctx, tx, id); err != nil {
 				return err
-			} else if now != seen {
+			} else if now.File != seen {
 				return errPictureChanged
 			}
 			return savePicture(ctx, tx, id, seen, file)
@@ -57,10 +57,10 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 func (s *Service) removePicture(ctx context.Context, who db.Actor, id, seen int64) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		now, err := lockPicture(ctx, tx, id)
-		if err != nil || now == 0 { // also sent again, because the first answer was lost
+		if err != nil || now.File == 0 { // also sent again, because the first answer was lost
 			return err
 		}
-		if now != seen {
+		if now.File != seen {
 			return errPictureChanged
 		}
 		if err := audit.Do(ctx, tx, pictureRemoved, ""); err != nil {
@@ -70,8 +70,31 @@ func (s *Service) removePicture(ctx context.Context, who db.Actor, id, seen int6
 	})
 }
 
+// keepPicture is for somebody who looked at the picture and at the product of this version, and says that they fit.
+func (s *Service) keepPicture(ctx context.Context, who db.Actor, id, seen int64, version int32) error {
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		now, err := lockPicture(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if now.File != seen {
+			return errPictureChanged
+		}
+		if !now.PictureToCheck { // also sent again
+			return nil
+		}
+		if now.Version != version {
+			return errChanged
+		}
+		if err := audit.Do(ctx, tx, pictureKept, ""); err != nil {
+			return err
+		}
+		return savePicture(ctx, tx, id, seen, seen)
+	})
+}
+
 // lockPicture asks for the right again, and lets nobody else change the product until the end.
-func lockPicture(ctx context.Context, tx *db.Tx, id int64) (now int64, err error) {
+func lockPicture(ctx context.Context, tx *db.Tx, id int64) (now catalogdb.ReadPictureRow, err error) {
 	if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 		return now, err
 	}
@@ -81,7 +104,7 @@ func lockPicture(ctx context.Context, tx *db.Tx, id int64) (now int64, err error
 	return pictureOf(ctx, tx, id)
 }
 
-func pictureOf(ctx context.Context, r db.Reader, id int64) (now int64, err error) {
+func pictureOf(ctx context.Context, r db.Reader, id int64) (now catalogdb.ReadPictureRow, err error) {
 	if now, err = catalogdb.New(r).ReadPicture(ctx, id); db.NoRow(err) {
 		return now, errNoProduct
 	}
@@ -90,7 +113,7 @@ func pictureOf(ctx context.Context, r db.Reader, id int64) (now int64, err error
 
 // savePicture lets the old file go only after nothing refers to it.
 func savePicture(ctx context.Context, tx *db.Tx, id, old, file int64) error {
-	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file, By: tx.Actor().Staff}); err != nil || old == 0 {
+	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file, By: tx.Actor().Staff}); err != nil || old == 0 || old == file {
 		return err
 	}
 	return files.Drop(ctx, tx, old)

@@ -40,17 +40,19 @@ var (
 
 // product is one as the form shows it, with what the form cannot change.
 type product struct {
-	version    int32
-	wasDrug    bool // somebody made something else of a drug, and no pharmacist has looked
-	waits      bool // it cannot be sold until a pharmacist confirms it
-	checkedAt  *time.Time
-	condition  *string // where the registration of what it is a copy of says that it may be sold
-	checkedBy  *string // the name of the pharmacist
-	conflict   *catalogapi.ClassConflict
-	details    catalogapi.ProductDetails
-	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
-	picture    *int64                    // nil: none
-	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
+	version   int32
+	wasDrug   bool // somebody made something else of a drug, and no pharmacist has looked
+	waits     bool // it cannot be sold until a pharmacist confirms it
+	checkedAt *time.Time
+	condition *string // where the registration of what it is a copy of says that it may be sold
+	checkedBy *string // the name of the pharmacist
+	conflict  *catalogapi.ClassConflict
+	details   catalogapi.ProductDetails
+	shop      *catalogapi.ProductInShop // nil: this shop does not sell it
+	picture   *int64                    // nil: none
+	// pictureToCheck: its name or strength changed since somebody looked at the picture.
+	pictureToCheck bool
+	cannotSell     []catalogapi.CannotSell // empty when it can be sold in this shop
 }
 
 func isDrug(d catalogapi.ProductDetails) bool { return d.Kind != nil && *d.Kind == drugKind }
@@ -102,7 +104,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	}
 	p = product{version: row.Version, wasDrug: row.WasDrug, waits: row.NeedsPharmacist, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
-		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, cannotSell: reasons(row.CannotSell)}
+		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell)}
 	if row.ShopVersion != nil {
 		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
 	}
@@ -253,7 +255,7 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		wasDrug := !confirm && (isDrug(now.details) || now.wasDrug) && !isDrug(d)
 		waits := !confirm && (now.waits || (isDrug(now.details) || isDrug(d)) && !reflect.DeepEqual(gated(now.details), gated(d)))
 		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NeedsPharmacist: waits, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
-			CheckAgain: checkAgain, TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
+			CheckAgain: checkAgain, Renamed: !reflect.DeepEqual(onTheBox(now.details), onTheBox(d)), TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
 			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
@@ -309,6 +311,17 @@ func looked(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 func gated(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 	d.TradeName, d.NameTh, d.GenericName, d.DosageForm, d.Route, d.IsKit, d.Manufacturer, d.RegistrationNo = "", nil, nil, nil, nil, false, nil, nil
 	return d
+}
+
+// onTheBox is what a picture shows of a product: its names and its strength, also that of each ingredient.
+func onTheBox(d catalogapi.ProductDetails) catalogapi.ProductDetails {
+	box := catalogapi.ProductDetails{TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText}
+	for _, i := range d.Ingredients {
+		if i.Strength != nil {
+			box.Ingredients = append(box.Ingredients, catalogapi.ProductIngredient{Name: i.Name, Strength: i.Strength, StrengthUnit: i.StrengthUnit, PerAmount: i.PerAmount, PerUnit: i.PerUnit})
+		}
+	}
+	return box
 }
 
 // called is what is compared with the drugs of the central data.
