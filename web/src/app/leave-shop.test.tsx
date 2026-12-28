@@ -160,6 +160,8 @@ test('OFF-01/S130 a device that was revoked hears it on the sign-in screen, whic
   replies[drugsUrl] = 'no answer'
   await open(signedOut)
   await shows('ทำครั้งเดียวต่อเครื่อง')
+  // It asks as soon as that screen is there, and on a slow machine that comes later than the words: not to be counted as the one after a minute.
+  await until(() => expect(sent).toContain(drugsUrl))
   for (const reply of ['no answer', refuse('busy', 503), signedOut] as Reply[]) {
     replies[drugsUrl] = reply
     const { length } = sent.filter((each) => each === drugsUrl)
