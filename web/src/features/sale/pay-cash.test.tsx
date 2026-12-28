@@ -11,7 +11,7 @@ import type { Numbers } from '@/local/series-pull'
 import { openStore } from '@/local/store'
 import { codeOf, price, setOf, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
-import { whyNoBill, type Unsold } from './pay-words'
+import { moneyOf, whyNoBill, type Unsold } from './pay-words'
 import { TillPage } from './till-page'
 import { whyNoPay } from './till-words'
 
@@ -115,7 +115,7 @@ test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what 
   await press('Enter')
   await isSold()
   const [bill] = await kept()
-  expect(bill!.content).toMatchObject({ total: 4_500, cash: { amount: 4_500, tendered: 4_500, change: 0 } })
+  expect(bill!.content).toMatchObject({ total: 4_500, payments: [{ amount: 4_500, tendered: 4_500, change: 0 }] })
   for (const words of [bill!.no, 'เงินทอน0.00']) expect(dialog()).toContain(words)
   await press('Enter')
   await pass(20)
@@ -142,7 +142,14 @@ test('PAY-01/S2 PAY-01/S3 the change is there at once, too little says how much 
   expect([dialog().includes('เงินทอน55.00'), document.activeElement === money()]).toEqual([true, true])
   await press('Enter')
   await isSold()
-  expect([(await kept())[0]!.content.cash, dialog().includes('รับเงินสด100.00'), dialog().includes('เงินทอน55.00')]).toEqual([{ amount: 4_500, tendered: 10_000, change: 5_500 }, true, true])
+  expect([(await kept())[0]!.content.payments, dialog().includes('รับเงินสด100.00'), dialog().includes('เงินทอน55.00')]).toEqual([[{ method: 'cash', channel: 'เงินสด', amount: 4_500, reference: null, confirmedBy: null, tendered: 10_000, change: 5_500 }], true, true])
+})
+
+test('PAY-01/S3 the money of a bill of before, of one with more than cash, and of one that is damaged', () => {
+  const cash = { amount: 100, tendered: 500, change: 400 }
+  const paid = { ...cash, method: 'cash', channel: '', reference: null, confirmedBy: null }
+  const all = [{ cash }, { payments: [paid, { ...paid, method: 'card', tendered: null, change: null }] }, { payments: [paid, paid] }, {}, { payments: [{ ...paid, change: null }] }]
+  expect(all.map((content) => Object.values(moneyOf({ content } as unknown as KeptBill)))).toEqual([[500, 400], [500, 400], [1_000, 800], [null, null], [500, null]])
 })
 
 test('PAY-01/S4 a price that began since the press to pay is not taken at the old amount, and the page says what changed', async () => {
@@ -416,7 +423,7 @@ async function pressButton() {
   await click(button('ไปรับเงิน'))
   await pass(300)
 }
-test.each([['F4', () => press('F4')], ['the button', pressButton]] as const)('PAY-01/S14 %s pays for the quantity that stands in the field, and opens nothing when that is none', async (_, goPay) => {
+test.each([['F4', () => press('F4')], ['the button', pressButton]] as const)('PAY-01/S24 %s pays for the quantity that stands in the field, and opens nothing when that is none', async (_, goPay) => {
   const { kept, ready } = await selling()
   await ready()
   await scan(code)
@@ -432,7 +439,7 @@ test.each([['F4', () => press('F4')], ['the button', pressButton]] as const)('PA
   await isSold()
   expect((await kept()).map(({ content: { total: all, lines } }) => [all, lines[0]!.qty])).toEqual([[22_500, 5]])
 })
-test('PAY-01/S14 F4 over a price that nobody took yet says so there, and words left in the search stop nothing', async () => {
+test('PAY-01/S24 F4 over a price that nobody took yet says so there, and words left in the search stop nothing', async () => {
   const { ready } = await selling()
   await ready()
   await scan(code)

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
+import { UNKNOWN } from '@/ui/unknown'
 import { likelyAmounts, moneyOf, readTendered, type NoBill } from './pay-words'
 import type { ToPay } from './use-sale'
 import { afterStray } from './use-scans'
@@ -78,6 +79,8 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
 
 const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว', again: 'บิลนี้ขายไปแล้วก่อนหน้านี้', otherwise: 'ของในตะกร้ายังไม่ได้ขาย' }
 
+const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
+
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
 export function SoldDialog({ sold: { bill, how, isMore }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const isRested = useRested()
@@ -105,8 +108,8 @@ export function SoldDialog({ sold: { bill, how, isMore }, isRefused, onSeen, foc
           <dl className="grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right">
             <dt>เลขบิล</dt><dd className="font-semibold">{no}</dd>
             <dt>ยอด</dt><dd>{bahtOf(total)}</dd>
-            <dt>รับเงินสด</dt><dd>{bahtOf(tendered)}</dd>
-            <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{bahtOf(change)}</dd>
+            <dt>รับเงินสด</dt><dd>{knownBaht(tendered)}</dd>
+            <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{knownBaht(change)}</dd>
           </dl>
           {(how === 'otherwise' || isMore) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>

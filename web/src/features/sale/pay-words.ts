@@ -11,8 +11,12 @@ export function likelyAmounts(total: number) {
   return [...new Set(all)].filter((each) => each > total).toSorted((a, b) => a - b)
 }
 
-/** What the buyer gave for a bill that is kept, and got back. */
-export const moneyOf = ({ content: { cash: { tendered, change } } }: KeptBill) => ({ tendered, change })
+/** What the buyer gave in cash for a bill that is kept, and got back. Null: nobody can say, as what is kept here is damaged. */
+export function moneyOf({ content: { payments, cash } }: Pick<KeptBill, 'content'>) {
+  const all = cash ? [cash] : (payments ?? []).filter((each) => each.method === 'cash')
+  const sum = (of: 'tendered' | 'change') => (all.length ? all.reduce<number | null>((n, each) => { const its = each[of]; return n === null || typeof its !== 'number' ? null : n + its }, 0) : null)
+  return { tendered: sum('tendered'), change: sum('change') }
+}
 
 /** In satang. Nobody gives so much more than it costs. It is a code of a scanner that sends no Enter, or a digit too many. */
 const tooMuch = 1_000_000
