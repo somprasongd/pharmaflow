@@ -50,6 +50,7 @@ const (
 
 	PriceOnReceipt Right = "price-on-receipt"
 	ExceedDiscount Right = "exceed-discount-limit" // and set a price for one line
+	OverrideSafety Right = "override-safety-gate"  // allergies and the others for the patient
 	ViewSales      Right = "view-sales-report"
 
 	ReceiveGoods Right = "receive-goods"
@@ -84,7 +85,7 @@ func of(roles ...Role) []Role { return roles }
 var table = []line{
 	{"ขายสินค้าทั่วไป", []right{{Sell, "", of(Owner, Pharmacist, Assistant), 0}}},
 	{"ส่งมอบยาอันตราย/ควบคุมพิเศษ", []right{{Dispense, "", of(Pharmacist), Licensed}}},
-	{"ข้ามด่านความปลอดภัยและ ขย.", []right{{"override-safety-gate", "", of(Pharmacist), Licensed}}},
+	{"ข้ามด่านความปลอดภัยและ ขย.", []right{{OverrideSafety, "", of(Pharmacist), Licensed}}},
 	{"แก้ราคา/ส่วนลดเกินเพดาน", []right{{ExceedDiscount, "", of(Owner, Pharmacist), 0}}},
 	{"ข้ามวงเงินเครดิต", []right{{"exceed-credit-limit", "", of(Owner), 0}}},
 	{"คืนเงิน ยกเลิกบิล", []right{{Refund, "", of(Owner, Pharmacist), 0}}},

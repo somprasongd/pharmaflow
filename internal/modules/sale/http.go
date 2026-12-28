@@ -36,7 +36,7 @@ func (s *Service) receive(c fiber.Ctx) error {
 			_, _ = io.Copy(io.Discard, io.LimitReader(from, 16*mostBody))
 		}
 	}
-	out, err := s.Send(c.Context(), org.CallerOf(c.Context()).Actor, c.Query("event"), c.Query("series"), c.Query("seq"), SoldWith{c.Query("epoch"), c.Query("setAt")}, body)
+	out, err := s.Send(c.Context(), org.CallerOf(c.Context()).Actor, c.Query("event"), c.Query("series"), c.Query("seq"), SoldWith{c.Query("epoch"), c.Query("setAt")}, c.Query("clock"), body)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -30,7 +31,7 @@ const (
 var errNotKept = problem.New(problem.Conflict, "bill_not_kept", "เซิร์ฟเวอร์รับบิลนี้ไว้ไม่ได้ บิลยังอยู่ในเครื่องนี้เท่านั้น อย่าล้างข้อมูลของเครื่อง และแจ้งผู้ดูแลร้าน")
 
 // Sent is SentBill in openapi.yaml. It has no cost, no lot and nothing of a bill: the device may be locked. Checks leaves
-// out BelowCost, which would say something about costs.
+// out BelowCost, which would say something about costs, and what told leaves out.
 type Sent struct {
 	Result string `json:"result"`
 	Bill   *int64 `json:"billId"`
@@ -39,7 +40,8 @@ type Sent struct {
 
 // Send takes one bill of the device of who. Without an error the server has all that came. event and seq are as the device
 // wrote them, and so is series, or empty when it did not say one. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
-func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, with SoldWith, body []byte) (Sent, error) {
+// clock: when the device sends it, by its own clock. Empty: it does not say.
+func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, with SoldWith, clock string, body []byte) (Sent, error) {
 	if len(body) > mostBody {
 		return Sent{}, errNotKept
 	}
@@ -52,12 +54,15 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		said := []rune(*text(&series))
 		row.Series = new(string(said[:min(len(said), longestSeries)]))
 	}
+	at, isMoment := moment(time.RFC3339, clock)
+	isClockOther := clock != "" && (!isMoment || time.Since(at).Abs() > fastClock)
+	body = tidy(body)
 	b, why := understand(body)
 	if row.Event.Scan(event) != nil {
 		row.Event, why = pgtype.UUID{}, EventWrong
 	}
 	if why == "" || why == UnknownFields {
-		out, err := s.add(ctx, who, b, with, row, why, body)
+		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body)
 		_, isBusy := errors.AsType[*db.Unavailable](err)
 		if err == nil || isBusy || errors.Is(err, errNotKept) || ctx.Err() != nil {
 			return out, err
@@ -83,7 +88,7 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 }
 
 // add records a bill that could be read.
-func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, why string, body []byte) (out Sent, err error) {
+func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool, why string, body []byte) (out Sent, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = log.Caught(r)
@@ -99,7 +104,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 		if err != nil {
 			return err
 		}
-		out = Sent{"same", &did.ID, len(did.Checks)}
+		out = Sent{"same", &did.ID, did.told()}
 		switch hasOther := !did.isNew && !isSame(before.First, body, why); {
 		case did.IsOther || hasOther:
 			if out.Result, out.Checks = "other", 1; hasOther { // sale.sale_other has only what a Bill can hold
@@ -125,6 +130,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 			look(row.Series != nil && !isOfSeries(b.No, *row.Series), SeriesOther)
 			look(isReplaced, SeriesReplaced)
 			look(why != "", UnknownFields)
+			look(isClockOther, ClockOther)
 			if at := before.SoldAt.Time; !slices.Contains(did.Checks, Check{0, SoldAtWrong}) {
 				look(before.SoldBefore.Valid && at.Before(before.SoldBefore.Time.Add(-fastClock)) || before.SoldAfter.Valid && at.After(before.SoldAfter.Time.Add(fastClock)), SoldBackwards)
 				look(before.SoldInOther.Valid && at.Before(before.SoldInOther.Time.Add(-fastClock)), SoldBeforeOther)
@@ -172,8 +178,8 @@ func understand(body []byte) (b Bill, why string) {
 		Lines    []struct{ Picked []struct{} }
 		Payments []struct{}
 	}
-	_ = json.Unmarshal(body, &count) // what is wrong with it is wrong for a Bill too
-	parts, isShort := len(count.Lines)+len(count.Payments), true
+	_ = json.Unmarshal(body, &count)                             // what is wrong with it is wrong for a Bill too
+	parts, isShort := len(count.Lines)+len(count.Payments), true // tidy counted the approvals
 	for _, l := range count.Lines {
 		parts += len(l.Picked)
 	}
@@ -190,7 +196,12 @@ func understand(body []byte) (b Bill, why string) {
 			read[name] = nil
 		}
 	}
-	isAll, hasMore := compare(tree(body), read, &isShort)
+	said := tree(body)
+	if fields, isObject := said.(map[string]any); isObject { // tidy wrote them, and one may be long
+		delete(fields, "approvals")
+		delete(read, "approvals")
+	}
+	isAll, hasMore := compare(said, read, &isShort)
 	switch {
 	case !isAll:
 		return b, Unreadable
