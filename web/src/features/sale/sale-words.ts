@@ -63,9 +63,13 @@ export function readAmount(typed: string, as: Amount, ofBill = false): { n: numb
 }
 
 /** How much whoever sells gives alone. */
-export const ceilingWords = (ceiling: number | 'unlimited' | null | undefined) =>
-  (ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : typeof ceiling === 'number' ? `คุณลดเองได้ไม่เกิน ${ceiling / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน` : `${UNKNOWN}ว่าคุณลดเองได้เท่าไร ทุกส่วนลดจึงต้องมีคนยืนยันก่อนรับเงิน`)
-/** Why somebody else has to approve it. */
+export function ceilingWords(ceiling: number | 'unlimited' | null | undefined, blocks = false) {
+  const then = blocks ? 'ต้องมีคนยืนยันก่อนรับเงิน' : 'จะลงรายการให้เจ้าของดู ถ้าไม่มีคนยืนยัน'
+  return ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : typeof ceiling === 'number' ? `คุณลดเองได้ไม่เกิน ${ceiling / 100}% เกินนั้น${then}` : `${UNKNOWN}ว่าคุณลดเองได้เท่าไร ทุกส่วนลดจึง${then}`
+}
+/** Under a price or discount that is over that. */
+export const askWords = (isStopped: boolean) => (isStopped ? 'ต้องให้เจ้าของหรือเภสัชกรยืนยันก่อนรับเงิน' : 'ขายต่อได้ จะลงรายการให้เจ้าของดู')
+/** Why it is for somebody else to approve. */
 export const overWords = (ceiling: number | 'unlimited' | null | undefined) => (ceiling === null || ceiling === undefined ? `${UNKNOWN}ว่าคุณลดเองได้เท่าไร` : 'เกินที่คุณลดเองได้')
 
 const whoOpens = (topic: string) => `เจ้าของเปิด "${topic}" ได้ที่ ตั้งค่า > ร้าน เครื่อง และระบบ > เรื่องที่ยังไม่มีคนยืนยัน`

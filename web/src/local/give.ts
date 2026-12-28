@@ -1,6 +1,6 @@
 import { priceBill, type BillLine, type Finding, type NoDiscount } from '@pharmaflow/rules'
 import type { Role } from '@/api/api.gen.schemas'
-import { approversOf, waiting } from './approve'
+import { approversOf, openOf, waiting } from './approve'
 import { refuse, setBillDiscount, setPrice, type Around, type BillDiscount, type Cart, type Did, type LineDiscount, type Refusal } from './cart'
 import { checkCart, rightToPrice, type CheckedCart } from './cart-check'
 
@@ -24,18 +24,18 @@ export function givePrice(cart: Cart, around: Around, key: number, how: LineDisc
   return refuse(cart, rightToPrice(around.person.id, around) === null ? 'right_unknown' : 'no_right')
 }
 
-/** Whether this line waits for somebody who may approve what was given there, or its part of the discount of the bill. */
+/** Whether somebody may approve what was given on this line, or its part of the discount of the bill. */
 export const asksFor = (stops: readonly Finding[], line: number) => waiting(stops, 15).some(({ lines }) => lines.includes(line))
 
-/** Whether the discounts together wait for that. A line without a normal price does whatever the bill gives. */
+/** Whether that is so of the discounts together. A line without a normal price does whatever the bill gives. */
 export const asksForBill = (stops: readonly Finding[]) => waiting(stops, 15).some(({ because }) => because !== 'normal_unknown')
 
-/** after: the bill as it would be. approvers: who can approve this then, by what this device knows. null: nobody has to. */
-export type Tried = { refused: Refusal } | { refused: null; after: CheckedCart; approvers: number[] | null }
+/** after: the bill as it would be. approvers: who can approve this then, by what this device knows. null: it is not over what the seller may give. isStopped: nobody pays before that. */
+export type Tried = { refused: Refusal } | { refused: null; after: CheckedCart; approvers: number[] | null; isStopped: boolean }
 function tried(did: Did, around: Around, asks: (stops: readonly Finding[]) => boolean): Tried {
   if (did.refused) return { refused: did.refused }
   const after = checkCart(did.cart, around)
-  return { refused: null, after, approvers: asks(after.stops) ? approversOf(did.cart, around, after).filter(({ confirms }) => asks(confirms)).map(({ staffId }) => staffId) : null }
+  return { refused: null, after, isStopped: asks(after.stops), approvers: asks(openOf(after)) ? approversOf(did.cart, around, after).filter(({ confirms }) => asks(confirms)).map(({ staffId }) => staffId) : null }
 }
 export const tryPrice = (cart: Cart, around: Around, key: number, how: LineDiscount) =>
   tried(givePrice(cart, around, key, how), around, (stops) => asksFor(stops, cart.lines.findIndex((l) => l.key === key)))

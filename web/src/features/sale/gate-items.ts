@@ -1,6 +1,7 @@
 import type { BillLine, Finding, PricedLine, ProductToSell, SaleFacts, TakenLots } from '@pharmaflow/rules'
 import { isObject, isWhole, unitOf, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
+import { openOf } from '@/local/approve'
 import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
@@ -17,15 +18,17 @@ const fromTo = (title: string, from: string, to: string): Item => ({ group: 'cha
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
 /** override 0: an amount off that takes all of the line (overrideOf in cart.ts). A lower price of what has no price at all: the normal price is no way on. */
 const causeOf = (line: BillLine, override: number | null): Cause => (line.normal.totalSatang !== null && override === 0 ? 'off_too_large' : line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
-/** Never what somebody answered: others see this screen too. An ingredient is named only when the bill alone says it. */
+/** Never what somebody answered, as others see this screen too, but for an allergy in words: nobody else can tell what it is (saidIn). An ingredient is named only when the bill alone says it. */
 const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof typeof gapWords)[]).flatMap((why) => {
   const its = gaps.filter((g) => g.why === why)
   return its.length ? [`${gapWords[why]}: ${its.map(({ topic }) => topicsAsked[topic]).join(' · ')}`] : []
 })
+/** Of an allergy that matches nothing (docs/adr/0040-block-warn-or-review-later.md). */
+const saidIn = ({ said = [] }: Finding) => [...said.filter((words) => words !== null).map((words) => `ลูกค้าบอกว่า: ${words}`), ...(said.includes(null) ? ['มีคำตอบที่เครื่องนี้ไม่รู้จักหรืออ่านไม่ได้ ถามชื่อยาที่แพ้อีกครั้ง'] : [])]
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
+export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
   const unitName = (productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
   const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
@@ -36,7 +39,7 @@ export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stop
     const lacks = isShort ? missing(taken, i) : 0
     return `${productName(line.productId)} ${line.quantity.toLocaleString('en-US')} ${unitName(line.productId, line.unitId)}${lacks ? ` · ขาด ${lacks.toLocaleString('en-US')} ${smallest(line.productId)}` : ''}`
   }
-  const isStop = (f: Finding) => stops.some((s) => JSON.stringify(s) === JSON.stringify(f))
+  const isOpen = (f: Finding) => openOf({ stops, listed }).some((s) => JSON.stringify(s) === JSON.stringify(f))
   // Gates without rules yet that are about the same lines are said together, or nobody would read the others.
   const unbuilt = findings.filter(isUnbuilt)
   const sorts = [...new Set(unbuilt.map(together))].map((sort) => unbuilt.filter((f) => together(f) === sort))
@@ -54,7 +57,7 @@ export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stop
   const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more }): Item => {
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    return { ...wordsOf(f, isStop(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length }
+    return { ...wordsOf(f, isOpen(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
