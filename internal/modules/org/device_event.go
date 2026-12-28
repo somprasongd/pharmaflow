@@ -298,3 +298,19 @@ func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string
 	}
 	return OfflineScreen{e.Event, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.InPause}, err == nil, err
 }
+
+// Spans are stretches of what devices numbered in order, as lists of one length: in a series, from a number to another. Until 0: to the last one.
+type Spans struct {
+	Devices, Seqs, Untils []int64
+	Series                []string // empty: the device had none
+}
+
+// EventNumbers are the numbers that went to an unlock or a lock, each with the place of its stretch, from 1. They are for who looks for
+// numbers of which nothing came, and tell nothing of what happened.
+func EventNumbers(ctx context.Context, r db.Reader, in Spans) (places []int32, seqs []int64, err error) {
+	rows, err := orgdb.New(r).EventNumbers(ctx, orgdb.EventNumbersParams{Devices: in.Devices, Series: in.Series, Seqs: in.Seqs, Untils: in.Untils})
+	for _, row := range rows {
+		places, seqs = append(places, row.At), append(seqs, row.N)
+	}
+	return places, seqs, err
+}

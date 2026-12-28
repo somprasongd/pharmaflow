@@ -27,10 +27,16 @@ func ofShift(n, seq int, kind, more string) string {
 
 func fromSeries(series, text string) string { return strings.Replace(text, `"A"`, `"`+series+`"`, 1) }
 
+// shiftPage is what who may not see the cash gets.
 func (s shop) shiftPage(t *testing.T, p saleapi.ListShiftsParams) (out saleapi.ShiftPage) {
 	t.Helper()
+	return s.shiftsFor(t, false, p)
+}
+
+func (s shop) shiftsFor(t *testing.T, seesCash bool, p saleapi.ListShiftsParams) (out saleapi.ShiftPage) {
+	t.Helper()
 	if err := dbtest.Within(t, "a page of shifts", func(ctx context.Context) (err error) {
-		out, err = s.shifts(ctx, till, october, p)
+		out, err = s.shifts(ctx, till, seesCash, october, p)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -66,7 +72,7 @@ func TestShifts(t *testing.T) {
 		equal(t, "PAY-03/S14 closed or not", s.shiftsNow(t, one), want)
 	}
 	for _, p := range []saleapi.ListShiftsParams{{From: new("x")}, {Page: new("x")}} {
-		if _, err := s.shifts(t.Context(), till, october, p); !isProblem(err, "") {
+		if _, err := s.shifts(t.Context(), till, false, october, p); !isProblem(err, "") {
 			t.Errorf("PAY-03/S14 %s: %v", body(p), err)
 		}
 	}
@@ -128,12 +134,14 @@ func TestWhatIsOddAboutAShift(t *testing.T) {
 		{"PAY-03/S17", []string{open(1, 1), close(1, 2), out(1, 3)}, "10:01 1 2 after_close"},
 		{"PAY-03/S17 before it was opened", []string{out(1, 1), open(1, 2), close(1, 3)}, "10:02 1 3 before_open"},
 		{"PAY-03/S17 closed twice", []string{open(1, 1), close(1, 2), close(1, 3)}, "10:01 1 2 closed_again+after_close"},
-		{"PAY-03/S17 opened again", []string{open(1, 1), close(1, 2), open(1, 3)}, "10:01 1 2 opened_again+after_close"},
-		{"PAY-03/S17 opened and closed again in a series that the device never got", []string{open(1, 1), close(1, 2), fromSeries("0", open(1, 3)), fromSeries("0", close(1, 4))}, "10:01 1 2 opened_again+closed_again"},
+		{"PAY-03/S17 opened again", []string{open(1, 1), close(1, 2), open(1, 3)}, "10:03 1 2 opened_again+after_close"},
+		{"PAY-03/S17 opened and closed again in a series that the device never got", []string{open(1, 1), close(1, 2), fromSeries("0", open(1, 3)), fromSeries("0", close(1, 4))}, "10:03 1 2 opened_again+closed_again"},
 		{"PAY-03/S17 closed again in a third series", []string{open(1, 1), fromSeries("A2", close(1, 2)), fromSeries("0", close(1, 3))}, "10:01 1 2 closed_again"},
 		{"PAY-03/S17 money in another series than the close", []string{open(1, 1), close(1, 2), fromSeries("A2", out(1, 3))}, "10:01 1 2 order_unknown"},
 		{"PAY-03/S14 one event with an old clock", []string{open(1, 1), old(out(1, 2)), close(1, 3)}, "10:01 1 3 staff_not_here"},
 		{"PAY-03/S14 one event with an old clock, and nobody opened it", []string{close(1, 1), old(out(1, 2))}, "10:01 null 1 not_opened+staff_not_here+after_close"},
+		{"PAY-03/S14 opened again with an old clock", []string{old(open(1, 1)), open(1, 2), close(1, 3)}, "10:02 1 3 opened_again+staff_not_here"},
+		{"PAY-03/S14 opened again with a clock that is years ahead", []string{open(1, 1), strings.Replace(open(1, 2), "2026-08-01", "2399-08-01", 1), close(1, 3)}, "10:01 1 3 opened_again+time_wrong"},
 		{"PAY-03/S18 closed in another series", []string{open(1, 1), fromSeries("B", close(1, 2)), fromSeries("B", open(2, 3))}, "10:03 1 null, 10:01 1 2"},
 		{"PAY-03/S18 left open in another series", []string{open(1, 1), fromSeries("B", open(2, 2)), fromSeries("B", close(2, 3))}, "10:02 1 3 overlap, 10:01 1 null overlap"},
 	} {
