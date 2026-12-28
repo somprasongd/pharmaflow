@@ -17,6 +17,8 @@ import { GiveCode, OwnerDialog, OwnPin } from './owner-dialog'
 export type Leaving = 'sent' | 'left' | 'refused' | 'lost'
 
 type WhoProps = {
+  /** Somebody is about to enter their PIN. */
+  onChoose?: () => void
   /** Somebody unlocked it, or the device left the shop. unlocked: who did. */
   onChange: (unlocked?: number) => Promise<void>
   /** Somebody leaves the shop account. sent: it is sent once this is done. left and lost come before onChange. */
@@ -30,7 +32,7 @@ type WhoProps = {
 }
 
 /** The locked screen. */
-export function Who({ onChange, onLeaving, onLost, isPinLost, own }: WhoProps) {
+export function Who({ onChoose, onChange, onLeaving, onLost, isPinLost, own }: WhoProps) {
   // The server may be in the shop, so it also answers when the browser says that there is no internet.
   const { data: answer, isPending, refetch } = useGetLockScreen({ query: { retry: false, networkMode: 'always', enabled: !own?.isAway } })
   const [person, setPerson] = useState<PersonToUnlock>()
@@ -55,7 +57,7 @@ export function Who({ onChange, onLeaving, onLost, isPinLost, own }: WhoProps) {
       <ul className="grid grid-cols-2 gap-2">
         {people?.map((each) => (
           <li key={each.id} className="flex">
-            <button type="button" onClick={() => setPerson(each)} className="flex min-h-control-lg min-w-0 flex-1 flex-col items-center gap-2 rounded-md border border-input bg-card p-3 text-center font-display font-semibold transition-colors hover:bg-secondary hover:text-secondary-foreground"><Avatar name={each.name} /><span className="max-w-full wrap-anywhere">{each.name}</span></button>
+            <button type="button" onClick={() => { onChoose?.(); setPerson(each) }} className="flex min-h-control-lg min-w-0 flex-1 flex-col items-center gap-2 rounded-md border border-input bg-card p-3 text-center font-display font-semibold transition-colors hover:bg-secondary hover:text-secondary-foreground"><Avatar name={each.name} /><span className="max-w-full wrap-anywhere">{each.name}</span></button>
           </li>
         ))}
       </ul>

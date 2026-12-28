@@ -89,8 +89,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   const sending = useRef<Promise<void>>(undefined)
   /** A lock that this device has to note, unless the server takes it. */
   const isToNote = useRef(false)
-  /** The server was away since it said that this person is here. */
-  const wasAway = useRef(false)
+  /** A PIN that the server looks at while its person sells. A lock that comes before its answer would lock nothing. */
+  const pinning = useRef<Promise<unknown>>(undefined)
   /** This tab has a lock to send, also when the browser keeps nothing. */
   const isMine = useRef(false)
   /** The newest thing that the server said, in words that leave no doubt. */
@@ -119,22 +119,14 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     }
     if (to.at === 'open') wear(to.me)
     if (to.at === 'sign-in' && isHeld.current) return
-    const [isAway, was] = [to.at === 'no-answer', latest.current]
-    if (to.at === 'open') wasAway.current = false
-    else if (was.at === 'open' && !was.isOwn && isAway) wasAway.current = true
-    else if (was.at === 'open' && !was.isOwn && to.at === 'who' && wasAway.current) {
-      // It locked by itself, as it did not hear that somebody works here. They go on as if they had unlocked without it.
-      const its = await store.now(was.me.id)
-      if (mine !== asked.current) return
-      if (its.is === 'open') return change((now) => (now.at === 'open' ? { ...now, me: { ...now.me, ...its.person }, isOwn: true, isAway } : now))
-    }
+    const isAway = to.at === 'no-answer'
     change((now) => {
       const isStaying = now.at === 'open' && now.isOwn ? isAway || to.at === 'who' || !!read(owed) || isMine.current || (to.at === 'sign-in' && !to.isOurs)
         : isLocking(now) || (isAway && !needed && now.at !== 'asking')
       const next = isStaying ? now : go(now, to)
       return !next.isAway === !isAway ? next : { ...next, isAway }
     })
-  }, [change, store])
+  }, [change])
   const askAgain = useCallback(() => ask(true), [ask])
   const hold = useCallback((on: boolean) => {
     isHeld.current = on
@@ -153,6 +145,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
 
   /** The server ends an unlock only when a request reaches it, so the page always sends this when it locks. */
   const sendLock = useCallback(() => (sending.current ??= (async () => {
+    await pinning.current
     const status = await lockDevice({}, inTime()).then((answer) => answer.status, () => 0)
     sending.current = undefined
     // 401: it was locked or signed out already. The list of names finds out which.
@@ -176,7 +169,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   }, [sendLock])
   const startLock = useCallback((isPinLost?: boolean) => {
     const { current: was } = latest
-    isToNote.current = was.at === 'open'
+    if (was.at === 'open') isToNote.current = true // one from before may still wait for the server
     // The server never knew of this one.
     if (was.at === 'open' && was.isOwn) void note()
     // While it is away there is nothing to wait for.
@@ -184,6 +177,14 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     owe()
   }, [change, note, owe])
   const lock = () => startLock()
+  /** The server has somebody, or may, who is not to get the screen. */
+  function keepLocked() {
+    if (latest.current.at === 'open' && !latest.current.isOwn) return startLock()
+    change((now) => (now.at === 'who' || now.at === 'no-answer' ? go(now, { at: 'lock-failed' }) : now))
+    owe()
+  }
+  /** The page was loaded without the server, which may still have whoever was here. From now on the screen is of who was chosen. */
+  const onChoose = () => { if (latest.current.at === 'no-answer') keepLocked() }
 
   /** This device looks at the PIN by itself. */
   const unlock = useCallback(async (staffId: number, pin: string) => {
@@ -198,16 +199,6 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     owe()
     return tried
   }, [change, note, owe, store])
-  /** With the server, for whoever is here already. A lock that it does not know of goes first, or it would end this. */
-  async function onPin(staffId: number, pin: string) {
-    if (read(owed) || isMine.current) await sendLock()
-    if (read(owed) || isMine.current) return { status: 503, data: undefined }
-    const answer = await unlockDevice({ staffId, pin }, inTime()).catch(() => undefined)
-    if (!answer || answer.status >= 500) owe() // it may have unlocked, and then a page that is loaded again would open without a PIN
-    else if (answer.status < 300) await onChange(staffId)
-    return answer ?? { status: 503, data: undefined }
-  }
-
   /** The server may have unlocked for a PIN whose answer never came. */
   const onLost = useCallback(async (staff: number) => {
     write(unsure, `${staff}`, 'sessionStorage')
@@ -220,6 +211,21 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     write(unsure, null, 'sessionStorage')
     change((now) => (isLocking(now) ? now : go(now, to, true)))
   }, [startLock, change])
+
+  /** With the server, for whoever is here already. A lock that it does not know of goes first, or it would end this. */
+  async function onPin(staffId: number, pin: string) {
+    if (read(owed) || isMine.current) await sendLock()
+    const isHere = () => latest.current.at === 'open' && !!latest.current.isOwn && latest.current.me.id === staffId
+    if (read(owed) || isMine.current || !isHere()) return { status: 503, data: undefined }
+    const asking = pinning.current = unlockDevice({ staffId, pin }, inTime()).catch(() => undefined)
+    const answer = await asking
+    pinning.current = undefined
+    // It was locked meanwhile, here or in another tab.
+    if (!isHere()) { if (!answer || answer.status < 300 || answer.status >= 500) keepLocked() }
+    else if (!answer || answer.status >= 500) owe() // it may have unlocked, and then a page that is loaded again would open without a PIN
+    else if (answer.status < 300) await onChange(staffId)
+    return answer ?? { status: 503, data: undefined }
+  }
 
   function onChange(unlocked?: number) {
     setTold(undefined)
@@ -384,8 +390,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
       )
       case 'who': case 'lock-failed': case 'no-answer': return (
         <Locked
-          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChange={onChange} onLeaving={onLeaving} onLost={onLost}
-          covered={state.at === 'who' ? undefined : state.at === 'lock-failed' ? { title: 'ยังล็อกไม่สำเร็จ', action: 'ลองล็อกอีกครั้ง', onAction: lock, text: 'บังจอไว้แล้ว แต่ติดต่อเซิร์ฟเวอร์ให้ล็อกยังไม่ได้ โปรแกรมจะส่งซ้ำเองจนสำเร็จ แล้วจึงเลือกคนได้' }
+          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChoose={onChoose} onChange={onChange} onLeaving={onLeaving} onLost={onLost}
+          covered={state.at === 'who' ? (isAway ? { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => void ask(false), text: 'จอล็อกอยู่ และยังไม่มีใครใช้เครื่องนี้ได้ โปรแกรมจะลองใหม่เอง' } : undefined) : state.at === 'lock-failed' ? { title: 'ยังล็อกไม่สำเร็จ', action: 'ลองล็อกอีกครั้ง', onAction: lock, text: 'บังจอไว้แล้ว แต่ติดต่อเซิร์ฟเวอร์ให้ล็อกยังไม่ได้ โปรแกรมจะส่งซ้ำเองจนสำเร็จ แล้วจึงเลือกคนได้' }
             : { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => { change((now) => go(now, { at: 'asking' })); void askAgain() }, text: 'จึงไม่รู้ว่าใครใช้เครื่องนี้อยู่ และยังขายหรือดูข้อมูลไม่ได้ หน้านี้ไม่ได้แปลว่าถูกออกจากระบบ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่ แล้วกดลองใหม่' }}
         />
       )

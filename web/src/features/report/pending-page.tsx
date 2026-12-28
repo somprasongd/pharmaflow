@@ -18,22 +18,23 @@ async function load(signal: AbortSignal): Promise<PendingWork[]> {
   return answer.data
 }
 
-/** What waits for this person. The server is asked again with every other page and when somebody comes back to the window, never by the clock. */
-export function usePending(path: string) {
-  const pending = useQuery({ queryKey: getListPendingQueryKey(), queryFn: ({ signal }) => load(signal), retry: false, networkMode: 'always' })
+/** What waits for this person. The server is asked again with every other page and when somebody comes back to the window, never by the clock. isOff: it does not know who is here. */
+export function usePending(path: string, isOff = false) {
+  const pending = useQuery({ queryKey: getListPendingQueryKey(), queryFn: ({ signal }) => load(signal), retry: false, networkMode: 'always', enabled: !isOff })
   const { refetch } = pending
   const askedOn = useRef(path)
   useEffect(() => {
     if (askedOn.current === path) return
     askedOn.current = path
-    void refetch()
-  }, [path, refetch])
+    if (!isOff) void refetch()
+  }, [path, isOff, refetch])
   // Of two windows side by side both are seen all the time, and useQuery hears only of one that was hidden.
   useEffect(() => {
+    if (isOff) return
     const onFocus = () => { void refetch({ cancelRefetch: false }) }
     addEventListener('focus', onFocus)
     return () => removeEventListener('focus', onFocus)
-  }, [refetch])
+  }, [isOff, refetch])
   return pending
 }
 

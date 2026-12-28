@@ -67,12 +67,12 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   const groups = menuFor(rights)
   const closed = pageAt(path)
   const page = closed && mayOpen(rights, closed) ? closed : undefined
-  const pending = usePending(path)
   /** This device let them in by itself, so no request of a page would be theirs. */
   const isOwn = !!server?.onPin
+  const pending = usePending(path, isOwn)
   const maySend = !isOwn && (rights.has('receive-goods') || rights.has('count-stock'))
   // While it is asked again after nothing but failures, nobody knows either.
-  const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
+  const isUnknown = isOwn || !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
