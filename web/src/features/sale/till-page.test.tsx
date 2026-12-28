@@ -445,7 +445,7 @@ test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old
     server.says.mockImplementation(says)
     await pass(every)
     await shows(() => expect(titles()).toBe('เน็ตหลุด ขายต่อได้'))
-    expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · ติดต่อเซิร์ฟเวอร์ไม่ได้มา ไม่ถึง 1 นาที .*ข้อมูลขายล่าสุด/)
+    expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · ข้อมูลขายล่าสุด .* · ติดต่อเซิร์ฟเวอร์ไม่ได้มา ไม่ถึง 1 นาที/)
     expect([text().split('ติดต่อเซิร์ฟเวอร์ไม่ได้มา').length, text().includes('ไม่ใช่เน็ตหลุด'), canSell()]).toEqual([2, false, true])
     server.says.mockImplementation(async () => said())
     await pass(every)
