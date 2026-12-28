@@ -1,0 +1,197 @@
+package sale
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const queueClosed = "bill_queue.closed"
+
+// Sentences say in Thai what each action in the audit log means, for the page that shows it.
+var Sentences = map[string]string{queueClosed: "ปิดรายการในคิวตรวจบิล"}
+
+var (
+	errOwnBillsOnly = problem.New(problem.Forbidden, "own_bills_only", "คุณดูได้เฉพาะบิลที่ตัวเองขาย จึงปิดรายการไม่ได้ ให้คนที่ดูได้ทุกบิลปิดแทน")
+	errOwnBill      = problem.New(problem.Forbidden, "own_bill", "คุณเป็นคนขาย คนให้ส่วนลด หรือคนแก้ราคาของบิลนี้ ให้คนอื่นที่มีสิทธิ์ปิดรายการแทน")
+	errNoEntry      = problem.New(problem.NotFound, "not_found", "ไม่พบรายการนี้ในคิวตรวจ")
+	errEntryChanged = problem.New(problem.Conflict, "entry_changed", "รายการนี้มีของเพิ่มหลังจากที่คุณเปิดดู จึงยังไม่ได้ปิด โหลดคิวใหม่แล้วดูอีกครั้ง")
+)
+
+// seen is an entry with all that was in it when somebody saw it.
+type seen struct {
+	entry        string
+	bill, things int64
+}
+
+var refs = regexp.MustCompile(`^([0-9a-f-]{1,36})\.([0-9]{1,18})\.([0-9]{1,18})$`)
+
+func (s seen) String() string { return fmt.Sprintf("%s.%d.%d", s.entry, s.bill, s.things) }
+
+func readRef(ref string) (s seen, ok bool) {
+	part := refs.FindStringSubmatch(ref)
+	if part == nil {
+		return s, false
+	}
+	s.entry = part[1]
+	s.bill, _ = strconv.ParseInt(part[2], 10, 64) // the pattern lets through only what fits
+	s.things, _ = strconv.ParseInt(part[3], 10, 64)
+	return s, true
+}
+
+// hiddenFrom is the reasons that somebody may not know of.
+func hiddenFrom(seesCosts bool) []string {
+	if seesCosts {
+		return []string{}
+	}
+	return []string{BelowCost}
+}
+
+// closing is one of sale.queue_closing. Its reason may say something about costs, so it goes to nobody.
+type closing struct {
+	saledb.QueueClosingsRow
+	name *string // of who closed it
+}
+
+func (c *closing) answer() *saleapi.BillQueueClosing {
+	if c == nil {
+		return nil
+	}
+	return &saleapi.BillQueueClosing{At: c.CreatedAt.Time, By: c.name, IsByParty: c.IsByParty}
+}
+
+func readClosings(ctx context.Context, r db.Reader, ids ...int64) (map[int64]*closing, error) {
+	rows, err := saledb.New(r).QueueClosings(ctx, saledb.QueueClosingsParams{Shop: r.Actor().Shop, Closings: ids})
+	if err != nil {
+		return nil, err
+	}
+	people := []int64{}
+	for _, row := range rows {
+		people = append(people, row.CreatedBy)
+	}
+	names, err := org.NamesHere(ctx, r, people)
+	all := map[int64]*closing{}
+	for _, row := range rows {
+		one := &closing{QueueClosingsRow: row}
+		if name, isKnown := names[row.CreatedBy]; isKnown {
+			one.name = &name
+		}
+		all[row.ID] = one
+	}
+	return all, err
+}
+
+// mayClose: whether me, who has the right, may close what waits about a bill of these parties (docs/design/06-offline-printing.md
+// section 2). isParty: only because nobody else could. onlyCosts: nothing else waits, so it has to be somebody who may see costs.
+func mayClose(everyone map[int64]org.Caller, me int64, parties []int64, onlyCosts bool) (may, isParty bool) {
+	if !slices.Contains(parties, me) {
+		return true, false
+	}
+	for id, one := range everyone {
+		if !slices.Contains(parties, id) && one.May(org.Refund) && !one.OwnBillsOnly && (!onlyCosts || one.May(org.ViewCost)) {
+			return false, false
+		}
+	}
+	return true, true
+}
+
+func (h handlers) CloseBillQueueEntry(ctx context.Context, r saleapi.CloseBillQueueEntryRequestObject) (saleapi.CloseBillQueueEntryResponseObject, error) {
+	out, err := h.s.closeEntry(ctx, org.CallerOf(ctx).Actor, r.Body.Ref, r.Body.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return saleapi.CloseBillQueueEntry200JSONResponse(*out), nil
+}
+
+// closeEntry closes what was in an entry when ref was given. What who may not see stays open, and no answer tells that it is there.
+// Locks: the caller, and then the entry. Whoever sends a bill waits for neither: what comes meanwhile is not among what is closed.
+func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed string) (out *saleapi.BillQueueClosing, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.Refund); err != nil {
+			return err
+		}
+		everyone, err := org.Everyone(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if everyone[who.Staff].OwnBillsOnly {
+			return errOwnBillsOnly
+		}
+		reason, ok := org.Detail(&typed, 200)
+		if !ok || reason == nil {
+			return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่ปิดรายการ ไม่เกิน 200 ตัวอักษร"})
+		}
+		saw, ok := readRef(ref)
+		if !ok {
+			return problem.Wrong(problem.Field{Name: "ref", Message: "ไม่รู้ว่าเป็นรายการใด โหลดคิวใหม่แล้วลองอีกครั้ง"})
+		}
+		q := saledb.New(tx)
+		if err := q.LockEntry(ctx, saledb.LockEntryParams{Shop: who.Shop, Entry: saw.entry}); err != nil {
+			return err
+		}
+		things, err := q.EntryThings(ctx, saledb.EntryThingsParams{Shop: who.Shop, Entry: saw.entry, Hidden: hiddenFrom(everyone[who.Staff].May(org.ViewCost))})
+		if err != nil {
+			return err
+		} else if len(things) == 0 {
+			return errNoEntry
+		}
+		now, last, onlyCosts, open := seen{saw.entry, things[0].Bill, int64(len(things))}, int64(0), true, saledb.AddClosedParams{}
+		for _, one := range things {
+			if last = max(last, one.Closing); one.Closing == 0 {
+				open.Checks, open.Others, open.Sents = append(open.Checks, one.CheckID), append(open.Others, one.OtherID), append(open.Sents, one.SentID)
+				onlyCosts = onlyCosts && one.Why == BelowCost
+			}
+		}
+		if len(open.Checks) == 0 {
+			was, err := readClosings(ctx, tx, last)
+			if err != nil {
+				return err
+			}
+			if one := was[last]; one.CreatedBy != who.Staff || one.Reason != *reason || now != saw {
+				by := "คนอื่น"
+				if one.name != nil {
+					by = *one.name
+				}
+				return problem.New(problem.Conflict, "entry_closed", "รายการนี้ถูกปิดไปแล้วโดย "+by)
+			}
+			out = was[last].answer()
+			return nil
+		}
+		if now != saw {
+			return errEntryChanged
+		}
+		parties, err := q.PartiesOf(ctx, saledb.PartiesOfParams{Shop: who.Shop, Bill: now.bill})
+		if err != nil {
+			return err
+		}
+		may, isParty := mayClose(everyone, who.Staff, slices.Concat(parties...), onlyCosts)
+		if !may {
+			return errOwnBill
+		}
+		if err := audit.Do(ctx, tx, queueClosed, ""); err != nil { // the closing has the reason
+			return err
+		}
+		if open.Closing, err = q.AddClosing(ctx, saledb.AddClosingParams{Entry: saw.entry, Reason: *reason, IsByParty: isParty}); err != nil {
+			return err
+		}
+		if err := q.AddClosed(ctx, open); err != nil {
+			return err
+		}
+		is, err := readClosings(ctx, tx, open.Closing)
+		if err != nil {
+			return err
+		}
+		out = is[open.Closing].answer()
+		return nil
+	})
+	return out, err
+}

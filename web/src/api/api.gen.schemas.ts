@@ -358,6 +358,14 @@ export interface BillSeries {
   isLast: boolean;
 }
 
+export interface BillQueueClosing {
+  at: string;
+  /** @nullable */
+  by: string | null;
+  /** Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it */
+  isByParty: boolean;
+}
+
 export interface BillQueueReason {
   /** From 1. Not there: it is about the whole bill */
   line?: number;
@@ -425,8 +433,10 @@ export interface BillQueueKept {
 export interface BillQueueEntry {
   /** Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself */
   ref: string;
-  /** When the first of it came. The entries are in this order */
+  /** When the first of it came that nobody closed. The entries are in this order */
   since: string;
+  /** What was here before was closed, and this is new. Null: never. The reasons of who closed it are not told */
+  lastClosing: BillQueueClosing | null;
   /**
      * Null: nothing was recorded, and nothing left the stock
      * @nullable
@@ -480,6 +490,13 @@ export interface BillQueuePage {
   entries: BillQueueEntry[];
   /** The page after this one. Not there: this was the last. It means nothing by itself */
   next?: string;
+}
+
+export interface BillQueueClose {
+  /** That of the entry as this person saw it */
+  ref: string;
+  /** Up to 200 characters */
+  reason: string;
 }
 
 /**

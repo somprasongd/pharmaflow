@@ -138,6 +138,24 @@ type BarcodeInSet struct {
 	IsConfirmed bool   `json:"isConfirmed"`
 }
 
+// BillQueueClose defines model for BillQueueClose.
+type BillQueueClose struct {
+	// Reason Up to 200 characters
+	Reason string `json:"reason"`
+
+	// Ref That of the entry as this person saw it
+	Ref string `json:"ref"`
+}
+
+// BillQueueClosing defines model for BillQueueClosing.
+type BillQueueClosing struct {
+	At time.Time `json:"at"`
+	By *string   `json:"by"`
+
+	// IsByParty Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it
+	IsByParty bool `json:"isByParty"`
+}
+
 // BillQueueEntry Null is not known. Without a bill, what it says of one is from the newest in kept
 type BillQueueEntry struct {
 	// BillId Null: nothing was recorded, and nothing left the stock
@@ -147,6 +165,9 @@ type BillQueueEntry struct {
 
 	// Kept What came and is not the bill, the newest first
 	Kept []BillQueueKept `json:"kept"`
+
+	// LastClosing What was here before was closed, and this is new. Null: never. The reasons of who closed it are not told
+	LastClosing *BillQueueClosing `json:"lastClosing"`
 
 	// Lines Only those that a reason here is about
 	Lines []BillQueueLine `json:"lines"`
@@ -173,7 +194,7 @@ type BillQueueEntry struct {
 	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
 	ServerTotalSatang *int64 `json:"serverTotalSatang"`
 
-	// Since When the first of it came. The entries are in this order
+	// Since When the first of it came that nobody closed. The entries are in this order
 	Since time.Time `json:"since"`
 
 	// SoldAt By the clock of the device
@@ -572,6 +593,9 @@ type GetDrugSetParams struct {
 	Have *string `form:"have,omitempty" json:"have,omitempty"`
 }
 
+// CloseBillQueueEntryJSONRequestBody defines body for CloseBillQueueEntry for application/json ContentType.
+type CloseBillQueueEntryJSONRequestBody = BillQueueClose
+
 // GetBillSeriesJSONRequestBody defines body for GetBillSeries for application/json ContentType.
 type GetBillSeriesJSONRequestBody = BillSeriesAsked
 
@@ -583,6 +607,9 @@ type ServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
 	// (GET /api/bill-queue)
 	ListBillQueue(c fiber.Ctx, params ListBillQueueParams) error
+	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
+	// (POST /api/bill-queue/close)
+	CloseBillQueueEntry(c fiber.Ctx) error
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
@@ -630,6 +657,24 @@ func (siw *ServerInterfaceWrapper) ListBillQueue(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListBillQueue(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// CloseBillQueueEntry operation middleware
+func (siw *ServerInterfaceWrapper) CloseBillQueueEntry(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.CloseBillQueueEntry(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -759,6 +804,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
+	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
+
 	router.Post(options.BaseURL+"/api/bill-series", wrapper.GetBillSeries)
 
 	router.Get(options.BaseURL+"/api/sale-set", wrapper.GetSaleSet)
@@ -794,6 +841,35 @@ type ListBillQueuedefaultJSONResponse struct {
 }
 
 func (response ListBillQueuedefaultJSONResponse) VisitListBillQueueResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type CloseBillQueueEntryRequestObject struct {
+	Body *CloseBillQueueEntryJSONRequestBody
+}
+
+type CloseBillQueueEntryResponseObject interface {
+	VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error
+}
+
+type CloseBillQueueEntry200JSONResponse BillQueueClosing
+
+func (response CloseBillQueueEntry200JSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type CloseBillQueueEntrydefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CloseBillQueueEntrydefaultJSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -920,6 +996,9 @@ type StrictServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
 	// (GET /api/bill-queue)
 	ListBillQueue(ctx context.Context, request ListBillQueueRequestObject) (ListBillQueueResponseObject, error)
+	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
+	// (POST /api/bill-queue/close)
+	CloseBillQueueEntry(ctx context.Context, request CloseBillQueueEntryRequestObject) (CloseBillQueueEntryResponseObject, error)
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
@@ -974,6 +1053,45 @@ func (sh *strictHandler) ListBillQueue(ctx fiber.Ctx, params ListBillQueueParams
 		return err
 	} else if validResponse, ok := response.(ListBillQueueResponseObject); ok {
 		if err := validResponse.VisitListBillQueueResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CloseBillQueueEntry operation middleware
+func (sh *strictHandler) CloseBillQueueEntry(ctx fiber.Ctx) error {
+	var request CloseBillQueueEntryRequestObject
+
+	var body CloseBillQueueEntryJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.CloseBillQueueEntry(ctx.Context(), request.(CloseBillQueueEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloseBillQueueEntry")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CloseBillQueueEntryResponseObject); ok {
+		if err := validResponse.VisitCloseBillQueueEntryResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
