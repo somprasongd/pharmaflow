@@ -267,3 +267,17 @@ test('OFF-01/S63 the dosage form is said in Thai, one that this page does not kn
   expect([...document.querySelectorAll('li button')].map((each) => each.textContent.split(' · ')[2])).toEqual(forms)
   expect(text()).not.toContain('something_new')
 })
+
+test('POS-02/S140 what is told of the bill is under its lines, where it moves none of them, and is read out as before', async () => {
+  await mount(page())
+  const list = find('section[aria-label=ใส่สินค้า]').children
+  const before = list.length
+  await scan(codeOf(1))
+  await scan('2000000000053')
+  const at = [...list].findIndex((each) => each.querySelector('[data-line]'))
+  // The search, then the bill, and what is told comes after both.
+  expect([at, list.length - before]).toEqual([1, 1])
+  expect([list[2]!.getAttribute('role'), list[2]!.textContent!.includes('Demo Alpha'), list[3]!.textContent!.includes('2000000000053')]).toEqual(['status', true, true])
+  await click(find('[aria-label^="ปิดข้อความ "]'))
+  expect(list.length).toBe(before)
+})

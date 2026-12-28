@@ -9,6 +9,9 @@ import { productName, UNKNOWN } from '@/ui/unknown'
 
 // What the page to sell on says (test/scenarios/POS-01.md, from S20 on).
 
+/** Why the page to pay on is not open. Each goes by itself once it is not so any more (closeOf in use-sale.ts). */
+export const notPaying = { typing: 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้', stopped: 'ยังรับเงินไม่ได้', failed: 'เปิดหน้ารับเงินไม่สำเร็จ' }
+
 const reasons: Record<Place['because'][number] | SaleProduct['cannotSellBecause'][number], string> = {
   suspended: 'ระงับขายในสาขานี้',
   not_in_shop: 'สาขานี้ยังไม่ได้เปิดขาย',
@@ -53,9 +56,11 @@ export const cut = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}�
 const cleared: Record<Cleared['what'], string> = { given: 'ราคาหรือส่วนลดของบรรทัด', picked: 'Lot ที่เลือกไว้', newLotExpiresOn: 'วันหมดอายุบนกล่อง', discount: 'ส่วนลดท้ายบิล' }
 export const clearedWords = (all: readonly Cleared[]) => `ถูกล้างเพราะตะกร้าเปลี่ยน: ${all.map(({ what }) => cleared[what]).join(' · ')}`
 
-/** What somebody gave, as they gave it. unit: that of the line. */
-export const howWords = (how: LineDiscount | NonNullable<Cart['discount']>['how'], unit = 'หน่วยเดิม') =>
-  ('share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unit}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`)
+/** What somebody gave, as they gave it. unit: that of the line. came: what it took off the line, which is less when it cannot be shared (POS-02/S43). */
+export const howWords = (how: LineDiscount | NonNullable<Cart['discount']>['how'], unit = 'หน่วยเดิม', came: number | null = null) =>
+  ('off' in how && came !== null && came !== how.off ? `ลดจริง ${bahtOf(came)} ทั้งบรรทัด ไม่ครบ ${bahtOf(how.off)} เพราะหารไม่ลงตัว` : 'share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unit}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`)
+/** What came off a line. null: nobody knows. */
+export const offOf = (line: { totalSatang: number | null; normal: { totalSatang: number | null } } | undefined) => (typeof line?.totalSatang === 'number' && line.normal.totalSatang !== null ? line.normal.totalSatang - line.totalSatang : null)
 /** What a price or a discount was before it went, for whoever gives it again. */
 export const wasWords = (all: readonly Cleared[]) => all.flatMap((each) => ((each.what === 'given' || each.what === 'discount') && each.was ? [`เดิม${howWords((each.was as NonNullable<Cart['discount']>).how)}${each.what === 'discount' ? ' ท้ายบิล' : ''}`] : [])).join(' · ')
 

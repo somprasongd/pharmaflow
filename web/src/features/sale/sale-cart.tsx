@@ -13,7 +13,7 @@ import { bahtOf } from '@/ui/money'
 import { StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { PriceDialog } from './price-dialog'
-import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
+import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. */
@@ -56,6 +56,8 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
     return more > 0 ? [isRaised ? 'block' : 'warn', `แพงกว่าราคาปกติ ${bahtOf(more)}${isRaised ? ' ต้องให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล' : ''}`] : null
   }
   const gave = gaveWhat()
+  /** It names the unit too. */
+  const price = charged ? priceWords(charged.normal, unitName) : ''
 
   const row = useRef<HTMLLIElement>(null)
   const isLast = said?.line === key
@@ -64,7 +66,7 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
 
   const remove = () => {
     onRemove()
-    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว${given ? ` พร้อมที่แก้ไว้ (${howWords(given.how, unitName)}) ใส่ใหม่จะได้ราคาปกติ` : ''}`, line: null }))
+    run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว${given ? ` พร้อมที่แก้ไว้ (${howWords(given.how, unitName, offOf(charged))}) ใส่ใหม่จะได้ราคาปกติ` : ''}`, line: null }))
   }
   /** From the cart as it is then: two presses may come before the page is drawn again. In another line than the chosen one it says so, without other words, and that ends the choice. */
   const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by), isChosen ? undefined : () => ({ text: said?.text ?? '', line: key }))
@@ -100,7 +102,7 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
             >
               {units.map(({ id, name: each }) => <option key={id} value={id}>{each}</option>)}
             </NativeSelect>
-          : <span className="px-1 wrap-anywhere">{unitName}</span>}
+          : <span className={`px-1 wrap-anywhere ${price && 'max-sm:hidden'}`}>{unitName}</span>}
         {isChosen && units.length > 1 && <Key name={keys.unit} />}
         <span className="flex items-center gap-1">
           <IconButton label={`ลด ${name}`} onClick={() => (quantity > 1 ? more(-1) : remove())}><Minus className="size-5" /></IconButton>
@@ -108,13 +110,13 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
           <IconButton label={`เพิ่ม ${name}`} onClick={() => more(1)}><Plus className="size-5" /></IconButton>
           {isChosen && <Key name={keys.quantity} />}
         </span>
-        <span className="text-sm text-muted-foreground tabular-nums">{passed !== undefined && passed !== unitId ? `ยังเป็น ${unitName} · Enter เพื่อเปลี่ยน` : charged && priceWords(charged.normal, unitName)}</span>
+        <span className={`text-sm text-muted-foreground tabular-nums ${units.length > 1 ? '' : 'max-sm:order-first max-sm:w-full'}`}>{passed !== undefined && passed !== unitId ? `ยังเป็น ${unitName} · Enter เพื่อเปลี่ยน` : price}</span>
         <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
         <IconButton label={`เอา ${name} ออก`} data-does="remove" shortcut={isChosen ? keys.remove : undefined} onClick={remove}><X className="size-5" /></IconButton>
       </div>
       {given && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="wrap-anywhere tabular-nums">{howWords(given.how, unitName)} · ราคาปกติของบรรทัด {amountOf(charged?.normal.totalSatang)}</span>
+          <span className="wrap-anywhere tabular-nums">{howWords(given.how, unitName, offOf(charged))} · ราคาปกติของบรรทัด {amountOf(charged?.normal.totalSatang)}</span>
           <Button size="sm" variant="outline" aria-label={`ใช้ราคาปกติกับ ${name}`} onClick={() => { onDone(); run(name, (cart, now) => setPrice(cart, now, key, null), () => ({ text: `ใช้ราคาปกติกับ ${name} แล้ว`, line: key })) }}>ใช้ราคาปกติ</Button>
         </div>
       )}

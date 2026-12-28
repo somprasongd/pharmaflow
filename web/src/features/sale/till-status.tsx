@@ -39,19 +39,18 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
 }
 
 /** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once. */
-export function TillStatus({ away, isAsked, waiting, isLasting, at }: { away: Told | undefined; isAsked: boolean; waiting: number; isLasting: boolean | null; at: number }) {
+export function TillStatus({ away, isAsked, waiting, at }: { away: Told | undefined; isAsked: boolean; waiting: number; at: number }) {
   const words = [
     !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`,
     away?.text,
   ].filter(Boolean).join(' · ')
-  // The first part is always as high, and only its end is cut when the page is narrow. The other one is there from the beginning or not at all.
+  // Always as high, and only its end is cut when the page is narrow.
   return (
-    <div data-slot="till-status" className="shrink-0 border-b border-border px-3 text-sm text-muted-foreground lg:flex lg:items-center lg:gap-4">
-      <p className="flex h-14 items-center gap-2 sm:h-9 lg:min-w-0 lg:flex-1">
+    <div data-slot="till-status" className="shrink-0 border-b border-border px-3 text-sm text-muted-foreground">
+      <p className="flex h-14 items-center gap-2 sm:h-9">
         {away && <span className="shrink-0"><StatusBadge kind="warn">{away.title}</StatusBadge></span>}
         <span className="line-clamp-2 sm:line-clamp-1">{words}</span>
       </p>
-      {isLasting === false && <p className="pb-2 lg:shrink-0 lg:pb-0"><span>เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร</span></p>}
     </div>
   )
 }

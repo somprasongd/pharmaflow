@@ -12,6 +12,7 @@ import { Page } from '@/ui/page'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Saving } from '@/ui/saving'
 import { Tabs } from '@/ui/tabs'
+import { UNKNOWN } from '@/ui/unknown'
 import { card } from './card'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
@@ -37,7 +38,7 @@ const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
   { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
-  { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
+  { id: 'device', title: 'เครื่องนี้', holds: ['mode', 'storage'] },
   { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
   { id: 'trace', title: 'ร่องรอยการใช้งาน', holds: ['trace'] },
 ]
@@ -54,7 +55,7 @@ export function SettingsPage({ title }: { title: string }) {
   const storedOf = (key: string) => settings && keyIn(key)(settings)
   const rounding = storedOf('cash_rounding')
   // A server without that setting does not know the ways to pay either.
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, topics: !!shop, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -103,7 +104,10 @@ export function SettingsPage({ title }: { title: string }) {
       </>
     ),
     device: (
-      <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
+      <>
+        <Card title="โหมดสี" isHidden={!shows('mode')} about="เฉพาะเครื่องนี้ เครื่องอื่นของร้านไม่เปลี่ยน เปลี่ยนที่ชื่อผู้ใช้มุมบนก็ได้">{settings && <ColorModeSetting settings={settings} onReload={onReload} />}</Card>
+        <Card title="ที่เก็บข้อมูลของเครื่องนี้" isHidden={!shows('storage')} about="ข้อมูลขายและบิลที่ยังไม่ได้ส่งอยู่ในเบราว์เซอร์นี้ จึงขายได้ตอนเน็ตหลุด"><Storage /></Card>
+      </>
     ),
     topics: (
       <Card title="เรื่องที่ยังไม่มีคนยืนยัน" isHidden={!shows('topics')} about="ใช้กับทุกเครื่องในสาขานี้ ร้านใหม่เริ่มที่ปิดทุกเรื่อง ปิดไว้ก็ใช้งานได้ · แต่ละเรื่องขึ้นว่า “ยังไม่ยืนยัน” จนกว่าจะมีคำตอบว่าทำได้หรือมีเงื่อนไข พร้อมเลขที่หนังสือและไฟล์ของหนังสือ"><Topics isOpen={current === 'topics'} /></Card>
@@ -133,6 +137,15 @@ function Card({ title, about, isHidden, children }: { title: string; about: stri
       {children}
     </section>
   )
+}
+
+/** Whether the browser promised to keep what is on this device. The page to sell on asks it to (keepSaleData). undefined: no answer yet. null: it cannot say. */
+function Storage() {
+  const [isLasting, setLasting] = useState<boolean | null>()
+  useEffect(() => { void Promise.resolve(navigator.storage?.persisted?.()).then((is = false) => setLasting(is), () => setLasting(null)) }, [])
+  if (isLasting === undefined) return null
+  if (isLasting) return <p>เบราว์เซอร์นี้รับปากว่าจะเก็บข้อมูลไว้ถาวร</p>
+  return <Notice kind={isLasting === null ? 'unknown' : 'warn'} title={isLasting === null ? `${UNKNOWN}ว่าเบราว์เซอร์นี้จะเก็บข้อมูลไว้ถาวรหรือไม่` : 'เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'}>เมื่อดิสก์ของเครื่องใกล้เต็ม เบราว์เซอร์อาจลบข้อมูลนี้เอง ดูแลให้เครื่องมีที่ว่าง และดูที่หน้าขายว่าไม่มีบิลรอส่งก่อนปิดเครื่อง</Notice>
 }
 
 /** Of the device that asks. Everybody who unlocked it may change it, so it is in the menu of the person too. */
