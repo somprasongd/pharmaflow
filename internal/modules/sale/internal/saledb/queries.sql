@@ -107,19 +107,20 @@ insert into sale.bill_series (n, name, store, epoch) values (sqlc.arg(n), sqlc.a
 
 -- name: ListQueue :many
 -- What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
--- bill is 0. since is when the first thing of it came. That never changes, so a page goes on after it whatever came meanwhile.
+-- bill is 0. since is when the first thing of it came, and key is its event. Neither changes, also when it becomes a bill, so a page goes on
+-- after them whatever came meanwhile.
 -- hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
 with found as (
-  select c.sale_id as bill, 0::bigint as sent, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
+  select c.sale_id as bill, 0::bigint as sent, s.event_id::text as key, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
   where c.shop_id = sqlc.arg(shop)::bigint and c.why <> all (sqlc.arg(hidden)::text[])
-  union all select o.sale_id, 0, o.created_at from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint
-  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, t.created_at
+  union all select o.sale_id, 0, s.event_id::text, o.created_at from sale.sale_other o join sale.sale s on s.shop_id = o.shop_id and s.id = o.sale_id where o.shop_id = sqlc.arg(shop)::bigint
+  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, coalesce(t.event_id::text, t.id::text), t.created_at
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = sqlc.arg(shop)::bigint and t.why is not null)
-select f.bill::bigint as bill, f.sent::bigint as sent, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
+select f.bill::bigint as bill, f.sent::bigint as sent, f.key::text as key, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
 where sqlc.narg(seller)::bigint is null or exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = f.bill and s.seller_id = sqlc.narg(seller)::bigint)
-group by f.bill, f.sent
-having sqlc.narg(before)::timestamptz is null or (min(f.at), f.bill, f.sent) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_bill)::bigint, sqlc.arg(before_sent)::bigint)
-order by since desc, bill desc, sent desc limit sqlc.arg(most)::integer;
+group by f.bill, f.sent, f.key
+having sqlc.narg(before)::timestamptz is null or (min(f.at), f.key) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_key)::text)
+order by since desc, key desc limit sqlc.arg(most)::integer;
 
 -- name: QueueBills :many
 -- series: that of what recorded the bill. An empty text: it did not say one.

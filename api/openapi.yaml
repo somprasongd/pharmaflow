@@ -2039,7 +2039,7 @@ components:
       required: [line, name, unitName, qty, totalSatang, discountSatang, serverTotalSatang, serverDiscountSatang]
       properties:
         line: { type: integer, format: int32 }
-        name: { type: string, description: As it was printed }
+        name: { type: string, description: "As it was printed. One of more than 200 letters is cut and ends with …, as is unitName" }
         unitName: { type: string }
         qty: { type: integer, format: int32 }
         totalSatang: { type: [integer, "null"], format: int64, description: "As the device said, before the discount of the bill" }

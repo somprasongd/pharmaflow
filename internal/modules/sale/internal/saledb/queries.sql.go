@@ -357,37 +357,38 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 
 const listQueue = `-- name: ListQueue :many
 with found as (
-  select c.sale_id as bill, 0::bigint as sent, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
+  select c.sale_id as bill, 0::bigint as sent, s.event_id::text as key, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
   where c.shop_id = $1::bigint and c.why <> all ($2::text[])
-  union all select o.sale_id, 0, o.created_at from sale.sale_other o where o.shop_id = $1::bigint
-  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, t.created_at
+  union all select o.sale_id, 0, s.event_id::text, o.created_at from sale.sale_other o join sale.sale s on s.shop_id = o.shop_id and s.id = o.sale_id where o.shop_id = $1::bigint
+  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, coalesce(t.event_id::text, t.id::text), t.created_at
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why is not null)
-select f.bill::bigint as bill, f.sent::bigint as sent, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
+select f.bill::bigint as bill, f.sent::bigint as sent, f.key::text as key, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
 where $3::bigint is null or exists (select from sale.sale s where s.shop_id = $1::bigint and s.id = f.bill and s.seller_id = $3::bigint)
-group by f.bill, f.sent
-having $4::timestamptz is null or (min(f.at), f.bill, f.sent) < ($4::timestamptz, $5::bigint, $6::bigint)
-order by since desc, bill desc, sent desc limit $7::integer
+group by f.bill, f.sent, f.key
+having $4::timestamptz is null or (min(f.at), f.key) < ($4::timestamptz, $5::text)
+order by since desc, key desc limit $6::integer
 `
 
 type ListQueueParams struct {
-	Shop       int64
-	Hidden     []string
-	Seller     *int64
-	Before     pgtype.Timestamptz
-	BeforeBill int64
-	BeforeSent int64
-	Most       int32
+	Shop      int64
+	Hidden    []string
+	Seller    *int64
+	Before    pgtype.Timestamptz
+	BeforeKey string
+	Most      int32
 }
 
 type ListQueueRow struct {
 	Bill  int64
 	Sent  int64
+	Key   string
 	Since pgtype.Timestamptz
 	Last  pgtype.Timestamptz
 }
 
 // What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
-// bill is 0. since is when the first thing of it came. That never changes, so a page goes on after it whatever came meanwhile.
+// bill is 0. since is when the first thing of it came, and key is its event. Neither changes, also when it becomes a bill, so a page goes on
+// after them whatever came meanwhile.
 // hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
 func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
 	rows, err := q.db.Query(ctx, listQueue,
@@ -395,8 +396,7 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 		arg.Hidden,
 		arg.Seller,
 		arg.Before,
-		arg.BeforeBill,
-		arg.BeforeSent,
+		arg.BeforeKey,
 		arg.Most,
 	)
 	if err != nil {
@@ -409,6 +409,7 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 		if err := rows.Scan(
 			&i.Bill,
 			&i.Sent,
+			&i.Key,
 			&i.Since,
 			&i.Last,
 		); err != nil {

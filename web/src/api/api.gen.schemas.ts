@@ -365,7 +365,7 @@ export interface BillQueueReason {
 
 export interface BillQueueLine {
   line: number;
-  /** As it was printed */
+  /** As it was printed. One of more than 200 letters is cut and ends with …, as is unitName */
   name: string;
   unitName: string;
   qty: number;

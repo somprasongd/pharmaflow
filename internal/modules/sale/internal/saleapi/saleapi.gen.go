@@ -213,7 +213,7 @@ type BillQueueLine struct {
 	DiscountSatang *int64 `json:"discountSatang"`
 	Line           int32  `json:"line"`
 
-	// Name As it was printed
+	// Name As it was printed. One of more than 200 letters is cut and ends with …, as is unitName
 	Name string `json:"name"`
 	Qty  int32  `json:"qty"`
 

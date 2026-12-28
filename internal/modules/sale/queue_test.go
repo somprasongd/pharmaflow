@@ -142,9 +142,9 @@ func TestPagesOfTheQueue(t *testing.T) {
 			t.Fatalf("BIL-01/S47 %s: %d entries", what, len(first.Entries))
 		}
 		rest := len(s.page(t, owner, s.page(t, owner, first.Next).Next).Entries)
-		s.send(t, 1, event(900+i), "900", "x")                               // a new one
-		s.send(t, 1, event(1), "1", what)                                    // more for one of the last page
-		s.send(t, 2, event(onPage), "50", body(bill(900+i, soaps(1, 1000)))) // one of a later page is a bill now
+		s.send(t, 1, event(900+i), "900", "x")                                 // a new one
+		s.send(t, 1, event(1), "1", what)                                      // more for one of the last page
+		s.send(t, 2, event(onPage-i), "50", body(bill(900+i, soaps(1, 1000)))) // one of a later page is a bill now
 		second := s.page(t, owner, first.Next)
 		last := s.page(t, owner, second.Next)
 		all := slices.Concat(refs(first), refs(second), refs(last))
@@ -154,7 +154,7 @@ func TestPagesOfTheQueue(t *testing.T) {
 		}
 		s.run(t, "alter table sale.sale_sent disable trigger keep; update sale.sale_sent set created_at = '2026-12-01Z'; alter table sale.sale disable trigger keep; update sale.sale set created_at = '2026-12-01Z'")
 	}
-	for _, page := range []string{"", "1", "1.2", "x.1.1", "1.1.1.1", "-1.1.1", "99999999999999999.1.1", "1.1.99999999999999999999"} {
+	for _, page := range []string{"", "1", "1.", "1.x", "x.1", "1.1.1", "-1.1", "99999999999999999.1", "1." + strings.Repeat("1", 37)} {
 		if _, err := s.queue(t.Context(), owner, &page); err == nil {
 			t.Errorf("BIL-01/S47 page %q", page)
 		}
@@ -198,6 +198,38 @@ func TestQueueWithWhatNobodyCanRead(t *testing.T) {
 	s.send(t, 1, event(20), "20", body(bad))
 	k := s.page(t, owner, nil).Entries[0].Kept[0]
 	equal(t, "BIL-01/S48 another content with such a letter", fmt.Sprint(k.Why, " ", k.IsReadable, " ", body(k.No), body(k.TotalSatang)), `other_content true "RX"3`)
+}
+
+func TestQueueWithTimesAndNamesOfAnyKind(t *testing.T) {
+	s := setup(t)
+	for i, one := range []struct{ said, want string }{
+		{"2026-12-01T09:00:00+24:00", `"2026-11-30T09:00:00Z"`},
+		{"2026-12-01T09:00:00-24:00", `"2026-12-02T09:00:00Z"`},
+		{"2026-12-01T09:00:00+23:60", `"2026-11-30T09:00:00Z"`},
+		{"2000-01-01T00:00:00+24:00", `"1999-12-31T00:00:00Z"`},
+		{"0000-01-01T00:00:00+07:00", "null"},
+		{"9999-12-31T23:59:59-24:00", "null"},
+		{"2026-12-01T09:00:00+99:00", "null"},
+	} {
+		b := bill(100 + i)
+		b.SoldAt = one.said
+		s.send(t, 1, "none", fmt.Sprint(i+1), body(b)) // no bill
+		e := s.page(t, owner, nil).Entries[0]
+		equal(t, "BIL-01/S48 "+one.said, body(e.SoldAt)+body(e.Kept[0].SoldAt), one.want+one.want)
+		s.send(t, 1, event(100+i), fmt.Sprint(100+i), strings.Replace(body(b), "{", `{"x":1,`, 1)) // a bill
+		if text := body(s.page(t, owner, nil)); !json.Valid([]byte(text)) {
+			t.Errorf("BIL-01/S48 the page after a bill of %s cannot be written", one.said)
+		}
+	}
+	s.send(t, 1, "none", "50", `{"no":"`+"\xff"+`","total":99999999999999999999,"seller":1e400,"soldAt":5}`)
+	k := s.page(t, owner, nil).Entries[0].Kept[0]
+	equal(t, "BIL-01/S48 numbers and letters", body([]any{k.IsReadable, k.No, k.TotalSatang, k.SellerId, k.SoldAt}), "[true,\"\ufffd\",null,null,null]")
+
+	named := set(soaps(1, 1000), 900)
+	named.Name, named.UnitName = strings.Repeat("ย", longest+1), strings.Repeat("ช", longest)
+	s.send(t, 1, event(200), "200", body(bill(200, named)))
+	l := s.page(t, owner, nil).Entries[0].Lines[0]
+	equal(t, "BIL-01/S48 a long name", l.Name+l.UnitName, strings.Repeat("ย", longest-1)+"…"+named.UnitName)
 }
 
 func TestQueueSaysNothingOfCosts(t *testing.T) {

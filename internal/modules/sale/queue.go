@@ -37,10 +37,11 @@ func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequ
 const (
 	onPage   = 50
 	mostRead = 64 << 10 // bytes of one thing that is kept. A list does not look into what is larger
+	longest  = 200      // letters of a name in a list. A device can send much more
 )
 
-// A page is named after the last entry before it: when the first of that came, and its bill or the first that was sent.
-var pages = regexp.MustCompile(`^([0-9]{1,16})\.([0-9]{1,18})\.([0-9]{1,18})$`)
+// A page is named after the last entry before it: when the first of that came, and its event, or its number when it has none.
+var pages = regexp.MustCompile(`^([0-9]{1,16})\.([0-9a-f-]{1,36})$`)
 
 // queue reads one page of what people have to look at in the shop of who. What who may not see is left out by the database, before
 // anything is counted, sorted or cut into pages, so nothing tells that it is there.
@@ -58,9 +59,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			return out, problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 		}
 		micro, _ := strconv.ParseInt(at[1], 10, 64) // the pattern lets through only what fits
-		ask.BeforeBill, _ = strconv.ParseInt(at[2], 10, 64)
-		ask.BeforeSent, _ = strconv.ParseInt(at[3], 10, 64)
-		ask.Before = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}
+		ask.Before, ask.BeforeKey = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}, at[2]
 	}
 	out.Entries = []saleapi.BillQueueEntry{}
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
@@ -72,7 +71,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		if len(rows) > onPage {
 			rows = rows[:onPage]
 			last := rows[onPage-1]
-			out.Next = new(fmt.Sprintf("%d.%d.%d", last.Since.Time.UnixMicro(), last.Bill, last.Sent))
+			out.Next = new(fmt.Sprintf("%d.%s", last.Since.Time.UnixMicro(), last.Key))
 		}
 		bills, sents := []int64{}, []int64{}
 		for _, row := range rows {
@@ -113,11 +112,17 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			e.BillId, e.No, e.SoldAt, e.ReceivedAt, e.DeviceId, e.DeviceName = &b.ID, orNull(b.BillNo), when(b.SoldAt), b.CreatedAt.Time, b.DeviceID, devices[b.DeviceID]
 			e.SellerId, e.Series, e.TotalSatang, e.ServerTotalSatang = b.SellerID, orNull(b.Series), b.Total, b.ServerTotal
 		}
+		type place struct {
+			bill int64
+			line int32
+		}
+		has := map[place]bool{}
 		for _, c := range checks {
 			e := entries[thing{c.SaleID, 0}]
 			e.Reasons = append(e.Reasons, saleapi.BillQueueReason{Line: c.Position, Why: c.Why})
-			if c.Position != nil && !slices.ContainsFunc(e.Lines, func(l saleapi.BillQueueLine) bool { return l.Line == *c.Position }) {
-				e.Lines = append(e.Lines, saleapi.BillQueueLine{Line: *c.Position, Name: *c.PrintedName, UnitName: *c.UnitName, Qty: *c.Qty,
+			if c.Position != nil && !has[place{c.SaleID, *c.Position}] {
+				has[place{c.SaleID, *c.Position}] = true
+				e.Lines = append(e.Lines, saleapi.BillQueueLine{Line: *c.Position, Name: short(*c.PrintedName), UnitName: short(*c.UnitName), Qty: *c.Qty,
 					TotalSatang: c.Total, DiscountSatang: c.Discount, ServerTotalSatang: c.ServerTotal, ServerDiscountSatang: c.ServerDiscount})
 			}
 		}
@@ -180,7 +185,7 @@ func glance(sent []byte, out *saleapi.BillQueueKept) {
 	}
 	if json.Unmarshal(fields["soldAt"], &soldAt) == nil {
 		if at, isMoment := moment(time.RFC3339, soldAt); isMoment {
-			out.SoldAt = &at
+			out.SoldAt = new(at.UTC()) // JSON has no way to write some of the zones that can be read
 		}
 	}
 	out.SellerId, out.TotalSatang = whole(fields["seller"]), whole(fields["total"])
@@ -199,6 +204,15 @@ func orNull(said string) *string {
 		return nil
 	}
 	return &said
+}
+
+// short is what a list shows of a name.
+func short(name string) string {
+	letters := []rune(name)
+	if len(letters) <= longest {
+		return name
+	}
+	return string(letters[:longest-1]) + "…"
 }
 
 func when(at pgtype.Timestamptz) *time.Time {
