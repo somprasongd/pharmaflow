@@ -561,6 +561,22 @@ test('OFF-01/S211 a cart of another installation is not told what the bill of th
   await open()
   expect([total(), text().includes(unsold), text().includes(soldBefore)]).toEqual(['90.00', true, false])
 })
+test('OFF-01/S217 the page to pay on closes by itself when the data of another installation comes, and nothing was sold', async () => {
+  says(set(4_500, before))
+  await open()
+  await scan(codeOf(1))
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+  says(set(4_500, { installation: 'now' }))
+  await pass(every)
+  await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await shows(() => expect([dialog(), total(), text().includes('ไม่รู้ว่าของ')]).toEqual(['', '0.00', false]))
+  expect(await database().bills()).toEqual([])
+  await scan(codeOf(2))
+  await press('F4')
+  await press('Enter')
+  await isSold()
+})
 
 const atPay = 'บิลนี้อยู่ที่หน้ารับเงิน'
 test('PAY-01/S30 nothing behind the page to pay on says that the bill is there: not when it opens, while the bill is kept, or after it', async () => {

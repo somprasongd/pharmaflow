@@ -149,7 +149,7 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
   const [lines, setLines] = useState(0)
   const { reload, dialog } = useReload(lines, bills)
   const shop = useMemo(() => shopWith(staff), [staff])
-  const { onPay, ...payment } = usePayment({ sell, bills, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
+  const { onPay, ...payment } = usePayment({ sell, bills, era: era.n, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
   async function lookFor(id: string, isHere: () => boolean) {
     const bill = await find(set!, id)
     if (!bill || !isHere()) return

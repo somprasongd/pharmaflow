@@ -195,8 +195,9 @@ export function openBills() {
         tell()
       }
     },
-    /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts. */
-    comeBack() { if (paying) unsure.add(paying.id); paying = null; tell() },
+    /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts.
+     *  isUnsold: that page itself says that nothing was sold. */
+    comeBack(isUnsold = false) { if (paying && !isUnsold) unsure.add(paying.id); paying = null; tell() },
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
