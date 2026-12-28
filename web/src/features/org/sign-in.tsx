@@ -12,7 +12,7 @@ const NEW = 'new'
 const nothing = { shopId: '', device: '', newDevice: '', takeOver: false }
 
 /** Makes this browser a device of the shop. The server says which shops and devices there are once the password is right. */
-export function SignIn({ onDone }: { onDone: () => Promise<void> }) {
+export function SignIn({ onDone }: { /** As which device. Null: one that is new. */ onDone: (till: { shopId: number | null; deviceId: number | null }) => Promise<void> }) {
   const [account, setAccount] = useState({ login: '', password: '' })
   const [shops, setShops] = useState<ShopToSignIn[]>()
   const [choice, setChoice] = useState(nothing)
@@ -42,7 +42,7 @@ export function SignIn({ onDone }: { onDone: () => Promise<void> }) {
         newDevice: choice.device === NEW ? choice.newDevice : null,
         takeOver: isInUse && choice.takeOver,
       })
-      if (answer.status === 204) await onDone()
+      if (answer.status === 204) await onDone({ shopId: shop?.id ?? null, deviceId: device?.id ?? null })
       if (answer.status === 200) {
         setShops(answer.data)
         setChoice(nothing)
