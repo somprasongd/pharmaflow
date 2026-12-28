@@ -14,6 +14,7 @@ import { again } from '@/local/forget'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
+import { unlockStore } from '@/local/unlock-store'
 import { TillSample } from '@/samples/sale'
 import { choose, click, find, mount, press, settled, until } from '@/ui/testing'
 import { Gate } from './gate'
@@ -28,14 +29,19 @@ const drugsUrl = '/api/sale-set/drugs'
 let [replies, sent] = [{} as Record<string, Reply>, [] as string[]]
 /** What answers only when the test says so. */
 let holds: Record<string, Promise<void>> = {}
+const eventsUrl = '/api/device/events'
+/** What the server was told of the screen, one list for each request. */
+let screens: string[][] = []
 
 beforeEach(async () => {
   localStorage.clear()
   sessionStorage.clear()
   vi.stubGlobal('indexedDB', new IDBFactory())
   ;[replies, sent, holds] = [{ '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [] } }, [drugsUrl]: signedOut }, [], {}]
-  vi.stubGlobal('fetch', async (path: string) => {
+  screens = []
+  vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
     sent.push(path)
+    if (path === eventsUrl) screens.push((JSON.parse(options!.body as string) as { events: string[] }).events)
     await holds[path]
     const reply = replies[path] ?? 'no answer'
     if (reply === 'no answer') throw new TypeError('net')
@@ -397,6 +403,39 @@ test('OFF-01/S220 whoever unlocks with the server has no wrong tries here any mo
   replies['/api/staff/1/pin'] = { status: 204 }
   await act(async () => { await setPin(1, { code: '12345678', newPin: '913057' }) })
   await isAsked(5)
+})
+/** What happened here without the server, with a made-up seal in each. */
+async function events(...seqs: number[]) {
+  const db = await bills()
+  await db.table('events').bulkAdd(seqs.map((seq) => ({ id: `made-up-${seq}`, shopId, deviceId, series: 'A', seq, staffId: seq, at: 'made-up', text: `sealed ${seq}` })))
+  return db
+}
+const seals = async (db: Awaited<ReturnType<typeof events>>) => (await db.table('events').toArray()).map(({ seq, text }: { seq: number; text?: string }) => [seq, text])
+test('OFF-01/S232 OFF-01/S235 OFF-01/S236 what happened without the server goes from the locked screen, and those that it does not keep stay without holding up the others', async () => {
+  const db = await events(4, 2, 1, 3)
+  replies[eventsUrl] = { status: 200, body: { results: ['not_kept', 'not_kept', 'enter_pin', 'later'] } }
+  await open(locked)
+  await until(async () => { await act(async () => {}); expect(await seals(db)).toEqual([[1, 'sealed 1'], [2, 'sealed 2']]) })
+  await act(settled)
+  expect(screens).toEqual([['sealed 1', 'sealed 2', 'sealed 3', 'sealed 4']])
+  expect(await unlockStore(opened()).unsent()).toEqual({ waiting: 2, notKept: 2, lost: [], goOnline: [3] })
+})
+test('OFF-01/S240 a device that the server says was revoked has no seal any more', async () => {
+  const db = await events(1, 2)
+  replies[eventsUrl] = revoked
+  await open(locked)
+  await until(async () => { await act(async () => {}); expect(await seals(db)).toEqual([[1, undefined], [2, undefined]]) })
+})
+test.each([[{ status: 200, body: { results: ['ok', 'cannot_check'] } }, []], ['no answer', [[1, undefined], [2, undefined]]]] as [Reply, unknown[]][])('OFF-01/S241 whoever leaves the shop account sends them first, and leaves also when that does not work (%#)', async (reply, rest) => {
+  const db = await events(1, 2)
+  await open(locked)
+  await until(() => expect(screens).toHaveLength(1))
+  replies[eventsUrl] = reply
+  await leave({ status: 204 }, signedOut)
+  await isCleared()
+  await until(async () => expect(await seals(db)).toEqual(rest))
+  const both = ['sealed 1', 'sealed 2']
+  expect([screens, sent.lastIndexOf(eventsUrl) < sent.indexOf('/api/device/sign-out')]).toEqual([[both, both], true])
 })
 test('OFF-01/S164 it finds out by itself that the server was restored, when nobody had to sign in, and asks nothing without bills', async () => {
   const db = await restored()
