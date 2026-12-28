@@ -36,6 +36,7 @@ import type {
   ListPriceChangesParams,
   ListProductsParams,
   ListProductsToReceiveParams,
+  ListWaitingPicturesParams,
   PictureDecision,
   PictureKept,
   PictureSeen,
@@ -59,7 +60,8 @@ import type {
   ProductUnitSaved,
   ProductUnits,
   ProductVersion,
-  ProductsToReceive
+  ProductsToReceive,
+  WaitingPicturePage
 } from './api.gen.schemas';
 
 
@@ -1160,7 +1162,141 @@ export const useKeepProductPicture = <TError = ProblemResponse,
       > => {
       return useMutation(getKeepProductPictureMutationOptions(options), queryClient);
     }
-    export type decideProductPictureResponse204 = {
+    export type listWaitingPicturesResponse200 = {
+  data: WaitingPicturePage
+  status: 200
+}
+
+export type listWaitingPicturesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listWaitingPicturesResponseSuccess = (listWaitingPicturesResponse200) & {
+  headers: Headers;
+};
+export type listWaitingPicturesResponseError = (listWaitingPicturesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listWaitingPicturesResponse = (listWaitingPicturesResponseSuccess | listWaitingPicturesResponseError)
+
+export const getListWaitingPicturesUrl = (params?: ListWaitingPicturesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/waiting-pictures?${stringifiedParams}` : `/api/waiting-pictures`
+}
+
+/**
+ * @summary The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first
+ */
+export const listWaitingPictures = async (params?: ListWaitingPicturesParams, options?: RequestInit): Promise<listWaitingPicturesResponse> => {
+
+  const res = await fetch(getListWaitingPicturesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listWaitingPicturesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listWaitingPicturesResponse
+}
+
+
+
+
+
+export const getListWaitingPicturesQueryKey = (params?: ListWaitingPicturesParams,) => {
+    const queryKey = [
+    `/api/waiting-pictures`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listWaitingPictures>>, ProblemResponse>;
+    }
+
+
+export const getListWaitingPicturesQueryOptions = <TData = Awaited<ReturnType<typeof listWaitingPictures>>, TError = ProblemResponse>(params?: ListWaitingPicturesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWaitingPicturesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWaitingPictures>>> = ({ signal }) => listWaitingPictures(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> }
+}
+
+export type ListWaitingPicturesQueryResult = NonNullable<Awaited<ReturnType<typeof listWaitingPictures>>>
+export type ListWaitingPicturesQueryError = ProblemResponse
+
+
+/** @summary The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first */
+export function useListWaitingPictures<TData = Awaited<ReturnType<typeof listWaitingPictures>>, TError = ProblemResponse>(
+ params: undefined |  ListWaitingPicturesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWaitingPictures>>,
+          TError,
+          Awaited<ReturnType<typeof listWaitingPictures>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> }
+/** @summary The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first */
+export function useListWaitingPictures<TData = Awaited<ReturnType<typeof listWaitingPictures>>, TError = ProblemResponse>(
+ params?: ListWaitingPicturesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWaitingPictures>>,
+          TError,
+          Awaited<ReturnType<typeof listWaitingPictures>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> }
+/** @summary The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first */
+export function useListWaitingPictures<TData = Awaited<ReturnType<typeof listWaitingPictures>>, TError = ProblemResponse>(
+ params?: ListWaitingPicturesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> }
+/** @summary The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first */
+export function useListWaitingPictures<TData = Awaited<ReturnType<typeof listWaitingPictures>>, TError = ProblemResponse>(
+ params?: ListWaitingPicturesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWaitingPictures>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> } {
+
+  const queryOptions = getListWaitingPicturesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWaitingPictures>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type decideProductPictureResponse204 = {
   data: void
   status: 204
 }

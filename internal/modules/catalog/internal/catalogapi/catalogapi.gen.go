@@ -739,10 +739,13 @@ type ProductToSell struct {
 	NameTh     *string `json:"nameTh"`
 
 	// PictureId For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none
-	PictureId    *int64  `json:"pictureId"`
-	StoragePlace *string `json:"storagePlace"`
-	StrengthText *string `json:"strengthText"`
-	TradeName    string  `json:"tradeName"`
+	PictureId *int64 `json:"pictureId"`
+
+	// PictureToCheck The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture
+	PictureToCheck bool    `json:"pictureToCheck"`
+	StoragePlace   *string `json:"storagePlace"`
+	StrengthText   *string `json:"strengthText"`
+	TradeName      string  `json:"tradeName"`
 }
 
 // ProductUnit defines model for ProductUnit.
@@ -813,6 +816,37 @@ type UnitPrices struct {
 	Version int64 `json:"version"`
 }
 
+// WaitingPicture The product as it is now. Send waitingPictureId, pictureId (0 for null) and version back with the answer
+type WaitingPicture struct {
+	GenericName *string `json:"genericName"`
+
+	// IsPictureChanged The product had another picture when it was sent, or none
+	IsPictureChanged bool `json:"isPictureChanged"`
+
+	// IsRenamed The name or the strength changed after it was sent. Say so: it may show the product of before
+	IsRenamed bool    `json:"isRenamed"`
+	NameTh    *string `json:"nameTh"`
+
+	// PictureId The picture that everybody sees now. Null: it has none
+	PictureId *int64    `json:"pictureId"`
+	ProductId int64     `json:"productId"`
+	SentAt    time.Time `json:"sentAt"`
+
+	// SentBy The name of who sent it. Null: not known
+	SentBy           *string `json:"sentBy"`
+	StrengthText     *string `json:"strengthText"`
+	TradeName        string  `json:"tradeName"`
+	Version          int32   `json:"version"`
+	WaitingPictureId int64   `json:"waitingPictureId"`
+}
+
+// WaitingPicturePage defines model for WaitingPicturePage.
+type WaitingPicturePage struct {
+	// Next after of the next page. Not there: this was the last
+	Next     *int64           `json:"next,omitempty"`
+	Pictures []WaitingPicture `json:"pictures"`
+}
+
 // Id defines model for Id.
 type Id = int64
 
@@ -870,6 +904,12 @@ type ListProductsToReceiveParams struct {
 type ListPriceChangesParams struct {
 	// Before next of the answer before
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// ListWaitingPicturesParams defines parameters for ListWaitingPictures.
+type ListWaitingPicturesParams struct {
+	// After next of the answer before
+	After *int64 `form:"after,omitempty" json:"after,omitempty"`
 }
 
 // CopyCentralItemsJSONRequestBody defines body for CopyCentralItems for application/json ContentType.
@@ -994,6 +1034,9 @@ type ServerInterface interface {
 	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
 	// (POST /api/products/{id}/units/{unit}/retire)
 	RetireProductUnit(c fiber.Ctx, id Id, unit Unit) error
+	// ListWaitingPictures The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first
+	// (GET /api/waiting-pictures)
+	ListWaitingPictures(c fiber.Ctx, params ListWaitingPicturesParams) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1843,6 +1886,43 @@ func (siw *ServerInterfaceWrapper) RetireProductUnit(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListWaitingPictures operation middleware
+func (siw *ServerInterfaceWrapper) ListWaitingPictures(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWaitingPicturesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", query, &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter after: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListWaitingPictures(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1883,6 +1963,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/api/products/:id/picture/remove", wrapper.RemoveProductPicture)
 
 	router.Post(options.BaseURL+"/api/products/:id/picture/keep", wrapper.KeepProductPicture)
+
+	router.Get(options.BaseURL+"/api/waiting-pictures", wrapper.ListWaitingPictures)
 
 	router.Post(options.BaseURL+"/api/products/:id/picture/decide", wrapper.DecideProductPicture)
 
@@ -2663,6 +2745,35 @@ func (response RetireProductUnitdefaultJSONResponse) VisitRetireProductUnitRespo
 	return ctx.JSON(&response.Body)
 }
 
+type ListWaitingPicturesRequestObject struct {
+	Params ListWaitingPicturesParams
+}
+
+type ListWaitingPicturesResponseObject interface {
+	VisitListWaitingPicturesResponse(ctx fiber.Ctx) error
+}
+
+type ListWaitingPictures200JSONResponse WaitingPicturePage
+
+func (response ListWaitingPictures200JSONResponse) VisitListWaitingPicturesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListWaitingPicturesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListWaitingPicturesdefaultJSONResponse) VisitListWaitingPicturesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// FindBarcode What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
@@ -2740,6 +2851,9 @@ type StrictServerInterface interface {
 	// RetireProductUnit Stop using a unit, and take its barcodes off. Not the base unit
 	// (POST /api/products/{id}/units/{unit}/retire)
 	RetireProductUnit(ctx context.Context, request RetireProductUnitRequestObject) (RetireProductUnitResponseObject, error)
+	// ListWaitingPictures The pictures that wait until somebody takes or declines them, sent from this shop or of what it sells. The first that came is the first
+	// (GET /api/waiting-pictures)
+	ListWaitingPictures(ctx context.Context, request ListWaitingPicturesRequestObject) (ListWaitingPicturesResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3641,6 +3755,33 @@ func (sh *strictHandler) RetireProductUnit(ctx fiber.Ctx, id Id, unit Unit) erro
 		return err
 	} else if validResponse, ok := response.(RetireProductUnitResponseObject); ok {
 		if err := validResponse.VisitRetireProductUnitResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListWaitingPictures operation middleware
+func (sh *strictHandler) ListWaitingPictures(ctx fiber.Ctx, params ListWaitingPicturesParams) error {
+	var request ListWaitingPicturesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListWaitingPictures(ctx.Context(), request.(ListWaitingPicturesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWaitingPictures")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListWaitingPicturesResponseObject); ok {
+		if err := validResponse.VisitListWaitingPicturesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

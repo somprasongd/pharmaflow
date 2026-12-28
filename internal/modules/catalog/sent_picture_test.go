@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -358,4 +359,116 @@ func TestSentPicturesCountToo(t *testing.T) {
 	if sent, got := p.offer(t, receiver, id, 1, madeUp(t, 1)); got != "<nil>" || !sent.Waiting {
 		t.Error("PRD-01/S81 sent again after the last of the day:", got)
 	}
+}
+
+func TestListOfWaitingPictures(t *testing.T) {
+	p := withSenders(t)
+	mine, sold, elsewhere, theirs := add(t, p.Service, owner, false, named("Made-up mine")), add(t, p.Service, owner, false, drug()), add(t, p.Service, owner, false, named("Made-up elsewhere")), add(t, p.Service, stranger, false, drug())
+	inShop(t, p.Service, owner, sold)
+	exec(t, p.owner, `insert into org.staff (organization_id, name) values (2, 'สมมติ เครืออื่น รับของ'); insert into org.staff_shop (shop_id, staff_id, role) values (3, 8, 'assistant')`)
+	p.waits(t, db.Actor{Shop: 3, Staff: 8}, theirs, 1)
+	if got := p.put(t, owner, sold, 0, 90); got != "<nil>" {
+		t.Fatal(got)
+	}
+	shown, _ := p.now(t, sold)
+	ofSold, ofMine := p.waits(t, counter, sold, 2), p.waits(t, receiver, mine, 3)
+	p.waits(t, counter, elsewhere, 4)
+	list := func(who db.Actor) (all []catalogapi.WaitingPicture, short string) {
+		t.Helper()
+		page, err := p.waitingPictures(t.Context(), who, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range page.Pictures {
+			short += fmt.Sprintf("%s %v %v;", one.TradeName, one.IsRenamed, one.IsPictureChanged)
+		}
+		var n int64
+		if err := p.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) (err error) {
+			n, err = CountWaitingPictures(ctx, r)
+			return err
+		}); err != nil || n != int64(len(page.Pictures)) || page.Next != nil {
+			t.Errorf("PRD-01/S90 it counts %d of %d, %v", n, len(page.Pictures), err)
+		}
+		return page.Pictures, short
+	}
+	all, got := list(owner)
+	if got != "Made-up Tab false false;Made-up mine false false;" {
+		t.Fatal("PRD-01/S88 PRD-01/S89", got)
+	}
+	if one := all[0]; one.ProductId != sold || one.WaitingPictureId != ofSold || one.PictureId == nil || *one.PictureId != shown || one.Version != 1 || *one.SentBy != "สมมติ นับของ" || time.Since(one.SentAt) > time.Minute ||
+		all[1].WaitingPictureId != ofMine || all[1].PictureId != nil {
+		t.Errorf("PRD-01/S88 %+v", all)
+	}
+	if _, got := list(branch); got != "Made-up Tab false false;Made-up elsewhere false false;" {
+		t.Error("PRD-01/S88 the other shop:", got)
+	}
+	if got := p.put(t, owner, sold, shown, 91); got != "<nil>" {
+		t.Fatal(got)
+	}
+	change(t, p.Service, owner, mine, false, func(d *details) { d.TradeName = "Made-up renamed" })
+	if _, got := list(owner); got != "Made-up Tab false true;Made-up renamed true false;" {
+		t.Error("PRD-01/S89", got)
+	}
+	p.waits(t, receiver, sold, 5)
+	if got := p.decide(t, owner, mine, false, ofMine, 0, 2); got != "<nil>" {
+		t.Fatal(got)
+	}
+	if _, got := list(owner); got != "Made-up Tab false false;" {
+		t.Error("PRD-01/S90 after another one and an answer:", got)
+	}
+
+	exec(t, p.owner, fmt.Sprintf(`with f as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) select 1, 'product_picture', repeat('a', 64), 'image/png', 1 from generate_series(1, %d) returning id),
+		p as (insert into catalog.product (organization_id, trade_name) select 1, 'Made-up ' || id from f returning id, trade_name)
+		insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, created_by) select 1, p.id, f.id, gen_random_uuid(), 1, 5 from f join p on p.trade_name = 'Made-up ' || f.id`, productsOnPage+1))
+	first, err := p.waitingPictures(t.Context(), owner, nil)
+	if err != nil || len(first.Pictures) != productsOnPage || first.Next == nil {
+		t.Fatal("PRD-01/S88 the first page:", len(first.Pictures), err)
+	}
+	last := first.Pictures[productsOnPage-1]
+	exec(t, p.owner, fmt.Sprintf("update catalog.sent_picture set outcome = 'declined', ended_at = now(), ended_by = 1 where file_id = %d", last.WaitingPictureId))
+	second, err := p.waitingPictures(t.Context(), owner, first.Next)
+	if err != nil || len(second.Pictures) != 2 || second.Next != nil || second.Pictures[0].WaitingPictureId <= last.WaitingPictureId {
+		t.Errorf("PRD-01/S88 the second page: %+v, %v", second, err)
+	}
+}
+
+// Who sells hears it too: they compare the picture with the box.
+func TestWhoSellsHearsOfAPictureToCheck(t *testing.T) {
+	p := withPictures(t)
+	id, base, _ := strip(t, p.Service, "Made-up Strip")
+	inShop(t, p.Service, owner, id)
+	scan(t, p.Service, id, base, "2000000000039")
+	says := func(when string, picture int64, want bool) {
+		t.Helper()
+		page, err := p.products(t.Context(), owner, catalogapi.ListProductsParams{})
+		if err != nil || len(page.Products) != 1 {
+			t.Fatal(err)
+		}
+		found, err := p.findBarcode(t.Context(), owner, "2000000000039")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for from, one := range map[string]catalogapi.ProductToSell{"list": page.Products[0], "barcode": found.Product} {
+			if one.PictureToCheck != want || (one.PictureId == nil) != (picture == 0) || picture != 0 && *one.PictureId != picture {
+				t.Errorf("PRD-01/S91 %s, the %s says %v %v", when, from, one.PictureId, one.PictureToCheck)
+			}
+		}
+	}
+	rename := func(name string) {
+		change(t, p.Service, owner, id, false, func(d *details) { d.TradeName = name })
+	}
+	rename("Made-up One")
+	says("without a picture", 0, false)
+	version := read(t, p.Service, owner, id).version
+	saved, err := p.send(t, owner, id, 0, version, madeUp(t, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	says("with one", saved.ID, false)
+	rename("Made-up Two")
+	says("renamed", saved.ID, true)
+	if err := p.keepPicture(t.Context(), owner, id, saved.ID, version+1); err != nil {
+		t.Fatal(err)
+	}
+	says("somebody looked", saved.ID, false)
 }

@@ -90,6 +90,33 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 	return SentPicture{file, true}, err
 }
 
+// waitingPictures is a page of the pictures that wait in this shop, each next to the one that the product has.
+func (s *Service) waitingPictures(ctx context.Context, who db.Actor, after *int64) (out catalogapi.WaitingPicturePage, err error) {
+	out.Pictures = []catalogapi.WaitingPicture{}
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		rows, err := catalogdb.New(r).ListWaitingPictures(ctx, catalogdb.ListWaitingPicturesParams{Shop: who.Shop, After: after, Most: productsOnPage + 1})
+		if err != nil {
+			return err
+		}
+		if len(rows) > productsOnPage {
+			rows = rows[:productsOnPage]
+			out.Next = &rows[productsOnPage-1].ID
+		}
+		names := map[int64]*string{}
+		for _, p := range rows {
+			if _, known := names[p.CreatedBy]; !known {
+				if names[p.CreatedBy], err = org.NameOf(ctx, r, p.CreatedBy); err != nil {
+					return err
+				}
+			}
+			out.Pictures = append(out.Pictures, catalogapi.WaitingPicture{ProductId: p.ProductID, TradeName: p.TradeName, NameTh: p.NameTh, GenericName: p.GenericName, StrengthText: p.StrengthText,
+				Version: p.Version, WaitingPictureId: p.FileID, PictureId: p.PictureFileID, SentAt: p.CreatedAt.Time, SentBy: names[p.CreatedBy], IsRenamed: p.IsRenamed, IsPictureChanged: p.IsPictureChanged})
+		}
+		return nil
+	})
+	return out, err
+}
+
 // decidePicture is for somebody who looked at the picture that waits, at the one that the product has and at the product of
 // this version. When any of them is another one now, nothing is saved.
 func (s *Service) decidePicture(ctx context.Context, who db.Actor, id int64, in catalogapi.PictureDecision) error {

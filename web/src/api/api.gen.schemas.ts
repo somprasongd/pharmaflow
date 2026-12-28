@@ -1474,6 +1474,43 @@ export interface PictureSent {
   isWaiting: boolean;
 }
 
+/**
+ * The product as it is now. Send waitingPictureId, pictureId (0 for null) and version back with the answer
+ */
+export interface WaitingPicture {
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /** @nullable */
+  strengthText: string | null;
+  version: number;
+  waitingPictureId: number;
+  /**
+     * The picture that everybody sees now. Null: it has none
+     * @nullable
+     */
+  pictureId: number | null;
+  sentAt: string;
+  /**
+     * The name of who sent it. Null: not known
+     * @nullable
+     */
+  sentBy: string | null;
+  /** The name or the strength changed after it was sent. Say so: it may show the product of before */
+  isRenamed: boolean;
+  /** The product had another picture when it was sent, or none */
+  isPictureChanged: boolean;
+}
+
+export interface WaitingPicturePage {
+  pictures: WaitingPicture[];
+  /** after of the next page. Not there: this was the last */
+  next?: number;
+}
+
 export interface PictureDecision {
   /** false: it is declined, and its file goes */
   isTaken: boolean;
@@ -1738,6 +1775,8 @@ export interface ProductToSell {
      * @nullable
      */
   pictureId: number | null;
+  /** The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture */
+  pictureToCheck: boolean;
 }
 
 export interface BarcodeFound {
@@ -3029,6 +3068,11 @@ export type ChangeProductPictureParams = {
 export type SendProductPictureParams = {
   /** The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture */
   event: string;
+};
+
+export type ListWaitingPicturesParams = {
+  /** next of the answer before */
+  after?: number;
 };
 
 export type ListPriceChangesParams = {

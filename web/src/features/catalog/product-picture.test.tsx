@@ -28,7 +28,7 @@ const otherPicture = refused(409, 'picture_changed', 'รูปสินค้�
 const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิทธิ์ทำรายการนี้')
 
 function answer(path: string, body: unknown, version: number): Reply {
-  if (path === '/api/products') return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: product.pictureId }] } }
+  if (path === '/api/products') return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: product.pictureId, pictureToCheck: product.pictureToCheck }] } }
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [], routes: [], legalClasses: [], strengthUnits: [] } }
   if (path.startsWith('/api/files/')) return { status: 200, body: 'made up' }
   if (path === `${api}/units`) return { status: 200, body: { version: product.version, units: [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }] } }
@@ -397,9 +397,14 @@ test('PRD-01/S76 nothing was ever loaded and the list does not have it: nobody k
 })
 
 test('PRD-01/S77 who may not edit hears that the picture may be old, without a button', async () => {
+  const mayBeOld = 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง'
+  const looked = await open(false)
+  await shows(now)
+  expect(document.body.textContent).not.toMatch(/รูปนี้อาจไม่ตรง|ไม่ทราบว่ามีคนดู/)
+  await looked()
   product.pictureToCheck = true
   const leave = await open(false)
-  await sees('ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง')
+  await sees(mayBeOld)
   expect([pictures(), button(keep)]).toEqual([[now], undefined])
   await leave()
   // Loaded before the right went.
@@ -407,6 +412,6 @@ test('PRD-01/S77 who may not edit hears that the picture may be old, without a b
   await sees(warning)
   mayEdit = false
   await loadAgain()
-  await sees('รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง')
+  await sees(mayBeOld)
   expect(button(keep)).toBeUndefined()
 })

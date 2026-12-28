@@ -13,6 +13,11 @@ func CountWaiting(ctx context.Context, r db.Reader) (int64, error) {
 	return n.Waiting, err
 }
 
+// CountWaitingPictures is how many pictures wait in that shop for somebody who may edit products.
+func CountWaitingPictures(ctx context.Context, r db.Reader) (int64, error) {
+	return catalogdb.New(r).CountWaitingPictures(ctx, r.Actor().Shop)
+}
+
 // CountKindUnknown is how many that shop would sell if somebody said what kind they are.
 func CountKindUnknown(ctx context.Context, r db.Reader) (int64, error) {
 	n, err := catalogdb.New(r).CountPending(ctx, r.Actor().Shop)

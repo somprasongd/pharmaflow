@@ -119,7 +119,7 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	for _, row := range rows {
 		out.Products = append(out.Products, catalogapi.ProductToSell{Id: row.ID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName,
 			StrengthText: row.StrengthText, Kind: row.Kind, LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace,
-			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID})
+			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID, PictureToCheck: row.PictureToCheck})
 	}
 	return out, nil
 }

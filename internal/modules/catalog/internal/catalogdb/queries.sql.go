@@ -291,6 +291,19 @@ func (q *Queries) CountPending(ctx context.Context, shop int64) (CountPendingRow
 	return i, err
 }
 
+const countWaitingPictures = `-- name: CountWaitingPictures :one
+select count(*) from catalog.sent_picture s
+where s.outcome is null and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
+`
+
+// As ListWaitingPictures.
+func (q *Queries) CountWaitingPictures(ctx context.Context, shop int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingPictures, shop)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const endSentPicture = `-- name: EndSentPicture :exec
 update catalog.sent_picture s set outcome = $1::text, ended_at = now(), ended_by = $2::bigint where s.id = $3
 `
@@ -308,7 +321,7 @@ func (q *Queries) EndSentPicture(ctx context.Context, arg EndSentPictureParams) 
 
 const findBarcode = `-- name: FindBarcode :one
 select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
-  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, base.name as base_unit, s.storage_place,
+  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
   join catalog.product_unit base on base.product_id = p.id and base.is_base
@@ -322,23 +335,25 @@ type FindBarcodeParams struct {
 }
 
 type FindBarcodeRow struct {
-	ID           int64
-	Barcode      string
-	IsConfirmed  bool
-	UnitID       int64
-	Unit         string
-	Factor       int32
-	ProductID    int64
-	TradeName    string
-	NameTh       *string
-	GenericName  *string
-	StrengthText *string
-	Kind         *string
-	LegalClass   *string
-	IsChecked    bool
-	BaseUnit     string
-	StoragePlace *string
-	CannotSell   []string
+	ID             int64
+	Barcode        string
+	IsConfirmed    bool
+	UnitID         int64
+	Unit           string
+	Factor         int32
+	ProductID      int64
+	TradeName      string
+	NameTh         *string
+	GenericName    *string
+	StrengthText   *string
+	Kind           *string
+	LegalClass     *string
+	IsChecked      bool
+	PictureFileID  *int64
+	PictureToCheck bool
+	BaseUnit       string
+	StoragePlace   *string
+	CannotSell     []string
 }
 
 // What it is on, and why this shop cannot sell the product. Only the whole number counts.
@@ -360,6 +375,8 @@ func (q *Queries) FindBarcode(ctx context.Context, arg FindBarcodeParams) (FindB
 		&i.Kind,
 		&i.LegalClass,
 		&i.IsChecked,
+		&i.PictureFileID,
+		&i.PictureToCheck,
 		&i.BaseUnit,
 		&i.StoragePlace,
 		&i.CannotSell,
@@ -959,7 +976,7 @@ func (q *Queries) ListPriceChanges(ctx context.Context, arg ListPriceChangesPara
 
 const listProducts = `-- name: ListProducts :many
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, s.id is not null as in_shop, s.suspended, s.storage_place,
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, p.picture_to_check, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     $1::boolean and p.id not in (select unnest($2::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower($3::text)) or starts_with(lower(p.name_th), lower($3::text)) then 0
@@ -968,7 +985,7 @@ with x as not materialized (
       + case when p.class_by_label is null then cardinality($6::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $7::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.place::integer as place, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.picture_to_check, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
     or x.id in (select unnest($2::bigint[] || $9::bigint[]))
@@ -1002,19 +1019,20 @@ type ListProductsParams struct {
 }
 
 type ListProductsRow struct {
-	ID            int64
-	TradeName     string
-	NameTh        *string
-	GenericName   *string
-	StrengthText  *string
-	Kind          *string
-	LegalClass    *string
-	StoragePlace  *string
-	CannotSell    []string
-	IsChecked     bool
-	PictureFileID *int64
-	Place         int32
-	BaseUnit      string
+	ID             int64
+	TradeName      string
+	NameTh         *string
+	GenericName    *string
+	StrengthText   *string
+	Kind           *string
+	LegalClass     *string
+	StoragePlace   *string
+	CannotSell     []string
+	IsChecked      bool
+	PictureFileID  *int64
+	PictureToCheck bool
+	Place          int32
+	BaseUnit       string
 }
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
@@ -1059,6 +1077,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.CannotSell,
 			&i.IsChecked,
 			&i.PictureFileID,
+			&i.PictureToCheck,
 			&i.Place,
 			&i.BaseUnit,
 		); err != nil {
@@ -1186,6 +1205,72 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 			&i.ReplacesID,
 			&i.IsRetired,
 			&i.NeedsExpiry,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingPictures = `-- name: ListWaitingPictures :many
+select s.id, s.product_id, s.file_id, s.is_renamed, s.seen_file_id is distinct from p.picture_file_id as is_picture_changed, s.created_at, s.created_by,
+  p.trade_name, p.name_th, p.generic_name, p.strength_text, p.picture_file_id, p.version
+from catalog.sent_picture s join catalog.product p on p.id = s.product_id
+where s.outcome is null and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
+  and ($2::bigint is null or s.id > $2::bigint)
+order by s.id limit $3::integer
+`
+
+type ListWaitingPicturesParams struct {
+	Shop  int64
+	After *int64
+	Most  int32
+}
+
+type ListWaitingPicturesRow struct {
+	ID               int64
+	ProductID        int64
+	FileID           int64
+	IsRenamed        bool
+	IsPictureChanged bool
+	CreatedAt        pgtype.Timestamptz
+	CreatedBy        int64
+	TradeName        string
+	NameTh           *string
+	GenericName      *string
+	StrengthText     *string
+	PictureFileID    *int64
+	Version          int32
+}
+
+// Those that somebody sent from this shop, and those of what it sells. The first that came is the first. after: the last of the page before.
+func (q *Queries) ListWaitingPictures(ctx context.Context, arg ListWaitingPicturesParams) ([]ListWaitingPicturesRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingPictures, arg.Shop, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingPicturesRow
+	for rows.Next() {
+		var i ListWaitingPicturesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.FileID,
+			&i.IsRenamed,
+			&i.IsPictureChanged,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.PictureFileID,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}

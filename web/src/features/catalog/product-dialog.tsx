@@ -213,7 +213,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   // Without the right there is only the list. What was loaded before that may be newer than a row that is not in it.
   const lastSeen = product ?? (isCurrent ? row : data ?? row)
   const pictureId = lastSeen.pictureId ?? (product || isCurrent || data ? 0 : undefined)
-  const pictureNote = product || (isFetching && !isReader) ? undefined : data?.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง' : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
+  const pictureNote = product || (isFetching && !isReader) ? undefined : lastSeen.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง' : undefined
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
   const picture = (
     <ProductPicture
