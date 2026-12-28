@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
+import { settled, until } from '@/ui/testing'
 import { saleStore, type Asked } from './sale-store'
 import { again, keepSeries, type Numbers } from './series-pull'
 import { seriesStore } from './series-store'
@@ -33,10 +34,9 @@ function tab(within?: number, code = who.code) {
   const stop = keepSeries({ store: seriesStore(opened), who: { ...who, code }, tell: (numbers) => told.push(numbers), within })
   stops.push(stop)
   const take = async (more = {}) => expect(await sale.take({ ...file.set, ...more }, (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
-  return { told, stop, take, sale, db: opened.db, see: (series: string | null, ask: object | null) => vi.waitFor(() => expect(told.at(-1)).toEqual({ series, ask })) }
+  return { told, stop, take, sale, db: opened.db, see: (series: string | null, ask: object | null) => until(() => expect(told.at(-1)).toEqual({ series, ask })) }
 }
 const taken = (series: string) => ({ is: 'taken', series })
-const quiet = () => new Promise((done) => setTimeout(done, 30))
 /** Answers only when it is told to. */
 function waiting() {
   let say!: (its: Response) => void
@@ -48,14 +48,14 @@ test('OFF-01/S121 it asks by itself as soon as there is a set, and not again whi
   server.mockImplementation(async () => given('A2'))
   const page = tab()
   vi.advanceTimersByTime(again)
-  await quiet()
+  await settled()
   expect([asks(), page.told.at(-1)]).toEqual([[], { series: null, ask: null }])
   await page.take()
   await page.see('A2', taken('A2'))
   await page.take({ position: 900 })
   vi.advanceTimersByTime(again * 3)
   dispatchEvent(new Event('online'))
-  await quiet()
+  await settled()
   expect(asks()).toEqual([[expect.any(String), null]])
 })
 test('OFF-01/S121 OFF-01/S122 two tabs that ask at once end with one key and one series, also when both hear that another browser was here', async () => {
@@ -70,7 +70,7 @@ test('OFF-01/S121 OFF-01/S122 two tabs that ask at once end with one key and one
   isReplaced = true
   const both = [tab(), tab()]
   for (const each of both) await each.see('A3', taken('A3'))
-  await quiet()
+  await settled()
   expect([names.size, both.map((each) => each.told.at(-1)!.series), await both[0]!.db.table('series').get('store')]).toEqual([2, ['A3', 'A3'], { key: 'store', store: [...names.keys()][1] }])
 })
 test('OFF-01/S122 each page that opens asks once with what it holds, and only with a new key when it is not the last one', async () => {
@@ -96,7 +96,7 @@ test('OFF-01/S124 another epoch asks by itself with what it holds, and an answer
   await page.see('A', taken('A'))
   const early = waiting()
   const slow = tab()
-  await vi.waitFor(() => expect(asks()).toHaveLength(2))
+  await until(() => expect(asks()).toHaveLength(2))
   server.mockImplementation(async () => given('A13'))
   await page.take({ epoch: 'restored' })
   await page.see('A13', taken('A13'))
@@ -109,13 +109,13 @@ test('OFF-01/S124 what comes after the page is gone changes nothing', async () =
   const late = waiting()
   const page = tab()
   await page.take()
-  await vi.waitFor(() => expect(asks()).toHaveLength(1))
+  await until(() => expect(asks()).toHaveLength(1))
   page.stop()
   const { length } = page.told
   late(given('A'))
   dispatchEvent(new Event('online'))
   vi.advanceTimersByTime(again)
-  await quiet()
+  await settled()
   expect([asks().length, page.told.length, vi.getTimerCount(), await page.db.table('numbers').count()]).toEqual([1, length, 0, 0])
 })
 test('OFF-01/S125 a last number that is gone gets a new key and series without anybody asking for it', async () => {
@@ -171,9 +171,9 @@ test('OFF-01/S126 a device that was revoked, or a store that cannot be used any 
     await back.see(null, { is: 'revoked' })
     server.mockReset().mockImplementation(async () => { throw new TypeError('net') })
     vi.advanceTimersByTime(again)
-    await vi.waitFor(() => expect(server).toHaveBeenCalled())
+    await until(() => expect(server).toHaveBeenCalled())
     await back.sale.belongTo(null)
-    await quiet()
+    await settled()
     await back.see(null, { is: 'revoked' })
   }
 })
@@ -198,18 +198,18 @@ test('OFF-01/S126 OFF-01/S121 each reason has its own name, a series stays throu
     server.mockImplementation(all[0]![0])
     const its = has ? tab() : page
     await its.see(has, all[0]![1])
-    await quiet()
+    await settled()
     for (const [said, ask] of all) {
       server.mockReset().mockImplementation(said)
       vi.advanceTimersByTime(again)
-      await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+      await until(() => expect(server).toHaveBeenCalledTimes(1))
       await its.see(has, ask)
-      vi.advanceTimersByTime(again / 2) // waiting in a test moves the clock too, so not to the second
-      await quiet()
+      vi.advanceTimersByTime(again - 1)
+      await settled()
       expect(server).toHaveBeenCalledTimes(1)
-      vi.advanceTimersByTime(again / 2)
-      await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(2))
-      await quiet()
+      vi.advanceTimersByTime(1)
+      await until(() => expect(server).toHaveBeenCalledTimes(2))
+      await settled()
     }
   }
 })

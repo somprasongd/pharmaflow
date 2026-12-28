@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
+import { until } from '@/ui/testing'
 import { drugSet } from './drug-sample'
 import { saleStore } from './sale-store'
 import { openStore, versions } from './store'
@@ -78,9 +79,9 @@ test('OFF-01/S86 it is told to who watches, and a set to sell with that comes do
   await store.belongTo(here)
   const told = vi.fn()
   store.watch(told)
-  await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1))
+  await until(() => expect(told).toHaveBeenCalledTimes(1))
   await store.keep(drugSet())
-  await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2))
+  await until(() => expect(told).toHaveBeenCalledTimes(2))
   const asked = await store.sale.asking()
   if ('is' in asked) throw new Error(asked.error)
   expect(await store.sale.take({ ...file.set, ...here }, asked)).toEqual(saved)

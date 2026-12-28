@@ -1,23 +1,27 @@
 // @vitest-environment happy-dom
 import { act, type ComponentProps } from 'react'
-import { expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Cart } from '@/local/cart'
 import { openBills } from '@/local/open-bill'
 import type { ProductInShop } from '@/local/sale-data'
 import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, setOf, shop, staffName, thing, withDrug } from '@/samples/sale'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Sheet, SheetContent } from '@/ui/sheet'
-import { choose, click, find, mount, press, scan } from '@/ui/testing'
+import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 
 // Every name, price and number is made up (samples/sale.tsx). 1 costs 45.00 for one.
+// Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+afterEach(() => { vi.useRealTimers() })
+
 type Props = ComponentProps<typeof SalePage>
 type OnPay = NonNullable<Props['onPay']>
 const page = (more: Partial<Props> = {}) => <SalePage set={setOf()} shop={shop} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} {...more} />
 const text = () => document.body.textContent
 const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name) || each.getAttribute('aria-label') === name)!
-const wait = (ms = 300) => act(async () => { await new Promise((done) => setTimeout(done, ms)) })
+const wait = (ms = 300) => pass(ms)
 const lines = () => [...document.querySelectorAll('ul[aria-label=ตะกร้า] > li')].map((li) => li.textContent)
 const quantities = () => [...document.querySelectorAll<HTMLInputElement>('ul[aria-label=ตะกร้า] input')].map((each) => each.value)
 const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent

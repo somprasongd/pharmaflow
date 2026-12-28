@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { priceLine } from '@pharmaflow/rules'
 import { afterEach, expect, test, vi } from 'vitest'
+import { until } from '@/ui/testing'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
 import { catalogueOf } from './products'
@@ -142,11 +143,11 @@ test('OFF-01/S30 OFF-01/S32 OFF-01/S33 a browser that keeps nothing says why, an
   const store = open()
   const told = vi.fn()
   store.watch(told)
-  await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1))
+  await until(() => expect(told).toHaveBeenCalledTimes(1))
   expect([await store.read(here), await store.belongTo(here), await store.replace(set())]).toEqual([failed, failed, failed])
   vi.restoreAllMocks() // now it does, and another tab was first
   await open({ name: `t${last}` }).belongTo(here)
-  await vi.waitFor(() => expect(told.mock.calls.length).toBeGreaterThan(1))
+  await until(() => expect(told.mock.calls.length).toBeGreaterThan(1))
 })
 
 test.each([['another shop', { shopId: 2, deviceId: 7 }], ['another device', { shopId: 1, deviceId: 8 }], ['nobody any more', null]])('OFF-01/S31 for %s the data goes, a bill stays, and data that comes late is not kept', async (_, next) => {
@@ -196,11 +197,11 @@ test('OFF-01/S33 another tab is told when a set is kept, changed or cleared', as
   const told: unknown[] = []
   const other = open({ name })
   const stop = other.watch(async () => { const r = await other.read(here); told.push(r.is === 'ready' ? r.position : r.is) })
-  await vi.waitFor(() => expect(told).toEqual([5]))
+  await until(() => expect(told).toEqual([5]))
   await one.change(change())
-  await vi.waitFor(() => expect(told).toEqual([5, 6]))
+  await until(() => expect(told).toEqual([5, 6]))
   await one.belongTo(null)
-  await vi.waitFor(() => expect(told).toEqual([5, 6, 'none']))
+  await until(() => expect(told).toEqual([5, 6, 'none']))
   stop()
 })
 
@@ -249,10 +250,10 @@ test('OFF-01/S34 OFF-01/S117 a newer page changes the store: bills stay, and an 
   await old.db.table('bills').add({ id: 'b1' })
   const told = vi.fn()
   old.watch(told)
-  await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1))
+  await until(() => expect(told).toHaveBeenCalledTimes(1))
   const next = openStore({ name, versions: [...versions, { bills: 'id,status', drafts: 'id', lots: null }] })
   expect(await next.db.table('bills').toArray()).toEqual([{ id: 'b1' }])
-  await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2))
+  await until(() => expect(told).toHaveBeenCalledTimes(2))
   const newer = { is: 'failed', because: 'newer_page', error: expect.any(String) }
   const again = open({ name }) // the old page, loaded once more
   for (const page of [old, again]) expect([await page.read(here), await page.replace(set({ position: 9 }))]).toEqual([newer, newer])
@@ -264,7 +265,7 @@ test('OFF-01/S34 something else in the way: no answer is told, and it goes on on
   const store = open({ wait: 20 })
   expect(await store.read(here)).toEqual({ is: 'failed', because: 'no_answer', error: 'TimeoutError' })
   other.close()
-  await vi.waitFor(async () => expect(await store.read(here)).toEqual({ is: 'none' }))
+  await until(async () => expect(await store.read(here)).toEqual({ is: 'none' }))
 })
 
 test('OFF-01/S35 what can be sold goes by the day of the sale, and one that is not sold has no known stock', () => {

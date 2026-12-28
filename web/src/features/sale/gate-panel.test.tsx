@@ -1,20 +1,23 @@
 // @vitest-environment happy-dom
 import { nothingAsked, topics } from '@pharmaflow/rules'
-import { act } from 'react'
-import { expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
-import { click, find, mount, press, scan } from '@/ui/testing'
+import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { GatePanel } from './gate-panel'
 import { reasons, wordsOf } from './gate-words'
+
+// Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+afterEach(() => { vi.useRealTimers() })
 
 // The shop and its people are those of the sample page: 1 helps, 2 owns the shop and sees costs, 3 is a pharmacist.
 const text = () => find('[role=dialog]').textContent
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name))
 const under = (title: string) => [...document.querySelectorAll('section')].find((each) => each.querySelector('h3')?.textContent?.startsWith(title))?.textContent ?? ''
 /** Long enough to read what is there. */
-const read = () => act(async () => { await new Promise((done) => setTimeout(done, 300)) })
+const read = () => pass(300)
 const isOff = (name: string) => button(name)?.getAttribute('aria-disabled') === 'true'
 
 async function open(result: CheckedCart, more: Partial<Parameters<typeof GatePanel>[0]> = {}) {
