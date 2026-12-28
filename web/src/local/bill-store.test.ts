@@ -392,7 +392,7 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
   expect(names(content)).toEqual(names(file.bill))
-  expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
+  expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), epoch: 'a', state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
   const seal = Object.values(it.checked.checked.seal!).filter((part): part is string => typeof part === 'string' && part.length > 4)

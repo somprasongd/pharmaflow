@@ -1,13 +1,14 @@
 import { formKey, onDay, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
-import { contentOf, isBill, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, type AroundSale, type KeptBill } from './bill'
+import { contentOf, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
 import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
+import { originOf, originTables, troubleOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
-import { dropSeries, keepNumber, lastNumberOf, seriesTables } from './series-store'
+import { dropSeries, isAnswered, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
 
-// Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). Sending is in issue 358. Nothing here
+// Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
 // goes into a log: it says what somebody bought.
 
 /** may_not_pay: the cart was not ready. number_unknown: there is no series of numbers yet, and series-pull.ts says why. data_changed: what the
@@ -20,6 +21,28 @@ export type Sold = { is: 'sold'; bill: KeptBill; isAgain: boolean } | { is: 'sol
 /** set and around: what the page sold from, and what checked was made with. code: of the device that is signed in, as GET /api/me says it. tendered: what the buyer gave, in satang. */
 export interface Sale { set: Till; code: string; around: AroundSale; checked: CheckedCart; tendered: number }
 
+/** What is not on the server yet, of all that this browser sold. This is the one place that says it. */
+export interface Queue {
+  /** What goes next, in order, and then what did not get through before and may now. Empty as long as it is not known whose browser this is, or of which series. */
+  ready: KeptBill[]
+  /** The time that the server said last. */
+  at: number
+  /** Bills of this till that go by themselves. elsewhere: those of another one that wait. They only go when somebody signs in as that again,
+   *  which nobody can once it was revoked. */
+  waiting: number; elsewhere: number
+  /** Of any till. Somebody has to look at each of these. isSeen: the server has it, and somebody here was told. */
+  stuck: { no: string; why: Stuck; isSeen: boolean }[]
+  /** Nobody can read these. otherServer: all from before the server had another database, also those that the old one had. Nobody can tell whether
+   *  that was a restore, so none of them goes (origin.ts). */
+  unreadable: number; otherServer: number
+  /** All that no server is known to have, of any till. For the sign-in screen. */
+  unsent: number
+  /** Why the last one did not get through. Null: it did, or none was sent yet. */
+  because: Trouble | null
+  /** Only this is worth telling whoever sells. What waits goes by itself. */
+  needsPeople: boolean
+}
+
 const longest = 30 * 86_400_000
 const isEvent = (id: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
@@ -27,8 +50,13 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 /** Whoever gets another series gets a later one. */
 const placeOf = ({ series }: KeptBill) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
 
-export function billStore({ db, inOne }: Store) {
-  const tables = seriesTables(db)
+/** It keeps those, and people find them there. */
+export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
+
+const inOrder = (a: KeptBill, b: KeptBill) => placeOf(a) - placeOf(b) || a.seq - b.seq
+
+export function billStore({ db, inOne, watch }: Store) {
+  const [tables, origin] = [seriesTables(db), originTables(db)]
   const [rows, products, lots, bills] = [db.table<TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<SaleSet['lots'][number], number>('lots'), db.table<KeptBill, string>('bills')]
 
   /** What is kept now, when the cart would still be the same with it. Other products may have changed, and lots are looked at in sell. */
@@ -39,6 +67,16 @@ export function billStore({ db, inOne }: Store) {
     const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: [] }, around.today), lots: around.lots }
     return now.needsShift === around.needsShift && checkCart(checked.cart, now).changes.every((c) => c.what === 'lots') ? info : null
   }
+
+  const ofQueue = [rows, bills, tables.held, origin.server]
+  /** Whose browser this is, and of which server. mayGo: both are sure, and the server said which series this device uses now. */
+  async function whose() {
+    const [till = null, info, from] = await Promise.all([rows.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)])
+    return { till, epoch: info?.epoch ?? from?.epoch ?? '', at: info?.serverTime ?? 0, mayGo: !!till && !!info && !!from && !from.isOut && (await isAnswered(tables, till, info.epoch)) }
+  }
+
+  type Whose = Awaited<ReturnType<typeof whose>>
+  const isBillOf = ({ till, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOf(bill, epoch)
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. */
@@ -63,7 +101,7 @@ export function billStore({ db, inOne }: Store) {
       if (!info) return refused('data_changed')
 
       const its = lotsOf(checked, around)
-      const sold = await soldFrom(bills, set.shopId)
+      const sold = await soldFrom(bills, set.shopId, info.epoch)
       const here = await lots.bulkGet(its?.took.map((t) => t.lotId) ?? [])
       if (!its || its.took.some(({ lotId, quantity }, i) => (here[i]?.sellable ?? 0) - (sold.get(lotId) ?? 0) < quantity)) return refused('lots_changed')
 
@@ -79,7 +117,7 @@ export function billStore({ db, inOne }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
       return { is: 'sold', bill, isAgain: false }
@@ -89,16 +127,43 @@ export function billStore({ db, inOne }: Store) {
     list: (who: Till) => inOne('r', [bills], async () => {
       const all: unknown[] = await bills.toArray()
       const unreadable = all.flatMap((b) => (isBill(b) ? [] : [(b as { id: string }).id]))
-      return { bills: all.filter(isBill).filter((b) => isSame(b, who)).toSorted((a, b) => placeOf(a) - placeOf(b) || a.seq - b.seq), unreadable }
+      return { bills: all.filter(isBill).filter((b) => isSame(b, who)).toSorted(inOrder), unreadable }
     }),
 
-    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. Bills that were sent more than 30 days
-     *  before at go now, and no others ever do. */
-    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'stuck', at: number) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' } | Failed> => {
+    queue: () => inOne('r', ofQueue, async (): Promise<Queue> => {
+      const { till, epoch, at, mayGo } = await whose()
+      const [all, known, otherServer, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'stuck']).toArray()])
+      const open = some.filter((b) => isBill(b) && isOf(b, epoch))
+      const [mine, unreadable] = [open.filter((b) => !till || isSame(b, till)).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
+      const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
+      const elsewhere = open.length - stuck.length - going.length
+      const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
+      return {
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, unsent: all - known + some.filter((b) => !isOnServer(b)).length, because,
+        needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + elsewhere > 0 || because === 'revoked',
+      }
+    }),
+    /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. */
+    isNext: (bill: KeptBill) => inOne('r', ofQueue, async () => {
+      const [isOurs, now] = [isBillOf(await whose(), bill), await bills.get(bill.id)]
+      return isOurs && now?.state === bill.state && now.epoch === bill.epoch
+    }),
+    /** Whether it may be sent once more, though the server has it. */
+    isOurs: (bill: KeptBill) => inOne('r', ofQueue, async () => isBillOf(await whose(), bill)),
+    /** Somebody was told of those that the server has and could not record. Those that are only here go on being told. */
+    see: () => inOne('rw', [bills], () => bills.where('state').equals('stuck').filter(isOnServer).modify({ isSeen: true })),
+    note: (because: Trouble | null) => inOne('rw', [origin.server], async () => { if (because !== (await troubleOf(origin))) await origin.server.put({ key: 'trouble', because }) }),
+    /** Whenever queue may say something else. */
+    watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
+
+    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. Bills that were sent more than 30 days before at go now, and no others ever do. at: by the clock of the server, as that of the
+     *  device may be wrong. epoch: when it is not of that one any more, what is told here was said by the server before. */
+    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
-      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, sentAt: state === 'sent' ? at : null })
+      if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
+      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' ? at : null })
       await bills.where('state').equals('settled').filter(({ sentAt }) => isWhole(sentAt, 0) && at - sentAt > longest).delete()
       return { is: 'marked' }
     }),

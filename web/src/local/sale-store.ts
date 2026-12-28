@@ -1,7 +1,8 @@
-import { soldFrom, type KeptBill } from './bill'
+import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
 import { formKey, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { noteEpoch, noteOut, originOf, originTables } from './origin'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
@@ -22,8 +23,8 @@ interface FirstRow { key: 'first'; mark: number }
 type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
 /** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. products: what to
  *  ask with for only what changed, as the server gave it. Null: there is no whole set here. sinceWhole: how long after the last whole one,
- *  by the clock of the server, this is from. NaN: not known. first: when till is null, what is gone after everything was cleared. */
-export interface Asked { till: Till | null; first?: number | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number }
+ *  by the clock of the server, this is from. NaN: not known. first: when till is null, what is gone after everything was cleared. outs: see origin.ts. */
+export interface Asked { till: Till | null; first?: number | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number; outs?: number | undefined }
 
 export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
@@ -34,6 +35,8 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Only these: a bill that was not sent is in another table. */
   const mine = [rows, products, lots, db.table('drugs')]
   const bills = db.table<KeptBill, string>('bills')
+  const origin = originTables(db)
+  const withBills = [...mine, bills, origin.server]
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
@@ -41,7 +44,7 @@ export function saleStore({ db, inOne, watch }: Store) {
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
     rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt })
   /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
-  const settle = ({ sent }: Asked, { shopId }: Till) => bills.where('id').anyOf(sent).filter((b) => b.state === 'sent' && b.shopId === shopId).modify({ state: 'settled' })
+  const settle = ({ sent }: Asked, { shopId, epoch, serverTime }: SetInfo) => bills.where('id').anyOf(sent).filter((b) => b.state === 'sent' && b.shopId === shopId && isOf(b, epoch)).modify({ state: 'settled', sentAt: serverTime })
 
   async function all(): Promise<SaleSet | 'none' | 'broken'> {
     const [is, itsProducts, itsLots] = await Promise.all([info(), products.toArray(), lots.toArray()])
@@ -71,10 +74,10 @@ export function saleStore({ db, inOne, watch }: Store) {
 
     /** Before the server is asked. */
     async asking(): Promise<Asked | Failed> {
-      const asked = await inOne('r', [...mine, bills], async (): Promise<Asked> => {
-        const [whose = null, kept = null, sent, its, ofLots] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count()])
+      const asked = await inOne('r', withBills, async (): Promise<Asked> => {
+        const [whose = null, kept = null, sent, its, ofLots, from] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count(), originOf(origin)])
         const isWhole = kept?.products === its.length && kept.lots === ofLots
-        return { till: whose, point: kept, sent, products: isWhole ? its.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN }
+        return { till: whose, point: kept, sent, products: isWhole ? its.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN, outs: from?.outs }
       })
       if ('is' in asked || asked.till) return asked
       // One for all tabs that ask now.
@@ -99,7 +102,7 @@ export function saleStore({ db, inOne, watch }: Store) {
       // By itself, so that what is there of another shop goes even when there is no room for this.
       const belongs = await belongTo(set, asked.till, { first: asked.first })
       if (belongs.is !== 'saved') return belongs
-      return inOne('rw', [...mine, bills], async (): Promise<Saved> => {
+      return inOne('rw', withBills, async (): Promise<Saved> => {
         if (!isSame(await till(), set)) return refused('other_till')
         const kept = await info()
         // When nothing was kept since the server was asked, this is the newer one, whatever the numbers say: the database or its
@@ -112,6 +115,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
+        await noteEpoch(origin, set.epoch, kept?.epoch, asked.outs)
         await settle(asked, set)
         return { is: 'saved' }
       })
@@ -121,7 +125,7 @@ export function saleStore({ db, inOne, watch }: Store) {
     async change(sent: unknown, asked: Asked): Promise<Saved> {
       const { data: its, wrong } = readChange(sent)
       if (!its) return { is: 'refused', because: 'wrong', wrong }
-      return inOne('rw', [...mine, bills], async (): Promise<Saved> => {
+      return inOne('rw', withBills, async (): Promise<Saved> => {
         if (!isSame(await till(), its)) return refused('other_till')
         const [is, kept] = [await info(), await all()]
         if (!is || typeof kept === 'string' || kept.epoch !== its.epoch) return refused('needs_all')
@@ -134,6 +138,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkPut(its.products)
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
+        await noteEpoch(origin, its.epoch, kept.epoch, asked.outs)
         await settle(asked, its)
         return { is: 'saved' }
       })
@@ -141,17 +146,20 @@ export function saleStore({ db, inOne, watch }: Store) {
 
     /** who: whoever this browser is signed in as. A page knows its shop, and only the server says which device it is. The lots are
      *  without what was sold here and the server did not know. */
-    read: (who: Pick<Till, 'shopId'> & Partial<Till>): Promise<Kept> => inOne('r', [...mine, bills], async (): Promise<Kept> => {
+    read: (who: Pick<Till, 'shopId'> & Partial<Till>): Promise<Kept> => inOne('r', withBills, async (): Promise<Kept> => {
       const is = await till()
       if (is && !isSame(is, { ...is, ...who })) return { is: 'other' }
       const kept = await all()
       if (typeof kept === 'string') return { is: kept }
-      const sold = await soldFrom(bills, kept.shopId)
+      const sold = await soldFrom(bills, kept.shopId, kept.epoch)
       return { is: 'ready', ...kept, lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
     /** Whenever the set, the drugs or, with the last number, the lots are not the same any more (store.ts). */
     watch: (tell: () => void) => watch(['sale', 'drugs', 'numbers'], tell),
+
+    /** The sign-in screen is there. */
+    noteOut: () => inOne('rw', [origin.server], async () => noteOut(origin)),
   }
 }
 
