@@ -48,9 +48,9 @@ function isInDate({ sellerId, inDate }: SaleBill, productId: number, lines: Line
 /** What whoever sells may say it of with one press: all that the bill has of each product. Not of one with a lot that is held: the device does
  *  not have the number on the box of that one, so nobody can tell the boxes apart. */
 export function mayBeSaid({ lines }: SaleBill, findings: readonly Finding[]): InDateItem[] {
-  const of = (...why: string[]) => new Set(findings.filter((f) => f.outcome === 'blocked' && why.includes(f.because)).flatMap((f) => f.lines.map((i) => lines[i]!.productId)))
-  const held = of('short_some_held')
-  return [...of('short_some_expired', 'short_some_lot_wrong')].filter((id) => !held.has(id))
+  const thoseWith = (...why: string[]) => new Set(findings.filter((f) => f.outcome === 'blocked' && why.includes(f.because)).flatMap((f) => f.lines.map((i) => lines[i]!.productId)))
+  const held = thoseWith('short_some_held')
+  return [...thoseWith('short_some_expired', 'short_some_lot_wrong')].filter((id) => !held.has(id))
     .map((productId) => ({ productId, quantity: lines.filter((l) => l.productId === productId).reduce((n, l) => n + l.quantity * l.baseUnits, 0), held: [] }))
 }
 

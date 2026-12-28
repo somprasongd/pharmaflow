@@ -337,8 +337,8 @@ test('POS-02/S119 POS-02/S120 one press is for all goods of the bill that need i
   expect(asked(cart, looks({ goods: [thing(5, { hasIngredient: null }, [price(20_000)]), thing(6, { hasIngredient: null })] })), 'a price that changed').toEqual(['5:11 6:3', false, false])
   // One that needs it later keeps what was said of the other.
   const one = says(cartOf([[5, 2]], looks()))
-  const two = ok(addProduct(one, looks(), 6, 1))
-  expect([asked(two), asked(says(two))]).toEqual([['6:1', false, true], ['', true, false]])
+  const both = ok(addProduct(one, looks(), 6, 1))
+  expect([asked(both), asked(says(both))]).toEqual([['6:1', false, true], ['', true, false]])
   expect(sayInDate(cart, looks(helper), []).refused).toBe('not_the_seller')
   expect(asked(cart, looks(helper))).toEqual(['', false, false])
 })

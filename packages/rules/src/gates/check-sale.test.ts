@@ -255,8 +255,8 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
     for (const wrong of [null, true, {}, { by: bill.sellerId }, { by: bill.sellerId, items: [null, 5] }, { items: says(5).items, on: today }, says(5, { held: undefined }), says(NaN), says(5, { quantity: '9' }), says(Infinity)]) expect(sellShort([{}], wrong), JSON.stringify(wrong)).toEqual(blocked())
   })
 
+  const held = (id: number, quarantined: number, more: object = {}) => ({ ...lot, id, sellable: 0, quarantined, ...more })
   test('POS-02/S118 it holds only while no other lot is held, and no more of one, of that product alone', () => {
-    const held = (id: number, quarantined: number, more: object = {}) => ({ ...lot, id, sellable: 0, quarantined, ...more })
     const goods = [...past, { ...past[1]!, id: 920, productId: 2 }, held(921, 4, { productId: 2 })]
     const both = { by: bill.sellerId, on: today, items: [...says(5, { held: [{ lotId: 903, quantity: 2 }, { lotId: 904, quantity: 3 }] }).items, { productId: 2, quantity: 5, held: [{ lotId: 921, quantity: 4 }] }] }
     const blocks = (...lots: object[]) => sellShort([{}, { productId: 2 }], both, [...goods, ...lots]).filter((s) => s.startsWith('12'))
