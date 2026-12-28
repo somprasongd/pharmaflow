@@ -52,7 +52,7 @@ function answer(url: URL): Reply {
 
 beforeEach(() => {
   product = {
-    id: 1, version: 3, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
+    id: 1, version: 3, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
     details: { ...nameless, kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' },
   }
   units = [unit(10, 'เม็ด', 1), unit(11, 'แผง', 10, [{ id: 80, barcode: second, confirmedAt: null, confirmedBy: null }]), unit(12, 'กล่อง', 1000, [seenOn(81, first)])]

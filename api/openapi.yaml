@@ -676,7 +676,7 @@ paths:
         - name: kind
           in: path
           required: true
-          schema: { type: string, enum: [logo, prescription, authority_answer] }
+          schema: { type: string, enum: [logo, prescription, authority_answer, product_picture] }
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
@@ -699,6 +699,7 @@ paths:
         - { name: kind, in: query, schema: { type: string }, description: As in ProductDetails }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
         - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
+        - { name: noPicture, in: query, schema: { type: boolean }, description: "true: only what has no picture yet" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -808,6 +809,81 @@ paths:
       responses:
         "204":
           description: Saved, or nothing to save. 409 changed when somebody saved after the form was read
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/picture/change:
+    post:
+      tags: [files]
+      operationId: changeProductPicture
+      x-permission: edit-products
+      summary: Give a product a picture, in place of the one that the page shows. Every shop of the group has it
+      description: >-
+        422 with the field picture when it is not a whole picture of at most 1 MB and 1600 points on its longer side.
+        429 too_many_pictures after too many in a day. 503 files_busy, files_unavailable or upload_slow: send it again
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: replaces
+          in: query
+          required: true
+          description: The pictureId that the page shows, or 0 when there is none
+          schema: { type: integer, format: int64 }
+        - name: version
+          in: query
+          required: true
+          description: >-
+            Of Product: the name and strength that the page shows. When it is another one now the picture is saved all the same,
+            and pictureToCheck is true until somebody who read the product again says that it fits, with picture/keep
+          schema: { type: integer, format: int32 }
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Saved. 409 picture_changed when the product has another picture now, which can be the one of an earlier try
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PictureSaved" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/picture/remove:
+    post:
+      tags: [catalog]
+      operationId: removeProductPicture
+      x-permission: edit-products
+      summary: Take the picture of a product away, in every shop of the group
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PictureSeen" }
+      responses:
+        "204":
+          description: The product has no picture. 409 picture_changed when it has another one than the page shows
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/picture/keep:
+    post:
+      tags: [catalog]
+      operationId: keepProductPicture
+      x-permission: edit-products
+      summary: Say that the picture still shows the product, after its name or strength changed
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PictureKept" }
+      responses:
+        "204":
+          description: >-
+            Saved, or nothing to save. 409 picture_changed when it has another picture than the page shows, and 409 changed
+            when somebody saved the product after it was read
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/shop:
@@ -2699,7 +2775,7 @@ components:
         hasMore: { type: boolean, description: "There are more than these: type more of the name" }
     Product:
       type: object
-      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, conditionText, classConflict, shop]
+      required: [id, version, details, canSell, cannotSellBecause, needsPharmacist, checkedAt, checkedBy, conditionText, classConflict, pictureId, pictureToCheck, shop]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
@@ -2716,9 +2792,28 @@ components:
         classConflict:
           description: "Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since"
           oneOf: [{ $ref: "#/components/schemas/ClassConflict" }, { type: "null" }]
+        pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
+        pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    PictureSaved:
+      type: object
+      required: [pictureId, pictureToCheck]
+      properties:
+        pictureId: { type: integer, format: int64, description: The number of the picture that was sent }
+        pictureToCheck: { type: boolean, description: "true: somebody saved the product after the page read it. Read it again, and ask whether the picture shows it" }
+    PictureSeen:
+      type: object
+      required: [pictureId]
+      properties:
+        pictureId: { type: integer, format: int64, description: The picture that the page shows }
+    PictureKept:
+      type: object
+      required: [pictureId, version]
+      properties:
+        pictureId: { type: integer, format: int64, description: The picture that the page shows }
+        version: { type: integer, format: int32, description: "Of Product: the name and strength that the page shows" }
     ProductInShop:
       type: object
       required: [version, storagePlace, reorderPoint, suspendedBecause]
@@ -2935,7 +3030,7 @@ components:
     ProductToSell:
       type: object
       description: "Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs"
-      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause, isChecked]
+      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause, isChecked, pictureId]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
@@ -2951,6 +3046,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/CannotSell" }
         isChecked: { type: boolean, description: "false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it" }
+        pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
     ProductsToReceive:
       type: object
       required: [products]

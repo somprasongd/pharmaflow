@@ -60,7 +60,7 @@ pharmaflow/
 | 2 | `cash` | รอบขาย เวลาปิดยอด เงินเข้าออก | shift_cutoff, shift, cash_movement | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับเหตุการณ์จากเครื่องขายที่ไม่ใช่บิล กันซ้ำ (บิลเป็นของ `sale`) | sync_event | org |
-| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_image, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
+| 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ยาที่กินอยู่ ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_asked, customer_medicine, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, lot_change, serial, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |
 | 4 | `care` | ซักประวัติระหว่างขาย ลงเวรและการยืนยันของเภสัชกร ติดตามผู้ป่วย | screening, screening_answer, dispense_approval, approval_ticket, single_pin_consent, pharmacist_duty, pharmacist_post, referral_note, counselling_note, follow_up, adverse_event, quality_issue | org, drugref, catalog, customer |

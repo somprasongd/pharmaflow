@@ -95,7 +95,7 @@ func TestAddFile(t *testing.T) {
 	if _, err := s.Open(t.Context(), who, Prescription, id); !errors.Is(err, ErrNone) {
 		t.Error("files/S18 shop 1 opens the file of shop 3:", err)
 	}
-	for _, kind := range []Kind{"", "medical_certificate", "product_picture", "other"} {
+	for _, kind := range []Kind{"", "medical_certificate", "licence", "other"} {
 		if id, err := s.Add(t.Context(), who, kind, bytes.NewReader(pdf), "file.added", "", refer); !errors.Is(err, ErrKind) || id != 0 {
 			t.Errorf("files/S18 kind %q: %d, %v", kind, id, err)
 		}

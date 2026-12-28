@@ -1,16 +1,20 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { expect, onTestFinished, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { clock, codeOf, goods, lot, people, price, setOf, shop, staffName, thing } from '@/samples/sale'
-import { choose as put, click, find, mount, press, scan } from '@/ui/testing'
+import { choose as put, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import type { SaleInput } from './use-sale'
 
 // Every name, price and number here is made up (samples/sale.tsx). 1 costs 45.00 for one and 400.00 for a box of 10.
 const page = (more: Partial<SaleInput> = {}) => <SalePage set={setOf()} shop={shop} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} {...more} />
 
+// Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+afterEach(() => { vi.useRealTimers() })
+
 /** Puts something in a field and waits until it was searched. */
-const choose = async (...its: Parameters<typeof put>) => { await put(...its); await act(async () => { await new Promise((done) => setTimeout(done, 120)) }) }
+const choose = async (...its: Parameters<typeof put>) => { await put(...its); await pass(120) }
 const search = () => find<HTMLInputElement>('[role=combobox]')
 const quantity = () => find<HTMLInputElement>('[inputmode=numeric]')
 const button = (name: string) => find(`[aria-label="${name}"]`)
@@ -189,8 +193,7 @@ test('POS-01/S30 nobody changes the bill of another, and an empty one is for who
 })
 
 test('POS-01/S31 the page goes with the time while nobody does anything', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-  onTestFinished(() => { vi.useRealTimers() })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   const day = Date.UTC(2026, 11, 24, 17)
   let [now, asked] = [clock.now(), 0]
   const going = { now: () => { asked++; return now } }

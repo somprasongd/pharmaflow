@@ -23,7 +23,7 @@ const (
 // that only who edits products needs. page is the number of the last product before it,
 // and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, NoPicture: p.NoPicture != nil && *p.NoPicture, Most: productsOnPage + 1}
 	var wrong []problem.Field
 	var strengths []strength
 	var names []string
@@ -119,7 +119,7 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	for _, row := range rows {
 		out.Products = append(out.Products, catalogapi.ProductToSell{Id: row.ID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName,
 			StrengthText: row.StrengthText, Kind: row.Kind, LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace,
-			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked})
+			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID})
 	}
 	return out, nil
 }

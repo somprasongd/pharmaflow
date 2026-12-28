@@ -65,7 +65,7 @@ export const resultOfCopy = (result: CopyResult) =>
 export const startWith = (typed: string): Partial<ProductDetails> => (/[ก-๙]/.test(typed) ? { nameTh: typed } : { tradeName: typed })
 
 /** One that was just typed, until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here. */
-export const justTyped = (id: number, details: ProductDetails): ProductToSell => ({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false })
+export const justTyped = (id: number, details: ProductDetails): ProductToSell => ({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false, pictureId: null })
 export const typedWords = 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย'
 
 /** What another page hears of a product that was added from there. Undefined: not known. */

@@ -9,7 +9,7 @@ import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
-import { choose, click, find, mount, scan } from '@/ui/testing'
+import { choose, click, find, mount, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { whyNothing } from './till-words'
 
@@ -47,8 +47,10 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 const page = (shopId = 1, bills?: OpenBills, onNumbers?: (numbers: Numbers) => void) => <TillPage shopId={shopId} deviceCode="A" onNumbers={onNumbers} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
 const text = () => document.body.textContent
-const see = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).toContain(words) })
-const isGone = (words: string) => vi.waitFor(async () => { await act(async () => {}); expect(text()).not.toContain(words) })
+/** Once React has drawn what came. */
+const shows = (check: () => void) => until(async () => { await act(async () => {}); check() })
+const see = (words: string) => shows(() => { expect(text()).toContain(words) })
+const isGone = (words: string) => shows(() => { expect(text()).not.toContain(words) })
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent === name)
 const pass = (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
 const canSell = () => !!document.querySelector('[role=combobox]')
@@ -69,12 +71,12 @@ test('OFF-01/S121 OFF-01/S126 the page asks for numbers by itself, tells what ca
   const told: Numbers[] = []
   const show = await mount(page(1, undefined, (numbers) => told.push(numbers)))
   await see('ค้นหาหรือยิง Barcode')
-  await vi.waitFor(() => expect(told.at(-1)).toEqual({ series: null, ask: { is: 'locked' } }))
+  await until(() => expect(told.at(-1)).toEqual({ series: null, ask: { is: 'locked' } }))
   await scan(code)
   expect(total()).toBe('10.00')
   server.series.mockImplementation(async () => new Response(JSON.stringify({ shopId: 1, deviceId: file.set.deviceId, series: 'A2', isLast: true })))
   dispatchEvent(new Event('online'))
-  await vi.waitFor(() => expect(told.at(-1)).toEqual({ series: 'A2', ask: { is: 'taken', series: 'A2' } }))
+  await until(() => expect(told.at(-1)).toEqual({ series: 'A2', ask: { is: 'taken', series: 'A2' } }))
   expect(total()).toBe('10.00')
   await show(null)
 })
@@ -106,7 +108,7 @@ test('OFF-01/S56 OFF-01/S57 a new set that comes during a sale keeps the cart an
   expect([total(), titles()]).toEqual(['10.00', ''])
   server.says.mockImplementation(async () => said({ position: 6, products: dearer() }))
   await pass(every)
-  await vi.waitFor(async () => { await act(async () => {}); expect(total()).toBe('20.00') })
+  await shows(() => { expect(total()).toBe('20.00') })
   server.says.mockImplementation(down)
   await pass(every)
   await see('เน็ตหลุด ขายต่อได้')
@@ -158,7 +160,7 @@ test('OFF-01/S58 without a set it says why and what to do, and asks at once when
   await mount(page())
   await see('กำลังดึงข้อมูลขายครั้งแรก')
   // The words come before the page asks.
-  await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+  await until(() => expect(answer).toBeTypeOf('function'))
   answer()
   await see('ยังไม่มีข้อมูลขายในเครื่องนี้')
   expect([text().includes('ติดต่อเซิร์ฟเวอร์ไม่ได้'), canSell()]).toEqual([true, false])
@@ -304,6 +306,7 @@ test('OFF-01/S58 a browser that is signed in to another shop says so, and does n
   await mount(page(2))
   await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
   await pass(every)
+  await act(settled)
   await see('เครื่องนี้เข้าใช้อีกสาขาอยู่')
   expect([text().includes('กำลังดึง'), canSell(), !!button('ลองใหม่')]).toEqual([false, false, true])
 })
@@ -316,14 +319,15 @@ test.each([['another device', async () => said({ deviceId: 9 }), true], ['a revo
   await pass(every)
   await see('บิลที่ขายค้างอยู่เริ่มใหม่')
   expect(text()).toContain('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
-  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(sells) })
+  await shows(() => { expect(canSell()).toBe(sells) })
   if (sells) expect(total()).toBe('0.00')
   await click(find('[aria-label="ปิดข้อความ บิลที่ขายค้างอยู่เริ่มใหม่"]'))
   expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
   // Nothing was in this one.
   server.says.mockImplementation(async () => said({ deviceId: 10 }))
   await pass(every)
-  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(true) })
+  await act(settled)
+  await shows(() => { expect(canSell()).toBe(true) })
   expect(text()).not.toContain('บิลที่ขายค้างอยู่เริ่มใหม่')
 })
 test('POS-01/S39 a bill that waited behind the lock of another device is told as gone, each time', async () => {
@@ -342,6 +346,6 @@ test('POS-01/S39 a bill that waited behind the lock of another device is told as
   await scan(code)
   server.says.mockImplementation(refuses('device_revoked'))
   await pass(every)
-  await vi.waitFor(async () => { await act(async () => {}); expect(canSell()).toBe(false) })
+  await shows(() => { expect(canSell()).toBe(false) })
   expect(bills.of({ shopId: 1, deviceId: 10 })).toBeNull()
 })

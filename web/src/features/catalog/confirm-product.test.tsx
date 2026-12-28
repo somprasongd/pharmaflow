@@ -23,7 +23,7 @@ const details: ProductDetails = {
   ingredients: [{ code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }], manufacturer: null, registrationNo: '1A 0/00', baseUnit: 'เม็ด',
 }
 const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Product => ({
-  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null,
+  id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false,
   shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
 })
 const unit = (name: string, factor: number): ProductUnit => ({ id: factor, name, factor, isBase: factor === 1, barcodes: [] })

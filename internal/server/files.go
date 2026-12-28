@@ -25,6 +25,8 @@ var mayOpen = map[files.Kind][]org.Right{
 	files.Prescription: {org.ViewHealth, org.OpenHealth},
 	// Who sees the topics with their answers. Each file belongs to one, and the shelf gives only those of the shop.
 	files.Answer: {org.ManageShop},
+	// None: who may see the products of the shop, and that is everybody who unlocked a device of the group.
+	files.ProductPicture: {},
 }
 
 var (

@@ -76,6 +76,8 @@ func KnownToLog() {
 	log.Known(ErrUnchecked, "files: not known whether others can get at the files there")
 	log.Known(ErrSize, "files: larger than 10 MB")
 	log.Known(ErrPixels, "files: a picture of more than 65 million pixels")
+	log.Known(ErrProductSize, "files: the picture of a product is larger than 1 MB")
+	log.Known(ErrProductSide, "files: the picture of a product is wider or higher than 1600 points")
 	log.Known(ErrType, "files: not a JPEG, PNG, WebP or PDF")
 	log.Known(ErrPicture, "files: not a JPEG, PNG or WebP")
 	log.Known(ErrLetter, "files: not a PDF, JPEG or PNG")
@@ -153,7 +155,7 @@ type Kept struct {
 // Put keeps a file that is not secret. It takes only what accept lets through, and returns when the file will be there
 // after a power cut. The same content twice is one file, so remove it only when no row has the name.
 func (s *Store) Put(ctx context.Context, from io.Reader) (File, error) {
-	r, err := prepare(from, false)
+	r, err := prepare(from, false, anyFile)
 	if err == nil {
 		err = s.place.put(ctx, r.Name, r.data)
 	}
@@ -166,7 +168,7 @@ func (s *Store) Put(ctx context.Context, from io.Reader) (File, error) {
 // PutSecret is Put for a file with health information, such as a prescription. Only the key opens it. The key belongs in
 // the row and nowhere else: without it the file is lost, and removing it is enough to make the file unreadable.
 func (s *Store) PutSecret(ctx context.Context, from io.Reader) (File, Key, error) {
-	r, err := prepare(from, true)
+	r, err := prepare(from, true, anyFile)
 	if err == nil {
 		err = s.place.put(ctx, r.Name, r.data)
 	}
@@ -183,8 +185,8 @@ type ready struct {
 	data []byte
 }
 
-func prepare(from io.Reader, secret bool) (r ready, err error) {
-	r.data, r.MIME, err = accept(from)
+func prepare(from io.Reader, secret bool, most limits) (r ready, err error) {
+	r.data, r.MIME, err = acceptWithin(from, most)
 	if err != nil {
 		return ready{}, err
 	}

@@ -37,7 +37,7 @@ func (h handlers) GetProduct(ctx context.Context, r catalogapi.GetProductRequest
 		return nil, err
 	}
 	return catalogapi.GetProduct200JSONResponse{Id: r.Id, Version: p.version, Details: p.details, CanSell: len(p.cannotSell) == 0, CannotSellBecause: p.cannotSell,
-		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, CheckedBy: p.checkedBy, ConditionText: p.condition, ClassConflict: p.conflict, Shop: p.shop}, nil
+		NeedsPharmacist: p.needsPharmacist(), CheckedAt: p.checkedAt, CheckedBy: p.checkedBy, ConditionText: p.condition, ClassConflict: p.conflict, PictureId: p.picture, PictureToCheck: p.pictureToCheck, Shop: p.shop}, nil
 }
 
 func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductRequestObject) (catalogapi.ChangeProductResponseObject, error) {
@@ -46,6 +46,14 @@ func (h handlers) ChangeProduct(ctx context.Context, r catalogapi.ChangeProductR
 		return nil, errPharmacistOnly
 	}
 	return catalogapi.ChangeProduct204Response{}, h.s.changeProduct(ctx, who.Actor, r.Id, r.Body.Version, r.Body.Confirm, r.Body.Details)
+}
+
+func (h handlers) RemoveProductPicture(ctx context.Context, r catalogapi.RemoveProductPictureRequestObject) (catalogapi.RemoveProductPictureResponseObject, error) {
+	return catalogapi.RemoveProductPicture204Response{}, h.s.removePicture(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.PictureId)
+}
+
+func (h handlers) KeepProductPicture(ctx context.Context, r catalogapi.KeepProductPictureRequestObject) (catalogapi.KeepProductPictureResponseObject, error) {
+	return catalogapi.KeepProductPicture204Response{}, h.s.keepPicture(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.PictureId, r.Body.Version)
 }
 
 func (h handlers) ListProducts(ctx context.Context, r catalogapi.ListProductsRequestObject) (catalogapi.ListProductsResponseObject, error) {
