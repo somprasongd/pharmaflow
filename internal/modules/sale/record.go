@@ -138,15 +138,22 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	if err != nil {
 		return Recorded{}, err
 	}
-	found := said(b, costs)
+	asks := said(b, costs)
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
 		more, err := lookAgain(ctx, tx, at, b, units, costs)
 		if err != nil {
 			return Recorded{}, err
 		}
-		found = append(found, more...)
+		asks = append(asks, more.asks...)
+		made := saledb.AddPricedParams{Sale: bill, Lines: make([]int64, len(more.sums.lines)), Totals: more.sums.totals, Discounts: more.sums.shares, IsWhole: more.sums.isWhole}
+		for i, line := range more.sums.lines {
+			made.Lines[i] = ids[line]
+		}
+		if err := q.AddPriced(ctx, made); err != nil {
+			return Recorded{}, err
+		}
 	}
-	for _, c := range found {
+	for _, c := range asks {
 		add(true, ids[c.line], c.why)
 	}
 	if err := q.AddChecks(ctx, checks); err != nil {

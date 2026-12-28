@@ -43,22 +43,39 @@ func addTo(all []ask, is bool, line int, why string) []ask {
 	return all
 }
 
+// found is what the server makes of a bill.
+type found struct {
+	asks []ask
+	sums sums
+}
+
+// sums are what it comes to. Each line that has a price is there by its number, and the whole bill as line 0.
+type sums struct {
+	lines          []int
+	totals, shares []int64 // of a line: before the discount of the bill, and its part of that
+	isWhole        bool    // else the parts are of a bill without what has no price, so they are not known
+}
+
+func (s *sums) add(line int, total, share int64) {
+	s.lines, s.totals, s.shares = append(s.lines, line), append(s.totals, total), append(s.shares, share)
+}
+
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
 // lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
 // error is only that the transaction is lost.
-func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, costs []string) (all []ask, err error) {
+func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, costs []string) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
 		all, err = look(ctx, tx, at, b, units, costs)
 		return err
 	})
 	if failed != nil && err == nil {
 		log.Error(ctx, "a bill could not be compared", log.Err(failed))
-		return []ask{{0, CheckFailed}}, nil
+		return found{asks: []ask{{0, CheckFailed}}}, nil
 	}
 	return all, err
 }
 
-func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, costs []string) (all []ask, err error) {
+func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, costs []string) (all found, err error) {
 	defer func() {
 		if broke := recover(); broke != nil {
 			err = log.Caught(broke)
@@ -66,11 +83,11 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	}()
 	then, err := org.AtTime(ctx, r, at, nil, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
 	if err != nil {
-		return nil, err
+		return all, err
 	}
 	people, err := org.PeopleAt(ctx, r, at, named(b))
 	if err != nil {
-		return nil, err
+		return all, err
 	}
 	ids := make([]int64, len(b.Lines))
 	for i, l := range b.Lines {
@@ -78,9 +95,10 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	}
 	prices, err := catalog.UnitsToPrice(ctx, r, at, ids)
 	if err != nil {
-		return nil, err
+		return all, err
 	}
-	return slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), ofPrices(b, then, people, units, prices, costs)), nil
+	asks, sums := ofPrices(b, then, people, units, prices, costs)
+	return found{slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), asks), sums}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
@@ -164,7 +182,7 @@ func ofShop(s Shop, then org.Then) (all []ask) {
 	return addTo(all, !reflect.DeepEqual(s, is), 0, ShopOther)
 }
 
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask) {
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
 	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people)}
@@ -204,6 +222,7 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.U
 			add(!hasWhy[i], i+1, l.why)
 			continue
 		}
+		made.add(i+1, *l.total, amount(l.share))
 		differs(of.Total != nil && (*of.Total != *l.total || of.From != l.from || !reflect.DeepEqual(of.Normal, l.normal.Total)), i+1, LineOther)
 		differs(out.total != nil && amount(of.Discount) != amount(l.share), i+1, DiscountOther)
 		add(isBelow(l.total, l.share, costs[i]), i+1, BelowCost)
@@ -218,8 +237,11 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.U
 		add(true, 0, out.why)
 	default:
 		differs(b.Total != nil && len(b.Lines) > 0 && *b.Total != *out.total, 0, TotalOther)
+		if made.isWhole = len(b.Lines) > 0; made.isWhole {
+			made.add(0, *out.total, 0)
+		}
 	}
-	return all
+	return all, made
 }
 
 // isUnitOf: the product of the line has such a unit, with so many in it.

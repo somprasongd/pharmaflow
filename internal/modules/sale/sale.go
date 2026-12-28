@@ -123,8 +123,9 @@ const (
 	// SoldBeforeSeries: the device says that it sold this before the server gave it the series. Also of what waited while the server was
 	// restored and forgot the series.
 	SoldBeforeSeries = "sold_before_series"
-	SoldLongAgo      = "sold_long_ago"  // before a device could have kept it until it came
-	UnknownFields    = "unknown_fields" // it says more than this program knows. sale.sale_sent has all of it
+	SoldBeforeOther  = "sold_before_other_series" // the device says that it sold this before the last bill of another of its series
+	SoldLongAgo      = "sold_long_ago"            // before a device could have kept it until it came
+	UnknownFields    = "unknown_fields"           // it says more than this program knows. sale.sale_sent has all of it
 )
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides

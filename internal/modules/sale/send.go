@@ -113,6 +113,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 			look(why != "", UnknownFields)
 			if at := before.SoldAt.Time; !slices.Contains(did.Checks, Check{0, SoldAtWrong}) {
 				look(before.SoldBefore.Valid && at.Before(before.SoldBefore.Time.Add(-fastClock)) || before.SoldAfter.Valid && at.After(before.SoldAfter.Time.Add(fastClock)), SoldBackwards)
+				look(before.SoldInOther.Valid && at.Before(before.SoldInOther.Time.Add(-fastClock)), SoldBeforeOther)
 				look(before.SeriesGiven.Valid && at.Before(before.SeriesGiven.Time.Add(-fastClock)), SoldBeforeSeries)
 				look(at.Before(before.CreatedAt.Time.Add(-longestHeld)), SoldLongAgo)
 			}
