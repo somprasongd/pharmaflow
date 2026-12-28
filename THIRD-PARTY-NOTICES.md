@@ -88,6 +88,7 @@ The source code of exactly the version that is used, and the licence:
 | @tanstack/table-core | 9.3.7 | MIT |
 | dexie | 4.4.7 | Apache-2.0 |
 | lucide-react | 1.96.0 | ISC |
+| qrcode-generator | 2.0.4 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | reselect | 5.4.0 | MIT |

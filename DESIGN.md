@@ -443,6 +443,7 @@ PharmaFlow คือโปรแกรมบริหารร้านยา �
 - **เตือน** (`{colors.warn}` `{colors.warn-surface}` `{colors.warn-border}` `{colors.warn-foreground}`): ควรรู้ แต่ขายต่อได้ ตัวอักษรบนพื้น `warn` ใช้ `{colors.warn-solid-foreground}`
 - **ตรวจไม่ได้** (`{colors.unknown-surface}` `{colors.unknown-border}` `{colors.unknown-foreground}`): ไม่มีข้อมูล ใช้เทากับเส้นประ ห้ามเป็นเขียว เพราะไม่รู้ไม่ได้แปลว่าผ่าน
 - **เสร็จแล้ว** (`{colors.done-surface}` `{colors.done-foreground}`): งานของระบบเสร็จ เช่น บันทึกบิลแล้ว ห้ามใช้กับผลตรวจยา
+- **QR** (`qr` บนพื้น `qr-surface`): ดำบนพื้นขาวทุกธีมรวมโหมดมืด มีขอบขาว 4 ช่อง เพราะบางแอปอ่านสีอื่นไม่ได้ ห้ามทับใน `themes.css` และห้ามใช้กับอย่างอื่น
 
 ### ธีมของร้าน
 
