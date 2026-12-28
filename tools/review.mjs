@@ -267,6 +267,10 @@ function withMain(root, { tree, base }, now) {
   return { tree: joined, conflicts }
 }
 
+// The name of a test, also after a table of values, and a whole test of Go with what is said above it.
+const jsName = /^[ \t]*(?:(?:await\s+)?(?:t\.)?(?:test|it|describe)\b(?:\.\w+)*\(|(?:(?:test|it|describe)\.(?:each|for)\b|[\])]).*?\)\()\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/gm
+const goTest = /^((?:\/\/.*\n)*)func (Test\w*)\((?:.*\}\n|[\s\S]*?^\})/gm
+
 /**
  * How to run one part of each test file that changed: by its number, which a shell reads as it is. The name of a test can
  * hold anything. Go looks for a part by the names above it, so there it is the function that has the number.
@@ -275,14 +279,17 @@ function testsIn(root, changed) {
   const known = (id) => existsSync(join(root, `test/scenarios/${id.split('/')[0]}.md`))
   const idsIn = (text) => [...new Set(text.match(/\b(?:[A-Z]{3}-\d{2}|[a-z]+)\/S\d+\b/g))].filter(known)
   return changed.filter((f) => /(_test\.go|\.test\.(tsx?|mjs))$/.test(f) && existsSync(join(root, f))).map((file) => {
-    const text = readFileSync(join(root, file), 'utf8')
-    if (!isPlain(file)) return { file, ids: idsIn(text) }
-    if (file.endsWith('.go')) {
-      const ids = text.split(/^(?=func )/m).flatMap((f) => { const [, name] = /^func (Test\w*)\(/.exec(f) ?? []; return name ? idsIn(f).map((id) => `${id} ${name}`) : [] })
-      return { file, ids, command: `go test "./${posix.dirname(file)}" -run "^<ชื่อฟังก์ชัน>\\b"` }
-    }
-    const command = file.endsWith('.mjs') ? `node --test --test-name-pattern="<เลข>\\b" "${file}"` : `cd web && ../node_modules/.bin/vitest run "${posix.relative('web', file)}" --fsModuleCache=false -t "<เลข>\\b"`
-    return { file, ids: idsIn(text), command }
+    const text = readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n')
+    if (!isPlain(file)) return { file, ids: idsIn(text), lost: [] }
+    const isGo = file.endsWith('.go')
+    const tests = isGo ? [...text.matchAll(goTest)].map(([test, , name]) => [test, ` ${name}`]) : [...text.matchAll(jsName)].map(([, , name]) => [name, ''])
+    const ids = [...new Set(tests.flatMap(([part, name]) => idsIn(part).map((id) => id + name)))]
+    // A number that only stands somewhere else, such as in a message, chooses no test, and that looks like a pass.
+    const lost = idsIn(text).filter((id) => !ids.some((found) => found.split(' ')[0] === id))
+    const command = isGo ? `go test "./${posix.dirname(file)}" -run "^<ชื่อฟังก์ชัน>\\b"`
+      : file.endsWith('.mjs') ? `node --test --test-name-pattern="<เลข>\\b" "${file}"`
+        : `cd web && ../node_modules/.bin/vitest run "${posix.relative('web', file)}" --fsModuleCache=false -t "<เลข>\\b"`
+    return { file, ids, lost, command }
   })
 }
 
@@ -384,12 +391,14 @@ ${list(r.reviewers.map((who) => `${who}: ${r.root}/${reportOf(r, who)}\n  บร
 /** main and ours: files, and why the first has to do with the second. As a line for a reader. */
 export const pairLine = ({ theirs, ours, why }, all) => `${plain(theirs)} ↔ ${ours.length === all.length && all.length > 1 ? 'ทุกไฟล์ของงานนี้' : ours.map(plain).join(', ')} · ${why}`
 
+export const confirmationOf = ({ tree }, who) => `.verify/${tree}.confirm-${who}.md`
+
 /**
  * What a reviewer gets whose report is only too old because of main: the job is what it was, so there is one question,
  * whether these files of main still fit it. earlier: that report. pairs: from related in merge.mjs.
  */
 export function writeConfirmation(root, r, who, earlier, pairs) {
-  const file = `.verify/${r.tree}.confirm-${who}.md`
+  const file = confirmationOf(r, who)
   const theirs = [...new Set(pairs.map((p) => p.theirs))]
   const shown = theirs.filter((f) => isPlain(f) && !isPicture(f))
   const others = theirs.filter((f) => !shown.includes(f))
@@ -461,7 +470,11 @@ ${list(r.scenarios)}
 
 ${r.tests.length ? `## รันการทดสอบทีละเรื่อง
 แทนที่ในวงเล็บแหลมด้วยเลขหรือชื่อฟังก์ชันที่อยู่ใต้คำสั่งเท่านั้น ห้ามใส่ชื่อการทดสอบ เพราะ shell อาจรันสิ่งที่อยู่ในชื่อ · รันในสำเนาด้วย \`make trial CMD='<คำสั่ง>'\` ใช้ฐานข้อมูลเพิ่ม \`DB=1\`
-${list(r.tests.map(({ file, ids, command }) => `${command ? `\`${command}\`` : `${file}: ชื่อไฟล์มีอักขระพิเศษ ต้องรันเอง`}\n  ${ids.join(' · ') || 'ไม่มีเลข'}`))}
+${list(r.tests.map(({ file, ids, lost, command }) => [
+  !command ? `${file}: ชื่อไฟล์มีอักขระพิเศษ ต้องรันเอง` : ids.length ? `\`${command}\`` : `${file}: ไม่มีการทดสอบที่เลือกด้วยเลขได้ ต้องเปิดดูเอง`,
+  ids.join(' · '),
+  lost.length && `หาการทดสอบของเลขเหล่านี้ไม่เจอ คำสั่งเลือกไม่ได้ ให้ค้นในไฟล์เอง: ${lost.join(' · ')}`,
+].filter(Boolean).join('\n  ')))}
 
 ` : ''}## อาจลดด่าน
 ${list(r.weakened)}

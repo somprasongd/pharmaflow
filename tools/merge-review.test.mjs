@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { related, touches } from './merge.mjs'
 import { passed, ready, stopped } from './merge-repo.mjs'
 import { wrongIn } from './report.mjs'
-import { closing, reportOf, review } from './review.mjs'
+import { closing, reportOf, review, writeBrief } from './review.mjs'
 import { root } from './run.mjs'
 
 const byHand = (w, ...options) => {
@@ -127,6 +127,50 @@ test('merge/S22 what main changed that needs another look, and the order for onl
   await c.verify()
   await stopped(c, (e) => /ให้รัน make review/.test(e.message) && !/↔/.test(e.message))
   assert.ok(!readdirSync(join(c.root, '.verify')).some((f) => f.includes('.confirm-')))
+})
+
+test('merge/S22 the short order is only for a job that says the same is done as the reviewers were told', async (t) => {
+  const pr = (w, ...done) => w.write('.verify/pr.md', `Add sale\n\n${done.map((d) => `- [x] ${d}\n`).join('')}`)
+  const confirmations = (w) => readdirSync(join(w.root, '.verify')).filter((f) => f.includes('.confirm-'))
+  const whole = (e) => /ให้รัน make review/.test(e.message) && /มีแต่ใน pr\.md:\n- .*คืนได้/.test(e.message) && !/ไม่ต้องรัน|↔|ใบสั่งยืนยัน/.test(e.message)
+  const told = async () => {
+    const w = await ready(t)
+    pr(w, 'ขายได้')
+    writeBrief(w.root, review(w.root))
+    w.reviewed()
+    w.onMain({ 'web/src/a.mjs': "run('internal/modules/sale/sale.go')\n" })
+    await stopped(w, /ไม่ต้องรัน make review/)
+    assert.equal(confirmations(w).length, 2)
+    return w
+  }
+  // Changed after the first stop. The order of before is gone, and asking again does not make it right.
+  const w = await told()
+  pr(w, 'ขายได้', 'คืนได้')
+  for (let i = 0; i < 2; i++) {
+    await stopped(w, whole)
+    assert.deepEqual(confirmations(w), [])
+  }
+  // As they were told, the short way is open again.
+  pr(w, 'ขายได้')
+  await stopped(w, /ไม่ต้องรัน make review/)
+
+  // Changed after one or both wrote what they found with the short order.
+  for (const count of [1, 2]) {
+    const c = await told()
+    const work = review(c.root)
+    for (const who of work.reviewers.slice(0, count)) c.write(reportOf(work, who), `${passed}${closing(who)}\n`)
+    pr(c, 'ขายได้', 'คืนได้')
+    for (let i = 0; i < 2; i++) await stopped(c, whole)
+    // Main moves once more.
+    c.onMain({ 'web/src/a.mjs': "run('internal/modules/sale/sale.go') // again\n" })
+    for (let i = 0; i < 2; i++) await stopped(c, whole)
+    assert.deepEqual(confirmations(c).filter((f) => f.startsWith(review(c.root).tree)), [])
+  }
+
+  // Nobody knows what they were told.
+  const n = await told()
+  for (const f of readdirSync(join(n.root, '.verify'))) if (f.endsWith('.review.md')) rmSync(join(n.root, '.verify', f))
+  await stopped(n, (e) => /ไม่มีใบสั่ง/.test(e.message) && /ให้รัน make review/.test(e.message) && !/ใบสั่งยืนยัน/.test(e.message))
 })
 
 test('merge/S22 each file of main is named with the files of the job it has to do with', async (t) => {

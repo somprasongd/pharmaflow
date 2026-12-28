@@ -12,7 +12,7 @@ const tools = globSync('tools/*.mjs', { cwd: root }).map((f) => f.replaceAll('\\
 const code = (f) => readFileSync(join(root, f), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
 // started.mjs is the way itself. turn.mjs imports nothing of ours, and node-reads.mjs asks for the name of a test.
 const own = ['tools/node-reads.mjs', 'tools/started.mjs', 'tools/turn.mjs']
-const looksItself = (text) => /argv\s*\[\s*1\s*\]|argv\.at\(\s*1\s*\)|import\.meta\.main|===?\s*import\.meta\.(url|filename)|import\.meta\.(url|filename)\s*===?/.test(text)
+const looksItself = (text) => /argv\s*\[\s*1\s*\]|argv\.at\(\s*1\s*\)|import\.meta\.main|===?\s*import\.meta\.(url|filename)|import\.meta\.(url|filename)\s*===?|\[\s*,\s*\w+[^\]]*\]\s*=\s*(process\.)?argv/.test(text)
 
 test('chores/S25 a tool that is called through a link does the same', (t) => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'pf-started-')))
@@ -48,6 +48,7 @@ test('chores/S25 no tool finds out by itself whether it was started', () => {
   for (const line of [
     "if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {", 'if (import.meta.main) {', 'if (realpathSync(process.argv.at(1)) === import.meta.filename) {',
     'const [, file] = process.argv; if (file === import.meta.filename) {', 'const { argv } = process\nif (argv[1]) {',
+    'const [, file] = process.argv; if (file === fileURLToPath(import.meta.url)) {',
   ]) assert.ok(looksItself(line), line)
   for (const line of ['if (started(import.meta)) {', "if (process.argv[2] === 'clean') {", 'const root = dirname(import.meta.dirname)']) assert.ok(!looksItself(line), line)
 })

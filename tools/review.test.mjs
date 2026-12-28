@@ -595,21 +595,23 @@ test('briefing/S6 the orders of the reviewers are part of the gate', () => {
 test('chores/S27 one part of a test is run by its number, whatever its name holds', (t) => {
   const r = repo(t)
   const name = 'pos/S1 $(touch made) `touch made` "a" \'b\''
-  r.write('test/scenarios/pos.md', 'S1 a\nS10 b\n')
-  const node = `import { test } from 'node:test'\ntest(${JSON.stringify(name)}, () => console.log('ran one'))\ntest('pos/S10 other', () => console.log('ran ten'))\n// other/S3\n`
-  r.write('tools/a.test.mjs', node)
+  r.write('test/scenarios/pos.md', 'S1 a\nS10 b\nS2 c\nS3 d\n')
+  const node = `import { test } from 'node:test'\ntest(${JSON.stringify(name)}, () => console.log('ran one'))\ntest('pos/S10 other', () => console.log('ran ten'))\ntest.each([\n  [1],\n])('pos/S3 of %s', () => assert.ok(1, 'pos/S2 is said'))\n// other/S3\n`
+  r.write('tools/a.test.mjs', node.replace(/test\.each[^]*\]\)/, 'test'))
+  r.write('tools/b.test.mjs', "import { test } from 'node:test'\ntest('some', () => { throw new Error('pos/S2') })\n")
   r.write('web/src/a b.test.tsx', node)
   r.write('packages/rules/src/c.test.ts', node)
   r.write('web/src/[id].test.tsx', node)
-  r.write('internal/a/a_test.go', `package a\n\nfunc TestOne(t *testing.T) { t.Run("${name.replaceAll('"', '')}", nil) }\n\nfunc TestTen(t *testing.T) { t.Error("pos/S10") }\n`)
+  r.write('internal/a/a_test.go', `package a\n\nfunc TestOne(t *testing.T) { t.Run("${name.replaceAll('"', '')}", nil) }\n\nfunc TestTen(t *testing.T) { t.Error("pos/S10") }\n\nfunc check() string { return "pos/S2" }\n\n// pos/S3: what it is for.\nfunc TestThree(t *testing.T) {\n\tcheck()\n}\n`)
   given(r)
   const text = brief(review(r.root, 'main'))
-  assert.doesNotMatch(text, /touch/)
+  assert.doesNotMatch(text, /touch|run[^\n]*b\.test\.mjs/)
   for (const line of [
-    '- `node --test --test-name-pattern="<เลข>\\b" "tools/a.test.mjs"`\n  pos/S1 · pos/S10\n',
-    '- `cd web && ../node_modules/.bin/vitest run "src/a b.test.tsx" --fsModuleCache=false -t "<เลข>\\b"`\n  pos/S1 · pos/S10\n',
+    '- `node --test --test-name-pattern="<เลข>\\b" "tools/a.test.mjs"`\n  pos/S1 · pos/S10 · pos/S3\n  หาการทดสอบของเลขเหล่านี้ไม่เจอ คำสั่งเลือกไม่ได้ ให้ค้นในไฟล์เอง: pos/S2\n',
+    '- tools/b.test.mjs: ไม่มีการทดสอบที่เลือกด้วยเลขได้ ต้องเปิดดูเอง\n  หาการทดสอบของเลขเหล่านี้ไม่เจอ คำสั่งเลือกไม่ได้ ให้ค้นในไฟล์เอง: pos/S2\n',
+    '- `cd web && ../node_modules/.bin/vitest run "src/a b.test.tsx" --fsModuleCache=false -t "<เลข>\\b"`\n  pos/S1 · pos/S10 · pos/S3\n  หาการทดสอบของเลขเหล่านี้ไม่เจอ คำสั่งเลือกไม่ได้ ให้ค้นในไฟล์เอง: pos/S2\n',
     '- `cd web && ../node_modules/.bin/vitest run "../packages/rules/src/c.test.ts" --fsModuleCache=false -t "<เลข>\\b"`\n',
-    '- `go test "./internal/a" -run "^<ชื่อฟังก์ชัน>\\b"`\n  pos/S1 TestOne · pos/S10 TestTen\n',
+    '- `go test "./internal/a" -run "^<ชื่อฟังก์ชัน>\\b"`\n  pos/S1 TestOne · pos/S10 TestTen · pos/S3 TestThree\n  หาการทดสอบของเลขเหล่านี้ไม่เจอ คำสั่งเลือกไม่ได้ ให้ค้นในไฟล์เอง: pos/S2\n',
     '- web/src/[id].test.tsx: ชื่อไฟล์มีอักขระพิเศษ',
   ]) assert.ok(text.includes(line), `${line} is not in\n${text}`)
   // As a reviewer does.

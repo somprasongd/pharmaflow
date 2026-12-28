@@ -3,12 +3,12 @@
 // What must hold is in test/scenarios/merge.md.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { boxesOf } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { briefed, callersIn, closedBy, closesIn, closing, importsIn, issuesIn, oddLines, openIn, pairLine, plain, pointLines, pointsOfIssue, reportOf, review, writeBrief, writeConfirmation } from './review.mjs'
+import { briefed, callersIn, closedBy, closesIn, closing, confirmationOf, importsIn, issuesIn, oddLines, openIn, pairLine, plain, pointLines, pointsOfIssue, reportOf, review, writeBrief, writeConfirmation } from './review.mjs'
 import { needsPeople, soon } from './ready.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { started } from './started.mjs'
@@ -50,7 +50,11 @@ function standing(root, work, who, before) {
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
   if (good) return { tree: good.tree, problem: toldOther(root, work, good) }
   const problem = `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}`
-  return reports.length ? { problem, old: reports[0], pairs: related(root, work, reports[0].base) } : { problem }
+  const [old] = reports
+  if (!old) return { problem }
+  // The short order asks nothing about what is done, so it is only for a job that says the same as then.
+  const other = toldOther(root, work, old)
+  return other ? { problem: `${problem} และผลเดิม ${old.file} ใช้ยืนยันต่อไม่ได้ เพราะ${other}` } : { problem, old, pairs: related(root, work, old.base) }
 }
 
 // Whether the reviewer was told that something else is done than the PR says now.
@@ -164,6 +168,8 @@ export function evidence(root) {
   const before = earlier(root, work)
   const reviewed = work.reviewers.map((who) => ({ who, ...standing(root, work, who, before) }))
   const problems = reviewed.filter((r) => r.problem)
+  // One of before would send the reviewer the short way.
+  for (const { who } of problems.filter((r) => !r.pairs)) rmSync(join(root, confirmationOf(work, who)), { force: true })
   // The report is held against the claims in the whole brief, so that one is there too.
   if (problems.some((r) => r.pairs)) writeBrief(root, work)
   const told = problems.map((r) => `${r.who}: ${r.problem}${r.pairs ? confirming(root, work, r) : ''}`)
