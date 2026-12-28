@@ -9,6 +9,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
@@ -81,7 +82,7 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 			err = log.Caught(broke)
 		}
 	}()
-	then, err := org.AtTime(ctx, r, at, nil, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
+	then, err := org.AtTime(ctx, r, at, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
 	if err != nil {
 		return all, err
 	}
@@ -90,15 +91,25 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 		return all, err
 	}
 	ids := make([]int64, len(b.Lines))
+	of := make([]int64, len(b.Lines)) // a unit of the product of each line, also when the line has one of another product. 0: nobody knows the product
 	for i, l := range b.Lines {
 		ids[i] = l.Unit
+		if n := slices.IndexFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }); n >= 0 {
+			of[i] = units[n].ID
+		}
 	}
-	prices, err := catalog.UnitsToPrice(ctx, r, at, ids)
+	prices, err := catalog.UnitsToPrice(ctx, r, at, slices.Concat(ids, of))
 	if err != nil {
 		return all, err
 	}
-	asks, sums := ofPrices(b, then, people, units, prices, costs)
-	return found{slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), asks), sums}, nil
+	asks, sums := ofPrices(b, then, people, units, of, prices, costs)
+	products := make([]*catalog.ToPrice, len(b.Lines))
+	for i, unit := range of {
+		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
+			products[i] = &u
+		}
+	}
+	return found{slices.Concat(ofShop(b.Shop, then), ofPeople(b, people), asks, ofGates(products)), sums}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
@@ -182,7 +193,8 @@ func ofShop(s Shop, then org.Then) (all []ask) {
 	return addTo(all, !reflect.DeepEqual(s, is), 0, ShopOther)
 }
 
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
+// ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
 	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people)}
@@ -194,11 +206,11 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.U
 	priced.Lines = slices.Clone(b.Lines)
 	for i, l := range b.Lines {
 		u, isRight := prices[l.Unit], isUnitOf(units, l)
-		if isRight && (u.IsChanged || u.IsShopChanged) {
-			add(true, i+1, ProductChanged)
-		} else if isRight {
-			for _, why := range u.CannotSell {
-				add(true, i+1, why)
+		product := prices[of[i]] // also when the line has a unit of another one. Nobody knows it: it says nothing, and ProductUnknown does
+		add(product.IsChanged || product.IsShopChanged, i+1, ProductChanged)
+		if !product.IsChanged {
+			for _, why := range product.CannotSell { // what the product is, is still known when only the shop changed something
+				add(!product.IsShopChanged || !ofShopOnly(why), i+1, why)
 			}
 		}
 		add(isRight && then.IsTopicChanged && u.AsDrug(), i+1, TopicChanged)
@@ -242,6 +254,11 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.U
 		}
 	}
 	return all, made
+}
+
+// ofShopOnly: it is not about the product, but about whether this shop sells it.
+func ofShopOnly(why string) bool {
+	return why == string(saleapi.NotInShop) || why == string(saleapi.Suspended)
 }
 
 // isUnitOf: the product of the line has such a unit, with so many in it.

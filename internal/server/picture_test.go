@@ -11,7 +11,19 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 )
 
@@ -150,4 +162,65 @@ func TestPictureThroughTheServer(t *testing.T) {
 		t.Errorf("PRD-01/S48 taken away: %d %s", status, text)
 	}
 	says(`"pictureId":null,"pictureToCheck":false`)
+}
+
+// A bill of a till that had no network comes in after somebody changed the picture of what it sold.
+func TestPictureAfterASale(t *testing.T) {
+	f := withLogos(t)
+	at := db.New(f.db.App)
+	staff, goods, products := org.New(at), stock.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
+	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
+		staff, products, sale.New(at, goods), uploadAPI{staff, products, f.shelf, sending})
+	drug := strings.Replace(madeUpDrug, `"general"`, `"dangerous"`, 1)
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products", drug); status != http.StatusCreated {
+		t.Fatal(status, text)
+	}
+	if err := dbtest.Exec(t, f.db.Owner, `insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
+		update catalog.product set needs_pharmacist = false, updated_at = '2026-01-01Z';
+		insert into catalog.shop_product (shop_id, product_id, created_at, updated_at) values (1, 1, '2026-01-01Z', '2026-01-01Z');
+		insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) values (1, 1, 'retail', 1, 1000, '2026-01-01Z', '2026-01-01Z', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	till := f.as(boss)
+	till.who.Device = 1
+	soldAt, baht := time.Now().Add(-time.Hour).Format(time.RFC3339), int64(1000)
+	reasons := func(n int) string {
+		t.Helper()
+		bill, err := json.Marshal(sale.Bill{No: fmt.Sprintf("RX-%d", n), SoldAt: soldAt, Seller: new(int64(boss)), Total: &baht, Cash: &sale.Cash{Amount: &baht, Tendered: &baht, Change: new(int64(0))},
+			Lines: []sale.Line{{Product: 1, Name: "Made-up Tab", Unit: 1, UnitName: "เม็ด", Factor: 1, Qty: 1, From: catalog.FromRetail, Normal: &baht, Total: &baht}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := fmt.Sprintf("/api/bills?seq=%d&shop=1&device=1&event=00000000-0000-4000-8000-%012d", n, n)
+		if status, text := f.sendAs(t, till, http.MethodPost, path, "application/vnd.pharmaflow.bill+json", string(bill)); status != http.StatusOK || !strings.Contains(text, `"recorded"`) {
+			t.Fatal(status, text)
+		}
+		return dbtest.Rows(t, f.db.Owner, fmt.Sprintf("select string_agg(c.why, ' ' order by c.why) from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.bill_no = 'RX-%d'", n))
+	}
+	before := reasons(1)
+	for _, why := range []string{sale.HistoryUnchecked, sale.LimitUnchecked, sale.DrugRulesUnchecked} {
+		if !strings.Contains(before, why) || strings.Contains(before, sale.ProductChanged) {
+			t.Fatal("this proves nothing:", before)
+		}
+	}
+	const change = "/api/products/1/picture/change?replaces="
+	for i, step := range []struct{ what, path, kind, body string }{ // the product was renamed before the sale, or keep does nothing
+		{"put there", change + "0", "image/png", flat(t, 20, 20)},
+		{"changed", change + "1", "image/png", flat(t, 30, 20)},
+		{"kept", "/api/products/1/picture/keep", "application/json", `{"pictureId":2,"version":1}`},
+		{"removed", "/api/products/1/picture/remove", "application/json", `{"pictureId":2}`},
+	} {
+		if err := dbtest.Exec(t, f.db.Owner, "update catalog.product set picture_to_check = picture_file_id is not null"); err != nil {
+			t.Fatal(err)
+		}
+		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, step.path, step.kind, step.body); status != http.StatusNoContent {
+			t.Fatal(step.what, status, text)
+		}
+		if got := reasons(i + 2); got != before {
+			t.Errorf("PRD-01/S61 the picture was %s after the sale: %s, want %s", step.what, got, before)
+		}
+	}
+	if got := dbtest.Rows(t, f.db.Owner, "select concat_ws(' ', staff_id, before, after, now() - created_at < interval '1 minute') from platform.audit_log where action = 'product.picture_kept'"); got != fmt.Sprintf(`%d {"picture_to_check": true} {"picture_to_check": false} t`, boss) {
+		t.Error("PRD-01/S61 PRD-01/S56 the audit log says of who kept it:", got)
+	}
 }

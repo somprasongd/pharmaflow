@@ -113,7 +113,7 @@ func pictureOf(ctx context.Context, r db.Reader, id int64) (now catalogdb.ReadPi
 
 // savePicture lets the old file go only after nothing refers to it.
 func savePicture(ctx context.Context, tx *db.Tx, id, old, file int64) error {
-	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file, By: tx.Actor().Staff}); err != nil || old == 0 || old == file {
+	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file}); err != nil || old == 0 || old == file {
 		return err
 	}
 	return files.Drop(ctx, tx, old)

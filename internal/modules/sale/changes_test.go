@@ -204,7 +204,7 @@ func TestShopInSaleSet(t *testing.T) {
 		}
 		var then org.Then
 		wrong := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) (err error) {
-			then, err = org.AtTime(ctx, r, time.Now(), nil)
+			then, err = org.AtTime(ctx, r, time.Now())
 			return err
 		})
 		if all := ofShop(its, then); wrong != nil || len(all) != 0 {
