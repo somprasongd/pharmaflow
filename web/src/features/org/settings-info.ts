@@ -26,7 +26,7 @@ export const lockTimes = [
 ]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'lock' | 'devices' | 'password' | 'mode' | 'topics' | 'trace'
+export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'lock' | 'devices' | 'password' | 'mode' | 'topics' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -34,6 +34,8 @@ const words: Record<SettingId, string> = {
   logo: 'โลโก้ของร้าน รูป ตรา สัญลักษณ์ ไฟล์ picture image logo',
   entity: `นิติบุคคลและภาษี ผู้เสียภาษีและ VAT ${labels(entityForm)} บริษัท บัตรประชาชน แวต ภาษีมูลค่าเพิ่ม tax`,
   theme: `สีของร้าน ธีม theme color เขียว ฟ้า น้ำเงิน ม่วง ชมพู แดง ส้ม ทอง เหลือง น้ำตาล ดำ ${themes.map(({ name }) => name).join(' ')}`,
+  rounding: 'ปัดเศษเงินสด ปัดลง สตางค์ เศษ ไม่ปัด 0.25 0.50 เงินทอน cash rounding',
+  channels: 'ช่องทางรับเงิน วิธีจ่าย พร้อมเพย์ โอนเงิน บัตรเครดิต ธนาคาร เลขอ้างอิง QR promptpay transfer card payment',
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   devices: 'เครื่องขาย ทะเบียนเครื่อง ชื่อเครื่อง แก้ชื่อ เพิกถอน เครื่องหาย ถูกขโมย เลิกใช้ เพิ่มเครื่อง คอมพิวเตอร์ แท็บเล็ต device tablet revoke',
   password: 'รหัสผ่านของเจ้าของ เปลี่ยนรหัสผ่าน บัญชีร้าน ชื่อเข้าใช้ password account login',

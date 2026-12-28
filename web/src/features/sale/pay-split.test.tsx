@@ -12,7 +12,7 @@ import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, people, price, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
-import { waysOf } from './pay-words'
+import { isLikeCard, waysOf } from './pay-words'
 import { TillPage } from './till-page'
 
 /** For the next sale, and once: what its answer waits for after the store kept the bill. When that fails, no answer comes. */
@@ -381,4 +381,109 @@ test.each([[undefined, true], [10, true], [0, false]])('PAY-05/S23 a step of %s:
   says(4_510, { cashRounding })
   await paying()
   expect([cash()!.value, dialog().includes('ไม่ทราบว่าร้านปัดเศษเงินสดหรือไม่'), dialog().includes('ปัดเศษ-')]).toEqual(['45.10', isSaid, false])
+})
+
+const isSaid = () => dialog().includes('ยังไม่ได้เลือก พร้อมเพย์')
+// The ways that were chosen before, and what somebody does about it.
+test.each([[[], 'พอดี'], [[], 'choose'], [[], '100'], [[2], 'choose']] as const)('PAY-05/S44 a way that was pressed too soon, after %j: that is said, and Enter keeps no bill before somebody chooses again: %s', async (first, then) => {
+  const { kept } = await paying()
+  for (const n of first) await alt(n)
+  await alt(1, { after: 100 })
+  expect([others().map(([name]) => name), isSaid()]).toEqual([first.map(() => 'โอนเงิน'), true])
+  await press('Enter')
+  // A scanner changes the field for cash, and puts it back.
+  if (!first.length) await scan(codeOf(1))
+  await press('Enter')
+  await pass(300)
+  await click(button('รับเงิน'))
+  await act(settled)
+  expect([await kept(), isSaid()]).toEqual([[], true])
+  if (then === 'choose') await alt(1)
+  else if (then === '100') await choose(cash()!, '100')
+  else await click(button(then))
+  expect(isSaid()).toBe(false)
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [then === 'choose' ? paid('promptpay', 'พร้อมเพย์', 4_500) : inCash(4_500, then === '100' ? 10_000 : 4_500)] }])
+})
+test('PAY-05/S44 the same way twice in a hurry was meant once, and nothing is said', async () => {
+  const { kept } = await paying()
+  await alt(1)
+  await alt(1, { after: 100 })
+  expect(dialog()).not.toContain('ยังไม่ได้เลือก')
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [paid('promptpay', 'พร้อมเพย์', 4_500)] }])
+})
+const tooSoon = async (how: 'Alt' | 'click', n: 1 | 2) => { if (how === 'Alt') return alt(n, { after: 100 }); await pass(100); return click(button(n === 1 ? 'พร้อมเพย์' : 'โอนเงิน')) }
+test.each(['Alt', 'click'] as const)('PAY-05/S44 a way chosen too soon by %s, just after the page came: neither Enter nor the button keeps a bill in cash', async (how) => {
+  const { kept } = await paying()
+  await tooSoon(how, 1)
+  await pass(300)
+  await click(button('รับเงิน'))
+  await act(async () => cash()!.focus())
+  await press('Enter')
+  await act(settled)
+  expect([await kept(), isSaid()]).toEqual([[], true])
+  await click(button('พร้อมเพย์'))
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [paid('promptpay', 'พร้อมเพย์', 4_500)] }])
+})
+// What somebody does to the way that was there already.
+test.each([['Alt', 'remove'], ['Alt', 'edit'], ['click', 'remove'], ['click', 'edit']] as const)('PAY-05/S44 another way chosen too soon by %s stays unpaid and said after %s', async (how, then) => {
+  const { kept } = await paying()
+  await alt(2)
+  await tooSoon(how, 1)
+  await pass(300)
+  if (then === 'remove') await click(find('[aria-label="เอา โอนเงิน ออก"]'))
+  else await choose(field('โอนเงิน'), '20')
+  for (const _ of [1, 2, 3]) await press('Enter')
+  await click(button('รับเงิน'))
+  await act(settled)
+  expect([await kept(), isSaid()]).toEqual([[], true])
+  await alt(1)
+  expect([others(), isSaid()]).toEqual([then === 'remove' ? [['พร้อมเพย์', '45.00']] : [['โอนเงิน', '20'], ['พร้อมเพย์', '25.00']], false])
+})
+test('PAY-05/S44 the same cash typed again says that it is cash, and a code that was scanned does not', async () => {
+  const { kept } = await paying()
+  await alt(1, { after: 100 })
+  // As a browser does it: each key changes the field.
+  const type = async (typed: string, after: number) => { for (const [i, key] of [...typed].entries()) { await press(key, { after: i ? after : 300 }); cash()!.value = ''; await choose(cash()!, typed.slice(0, i + 1)) } }
+  await type(codeOf(1), 5)
+  await press('Enter', { after: 5 })
+  expect([cash()!.value, isSaid()]).toEqual(['45.00', true])
+  await type('45.00', 120)
+  expect([cash()!.value, isSaid()]).toEqual(['45.00', false])
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [inCash(4_500)] }])
+})
+test('PAY-05/S44 the second press of two that lands on another way was meant once', async () => {
+  await paying()
+  await alt(2)
+  await click(button('พร้อมเพย์'), { detail: 2 })
+  expect([others(), isSaid()]).toEqual([[['โอนเงิน', '45.00']], false])
+  // Out of the bill, and at once the same way again: that is a choice, and was not taken.
+  await pass(300)
+  await click(find('[aria-label="เอา โอนเงิน ออก"]'))
+  await alt(2, { after: 100 })
+  expect([others(), dialog().includes('ยังไม่ได้เลือก โอนเงิน')]).toEqual([[], true])
+})
+// The numbers that everybody tests cards with. No card has them.
+test.each([['4111 1111 1111 1111', true], ['REF ๔๑๑๑-๑๑๑๑-๑๑๑๑-๑๑๑๑', true], ['378282246310005', true], ['4222222222222', true], ['6304000000000000000', true], ['4111111111111112', false], ['000000000000', false], ['00000000000000000000', false], ['REF-สมมติ 1111', false],
+  ['4111.1111.1111.1111', true], ['4111/1111_1111–1111', true], ['4111 - 1111 · 1111 • 1111', true], ['4111 1111 1111 1111 12/28', true], ['4111111111111111 123', true], ['สมมติ 004512, 4111-1111-1111-1111 12/28 CVV 123', true],
+  ['41111111111111110000', false], ['REF4111111111111111', false], ['4111111111111111A', false], ['4111 1111 ก 1111 1111', false]])('PAY-05/S45 whether %s may be the number of a card: %s', (typed, is) => {
+  expect(isLikeCard(typed)).toBe(is)
+})
+test('PAY-05/S45 the number of a card in the field for the reference is warned of beside it and not kept, and the bill is sold', async () => {
+  says(4_500, { payChannels: [bank] })
+  const { kept } = await paying()
+  await alt(1)
+  await choose(field(bank.name, 1), '4111 1111 1111 1111')
+  expect(find('[data-paid]').textContent).toMatch(/อย่าใส่เลขบัตร.*ใส่แค่ท้ายเลขแทนได้.*รับเงินได้/)
+  await act(async () => field(bank.name).focus())
+  await press('Enter')
+  await isSold()
+  expect([await kept(), dialog().includes('4111')]).toMatchObject([[{ payments: [paid('transfer', bank.name, 4_500)] }], false])
 })

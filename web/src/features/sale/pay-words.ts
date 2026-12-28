@@ -37,12 +37,29 @@ export function waysOf({ content: { payments, cash, rounding } }: Pick<KeptBill,
   }
 }
 
+/** Whether this holds what may be the number of a card: 13 to 19 digits, of which the last one is right (Luhn), in groups with anything but letters between them, also next
+ *  to other groups. One in ten other numbers of that length is right too, so nobody may be stopped for it. Not found: one that touches other digits or letters. */
+export function isLikeCard(typed: string) {
+  const plain = typed.replace(/[๐-๙]/g, (digit) => `${digit.charCodeAt(0) - 0x0e50}`)
+  const groups = plain.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  return groups.some((_, from) => {
+    let digits = ''
+    for (const group of groups.slice(from)) {
+      digits += group
+      if (/\D/.test(group) || digits.length > 19) return false
+      const sum = [...digits].toReversed().reduce((n, digit, i) => n + (i % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][Number(digit)]! : Number(digit)), 0)
+      if (digits.length >= 13 && sum % 10 === 0) return true
+    }
+    return false
+  })
+}
+
 /** One way to pay on the page, with what stands in its fields. */
 export interface TypedPaid { key: number; channel: PayChannel; amount: string; reference: string }
 /** What stands on the page. left: for cash and before it is rounded, below 0 when the others are too much. cash: what to take in it. null: none is needed, or it cannot be told. */
 export function readPaid(bill: ToPay, typed: readonly TypedPaid[], given: string | null) {
   const total = bill.checked.checked.priced?.totalSatang ?? 0
-  const others = typed.map(({ channel: { method, name }, amount, reference }): OtherPaid => ({ method: isOtherWay(method) ? method : 'other', channel: name, amount: satangOf(amount) ?? 0, reference: reference.trim() || null }))
+  const others = typed.map(({ channel: { method, name }, amount, reference }): OtherPaid => ({ method: isOtherWay(method) ? method : 'other', channel: name, amount: satangOf(amount) ?? 0, reference: isLikeCard(reference) ? null : reference.trim() || null }))
   const left = total - others.reduce((n, { amount }) => n + amount, 0)
   const rounded = cashFor(bill, others)
   const cash = rounded && (left || !others.length) ? rounded : null
