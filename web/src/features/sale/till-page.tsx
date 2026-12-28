@@ -55,7 +55,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     return () => {
       stop(); stopSeries(); stopQueue(); clearInterval(timer); clearTimeout(late)
       // A bill that is being kept is finished first, also when the screen is locked now.
-      if (last) void last.finally(() => opened.db.close())
+      if (last) void last.catch(() => {}).finally(() => opened.db.close())
       else opened.db.close()
     }
   }, [clock, shopId, deviceCode])
@@ -64,7 +64,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
 }
 
 /** With something in the cart, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
-function useReload(lines: number, onSure: () => void) {
+function useReload(lines: number, bills: OpenBills) {
   const [isAsking, setAsking] = useState(false)
   // Or it would open by itself with the next bill.
   if (isAsking && !lines) setAsking(false)
@@ -75,7 +75,7 @@ function useReload(lines: number, onSure: () => void) {
     addEventListener('beforeunload', stop)
     return () => removeEventListener('beforeunload', stop)
   }, [lines])
-  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={`มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; onSure(); location.reload() }} onCancel={() => setAsking(false)} />
+  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={bills.isOpenUnsure() ? `ไม่รู้ว่าของ ${lines.toLocaleString('en-US')} รายการในตะกร้าขายแล้วหรือยัง ดูผลของการรับเงินก่อน` : `มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; bills.clear(); location.reload() }} onCancel={() => setAsking(false)} />
   return { reload: lines ? () => setAsking(true) : () => location.reload(), dialog }
 }
 
@@ -93,17 +93,20 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills'> & {
 export function TillPage(props: TillPageProps) {
   // To ask at once is to begin anew, which is offered only while there is no set, and so no bill.
   const [round, ask] = useReducer((n: number) => n + 1, 0)
-  const [gone, setGone] = useState<{ lines: number; isUnsure: boolean }>()
+  const [here, setGone] = useState<{ lines: number; isUnsure: boolean }>()
   // Told as gone, so it may not come back. When the screen is locked this page goes too, and the bill stays.
   const [own] = useState(openBills)
   const { bills = own } = props
-  useEffect(() => { if (gone) bills.clear() }, [gone, bills])
+  useEffect(() => { if (here) bills.clear() }, [here, bills])
+  // Also after a lock or another page, when it went as this browser is another device now.
+  const before = useSyncExternalStore(bills.watch, bills.gone)
+  const gone = here ?? before
   return (
     <div className="flex h-full min-h-0 flex-col">
       {gone && (
         <div className="flex shrink-0 items-start gap-1 p-2">
           <div className="min-w-0 flex-1"><Notice kind="warn" title={lostBill}>{gone.isUnsure ? `ไม่รู้ว่าของ ${gone.lines} รายการในบิลเดิมขายแล้วหรือยัง ดูผลของการรับเงินก่อน บิลเริ่มใหม่` : `ของ ${gone.lines} รายการในบิลเดิมยังไม่ได้ขาย`} เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Notice></div>
-          <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => setGone(undefined)}><X className="size-5" /></IconButton>
+          <IconButton label={`ปิดข้อความ ${lostBill}`} onClick={() => { setGone(undefined); bills.seeGone() }}><X className="size-5" /></IconButton>
         </div>
       )}
       <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${props.deviceCode} ${round}`} {...props} bills={bills} onAsk={ask} onGone={(lines, isUnsure) => setGone({ lines, isUnsure })} /></div>
@@ -119,7 +122,7 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
   const [isSure, setSure] = useState(false)
   const { set } = held
   const [lines, setLines] = useState(0)
-  const { reload, dialog } = useReload(lines, bills.clear)
+  const { reload, dialog } = useReload(lines, bills)
   const shop = useMemo(() => shopWith(staff), [staff])
   // Only once a bill is kept, or what waits in the cart would lose its number.
   const [billId, setBillId] = useState(newKey)

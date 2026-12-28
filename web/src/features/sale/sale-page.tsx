@@ -133,7 +133,7 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
   const tellLines = useEffectEvent((lines: number) => onLines?.(lines))
   const { length } = cart.lines
   useEffect(() => { tellLines(length); return () => tellLines(0) }, [length])
-  const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
+  const tellGone = useEffectEvent(() => { if (cart.lines.length) tellLost(cart.lines.length, bills.isUnsure(cart.id) || bills.stateOf(cart.id) === 'paying') })
   const isHere = useRef(false)
   // Not at once: make dev takes each new page away and puts it back in the same moment.
   useEffect(() => { isHere.current = true; return () => { isHere.current = false; queueMicrotask(() => { if (!isHere.current) tellGone() }) } }, [])
