@@ -70,7 +70,7 @@ type Payment struct {
 	Channel     *string `json:"channel"`     // what the shop calls it
 	Amount      *int64  `json:"amount"`      // what of the bill it pays
 	Reference   *string `json:"reference"`   // of the bank, or whatever somebody typed. It may tell of a customer
-	ConfirmedBy *int64  `json:"confirmedBy"` // who saw that the money came in. Nil for cash
+	ConfirmedBy *int64  `json:"confirmedBy"` // who saw that the money came in. Nil for cash, see confirmer
 	Tendered    *int64  `json:"tendered"`    // only of cash, and so is Change
 	Change      *int64  `json:"change"`
 }

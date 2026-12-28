@@ -46,11 +46,25 @@ func (b Bill) isSeller(one int64) bool { return b.Seller != nil && *b.Seller == 
 
 func (p Payment) isCash() bool { return p.Method != nil && *p.Method == inCash }
 
+// confirmer is who saw that the money came in. Nobody has to for cash, so whom a bill names there did not.
+func (p Payment) confirmer() *int64 {
+	if p.isCash() {
+		return nil
+	}
+	return p.ConfirmedBy
+}
+
 // row is what the columns hold: null for what cannot be right.
 func (p Payment) row(bill int64) saledb.AddPaymentParams {
-	row := saledb.AddPaymentParams{Sale: bill, Channel: shortText(p.Channel), Amount: p.Amount, Reference: shortText(p.Reference), ConfirmedBy: p.ConfirmedBy, Tendered: p.Tendered, Change: p.Change}
+	row := saledb.AddPaymentParams{Sale: bill, Channel: shortText(p.Channel), Reference: shortText(p.Reference), ConfirmedBy: p.confirmer()}
 	if p.Method != nil && slices.Contains(methods, *p.Method) {
 		row.Method = p.Method
+	}
+	if amount(p.Amount) >= 0 {
+		row.Amount = p.Amount
+	}
+	if p.isCash() {
+		row.Tendered, row.Change = p.Tendered, p.Change
 	}
 	return row
 }
@@ -66,7 +80,7 @@ func shortText(s *string) *string {
 func (p Payment) isWrong() bool {
 	row := p.row(0)
 	return row.Method == nil || row.Channel == nil || strings.TrimSpace(*row.Channel) == "" || p.Reference != nil && row.Reference == nil ||
-		amount(p.Amount) < 0 || !p.isCash() && (p.Amount != nil && *p.Amount == 0 || p.Tendered != nil || p.Change != nil)
+		amount(p.Amount) < 0 || p.isCash() && p.ConfirmedBy != nil || !p.isCash() && (p.Amount != nil && *p.Amount == 0 || p.Tendered != nil || p.Change != nil)
 }
 
 // ofPayments is what the bill says itself about how it was paid. NotPaid is not here.
@@ -80,7 +94,7 @@ func ofPayments(b Bill) (all []ask) {
 	hasCash := slices.ContainsFunc(paid, func(p Payment) bool { return p.isCash() && (p.Amount == nil || *p.Amount > 0) })
 	add(rounded > 0 || rounded <= -wholeBaht || rounded != 0 && (!hasCash || b.Total != nil && *b.Total <= -rounded), RoundingWrong)
 	for _, p := range paid {
-		add(!p.isCash() && p.ConfirmedBy == nil, ConfirmerUnknown)
+		add(!p.isCash() && p.confirmer() == nil, ConfirmerUnknown)
 		if p.isCash() && p.Amount != nil {
 			isUnknown := p.Tendered == nil || p.Change == nil
 			add(isUnknown, ChangeUnknown)

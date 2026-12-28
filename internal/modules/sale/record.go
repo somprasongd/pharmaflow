@@ -78,9 +78,12 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	add(len(b.Lines) == 0, 0, NoLines)
 	for _, p := range b.paid() {
 		row := p.row(bill)
-		if p.ConfirmedBy != nil && slices.Contains(others, *p.ConfirmedBy) {
+		if b.Payments == nil {
+			row.Amount = p.Amount // a bill from before is as it always was, right or wrong
+		}
+		if who := p.confirmer(); who != nil && slices.Contains(others, *who) {
 			row.ConfirmedBy = nil
-			add(!b.isSeller(*p.ConfirmedBy), 0, ConfirmerNotHere) // as with the seller
+			add(!b.isSeller(*who), 0, ConfirmerNotHere) // as with the seller
 		}
 		if err := q.AddPayment(ctx, row); err != nil {
 			return Recorded{}, err

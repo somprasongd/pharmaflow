@@ -128,7 +128,7 @@ func gifts(b Bill) (lines []int, by []*int64) {
 func named(b Bill) (all []int64) {
 	_, by := gifts(b)
 	for _, p := range b.paid() {
-		by = append(by, p.ConfirmedBy)
+		by = append(by, p.confirmer())
 	}
 	for _, one := range append(by, b.Seller) {
 		if one != nil {
@@ -149,8 +149,8 @@ func ofPeople(b Bill, people map[int64]org.Was) (all []ask) {
 		add(who.Standing == org.Worked && !who.May(org.Sell), 0, SellerNoRight)
 	}
 	for _, p := range b.paid() {
-		if p.ConfirmedBy != nil && !b.isSeller(*p.ConfirmedBy) {
-			who := people[*p.ConfirmedBy]
+		if one := p.confirmer(); one != nil && !b.isSeller(*one) {
+			who := people[*one]
 			add(who.Standing == org.NotHere, 0, ConfirmerNotHere)
 			add(who.Standing == org.Closed, 0, ConfirmerClosed)
 			add(who.Standing == org.NobodyKnows, 0, ConfirmerChanged)

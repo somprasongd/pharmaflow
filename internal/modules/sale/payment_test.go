@@ -1,13 +1,17 @@
 package sale
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 // pays gives the bill these payments in place of its cash.
@@ -105,6 +109,13 @@ func TestManyPayments(t *testing.T) {
 	equal(t, "BIL-01/S72 in their order", s.rows(t, of(3)), "cash เงินสด 400 - - 1400 1000, promptpay ช่องทางสมมติ 400 อ้างอิงสมมติ 3 - -, transfer ช่องทางสมมติ 400 อ้างอิงสมมติ 1 - -, card ช่องทางสมมติ 400 อ้างอิงสมมติ 3 - -, other ช่องทางสมมติ 400 อ้างอิงสมมติ 1 - -")
 	equal(t, "BIL-01/S74 what cannot be right", s.rows(t, of(16))+", "+s.rows(t, of(20))+", "+s.rows(t, of(21)), "cash เงินสด 1000 - - 2000 1000, - ช่องทางสมมติ 1000 อ้างอิงสมมติ 3 - -, "+
 		"cash เงินสด 1000 - - 2000 1000, transfer - 1000 อ้างอิงสมมติ 3 - -, cash เงินสด 1000 - - 2000 1000, transfer ช่องทางสมมติ 1000 - 3 - -")
+	equal(t, "BIL-01/S74 somebody who saw cash", s.reasons(t, 100, all(0, transfer, coins(1000).but(func(p *Payment) { p.ConfirmedBy = new(int64(99)) }))), wrong)
+	equal(t, "BIL-01/S74 is nobody", s.rows(t, of(100)), "transfer ช่องทางสมมติ 1000 อ้างอิงสมมติ 3 - -, cash เงินสด 1000 - - 2000 1000")
+	given := func(p *Payment) { p.Tendered, p.Change = new(int64(7)), new(int64(8)) }
+	equal(t, "BIL-01/S74 what is only of cash, and less than nothing", s.reasons(t, 101, all(0, transfer.but(given), seenBy(3, "gold", 1000).but(given), coins(-5), coins(10), seenBy(3, "card", -5))), wrong)
+	equal(t, "BIL-01/S74 is null", s.rows(t, of(101)), "transfer ช่องทางสมมติ 1000 อ้างอิงสมมติ 3 - -, - ช่องทางสมมติ 1000 อ้างอิงสมมติ 3 - -, cash เงินสด - - - 995 1000, cash เงินสด 10 - - 1010 1000, card ช่องทางสมมติ - อ้างอิงสมมติ 3 - -")
+	equal(t, "BIL-01/S13 BIL-01/S74 not of a bill from before", s.reasons(t, 102, with(sold(soaps(2, 1000)), func(b *Bill) { b.Cash = &Cash{new(int64(-5)), new(int64(-6)), new(int64(-1))} })), other+"0:change_other ")
+	equal(t, "BIL-01/S13 BIL-01/S74 which is as it was sent", s.rows(t, of(102)), "cash - -5 - - -6 -1")
 	equal(t, "BIL-01/S75 only the bill says what was rounded", s.rows(t, "select concat_ws(' ', s.total, s.rounding, l.total, coalesce(l.discount, 0), p.total) from sale.sale s join sale.sale_line l on l.sale_id = s.id join sale.sale_priced p on p.sale_id = s.id and p.line_id is null where s.rounding between -99 and -1 and s.total = 2000 and s.id = (select min(id) from sale.sale where rounding = -99)"), "2000 -99 2000 0 2000")
 }
 
@@ -139,6 +150,24 @@ func TestSendManyPayments(t *testing.T) {
 	equal(t, "BIL-01/S72 three payments", s.rows(t, "select count(*)::text from sale.sale_payment where sale_id = 4"), "3")
 	if queue := body(s.page(t, owner, nil)); strings.Contains(queue, "อ้างอิงสมมติ") || strings.Contains(queue, "ช่องทางสมมติ") {
 		t.Error("BIL-01/S80 the queue says ", queue)
+	}
+
+	// PostgreSQL gives all of a row that it refuses, with what somebody typed.
+	s.run(t, "alter table sale.sale_payment add constraint made_up check (method <> 'card') not valid")
+	dir := t.TempDir()
+	done := log.Open(dir)
+	got := s.send(t, 1, event(3), "3", body(pays(bill(3, soaps(1, 1000)), 0, seenBy(1, "card", 1000))))
+	done()
+	equal(t, "BIL-01/S19 BIL-01/S80 a payment that cannot be kept", got, keptAnswer)
+	var written string
+	files := os.DirFS(dir)
+	names, err := fs.Glob(files, "*")
+	for _, name := range names {
+		text, wrong := fs.ReadFile(files, name)
+		written, err = written+string(text), errors.Join(err, wrong)
+	}
+	if err != nil || !strings.Contains(written, "a bill could not be recorded") || strings.Contains(written, "สมมติ") {
+		t.Error("BIL-01/S80 the log has ", written, err)
 	}
 }
 
@@ -196,4 +225,13 @@ func TestWhoConfirmedAPayment(t *testing.T) {
 	equal(t, "BIL-01/S78 who saw the money, and somebody else", s.closes(t, 3, ref, why)+" "+s.closes(t, 4, ref, why), "own_bill สมมติ สี่ false")
 	s.send(t, 1, event(2), "2", body(pays(bill(2, soaps(1, 1000)), 0, coins(500), seenBy(3, "card", 500).but(func(p *Payment) { p.ConfirmedBy = nil }))))
 	equal(t, "BIL-01/S78 nobody says who", s.closes(t, 3, s.ref(t, 3), why), "สมมติ สาม unknown")
+	s.send(t, 1, event(3), "3", body(pays(bill(3, soaps(1, 1000)), 0, coins(1000).but(func(p *Payment) { p.ConfirmedBy = new(int64(3)) }))))
+	equal(t, "BIL-01/S74 BIL-01/S78 who saw cash is no party", s.closes(t, 3, s.ref(t, 3), why), "สมมติ สาม false")
+	for i, one := range []struct{ payments, want string }{
+		{`{}`, "สมมติ สาม unknown"}, {`"x"`, "สมมติ สาม unknown"}, {`[7,{"method":"card","confirmedBy":1}]`, "สมมติ สาม unknown"}, {`[{"method":"card","confirmedBy":1},7,{"method":"card","confirmedBy":3}]`, "own_bill"},
+		{`[{"method":"card","confirmedBy":"3"}]`, "สมมติ สาม unknown"}, {`[{"method":"card","confirmedBy":1}]`, "สมมติ สาม false"}, {`null`, "สมมติ สาม false"},
+	} {
+		s.send(t, 1, event(i+10), "9", `{"seller":1,"lines":[],"payments":`+one.payments+`}`)
+		equal(t, "BIL-01/S78 "+one.payments, s.closes(t, 3, s.ref(t, 3), why), one.want)
+	}
 }
