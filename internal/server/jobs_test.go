@@ -38,6 +38,32 @@ func TestOldKeysAreForgotten(t *testing.T) {
 	}
 }
 
+// The program checks the PINs that waited for the end of a pause by itself, soon after it starts.
+func TestWaitingPINsAreChecked(t *testing.T) {
+	d := dbtest.New(t)
+	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('เครือสมมติ'); insert into org.legal_entity (organization_id, name) values (1, 'กิจการสมมติ');
+		insert into org.shop (legal_entity_id, name) values (1, 'สาขาสมมติ'); insert into org.staff (organization_id, name) values (1, 'สมมติ หนึ่ง');
+		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'เครื่องสมมติ', 1);
+		insert into org.device_event (shop_id, device_id, event_id, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin)
+			values (1, 1, gen_random_uuid(), 1, 'unlock', now(), 1, sha256('x'), 'waiting', true, gen_random_uuid(), 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	queue, err := jobs.Start(ctx, d.App, server.Jobs(d.App, files.Folder(t.TempDir()))...)
+	if err != nil {
+		stop()
+		t.Fatal("OFF-01/S201", err)
+	}
+	defer func() { stop(); soon.From(t, "the end of the queue", queue.Stopped()) }()
+	got := ""
+	for end := time.Now().Add(20 * time.Second); got != "unknown" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		got = dbtest.Rows(t, d.Owner, "select result from org.device_event")
+	}
+	if got != "unknown" {
+		t.Errorf("OFF-01/S201 the PIN that waited is %q", got)
+	}
+}
+
 // The program compares the files by itself, soon after it starts.
 func TestFilesAreCompared(t *testing.T) {
 	d := dbtest.New(t)

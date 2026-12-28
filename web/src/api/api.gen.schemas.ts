@@ -1264,6 +1264,33 @@ export interface Me {
   colorMode: ColorMode;
 }
 
+export interface DeviceEvents {
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock or lock. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does
+     * @maxItems 50
+     */
+  events: string[];
+}
+
+/**
+ * ok: the server has it, and a PIN was right. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
+ */
+export type DeviceEventResult = typeof DeviceEventResult[keyof typeof DeviceEventResult];
+
+
+export const DeviceEventResult = {
+  ok: 'ok',
+  enter_pin: 'enter_pin',
+  cannot_check: 'cannot_check',
+  later: 'later',
+  kept: 'kept',
+  not_kept: 'not_kept',
+} as const;
+
+export interface DeviceEventResults {
+  results: DeviceEventResult[];
+}
+
 export interface PinKey {
   /** Goes with every PIN that was sealed with this key */
   id: string;
