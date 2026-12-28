@@ -13,8 +13,8 @@ export function Program() {
   const [names] = useState(() => new Map<number, string>())
   useEffect(() => watchForget((mark) => { bills.forget(mark); if (!mark.but) names.clear() }), [bills, names])
   useEffect(() => {
-    // Whatever page is shown, as the bill is in memory alone.
-    const ask = (event: Event) => { if (bills.now()) event.preventDefault() }
+    // Whatever page is shown. What is kept on this device comes back (cart-store.ts).
+    const ask = (event: Event) => { if (bills.wouldGo()) event.preventDefault() }
     addEventListener('beforeunload', ask)
     return () => removeEventListener('beforeunload', ask)
   }, [bills])

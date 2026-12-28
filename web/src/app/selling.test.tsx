@@ -166,7 +166,7 @@ test('PAY-01/S17 a revoked device has neither the bill nor what was sold', async
   replies['/api/sale-set/drugs'] = refuse('device_revoked')
   await says(refuse('device_revoked'))
   await see('ทำครั้งเดียวต่อเครื่อง')
-  await shows(() => expect(leaves()).toBe(true))
+  await shows(async () => expect([leaves(), await opened().table('products').count(), await opened().table('carts').count()]).toEqual([true, 0, 0]))
   delete replies['/api/sale-set/drugs']
   await signsInAgain()
   await ready()
@@ -264,9 +264,13 @@ test('PAY-01/S19 a bill that is being kept while the server says that the device
 test('PAY-01/S20 the bill and what was sold are there when somebody comes back from another page, and the browser asks before it goes', async () => {
   await selling()
   expect(leaves()).toBe(true)
+  // Nothing keeps it on this device, so it is lost with the page.
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
   await scan(code)
   await goTo('/dashboard')
+  await act(settled)
   expect(leaves()).toBe(false)
+  put.mockRestore()
   await goTo('/sale')
   await ready()
   expect([total(), text().includes('บิลที่ขายค้างอยู่เริ่มใหม่')]).toEqual(['45.00', false])
@@ -276,7 +280,7 @@ test('PAY-01/S20 the bill and what was sold are there when somebody comes back f
   await goTo('/dashboard')
   await until(async () => expect(await kept()).toHaveLength(1))
   await act(settled)
-  expect([dialog(), leaves()]).toEqual(['', false])
+  expect([dialog(), leaves()]).toEqual(['', true]) // it is told when the page is opened again
   await goTo('/sale')
   await isSold()
   expect(dialog()).toContain('เงินทอน0.00')
