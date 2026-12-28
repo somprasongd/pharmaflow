@@ -41,6 +41,8 @@ export interface SaleBill {
   isForAnother: boolean | null
   /** Of who takes the drug. They are here for the gates and for an approval. A bill that is kept or sent must not have them (ADR 0039). */
   answers: Answers
+  /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts only for who said it. */
+  inDate?: { by: number; items: readonly { productId: number; quantity: number }[] } | null | undefined
   isMember: boolean
   discount: BillToPrice['discount']
   lines: readonly SaleLine[]
@@ -105,12 +107,12 @@ export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
 
-/** The same thing about more lines is said once. */
+/** The same thing about more lines is said once. What stops one line and only warns of another is two things. */
 export function perLine(gate: number | null, all: readonly (readonly Told[])[]): Finding[] {
   const found = new Map<string, Finding>()
   for (const [line, told] of all.entries()) {
     for (const one of told) {
-      const key = `${one.because} ${one.by} ${one.ingredient?.id} ${one.isChecked}`
+      const key = `${one.outcome} ${one.because} ${one.by} ${one.ingredient?.id} ${one.isChecked}`
       const is = found.get(key) ?? { gate, ...one, lines: [] }
       if (is.lines.at(-1) !== line) is.lines.push(line)
       found.set(key, is)

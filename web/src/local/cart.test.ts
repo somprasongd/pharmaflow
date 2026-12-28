@@ -253,11 +253,14 @@ test('POS-02/S50 what there is none of can be sold, and lots with wrong data are
   const { checked, mayPay, wrongLots } = checkCart(cartOf([[1, 2]], none), none)
   expect([checked.outcome, checked.taken, mayPay, wrongLots]).toMatchObject(['warning', { short: [{ line: 0, missing: 2 }] }, true, []])
   const [ofIt, ofNobody, ofOther] = [lot(13, 1, { expiresOn: '2570-01-01' }), lot(14, null as never), lot(22, 2, { sellable: -1 })]
-  const its = around({ lots: [ofIt, ofNobody, ofOther, lot(21, 2)] })
+  const its = around({ goods: [thing(1, { hasIngredient: null })], lots: [ofIt, ofNobody, ofOther, lot(21, 2)] })
   const cart = cartOf([[1, 2], [2, 1]], its)
   expect(checkCart(cart, its)).toMatchObject({ stops: [{ because: 'short_some_lot_wrong' }], wrongLots: [ofIt, ofNobody] })
   expect(checkCart(ok(setBoxDay(cart, its, 1, '2027-01-01')), its)).toMatchObject({ stops: [], wrongLots: [ofIt, ofNobody], mayPay: true })
   expect(checkCart(cartOf([[2, 1]], its), its).wrongLots).toEqual([])
+  // POS-02/S102: of what surely has no ingredient it only warns, and the day stays unknown.
+  const plain = checkCart(cart, around({ lots: its.lots }))
+  expect([plain.stops, plain.checked.findings.map((f) => `${f.outcome} ${f.because}`), plain.bill.lines[0]!.newLotExpiresOn]).toEqual([[], ['warning short_some_lot_wrong'], null])
 })
 
 test('POS-02/S68 the price by quantity goes by all lines of the product and unit, on the row and in the bill', () => {

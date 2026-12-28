@@ -188,6 +188,8 @@ test('POS-02/S39 what is not for sale, or nobody knows, stops', () => {
   }
 })
 
+const blocked = (n = '1') => [`12 blocked short_some_expired, line ${n}, by seller`]
+const short = (n = '1') => [`11 warning short, line ${n}, by seller`]
 describe('POS-02/S32 the lot that the seller has in hand', () => {
   const { bill, facts } = plain
   const [line] = bill.lines
@@ -225,6 +227,38 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
       for (const more of [{}, box]) expect(pick(of, more)).toEqual([`${want}, line 1, by seller`])
     }
     expect(pick({ sellable: 0, quarantined: 5 }, { newLotExpiresOn: '2026-06-14' })).toEqual(['11 blocked picked_lot_held, line 1, by seller', '12 blocked new_lot_expired, line 1, by seller'])
+  })
+
+  const past = [{ ...lot, sellable: 1 }, { ...lot, id: 901, expiresOn: '2026-06-14' }]
+  const sellShort = (lines: object[], inDate?: unknown, lots: object[] = past, sellerId = bill.sellerId) => said(checkSale({ ...bill, sellerId, inDate, lines: lines.map((more) => ({ ...line!, quantity: 5, ...more })) } as unknown as SaleBill, { ...facts, lots } as SaleFacts)).filter((s) => /^1[12]/.test(s))
+  const says = (quantity: number, more: object = {}) => ({ by: bill.sellerId, items: [{ productId: line!.productId, quantity, ...more }] })
+
+  test('POS-02/S101 whoever sells says that what is in hand has not expired, without a day', () => {
+    expect([sellShort([{}]), sellShort([{}], says(5)), sellShort([{ quantity: 4 }], says(5))]).toEqual([blocked(), short(), short()])
+    expect(sellShort([{}], says(5), [past[0]!, { ...lot, id: 901, expiresOn: '2569-01-01' }])).toEqual(short())
+    expect(sellShort([{}], says(5), [past[0]!, { ...lot, id: 901, sellable: 0, quarantined: 9 }])).toEqual(['11 warning short_some_held, line 1, by seller'])
+    // More of it, on the same line or another one, somebody else, another product and what cannot be read.
+    expect([sellShort([{ quantity: 6 }], says(5)), sellShort([{}, { quantity: 1 }], says(5)), sellShort([{ quantity: 1, baseUnits: 6 }], says(5))]).toEqual([blocked(), blocked('1 2'), blocked()])
+    expect(sellShort([{}], says(5), past, bill.sellerId + 1)).toEqual(blocked())
+    const other = { ...past[1]!, id: 902, productId: 2 }
+    expect(sellShort([{}, { productId: 2 }], says(5), [...past, other])).toEqual([...short(), ...blocked('2')])
+    for (const wrong of [null, true, {}, { by: bill.sellerId }, { by: bill.sellerId, items: [null, 5] }, { items: says(5).items }, says(NaN), says(5, { quantity: '9' }), says(Infinity)]) expect(sellShort([{}], wrong), JSON.stringify(wrong)).toEqual(blocked())
+  })
+
+  test('POS-02/S101 it does not let a lot through that is known to be wrong, nor a day that is over', () => {
+    const picked = { picked: [{ lotId: 900, quantity: 5 }] }
+    for (const [of, want] of [[{ sellable: 0, quarantined: 5 }, '11 blocked picked_lot_held'], [{ expiresOn: '2026-06-14' }, '12 blocked picked_lot_expired'], [{ productId: 2 }, '12 blocked picked_lot_of_another_product']] as const) expect(sellShort([picked], says(5), [{ ...lot, ...of }])).toEqual([`${want}, line 1, by seller`])
+    expect(sellShort([{ newLotExpiresOn: '2026-06-14' }], says(5))).toEqual(['12 blocked new_lot_expired, line 1, by seller'])
+  })
+
+  const of = (more: object) => ({ product: { ...line!.product, ...more } })
+  test('POS-02/S102 goods that surely have no ingredient only warn, and never hide a line that is stopped', () => {
+    const gauze = of({ hasIngredient: false })
+    expect(sellShort([gauze])).toEqual(['12 warning short_some_expired, line 1, by seller'])
+    for (const more of [{ hasIngredient: null }, { hasIngredient: true }, { hasIngredient: false, kind: null }, { hasIngredient: false, kind: 'herbal' }, { hasIngredient: false, kind: 'drug', legalClass: 'general' }]) expect(sellShort([of(more)]), JSON.stringify(more)).toEqual(blocked())
+    const [first, second] = [[gauze, { productId: 2 }], [{ productId: 2 }, gauze]].map((lines) => sellShort(lines, undefined, [...past, { ...past[1]!, id: 902, productId: 2 }]))
+    expect(first).toEqual(['12 warning short_some_expired, line 1, by seller', ...blocked('2')])
+    expect(second).toEqual([...blocked(), '12 warning short_some_expired, line 2, by seller'])
   })
 
   test('POS-02/S32 one line that is wrong is named, and the others are still checked', () => {
