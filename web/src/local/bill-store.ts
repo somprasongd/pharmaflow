@@ -3,7 +3,7 @@ import { contentOf, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, code
 import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
-import { isOfDevice, isOfOther, originOf, originTables, troubleOf, type Trouble } from './origin'
+import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
@@ -45,6 +45,8 @@ export interface Queue {
   unsent: number
   /** Why the last one did not get through. Null: it did, or none was sent yet. */
   because: Trouble | null
+  /** Another number each time that one did not get through, also for the same reason. */
+  times: number
   /** Only this is worth telling whoever sells. What waits goes by itself. */
   needsPeople: boolean
   /** Somebody had to sign in, and no set came since: nothing is sold until then (other_till). */
@@ -152,7 +154,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
     queue: () => inOne('r', ofQueue, async (): Promise<Queue> => {
       const { till, from, epoch, at, mayGo } = await whose()
-      const [all, known, others, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'again', 'stuck']).toArray()])
+      const [all, known, others, { because, times }, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troublesOf(origin), bills.where('state').anyOf(['waiting', 'again', 'stuck']).toArray()])
       const left = { all: 0, unsent: 0, seen: 0 }
       if (others) await bills.where('epoch').notEqual(epoch).filter((b) => isOfOther(b, from)).each((b) => {
         if (b.isLeft) { left.seen++; return }
@@ -167,7 +169,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const [elsewhere, sentElsewhere] = [away.filter((b) => b.state === 'waiting').length, away.filter((b) => b.state === 'again' && !b.isLeft).length]
       const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
-        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because,
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because, times,
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere + sentElsewhere > 0 || because === 'revoked',
         isOut: from?.isOut === true,
       }
@@ -192,7 +194,7 @@ export function billStore({ db, inOne, watch }: Store) {
     seeLeft: () => inOne('rw', [bills, origin.server], async () => { const from = await originOf(origin); return bills.filter((b) => isOfOther(b, from)).modify({ isLeft: true }) }),
     /** Somebody was told of those in sentElsewhere. */
     seeSent: () => inOne('rw', ofQueue, async () => { const { till, from, epoch } = await whose(); return bills.where('state').equals('again').filter((b) => isOf(b, epoch) && !(isSame(b, till) && isOfDevice(b, from))).modify({ isLeft: true }) }),
-    note: (because: Trouble | null) => inOne('rw', [origin.server], async () => { if (because !== (await troubleOf(origin))) await origin.server.put({ key: 'trouble', because }) }),
+    note: (because: Trouble | null) => inOne('rw', [origin.server], async () => { const was = await troublesOf(origin); if (because || was.because) await origin.server.put({ key: 'trouble', because, times: was.times + (because ? 1 : 0) }) }),
     /** Whenever queue may say something else. */
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
 

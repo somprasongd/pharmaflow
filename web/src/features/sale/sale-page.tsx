@@ -98,7 +98,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       return null
     }
     try {
-      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => sale.renew(newKey()) }) : 'back'))
+      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'))
     } catch {
       sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }

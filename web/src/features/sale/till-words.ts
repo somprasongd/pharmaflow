@@ -58,8 +58,9 @@ export function whyNothing(held: Held): Told {
   return { kind: 'unknown', title: kept ?? 'กำลังดึงข้อมูลขายครั้งแรก', text: `${kept ? 'กำลังดึงข้อมูลของสาขานี้ใหม่' : 'ร้านที่มีสินค้ามากอาจใช้เวลาหลายนาที'} เสร็จแล้วหน้าขายจะเปิดเอง` }
 }
 
-/** What whoever sells should know while the page goes on. isStopped: nobody can sell now, such as before somebody said that the day is right. */
-export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'moved' | 'peek' | 'bothSaid' | 'silence' | 'wentBack'>, isStopped = false): Told[] {
+/** What whoever sells should know while the page goes on. isStopped: nobody can sell now, such as before somebody said that the day is right.
+ *  isAway: the server is, by whoever heard of it last. Then what it said before is not told, and that it is away comes first. */
+export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'moved' | 'peek' | 'bothSaid' | 'silence' | 'wentBack'>, isStopped = false, isAway = held.pull?.is === 'no_answer'): Told[] {
   const { store, pull, drugPull, set } = held
   const all: Told[] = []
   const warn = (title: string, text: string, can?: Told['can']) => all.push({ kind: 'warn', title, text, can })
@@ -69,14 +70,15 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
 
   const silence = clock.silence()
   const since = silence === null ? `มานานเท่าใด${UNKNOWN}` : `มา ${howLong(silence)}`
-  if (pull?.is === 'no_answer') warn(`เน็ตหลุด${maySell()}`, `ติดต่อเซิร์ฟเวอร์ไม่ได้${since} โปรแกรมจะลองใหม่เอง`)
-  if (pull?.is === 'signed_out') warn(`เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่${maySell('ขายจากข้อมูลเดิมได้')}`, `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
-  if (pull?.is === 'busy') warn(`ยังไม่ได้ข้อมูลใหม่${maySell()}`, `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
-  if (pull?.is === 'server_error') warn(`เซิร์ฟเวอร์ตอบว่าผิดพลาด${maySell()}`, `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
+  const said = isAway ? null : pull?.is
+  if (isAway) warn(`เน็ตหลุด${maySell()}`, `ติดต่อเซิร์ฟเวอร์ไม่ได้${since} โปรแกรมจะลองใหม่เอง`)
+  if (said === 'signed_out') warn(`เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่${maySell('ขายจากข้อมูลเดิมได้')}`, `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
+  if (said === 'busy') warn(`ยังไม่ได้ข้อมูลใหม่${maySell()}`, `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
+  if (said === 'server_error') warn(`เซิร์ฟเวอร์ตอบว่าผิดพลาด${maySell()}`, `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
   // Whatever keeps the set away is said above, and keeps this away too. That there are none is said all the same.
   const isWithout = !!pull && !!set && !set.drugs
   if (pull?.is === 'saved' ? drugPull && drugPull.is !== 'saved' : isWithout) warn('ดึงข้อมูลตัวยาไม่ได้', `${set?.drugs ? 'ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด' : 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
-  if (!pull) all.push({ kind: 'unknown', title: 'กำลังติดต่อเซิร์ฟเวอร์', text: `ไม่ได้ข้อมูลใหม่${since}` })
+  if (!pull && !isAway) all.push({ kind: 'unknown', title: 'กำลังติดต่อเซิร์ฟเวอร์', text: `ไม่ได้ข้อมูลใหม่${since}` })
 
   // It let go of the store, so it cannot keep a bill any more.
   if (isOld) all.push({ kind: 'block', title: `${failures.newer_page.title} จบการขายที่หน้านี้ไม่ได้`, text: 'มีแท็บอื่นใช้รุ่นใหม่แล้ว หน้านี้จึงเก็บบิลไม่ได้ ถ้ามีของในตะกร้าให้จดไว้ แล้วโหลดหน้าใหม่', can: 'load' })

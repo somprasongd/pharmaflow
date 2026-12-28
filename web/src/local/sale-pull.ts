@@ -48,7 +48,8 @@ let keepers = 0
 export const keeping = () => keepers
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
- *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it. */
+ *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it.
+ *  again: ask again, though not before wait is over since the last time. */
 export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
@@ -145,7 +146,11 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
 
   /** The data of drugs, unless it could not be asked for just now, or something came between. */
   async function pullDrugs(isAgain = false): Promise<void> {
-    if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) return
+    if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) {
+      // Told until there are some, and not only until somebody hears of the server again.
+      if (held.set && !held.set.drugs && !held.drugPull) say({ drugPull: { is: 'no_answer' } })
+      return
+    }
     const asked = await store.drugs.asking()
     if ('is' in asked) return say({ drugPull: asked })
     waiting = new AbortController()
@@ -197,5 +202,6 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
-  return () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
+  const stop = () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
+  return Object.assign(stop, { again: back })
 }

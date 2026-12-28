@@ -15,13 +15,15 @@ interface OriginRow extends Partial<Omit<From, 'epoch'>> { key: 'origin'; epoch:
 /** Why the last bill did not get through. no_answer: nothing came, or not in time, or a proxy says that the server is away. server_error: also when what came is not from this program. storage: this device
  *  could not read or keep what became of it. */
 export type Trouble = 'no_answer' | 'signed_out' | 'revoked' | 'server_error' | 'storage'
-interface TroubleRow { key: 'trouble'; because: Trouble | null }
+/** times: how often one did not get through. Missing: not since it is counted. */
+interface TroubleRow { key: 'trouble'; because: Trouble | null; times?: number }
 
 export const originTables = (db: Dexie) => ({ server: db.table<OriginRow | TroubleRow, string>('server'), bills: db.table<KeptBill, string>('bills') })
 type Tables = ReturnType<typeof originTables>
 // None of these is async: after some of those, one in another, Dexie does not know any more which transaction it is in.
 export const originOf = ({ server }: Tables) => server.get('origin') as PromiseLike<OriginRow | undefined>
-export const troubleOf = ({ server }: Tables) => server.get('trouble').then((row) => (row as TroubleRow | undefined)?.because ?? null)
+export const troublesOf = ({ server }: Tables) => server.get('trouble').then((row) => { const { because = null, times = 0 } = (row ?? {}) as Partial<TroubleRow>; return { because, times } })
+export const troubleOf = (tables: Tables) => troublesOf(tables).then(({ because }) => because)
 
 /** Before anybody can sign in, as the answer to that may never come. */
 export const noteOut = (tables: Tables) =>

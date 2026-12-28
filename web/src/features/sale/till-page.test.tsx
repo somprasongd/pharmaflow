@@ -432,9 +432,10 @@ test('OFF-01/S141 OFF-01/S142 an old page with something in the cart asks before
 })
 
 /** The line over the page. */
-const line = () => [...find('p > .truncate').parentElement!.children].map((part) => part.textContent).join(' · ')
-/** What stopped the last bill, as it is in the store of this device. */
-const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is }); await settled() })
+const line = () => [...document.querySelectorAll('[data-slot=till-status] > p > span')].map((part) => part.textContent).join(' · ')
+/** What stopped the last bill, as it is in the store of this device. Each time counts, also when it is the same again. */
+let times = 0
+const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is, times: ++times }); await settled() })
 test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
   const persist = vi.fn(async () => true)
   vi.stubGlobal('navigator', { storage: { persist } })
@@ -455,6 +456,96 @@ test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old
   persist.mockResolvedValue(false)
   await show(page())
   await shows(() => expect(line()).toContain('เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'))
+  // Apart from what a narrow page cuts.
+  expect([...document.querySelectorAll('.truncate, [class*=line-clamp]')].some((its) => its.textContent.includes('ไม่รับปาก'))).toBe(false)
+})
+const away = /^เน็ตหลุด ขายต่อได้ · /, there = /^ต่อเซิร์ฟเวอร์ได้ · /
+/** A page that sells, with a bill that waits, and the store of this device. */
+async function withBill() {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toMatch(there) })
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await act(async () => { await db.table('bills').add(bill(1, 'waiting')); await settled() })
+  return db
+}
+test.each<[string, () => Promise<Response>, string, boolean]>([
+  ['the server failed', async () => new Response(JSON.stringify({ code: 'database_unavailable' }), { status: 503 }), 'ไม่ใช่เน็ตหลุด', false],
+  ['the server was busy', async () => new Response('{}', { status: 429 }), 'เซิร์ฟเวอร์กำลังส่งข้อมูล', false],
+  ['nobody was signed in', refuses('signed_out'), 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่', false],
+  ['what came could not be read', async () => said({ products: [{}] }), 'อ่านข้อมูลจากเซิร์ฟเวอร์ไม่ได้', true],
+])('OFF-01/S218 a bill that does not get through for ten seconds says that the server is away, also after %s', async (_, says, words, stays) => {
+  const db = await withBill()
+  server.says.mockImplementation(says)
+  await pass(every)
+  await see(words)
+  expect(line()).toMatch(there)
+  await because(db, 'no_answer')
+  await pass(10_000)
+  expect(line()).toMatch(away)
+  expect([titles().startsWith('เน็ตหลุด ขายต่อได้'), text().includes(words)]).toEqual([true, stays])
+  await because(db, null)
+  await shows(() => { expect(line()).toMatch(there); expect(text()).toContain(words) })
+})
+test('OFF-01/S218 it is away once more while the same bill waits, and what is wrong with the store here is no answer of the server', async () => {
+  const db = await withBill()
+  const isAway = async () => { await because(db, 'no_answer'); await pass(10_000); expect(line()).toMatch(away) }
+  await isAway()
+  await pass(minute)
+  await shows(() => expect(line()).toMatch(there))
+  await isAway()
+  await because(db, 'storage')
+  expect(line()).toMatch(away)
+  await because(db, 'server_error')
+  await shows(() => expect(line()).toMatch(there))
+})
+test('OFF-01/S219 the page finds out within a minute that the server is back, asks once in a minute until then, and the line stays as it is', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toMatch(there) })
+  await act(settled)
+  const asked = () => server.says.mock.calls.length
+  const before = asked()
+  await pass(every - 1)
+  expect(asked()).toBe(before)
+  server.says.mockImplementation(down)
+  await pass(1)
+  await shows(() => expect(line()).toMatch(away))
+  const first = asked()
+  for (let i = 1; i <= 8; i++) {
+    await pass(minute)
+    await act(settled)
+    expect(line()).toMatch(away)
+    expect(asked() - first).toBeLessThanOrEqual(i + 1)
+  }
+  expect(asked() - first).toBeGreaterThanOrEqual(7)
+  server.says.mockImplementation(async () => said())
+  await pass(minute)
+  await shows(() => expect(line()).toMatch(there))
+})
+test('OFF-01/S118 that there is no data of drugs is told until there is some, whoever hears of the server first', async () => {
+  const none = 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'
+  server.drugs.mockImplementation(down)
+  const open = await openedBefore()
+  await open()
+  await see('ใช่ไหม')
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  await see(none)
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await because(db, 'no_answer')
+  await because(db, null)
+  await shows(() => expect(line()).toMatch(there))
+  expect(text()).toContain(none)
+  let come!: (its: Response) => void
+  server.drugs.mockImplementation(() => new Promise((done) => { come = done }))
+  server.says.mockImplementation(async () => said())
+  await pass(every)
+  await shows(() => expect(come).toBeTruthy())
+  expect(text()).toContain(none)
+  await act(async () => { come(new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId })))); await settled() })
+  await isGone(none)
 })
 test('OFF-01/S214 OFF-01/S215 bills that wait are counted once they waited for a while, apart from those that need somebody, and are not read out', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })

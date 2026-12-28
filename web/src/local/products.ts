@@ -14,8 +14,8 @@ export interface SaleProduct {
   genericName: string | null
   otherNames: readonly string[]
   strengthText: string | null
-  /** What tells whether it is a drug. */
-  product?: Pick<ProductToSell, 'kind' | 'needsPharmacist' | 'namedLikeDrug'>
+  /** What tells whether it is a drug, or has in it what a drug has. */
+  product?: Pick<ProductToSell, 'kind' | 'needsPharmacist' | 'namedLikeDrug' | 'hasIngredient'>
   /** Two products may differ in nothing else that is known. */
   dosageForm: string | null
   /** As the server says it. needs_update: it says something that this page does not know, so the program has to be renewed first. */

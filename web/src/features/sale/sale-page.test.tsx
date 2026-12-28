@@ -73,7 +73,7 @@ test('POS-01/S21 3* counts for the next scan or choice, and the page says how ma
 })
 
 test('POS-02/S133 what is surely no drug has no strength that nobody knows, and all else has', async () => {
-  const kinds = [{}, { kind: 'supplement' }, { kind: 'drug', legalClass: 'general' }, { kind: 'herbal' }, { kind: null }, { kind: 'new_kind' }, { needsPharmacist: true }, { namedLikeDrug: true }] as const
+  const kinds = [{}, { kind: 'supplement', hasIngredient: false }, { kind: 'supplement', hasIngredient: null }, { hasIngredient: true }, { kind: 'drug', legalClass: 'general' }, { kind: 'herbal' }, { kind: null }, { kind: 'new_kind' }, { needsPharmacist: true }, { namedLikeDrug: true }] as const
   await mount(page({ set: setOf(kinds.map((more, i) => ({ ...thing(i + 1, `Demo Item ${i + 1} (สมมติ)`, { strengthText: null }), product: { ...goods[0]!.product, ...more } })), kinds.map((_, i) => lot(i + 1, i + 1))) }))
   const unknown = 'ความแรงไม่ทราบ'
   for (const [i] of kinds.entries()) {

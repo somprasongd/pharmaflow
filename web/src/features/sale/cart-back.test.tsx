@@ -11,7 +11,7 @@ import { openBills, type OpenBill } from '@/local/open-bill'
 import { every } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
-import { codeOf, lot, price, setOf, thing } from '@/samples/sale'
+import { codeOf, lot, price, SaleSample, setOf, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { broughtBack } from './till-words'
@@ -544,6 +544,22 @@ test('OFF-01/S210 what was sold before is told beside the cart until it is out, 
   await click(find(`[aria-label^="เอา ${names[0]}"]`))
   isTold(false)
 })
+test('OFF-01/S210 what was sold before is still told when the bill in the store cannot be read, so the cart goes on with another number', async () => {
+  const page = await open()
+  await halfSold()
+  await page.close()
+  await open()
+  const { carts, db } = database()
+  const [before] = await carts.toArray()
+  await db.table('bills').put({ id: before!.id, made: 'up' })
+  await press('F4')
+  await press('Enter')
+  await see('บิลนี้เคยเก็บไว้แล้ว แต่อ่านไม่ได้')
+  await click(button('กลับไปที่บิล'))
+  expect([text().includes(soldBefore), total()]).toEqual([true, '90.00'])
+  await isKept()
+  expect((await carts.toArray()).map(({ id }) => id === before!.id)).toEqual([false])
+})
 test('OFF-01/S211 a cart of another installation is not told what the bill of the one before sold', async () => {
   says(set(4_500, before))
   const page = await open()
@@ -590,6 +606,13 @@ test('PAY-01/S30 nothing behind the page to pay on says that the bill is there: 
   crash.when = 'before'
   await press('Enter')
   expect([dialog().includes('รับเงินสด'), text().includes(atPay)]).toEqual([true, false])
+})
+test('PAY-01/S30 nor does the page of samples', async () => {
+  await mount(<SaleSample count={0} />)
+  await scan(codeOf(11))
+  await press('F4')
+  await see('หน้ารับเงินสมมติ')
+  expect(text()).not.toContain(atPay)
 })
 test.each([[1], [2]])('PAY-01/S31 after a lock while the bill is being kept, %d sees that it is at the payment, and how to go on', async (id) => {
   const page = await open()

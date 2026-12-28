@@ -161,6 +161,8 @@ export function openBills() {
     seeGone() { gone = null; lost = none; tell() },
     /** Nobody knows whether what is in the cart was sold. */
     isOpenUnsure: () => !!its && left(its).isUnsure,
+    /** The goods in the cart go on as another bill, as nobody can read the one with this number. */
+    renumber(id: string, next: string) { if (follows?.id === id) follows = { ...follows, id: next } },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null }
