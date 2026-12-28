@@ -104,6 +104,10 @@ func TestCashOfAShift(t *testing.T) {
 		{"PAY-03/S35 never opened", []any{forCash(1, 1000), close(1, 2, 1500)}, "null null null null null not_opened:0, outside 1 0 1000"},
 		{"PAY-03/S35 while another was open", []any{open(1, 1, "500"), forCash(2, 1000), open(2, 3, "0"), forCash(4, 10)}, "1 10 0 10 null overlap:0, 1 1000 500 1500 null overlap:0"},
 		{"PAY-03/S35 after it was closed", []any{open(1, 1, "500"), close(1, 2, 500), moves(1, 3, "cash_out", 5)}, "0 0 500 500 0 after_close:0"},
+		{"PAY-03/S35 before it was opened", []any{moves(1, 1, "cash_out", 5), open(1, 2, "500"), close(1, 3, 495)}, "0 -5 500 495 0 before_open:0"},
+		{"PAY-03/S35 opened again", []any{open(1, 1, "500"), forCash(2, 10), open(1, 3, "7"), forCash(4, 100), close(1, 5, 610)}, "2 110 500 610 0 opened_again:0"},
+		{"PAY-03/S35 closed again", []any{open(1, 1, "500"), close(1, 2, 400), fromSeries("A2", close(1, 3, 500))}, "0 0 500 500 -100 by_time:0 closed_again:0"},
+		{"PAY-03/S35 money in another series than the close", []any{open(1, 1, "500"), close(1, 2, 500), fromSeries("A2", moves(1, 3, "cash_out", 5))}, "0 -5 500 495 5 by_time:0 order_unknown:0"},
 		{"PAY-03/S36", []any{forCash(1, 1), open(1, 2, "0"), forCash(3, 10), close(1, 4, 10), forCash(5, 100)}, "1 10 0 10 0, outside 2 0 101"},
 	} {
 		s.run(t, "truncate sale.shift_event, sale.sale, sale.sale_sent cascade; insert into sale.bill_series (shop_id, device_id, n, name, store) select 1, 1, 2, 'A2', gen_random_uuid() where not exists (select from sale.bill_series where name = 'A2')")

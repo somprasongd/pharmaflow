@@ -19,9 +19,13 @@ import (
 
 // Why people have to look at a shift, besides the checks of its events. Nothing keeps these: what comes later may take them away.
 const (
-	NotOpened  = "not_opened"
-	Overlap    = "overlap"
-	AfterClose = "after_close"
+	NotOpened    = "not_opened"
+	OpenedAgain  = "opened_again" // more than one opening, in whatever series
+	ClosedAgain  = "closed_again"
+	Overlap      = "overlap"
+	BeforeOpen   = "before_open"
+	AfterClose   = "after_close"
+	OrderUnknown = "order_unknown" // money or a count in another series than the close
 )
 
 var errNoShift = problem.New(problem.NotFound, "not_found", "ไม่พบรอบขายนี้")
@@ -186,9 +190,10 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, s
 // which they came. A close after the opening in the same series ends it before one of which nobody can tell that.
 func (one *madeShift) arrange() {
 	var begin, end *saledb.EventsOfShiftsRow
-	events, out := one.events, &one.out
+	events, out, count := one.events, &one.out, map[string]int{}
 	for i := range events {
-		if e := &events[i]; e.Kind == shiftOpened && begin == nil {
+		e := &events[i]
+		if count[e.Kind]++; e.Kind == shiftOpened && begin == nil {
 			begin = e
 		}
 	}
@@ -204,15 +209,19 @@ func (one *madeShift) arrange() {
 		}
 	}
 	look(begin == nil, NotOpened)
+	look(count[shiftOpened] > 1, OpenedAgain)
+	look(count[shiftClosed] > 1, ClosedAgain)
 	for i := range events {
 		e := &events[i]
 		for _, why := range e.Checks {
 			look(true, why)
 		}
+		look(isAfter(begin, e), BeforeOpen)
 		look(isAfter(e, end), AfterClose)
 		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
 			one.counted = e
 		}
+		look(end != nil && e.Series != end.Series && e.Kind != shiftOpened && e.Kind != shiftClosed, OrderUnknown)
 		look(e.Kind == shiftOpened && (e.IsOver || isPassed(e, end)), Overlap)
 	}
 	if begin != nil {
@@ -229,7 +238,7 @@ func isAfter(e, other *saledb.EventsOfShiftsRow) bool {
 	return e != nil && other != nil && e.Series == other.Series && e.Seq > other.Seq
 }
 
-// isPassed reports whether the device opened a shift after e opened this one and before end closed it. Nil: nothing did.
+// isPassed reports whether the device opened another shift after e opened this one and before end closed it. Nil: nothing did.
 func isPassed(e, end *saledb.EventsOfShiftsRow) bool {
 	isElsewhere := e.NextAt.InfinityModifier == pgtype.Finite // in another series, where only the clock tells
 	switch {

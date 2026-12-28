@@ -740,8 +740,12 @@ export const ShiftUnsureWhy = {
   cash_unknown: 'cash_unknown',
   by_time: 'by_time',
   not_opened: 'not_opened',
+  opened_again: 'opened_again',
+  closed_again: 'closed_again',
   overlap: 'overlap',
+  before_open: 'before_open',
   after_close: 'after_close',
+  order_unknown: 'order_unknown',
 } as const;
 
 export interface ShiftUnsure {
@@ -809,7 +813,7 @@ export interface Shift {
   id: number;
   deviceId: number;
   deviceName: string;
-  /** What the order and the dates go by: the first time in it, or when that came if its clock cannot be right */
+  /** What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right */
   beganAt: string;
   isClosed: boolean;
   /** @nullable */
@@ -835,13 +839,13 @@ export interface Shift {
   /** @nullable */
   closedByName: string | null;
   /**
-     * When it was closed. It never changes
+     * When it was closed. When it was closed more than once, checks says so
      * @nullable
      */
   countedSatang: number | null;
   /** @nullable */
   removedSatang: number | null;
-  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was. after_close: something happened in it after it was closed, which counts for nothing */
+  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first */
   checks: string[];
   cash?: ShiftCash;
 }

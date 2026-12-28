@@ -155,11 +155,15 @@ func (e ShiftEventResult) Valid() bool {
 // Defines values for ShiftUnsureWhy.
 const (
 	AfterClose     ShiftUnsureWhy = "after_close"
+	BeforeOpen     ShiftUnsureWhy = "before_open"
 	ByTime         ShiftUnsureWhy = "by_time"
 	CashUnknown    ShiftUnsureWhy = "cash_unknown"
 	Clash          ShiftUnsureWhy = "clash"
+	ClosedAgain    ShiftUnsureWhy = "closed_again"
 	Missing        ShiftUnsureWhy = "missing"
 	NotOpened      ShiftUnsureWhy = "not_opened"
+	OpenedAgain    ShiftUnsureWhy = "opened_again"
+	OrderUnknown   ShiftUnsureWhy = "order_unknown"
 	Overlap        ShiftUnsureWhy = "overlap"
 	SeriesNotGiven ShiftUnsureWhy = "series_not_given"
 	Unread         ShiftUnsureWhy = "unread"
@@ -170,15 +174,23 @@ func (e ShiftUnsureWhy) Valid() bool {
 	switch e {
 	case AfterClose:
 		return true
+	case BeforeOpen:
+		return true
 	case ByTime:
 		return true
 	case CashUnknown:
 		return true
 	case Clash:
 		return true
+	case ClosedAgain:
+		return true
 	case Missing:
 		return true
 	case NotOpened:
+		return true
+	case OpenedAgain:
+		return true
+	case OrderUnknown:
 		return true
 	case Overlap:
 		return true
@@ -821,19 +833,19 @@ type SettingsInSet struct {
 
 // Shift Null is not known. Times are by the clock of the device, apart from beganAt
 type Shift struct {
-	// BeganAt What the order and the dates go by: the first time in it, or when that came if its clock cannot be right
+	// BeganAt What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
 	BeganAt time.Time `json:"beganAt"`
 
 	// Cash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
 	Cash *ShiftCash `json:"cash,omitempty"`
 
-	// Checks Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was. after_close: something happened in it after it was closed, which counts for nothing
+	// Checks Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first
 	Checks       []string   `json:"checks"`
 	ClosedAt     *time.Time `json:"closedAt"`
 	ClosedById   *int64     `json:"closedById"`
 	ClosedByName *string    `json:"closedByName"`
 
-	// CountedSatang When it was closed. It never changes
+	// CountedSatang When it was closed. When it was closed more than once, checks says so
 	CountedSatang *int64 `json:"countedSatang"`
 	DeviceId      int64  `json:"deviceId"`
 	DeviceName    string `json:"deviceName"`

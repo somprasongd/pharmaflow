@@ -102,7 +102,7 @@ func (one *madeShift) addUp() {
 	one.unsure(bills.Unknown > 0, saleapi.CashUnknown, bills.Unknown)
 	one.unsure(notGiven > 0, saleapi.SeriesNotGiven, notGiven)
 	one.unsure(bills.ByTime > 0 || isElsewhere, saleapi.ByTime, bills.ByTime)
-	for _, why := range []string{NotOpened, Overlap, AfterClose} {
+	for _, why := range []string{NotOpened, OpenedAgain, ClosedAgain, Overlap, BeforeOpen, AfterClose, OrderUnknown} {
 		one.unsure(slices.Contains(one.out.Checks, why), saleapi.ShiftUnsureWhy(why), 0)
 	}
 	if end != nil {
