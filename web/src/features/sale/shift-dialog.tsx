@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { isOnServer, type Queue } from '@/local/bill-store'
 import { newKey } from '@/local/new-key'
 import type { Till } from '@/local/sale-data'
 import type { What } from '@/local/shift'
@@ -91,8 +92,8 @@ export interface ShiftDialogProps {
   till: Till
   /** Whoever is here now, and what they may do besides counting. */
   staffId: number; mayMoveCash: boolean; seesExpected: boolean
-  /** Bills that the server does not have yet, what is in the cart, and bills that were put aside. null: nobody can read these. */
-  waiting: number; lines: number; parked: number | null
+  /** Bills that the server does not have yet, what is in the cart, and bills that were put aside. undefined and null: nobody can read these. */
+  queue: Pick<Queue, 'waiting' | 'stuck' | 'unreadable'> | undefined; lines: number; parked: number | null
   now: () => number
   staffName: (id: number) => string | null
   /** Something was scanned while this is open. */
@@ -100,7 +101,7 @@ export interface ShiftDialogProps {
   focusAfter: () => HTMLElement | null
   onClose: () => void
 }
-export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExpected, waiting, lines, parked, now, staffName, isRefused, focusAfter, onClose }: ShiftDialogProps) {
+export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExpected, queue, lines, parked, now, staffName, isRefused, focusAfter, onClose }: ShiftDialogProps) {
   // While the store cannot be read, what it said last stays, with all that is typed. That is no damaged shift.
   const [view, setView] = useState('is' in first ? undefined : first)
   const [failed, setFailed] = useState('is' in first ? first : undefined)
@@ -201,7 +202,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
             {mayNote && reasonField(isOff ? 'เหตุผลที่เงินไม่ตรง' : 'หมายเหตุ (ไม่บังคับ)', isOff ? words.close.reasons : [])}
             <TextField label="นำเงินออกจากลิ้นชัก (บาท ไม่บังคับ)" hint={taken === null ? 'เช่น นำฝากธนาคารหรือเก็บเข้าตู้ ไม่ใส่ก็ปิดได้' : leftWords(satang ?? 0, taken)} error={wrongOut} inputMode="decimal" autoComplete="off" value={removed} onChange={(text) => type({ removed: text })} onFocus={(event) => event.target.select()} />
           </div>
-          <Unfinished waiting={waiting} unsent={view?.unsent ?? 0} lines={lines} parked={parked} />
+          <Unfinished queue={queue} unsent={view?.unsent ?? 0} lines={lines} parked={parked} />
           <Button variant="outline" className="self-start" onClick={() => { setNote(undefined); type({ counted: undefined, isPressed: false }) }}>กลับไปนับใหม่</Button>
         </>}
         {seen && !done && !isSummed && <>
@@ -229,12 +230,14 @@ function offWords({ satang, expected }: { satang: number | null; expected: numbe
 const leftWords = (counted: number, removed: number) => `นำออก ${bahtOf(removed)} บาท เหลือในลิ้นชัก ${bahtOf(counted - removed)} บาท`
 
 /** What goes on after the shift is closed. None of it is in the way. */
-function Unfinished({ waiting, unsent, lines, parked }: { unsent: number } & Pick<ShiftDialogProps, 'waiting' | 'lines' | 'parked'>) {
-  const toSend = [waiting > 0 && `บิล ${waiting.toLocaleString('en-US')} ใบ`, unsent > 0 && `รายการของรอบ ${unsent.toLocaleString('en-US')} รายการ`].filter(Boolean).join(' · ')
+function Unfinished({ queue, unsent, lines, parked }: { unsent: number } & Pick<ShiftDialogProps, 'queue' | 'lines' | 'parked'>) {
+  const toSend = [!queue ? `${UNKNOWN}ว่ามีบิลกี่ใบ` : queue.waiting > 0 && `บิล ${queue.waiting.toLocaleString('en-US')} ใบ`, unsent > 0 && `รายการของรอบ ${unsent.toLocaleString('en-US')} รายการ`].filter(Boolean).join(' · ')
+  const stuck = queue ? queue.stuck.filter((b) => !isOnServer(b)).length + queue.unreadable : 0
   const toPay = [lines > 0 && `ในตะกร้า ${lines.toLocaleString('en-US')} รายการ`, parked === null ? 'อ่านบิลที่พักไว้ไม่ได้' : parked > 0 && `บิลที่พักไว้ ${parked} ใบ`].filter(Boolean).join(' · ')
   return (
     <>
       {toSend && <p className="text-sm">รอส่งเซิร์ฟเวอร์: {toSend} · ปิดรอบได้ โปรแกรมส่งเองเมื่อต่อเซิร์ฟเวอร์ได้</p>}
+      {stuck > 0 && <p className="text-sm">ส่งไม่สำเร็จ ต้องให้คนดู: บิล {stuck.toLocaleString('en-US')} ใบ · ปิดรอบได้ อย่าล้างข้อมูลของเบราว์เซอร์ และแจ้งเจ้าของร้าน</p>}
       {toPay && <p className="text-sm">ยังไม่ได้รับเงิน: {toPay} · ปิดรอบได้ รับเงินทีหลังจะอยู่ในรอบถัดไป</p>}
     </>
   )

@@ -516,6 +516,8 @@ test('PAY-03/S87 a shift that cannot be read is not closed', async () => {
   await page.db.table('shifts').add({ ...row, id: uuid(30), seq: 90, kind: 'made-up' })
   expect(await page.does(11, { kind: 'close', amountSatang: 0 }, id)).toEqual(refused('not_open'))
   expect(await page.now()).toEqual({ is: 'unread' })
+  // It goes to the server as well, so it counts as what waits.
+  expect([(await viewOf(page)).unsent, await page.shifts.toSend()]).toEqual([2, expect.objectContaining({ length: 2 })])
 })
 test('PAY-03/S86 PAY-03/S88 what was noted of bills without a shift goes once none needs it, and after closing nobody is told that no shift could be opened', async () => {
   const page = await ready()

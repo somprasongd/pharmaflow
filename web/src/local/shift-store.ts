@@ -38,6 +38,8 @@ const isRight = ({ staffId, at, what }: ToAdd) => isWhole(staffId, 1) && isTime(
 function reasonIn(text: string) {
   try { const its: unknown = JSON.parse(text); return isObject(its) && typeof its.reason === 'string' ? its.reason : null } catch { return null }
 }
+/** What goes to the server that is there now, also what is damaged here: its text may not be. */
+const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.sentTo !== here.epoch) : [])
 const isMoved = (kind: ShiftRow['kind']) => kind === 'cash_in' || kind === 'cash_out'
 const sumOf = (float: number | null, net: number | null) => (float === null || net === null ? null : float + net)
 
@@ -56,7 +58,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
     const here = await whose()
     const { rows, damaged } = here ? await rowsOf(db, here) : { rows: [], damaged: [] }
     const open = openOf(rows)
-    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: rows.filter((r) => r.sentTo !== here?.epoch).length })
+    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length })
     if (!here) return as({ is: 'none' })
     if (unreadOf(rows, damaged).length) return as({ is: 'unread' })
     if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } })
@@ -130,12 +132,11 @@ export function shiftStore({ db, inOne, watch }: Store) {
       return { all: waiting.length - seen, left: left.length - seen }
     }),
     seeLeft: () => inOne('rw', [shifts, origin.server], async () => { const from = await originOf(origin); return shifts.filter((r) => isOfOther(r, from)).modify({ isLeft: true }) }),
-    /** What the server that is there now did not get yet of this very device, in the order in which it happened, and then what is damaged here: its text may not be. As bills it waits until the server said which series this device uses. */
+    /** What the server that is there now did not get yet of this very device, in the order in which it happened, and then what is damaged here (goingOf). As bills it waits until the server said which series this device uses. */
     toSend: () => inOne('r', all, async () => {
       const here = await whose()
       if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
-      const { rows, damaged } = await rowsOf(db, here)
-      return [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.sentTo !== here.epoch).map(({ id, text }) => ({ id, text, epoch: here.epoch }))
+      return goingOf(await rowsOf(db, here), here).map(({ id, text }) => ({ id, text, epoch: here.epoch }))
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {

@@ -389,6 +389,27 @@ test('PAY-03/S83 PAY-03/S86 what waits to be sent or paid is told and stops noth
   await counted('45')
   await says('เงินสดสุทธิของรอบ45.00')
 })
+/** Of another device that this browser was, so that it is not in the shift. */
+const bill = (seq: number, why: string) => ({ id: `${seq}`, shopId: 1, deviceId: 99, epoch: 'demo', series: 'A', seq, no: `RX-2569-12-A-00000${seq}`, state: 'stuck', why, content: { no: `RX-2569-12-A-00000${seq}`, total: 0, lines: [{}] }, took: [], sentAt: null })
+test('PAY-03/S83 bills that were put aside, that did not get through, or that nobody can count now are told, never as none, and the shift closes', async () => {
+  const { db, does, rows } = await selling(own)
+  await does({ kind: 'open', amountSatang: 0 }, null)
+  await scan(code)
+  await click(button('พักบิล'))
+  await shows(() => expect(button('ที่พัก').textContent).toBe('ที่พัก 1'))
+  // The server has the second one.
+  await act(() => db.table('bills').bulkAdd([bill(8, 'not_kept'), bill(9, 'kept')]))
+  await see()
+  await counted('0')
+  for (const words of ['ยังไม่ได้รับเงิน: บิลที่พักไว้ 1 ใบ', 'ส่งไม่สำเร็จ ต้องให้คนดู: บิล 1 ใบ', 'รอส่งเซิร์ฟเวอร์: รายการของรอบ 1 รายการ']) await says(words)
+  const all = IDBObjectStore.prototype.count
+  vi.spyOn(IDBObjectStore.prototype, 'count').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'bills') throw new DOMException('', 'UnknownError'); return all.apply(this, its) })
+  await act(() => db.table('bills').update('9', { isSeen: true }))
+  await says('รอส่งเซิร์ฟเวอร์: ไม่ทราบว่ามีบิลกี่ใบ · รายการของรอบ 1 รายการ')
+  await pass(300)
+  await closes()
+  expect(await last(rows)).toMatchObject({ kind: 'close' })
+})
 test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S84 what comes in after the count is told before the shift is closed, with all that is typed (%s)', async (_, rights) => {
   const { adds, does, rows, shiftId } = await opened(rights)
   await counted('500')
