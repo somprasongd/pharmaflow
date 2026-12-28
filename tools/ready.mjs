@@ -5,9 +5,9 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { isGenerated } from './impact.mjs'
 import { closesIn, otherBoxes, plain } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
+import { addedSince } from './size.mjs'
 import { takeTurn } from './turn.mjs'
 import { treeOf } from './verify.mjs'
 
@@ -79,14 +79,10 @@ function takeMain(root) {
   return 'รวม main แล้ว'
 }
 
-// Lines that nobody wrote. The folder of generated Go code also holds the query and the settings it is made from.
-const isMade = (f) => (isGenerated(f) && !/\/(queries\.sql|oapi-codegen\.yaml)$/.test(f)) || /(^|\/)(go\.sum|package-lock\.json)$/.test(f)
-
 /** How many lines the job adds. Only said, so that the next job is cut smaller: it never stops anything. */
 function size(root) {
-  const files = quietly(() => git(root, ['diff', '--numstat', '--no-renames', '-z', main, 'HEAD']))?.split('\0').filter(Boolean).map((l) => l.split('\t'))
-  if (!files) return 'นับไม่ได้'
-  const added = files.filter(([, , f]) => !isMade(f)).reduce((sum, [n]) => sum + (Number(n) || 0), 0)
+  const added = addedSince(root, main, 'HEAD')
+  if (added === undefined) return 'นับไม่ได้'
   return `เพิ่ม ${added.toLocaleString('en')} บรรทัด ไม่นับไฟล์ที่สร้างอัตโนมัติ${added > 800 ? ' · เตือน: เกิน 800 บรรทัด ให้แบ่งงานตามเอกสาร 11 ข้อ 2' : ''}`
 }
 
