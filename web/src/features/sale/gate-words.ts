@@ -10,6 +10,10 @@ const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเว�
 const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
+const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล ซึ่งหน้านี้ยังทำไม่ได้'
+const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
+const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่ แล้วรับทราบครั้งเดียว'
+const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'
 const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
 
 const ofAsk: Record<Ask['why'], Words> = {
@@ -54,6 +58,24 @@ export const reasons: Record<string, Words> = {
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ถ้าไม่ได้คำตอบ รับทราบครั้งเดียวแล้วขายต่อได้`],
+  no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
+  not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
+  ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', fillIn],
+  ingredients_partial: ['ทราบตัวยาของสินค้านี้ไม่ครบ จึงตรวจแพ้ยาและยาซ้ำได้ไม่ครบ', fillIn],
+  ingredients_unchecked: ['ตัวยาของสินค้านี้ยังไม่ตรวจ จึงไม่แน่ว่าไม่มีตัวยาที่คนใช้ยาบอกว่าแพ้', fillIn],
+  allergy: ['มีตัวยาที่คนใช้ยาบอกว่าแพ้', byPharmacist],
+  allergy_topic: ['มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', byPharmacist],
+  allergy_topic_unchecked: ['ยังไม่ตรวจ: มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', 'ถามเภสัชกรก่อนส่งยา แล้วรับทราบครั้งเดียว'],
+  allergy_unmatched: ['คนใช้ยาบอกว่าแพ้ยา แต่จับคู่กับตัวยาไม่ได้ จึงอาจแพ้ยาในบิลนี้', `ถามชื่อยาที่แพ้ให้ชัด ${byPharmacist}`],
+  cross_allergy_unknown: ['ไม่มีข้อมูลว่าคนใช้ยาอาจแพ้ข้ามมาถึงตัวยาอื่นหรือไม่', askPharmacist],
+  allergy_no_warnings: ['ยังไม่มีข้อมูลยาที่ต้องเลี่ยงของเรื่องที่คนใช้ยาบอกว่าแพ้', askPharmacist],
+  allergy_no_sources: ['ยังไม่มีเอกสารเรื่องแพ้ยาของตัวยานี้', askPharmacist],
+  allergy_area_unknown: ['ไม่ทราบว่ายานี้ไปถึงส่วนใดของร่างกาย จึงตรวจแพ้ยาได้ไม่ครบ', askPharmacist],
+  allergy_other_area: ['มีคำเตือนแพ้ยาของตัวยานี้ แต่เป็นของยารูปแบบอื่น จึงตรวจแพ้ยาได้ไม่ครบ', askPharmacist],
+  allergy_not_covered: ['มีเอกสารเรื่องแพ้ยาของตัวยานี้ แต่ข้อมูลในโปรแกรมยังไม่ครบ', askPharmacist],
+  duplicate_in_bill: ['สินค้าคนละตัวในบิลมีตัวยาเดียวกัน', seen],
+  duplicate_with_medicine: ['มีตัวยาเดียวกับยาที่คนใช้ยากินอยู่', seen],
+  same_group: ['มีตัวยาที่บอกได้แค่ชื่อกลุ่ม จึงไม่ทราบว่าซ้ำกันหรือซ้ำกับยาที่กินอยู่หรือไม่', askPharmacist],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
@@ -99,16 +121,18 @@ const who: Record<string, string> = {
 export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
 
 /** Those that wait for a person in the document. The rules take an approval for no others (whatStops), and do not say so themselves. */
-const approvable: unknown[] = [4, 15]
+const approvable: unknown[] = [4, 6, 15]
 
 /** isStop: nobody approved it. An outcome that is not known here blocks. */
 export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {
   const isApproved = outcome === 'blocked' && !isStop
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
-  if (because === 'history_incomplete' && !isStop) return { group, title, next: by ? '' : ask, who: by ? 'รับทราบแล้ว' : 'ไม่ต้องรับทราบ' }
+  // Of gate 8, for whoever sells to say once that it was seen.
+  const isToSee = because === 'history_incomplete' || (gate === 8 && outcome === 'warning')
+  if (isToSee && !isStop) return { group, title, next: by ? '' : because === 'history_incomplete' ? ask : next, who: by ? 'รับทราบแล้ว' : 'ไม่ต้องรับทราบ' }
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
-  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
+  if ((outcome === 'warning' && !isToSee) || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
   return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }

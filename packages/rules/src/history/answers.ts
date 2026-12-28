@@ -38,14 +38,30 @@ export function isAnswer(topic: Topic, x: unknown): boolean {
   return !!names && has(x, 'is', 'these') && x.is === 'yes' && Array.isArray(x.these) && x.these.length > 0 && Array.from(x.these, (each) => isOneOf(names, each)).every(Boolean)
 }
 
+type Codes = KnownCodes | null | undefined
+const fits = (topic: Topic, each: Raw, codes: Codes) => isKnown(codes?.ingredients, each.ingredientId) || (topic === 'allergies' && isKnown(codes?.groups, each.group)) || isKnown(codes?.conditions, each.code)
+
+/** What somebody named, to compare it. isAll false: there is more, which is only words, a code that this device does not know, or cannot be read. */
+export interface Said { ingredientIds: number[]; groups: string[]; isAll: boolean }
+function saidOf(topic: 'allergies' | 'medicines', answers: Answers | null | undefined, codes: Codes): Said {
+  const its: unknown = answers?.[topic]
+  if (!isObject(its) || (its as Raw).is !== 'yes') return { ingredientIds: [], groups: [], isAll: true }
+  if (!isAnswer(topic, its)) return { ingredientIds: [], groups: [], isAll: false }
+  const { these } = its as { these: readonly Raw[] }
+  const known = these.filter((each) => fits(topic, each, codes))
+  const all = <T>(field: string) => known.flatMap((each) => (Object.hasOwn(each, field) ? [each[field] as T] : []))
+  return { ingredientIds: all<number>('ingredientId'), groups: [...new Set(all<string>('group'))], isAll: known.length === these.length }
+}
+export const allergiesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('allergies', answers, codes)
+export const medicinesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('medicines', answers, codes)
+
 /** What cannot be checked, and why. An older bill has no answers at all. */
-export function gapsOf(answers: Answers | null | undefined, codes: KnownCodes | null | undefined): Gap[] {
-  const fits = (topic: Topic, each: Raw) => isKnown(codes?.ingredients, each.ingredientId) || (topic === 'allergies' && isKnown(codes?.groups, each.group)) || isKnown(codes?.conditions, each.code)
+export function gapsOf(answers: Answers | null | undefined, codes: Codes): Gap[] {
   return topics.flatMap((topic): Gap[] => {
     const its: unknown = (answers ?? nothingAsked)[topic] ?? notAsked
     if (!isAnswer(topic, its)) return [{ topic, why: 'unknown' }]
     const { is, these = [] } = its as { is: string; these?: readonly Raw[] }
     if (is === 'not_asked' || is === 'unknown') return [{ topic, why: is }]
-    return these.every((each) => fits(topic, each)) ? [] : [{ topic, why: 'unmatched' }]
+    return these.every((each) => fits(topic, each, codes)) ? [] : [{ topic, why: 'unmatched' }]
   })
 }

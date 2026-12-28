@@ -1,6 +1,7 @@
 // The rules of a sale (docs/adr/0007-sale-rules-on-terminal.md). They take data and give an answer, and know no screen,
 // network, database or clock.
 export { checkSale, whatStops, type Approval, type CheckedSale } from './gates/check-sale'
+export { type DrugFacts, type Ingredient } from './checks/drug-facts'
 export { isPharmacistHere } from './gates/pharmacist'
 export { type Finding, type Post, type ProductToSell, type ReleasedBy, type SaleBill, type SaleFacts, type SaleLine, type Staff } from './gates/sale'
 export { sealOf } from './gates/seal'
@@ -12,4 +13,4 @@ export { type ChargedLine, type NoDiscount } from './price/line-override'
 export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type ShopPrice } from './price/line-price'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 8
+export const rulesVersion = 9
