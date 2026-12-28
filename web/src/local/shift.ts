@@ -62,9 +62,11 @@ export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' 
   if (new TextEncoder().encode(text).length > longest) return null
   return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, kind, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
 }
-/** rows: what is here before it. over: see ShiftRow. Of all rows there are at least as many as shifts, so nth is after that of a damaged one too, which may be read again later. */
+/** rows: what is here before it. over: see ShiftRow. Of all rows there are at least as many as shifts, so nth is after that of a damaged one too, which may be read again later.
+ *  What was noted of bills apart is of the shift before from then on, and nobody asks for that any more. */
 export const addRow = (db: Dexie, rows: readonly ShiftRow[], row: ShiftRow, over = opensOf(rows)[0]?.over) =>
   shiftsOf(db).count().then((n) => shiftsOf(db).add(row.kind === 'open' ? { ...row, nth: Math.max(n, nthOf(opensOf(rows)[0] ?? row)) + 1, ...(over && { over }) } : row)).then(() => keepShiftPlace(db, row, row))
+    .then(() => (row.kind === 'open' || row.kind === 'close' ? apartsOf(db).filter((b) => isSameHere(b, row)).delete() : 0))
 /** Something more is in this shift. */
 export const join = (db: Dexie, { id, has }: ShiftRow) => shiftsOf(db).update(id, { has: (has ?? NaN) + 1 })
 
@@ -74,16 +76,21 @@ function cashOf({ content: { payments, cash } }: KeptBill) {
   return all.every((n) => isWhole(n, 0)) ? all.reduce((sum: number, n) => sum + n, 0) : null
 }
 const apartOf = (db: Dexie) => db.table<Here & Pick<KeptBill, 'id' | 'series' | 'seq'> & { key: string }, string>('server')
+const apartsOf = (db: Dexie) => apartOf(db).where('key').startsWith('apart ')
+/** Whether no shift was opened or closed since this bill was kept without one. */
+export const isApart = (db: Dexie, { id }: KeptBill) => apartOf(db).get(`apart ${id}`).then((row) => row !== undefined)
 /** Together with a bill that no shift counts: once that is damaged or gone nobody else would miss it. The table is that of origin.ts. */
 export const noteApart = (db: Dexie, { shopId, deviceId, installation, deviceAddedAt }: Here, { id, series, seq }: KeptBill) =>
   apartOf(db).put({ key: `apart ${id}`, id, shopId, deviceId, installation, deviceAddedAt, ...(series !== undefined && { series }), seq })
-/** The cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. */
+/** satang: the cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. mark: another one whenever there is
+ *  something more in the shift, or less. It says nothing of how much, so it is also for whoever may not see that. */
 export async function netOf(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   const bills = await db.table<KeptBill, string>('bills').filter((b) => isBill(b) && isSameHere(b, open) && inOrder(open, b) < 0).toArray()
   const moved = rows.filter((r) => r.shiftId === open.shiftId && r.id !== open.id)
-  if (bills.filter((b) => !b.isNoShift).length + moved.length !== open.has) return null
+  const mark = `${bills.length} ${moved.length}`
+  if (bills.filter((b) => !b.isNoShift).length + moved.length !== open.has) return { satang: null, mark }
   const here = new Set(bills.map((b) => b.id))
-  if (await apartOf(db).where('key').startsWith('apart ').filter((b) => isSameHere(b, open) && inOrder(open, b) < 0 && !here.has(b.id)).count()) return null
+  if (await apartsOf(db).filter((b) => isSameHere(b, open) && inOrder(open, b) < 0 && !here.has(b.id)).count()) return { satang: null, mark }
   const all = [...bills.map(cashOf), ...moved.map(({ kind, amountSatang }) => (kind === 'cash_in' ? amountSatang : kind === 'cash_out' ? -amountSatang! : 0))]
-  return all.reduce((sum, n) => (sum === null || n === null ? null : sum + n), 0)
+  return { satang: all.reduce((sum, n) => (sum === null || n === null ? null : sum + n), 0), mark }
 }

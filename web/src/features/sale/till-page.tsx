@@ -189,6 +189,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
   const place = useRef<HTMLDivElement>(null)
   const toSearch = () => place.current?.querySelector<HTMLElement>('[role=combobox]') ?? null
   /** What there was of the shift when somebody opened it. Read before the dialog comes, so that it begins at its first field. */
+  const parked = useSyncExternalStore(bills.watch, bills.waiting)
   const [viewed, setViewed] = useState<ShiftDialogProps['first']>()
   const looks = useRef(0)
   function seeShift() {
@@ -228,7 +229,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
-      {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
+      {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} waiting={queue?.waiting ?? 0} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>
   )
 }
