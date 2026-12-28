@@ -56,8 +56,9 @@ const (
 	PaySuppliers Right = "pay-suppliers"
 	AdjustStock  Right = "adjust-stock"
 	CountStock   Right = "count-stock"
-	Refund       Right = "refund"      // and void a bill, and close what waits about one
-	ManageCash   Right = "manage-cash" // money in and out of a shift, and what should be in the drawer
+	Refund       Right = "refund"             // and void a bill, and close what waits about one
+	ManageCash   Right = "manage-cash"        // money in and out of a shift
+	ViewExpected Right = "view-expected-cash" // what should be in the drawer, and all that tells it
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
 	enableClinical   Right = "enable-unverified-clinical" // opens a topic about treatment or tramadol

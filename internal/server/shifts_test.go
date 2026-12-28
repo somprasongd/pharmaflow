@@ -1,0 +1,43 @@
+package server
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/api"
+)
+
+func TestShiftsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const cashOnly, seesOnly, neither, accountant = 5, 6, 7, 8
+	// Shift 1 is of this shop, 2 of a shop of another legal entity and 3 of another shop of this one.
+	if _, err := owner.Exec(t.Context(), `insert into org.shop (legal_entity_id, name) values (1, 'three'); insert into org.staff (organization_id, name) values (1, 'สมมติ ห้า'), (1, 'สมมติ หก'), (1, 'สมมติ เจ็ด'), (1, 'สมมติ บัญชี');
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'owner'), (1, 6, 'owner'), (1, 7, 'owner'), (1, 8, 'accountant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) select 1, n, p, false from generate_series(5, 7) n, unnest(array['sell', 'manage-cash', 'view-expected-cash']) p where (n, p) not in ((5, 'manage-cash'), (6, 'view-expected-cash'));
+		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1), (2, 'A', 'หน้าร้าน', 4), (3, 'A', 'หน้าร้าน', 1);
+		insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, happened_at, amount, shown_expected, reason) select n, n, 'x', gen_random_uuid(), gen_random_uuid(), 1, 'close', '2026-12-01Z', 5, 98765, 'ทอนเงินผิด' from generate_series(1, 3) n`); err != nil {
+		t.Fatal(err)
+	}
+	const list = "/api/shifts?from=2026-12-01&to=2026-12-01"
+	for _, path := range []string{list, "/api/shifts/1"} {
+		for who, want := range map[*client]int{c.as(boss): 200, c.as(helper): 200, c.as(cashOnly): 200, c.as(seesOnly): 200, c.as(neither): 403, c.as(accountant): 403, c.as(0): 401, {}: 401} {
+			status, body := c.send(t, who, "GET", path, "")
+			if status != want {
+				t.Errorf("PAY-03/S22 %d asks %s: %d %.200s, want %d", who.who.Staff, path, status, body, want)
+			}
+			sees := path != list && (who.who.Staff == boss || who.who.Staff == seesOnly)
+			if strings.Contains(body, "98765") != sees || strings.Contains(body, "ทอนเงินผิด") != sees || strings.Contains(body, `"shown"`) != sees {
+				t.Errorf("PAY-03/S20 %d asks %s: %s", who.who.Staff, path, body)
+			}
+		}
+	}
+	if _, body := c.send(t, c.as(boss), "GET", list, ""); strings.Count(body, `"beganAt"`) != 1 {
+		t.Errorf("PAY-03/S22 shifts of other shops: %s", body)
+	}
+	for id := 2; id <= 3; id++ {
+		if status, body := c.send(t, c.as(boss), "GET", fmt.Sprintf("/api/shifts/%d", id), ""); status != 404 {
+			t.Errorf("PAY-03/S22 shift %d of another shop: %d %s", id, status, body)
+		}
+	}
+}

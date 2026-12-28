@@ -1956,6 +1956,46 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueueClosing" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/shifts:
+    get:
+      tags: [sale]
+      operationId: listShifts
+      x-permission: person
+      summary: The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+      description: >-
+        The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right.
+        The dates are as in listBills.
+      parameters:
+        - { name: from, in: query, schema: { type: string, maxLength: 10 } }
+        - { name: to, in: query, schema: { type: string, maxLength: 10 } }
+        - { name: deviceId, in: query, schema: { type: integer, format: int64 } }
+        - { name: closed, in: query, schema: { type: boolean }, description: "false: only those that nobody closed" }
+        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer" }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShiftPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/shifts/{id}:
+    get:
+      tags: [sale]
+      operationId: getShift
+      x-permission: person
+      summary: One shift with all that happened in it. For who may see the list
+      description: 404 when there is none, and the same for one of another shop
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: The shift as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShiftDetails" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/shift-events:
     post:
       tags: [sale]
@@ -2523,6 +2563,85 @@ components:
         sellerId: { type: [integer, "null"], format: int64 }
         sellerName: { type: [string, "null"] }
         totalSatang: { type: [integer, "null"], format: int64 }
+    ShiftPage:
+      type: object
+      required: [shifts, kept, from, to]
+      properties:
+        shifts: { type: array, items: { $ref: "#/components/schemas/Shift" } }
+        kept: { type: array, items: { $ref: "#/components/schemas/ShiftKept" }, description: "What came from these devices on any day and is in no shift, for people to look at" }
+        from: { type: string }
+        to: { type: string }
+        next: { type: string, description: "The page after this one. Not there: this was the last" }
+    ShiftKept:
+      type: object
+      required: [deviceId, deviceName, why, count, lastAt]
+      properties:
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        why: { type: string, description: "unreadable, or other_content: its eventId or seq was used for something else" }
+        count: { type: integer, format: int64 }
+        lastAt: { type: string, format: date-time }
+    Shift:
+      type: object
+      description: "Null is not known. Times are by the clock of the device, apart from beganAt"
+      required: [id, deviceId, deviceName, beganAt, isClosed, openedAt, openedById, openedByName, isByProgram, floatSatang, closedAt, closedById, closedByName, countedSatang, removedSatang, checks]
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        beganAt: { type: string, format: date-time, description: "What the order and the dates go by: the first time in it, or when that came if its clock cannot be right" }
+        isClosed: { type: boolean }
+        openedAt: { type: [string, "null"], format: date-time }
+        openedById: { type: [integer, "null"], format: int64 }
+        openedByName: { type: [string, "null"] }
+        isByProgram: { type: [boolean, "null"], description: "true: the program opened it with the first bill, so nobody counted" }
+        floatSatang: { type: [integer, "null"], format: int64, description: "What was in the drawer, as whoever opened it said. Null: not known, never 0" }
+        closedAt: { type: [string, "null"], format: date-time }
+        closedById: { type: [integer, "null"], format: int64 }
+        closedByName: { type: [string, "null"] }
+        countedSatang: { type: [integer, "null"], format: int64, description: When it was closed. It never changes }
+        removedSatang: { type: [integer, "null"], format: int64 }
+        checks:
+          type: array
+          description: >-
+            Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was.
+            after_close: something happened in it after it was closed, which counts for nothing
+          items: { type: string }
+    ShiftDetails:
+      type: object
+      required: [shift, events]
+      properties:
+        shift: { $ref: "#/components/schemas/Shift" }
+        events: { type: array, items: { $ref: "#/components/schemas/ShiftEvent" }, description: "By their numbers, one series after the other" }
+    ShiftEvent:
+      type: object
+      description: As of ShiftEvents
+      required: [kind, at, receivedAt, staffId, staffName, amountSatang, reason, checks]
+      properties:
+        kind: { type: string }
+        at: { type: [string, "null"], format: date-time }
+        receivedAt: { type: string, format: date-time }
+        staffId: { type: [integer, "null"], format: int64 }
+        staffName: { type: [string, "null"] }
+        amountSatang: { type: [integer, "null"], format: int64 }
+        reason: { type: [string, "null"], description: "Of money that went in or out. Always null for close, which has it in shown" }
+        pieces: { type: array, items: { $ref: "#/components/schemas/ShiftPiece" }, description: "Not there: it was not counted so" }
+        shown: { $ref: "#/components/schemas/ShiftShown" }
+        checks: { type: array, items: { type: string } }
+    ShiftShown:
+      type: object
+      description: "What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say"
+      required: [expectedSatang, cashSatang, reason]
+      properties:
+        expectedSatang: { type: [integer, "null"], format: int64, description: What should be in the drawer }
+        cashSatang: { type: [integer, "null"], format: int64, description: The cash of the shift without the float }
+        reason: { type: [string, "null"], description: What that person said of the difference }
+    ShiftPiece:
+      type: object
+      required: [valueSatang, qty]
+      properties:
+        valueSatang: { type: integer, format: int64 }
+        qty: { type: integer, format: int64 }
     ShiftEvents:
       type: object
       required: [events]
@@ -2535,6 +2654,7 @@ components:
             device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as
             2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0.
             Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so.
+            Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
             Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
           items: { type: string }
     ShiftEventResults:

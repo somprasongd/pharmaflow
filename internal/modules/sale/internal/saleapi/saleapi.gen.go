@@ -780,6 +780,64 @@ type SettingsInSet struct {
 	PayChannels []PayChannelInSet `json:"payChannels"`
 }
 
+// Shift Null is not known. Times are by the clock of the device, apart from beganAt
+type Shift struct {
+	// BeganAt What the order and the dates go by: the first time in it, or when that came if its clock cannot be right
+	BeganAt time.Time `json:"beganAt"`
+
+	// Checks Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was. after_close: something happened in it after it was closed, which counts for nothing
+	Checks       []string   `json:"checks"`
+	ClosedAt     *time.Time `json:"closedAt"`
+	ClosedById   *int64     `json:"closedById"`
+	ClosedByName *string    `json:"closedByName"`
+
+	// CountedSatang When it was closed. It never changes
+	CountedSatang *int64 `json:"countedSatang"`
+	DeviceId      int64  `json:"deviceId"`
+	DeviceName    string `json:"deviceName"`
+
+	// FloatSatang What was in the drawer, as whoever opened it said. Null: not known, never 0
+	FloatSatang *int64 `json:"floatSatang"`
+	Id          int64  `json:"id"`
+
+	// IsByProgram true: the program opened it with the first bill, so nobody counted
+	IsByProgram   *bool      `json:"isByProgram"`
+	IsClosed      bool       `json:"isClosed"`
+	OpenedAt      *time.Time `json:"openedAt"`
+	OpenedById    *int64     `json:"openedById"`
+	OpenedByName  *string    `json:"openedByName"`
+	RemovedSatang *int64     `json:"removedSatang"`
+}
+
+// ShiftDetails defines model for ShiftDetails.
+type ShiftDetails struct {
+	// Events By their numbers, one series after the other
+	Events []ShiftEvent `json:"events"`
+
+	// Shift Null is not known. Times are by the clock of the device, apart from beganAt
+	Shift Shift `json:"shift"`
+}
+
+// ShiftEvent As of ShiftEvents
+type ShiftEvent struct {
+	AmountSatang *int64     `json:"amountSatang"`
+	At           *time.Time `json:"at"`
+	Checks       []string   `json:"checks"`
+	Kind         string     `json:"kind"`
+
+	// Pieces Not there: it was not counted so
+	Pieces *[]ShiftPiece `json:"pieces,omitempty"`
+
+	// Reason Of money that went in or out. Always null for close, which has it in shown
+	Reason     *string   `json:"reason"`
+	ReceivedAt time.Time `json:"receivedAt"`
+
+	// Shown What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say
+	Shown     *ShiftShown `json:"shown,omitempty"`
+	StaffId   *int64      `json:"staffId"`
+	StaffName *string     `json:"staffName"`
+}
+
 // ShiftEventResult ok: the server has it, also when people have to look at it, which the device does not hear. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After both the device need not send it again. not_kept: the server does not have it, so the device keeps it
 type ShiftEventResult string
 
@@ -790,8 +848,50 @@ type ShiftEventResults struct {
 
 // ShiftEvents defines model for ShiftEvents.
 type ShiftEvents struct {
-	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
 	Events []string `json:"events"`
+}
+
+// ShiftKept defines model for ShiftKept.
+type ShiftKept struct {
+	Count      int64     `json:"count"`
+	DeviceId   int64     `json:"deviceId"`
+	DeviceName string    `json:"deviceName"`
+	LastAt     time.Time `json:"lastAt"`
+
+	// Why unreadable, or other_content: its eventId or seq was used for something else
+	Why string `json:"why"`
+}
+
+// ShiftPage defines model for ShiftPage.
+type ShiftPage struct {
+	From string `json:"from"`
+
+	// Kept What came from these devices on any day and is in no shift, for people to look at
+	Kept []ShiftKept `json:"kept"`
+
+	// Next The page after this one. Not there: this was the last
+	Next   *string `json:"next,omitempty"`
+	Shifts []Shift `json:"shifts"`
+	To     string  `json:"to"`
+}
+
+// ShiftPiece defines model for ShiftPiece.
+type ShiftPiece struct {
+	Qty         int64 `json:"qty"`
+	ValueSatang int64 `json:"valueSatang"`
+}
+
+// ShiftShown What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say
+type ShiftShown struct {
+	// CashSatang The cash of the shift without the float
+	CashSatang *int64 `json:"cashSatang"`
+
+	// ExpectedSatang What should be in the drawer
+	ExpectedSatang *int64 `json:"expectedSatang"`
+
+	// Reason What that person said of the difference
+	Reason *string `json:"reason"`
 }
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown
@@ -875,6 +975,19 @@ type GetDrugSetParams struct {
 	Have *string `form:"have,omitempty" json:"have,omitempty"`
 }
 
+// ListShiftsParams defines parameters for ListShifts.
+type ListShiftsParams struct {
+	From     *string `form:"from,omitempty" json:"from,omitempty"`
+	To       *string `form:"to,omitempty" json:"to,omitempty"`
+	DeviceId *int64  `form:"deviceId,omitempty" json:"deviceId,omitempty"`
+
+	// Closed false: only those that nobody closed
+	Closed *bool `form:"closed,omitempty" json:"closed,omitempty"`
+
+	// Page next of the answer before, with the same filters and with from and to of that answer
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // CloseBillQueueEntryJSONRequestBody defines body for CloseBillQueueEntry for application/json ContentType.
 type CloseBillQueueEntryJSONRequestBody = BillQueueClose
 
@@ -916,6 +1029,12 @@ type ServerInterface interface {
 	// SendShiftEvents Give the server what happened to the cash of this device, also when it is locked
 	// (POST /api/shift-events)
 	SendShiftEvents(c fiber.Ctx) error
+	// ListShifts The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+	// (GET /api/shifts)
+	ListShifts(c fiber.Ctx, params ListShiftsParams) error
+	// GetShift One shift with all that happened in it. For who may see the list
+	// (GET /api/shifts/{id})
+	GetShift(c fiber.Ctx, id int64) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1220,6 +1339,100 @@ func (siw *ServerInterfaceWrapper) SendShiftEvents(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListShifts operation middleware
+func (siw *ServerInterfaceWrapper) ListShifts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListShiftsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", query, &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter from: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", query, &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter to: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "deviceId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "deviceId", query, &params.DeviceId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter deviceId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "closed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "closed", query, &params.Closed, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter closed: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListShifts(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetShift operation middleware
+func (siw *ServerInterfaceWrapper) GetShift(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetShift(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1250,6 +1463,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
+
+	router.Get(options.BaseURL+"/api/shifts", wrapper.ListShifts)
+
+	router.Get(options.BaseURL+"/api/shifts/:id", wrapper.GetShift)
 
 	router.Post(options.BaseURL+"/api/shift-events", wrapper.SendShiftEvents)
 
@@ -1525,6 +1742,64 @@ func (response SendShiftEventsdefaultJSONResponse) VisitSendShiftEventsResponse(
 	return ctx.JSON(&response.Body)
 }
 
+type ListShiftsRequestObject struct {
+	Params ListShiftsParams
+}
+
+type ListShiftsResponseObject interface {
+	VisitListShiftsResponse(ctx fiber.Ctx) error
+}
+
+type ListShifts200JSONResponse ShiftPage
+
+func (response ListShifts200JSONResponse) VisitListShiftsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListShiftsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListShiftsdefaultJSONResponse) VisitListShiftsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetShiftRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetShiftResponseObject interface {
+	VisitGetShiftResponse(ctx fiber.Ctx) error
+}
+
+type GetShift200JSONResponse ShiftDetails
+
+func (response GetShift200JSONResponse) VisitGetShiftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetShiftdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetShiftdefaultJSONResponse) VisitGetShiftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
@@ -1554,6 +1829,12 @@ type StrictServerInterface interface {
 	// SendShiftEvents Give the server what happened to the cash of this device, also when it is locked
 	// (POST /api/shift-events)
 	SendShiftEvents(ctx context.Context, request SendShiftEventsRequestObject) (SendShiftEventsResponseObject, error)
+	// ListShifts The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
+	// (GET /api/shifts)
+	ListShifts(ctx context.Context, request ListShiftsRequestObject) (ListShiftsResponseObject, error)
+	// GetShift One shift with all that happened in it. For who may see the list
+	// (GET /api/shifts/{id})
+	GetShift(ctx context.Context, request GetShiftRequestObject) (GetShiftResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1858,6 +2139,60 @@ func (sh *strictHandler) SendShiftEvents(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(SendShiftEventsResponseObject); ok {
 		if err := validResponse.VisitSendShiftEventsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListShifts operation middleware
+func (sh *strictHandler) ListShifts(ctx fiber.Ctx, params ListShiftsParams) error {
+	var request ListShiftsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListShifts(ctx.Context(), request.(ListShiftsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShifts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListShiftsResponseObject); ok {
+		if err := validResponse.VisitListShiftsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetShift operation middleware
+func (sh *strictHandler) GetShift(ctx fiber.Ctx, id int64) error {
+	var request GetShiftRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetShift(ctx.Context(), request.(GetShiftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetShift")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetShiftResponseObject); ok {
+		if err := validResponse.VisitGetShiftResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

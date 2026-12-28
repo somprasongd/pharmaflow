@@ -700,6 +700,86 @@ func (q *Queries) EntryThings(ctx context.Context, arg EntryThingsParams) ([]Ent
 	return items, nil
 }
 
+const eventsOfShifts = `-- name: EventsOfShifts :many
+select e.id, e.device_id, e.shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
+  coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') = coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.device_seq > e.device_seq), 0)::bigint as next_seq,
+  coalesce((select min(n.happened_at) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') <> coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.happened_at > e.happened_at), 'infinity')::timestamptz as next_at,
+  coalesce((select p.kind = 'open' from sale.shift_event p where p.shop_id = e.shop_id and p.device_id = e.device_id and coalesce(p.series, '') = coalesce(e.series, '') and p.kind in ('open', 'close') and p.why is null
+    and p.device_seq < e.device_seq order by p.device_seq desc limit 1), false)::boolean as is_over
+from sale.shift_event e where e.shop_id = $1::bigint and e.why is null and e.shift_id = any ($2::uuid[]) order by e.series nulls first, e.device_seq, e.device_id
+`
+
+type EventsOfShiftsParams struct {
+	Shop   int64
+	Shifts []pgtype.UUID
+}
+
+type EventsOfShiftsRow struct {
+	ID            int64
+	DeviceID      int64
+	ShiftID       pgtype.UUID
+	Series        string
+	Seq           int64
+	Kind          string
+	HappenedAt    pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	StaffID       *int64
+	IsByProgram   *bool
+	Amount        *int64
+	Removed       *int64
+	Reason        *string
+	Pieces        []byte
+	ShownExpected *int64
+	ShownCash     *int64
+	Checks        []string
+	NextSeq       int64
+	NextAt        pgtype.Timestamptz
+	IsOver        bool
+}
+
+// By their numbers, one series after the other. next_seq: of the opening after this one in the series, or 0. next_at: of the next one in another series, by the clock.
+// is_over: the series had an open shift already.
+func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) ([]EventsOfShiftsRow, error) {
+	rows, err := q.db.Query(ctx, eventsOfShifts, arg.Shop, arg.Shifts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventsOfShiftsRow
+	for rows.Next() {
+		var i EventsOfShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.ShiftID,
+			&i.Series,
+			&i.Seq,
+			&i.Kind,
+			&i.HappenedAt,
+			&i.CreatedAt,
+			&i.StaffID,
+			&i.IsByProgram,
+			&i.Amount,
+			&i.Removed,
+			&i.Reason,
+			&i.Pieces,
+			&i.ShownExpected,
+			&i.ShownCash,
+			&i.Checks,
+			&i.NextSeq,
+			&i.NextAt,
+			&i.IsOver,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findBill = `-- name: FindBill :one
 select s.id, s.content from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
 `
@@ -738,6 +818,48 @@ func (q *Queries) IsSeriesReplaced(ctx context.Context, arg IsSeriesReplacedPara
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const keptOfShifts = `-- name: KeptOfShifts :many
+select e.device_id, e.why::text as why, count(*) as n, max(e.created_at)::timestamptz as last from sale.shift_event e
+where e.shop_id = $1::bigint and e.why is not null and ($2::bigint is null or e.device_id = $2::bigint) group by e.device_id, e.why order by e.device_id, e.why
+`
+
+type KeptOfShiftsParams struct {
+	Shop   int64
+	Device *int64
+}
+
+type KeptOfShiftsRow struct {
+	DeviceID int64
+	Why      string
+	N        int64
+	Last     pgtype.Timestamptz
+}
+
+func (q *Queries) KeptOfShifts(ctx context.Context, arg KeptOfShiftsParams) ([]KeptOfShiftsRow, error) {
+	rows, err := q.db.Query(ctx, keptOfShifts, arg.Shop, arg.Device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KeptOfShiftsRow
+	for rows.Next() {
+		var i KeptOfShiftsRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.Why,
+			&i.N,
+			&i.Last,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lineCosts = `-- name: LineCosts :many
@@ -975,6 +1097,75 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 			&i.Since,
 			&i.Things,
 			&i.Closing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShifts = `-- name: ListShifts :many
+with s as (
+  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
+    min(case when e.happened_at <= e.created_at + interval '5 minutes' then e.happened_at else e.created_at end)::timestamptz as began
+  from sale.shift_event e where e.shop_id = $1::bigint and e.why is null and ($2::bigint is null or e.device_id = $2::bigint)
+    and ($3::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = $1::bigint and f.id = $3::bigint and f.why is null))
+  group by e.device_id, e.shift_id)
+select s.id, s.device_id, s.shift_id, s.began from s
+where s.began >= $4::timestamptz and s.began < $5::timestamptz and ($6::boolean is null or s.is_closed = $6::boolean)
+  and ($7::timestamptz is null or (s.began, s.id) < ($7::timestamptz, $8::bigint))
+order by s.began desc, s.id desc limit $9::integer
+`
+
+type ListShiftsParams struct {
+	Shop     int64
+	Device   *int64
+	Event    *int64
+	Since    pgtype.Timestamptz
+	Until    pgtype.Timestamptz
+	Closed   *bool
+	Before   pgtype.Timestamptz
+	BeforeID int64
+	Most     int32
+}
+
+type ListShiftsRow struct {
+	ID       int64
+	DeviceID int64
+	ShiftID  pgtype.UUID
+	Began    pgtype.Timestamptz
+}
+
+// One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: by the clock of
+// the device, or when it came if that cannot be right. closed: null for both.
+func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListShiftsRow, error) {
+	rows, err := q.db.Query(ctx, listShifts,
+		arg.Shop,
+		arg.Device,
+		arg.Event,
+		arg.Since,
+		arg.Until,
+		arg.Closed,
+		arg.Before,
+		arg.BeforeID,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListShiftsRow
+	for rows.Next() {
+		var i ListShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.ShiftID,
+			&i.Began,
 		); err != nil {
 			return nil, err
 		}

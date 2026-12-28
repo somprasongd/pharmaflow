@@ -726,9 +726,128 @@ export interface BillQueueClose {
   reason: string;
 }
 
+/**
+ * Null is not known. Times are by the clock of the device, apart from beganAt
+ */
+export interface Shift {
+  id: number;
+  deviceId: number;
+  deviceName: string;
+  /** What the order and the dates go by: the first time in it, or when that came if its clock cannot be right */
+  beganAt: string;
+  isClosed: boolean;
+  /** @nullable */
+  openedAt: string | null;
+  /** @nullable */
+  openedById: number | null;
+  /** @nullable */
+  openedByName: string | null;
+  /**
+     * true: the program opened it with the first bill, so nobody counted
+     * @nullable
+     */
+  isByProgram: boolean | null;
+  /**
+     * What was in the drawer, as whoever opened it said. Null: not known, never 0
+     * @nullable
+     */
+  floatSatang: number | null;
+  /** @nullable */
+  closedAt: string | null;
+  /** @nullable */
+  closedById: number | null;
+  /** @nullable */
+  closedByName: string | null;
+  /**
+     * When it was closed. It never changes
+     * @nullable
+     */
+  countedSatang: number | null;
+  /** @nullable */
+  removedSatang: number | null;
+  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was. after_close: something happened in it after it was closed, which counts for nothing */
+  checks: string[];
+}
+
+export interface ShiftKept {
+  deviceId: number;
+  deviceName: string;
+  /** unreadable, or other_content: its eventId or seq was used for something else */
+  why: string;
+  count: number;
+  lastAt: string;
+}
+
+export interface ShiftPage {
+  shifts: Shift[];
+  /** What came from these devices on any day and is in no shift, for people to look at */
+  kept: ShiftKept[];
+  from: string;
+  to: string;
+  /** The page after this one. Not there: this was the last */
+  next?: string;
+}
+
+export interface ShiftPiece {
+  valueSatang: number;
+  qty: number;
+}
+
+/**
+ * What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say
+ */
+export interface ShiftShown {
+  /**
+     * What should be in the drawer
+     * @nullable
+     */
+  expectedSatang: number | null;
+  /**
+     * The cash of the shift without the float
+     * @nullable
+     */
+  cashSatang: number | null;
+  /**
+     * What that person said of the difference
+     * @nullable
+     */
+  reason: string | null;
+}
+
+/**
+ * As of ShiftEvents
+ */
+export interface ShiftEvent {
+  kind: string;
+  /** @nullable */
+  at: string | null;
+  receivedAt: string;
+  /** @nullable */
+  staffId: number | null;
+  /** @nullable */
+  staffName: string | null;
+  /** @nullable */
+  amountSatang: number | null;
+  /**
+     * Of money that went in or out. Always null for close, which has it in shown
+     * @nullable
+     */
+  reason: string | null;
+  /** Not there: it was not counted so */
+  pieces?: ShiftPiece[];
+  shown?: ShiftShown;
+  checks: string[];
+}
+
+export interface ShiftDetails {
+  shift: Shift;
+  /** By their numbers, one series after the other */
+  events: ShiftEvent[];
+}
+
 export interface ShiftEvents {
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
      * @maxItems 50
      */
   events: string[];
@@ -3614,6 +3733,21 @@ export type SendBillParams = {
 export type ListBillQueueParams = {
   /**
    * next of the answer before
+   * @maxLength 60
+   */
+  page?: string;
+};
+
+export type ListShiftsParams = {
+  /** @maxLength 10 */
+  from?: string;
+  /** @maxLength 10 */
+  to?: string;
+  deviceId?: number;
+  /** false: only those that nobody closed */
+  closed?: boolean;
+  /**
+   * next of the answer before, with the same filters and with from and to of that answer
    * @maxLength 60
    */
   page?: string;

@@ -268,3 +268,31 @@ values (sqlc.arg(content), sqlc.narg(why), sqlc.narg(event), sqlc.narg(shift), s
 -- After LockDevice. How many of the device wait for people, and whether this is one of them.
 select count(*) as kept, coalesce(bool_or(e.content = sqlc.arg(content)), false)::boolean as is_there
 from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is not null;
+
+-- name: ListShifts :many
+-- One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: by the clock of
+-- the device, or when it came if that cannot be right. closed: null for both.
+with s as (
+  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
+    min(case when e.happened_at <= e.created_at + interval '5 minutes' then e.happened_at else e.created_at end)::timestamptz as began
+  from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint)
+    and (sqlc.narg(event)::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = sqlc.arg(shop)::bigint and f.id = sqlc.narg(event)::bigint and f.why is null))
+  group by e.device_id, e.shift_id)
+select s.id, s.device_id, s.shift_id, s.began from s
+where s.began >= sqlc.arg(since)::timestamptz and s.began < sqlc.arg(until)::timestamptz and (sqlc.narg(closed)::boolean is null or s.is_closed = sqlc.narg(closed)::boolean)
+  and (sqlc.narg(before)::timestamptz is null or (s.began, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
+order by s.began desc, s.id desc limit sqlc.arg(most)::integer;
+
+-- name: EventsOfShifts :many
+-- By their numbers, one series after the other. next_seq: of the opening after this one in the series, or 0. next_at: of the next one in another series, by the clock.
+-- is_over: the series had an open shift already.
+select e.id, e.device_id, e.shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
+  coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') = coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.device_seq > e.device_seq), 0)::bigint as next_seq,
+  coalesce((select min(n.happened_at) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') <> coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.happened_at > e.happened_at), 'infinity')::timestamptz as next_at,
+  coalesce((select p.kind = 'open' from sale.shift_event p where p.shop_id = e.shop_id and p.device_id = e.device_id and coalesce(p.series, '') = coalesce(e.series, '') and p.kind in ('open', 'close') and p.why is null
+    and p.device_seq < e.device_seq order by p.device_seq desc limit 1), false)::boolean as is_over
+from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and e.shift_id = any (sqlc.arg(shifts)::uuid[]) order by e.series nulls first, e.device_seq, e.device_id;
+
+-- name: KeptOfShifts :many
+select e.device_id, e.why::text as why, count(*) as n, max(e.created_at)::timestamptz as last from sale.shift_event e
+where e.shop_id = sqlc.arg(shop)::bigint and e.why is not null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint) group by e.device_id, e.why order by e.device_id, e.why;
