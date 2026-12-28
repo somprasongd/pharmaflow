@@ -10,7 +10,8 @@ import { parseDiff, weakened } from './guard.mjs'
 import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackages, readWebCases, readWebImports } from './impact.mjs'
 import { govulncheck } from './pinned.mjs'
 import { publishable } from './publish.mjs'
-import { git, refuse, Refused, root as here, run } from './run.mjs'
+import { git, refuse, Refused, root as here, run, testDatabase } from './run.mjs'
+import { started } from './started.mjs'
 import { checks, memory, reads, seenByWeb, today, untouched } from './steps.mjs'
 import { isWebTest, unstable, webTests } from './web-tests.mjs'
 
@@ -315,6 +316,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   needs.risk = higher(needs.risk, old.risk)
   const { screens } = needs
   log(`แก้ ${change.changed.length} ไฟล์ · ความเสี่ยง${{ low: 'ต่ำ', normal: 'ปกติ', high: 'สูง' }[needs.risk]} · ${needs.docsOnly ? 'เอกสารอย่างเดียว' : needs.full ? 'รันทุกด่าน' : 'รันเฉพาะที่กระทบ'}`)
+  if (needs.go.length) log(`ฐานข้อมูลของการทดสอบ Go: ${testDatabase().from}`)
   const result = await pass(root, change, gatesFor(root, change, needs, remember, does), { risk: needs.risk, full: needs.full, screens, screensTested: false, weakened: weaker }, log, remember)
   if (screens.all.length || screens.smoke.length) {
     log(`\nหน้าจอที่กระทบ ยังไม่มีการทดสอบหน้าจออัตโนมัติ ต้องเปิดดูเอง:${screens.all.length ? ` ครบ: ${screens.all.join(', ')}` : ''}${screens.smoke.length ? ` เส้นทางหลัก: ${screens.smoke.join(', ')}` : ''}`)
@@ -323,7 +325,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   return result
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try { git(here, ['fetch', '--quiet', 'origin', 'main']) } catch { console.log('ติดต่อ GitHub ไม่ได้ เทียบกับ main ที่มีในเครื่อง') }
   const { ok, receipt } = await verify(here)
   if (receipt) console.log(`\nผ่าน · ใบผ่าน .verify/${receipt.tree}.json`)

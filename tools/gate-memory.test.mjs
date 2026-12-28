@@ -46,7 +46,7 @@ test('gate/S14 the name of a result', (t) => {
 })
 
 test('gate/S14 which files a step reads', (t) => {
-  for (const f of ['compose.yaml', 'Makefile', '.gitattributes', 'new/thing.txt', 'tools/run.mjs', 'tools/pinned.mjs', 'tools/verify.mjs', 'tools/web-tests.mjs', 'tools/impact.mjs']) assert.ok(everyStepReads(f), f)
+  for (const f of ['compose.yaml', 'Makefile', '.gitattributes', 'new/thing.txt', 'tools/run.mjs', 'tools/pinned.mjs', 'tools/verify.mjs', 'tools/started.mjs', 'tools/web-tests.mjs', 'tools/impact.mjs']) assert.ok(everyStepReads(f), f)
   for (const f of ['docs/a.md', 'README.md', 'spikes/x/a.go', 'internal/a.go', 'web/src/a.ts', 'tools/guard.mjs', 'DESIGN.md']) assert.ok(!everyStepReads(f), f)
   for (const f of ['go.sum', 'db/migrations/1.sql', 'internal/modules/a/internal/adb/queries.sql', 'web/embed.go', 'test/cases/price.json', 'api/openapi.yaml', 'design-system/tokens.mjs']) assert.ok(reads.go(f), f)
   for (const f of ['api/openapi.yaml', 'sqlc.yaml', 'web/src/api/ops.ts', 'tools/gen.mjs', 'THIRD-PARTY-NOTICES.md', 'package-lock.json']) assert.ok(reads.generated(f), f)

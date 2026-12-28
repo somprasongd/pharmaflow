@@ -3,10 +3,10 @@
 // What must hold is in test/scenarios/chores.md.
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { github, soon } from './ready.mjs'
 import { boxesIn, issuesIn } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
+import { started } from './started.mjs'
 import { treeOf } from './verify.mjs'
 
 const main = 'origin/main'
@@ -78,7 +78,7 @@ export function finish(folder, { root = here, gh, log = console.log }) {
   log(`ลบ branch ${branch} ในเครื่องแล้ว`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try {
     finish(given.DIR ? resolve(here, given.DIR) : here, { gh: github(here) })
   } catch (e) {
