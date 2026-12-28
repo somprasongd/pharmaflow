@@ -258,8 +258,9 @@ test('SYS-07/S19 while it is asked again after no answer the bar still says that
   expect(mark()).toBe('งานค้าง3 เรื่อง')
 })
 
+const shift = (id: number, since: string | null) => ({ title: `หน้าร้านสมมติ (${id})`, detail: 'คนเปิด: สมมติ สอง', since, openAt: `/sale/shifts?shift=${id}` })
+
 test('PAY-03/S118 PAY-03/S120 each shift that was left open is a link to it, with who and since when', async () => {
-  const shift = (id: number, since: string | null) => ({ title: `หน้าร้านสมมติ (${id})`, detail: 'คนเปิด: สมมติ สอง', since, openAt: `/sale/shifts?shift=${id}` })
   const all = of('shift.not_closed', { count: 25, openAt: '/sale/shifts?closed=false', items: [shift(7, '2026-01-02T02:00:00Z'), shift(8, null)] })
   person = { ...me(1, 'สมมติ หนึ่ง'), rights: ['sell'] } as Me
   work = [all]
