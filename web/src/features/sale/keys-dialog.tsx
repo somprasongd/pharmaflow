@@ -50,7 +50,7 @@ export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focu
               </li>
             ))}
           </ul>
-          <p className="text-sm text-muted-foreground">ช่องค้นหาว่างอยู่ กดลูกศรขึ้นหรือลงเพื่อเลือกบรรทัดในบิล · Enter ในช่องจำนวนหรือหน่วยกลับไปช่องค้นหา · Esc ปิดกล่อง</p>
+          <p className="text-sm text-muted-foreground">ช่องค้นหาว่างอยู่ กดลูกศรขึ้นหรือลงเพื่อเลือกบรรทัดในบิล · Enter ในช่องจำนวนหรือหน่วยใช้ค่าที่เห็นแล้วกลับไปช่องค้นหา Esc กลับเป็นค่าเดิม · Esc ปิดกล่อง</p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => change(firstKeys, 'กลับค่าเริ่มต้นแล้ว')}>กลับค่าเริ่มต้น</Button>

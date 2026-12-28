@@ -77,12 +77,13 @@ type Key = {
   repeat?: boolean
   shift?: boolean
   alt?: boolean
+  ctrl?: boolean
   /** The key itself, whatever letter comes of it. */
   code?: string
 }
 
-function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false, alt = false, code = '' }: Key) {
-  const event = new KeyboardEvent(type, { key, code, repeat, shiftKey: shift, altKey: alt, bubbles: true, cancelable: true })
+function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false, alt = false, ctrl = false, code = '' }: Key) {
+  const event = new KeyboardEvent(type, { key, code, repeat, shiftKey: shift, altKey: alt, ctrlKey: ctrl, bubbles: true, cancelable: true })
   Object.defineProperty(event, 'timeStamp', { value: time })
   return (document.activeElement ?? document.body).dispatchEvent(event)
 }
@@ -112,7 +113,13 @@ function whatTheBrowserDoes(key: string, target: Element | null, shift = false) 
   if (key === 'Tab') nextStop(target, shift)?.focus()
   else if (target instanceof HTMLButtonElement && key === 'Enter') target.click()
   else if (target instanceof HTMLInputElement && key.length === 1) target.value += target.readOnly ? '' : key
-  else if (target instanceof HTMLSelectElement && key.length === 1) {
+  else if (target instanceof HTMLSelectElement && (key === 'ArrowDown' || key === 'ArrowUp')) {
+    // As Chrome and Edge do in Windows while the list is closed. On a Mac it opens the list, and nothing changes yet.
+    const next = target.options[target.selectedIndex + (key === 'ArrowDown' ? 1 : -1)]
+    if (!next) return
+    target.value = next.value
+    target.dispatchEvent(new Event('change', { bubbles: true }))
+  } else if (target instanceof HTMLSelectElement && key.length === 1) {
     // Typing in a list takes the first choice that starts with it.
     const choice = [...target.options].find((option) => !option.disabled && option.text.startsWith(key))
     if (!choice) return

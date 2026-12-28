@@ -16,8 +16,10 @@ import { PriceDialog } from './price-dialog'
 import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
-/** onDone: the next thing is a scan or a search again. search: where that is. chosen: the line that the keys are for. */
+/** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. */
 interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string }
+/** In milliseconds. Nobody opens a list with a key and chooses in it this fast. */
+const quickestChoice = 300
 export function SaleCart({ sale, ...rest }: SaleCartProps) {
   const { lines } = sale.cart
   if (!lines.length) return <Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty>
@@ -64,8 +66,18 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
     onRemove()
     run(name, (cart, now) => removeLine(cart, now, key), () => ({ text: `เอา ${name} ${quantity.toLocaleString('en-US')} ${unitName} ออกแล้ว${given ? ` พร้อมที่แก้ไว้ (${howWords(given.how, unitName)}) ใส่ใหม่จะได้ราคาปกติ` : ''}`, line: null }))
   }
-  /** From the cart as it is then: two presses may come before the page is drawn again. */
-  const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by))
+  /** From the cart as it is then: two presses may come before the page is drawn again. In another line than the chosen one it says so, without other words, and that ends the choice. */
+  const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by), isChosen ? undefined : () => ({ text: said?.text ?? '', line: key }))
+
+  /** The unit that an arrow went to. In Windows that changes the closed list at once, and a unit on the way must not count: two lines may become one of it.
+   *  So it counts as a quantity does, with Enter or when the field is left. What somebody takes from the open list counts at once. */
+  const [passed, setPassed] = useState<number>()
+  const keyAt = useRef(-Infinity)
+  function takeUnit(to = passed) {
+    setPassed(undefined)
+    if (to === undefined || to === unitId) return
+    run(name, (cart, now) => setUnit(cart, now, key, to), ({ into }) => ({ text: into === null ? `เปลี่ยนหน่วยของ ${name} เป็น ${units.find(({ id }) => id === to)?.name ?? UNKNOWN}` : `รวม ${name} กับบรรทัดที่มีหน่วยนี้อยู่แล้ว`, line: into ?? key }))
+  }
   return (
     <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3">
@@ -75,7 +87,17 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {units.length > 1
-          ? <NativeSelect className="w-auto! max-w-[12rem]" aria-label={`หน่วยของ ${name}`} value={unitId} onKeyDown={(event) => { if (event.key === 'Enter' && !event.isDefaultPrevented()) { event.preventDefault(); onDone() } }} onChange={(event) => { onRemove(); const to = Number(event.target.value); run(name, (cart, now) => setUnit(cart, now, key, to), ({ into }) => ({ text: into === null ? `เปลี่ยนหน่วยของ ${name} แล้ว` : `รวม ${name} กับบรรทัดที่มีหน่วยนี้อยู่แล้ว`, line: into ?? key })) }}>
+          ? <NativeSelect
+              className="w-auto! max-w-[12rem]" aria-label={`หน่วยของ ${name}`} value={passed ?? unitId} onBlur={() => takeUnit()}
+              onChange={(event) => { onRemove(); const to = Number(event.target.value); if (performance.now() - keyAt.current < quickestChoice) setPassed(to); else takeUnit(to) }}
+              onKeyDown={(event) => {
+                // Tab may lead to a button that goes with this line.
+                onRemove()
+                keyAt.current = performance.now()
+                if (event.key === 'Escape') setPassed(undefined)
+                if (event.key === 'Enter' && !event.isDefaultPrevented()) { event.preventDefault(); onDone() }
+              }}
+            >
               {units.map(({ id, name: each }) => <option key={id} value={id}>{each}</option>)}
             </NativeSelect>
           : <span className="px-1 wrap-anywhere">{unitName}</span>}
@@ -86,7 +108,7 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
           <IconButton label={`เพิ่ม ${name}`} onClick={() => more(1)}><Plus className="size-5" /></IconButton>
           {isChosen && <Key name={keys.quantity} />}
         </span>
-        <span className="text-sm text-muted-foreground tabular-nums">{charged && priceWords(charged.normal, unitName)}</span>
+        <span className="text-sm text-muted-foreground tabular-nums">{passed !== undefined && passed !== unitId ? `ยังเป็น ${unitName} · Enter เพื่อเปลี่ยน` : charged && priceWords(charged.normal, unitName)}</span>
         <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
         <IconButton label={`เอา ${name} ออก`} data-does="remove" shortcut={isChosen ? keys.remove : undefined} onClick={remove}><X className="size-5" /></IconButton>
       </div>

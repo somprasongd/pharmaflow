@@ -1,19 +1,19 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { act } from 'react'
+import { act, type ComponentProps, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { actions, firstKeys, saleKeys, setSaleKeys, type SaleAction } from '@/local/sale-keys'
 import { openStore } from '@/local/store'
-import { clock, codeOf, goods, lot, people, setOf, shop, staffName, thing } from '@/samples/sale'
+import { clock, codeOf, goods, lot, people, price, setOf, shop, staffName, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import { TillPage } from './till-page'
 
 // Every name, price and number here is made up (samples/sale.tsx). 1, 3 and 21 cost 45.00 for one and 400.00 for a box of 10.
 const set = setOf([...goods, thing(21, 'Demo Zeta (สมมติ)', { units: thing(21, '').units.slice(0, 1) })], [lot(1, 1), lot(3, 3), lot(21, 21)])
-const page = (onPay?: () => Promise<'back'>, its = set) => <SalePage set={its} shop={shop} person={people[1]!} clock={clock} billId="bill-1" staffName={staffName} onPay={onPay} />
+const page = (onPay?: ComponentProps<typeof SalePage>['onPay'], its = set) => <SalePage set={its} shop={shop} person={people[1]!} clock={clock} billId="bill-1" staffName={staffName} onPay={onPay} />
 
 beforeEach(() => {
   localStorage.clear()
@@ -37,11 +37,16 @@ const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const search = () => find<HTMLInputElement>('[role=combobox]')
 const isBack = () => document.activeElement === search()
 const lines = () => [...document.querySelectorAll<HTMLElement>('[data-line]')]
-const bill = () => [...lines().map((li) => `${li.querySelector('span')!.textContent.split(' ')[1]} ${li.querySelector('input')!.value} ${li.querySelector('select')?.selectedOptions[0]?.text ?? 'แผง'}`), find('[aria-label=ต้องชำระ]').lastChild!.textContent]
+// Not selectedOptions: happy-dom keeps the old ones there.
+const unitOf = (list: HTMLSelectElement | null) => list?.options[list.selectedIndex]?.text ?? 'แผง'
+const bill = () => [...lines().map((li) => `${li.querySelector('span')!.textContent.split(' ')[1]} ${li.querySelector('input')!.value} ${unitOf(li.querySelector('select'))}`), find('[aria-label=ต้องชำระ]').lastChild!.textContent]
 /** The keys at the end of the buttons and fields. */
 const shown = (place: ParentNode = document) => [...place.querySelectorAll('kbd')].map((each) => each.dataset.key)
 const chosen = () => lines().findIndex((li) => li.textContent.includes('เลือกอยู่'))
 const field = () => find<HTMLInputElement>('[role=dialog] input')
+const said = () => [...document.querySelectorAll('p[role=status]')].map((each) => each.textContent).join()
+/** Adds one to that line, with the mouse. */
+const more = (at: number) => click(lines()[at]!.querySelector<HTMLElement>('[aria-label^="เพิ่ม "]')!)
 /** Presses the button in the list of keys that waits for another one. */
 const change = async (action: string) => { await focus(find(`[role=dialog] button[aria-label^="${action} "]`)); await press('Enter') }
 const focus = (element: HTMLElement) => act(async () => element.focus())
@@ -86,6 +91,9 @@ test('POS-10/S1 POS-10/S2 a whole bill with keys alone, on the page to sell on a
   const pay = async () => {
     await does('pay')
     expect(dialog()).toContain('รับเงินสด')
+    const before = [bill(), dialog()]
+    for (const action of ['remove', 'remove', 'help'] as const) await does(action)
+    expect([bill(), dialog()]).toEqual(before)
     await press('Enter')
     await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
     await press('Enter')
@@ -130,6 +138,23 @@ test('POS-10/S4 POS-10/S12 without a choice the keys are for the last line, whic
   expect(chosen()).toBe(-1)
 })
 
+test('POS-10/S4 POS-10/S5 what somebody changes with the mouse in another line ends the choice, and with it what was asked before taking out', async () => {
+  await mount(page())
+  for (const id of [1, 3, 21]) await scan(codeOf(id))
+  await press('ArrowUp')
+  await press('ArrowUp')
+  await does('remove')
+  expect([chosen(), bill().length]).toEqual([-1, 3])
+  await does('remove')
+  expect(chosen()).toBe(1)
+  await more(0)
+  expect([chosen(), text().includes('อีกครั้งเพื่อเอาออก')]).toEqual([-1, false])
+  await does('remove')
+  expect([chosen(), bill()]).toEqual([0, ['Alpha 2 แผง', 'Zeta 1 แผง', '135.00']])
+  await more(0)
+  expect([chosen(), bill()[0]]).toEqual([0, 'Alpha 3 แผง'])
+})
+
 test('POS-10/S5 what is taken out was shown first, also for two presses that were meant as one, and comes back with a scan', async () => {
   await mount(page())
   for (const id of [1, 21]) await scan(codeOf(id))
@@ -143,8 +168,8 @@ test('POS-10/S5 what is taken out was shown first, also for two presses that wer
 })
 
 test('POS-10/S6 a key that has nothing to do says why', async () => {
-  await mount(page())
-  for (const action of ['quantity', 'unit', 'price', 'remove', 'billDiscount', 'checks'] as const) {
+  await mount(page(async () => 'back'))
+  for (const action of ['quantity', 'unit', 'price', 'remove', 'billDiscount', 'checks', 'pay'] as const) {
     await does('help'); await press('Escape'); await pass(20)
     await does(action)
     expect([text().includes('ยังไม่มีของในบิล'), dialog()], action).toEqual([true, ''])
@@ -156,17 +181,70 @@ test('POS-10/S6 a key that has nothing to do says why', async () => {
   expect([text().includes('ไม่พบคำเตือนจากข้อมูลที่มี'), dialog()]).toEqual([true, ''])
 })
 
+const drugNow = { ...set, products: set.products.map((each) => (each.id === 1 ? { ...each, product: { ...each.product, kind: 'drug' as const } } : each)) }
+test.each<[string, (show: (its: ReactNode) => Promise<void>) => Promise<void>]>([
+  ['the product is a drug', (show) => show(page(undefined, drugNow))],
+  ['there is none left', (show) => show(page(undefined, { ...set, lots: [] }))],
+  ['somebody adds more than there is', async () => { for (let i = 0; i < 100; i++) await more(0) }],
+])('POS-10/S6 that nothing was found is not said any more once %s', async (_, happens) => {
+  const show = await mount(page())
+  await scan(codeOf(1))
+  await does('checks')
+  expect(said()).toContain('ไม่พบคำเตือนจากข้อมูลที่มี')
+  await happens(show)
+  expect([find('[aria-label=ผลตรวจของบิล]').textContent.includes('เตือน'), text().includes('ไม่พบคำเตือน')]).toEqual([true, false])
+})
+
 test('POS-10/S7 a quantity that somebody typed counts before any key', async () => {
-  await mount(page())
+  const paid: number[] = []
+  await mount(page(async ({ checked }) => { paid.push(checked.checked.priced!.totalSatang!); return 'back' }))
   await scan(codeOf(1))
   for (const [i, action] of actions.entries()) {
     await focus(find('[data-line] input'))
     await choose(find<HTMLInputElement>('[data-line] input'), `${i + 2}`)
     await does(action)
-    expect(bill()[0], action).toBe(`Alpha ${i + 2} แผง`)
+    // What stands in the field is there before it counts, and the amount is not.
+    expect(bill(), action).toEqual([`Alpha ${i + 2} แผง`, `${45 * (i + 2)}.00`])
+    if (action === 'pay') expect(paid).toEqual([4_500 * (i + 2)])
     if (dialog()) await press('Escape')
     await pass(20)
   }
+})
+
+const caseOf = { id: 12, name: 'ลัง', factor: 100, retiredAt: null, prices: [price(350_000)], barcodes: [] }
+const threeUnits = { ...set, products: set.products.map((each) => (each.id === 1 ? { ...each, units: [...each.units, caseOf] } : each)) }
+/** Goes to the unit of the first line and past the box, to the case. */
+async function passBox() {
+  await mount(page(undefined, threeUnits))
+  for (const code of [codeOf(1), codeOf(1, 2)]) await scan(code)
+  for (const _ of [1, 2]) await press('ArrowUp')
+  await does('unit')
+  for (const _ of [1, 2]) await press('ArrowDown')
+  expect([bill(), lines()[0]!.textContent.includes('ยังเป็น แผง'), document.activeElement]).toEqual([['Alpha 1 ลัง', 'Alpha 1 กล่อง', '445.00'], true, find('[data-line] select')])
+}
+test.each<[string, () => Promise<void>, string]>([
+  ['Enter', () => press('Enter'), '3,900.00'], ['another key', () => does('search'), '3,900.00'], ['a scan', () => scan(codeOf(21)), '3,945.00'],
+])('POS-10/S18 a unit that the arrows only went past does nothing, and with %s the one that is seen counts', async (_, leaves, total) => {
+  await passBox()
+  await leaves()
+  expect([isBack(), bill().slice(0, 2), bill().at(-1)]).toEqual([true, ['Alpha 1 ลัง', 'Alpha 1 กล่อง'], total])
+  expect(text()).toContain(total === '3,945.00' ? 'ใส่ Demo Zeta' : 'เป็น ลัง')
+  await press('ArrowUp')
+  expect([chosen() >= 0, bill().at(-1)]).toEqual([true, total])
+})
+test('POS-10/S18 Esc gives the old unit back, Tab takes the one that is seen also when two lines become one, and what is taken from the open list counts at once', async () => {
+  await passBox()
+  await press('Escape')
+  await press('Enter')
+  expect([isBack(), bill()]).toEqual([true, ['Alpha 1 แผง', 'Alpha 1 กล่อง', '445.00']])
+  await does('unit')
+  await pass(1000)
+  await choose(document.activeElement as HTMLSelectElement, '12')
+  expect(bill()).toEqual(['Alpha 1 ลัง', 'Alpha 1 กล่อง', '3,900.00'])
+  await focus(find('[data-line] select'))
+  await press('ArrowUp')
+  await press('Tab')
+  expect([isBack(), bill(), text().includes('กับบรรทัดที่มีหน่วยนี้อยู่แล้ว')]).toEqual([true, ['Alpha 2 กล่อง', '800.00'], true])
 })
 
 const places: [string, () => HTMLElement | null][] = [['the search', search], ['a quantity', () => find('[data-line] input')], ['a unit', () => find('[data-line] select')], ['a button', () => find('[data-does=remove]')], ['nothing', () => null]]
@@ -194,8 +272,10 @@ test('POS-10/S9 what is scanned right after a key is in the bill, and the field 
     for (const [n, digit] of [...codeOf(21)].entries()) await press(digit, { after: n ? 5 : 60 })
     await press('Enter', { after: 5 })
     expect([bill(), search().value], action).toEqual([['Alpha 1 แผง', `Zeta ${i + 1} แผง`, `${45 * (i + 2)}.00`], ''])
+    expect(isBack(), action).toBe(true)
     await press('ArrowUp')
     await press('ArrowUp')
+    expect([chosen(), bill()[0]], action).toEqual([0, 'Alpha 1 แผง'])
   }
 })
 
@@ -205,6 +285,8 @@ test('POS-10/S10 while a dialog is open no key of the page under it does anythin
   await scan(codeOf(1))
   for (const opens of ['price', 'billDiscount', 'checks', 'help'] as const) {
     await press('ArrowUp')
+    // Where the mouse was last.
+    await focus(find('[data-does=price]'))
     await does(opens)
     await pass(20)
     const before = [document.querySelector('[role=dialog] h2')?.textContent, document.activeElement, bill()]
@@ -229,8 +311,12 @@ test('POS-10/S11 a key that is held down does its work once', async () => {
 test('POS-10/S12 POS-10/S14 all keys are in one place, where anybody who sells changes them, and what is shown and what works is the new one', async () => {
   const show = await mount(page(async () => 'back'))
   await scan(codeOf(1))
+  await does('remove')
+  expect(text()).toContain('กด Alt+X อีกครั้ง')
   await does('help')
   for (const action of actions) expect(dialog()).toContain(firstKeys[action])
+  await change('เอาบรรทัดออก')
+  await key('Alt+Z')
   await change('แก้จำนวน')
   await key('Alt+1', { letter: 'ๅ' })
   await change('ไปรับเงิน')
@@ -238,11 +324,12 @@ test('POS-10/S12 POS-10/S14 all keys are in one place, where anybody who sells c
   expect(dialog()).toContain('ไปรับเงิน ใช้ Alt+M แล้ว')
   await press('Escape')
   await pass(20)
+  expect(text()).not.toContain('Alt+X')
   await key('Alt+Q')
   expect(isBack()).toBe(true)
   await key('Alt+1', { letter: 'ๅ' })
   expect(document.activeElement).toBe(find('[data-line] input'))
-  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+P', 'Alt+X', 'Alt+K', 'Alt+B', 'Alt+M'])
+  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+P', 'Alt+Z', 'Alt+K', 'Alt+B', 'Alt+M'])
   // Another page of this browser, and then another tab.
   await show(null)
   await show(page())
@@ -265,8 +352,11 @@ test('POS-10/S15 POS-10/S16 a key that is taken or not allowed is refused with t
     await key(name)
     expect([dialog().includes(why), saleKeys()], name).toEqual([true, firstKeys])
   }
-  await key('Alt+Q', { shift: true })
-  expect(saleKeys()).toEqual(firstKeys)
+  for (const held of [{ shift: true }, { ctrl: true }]) {
+    await key('F8')
+    await key('Alt+S', held)
+    expect([dialog().includes('ใช้ได้เฉพาะ F2 F4'), saleKeys()]).toEqual([true, firstKeys])
+  }
   await press('9')
   await key('Alt+S', { after: 5 })
   expect(saleKeys()).toEqual(firstKeys)
