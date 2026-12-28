@@ -118,6 +118,13 @@ test('OFF-01/S118 drugs that cannot be asked for are told, and nothing says that
   await mount(page())
   await see('ดึงข้อมูลตัวยาไม่ได้')
   expect(text()).toContain('เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้')
+  for (const [says, title] of [[down, 'เน็ตหลุด ขายต่อได้'], [refuses('signed_out'), 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้']] as const) {
+    server.says.mockImplementation(says)
+    await pass(every)
+    await see(title)
+    expect([titles().includes('ดึงข้อมูลตัวยาไม่ได้'), text().includes('เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้')]).toEqual([true, true])
+  }
+  server.says.mockImplementation(async () => said())
   server.drugs.mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
   await pass(every)
   await isGone('ดึงข้อมูลตัวยาไม่ได้')

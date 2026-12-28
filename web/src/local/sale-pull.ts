@@ -10,9 +10,14 @@ import type { Failed } from './store'
 
 export const every = 5 * 60_000
 /** It asks for only what changed. All of it is some 10 MB in a shop with 5,000 products, and 1 MB on the line, so that is for when there is
- *  no set, when the changes do not make one, and this long after the last whole one, by the clock of the server. That is once in each day
- *  that a shop is open: a fingerprint tells what the device got once, and not that it was kept or put together right. */
+ *  no set, when the changes do not make one or do not come (see tries), and this long after the last whole one, by the clock of the server.
+ *  That is once in each day that a shop is open: a fingerprint tells what the device got once, and not that it was kept or put together right. */
 export const wholeEvery = 12 * 3_600_000
+/** After so many rounds in a row in which the changes did not come, or could not be kept, all of it is asked for too. The changes are always
+ *  asked for first, so a net that comes back does not bring all of it. */
+const tries = 2
+/** The server takes no more fingerprints than this (KeptSet in api/openapi.yaml). */
+const mostKept = 20_000
 /** At least between two of them when the net comes and goes. Without anything to sell from it does not wait. */
 const apart = 60_000
 /** For one answer, all of it, also over a slow net. */
@@ -33,7 +38,7 @@ const noData = (status: number): NoData => ({ is: status === 401 ? 'signed_out' 
 /** In place of an answer, when there is none that can be read. */
 const unread = (e: unknown) => {
   const { name } = e as { name?: unknown }
-  return { status: name === 'SyntaxError' ? 500 : 0, data: null, isLate: name === 'TimeoutError' } as const
+  return { status: name === 'SyntaxError' ? 500 : 0, data: null } as const
 }
 
 export interface Held {
@@ -103,10 +108,10 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     return done
   }
 
-  /** The server could not say what changed the last time. All of it may still come, so that is asked for next. */
-  let isDoubtful = false
-  /** isAgain, isWhole: this is once more, as the answer before did not fit. Each only once, so it ends. */
-  async function pull({ isAgain = false, isWhole = false } = {}): Promise<void> {
+  /** In how many rounds in a row the changes did not come, or could not be kept. */
+  let failures = 0
+  /** isAgain, isWhole: this is once more, as the answer before did not fit. Each only once, so it ends. isExtra: what changed is kept already. */
+  async function pull({ isAgain = false, isWhole = false, isExtra = false } = {}): Promise<void> {
     const left = marked()
     if (left !== null) {
       const done = await forget(left)
@@ -121,16 +126,19 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     if (!isUnknown && held.store) void look()
     const before = held.set
     askedAt = performance.now()
-    const had = isUnknown || isWhole || isDoubtful || !(asked.sinceWhole >= 0 && asked.sinceWhole < wholeEvery) ? null : asked.products
+    const had = isUnknown || isWhole || (asked.products?.length ?? 0) > mostKept ? null : asked.products
     const options = { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) } as const
     const answer = await (had ? getSaleSetChanges({ products: had }, options) : getSaleSet(options)).catch(unread)
     if (signal.aborted) return
     const { status } = answer
-    isDoubtful = had !== null && (status >= 500 || 'isLate' in answer && answer.isLate)
     // It does not take what this device has. 401 and 429 are the same for all of it.
     if (had && status >= 400 && status < 500 && status !== 401 && status !== 429) return pull({ isAgain, isWhole: true })
+    if (had && (!status || status >= 500) && ++failures >= tries) return pull({ isAgain, isWhole: true })
     const isRevoked = status === 401 && (answer.data as Problem | null)?.code === 'device_revoked'
-    if (status !== 200 && !isRevoked) return say({ pull: noData(status) })
+    if (status !== 200 && !isRevoked) {
+      // The set is as the server has it all the same. Nobody signed in is still told.
+      return isExtra && status !== 401 ? undefined : say({ pull: noData(status) })
+    }
 
     // Whose browser this is counts by itself, whatever else is wrong with the answer or the store. What was here when the server
     // was asked is older than the answer. What came since may not be.
@@ -152,8 +160,13 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     // Then all of it also says what is wrong, if it is.
     if (had && (because === 'needs_all' || because === 'wrong')) return pull({ isAgain, isWhole: true })
     // Another tab was first, and nothing tells which is right. What is asked for now is.
-    if ((because === 'other_till' || because === 'unclear') && !isAgain) return pull({ isAgain: true, isWhole })
+    if ((because === 'other_till' || because === 'unclear') && !isAgain) return pull({ isAgain: true, isWhole, isExtra })
+    // As when a row here is damaged.
+    if (had && saved.is === 'failed' && saved.because === 'storage' && ++failures >= tries) return pull({ isAgain, isWhole: true })
     say({ pull: because === 'older' ? { is: 'saved' } : saved })
+    if (!had || isUnknown || saved.is !== 'saved') return
+    failures = 0
+    if (!(asked.sinceWhole >= 0 && asked.sinceWhole < wholeEvery)) return pull({ isAgain, isWhole: true, isExtra: true })
   }
 
   /** The data of drugs, unless it could not be asked for just now, or something came between. */

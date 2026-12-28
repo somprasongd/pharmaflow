@@ -65,8 +65,9 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   if (pull?.is === 'signed_out') warn('เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้', `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
   if (pull?.is === 'busy') warn('ยังไม่ได้ข้อมูลใหม่ ขายต่อได้', `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
   if (pull?.is === 'server_error') warn('เซิร์ฟเวอร์ตอบว่าผิดพลาด ขายต่อได้', `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
-  // Whatever keeps the set away is said above, and keeps this away too.
-  if (pull?.is === 'saved' && drugPull && drugPull.is !== 'saved') warn('ดึงข้อมูลตัวยาไม่ได้', `${set?.drugs ? 'ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด' : 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
+  // Whatever keeps the set away is said above, and keeps this away too. That there are none is said all the same.
+  const isWithout = !!pull && !!set && !set.drugs
+  if (pull?.is === 'saved' ? drugPull && drugPull.is !== 'saved' : isWithout) warn('ดึงข้อมูลตัวยาไม่ได้', `${set?.drugs ? 'ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด' : 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
   if (!pull) all.push({ kind: 'unknown', title: 'กำลังติดต่อเซิร์ฟเวอร์', text: `ไม่ได้ข้อมูลใหม่${since}` })
 
   const failed = store?.is === 'failed' ? store : pull?.is === 'failed' ? pull : null
