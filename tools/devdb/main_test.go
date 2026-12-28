@@ -80,6 +80,30 @@ func TestAddressForTheProgram(t *testing.T) {
 	}
 }
 
+func TestTheDatabaseThatTheAddressNames(t *testing.T) {
+	for at, want := range map[string]string{
+		"localhost": name, "localhost/": name, "localhost?sslmode=disable": name, "localhost/postgres?sslmode=disable": name,
+		"localhost/mine": "mine", "localhost:5433/Mine-2.x?sslmode=disable": "Mine-2.x", "localhost/m%69ne": "mine", "%2Frun%2Fpostgresql/mine": "mine",
+	} {
+		t.Run("chores/S26 "+at, func(t *testing.T) {
+			t.Setenv("PGDATABASE", "of-the-machine")
+			address := "postgres://postgres:x%40y@" + at
+			if _, err := dbaddress.Check(setting, address); err != nil {
+				t.Fatal(err)
+			}
+			for _, account := range []string{"pharmaflow_app", "pharmaflow_owner"} {
+				if got := read(t, addressOf(address, account)); got.Database != want || got.User != account {
+					t.Error(got.Database, got.User)
+				}
+			}
+			before, admin := read(t, address), read(t, in(address, "postgres"))
+			if admin.Database != "postgres" || admin.User != "postgres" || admin.Password != "x@y" || !slices.Equal(places(before), places(admin)) {
+				t.Error("another account or server", admin.Database, admin.User)
+			}
+		})
+	}
+}
+
 // Only a server on this machine gets the accounts with the known password. The one that is asked is read from
 // the same address, so nothing in it can look like this machine and be another.
 func TestOnlyThisMachine(t *testing.T) {
