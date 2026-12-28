@@ -149,7 +149,7 @@ func (s *Service) findBarcode(ctx context.Context, who db.Actor, typed string) (
 		sells := len(row.CannotSell) == 0
 		out = catalogapi.BarcodeFound{UnitId: row.UnitID, Unit: row.Unit, Factor: row.Factor, IsConfirmed: row.IsConfirmed, CanSell: sells && row.IsConfirmed,
 			Product: catalogapi.ProductToSell{Id: row.ProductID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, Kind: row.Kind,
-				LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace, CanSell: sells, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked}}
+				LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace, CanSell: sells, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID, PictureToCheck: row.PictureToCheck, Version: row.Version}}
 		out.PriceSatang = price[0].Total
 		return nil
 	})

@@ -56,6 +56,16 @@ func Refused(err error) error {
 // Nobody can open it from then on, and Compare removes the file when its time is over.
 func Drop(ctx context.Context, tx *db.Tx, id int64) error { return filesdb.New(tx).DropFile(ctx, id) }
 
+// NotUsed is what refer of Add gives for the picture of a product when it saved nothing, because another one came first. Has is
+// that one, 0 for none.
+type NotUsed struct {
+	Why error // what the caller of Add hears
+	Has int64
+}
+
+func (n NotUsed) Error() string { return n.Why.Error() }
+func (n NotUsed) Unwrap() error { return n.Why }
+
 // Count is how many files somebody added in the last 24 hours, and how long until the first of them is a day old.
 type Count struct {
 	Files int64

@@ -38,7 +38,7 @@ func (s *Service) toReceive(ctx context.Context, who db.Actor, typed string) (ou
 		}
 		slices.SortFunc(units, func(a, b Unit) int { return cmp.Or(cmp.Compare(a.Factor, b.Factor), cmp.Compare(a.ID, b.ID)) })
 		for _, p := range names {
-			one := catalogapi.ProductToReceive{Id: p.ID, TradeName: p.TradeName, StrengthText: p.StrengthText, Units: []catalogapi.GoodsReceiptUnit{}}
+			one := catalogapi.ProductToReceive{Id: p.ID, Version: p.Version, TradeName: p.TradeName, StrengthText: p.StrengthText, Units: []catalogapi.GoodsReceiptUnit{}}
 			for _, u := range units {
 				if u.Product == p.ID && !u.IsRetired {
 					one.Units = append(one.Units, catalogapi.GoodsReceiptUnit{UnitId: u.ID, UnitName: u.Name, UnitFactor: u.Factor, BaseUnit: u.Base})

@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Notice } from '@/ui/notice'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
+import { rowOf } from './central-copy'
 import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
@@ -26,6 +27,8 @@ type ProductDialogProps = {
   row: ProductToSell
   /** The list says it now, and not only when this was opened. */
   isCurrent: boolean
+  /** When the list that has row was loaded. Not there: row is only from when this was opened. */
+  rowAt?: number
   mayEdit: boolean
   /** May say that the kind, the legal class and the ingredients are right. The server also asks for mayEdit. */
   mayClassify: boolean
@@ -46,11 +49,11 @@ type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice = false, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: [...getGetProductQueryKey(row.id), 'dialog'],
-    queryFn: ({ signal }) => loadProduct(row.id, AbortSignal.any([signal, inTime()])),
+  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
+    queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
+    queryFn: ({ signal }) => loadProduct(listed.id, AbortSignal.any([signal, inTime()])),
     enabled: mayEdit, // the server gives the rest only to them
     retry: false,
     networkMode: 'always',
@@ -71,6 +74,9 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   const keepFocus = useFocusKept(said)
   const isGone = useRef(false)
   useEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
+
+  // Without the right there is only the list, and what was loaded before that may be newer. Another picture has the same version.
+  const row = data && (data.version > listed.version || (data.version === listed.version && dataUpdatedAt > rowAt)) ? rowOf(data) : listed
 
   const isReader = !mayEdit || problemOf(error).code === 'forbidden'
   const product = isReader ? undefined : data
@@ -210,10 +216,10 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   const notConfirmed = !isWaiting && isKnown && !product.checkedAt && whyNotConfirmed(product)
   const unitAsk = asking && isUnitAsk(asking) ? asking : undefined
   const loading = 'กำลังโหลดค่าตอนนี้…'
-  // Without the right there is only the list. What was loaded before that may be newer than a row that is not in it.
-  const lastSeen = product ?? (isCurrent ? row : data ?? row)
-  const pictureId = lastSeen.pictureId ?? (product || isCurrent || data ? 0 : undefined)
-  const pictureNote = product || (isFetching && !isReader) ? undefined : data?.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง' : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
+  const pictureId = (product ?? row).pictureId ?? (isCurrent || data ? 0 : undefined)
+  const pictureNote = product || (isFetching && !isReader) ? undefined
+    : row.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง'
+    : isCurrent ? undefined : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
   const picture = (
     <ProductPicture

@@ -87,10 +87,11 @@ func (l uploadAPI) picture(c fiber.Ctx, picture io.Reader) (any, error) {
 func (l uploadAPI) sentPicture(c fiber.Ctx, picture io.Reader) (any, error) {
 	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
 	var event pgtype.UUID
-	if err != nil || event.Scan(c.Query("event")) != nil {
+	version, second := strconv.ParseInt(c.Query("version"), 10, 32)
+	if err != nil || second != nil || event.Scan(c.Query("event")) != nil {
 		return nil, errMalformed
 	}
-	return l.goods.SendPicture(c.Context(), org.CallerOf(c.Context()), l.shelf, id, event, picture)
+	return l.goods.SendPicture(c.Context(), org.CallerOf(c.Context()), l.shelf, id, event, int32(version), picture)
 }
 
 // readRest throws away what is left of a file that was refused or not needed, no more than the size of a whole one and only until the read
