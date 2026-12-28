@@ -47,7 +47,7 @@ func TestPictureThroughTheServer(t *testing.T) {
 	}
 	change := func(from *client, seen any, kind, content string) (int, string) {
 		t.Helper()
-		return f.sendAs(t, from, http.MethodPost, fmt.Sprintf("/api/products/1/picture/change?replaces=%v", seen), kind, content)
+		return f.sendAs(t, from, http.MethodPost, fmt.Sprintf("/api/products/1/picture/change?version=1&replaces=%v", seen), kind, content)
 	}
 	// seen is what the list says to an assistant, 0 for no picture.
 	seen := func() int64 {
@@ -92,6 +92,11 @@ func TestPictureThroughTheServer(t *testing.T) {
 			t.Errorf("PRD-01/S52 PRD-01/S50 %s: %d %s", name, status, text)
 		}
 	}
+	for _, version := range []string{"", "&version=", "&version=x", "&version=4294967297"} {
+		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, "/api/products/1/picture/change?replaces=0"+version, "image/png", small); status != http.StatusBadRequest {
+			t.Errorf("PRD-01/S62 with %q: %d %s", version, status, text)
+		}
+	}
 	if n := count(t, f.db.Owner, "select (select count(*) from platform.file_object) + (select count(*) from platform.file_claim)"); n != 0 {
 		t.Errorf("PRD-01/S52 %d files were kept", n)
 	}
@@ -106,12 +111,16 @@ func TestPictureThroughTheServer(t *testing.T) {
 	exact := flat(t, 1600, 1600)
 	var last int64
 	for _, content := range []string{small[:head] + string(chunk) + small[head:], exact} {
-		if status, text := change(f.as(boss), last, "image/png", content); status != http.StatusNoContent {
-			t.Fatalf("PRD-01/S48 %d %s", status, text)
+		status, answer := change(f.as(boss), last, "image/png", content)
+		if status != http.StatusOK {
+			t.Fatalf("PRD-01/S48 %d %s", status, answer)
 		}
 		before := last
 		if last = seen(); last == before {
 			t.Error("PRD-01/S48 it is still the picture", last)
+		}
+		if want := fmt.Sprintf(`{"pictureId":%d,"pictureToCheck":false}`, last); strings.TrimSpace(answer) != want {
+			t.Errorf("PRD-01/S62 the answer is %s, want %s", answer, want)
 		}
 		for _, from := range []*client{f.as(boss), f.as(helper), in(2, 4)} {
 			if status, _, got := f.ask(t, from, http.MethodGet, files.ProductPicture, last); status != http.StatusOK || strings.Contains(string(got), place) || !strings.HasPrefix(string(got), small[:8]) {
@@ -162,6 +171,9 @@ func TestPictureThroughTheServer(t *testing.T) {
 		t.Errorf("PRD-01/S48 taken away: %d %s", status, text)
 	}
 	says(`"pictureId":null,"pictureToCheck":false`)
+	if status, text := change(f.as(boss), 0, "image/png", small); status != http.StatusOK || !strings.Contains(text, `"pictureToCheck":true`) {
+		t.Errorf("PRD-01/S62 from a page of before the product was renamed: %d %s", status, text)
+	}
 }
 
 // A bill of a till that had no network comes in after somebody changed the picture of what it sold.
@@ -203,7 +215,7 @@ func TestPictureAfterASale(t *testing.T) {
 			t.Fatal("this proves nothing:", before)
 		}
 	}
-	const change = "/api/products/1/picture/change?replaces="
+	const change = "/api/products/1/picture/change?version=1&replaces="
 	for i, step := range []struct{ what, path, kind, body string }{ // the product was renamed before the sale, or keep does nothing
 		{"put there", change + "0", "image/png", flat(t, 20, 20)},
 		{"changed", change + "1", "image/png", flat(t, 30, 20)},
@@ -213,7 +225,7 @@ func TestPictureAfterASale(t *testing.T) {
 		if err := dbtest.Exec(t, f.db.Owner, "update catalog.product set picture_to_check = picture_file_id is not null"); err != nil {
 			t.Fatal(err)
 		}
-		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, step.path, step.kind, step.body); status != http.StatusNoContent {
+		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, step.path, step.kind, step.body); status != http.StatusNoContent && status != http.StatusOK {
 			t.Fatal(step.what, status, text)
 		}
 		if got := reasons(i + 2); got != before {

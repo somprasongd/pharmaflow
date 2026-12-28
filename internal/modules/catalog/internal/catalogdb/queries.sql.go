@@ -1526,19 +1526,20 @@ func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
 }
 
 const savePicture = `-- name: SavePicture :exec
-update catalog.product p set picture_file_id = nullif($1::bigint, 0), picture_to_check = false
-where p.id = $2
+update catalog.product p set picture_file_id = nullif($1::bigint, 0), picture_to_check = $2::boolean
+where p.id = $3
 `
 
 type SavePictureParams struct {
-	File int64
-	ID   int64
+	File    int64
+	ToCheck bool
+	ID      int64
 }
 
-// 0: none. Whoever saves it has seen what the product is called now. The version stays, so a form that is open can still be saved. So does
+// 0: none. to_check: who saves it has not seen what the product is called now. The version stays, so a form that is open can still be saved. So does
 // updated_at: PricedUnits takes it for a change of what was sold, and a bill that comes in late would lose its reasons. The audit log says who and when.
 func (q *Queries) SavePicture(ctx context.Context, arg SavePictureParams) error {
-	_, err := q.db.Exec(ctx, savePicture, arg.File, arg.ID)
+	_, err := q.db.Exec(ctx, savePicture, arg.File, arg.ToCheck, arg.ID)
 	return err
 }
 

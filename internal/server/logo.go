@@ -33,7 +33,8 @@ func (l uploadAPI) Register(r fiber.Router) {
 	r.Post("/api/products/:id/picture/change", func(c fiber.Ctx) error { return l.receive(c, l.picture) })
 }
 
-func (l uploadAPI) receive(c fiber.Ctx, take func(c fiber.Ctx, file io.Reader) error) error {
+// receive answers with what take says, or with no content when that is nil.
+func (l uploadAPI) receive(c fiber.Ctx, take func(c fiber.Ctx, file io.Reader) (answer any, err error)) error {
 	if err := c.RequestCtx().SetReadDeadline(time.Now().Add(l.limit)); err != nil {
 		return err
 	}
@@ -41,40 +42,44 @@ func (l uploadAPI) receive(c fiber.Ctx, take func(c fiber.Ctx, file io.Reader) e
 	if body := c.Request().BodyStream(); body != nil {
 		file = arriving{body}
 	}
-	err := take(c, file)
+	answer, err := take(c, file)
 	if err != nil {
 		readRest(c)
 		return err
 	}
+	if answer != nil {
+		return c.JSON(answer)
+	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (l uploadAPI) logo(c fiber.Ctx, picture io.Reader) error {
+func (l uploadAPI) logo(c fiber.Ctx, picture io.Reader) (any, error) {
 	seen, err := strconv.ParseInt(c.Query("replaces"), 10, 64)
 	if err != nil {
-		return errMalformed
+		return nil, errMalformed
 	}
-	return l.staff.ChangeLogo(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, seen, picture)
+	return nil, l.staff.ChangeLogo(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, seen, picture)
 }
 
-func (l uploadAPI) letter(c fiber.Ctx, file io.Reader) error {
+func (l uploadAPI) letter(c fiber.Ctx, file io.Reader) (any, error) {
 	to := org.Attachment{Reason: c.Query("reason")}
 	var err, second error
 	to.Answer, err = strconv.ParseInt(c.Query("answer"), 10, 64)
 	to.After, second = strconv.ParseInt(c.Query("after"), 10, 64)
 	if err != nil || second != nil {
-		return errMalformed
+		return nil, errMalformed
 	}
-	return l.staff.AttachToAnswer(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, to, file)
+	return nil, l.staff.AttachToAnswer(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, to, file)
 }
 
-func (l uploadAPI) picture(c fiber.Ctx, picture io.Reader) error {
+func (l uploadAPI) picture(c fiber.Ctx, picture io.Reader) (any, error) {
 	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
 	seen, second := strconv.ParseInt(c.Query("replaces"), 10, 64)
-	if err != nil || second != nil {
-		return errMalformed
+	version, third := strconv.ParseInt(c.Query("version"), 10, 32)
+	if err != nil || second != nil || third != nil {
+		return nil, errMalformed
 	}
-	return l.goods.ChangePicture(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, id, seen, picture)
+	return l.goods.ChangePicture(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, id, seen, int32(version), picture)
 }
 
 // readRest throws away what is left of a refused file, no more than the size of a whole one and only until the read

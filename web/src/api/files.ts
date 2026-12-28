@@ -27,6 +27,7 @@ import type {
   AttachToUnconfirmedParams,
   ChangeProductPictureParams,
   ChangeShopLogoParams,
+  PictureSaved,
   ProblemResponse,
   SendBillParams,
   SentBill
@@ -459,17 +460,17 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
 
 
 
-export type changeProductPictureResponse204 = {
-  data: void
-  status: 204
+export type changeProductPictureResponse200 = {
+  data: PictureSaved
+  status: 200
 }
 
 export type changeProductPictureResponseDefault = {
   data: ProblemResponse
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type changeProductPictureResponseSuccess = (changeProductPictureResponse204) & {
+export type changeProductPictureResponseSuccess = (changeProductPictureResponse200) & {
   headers: Headers;
 };
 export type changeProductPictureResponseError = (changeProductPictureResponseDefault) & {
@@ -514,7 +515,7 @@ export const changeProductPicture = async (id: number,
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: changeProductPictureResponse['data'] = body ? JSON.parse(body) : undefined
+  const data: changeProductPictureResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as changeProductPictureResponse
 }
 

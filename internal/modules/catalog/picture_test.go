@@ -47,8 +47,20 @@ func madeUp(t *testing.T, width int) io.Reader {
 
 func (p pictures) put(t *testing.T, who db.Actor, id, seen int64, width int) string {
 	t.Helper()
-	return said(p.ChangePicture(context.WithoutCancel(t.Context()), who, p.shelf, id, seen, madeUp(t, width)))
+	var version int32 // as the page shows it
+	if err := p.owner.QueryRow(context.WithoutCancel(t.Context()), "select version from catalog.product where id = $1", id).Scan(&version); err != nil {
+		t.Error(err)
+	}
+	_, err := p.send(t, who, id, seen, version, madeUp(t, width))
+	return said(err)
 }
+
+func (p pictures) send(t *testing.T, who db.Actor, id, seen int64, version int32, picture io.Reader) (SavedPicture, error) {
+	t.Helper()
+	return p.ChangePicture(context.WithoutCancel(t.Context()), who, p.shelf, id, seen, version, picture)
+}
+
+func second(_ SavedPicture, err error) error { return err }
 
 // now is the picture in the details, 0 for none, and whether somebody has to look at it.
 func (p pictures) now(t *testing.T, id int64) (int64, bool) {
@@ -152,7 +164,7 @@ func TestPictureOfAnotherGroup(t *testing.T) {
 			return do(ctx, tx)
 		})
 	}
-	if err := bug(func(ctx context.Context, tx *db.Tx) error { return savePicture(ctx, tx, mine, 0, other) }); db.Violated(err) != "product_picture_of_group" {
+	if err := bug(func(ctx context.Context, tx *db.Tx) error { return savePicture(ctx, tx, mine, 0, other, false) }); db.Violated(err) != "product_picture_of_group" {
 		t.Error("PRD-01/S49 the product has a picture of another group:", err)
 	}
 	keep := func(who db.Actor, kind files.Kind) int64 {
@@ -216,14 +228,14 @@ func TestTwoChangeThePicture(t *testing.T) {
 			t.Error(got)
 		}
 	}, madeUp(t, 6)}
-	if got := said(p.ChangePicture(t.Context(), owner, p.shelf, id, seen, late)); got != "picture_changed" || rows(t, p.owner, kept+" where deleted_at is null") != "1" {
+	if got := said(second(p.send(t, owner, id, seen, 1, late))); got != "picture_changed" || rows(t, p.owner, kept+" where deleted_at is null") != "1" {
 		t.Errorf("PRD-01/S51 the picture of the first is gone: %s", got)
 	}
 	seen, _ = p.now(t, id)
 	late = &slowly{func() {
 		exec(t, p.owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-products', false)")
 	}, madeUp(t, 7)}
-	if got := said(p.ChangePicture(t.Context(), owner, p.shelf, id, seen, late)); got != "forbidden" {
+	if got := said(second(p.send(t, owner, id, seen, 1, late))); got != "forbidden" {
 		t.Errorf("PRD-01/S50 the right was taken while the picture came in: %s", got)
 	}
 	if a, b := said(p.removePicture(t.Context(), owner, id, seen)), said(p.keepPicture(t.Context(), owner, id, seen, 1)); a != "forbidden" || b != "forbidden" {
@@ -334,6 +346,61 @@ func TestPictureFromBeforeAChange(t *testing.T) {
 	}
 }
 
+// Whoever sends a picture may not know that the product has another strength by now.
+func TestPictureFromAnOldPage(t *testing.T) {
+	p := withPictures(t)
+	id := add(t, p.Service, owner, false, drug())
+	strength := 1
+	stronger := func() {
+		strength++
+		if got := change(t, p.Service, owner, id, false, func(d *details) { d.StrengthText = ptr(fmt.Sprintf("%d mg", strength)) }); got != "<nil>" {
+			t.Error(got)
+		}
+	}
+	version := func() int32 { return read(t, p.Service, owner, id).version }
+	seen := int64(0)
+	for i, one := range []struct {
+		what          string
+		before, while func()
+		newer         int32
+		look          bool
+	}{
+		{"the first one, changed while it came in", nil, stronger, 0, true},
+		{"on a page of before, with the warning there already", stronger, nil, 0, true},
+		{"changed while it came in", nil, stronger, 0, true},
+		{"on the page of now", nil, nil, 0, false},
+		{"on a page of before", stronger, nil, 0, true},
+		{"of a version that is not there yet", nil, nil, 1, true},
+		{"on the page of now, with the warning there", nil, nil, 0, false},
+	} {
+		page := version() + one.newer
+		if one.before != nil {
+			one.before()
+		}
+		saved, err := p.send(t, owner, id, seen, page, &slowly{one.while, madeUp(t, i+1)})
+		picture, look := p.now(t, id)
+		if err != nil || picture == seen || look != one.look || saved != (SavedPicture{picture, one.look}) {
+			t.Fatalf("PRD-01/S62 %s: %v, says %+v, has picture %d in place of %d, to look at: %v", one.what, err, saved, picture, seen, look)
+		}
+		if _, err := p.send(t, owner, id, seen, page, madeUp(t, 90)); said(err) != "picture_changed" {
+			t.Errorf("PRD-01/S62 %s, sent again: %v", one.what, err)
+		}
+		seen = picture
+		if one.what != "changed while it came in" {
+			continue // the next one begins with the warning
+		}
+		if got := said(p.keepPicture(t.Context(), owner, id, seen, page)); got != "changed" {
+			t.Errorf("PRD-01/S62 kept by who saw what it was before: %s", got)
+		}
+		if got := said(p.keepPicture(t.Context(), owner, id, seen, version())); got != "<nil>" {
+			t.Errorf("PRD-01/S62 kept by who sees it now: %s", got)
+		}
+		if _, look := p.now(t, id); look {
+			t.Error("PRD-01/S62 the warning stays")
+		}
+	}
+}
+
 func TestTooManyPictures(t *testing.T) {
 	p := withPictures(t)
 	id := add(t, p.Service, owner, false, bare(nil))
@@ -351,7 +418,7 @@ func TestTooManyPictures(t *testing.T) {
 	}
 	seen, _ = p.now(t, id)
 	before := rows(t, p.owner, kept)
-	err := p.ChangePicture(t.Context(), branch, p.shelf, id, seen, madeUp(t, 3))
+	_, err := p.send(t, branch, id, seen, 1, madeUp(t, 3))
 	if why, ok := errors.AsType[*problem.Problem](err); !ok || why.Code != "too_many_pictures" || why.Wait > time.Hour || why.Wait < 55*time.Minute || rows(t, p.owner, kept) != before {
 		t.Errorf("PRD-01/S59 one more: %+v", err)
 	}
