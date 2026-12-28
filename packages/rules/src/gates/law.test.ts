@@ -62,6 +62,8 @@ test('POS-07/S3 POS-07/S7 a product that is said to be no drug and has tramadol 
   expect(sold({ product, its: known('complete', tramadol), sells: true }).left).toBe(unbuilt)
   expect(sold({ product, its: known('complete', warfarin) }).left).toBe('24')
   expect(sold({ product, its: known('unknown') }).says).toBe('')
+  // Of what else has no rules yet it is only told, as of every supplement.
+  for (const its of [known('complete', tramadol), known('complete', warfarin)]) expect(sold({ product, its, sells: true }).findings.filter((f) => [6, 7, 8].includes(f.gate!) && f.by)).toEqual([])
   // The set to sell with says that there is nothing in it, and the data of drugs name it.
   expect(sold({ product: { hasIngredient: false }, its: known('complete', tramadol) }).left).toBe('25 tramadol_not_ready')
 })

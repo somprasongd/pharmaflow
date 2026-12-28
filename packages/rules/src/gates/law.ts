@@ -30,7 +30,8 @@ export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     ...perLine(25, bill.lines.map((line) => {
       const { hasTramadol, isAllKnown } = regulatedIn(line, facts)
       if (hasTramadol) return sellsTramadol === true ? [] : [say('blocked', sellsTramadol === false ? 'tramadol_not_sold' : 'tramadol_not_ready', 'nobody')]
-      // Tramadol is always a dangerous or a specially controlled drug. A pharmacist sees this before the PIN for gate 4, or sells it.
+      // Neither is ever in a general drug: tramadol by docs/design/04-legal.md section 6, and every product with warfarin in the central data is a
+      // dangerous drug, which gates_test.go of the server looks at. A pharmacist sees this before the PIN for gate 4, or sells it.
       return !isAllKnown && mayBeControlled(line.product) ? [say('warning', 'tramadol_unknown', 'seller')] : []
     })),
   ]

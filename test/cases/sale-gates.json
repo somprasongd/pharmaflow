@@ -75,7 +75,10 @@
     "ยาอันตรายรู้ตัวยาไม่ครบสมมติ": { "kind": "drug", "class": "dangerous", "known": "partial", "has": [1] },
     "ยาอันตรายไม่อยู่ในชุดตัวยาสมมติ": { "kind": "drug", "class": "dangerous", "known": "not_here" },
     "ยาควบคุมพิเศษไม่รู้ตัวยาสมมติ": { "kind": "drug", "class": "special", "known": "unknown" },
-    "ยารอเภสัชกรไม่รู้ตัวยาสมมติ": { "kind": "drug", "class": "general", "waits": true, "known": "unknown" }
+    "ยารอเภสัชกรไม่รู้ตัวยาสมมติ": { "kind": "drug", "class": "general", "waits": true, "known": "unknown" },
+    "อาหารเสริมมีทรามาดอลสมมติ": { "kind": "supplement", "class": null, "has": [752] },
+    "อาหารเสริมมีวาร์ฟารินสมมติ": { "kind": "supplement", "class": null, "has": [788] },
+    "ของใช้มีทรามาดอลสมมติ": { "kind": "household", "class": null, "ingredient": true, "has": [752] }
   },
   "bills": [
     { "name": "POS-02/S26 ไม่มียา ไม่ติดด่านใด", "lines": [{ "product": "สบู่สมมติ", "quantity": 2 }], "seller": "ผู้ช่วยสมมติ", "onDuty": [], "want": ["nothing found"] },
@@ -174,6 +177,10 @@
     { "name": "POS-07/S5 ยาทั่วไปที่ยังรอเภสัชกร ประเภทไม่แน่ชัด", "lines": [{ "product": "ยารอเภสัชกรไม่รู้ตัวยาสมมติ", "quantity": 1 }], "want": ["2 blocked waits_for_pharmacist, line 1, by pharmacist", "6 unknown ingredients_unknown, line 1", "25 warning tramadol_unknown, line 1, by seller", "not built 6-8, 26"] },
     { "name": "POS-07/S6 ร้านไม่ขายทรามาดอล ยาทั่วไปที่ไม่รู้ตัวยาและยาอันตรายที่รู้ครบไม่ติดด่านทรามาดอล", "lines": [{ "product": "ยาไม่รู้ตัวยาสมมติ", "quantity": 1 }, { "product": "ยาอันตรายสมมติ", "quantity": 1 }], "sellsTramadol": false, "want": ["6 unknown ingredients_unknown, line 1", "not built 6-8, 26"] },
     { "name": "POS-07/S6 ของที่ไม่ใช่ยา ไม่มีอะไรเพิ่ม", "lines": [{ "product": "สบู่สมมติ", "quantity": 1 }, { "product": "สบู่มีตัวยาสมมติ", "quantity": 1 }], "sellsTramadol": false, "want": ["not built 6-8, only told"] },
-    { "name": "POS-07/S7 วาร์ฟารินติดด่าน 24 ยาอื่นไม่ติด", "lines": [{ "product": "ยาอันตรายมีวาร์ฟารินสมมติ", "quantity": 1 }, { "product": "ยาอันตรายสมมติ", "quantity": 1 }], "approved": [{ "by": "เภสัชกรสมมติ", "gates": [4, 5, 6, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27], "reason": "เหตุผลสมมติ" }], "want": ["not built 6-8, 24, 26"], "left": ["not built 6-8, 24, 26"] }
+    { "name": "POS-07/S7 วาร์ฟารินติดด่าน 24 ยาอื่นไม่ติด", "lines": [{ "product": "ยาอันตรายมีวาร์ฟารินสมมติ", "quantity": 1 }, { "product": "ยาอันตรายสมมติ", "quantity": 1 }], "approved": [{ "by": "เภสัชกรสมมติ", "gates": [4, 5, 6, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27], "reason": "เหตุผลสมมติ" }], "want": ["not built 6-8, 24, 26"], "left": ["not built 6-8, 24, 26"] },
+    { "name": "POS-07/S3 POS-07/S10 อาหารเสริมและของใช้ที่มีทรามาดอล ไม่มียาในบิล", "lines": [{ "product": "อาหารเสริมมีทรามาดอลสมมติ", "quantity": 1 }, { "product": "ของใช้มีทรามาดอลสมมติ", "quantity": 1 }], "want": ["8 warning duplicate_in_bill, line 1 2, ingredient 752", "25 blocked tramadol_not_ready, line 1 2, by nobody", "not built 6-8, only told"] },
+    { "name": "POS-07/S3 POS-07/S10 อาหารเสริมที่มีทรามาดอล ขายคู่กับยา", "lines": [{ "product": "อาหารเสริมมีทรามาดอลสมมติ", "quantity": 1 }, { "product": "ยาอันตรายสมมติ", "quantity": 1 }], "want": ["25 blocked tramadol_not_ready, line 1, by nobody", "not built 6-8, 26"] },
+    { "name": "POS-07/S4 POS-07/S10 อาหารเสริมที่มีทรามาดอล ร้านเปิดขาย", "lines": [{ "product": "อาหารเสริมมีทรามาดอลสมมติ", "quantity": 1 }], "sellsTramadol": true, "want": ["not built 16-23, 27", "not built 6-8, only told"] },
+    { "name": "POS-07/S7 POS-07/S10 อาหารเสริมที่มีวาร์ฟาริน ไม่มียาในบิล", "lines": [{ "product": "อาหารเสริมมีวาร์ฟารินสมมติ", "quantity": 1 }], "want": ["not built 24", "not built 6-8, only told"] }
   ]
 }

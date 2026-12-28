@@ -22,11 +22,11 @@ const notBuilt: [gates: number[], about: (line: SaleLine, facts: SaleFacts) => b
 const one = (gate: number, lines: number[], by: 'nobody' | null = 'nobody') => ({ gate, ...say('unknown', 'not_built', by), lines })
 
 export function notBuiltGates(bill: SaleBill, facts: SaleFacts): Finding[] {
-  // Without a drug it is only told, or nobody could buy calcium until these gates are there.
-  const by = bill.lines.some((l) => isDrugOrHerbal(l.product) || ofTramadol(l, facts) || ofWarfarin(l, facts)) ? 'nobody' : null
+  // Without a drug it is only told, or nobody could buy calcium until these gates are there. Tramadol and warfarin stop whatever they are in.
+  const by = bill.lines.some((l) => isDrugOrHerbal(l.product)) ? 'nobody' : null
   const ofLines = notBuilt.flatMap(([gates, about]) => {
     const lines = bill.lines.flatMap((line, i) => (about(line, facts) ? [i] : []))
-    return lines.length ? gates.map((gate) => one(gate, lines, by)) : []
+    return lines.length ? gates.map((gate) => one(gate, lines, about === ofTramadol || about === ofWarfarin ? 'nobody' : by)) : []
   })
   return facts.isOnCredit === false ? ofLines : [...ofLines, one(13, [])]
 }

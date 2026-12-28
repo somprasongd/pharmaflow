@@ -8,7 +8,7 @@ import { byLaw, cartOf, lot, productName, shopWith, staffName, thing } from '@/s
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { itemsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
-import { reasons, wordsOf } from './gate-words'
+import { reasons, topics as names, wordsOf } from './gate-words'
 
 // Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
@@ -70,11 +70,14 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   expect([...new Set([...quoted.filter((word) => !others.includes(word)), 'normal_unknown', 'over_ceiling'])].toSorted()).toEqual(Object.keys(reasons).toSorted())
 })
 test('POS-02/S53 every gate without rules has a name', async () => {
-  const around = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'special' })], isOnCredit: undefined })
+  // With tramadol and warfarin in it, so that every gate without rules is there.
+  const both = [752, 788].map((id) => byLaw!.drugs!.ingredient(id)!)
+  const around = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'special', hasIngredient: true })], isOnCredit: undefined, sellsTramadol: true, drugs: { ...byLaw!.drugs!, inProduct: () => ({ known: 'complete', ingredients: both, isConfirmed: true }) } })
   const result = checkCart(cartOf(around, [[5, 1]]), around)
+  expect(result.checked.findings.filter((f) => f.because === 'not_built').map((f) => f.gate)).toEqual(Object.keys(names).map(Number))
   await open(result)
-  const names = under('ตรวจไม่ได้').match(/เรื่องที่ตรวจไม่ได้: .*?ทางไปต่อ/g)!.join(' · ').split(' · ')
-  expect([names.length, text()?.includes('ด่าน ')]).toEqual([result.checked.findings.filter((f) => f.because === 'not_built').length, false])
+  const said = under('ตรวจไม่ได้').match(/เรื่องที่ตรวจไม่ได้: .*?ทางไปต่อ/g)!.join(' · ').split(' · ')
+  expect([said.length, text()?.includes('ด่าน ')]).toEqual([result.checked.findings.filter((f) => f.because === 'not_built').length, false])
 })
 test('POS-07/S9 a specially controlled drug and tramadol say what to do, and that nobody can skip them', async () => {
   for (const [sellsTramadol, words] of [[undefined, 'เครื่องนี้ยังขายยาที่มีทรามาดอลไม่ได้'], [false, 'ร้านนี้ตั้งไว้ว่าไม่ขายทรามาดอล']] as const) {

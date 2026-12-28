@@ -94,10 +94,11 @@ function casesOf(raw: unknown) {
 /** The words of the file. */
 function said({ outcome, findings }: CheckedSale): string[] {
   const told = findings.filter((f) => f.because !== 'not_built').map((f) => `${f.gate} ${f.outcome} ${f.because}${f.lines.length ? `, line ${f.lines.map((l) => l + 1).join(' ')}` : ''}${f.by ? `, by ${f.by}` : ''}${(f.gaps ?? []).map((g) => `, ${g.topic} ${g.why}`).join('')}${f.ingredient ? `, ingredient ${f.ingredient.id}` : ''}`)
-  const runs: number[][] = []
-  for (const { gate } of findings.filter((f) => f.because === 'not_built')) if (runs.at(-1)?.at(-1) === gate! - 1) runs.at(-1)!.push(gate!); else runs.push([gate!])
-  const isTold = findings.some((f) => f.because === 'not_built' && !f.by)
-  if (runs.length) told.push(`not built ${runs.map((r) => (r.length > 1 ? `${r[0]}-${r.at(-1)}` : r[0])).join(', ')}${isTold ? ', only told' : ''}`)
+  for (const isTold of [false, true]) {
+    const runs: number[][] = []
+    for (const { gate } of findings.filter((f) => f.because === 'not_built' && !f.by === isTold)) if (runs.at(-1)?.at(-1) === gate! - 1) runs.at(-1)!.push(gate!); else runs.push([gate!])
+    if (runs.length) told.push(`not built ${runs.map((r) => (r.length > 1 ? `${r[0]}-${r.at(-1)}` : r[0])).join(', ')}${isTold ? ', only told' : ''}`)
+  }
   return outcome === 'nothing_found' ? ['nothing found', ...told] : told
 }
 
@@ -560,6 +561,14 @@ test('POS-02/S100 what the law asks for and what has no rules stops as before, w
   expect(gates({ onDuty: [] })).toEqual([3, 4, 5, ...unbuilt])
   expect(gates({}, { kind: null, legalClass: null })).toEqual([2, ...unbuilt])
   expect(whatStops(its, facts, []).map((f) => f.gate)).toContain(4)
+})
+
+test('POS-07/S4 POS-07/S7 a gate of tramadol or warfarin is about its own line', () => {
+  const linesOf = ({ bill, facts }: Pick<(typeof cases)[number], 'bill' | 'facts'>, gate: number) => checkSale(bill, facts).findings.filter((f) => f.gate === gate && f.because === 'not_built').map((f) => f.lines)
+  const { bill, facts } = theCase('S7 วาร์ฟารินติดด่าน 24')
+  expect([linesOf({ bill, facts }, 24), linesOf({ bill: { ...bill, lines: bill.lines.toReversed() }, facts }, 24)]).toEqual([[[0]], [[1]]])
+  const mixed = theCase('ที่มีทรามาดอล ขายคู่กับยา')
+  for (const gate of [16, 23, 27]) expect(linesOf({ bill: mixed.bill, facts: { ...mixed.facts, sellsTramadol: true } }, gate)).toEqual([[0]])
 })
 
 test('POS-05/S4 a name of nothing but spaces is none, and a missing one never stops', () => {
