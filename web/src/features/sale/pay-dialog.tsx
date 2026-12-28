@@ -74,8 +74,8 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
     const isWrong = !!last && (left < 0 || !satangOf(last.amount))
     const isInstead = isWrong || (!!last && (!cash || part >= cash.cashSatang))
     if (!isInstead && typed.length === mostPayments) return
-    const rest = isInstead ? typed.slice(0, -1) : typed
-    const before = readPaid(bill, rest, null)
+    const stay = isInstead ? typed.slice(0, -1) : typed
+    const before = readPaid(bill, stay, null)
     const isAllCash = part > 0 && part >= (before.cash?.cashSatang ?? 0)
     const missing = before.left - (isAllCash ? 0 : part)
     const amount = isInstead && !isWrong ? last!.amount : (last && isAllCash) || missing <= 0 ? '' : bahtOf(missing)
@@ -84,7 +84,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
     wait()
     flushSync(() => {
       if (!last && isAllCash) setGiven(null)
-      type([...rest, { key, channel, amount, reference: isInstead && last!.channel === channel ? last!.reference : '' }])
+      type([...stay, { key, channel, amount, reference: isInstead && last!.channel === channel ? last!.reference : '' }])
     })
     inputOf(key)?.focus()
   }
@@ -92,9 +92,10 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
   function remove(key: number) {
     if (!isRested()) return
     wait()
-    const rest = typed.filter((each) => each.key !== key)
-    flushSync(() => type(rest))
-    ;(toCash() ?? inputOf(rest.at(-1)?.key))?.focus()
+    const stay = typed.filter((each) => each.key !== key)
+    flushSync(() => type(stay))
+    const next = toCash() ?? inputOf(stay.at(-1)?.key)
+    next?.focus()
   }
   function onKeyDown({ nativeEvent }: KeyboardEvent) {
     const isPerson = isOfPerson(nativeEvent)
