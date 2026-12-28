@@ -152,8 +152,10 @@ export function shiftStore({ db, inOne, watch }: Store) {
 export function watchShift(opened: ReturnType<typeof openStore>, tell: (its: ShiftSeen) => void) {
   const store = shiftStore(opened)
   let last = 0
-  return store.watch(() => {
+  const stop = store.watch(() => {
     const its = ++last
     void store.now().then((now) => { if (its === last && !(now.is === 'failed' && now.because !== 'storage')) tell(now.is === 'failed' ? { is: 'unread' } : now) })
   })
+  // What is still being read when it stops is told to nobody.
+  return () => { last++; stop() }
 }
