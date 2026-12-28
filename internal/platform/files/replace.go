@@ -44,7 +44,7 @@ func begins(from io.Reader, refusal error, fits func(start []byte) bool) (io.Rea
 
 // Refused is why Picture, Letter or Add does not accept the content, or nil for any other error. Its text is for people.
 func Refused(err error) error {
-	for _, why := range []error{ErrPicture, ErrLetter, ErrSize, ErrPixels, ErrType, ErrBroken, ErrMoving} {
+	for _, why := range []error{ErrPicture, ErrLetter, ErrSize, ErrProductSize, ErrProductSide, ErrPixels, ErrType, ErrBroken, ErrMoving} {
 		if errors.Is(err, why) {
 			return why
 		}
@@ -52,7 +52,7 @@ func Refused(err error) error {
 	return nil
 }
 
-// Drop lets a logo of this shop go, after the row that referred to it has another one or none, in the same transaction.
+// Drop lets a logo of this shop, or the picture of a product of its group, go, after the row that referred to it has another one or none, in the same transaction.
 // Nobody can open it from then on, and Compare removes the file when its time is over.
 func Drop(ctx context.Context, tx *db.Tx, id int64) error { return filesdb.New(tx).DropFile(ctx, id) }
 
@@ -66,4 +66,10 @@ type Count struct {
 func Added(ctx context.Context, r db.Reader, kind Kind) (mine, shop Count, err error) {
 	n, err := filesdb.New(r).FilesAdded(ctx, string(kind))
 	return Count{n.Mine, time.Duration(n.MySeconds) * time.Second}, Count{n.Shop, time.Duration(n.ShopSeconds) * time.Second}, err
+}
+
+// PicturesAdded counts the pictures of products that everybody in the group added.
+func PicturesAdded(ctx context.Context, r db.Reader) (Count, error) {
+	n, err := filesdb.New(r).PicturesAdded(ctx)
+	return Count{n.Files, time.Duration(n.Seconds) * time.Second}, err
 }

@@ -36,6 +36,7 @@ import type {
   ListPriceChangesParams,
   ListProductsParams,
   ListProductsToReceiveParams,
+  PictureSeen,
   PriceChangePage,
   Problem,
   ProblemResponse,
@@ -960,6 +961,104 @@ export const useChangeProduct = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeProductMutationOptions(options), queryClient);
+    }
+    export type removeProductPictureResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeProductPictureResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type removeProductPictureResponseSuccess = (removeProductPictureResponse204) & {
+  headers: Headers;
+};
+export type removeProductPictureResponseError = (removeProductPictureResponseDefault) & {
+  headers: Headers;
+};
+
+export type removeProductPictureResponse = (removeProductPictureResponseSuccess | removeProductPictureResponseError)
+
+export const getRemoveProductPictureUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/picture/remove`
+}
+
+/**
+ * @summary Take the picture of a product away, in every shop of the group
+ */
+export const removeProductPicture = async (id: number,
+    pictureSeen: PictureSeen, options?: RequestInit): Promise<removeProductPictureResponse> => {
+
+  const res = await fetch(getRemoveProductPictureUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pictureSeen)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: removeProductPictureResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as removeProductPictureResponse
+}
+
+
+
+
+
+export const getRemoveProductPictureMutationKey = () => ['removeProductPicture'] as const;
+
+export const getRemoveProductPictureMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeProductPicture>>, TError,RemoveProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof removeProductPicture>>, TError,RemoveProductPictureMutationVariables, TContext> => {
+
+const mutationKey = getRemoveProductPictureMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeProductPicture>>, RemoveProductPictureMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  removeProductPicture(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveProductPictureMutationResult = NonNullable<Awaited<ReturnType<typeof removeProductPicture>>>
+    export type RemoveProductPictureMutationBody = PictureSeen
+    export type RemoveProductPictureMutationError = ProblemResponse
+    export type RemoveProductPictureMutationVariables = {id: number;data: PictureSeen}
+
+    /** @summary Take the picture of a product away, in every shop of the group */
+export const useRemoveProductPicture = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeProductPicture>>, TError,RemoveProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeProductPicture>>,
+        TError,
+        RemoveProductPictureMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveProductPictureMutationOptions(options), queryClient);
     }
     export type saveProductInShopResponse204 = {
   data: void

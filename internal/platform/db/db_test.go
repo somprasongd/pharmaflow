@@ -193,6 +193,8 @@ var (
 		59: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up' from sale.sale limit 1;
 			insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, max(id), 1, 'x', 'x', 1, 1 from sale.sale;
 			insert into sale.sale_priced (shop_id, sale_id, line_id, total, discount) select 1, sale_id, id, 1, 0 from sale.sale_line order by id desc limit 1;`,
+		61: `with picture as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('f', 64), 'image/png', 1) returning id)
+			update catalog.product p set picture_file_id = picture.id from picture where p.id = (select min(id) from catalog.product);`,
 	}
 )
 

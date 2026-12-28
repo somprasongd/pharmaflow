@@ -98,3 +98,6 @@ select platform.drop_file(sqlc.arg(id)::bigint);
 -- name: FilesAdded :one
 select a.mine::bigint as mine, a.shop::bigint as shop, a.my_seconds::integer as my_seconds, a.shop_seconds::integer as shop_seconds
 from platform.files_added(sqlc.arg(kind)::text) a;
+
+-- name: PicturesAdded :one
+select a.files::bigint as files, a.seconds::integer as seconds from platform.pictures_added() a;

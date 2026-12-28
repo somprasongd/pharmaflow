@@ -9,7 +9,7 @@
 
 item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredient       shop_product  เปิดขาย ที่เก็บ จุดสั่งซื้อ
   ├─ item_unit ─ item_barcode           │      ├─ product_unit ─ product_barcode ─→ product_price  ราคา
-  └─────────── ร้านกดเลือก = คัดลอก ─────┼──→   └─ product_image                 lot ─ stock_balance ─ stock_movement
+  └─────────── ร้านกดเลือก = คัดลอก ─────┼──→   └─ file_object                   lot ─ stock_balance ─ stock_movement
                                         │                 │
              ตัวยา (ingredient) ←────────┴─────────────────┘
                  │
@@ -68,7 +68,7 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 | `catalog.product_ingredient` ✓ | เครือ | substance_name, ingredient_id (ว่าง = ไม่มีในทะเบียน), strength + unit, per_amount + unit |
 | `catalog.product_unit` ✓ | เครือ | name (ไม่ซ้ำกันในหน่วยที่ใช้อยู่ของสินค้า), factor (**แก้ไม่ได้** แก้ตัวคูณคือเลิกใช้หน่วยเดิมแล้วสร้างหน่วยใหม่แทน), is_base, replaces_id (หน่วยเดิมที่มาแทน), retired_at/by (เลิกใช้ ไม่ลบ) · ยังไม่มี: item_unit_id (ว่าง = ร้านเพิ่มเอง), หน่วยซื้อและหน่วยขายเริ่มต้น, fda_package_code |
 | `catalog.product_barcode` ✓ | เครือ | product_unit_id, barcode, gtin (เลขเดียวกันเติมศูนย์ให้ครบ 14 หลัก ฐานข้อมูลคิดเอง), item_barcode_id (ว่าง = ร้านเพิ่มเอง), in_shop (รหัสที่โปรแกรมออกให้), confirmed_by/at (**ว่าง = ยังไม่ยืนยัน ขายไม่ได้**), removed_by/at (ถอดแล้ว แถวยังอยู่) · ยังไม่มีโค้ดที่ใส่ item_barcode_id และ in_shop |
-| `catalog.shop_category`, `product_group`, `product_image` | เครือ | หมวดของร้าน กลุ่มไซซ์หรือสี และรูป |
+| `catalog.shop_category`, `product_group` | เครือ | หมวดของร้าน และกลุ่มไซซ์หรือสี · รูปอยู่ที่ช่อง `picture_file_id` ของ `product` เพราะสินค้าหนึ่งตัวมีรูปเดียว |
 | `catalog.shop_product` ✓ | สาขา | storage_place (ที่เก็บเป็นข้อความ ตู้-ชั้น เช่น A-2), reorder_point (นับเป็นหน่วยฐาน ว่าง = ไม่ได้ตั้ง ไม่ใช่ 0 · มีสาขาใดตั้งไว้ แก้ชื่อหน่วยฐานไม่ได้), suspended พร้อม suspended_reason, version · ไม่มีแถว = สาขานี้ไม่ขาย · ยังไม่มี: max_qty, ที่เก็บจากรายการตู้ (ตู้ ชั้น ลำดับ), default_supplier_id |
 | `catalog.product_price` ✓ | สาขา | product_unit_id, price_type (ปลีก สมาชิก · ส่ง 1–5 ยังไม่มี), min_qty (ราคาตามจำนวนคือปลีกที่ตั้งแต่ 2 พร้อมกันไม่เกิน 5 ขั้น), price_satang (**ว่าง = ตั้งแต่นั้นไม่มีราคานี้** ไม่ใช่ 0), is_total (3 ชิ้น 100 บาท), starts_at (ย้อนหลังไม่ได้), is_cancelled (ยกเลิกราคาที่ตั้งล่วงหน้าของเวลานั้น), created_by/at · แก้ชื่อหน่วยฐานไม่ได้ขณะที่สาขาใดในเครือมีราคาของสินค้านั้น |
 | `stock.lot` ✓ | สาขา | product_id, lot_no, mfg_date, exp_date, unit_cost (ว่าง = ไม่ทราบ) · ยังไม่มี: supplier_id, consigned (ของฝากขาย), receipt_line_id (บรรทัดที่รับเข้า ใช้ออก ขย.10/11 · ว่าง = ยอดยกมา) |

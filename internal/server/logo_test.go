@@ -19,7 +19,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 )
@@ -34,10 +37,10 @@ func withLogos(t *testing.T) *fileServer {
 
 func (f *fileServer) logosIn(folder string, limit time.Duration) {
 	at := db.New(f.db.App)
-	staff := org.New(at)
+	staff, goods := org.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, fileAPI{f.shelf, limit}, uploadAPI{staff, f.shelf, limit})
+		staff, goods, fileAPI{f.shelf, limit}, uploadAPI{staff, goods, f.shelf, limit})
 }
 
 // noise is a made-up picture that cannot be made smaller, of some 3 bytes for each point.

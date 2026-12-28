@@ -56,8 +56,8 @@ type module interface{ Register(fiber.Router) }
 func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fiber.App {
 	at := db.New(pool)
 	staff := org.New(at)
-	shelf, goods := files.NewShelf(at, store), stock.New(at)
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), catalog.New(at, drugref.New(), stock.HasMoved), report.New(at, pending...), goods, purchase.New(at, goods), sale.New(at, goods), fileAPI{shelf, sending}, uploadAPI{staff, shelf, sending})
+	shelf, goods, products := files.NewShelf(at, store), stock.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), products, report.New(at, pending...), goods, purchase.New(at, goods), sale.New(at, goods), fileAPI{shelf, sending}, uploadAPI{staff, products, shelf, sending})
 }
 
 // mostBytes is the size of a request that is not a file. JSON takes far more memory than its text, and the machine of a shop is small.
