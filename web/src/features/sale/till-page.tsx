@@ -7,7 +7,7 @@ import { saleClock, thaiDay } from '@/local/clock'
 import { newKey } from '@/local/new-key'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { isSameHere, type Here } from '@/local/origin'
-import { isSame } from '@/local/sale-data'
+import { channelsOf, isSame } from '@/local/sale-data'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
@@ -104,6 +104,8 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills'> & {
   day?: Day
   /** Of whom this device knows what they may do. Nothing is known of anybody else. */
   staff?: Staff
+  /** Whoever is here may change the settings of the shop. */
+  mayManageShop?: boolean
   /** Whether bills can get a number yet, and why not (series-pull.ts), each time that it is not the same. Without one the cart still works. */
   onNumbers?: (numbers: Numbers) => void
 }
@@ -144,7 +146,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 /** The number of a bill says which device it is of, also before there is a set to sell with. */
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
-function Till({ shopId, deviceCode, day, staff = nobody, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
+function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
   const { held, queue, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
@@ -204,7 +206,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, onNumbers, onAsk, onGon
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
-      {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
+      {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} onSeen={() => { setRefused(false); bills.see() }} focusAfter={() => place.current?.querySelector<HTMLElement>('[role=combobox]') ?? null} />}
     </div>
   )
