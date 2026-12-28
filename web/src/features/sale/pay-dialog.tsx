@@ -13,6 +13,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { PromptPayQr, useTyping } from './pay-qr'
 import { isLikeCard, likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type TypedPaid } from './pay-words'
+import { ReceiptDialog } from './receipt-dialog'
 import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
 import { afterStray } from './use-scans'
@@ -30,7 +31,7 @@ function useRested() {
   return { isRested: () => performance.now() - since.current >= rest, justChosen: () => chosen.current, wait }
 }
 
-const NotInBill = () => <Notice kind="warn" title="ยังไม่ได้ใส่สินค้าที่ยิง">ของที่ยิงขณะรับเงินไม่อยู่ในบิล กลับไปที่หน้าขายแล้วยิงใหม่</Notice>
+export const NotInBill = () => <Notice kind="warn" title="ยังไม่ได้ใส่สินค้าที่ยิง">ของที่ยิงขณะรับเงินไม่อยู่ในบิล กลับไปที่หน้าขายแล้วยิงใหม่</Notice>
 
 interface PayDialogProps {
   bill: ToPay
@@ -225,7 +226,9 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
-export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+  const [isReceipt, setReceipt] = useState(false)
+  const next = useRef<HTMLButtonElement>(null)
   const { isRested } = useRested()
   const described = useId()
   const { no, content: { total, lines } } = bill
@@ -236,8 +239,11 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onS
   function onKeyDown(event: KeyboardEvent) {
     if (event.key.length === 1 && event.key !== ' ') stray.current = event.timeStamp
     if (event.key !== 'Enter' || event.defaultPrevented) return
+    const isMeant = event.timeStamp - stray.current >= afterStray
+    // It presses the button that somebody went to.
+    if (isMeant && event.target instanceof Element && event.target.closest('[data-receipt]')) return
     event.preventDefault()
-    if (event.timeStamp - stray.current >= afterStray) go()
+    if (isMeant) go()
   }
   const go = () => { if (isRested()) onSeen() }
   return (
@@ -263,8 +269,13 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onS
           </dl>
           {(how === 'otherwise' || how === 'left' || isMore || isLess) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>
-        <DialogFooter><Button variant="action" onClick={go}>{how === 'otherwise' ? 'กลับไปที่ตะกร้า' : 'เริ่มบิลใหม่'}</Button></DialogFooter>
+        <DialogFooter>
+          <Button data-receipt variant="outline" size="lg" onClick={() => { if (isRested()) setReceipt(true) }}>ใบเสร็จ</Button>
+          <Button ref={next} variant="action" onClick={go}>{how === 'otherwise' ? 'กลับไปที่ตะกร้า' : 'เริ่มบิลใหม่'}</Button>
+        </DialogFooter>
       </DialogContent>
+      {/* Not in the one above, or its Enter would begin the next bill. */}
+      {isReceipt && <ReceiptDialog of={bill.id} staffName={staffName} focusAfter={() => next.current} onClose={() => setReceipt(false)}>{isRefused && <NotInBill />}</ReceiptDialog>}
     </Dialog>
   )
 }

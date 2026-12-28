@@ -30,4 +30,8 @@
     background: Canvas;
     color: CanvasText;
   }
+  /* On a roll, which is as long as the receipt: receipt-dialog.tsx says how long. */
+  .paper.on-roll {
+    page: receipt;
+  }
 }

@@ -45,8 +45,9 @@ export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
  *  since it is again. installation, deviceAddedAt: of the server and the device that it was sold with. Missing: those in origin.ts, while that
  *  has its epoch too, and else nobody knows. isLeft: somebody was told that it stays here, as it is of another installation, or was sent as
  *  another device before a restore. soldWith: the epoch and the serverTime of the set that it was sold with. Unlike epoch it never changes, so the
- *  server can tell what its numbers meant (BIL-01/S68). Missing: made before that was kept. isNoShift: no shift could be opened or read when it was sold (shift.ts). */
-export interface KeptBill extends Till { isSeen?: true; isNoShift?: true; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
+ *  server can tell what its numbers meant (BIL-01/S68). Missing: made before that was kept. isNoShift: no shift could be opened or read when it was sold (shift.ts).
+ *  hasReceipt: a receipt may have been printed, so the next one is a copy (receipt.ts). */
+export interface KeptBill extends Till { isSeen?: true; isNoShift?: true; hasReceipt?: true; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 type Placed = Pick<KeptBill, 'series' | 'seq'>
 /** Whoever gets another series gets a later one. */
