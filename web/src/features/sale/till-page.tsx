@@ -36,22 +36,29 @@ const wait = 5_000
 /** How often it looks whether a server that was away is back. */
 const minute = 60_000
 
+/** What is known of the time. Made above the lock, or whoever unlocks the screen without the server would have to say each time which day it is (OFF-01/S247). */
+export function ourDay() {
+  let isSure = false
+  return { clock: saleClock(), isSure: () => isSure, tell: (is: boolean) => { isSure = is } }
+}
+export type Day = ReturnType<typeof ourDay>
+
 /** The data to sell with, the numbers for bills, and what keeps a bill in the same store, as long as this is shown. isHeard: the server said the time since. isLate: it had the time to. */
-function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: Numbers) => void) {
-  const [clock] = useState(() => saleClock())
+function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (numbers: Numbers) => void) {
+  const { clock } = day
   const [held, setHeld] = useState(nothing)
   const [queue, setQueue] = useState<Queue>()
   const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
   const seller = useRef<ReturnType<typeof billStore>>(undefined)
   const asker = useRef<() => void>(undefined)
-  const [isHeard, setHeard] = useState(false)
+  const [isHeard, setHeard] = useState(day.isSure)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
   const [, look] = useReducer((n: number) => n + 1, 0)
   const tellNumbers = useEffectEvent((its: Numbers) => { setNumbers(its); onNumbers?.(its) })
   useEffect(() => {
     const opened = openStore()
-    const hear = (time: number) => { if (clock.hear(time)) setHeard(true) }
+    const hear = (time: number) => { if (clock.hear(time)) { day.tell(true); setHeard(true) } }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
     asker.current = stop.again
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
@@ -66,7 +73,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
       if (last) void last.catch(() => {}).finally(() => opened.db.close())
       else opened.db.close()
     }
-  }, [clock, shopId, deviceCode])
+  }, [clock, day, shopId, deviceCode])
   const sell = (sale: Omit<Sale, 'code'>) => seller.current!.sell({ ...sale, code: deviceCode })
   const find = (who: { shopId: number; deviceId: number }, id: string) => seller.current!.find(who, id)
   const again = useCallback(() => asker.current?.(), [])
@@ -94,6 +101,7 @@ const lostBill = 'บิลที่ขายค้างอยู่เริ�
 type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills'> & {
   /** Of whoever is signed in, as GET /api/me says both. */
   shopId: number; deviceCode: string
+  day?: Day
   /** Of whom this device knows what they may do. Nothing is known of anybody else. */
   staff?: Staff
   /** Whether bills can get a number yet, and why not (series-pull.ts), each time that it is not the same. Without one the cart still works. */
@@ -107,7 +115,8 @@ export function TillPage(props: TillPageProps) {
   const [here, setGone] = useState<{ lines: number; isUnsure: boolean }>()
   // Told as gone, so it may not come back. When the screen is locked this page goes too, and the bill stays.
   const [own] = useState(openBills)
-  const { bills = own } = props
+  const [ownDay] = useState(ourDay)
+  const { bills = own, day = ownDay } = props
   const leftOut = useSyncExternalStore(bills.watch, bills.leftOut)
   const left = leftOut && leftOutWords(leftOut)
   useEffect(() => { if (here) bills.clear() }, [here, bills])
@@ -120,7 +129,7 @@ export function TillPage(props: TillPageProps) {
         <Closable title={lostBill} onClose={() => { setGone(undefined); bills.seeGone() }}>{gone.isUnsure ? `ไม่รู้ว่าของ ${gone.lines} รายการในบิลเดิมขายแล้วหรือยัง ดูผลของการรับเงินก่อน บิลเริ่มใหม่` : `ของ ${gone.lines} รายการในบิลเดิมยังไม่ได้ขาย`} เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Closable>
       )}
       {left && <Closable title={left.title} onClose={bills.seeLeftOut}>{left.text}</Closable>}
-      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${props.deviceCode} ${round}`} {...props} bills={bills} onAsk={ask} onGone={(lines, isUnsure) => setGone({ lines, isUnsure })} /></div>
+      <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${props.deviceCode} ${round}`} {...props} bills={bills} day={day} onAsk={ask} onGone={(lines, isUnsure) => setGone({ lines, isUnsure })} /></div>
     </div>
   )
 }
@@ -135,8 +144,8 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 /** The number of a bill says which device it is of, also before there is a set to sell with. */
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
-function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, onNumbers)
+function Till({ shopId, deviceCode, day, staff = nobody, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
+  const { held, queue, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   // Only once a bill is kept, or what waits in the cart would lose its number.
@@ -192,7 +201,7 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
           : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onUnsure={lookFor} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
-            : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
+            : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} />}

@@ -10,7 +10,7 @@ import { first, longest, rest } from './bill-send'
 import { keepSendingEvents, most, sendLast, watchUnsent } from './event-send'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
-import { openStore } from './store'
+import { openStore, versions } from './store'
 import { unlockStore, type Unsent } from './unlock-store'
 
 // Every name and number is made up.
@@ -237,4 +237,60 @@ test('OFF-01/S240 OFF-01/S242 what is of another device, shop or installation is
     expect([bodies, (await page.unsent()).lost.length, (await page.rows()).some((e) => 'text' in e)]).toEqual([[], 2, false])
     stop()
   }
+})
+
+/** As the browser has it: one tab at a time, and the next one when that lets go. */
+function withLocks() {
+  const waiting: (() => void)[] = []
+  let isHeld = false
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_: string, { signal }: { signal: AbortSignal }, act: () => Promise<void>) => new Promise<void>((done) => {
+    const go = () => { if (signal.aborted) return waiting.shift()?.(); isHeld = true; void act().then(() => { isHeld = false; done(); waiting.shift()?.() }) }
+    if (isHeld) waiting.push(go); else go()
+  }) } })
+  stops.push(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }) })
+}
+test('OFF-01/S262 only the tab that has the lock sends, also after ten minutes, and what the server did not keep goes again after its own ten', async () => {
+  withLocks()
+  const page = await ready()
+  await page.happens(1)
+  says = (texts) => texts.map(() => 'not_kept')
+  start(); start(); start()
+  await asked(1)
+  await pass(rest - 1000)
+  await page.happens(2)
+  await asked(2)
+  await pass(1000)
+  expect(sent()).toEqual([[1], [2], [1]])
+  await pass(rest - 1000)
+  expect(sent()).toEqual([[1], [2], [1], [2]])
+})
+test('OFF-01/S262 a tab whose page is too old lets the new one send at once', async () => {
+  withLocks()
+  const page = await ready()
+  start()
+  await settled()
+  const opened = openStore({ name: `e${last}`, versions: [...versions, { more: 'id' }] })
+  stops.push(keepSendingEvents({ opened }))
+  await unlockStore(opened).noteLock()
+  await asked(1)
+  expect(await page.noteLock()).toBe(false)
+})
+test('OFF-01/S264 what is of another device says so, and stops nobody who has the same number here', async () => {
+  const page = await ready()
+  await page.happens(1)
+  const [its] = await page.its.db.table<Record<string, unknown>>('events').toArray()
+  await page.its.db.table('events').bulkPut([{ ...its, text: undefined }, { ...its, id: 'made-up', shopId: 99, text: undefined }])
+  await page.its.db.table('unlock').put({ key: 'online 2', online: 2, shopId: 99, deviceId })
+  expect((await page.unsent()).lost.map((e) => e.isElsewhere)).toEqual([undefined, true])
+  expect([(await page.unsent()).goOnline, await page.unlock(2, pin)]).toMatchObject([[], { is: 'open' }])
+})
+test('OFF-01/S264 an answer about a PIN from before somebody unlocked with the server asks for new data', async () => {
+  const page = await ready()
+  await page.happens(1)
+  await page.unlockedOnline(1)
+  expect(await page.asking()).toBeNull()
+  says = () => ['enter_pin']
+  start()
+  await until(async () => expect(await page.asking()).toMatchObject({ due: expect.any(String) }))
+  expect((await page.unsent()).goOnline).toEqual([])
 })

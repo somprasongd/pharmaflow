@@ -308,9 +308,9 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   useEffect(() => {
     if (at !== 'open' && at !== 'who' && at !== 'no-answer') return
     const timer = setInterval(() => { if (at !== 'open' || document.visibilityState === 'visible') void ask(false) }, isAway ? resendEvery : askEvery)
-    const onBack = () => void ask(false)
-    addEventListener('online', onBack)
-    return () => { clearInterval(timer); removeEventListener('online', onBack) }
+    const over = new AbortController()
+    for (const type of ['online', 'offline']) addEventListener(type, () => void ask(false), { signal: over.signal })
+    return () => { clearInterval(timer); over.abort() }
   }, [at, isAway, ask])
 
   useEffect(() => {
