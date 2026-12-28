@@ -270,6 +270,15 @@ func (h handlers) GetMe(ctx context.Context, _ orgapi.GetMeRequestObject) (orgap
 	return out, nil
 }
 
+func (h handlers) GetOfflineUnlock(ctx context.Context, _ orgapi.GetOfflineUnlockRequestObject) (orgapi.GetOfflineUnlockResponseObject, error) {
+	who := CallerOf(ctx).Actor
+	o, err := h.s.offline(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	return orgapi.GetOfflineUnlock200JSONResponse(o.answer(who.Device)), nil
+}
+
 func (h handlers) ChangeMyPin(ctx context.Context, r orgapi.ChangeMyPinRequestObject) (orgapi.ChangeMyPinResponseObject, error) {
 	return orgapi.ChangeMyPin204Response{}, h.s.changePIN(ctx, CallerOf(ctx).Session, r.Body.Pin, r.Body.NewPin)
 }

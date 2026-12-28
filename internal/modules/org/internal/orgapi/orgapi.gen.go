@@ -396,6 +396,56 @@ type Me struct {
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
 type Nothing = map[string]any
 
+// OfflineLastDay The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+type OfflineLastDay = string
+
+// OfflinePerson defines model for OfflinePerson.
+type OfflinePerson struct {
+	Id int64 `json:"id"`
+
+	// IdleSeconds As in Me
+	IdleSeconds int32  `json:"idleSeconds"`
+	Name        string `json:"name"`
+
+	// PinCheck Null: this person has not set a PIN, and cannot unlock
+	PinCheck *PinCheck `json:"pinCheck"`
+
+	// Rights What this person may do in this shop now
+	Rights []OfflineRight `json:"rights"`
+	Roles  []OfflineRole  `json:"roles"`
+}
+
+// OfflineRight defines model for OfflineRight.
+type OfflineRight struct {
+	// Right A name from GET /api/rights
+	Right string `json:"right"`
+
+	// ValidUntil The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+	ValidUntil *OfflineLastDay `json:"validUntil"`
+}
+
+// OfflineRole defines model for OfflineRole.
+type OfflineRole struct {
+	Role Role `json:"role"`
+
+	// ValidUntil The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+	ValidUntil *OfflineLastDay `json:"validUntil"`
+}
+
+// OfflineUnlock defines model for OfflineUnlock.
+type OfflineUnlock struct {
+	// DeviceId A sealed PIN names it
+	DeviceId int64 `json:"deviceId"`
+
+	// ExpiresAt Nobody unlocks the device with this from then on
+	ExpiresAt time.Time `json:"expiresAt"`
+	IssuedAt  time.Time `json:"issuedAt"`
+	Key       PinKey    `json:"key"`
+
+	// People Everybody who can unlock a device of this shop today
+	People []OfflinePerson `json:"people"`
+}
+
 // OwnerAccount defines model for OwnerAccount.
 type OwnerAccount struct {
 	Login    string `json:"login"`
@@ -428,12 +478,29 @@ type PinChange struct {
 	Pin string `json:"pin"`
 }
 
+// PinCheck Finds a typing mistake. One wrong PIN in 256 fits too, so only the server knows whether a PIN is right
+type PinCheck struct {
+	Salt []byte `json:"salt"`
+
+	// Value The first byte of SHA-256 of the salt and then the PIN
+	Value int32 `json:"value"`
+}
+
 // PinCode defines model for PinCode.
 type PinCode struct {
 	Code string `json:"code"`
 
 	// Minutes How long it can be used
 	Minutes int32 `json:"minutes"`
+}
+
+// PinKey defines model for PinKey.
+type PinKey struct {
+	// Id Goes with every PIN that was sealed with this key
+	Id string `json:"id"`
+
+	// PublicKey For HPKE (RFC 9180): DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM
+	PublicKey []byte `json:"publicKey"`
 }
 
 // PinWithCode defines model for PinWithCode.
@@ -1003,6 +1070,9 @@ type ServerInterface interface {
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(c fiber.Ctx) error
+	// GetOfflineUnlock What this device needs to be unlocked while it has no server
+	// (GET /api/device/offline)
+	GetOfflineUnlock(c fiber.Ctx) error
 	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
 	// (POST /api/device/sign-in)
 	SignInDevice(c fiber.Ctx) error
@@ -1175,6 +1245,24 @@ func (siw *ServerInterfaceWrapper) LockDevice(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.LockDevice(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetOfflineUnlock operation middleware
+func (siw *ServerInterfaceWrapper) GetOfflineUnlock(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetOfflineUnlock(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1904,6 +1992,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/device/active", wrapper.StayActive)
 
+	router.Get(options.BaseURL+"/api/device/offline", wrapper.GetOfflineUnlock)
+
 	router.Get(options.BaseURL+"/api/me", wrapper.GetMe)
 
 	router.Post(options.BaseURL+"/api/me/pin", wrapper.ChangeMyPin)
@@ -2054,6 +2144,34 @@ type LockDevicedefaultJSONResponse struct {
 }
 
 func (response LockDevicedefaultJSONResponse) VisitLockDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetOfflineUnlockRequestObject struct {
+}
+
+type GetOfflineUnlockResponseObject interface {
+	VisitGetOfflineUnlockResponse(ctx fiber.Ctx) error
+}
+
+type GetOfflineUnlock200JSONResponse OfflineUnlock
+
+func (response GetOfflineUnlock200JSONResponse) VisitGetOfflineUnlockResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetOfflineUnlockdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetOfflineUnlockdefaultJSONResponse) VisitGetOfflineUnlockResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2882,6 +3000,9 @@ type StrictServerInterface interface {
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(ctx context.Context, request LockDeviceRequestObject) (LockDeviceResponseObject, error)
+	// GetOfflineUnlock What this device needs to be unlocked while it has no server
+	// (GET /api/device/offline)
+	GetOfflineUnlock(ctx context.Context, request GetOfflineUnlockRequestObject) (GetOfflineUnlockResponseObject, error)
 	// SignInDevice Sign in this browser as a device of a shop, with the account of an owner
 	// (POST /api/device/sign-in)
 	SignInDevice(ctx context.Context, request SignInDeviceRequestObject) (SignInDeviceResponseObject, error)
@@ -3162,6 +3283,31 @@ func (sh *strictHandler) LockDevice(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(LockDeviceResponseObject); ok {
 		if err := validResponse.VisitLockDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetOfflineUnlock operation middleware
+func (sh *strictHandler) GetOfflineUnlock(ctx fiber.Ctx) error {
+	var request GetOfflineUnlockRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetOfflineUnlock(ctx.Context(), request.(GetOfflineUnlockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOfflineUnlock")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetOfflineUnlockResponseObject); ok {
+		if err := validResponse.VisitGetOfflineUnlockResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

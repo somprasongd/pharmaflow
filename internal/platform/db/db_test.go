@@ -204,6 +204,7 @@ var (
 		66: `update catalog.product set named_version = 2;`,
 		69: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, rounding) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up', -25 from sale.sale limit 1;
 			insert into sale.sale_payment (shop_id, sale_id, method, channel, amount, reference, confirmed_by) select 1, max(id), 'transfer', 'made up', 1, 'made up', 1 from sale.sale;`,
+		70: `insert into org.pin_key (legal_entity_id, public_key, private_key, replaced_at) values (1, decode(repeat('04', 65), 'hex'), decode(repeat('01', 32), 'hex'), now());`,
 	}
 )
 
