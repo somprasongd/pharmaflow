@@ -646,6 +646,36 @@ func (q *Queries) LockProducts(ctx context.Context, arg LockProductsParams) erro
 	return err
 }
 
+const lotsAddedAfter = `-- name: LotsAddedAfter :many
+select l.id from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) and l.created_at > $3::timestamptz
+`
+
+type LotsAddedAfterParams struct {
+	Shop int64
+	Lots []int64
+	At   pgtype.Timestamptz
+}
+
+func (q *Queries) LotsAddedAfter(ctx context.Context, arg LotsAddedAfterParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lotsAddedAfter, arg.Shop, arg.Lots, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lotsOfLines = `-- name: LotsOfLines :many
 select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires,
   (select coalesce(max(c.version), 0) from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id)::integer as version

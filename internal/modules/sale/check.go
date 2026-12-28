@@ -63,10 +63,10 @@ func (s *sums) add(line int, total, share int64) {
 
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
 // lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
-// error is only that the transaction is lost.
-func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, costs []string) (all found, err error) {
+// error is only that the transaction is lost. others: see strangers.
+func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
-		all, err = look(ctx, tx, at, b, units, costs)
+		all, err = look(ctx, tx, at, b, units, others, costs)
 		return err
 	})
 	if failed != nil && err == nil {
@@ -76,7 +76,7 @@ func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []cat
 	return all, err
 }
 
-func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, costs []string) (all found, err error) {
+func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
 	defer func() {
 		if broke := recover(); broke != nil {
 			err = log.Caught(broke)
@@ -89,6 +89,9 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	people, err := org.PeopleAt(ctx, r, at, named(b))
 	if err != nil {
 		return all, err
+	}
+	for _, one := range others {
+		delete(people, one) // so whom the bill means is NotHere
 	}
 	ids := make([]int64, len(b.Lines))
 	of := make([]int64, len(b.Lines)) // a unit of the product of each line, also when the line has one of another product. 0: nobody knows the product

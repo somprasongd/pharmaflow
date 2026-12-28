@@ -235,7 +235,7 @@ func TestCompareThatFails(t *testing.T) {
 	b := bill(1, set(soaps(1, 1000), 900))
 	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":2}`)
 	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "price_set, check_failed|1 4")
-	if _, err := look(t.Context(), nil, time.Now(), b, nil, nil); err == nil {
+	if _, err := look(t.Context(), nil, time.Now(), b, nil, nil, nil); err == nil {
 		t.Error("BIL-01/S33 a mistake of the program ends it")
 	}
 }
@@ -253,7 +253,7 @@ func TestCompareAsksOnce(t *testing.T) {
 		b := sold(slices.Repeat([]Line{pieces(1, 1), soaps(1, 1000), box()}, lines)...)
 		if err := dbtest.Write(t, db.New(pool), till, func(ctx context.Context, tx *db.Tx) error {
 			before := asked.n
-			_, err := lookAgain(ctx, tx, time.Now(), b, nil, make([]string, len(b.Lines)))
+			_, err := lookAgain(ctx, tx, time.Now(), b, nil, nil, make([]string, len(b.Lines)))
 			n = asked.n - before
 			return err
 		}); err != nil {

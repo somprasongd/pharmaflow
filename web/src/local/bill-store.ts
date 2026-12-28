@@ -137,7 +137,7 @@ export function billStore({ db, inOne, watch }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
       return { is: 'sold', bill, isAgain: false }
