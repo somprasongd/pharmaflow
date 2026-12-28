@@ -54,13 +54,22 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
     const bill = sale.checkNow()
     if (contentOf(bill.checked) !== contentOf(shown)) return setChecking('moved')
     if (!onPay || !bill.checked.mayPay || (!isInPanel && sale.newOf(bill.checked).length)) return setChecking('asked')
+    await go(bill, isInPanel)
+  }
+  /** isInPanel: whoever pays saw all that the bill was checked with. */
+  async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
     try {
-      await bills.pay(cart.id, () => onPay(bill))
+      await bills.pay(cart.id, async () => (onPay ? onPay(bill) : 'back'))
     } catch {
       sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
+  }
+  function confirmInDate(shown: CheckedCart, pays: boolean) {
+    const bill = sale.confirmInDate(shown)
+    if (bill?.checked.mayPay && pays) void go(bill, true)
+    return !!bill
   }
   const tellLost = useEffectEvent((lines: number) => onGone?.(lines))
   const { shopId, deviceId } = set
@@ -110,7 +119,7 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
+          onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
         />
       )}
     </div>

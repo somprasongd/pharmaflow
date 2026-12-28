@@ -3,8 +3,9 @@
 export { checkSale, leftOf, whatStops, type Approval, type CheckedSale, type Left } from './gates/check-sale'
 export { type DrugFacts, type Ingredient } from './checks/drug-facts'
 export { isPharmacistHere } from './gates/pharmacist'
-export { isToSee, type Finding, type Post, type ProductToSell, type ReleasedBy, type SaleBill, type SaleFacts, type SaleLine, type Staff } from './gates/sale'
+export { isToSee, type Finding, type InDateItem, type Post, type ProductToSell, type ReleasedBy, type SaleBill, type SaleFacts, type SaleLine, type Staff } from './gates/sale'
 export { wholeOf, whyLost, type Lost, type Seal } from './gates/seal'
+export { mayBeSaid } from './gates/stock'
 export { isAnswer, nothingAsked, topics, type Answer, type Answers, type Gap, type KnownCodes, type Named, type Topic } from './history/answers'
 export { takeLots, type BillToTake, type LineToTake, type LotInShop, type PickedLot, type ShortLine, type TakenLot, type TakenLots } from './lots/take-lots'
 export { priceBill, type Ask, type BillLine, type BillToPrice, type LineInBill, type PricedBill } from './price/bill-discount'
@@ -13,4 +14,4 @@ export { type ChargedLine, type NoDiscount } from './price/line-override'
 export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type ShopPrice } from './price/line-price'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 12
+export const rulesVersion = 13

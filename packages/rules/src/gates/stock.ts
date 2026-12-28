@@ -1,8 +1,8 @@
 // Gates 11 and 12: there is not enough, or what is taken has expired or may have.
-import { isDay, isLine, isLot, takeLots, type LineToTake, type LotInShop } from '../lots/take-lots'
+import { isDay, isLine, isLot, takeLots, type LineToTake, type LotInShop, type PickedLot } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import { isPlain } from './kind'
-import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
+import { perLine, say, type Finding, type InDateItem, type SaleBill, type SaleFacts } from './sale'
 
 const of = (gate: number, outcome: 'blocked' | 'unknown' | 'warning', because: string) => ({ gate, ...say(outcome, because, 'seller') })
 
@@ -23,10 +23,10 @@ export function stockGates(bill: SaleBill, { today, lots }: SaleFacts, toTake: L
       const [blocked, ofLot] = s.lotId === null ? [null, null] : whyPicked(s.lotId, line.productId, lots, today)
       if (blocked) return [blocked]
       const left = whyLeft(its, line.productId, lots, taken.wrongLots, today)
-      const held = its.reduce((sum, l) => sum + heldOf(l), 0)
+      const held = its.filter(heldOf)
       if (ofLot && day === null) return [of(12, 'blocked', ofLot)]
-      if (left.length && day === null && !isInDate(bill, line.productId, right, today, held)) return left.map((why) => of(12, isPlain(product) && !held ? 'warning' : 'blocked', why))
-      return box.length ? [] : [of(11, 'warning', held ? 'short_some_held' : 'short')]
+      if (left.length && day === null && !isInDate(bill, line.productId, right, today, held)) return left.map((why) => of(12, isPlain(product) && !held.length ? 'warning' : 'blocked', why))
+      return box.length ? [] : [of(11, 'warning', held.length ? 'short_some_held' : 'short')]
     })
     return [...box, ...short, ...(hasNoDay ? [of(12, 'warning', 'lot_day_unknown')] : [])]
   })
@@ -38,10 +38,20 @@ const isPast = (lot: LotInShop, today: string) => lot.expiresOn !== null && lot.
 const heldOf = (lot: LotInShop) => lot.quarantined + lot.toDestroy
 
 /** Whether whoever sells said it of all that the bill has of this product, also over more lines. */
-function isInDate({ sellerId, inDate }: SaleBill, productId: number, lines: LineToTake[], today: string, held: number) {
+function isInDate({ sellerId, inDate }: SaleBill, productId: number, lines: LineToTake[], today: string, held: LotInShop[]) {
   if (!inDate || inDate.by !== sellerId || inDate.on !== today || !Array.isArray(inDate.items)) return false
   const inBill = lines.filter((l) => l.productId === productId).reduce((n, l) => n + l.quantity, 0)
-  return inDate.items.some((one) => isObject(one) && one.productId === productId && isWhole(one.quantity, inBill) && isWhole(one.held, held))
+  return inDate.items.some((one) => isObject(one) && one.productId === productId && isWhole(one.quantity, inBill) && Array.isArray(one.held)
+    && held.every((l) => (one.held as PickedLot[]).some((h) => isObject(h) && h.lotId === l.id && isWhole(h.quantity, heldOf(l)))))
+}
+
+/** What whoever sells may say it of with one press: all that the bill has of each product. Not of one with a lot that is held: the device does
+ *  not have the number on the box of that one, so nobody can tell the boxes apart. */
+export function mayBeSaid({ lines }: SaleBill, findings: readonly Finding[]): InDateItem[] {
+  const of = (...why: string[]) => new Set(findings.filter((f) => f.outcome === 'blocked' && why.includes(f.because)).flatMap((f) => f.lines.map((i) => lines[i]!.productId)))
+  const held = of('short_some_held')
+  return [...of('short_some_expired', 'short_some_lot_wrong')].filter((id) => !held.has(id))
+    .map((productId) => ({ productId, quantity: lines.filter((l) => l.productId === productId).reduce((n, l) => n + l.quantity * l.baseUnits, 0), held: [] }))
 }
 
 /** The box in hand may be one that cannot be sold, so the seller has to say that it is not, or read the day on it, even when a good lot is named: that one has too few. */

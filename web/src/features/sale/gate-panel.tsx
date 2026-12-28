@@ -11,7 +11,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
-import { byGroup, countsOf, isLight, itemsOf, type Item, type Names } from './gate-items'
+import { byGroup, countsOf, inHandOf, isLight, itemsOf, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords } from './gate-pin'
 import type { Group } from './gate-words'
 
@@ -22,6 +22,9 @@ type GatePanelProps = Names & {
   result: CheckedCart
   /** Somebody accepts these changes, which are the ones on the screen: acceptChanges. Returns its refusal. */
   onAccept: (shown: readonly Change[]) => Refusal | null
+  /** Somebody says that what is in hand has not expired, of what is on the screen. pays: and goes on to the payment. False: it was not as it
+   *  was shown, and nothing was said. */
+  onInDate?: ((shown: CheckedCart, pays: boolean) => boolean) | undefined
   /** Of the same result: approversOf. */
   approvers?: readonly Approver[]
   /** Why an approval that there was does not hold any more. */
@@ -52,7 +55,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, checkPin, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, isMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -63,7 +66,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   const [told, setTold] = useState<{ title: string; text: string }>()
   /** The result with which somebody accepted. Only the next one is from that press, so only that does not wait for another. */
   const [accepted, setAccepted] = useState<CheckedCart>()
-  const [isRefused, setIsRefused] = useState(false)
+  /** What a press did not do, as it was not as it was shown. */
+  const [refused, setRefused] = useState('')
   const status = useId()
   const list = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(list)
@@ -90,7 +94,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   }
   function showNew() {
     setShown({ shown: result, approvers, lost, fresh, isMoved: false })
-    setIsRefused(false)
+    setRefused('')
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
   const view = `${content}${asked?.staffId ?? ''}`
@@ -100,9 +104,15 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
 
   function accept() {
     keepFocus()
-    const refused = onAccept(shown.changes)
-    setAccepted(refused ? undefined : result)
-    setIsRefused(!!refused)
+    took(!onAccept(shown.changes), 'ยังไม่ได้รับทราบ')
+  }
+  function took(isTaken: boolean, not: string) {
+    setAccepted(isTaken ? result : undefined)
+    setRefused(isTaken ? '' : not)
+  }
+  function sayInDate(pays: boolean) {
+    keepFocus()
+    took(!!onInDate?.(shown, pays), 'ยังไม่ได้ยืนยันของในมือ')
   }
 
   function ask(approver?: Approver) {
@@ -135,9 +145,12 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   const isWaiting = open.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */
   const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
-  const moved = then.isMoved && shown.mayPay ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
+  /** One press says it and pays. */
+  const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
+  const inHand = onInDate ? inHandOf(shown, productName) : []
+  const moved = then.isMoved && (shown.mayPay || paysInDate) ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
   const said = asked ? [] : [...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
-  const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
+  const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
   const sections = (these: readonly Item[]) => byGroup(these).map(({ group, title, all, count }) => (
@@ -151,6 +164,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
           {item.who && <p>{item.who}</p>}
         </Notice>
       ))}
+      {group === 'blocked' && inHand.length > 0 && <>
+        <p>ปุ่ม "ของในมือยังไม่หมดอายุ" ยืนยันว่าดูทุกกล่องที่หยิบมาขายแล้ว:</p>
+        <ul className="list-disc pl-5 wrap-anywhere">{inHand.map((line) => <li key={line}>{line}</li>)}</ul>
+        {!paysInDate && <Button className="self-start" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(false)}>ของในมือยังไม่หมดอายุ</Button>}
+      </>}
       {mayApprove && these === folded && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
       {(group === 'waits' || (mayApprove && these === folded && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
       {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
@@ -168,7 +186,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
         </DialogHeader>
         {/* As high with the button as without it, so that nothing under it moves away from the mouse. */}
         <div className="flex h-20 shrink-0 items-center justify-between gap-3 border-b border-border px-5 sm:h-16">
-          <DialogDescription id={status} role="status" className="min-w-0 text-sm">{isOld ? `${isRefused ? 'ยังไม่ได้รับทราบ เพราะ' : ''}ผลเปลี่ยนไปแล้ว รายการข้างล่างเป็นของเดิม` : isRefused ? 'ยังไม่ได้รับทราบ ปิดแล้วเปิดแผงนี้ใหม่' : summary}</DialogDescription>
+          <DialogDescription id={status} role="status" className="min-w-0 text-sm">{isOld ? `${refused && `${refused} เพราะ`}ผลเปลี่ยนไปแล้ว รายการข้างล่างเป็นของเดิม` : refused ? `${refused} ปิดแล้วเปิดแผงนี้ใหม่` : summary}</DialogDescription>
           {isOld && <Button variant="secondary" size="sm" onClick={() => { keepFocus(); showNew() }}>ดูผลใหม่</Button>}
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
@@ -187,6 +205,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
           {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.isMoved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
+          {!asked && paysInDate && total !== null && <Button variant="action" className="h-auto! min-h-control py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(true)}>ของในมือยังไม่หมดอายุ {toSee.length ? 'รับทราบ ' : ''}และรับเงิน {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

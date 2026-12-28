@@ -1,4 +1,4 @@
-import { isAnswer, nothingAsked, priceLines, takeLots, topics, type Answer, type Answers, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
+import { isAnswer, nothingAsked, priceLines, takeLots, topics, type Answer, type Answers, type InDateItem, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -63,6 +63,8 @@ export interface Cart {
   answers: Answers
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null
+  /** Whoever sells said that what is in hand of these has not expired (SaleBill in the rules, which say whether it still counts). null: nobody did. */
+  inDate: { by: number; on: string; items: readonly InDateItem[] } | null
   /** They were too old and went, or they and the names went with the last product, and nobody has asked since. The screen has to say it. */
   areAnswersCleared: boolean
 }
@@ -89,10 +91,10 @@ export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'sata
 
 /** A bill of which nobody was asked anything, as one that was kept before there were answers. */
 export const notAsked = { receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, changedAt: null, areAnswersCleared: false }
-export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], ...notAsked })
+export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
-/** Somebody else sells on. What the one before gave stays in that name. */
-export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sellerId: person.id })
+/** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
+export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sellerId: person.id, inDate: null })
 
 const [hour, slip] = [3_600_000, 5 * 60_000]
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
@@ -163,14 +165,16 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
 function withoutPerson(cart: Cart): Cart {
   const { receiver, buyer, isForAnother, answers, areAnswersCleared } = cart
   const wasAsked = [receiver, buyer, isForAnother].some((x) => x !== null) || topics.some((topic) => answers[topic].is !== 'not_asked')
-  return { ...cart, ...notAsked, areAnswersCleared: areAnswersCleared || wasAsked }
+  return { ...cart, ...notAsked, inDate: null, areAnswersCleared: areAnswersCleared || wasAsked }
 }
 
 export function removeLine(cart: Cart, around: Around, key: number): Did {
   return onLine(cart, around, key, (line, its) => {
     const lines = its.lines.filter((l) => l !== line)
     const now = lines.length ? its : withoutPerson(its)
-    return withoutAmount({ ...now, lines, seen: now.seen.filter((s) => lines.some((l) => l.productId === s.productId)) }, [])
+    const isLeft = ({ productId }: { productId: number }) => lines.some((l) => l.productId === productId)
+    // What comes back later may be other boxes.
+    return withoutAmount({ ...now, lines, seen: now.seen.filter(isLeft), inDate: now.inDate && { ...now.inDate, items: now.inDate.items.filter(isLeft) } }, [])
   })
 }
 
@@ -211,6 +215,15 @@ export function setBoxDay(cart: Cart, around: Around, key: number, newLotExpires
   return onLine(cart, around, key, (line, now) => {
     if (newLotExpiresOn !== null && typeof newLotExpiresOn !== 'string') return refuse(now, 'day_wrong')
     return change(now, line, { newLotExpiresOn })
+  })
+}
+
+/** One press for all of these, which are the ones on the screen. What was said of others today stays. */
+export function sayInDate(cart: Cart, around: Around, items: readonly InDateItem[]): Did {
+  return byTheSeller(cart, around, (now) => {
+    const [by, on] = [now.sellerId, around.today]
+    const before = now.inDate?.by === by && now.inDate.on === on ? now.inDate.items : []
+    return did({ ...now, inDate: { by, on, items: [...before.filter((was) => !items.some((is) => is.productId === was.productId)), ...items] } })
   })
 }
 

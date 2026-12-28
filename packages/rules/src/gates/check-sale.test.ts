@@ -235,17 +235,17 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
 
   const past = [{ ...lot, sellable: 1 }, { ...lot, id: 901, expiresOn: '2026-06-14' }]
   const sellShort = (lines: object[], inDate?: unknown, lots: object[] = past, sellerId = bill.sellerId) => said(checkSale({ ...bill, sellerId, inDate, lines: lines.map((more) => ({ ...line!, quantity: 5, ...more })) } as unknown as SaleBill, { ...facts, lots } as SaleFacts)).filter((s) => /^1[12]/.test(s))
-  const says = (quantity: number, more: object = {}, on = today) => ({ by: bill.sellerId, on, items: [{ productId: line!.productId, quantity, held: 0, ...more }] })
+  const says = (quantity: number, more: object = {}, on = today) => ({ by: bill.sellerId, on, items: [{ productId: line!.productId, quantity, held: [], ...more }] })
 
   test('POS-02/S101 whoever sells says that what is in hand has not expired, without a day', () => {
     expect([sellShort([{}]), sellShort([{}], says(5)), sellShort([{ quantity: 4 }], says(5))]).toEqual([blocked(), short(), short()])
     expect(sellShort([{}], says(5), [past[0]!, { ...lot, id: 901, expiresOn: '2569-01-01' }])).toEqual(short())
     const held = (quarantined: number, toDestroy = 0) => ({ ...lot, id: 903, sellable: 0, quarantined, toDestroy })
     const heldBlocks = '12 blocked short_some_held, line 1, by seller'
-    expect(sellShort([{}], says(5, { held: 9 }), [past[0]!, held(9)])).toEqual(['11 warning short_some_held, line 1, by seller'])
+    expect(sellShort([{}], says(5, { held: [{ lotId: 903, quantity: 9 }] }), [past[0]!, held(9)])).toEqual(['11 warning short_some_held, line 1, by seller'])
     // Held after it was said, more of it held, and another day. Both reasons are told.
     expect(sellShort([{}], says(5), [...past, held(1)])).toEqual([...blocked(), heldBlocks])
-    expect(sellShort([{}], says(5, { held: 9 }), [past[0]!, held(9, 1)])).toEqual([heldBlocks])
+    expect(sellShort([{}], says(5, { held: [{ lotId: 903, quantity: 9 }] }), [past[0]!, held(9, 1)])).toEqual([heldBlocks])
     for (const on of ['2026-06-14', '2026-06-16', '', undefined]) expect(sellShort([{}], { ...says(5), on }), on).toEqual(blocked())
     // More of it, on the same line or another one, somebody else, another product and what cannot be read.
     expect([sellShort([{ quantity: 6 }], says(5)), sellShort([{}, { quantity: 1 }], says(5)), sellShort([{ quantity: 1, baseUnits: 6 }], says(5))]).toEqual([blocked(), blocked('1 2'), blocked()])
@@ -253,6 +253,18 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
     const other = { ...past[1]!, id: 902, productId: 2 }
     expect(sellShort([{}, { productId: 2 }], says(5), [...past, other])).toEqual([...short(), ...blocked('2')])
     for (const wrong of [null, true, {}, { by: bill.sellerId }, { by: bill.sellerId, items: [null, 5] }, { items: says(5).items, on: today }, says(5, { held: undefined }), says(NaN), says(5, { quantity: '9' }), says(Infinity)]) expect(sellShort([{}], wrong), JSON.stringify(wrong)).toEqual(blocked())
+  })
+
+  test('POS-02/S118 it holds only while no other lot is held, and no more of one, of that product alone', () => {
+    const held = (id: number, quarantined: number, more: object = {}) => ({ ...lot, id, sellable: 0, quarantined, ...more })
+    const goods = [...past, { ...past[1]!, id: 920, productId: 2 }, held(921, 4, { productId: 2 })]
+    const both = { by: bill.sellerId, on: today, items: [...says(5, { held: [{ lotId: 903, quantity: 2 }, { lotId: 904, quantity: 3 }] }).items, { productId: 2, quantity: 5, held: [{ lotId: 921, quantity: 4 }] }] }
+    const blocks = (...lots: object[]) => sellShort([{}, { productId: 2 }], both, [...goods, ...lots]).filter((s) => s.startsWith('12'))
+    for (const less of [[held(903, 2), held(904, 3)], [held(903, 1), held(904, 3)], [held(904, 1, { toDestroy: 2 })], []]) expect(blocks(...less), JSON.stringify(less)).toEqual([])
+    // As many as before, in another lot. More of one and less of the other. A third one.
+    for (const other of [[held(903, 2), held(905, 3)], [held(903, 3), held(904, 2)], [held(903, 2), held(904, 3), held(905, 1)], [held(903, 2, { toDestroy: 1 }), held(904, 3)]]) expect(blocks(...other), JSON.stringify(other)).toEqual([...blocked(), '12 blocked short_some_held, line 1, by seller'])
+    expect(sellShort([{}], says(5), [...past, held(903, 1)])).toContain('12 blocked short_some_held, line 1, by seller')
+    for (const wrong of [5, null, {}, [null, 5], [{ lotId: 903 }], [{ lotId: 903, quantity: '9' }], [{ quantity: 9 }]]) expect(sellShort([{}], says(5, { held: wrong }), [...past, held(903, 1)]), JSON.stringify(wrong)).toHaveLength(2)
   })
 
   test('POS-02/S101 it does not let a lot through that is known to be wrong, nor a day that is over', () => {

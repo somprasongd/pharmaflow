@@ -35,6 +35,8 @@ const cart = fields({
   seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: only(topicNames), product: only(productFields), units: list(only(unitFields)), lots: is(Array.isArray) })),
   receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), answers: fields(Object.fromEntries(topics.map((topic) => [topic, is((x) => isAnswer(topic, x))]))),
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'),
+  // Who, when and how many is for the rules, which look at it each time.
+  inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })) })) })),
 })
 
 /** kept: as it was, also with its answers. Whoever holds on to it must not keep those for longer than withoutOldAnswers does. */
@@ -42,9 +44,10 @@ export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string
 
 export function readCart(kept: unknown): ReadCart {
   const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => !Object.hasOwn(kept, name))
-  const its = isOlder ? { ...kept, ...notAsked } : kept
-  const wrong = cart(its) ?? unlike(its as Cart)
-  return wrong === null ? { cart: its as Cart, wrong } : { cart: null, wrong, kept }
+  // Before there was a button for it, nobody said it.
+  const its = isObject(kept) ? { inDate: null, ...kept, ...(isOlder && notAsked) } : kept
+  const wrong = cart(its) ?? unlike(its as unknown as Cart)
+  return wrong === null ? { cart: its as unknown as Cart, wrong } : { cart: null, wrong, kept }
 }
 
 /** Fields that are right alone, and not together. */

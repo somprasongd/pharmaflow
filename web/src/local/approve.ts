@@ -10,7 +10,7 @@ export type PinAnswer = 'right' | 'wrong' | 'cannot' | { pausedSeconds: number }
 export type CheckPin = (staffId: number, pin: string, signal: AbortSignal) => Promise<PinAnswer>
 
 /** All of a result that is shown or acted on, and what is in the drugs. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
-export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay }: CheckedCart) => JSON.stringify([seal?.whole, seal?.drugs, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay])
+export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate }: CheckedCart) => JSON.stringify([seal?.whole, seal?.drugs, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate])
 
 /** Everything that somebody may still approve, whether it stops the bill or not. */
 export const openOf = ({ stops, listed }: Pick<CheckedCart, 'stops' | 'listed'>) => [...stops, ...listed]
