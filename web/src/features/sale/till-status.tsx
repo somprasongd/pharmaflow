@@ -32,7 +32,8 @@ export function useServer(pull: Held['pull'], queue: Queue | undefined) {
 function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | 'doubt' | 'away' }, now: Queue | undefined) {
   // What the store says at first may be from yesterday.
   if (!was || !now || (now.because === was.because && now.times === was.times && now.waiting >= was.waiting)) return is
-  if (now.because === 'no_answer') return is === 'there' && (was.because !== 'no_answer' || now.times !== was.times) ? 'doubt' : is
+  // One that somebody has to look at may be why itself.
+  if (now.because === 'no_answer') return is === 'there' && now.waiting > 0 && (was.because !== 'no_answer' || now.times !== was.times) ? 'doubt' : is
   // The store of this device says nothing about the server.
   return now.because === 'storage' ? is : 'there'
 }

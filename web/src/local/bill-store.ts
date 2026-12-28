@@ -43,7 +43,7 @@ export interface Queue {
   left: { all: number; unsent: number }
   /** All that no server is known to have, of any till, but for those that somebody was told of, as in left and sentElsewhere. For the sign-in screen. */
   unsent: number
-  /** Why the last one did not get through. Null: it did, or none was sent yet. */
+  /** Why the last one did not get through. Null: the server answered since, or none was sent yet. */
   because: Trouble | null
   /** Another number each time that one did not get through, also for the same reason. */
   times: number
