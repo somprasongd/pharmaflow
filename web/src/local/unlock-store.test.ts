@@ -265,13 +265,13 @@ test('OFF-01/S279 an approval is an event in the one order, bound to its hash an
   const is = await page.approve(2, right, toApprove)
   await page.noteLock()
   const [, its, lock] = (await page.events()) as [object, Record<string, unknown>, object]
-  expect(is).toEqual({ is: 'approved', proof: { event: its.eventId, content } })
+  expect(is).toEqual({ is: 'approved', proof: { event: its.eventId, ...toApprove } })
   expect(its).toEqual({ eventId: expect.stringMatching(/^[\da-f-]{36}$/), series: 'A', seq: 2, at: '2026-12-03T10:00:00.000+07:00', kind: 'approve', staffId: 2, keyId: pins.key.id, contentHash: expect.any(String), sealedPin: expect.any(String) })
   expect([Buffer.from(its.contentHash as string, 'base64').toString('hex'), atob(its.sealedPin as string).length]).toEqual([bills.contentHashes[0], 65 + 6 + 16])
   expect(Buffer.from((encrypt.mock.calls[1]![0] as AesGcmParams).additionalData as Uint8Array).toString().split('\n')).toEqual(['approve', String(deviceId), its.eventId, '', bills.contentHashes[0]])
   expect(lock).toMatchObject({ seq: 3, kind: 'lock' })
 })
-const say = async (page: Page, id: number, pin: string) => { const is = await page.approve(id, pin, toApprove); return [is.is, answerOf(is, clock)] }
+const say = async (page: Page, id: number, pin: string) => { const is = await page.approve(id, pin, toApprove); const its = answerOf(is, clock); return [is.is, typeof its === 'object' && 'proof' in its ? 'right' : its] }
 test('OFF-01/S280 an approval has the answers of an unlock, which a screen can show, and both count the same tries of one person', async () => {
   expect(await say(open(), 1, right)).toEqual(['no_data', 'cannot'])
   const page = await ready({ people: [person(1), person(2), person(3, { pinCheck: null }), person(4, { roles: [role('2026-11-30')] })] })
@@ -287,6 +287,21 @@ test('OFF-01/S280 an approval has the answers of an unlock, which a screen can s
   expect(await page.unlock(1, wrong)).toEqual({ is: 'wrong', left: most - 1 })
   goOn(7 * day)
   expect(await say(page, 1, right)).toEqual(['expired', 'cannot'])
+})
+test('OFF-01/S280 nobody can approve who has to go to the server first, nor without a series or a store, and none of that counts as a wrong one', async () => {
+  const page = await ready()
+  await page.db.table('unlock').put({ key: 'online 2', online: 2 })
+  expect(await say(page, 2, right)).toEqual(['go_online', 'cannot'])
+  const [series, numbers] = [await page.rows('series'), await page.rows('numbers')]
+  await Promise.all(['series', 'numbers'].map((table) => page.db.table(table).clear()))
+  expect(await say(page, 1, right)).toEqual(['no_series', 'cannot'])
+  await Promise.all([page.db.table('series').bulkPut(series), page.db.table('numbers').bulkPut(numbers)])
+  const add = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
+  expect(await page.approve(1, right, toApprove)).toEqual({ is: 'cannot', because: 'no_room' })
+  add.mockRestore()
+  expect([await page.events(), await page.unlock(1, wrong)]).toEqual([[], { is: 'wrong', left: most - 1 }])
+  page.db.close()
+  expect(await say(page, 1, right)).toEqual(['cannot', 'cannot'])
 })
 test('OFF-01/S281 the PIN of an approval is nowhere but in the seal of its event', async () => {
   const says = (['log', 'info', 'warn', 'error', 'debug'] as const).map((how) => vi.spyOn(console, how))
@@ -350,6 +365,18 @@ test('OFF-01/S246 it says who could unlock it now, with a name and roles only', 
   expect(await page.people()).toEqual({ is: 'people', people: [1, 5].map((id) => ({ id, name: `คนสมมติ ${id}`, roles: ['assistant'] })) })
   goOn(7 * day)
   expect(await page.people()).toEqual({ is: 'expired' })
+})
+test('OFF-01/S291 it says who may approve a bill today, with the two rights that the gates ask for and nothing of a PIN', async () => {
+  expect(await open().approvers()).toEqual({ is: 'no_data' })
+  const [discount, dispense] = ['exceed-discount-limit', 'dispense-controlled'].map((its) => (validUntil: string | null = null) => ({ right: its, validUntil }))
+  const page = await ready({ people: [person(1), person(2, { rights: [discount!('2026-12-01'), { right: 'view-cost', validUntil: null }] }), person(3, { rights: [dispense!()], pinCheck: null }), person(4, { rights: [discount!('2026-11-30')] }), person(5, { rights: [discount!(), dispense!()] }), person(6, { rights: [discount!()], roles: [role('2026-11-30')] })] })
+  await page.db.table('unlock').put({ key: 'online 5', online: 5 })
+  const [two, ...others] = [{ id: 2, mayDispense: false, mayExceedDiscount: true, shut: null }, { id: 3, mayDispense: true, mayExceedDiscount: false, shut: 'no_pin' }, { id: 5, mayDispense: true, mayExceedDiscount: true, shut: 'go_online' }].map((its) => ({ ...its, name: `คนสมมติ ${its.id}` }))
+  expect(await page.approvers()).toEqual({ is: 'people', people: [two, ...others] })
+  goOn(14 * 60 * minute) // it is the next day in Thailand
+  expect(await page.approvers()).toEqual({ is: 'people', people: others })
+  goOn(7 * day)
+  expect(await page.approvers()).toEqual({ is: 'expired' })
 })
 
 const server = vi.fn<() => Promise<Response>>()

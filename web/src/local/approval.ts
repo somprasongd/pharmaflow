@@ -5,10 +5,9 @@ import type { CheckedCart } from './cart-check'
 // internal/modules/sale/approvals.go reads it, and test/cases/sent-bill.json holds both to the same. Bills are never deleted there, so no
 // answer, name, warning or reason may get in here (ADR 0039).
 
-/** event: the event_id of the PIN. content: the very text whose hash that is sealed for. It goes with the bill as it is. */
-export interface Proof { event: string; content: string }
-/** proof: missing when no PIN was looked at. Then the bill does not say it. */
-export interface Proven extends Approval { proof?: Proof }
+/** event: the event_id of the PIN. content: the very text whose hash that is sealed for. It goes with the bill as it is. at: when, as in ToApprove. */
+export interface Proof { event: string; content: string; at: number }
+export interface Proven extends Approval { proof: Proof }
 /** Before the PIN. at: the time by which the bill is sold, which the server compares the two by. */
 export interface ToApprove { content: string; at: number }
 /** In a bill. gates: those of content for which it still holds. */
@@ -16,6 +15,10 @@ export interface SentApproval { event: string; staff: number; gates: number[]; c
 
 /** The server reads no more of one bill. */
 export const mostApprovals = 10
+/** And counts none that is older than this when the bill is sold, or so much later than that: the time goes back once the server says that this device was ahead. */
+export const [longestApproved, mostAhead] = [24 * 3_600_000, 5 * 60_000]
+/** at: the time by which the bill is sold now. */
+export const isInTime = ({ proof }: Proven, at: number) => at - proof.at <= longestApproved && proof.at - at <= mostAhead
 
 type Sold = Pick<CheckedCart, 'cart' | 'bill' | 'checked'>
 export const discountOf = ({ cart: { discount } }: Sold) =>

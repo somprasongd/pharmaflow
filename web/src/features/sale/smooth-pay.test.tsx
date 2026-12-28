@@ -3,12 +3,13 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { toApprove } from '@/local/approve'
 import { openBills } from '@/local/open-bill'
 import { setAnswer, setNames, setPrice } from '@/local/cart'
 import { drugSet, made } from '@/local/drug-sample'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
-import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
+import { clock, codeOf, goods, lot, madeUp, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, until } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import { broughtBack } from './till-words'
@@ -78,7 +79,7 @@ test('POS-08/S9 POS-08/S16 what was approved and noted counts for no other bill,
     await named('ผู้รับยาสมมติ')
     await answered('none')
   }
-  const approve = async () => { await act(async () => { expect(sale.approve(2, sale.result).refused).toBeNull() }); return asks() }
+  const approve = async () => { await act(async () => { expect(sale.approve(2, sale.result, '', madeUp(toApprove(sale.cart, sale.around, 2, sale.result, sale.approvals))).refused).toBeNull() }); return asks() }
   const swap = async () => {
     const before = sale.cart.id
     await click(button('ที่พัก'))
