@@ -12,7 +12,7 @@ const NEW = 'new'
 const nothing = { shopId: '', device: '', newDevice: '', takeOver: false }
 
 /** Makes this browser a device of the shop. The server says which shops and devices there are once the password is right. */
-export function SignIn({ onDone }: { /** As which device. Null: one that is new. */ onDone: (till: { shopId: number | null; deviceId: number | null }) => Promise<void> }) {
+export function SignIn({ onTry, onDone }: { /** Just before the server is asked. */ onTry?: () => Promise<unknown>; /** As which device. Null: one that is new. */ onDone: (till: { shopId: number | null; deviceId: number | null }) => Promise<void> }) {
   const [account, setAccount] = useState({ login: '', password: '' })
   const [shops, setShops] = useState<ShopToSignIn[]>()
   const [choice, setChoice] = useState(nothing)
@@ -35,6 +35,7 @@ export function SignIn({ onDone }: { /** As which device. Null: one that is new.
   async function submit() {
     if (missing) return
     const refused = await send(async () => {
+      await onTry?.()
       const answer = await signInDevice({
         ...account,
         shopId: shop?.id ?? null,

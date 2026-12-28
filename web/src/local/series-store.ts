@@ -44,6 +44,8 @@ export async function lastNumberOf(tables: Tables, till: Till): Promise<LastNumb
   await dropSeries(tables, till)
   return null
 }
+/** Whether the server said since this epoch which series this device uses. Before that no bill is sent to it. */
+export const isAnswered = ({ held }: Tables, till: Till, epoch: string) => held.get(rowOf(till)).then((row) => (row as HeldRow | undefined)?.epoch === epoch)
 /** In the same transaction as the bill. */
 export const keepNumber = ({ numbers }: Tables, { shopId, deviceId }: Till, last: LastNumber) => numbers.put({ shopId, deviceId, ...last })
 

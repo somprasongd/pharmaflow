@@ -270,3 +270,51 @@ test('OFF-01/S137 the page to sell on is of the shop that this browser signed in
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   await shows('ข้อมูลขายในเครื่องนี้เป็นของสาขาอื่น')
 })
+
+/** Bills of this device that wait, and what the sender asks for before it sends. */
+async function bills(...seqs: number[]) {
+  const { db } = opened()
+  const { epoch } = file.set
+  await db.table('series').put({ key: `${shopId} ${deviceId}`, series: 'A', of: 'made-up', epoch })
+  await db.table('bills').bulkAdd(seqs.map((seq) => { const no = `RX-2569-12-A-${String(seq).padStart(6, '0')}`; return { id: `made-up-${seq}`, shopId, deviceId, series: 'A', seq, no, epoch, state: 'waiting', content: { no, total: 0, lines: [{}] }, took: [], sentAt: null } }))
+  return db
+}
+const url = (seq: number) => `/api/bills?event=made-up-${seq}&seq=${seq}&series=A`
+test('OFF-01/S144 OFF-01/S149 a bill goes on any page, also while the screen is locked, and not once somebody has to sign in', async () => {
+  replies[url(1)] = { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } }
+  const db = await bills(1)
+  await open(locked)
+  await until(async () => expect(await db.table('bills').get('made-up-1')).toMatchObject({ state: 'sent' }))
+  replies['/api/me'] = signedOut
+  await pass(30_000)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await until(async () => expect(await db.table('server').get('origin')).toMatchObject({ epoch: file.set.epoch, isOut: true }))
+  await bills(2)
+  await act(settled)
+  expect(sent.filter((path) => path.startsWith('/api/bills'))).toEqual([url(1)])
+})
+test('OFF-01/S156 the sign-in screen of a device that was revoked says how many bills are still in this browser, and does not say that they will go', async () => {
+  const db = await bills(1, 2)
+  replies[url(1)] = replies[drugsUrl] = revoked
+  await open(revoked)
+  await shows('มีบิล 2 ใบที่ยังไม่ถึงเซิร์ฟเวอร์')
+  for (const words of ['อย่าล้างข้อมูลของเบราว์เซอร์ และแจ้งเจ้าของร้าน', 'ถ้าถูกเพิกถอนแล้ว บิลจะไม่ถูกส่ง']) await shows(words)
+  expect(document.body.textContent).not.toContain('ส่งเอง')
+  await isCleared()
+  await shows('มีบิล 2 ใบที่ยังไม่ถึงเซิร์ฟเวอร์')
+  await db.table('bills').clear()
+  await until(async () => { await act(settled); expect(document.body.textContent).not.toContain('มีบิล') })
+})
+test('OFF-01/S149 whoever signs in on a page that was left open stops the bills that another tab sends, before the server is asked', async () => {
+  await open(signedOut)
+  await account()
+  const { db } = opened()
+  await until(async () => expect(await db.table('server').get('origin')).toMatchObject({ isOut: true }))
+  const store = saleStore(opened()) // another tab signed in, and has its set
+  expect(await store.take(file.set, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
+  expect(await db.table('server').get('origin')).toMatchObject({ isOut: false })
+  replies['/api/device/sign-in'] = 'no answer'
+  await push('ต่อไป')
+  await until(() => expect(sent).toContain('/api/device/sign-in'))
+  expect(await db.table('server').get('origin')).toMatchObject({ isOut: true })
+})
