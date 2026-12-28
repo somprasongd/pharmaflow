@@ -2,6 +2,10 @@
 // passed when all its tests were skipped, or when none ran.
 import { createInterface } from 'node:readline'
 
+// go test cuts a package off after 10 minutes, and then names only the test that ran at that moment. A package that is on
+// its way there says so before, because nobody sees how long a package that passed took.
+const half = 300
+
 /** Returns false when a package passed without one test that ran. */
 export async function goResults(stream, log = console.log) {
   let good = true
@@ -9,12 +13,13 @@ export async function goResults(stream, log = console.log) {
   for await (const line of createInterface({ input: stream })) {
     const e = line.startsWith('{') ? JSON.parse(line) : { Action: 'build-output', Output: line }
     if (e.Action === 'build-output') { log(e.Output.trimEnd()); continue }
-    if (!packages.has(e.Package)) packages.set(e.Package, { said: [], ends: new Map() })
-    const { said, ends } = packages.get(e.Package)
+    if (!packages.has(e.Package)) packages.set(e.Package, { said: [], ends: new Map(), began: new Map(), took: new Map() })
+    const { said, ends, began, took } = packages.get(e.Package)
     const isEnd = /^(pass|fail|skip)$/.test(e.Action)
     if (e.Action === 'output') said.push([e.Test, e.Output])
+    if (e.Action === 'run') began.set(e.Test, e.Time)
     if (!isEnd) continue
-    if (e.Test) { ends.set(e.Test, e.Action); continue }
+    if (e.Test) { ends.set(e.Test, e.Action); took.set(e.Test, e.Elapsed); continue }
 
     // A test that did not end was cut off, and says why. Of a test that passed, go test says nothing.
     // Of a package that passed, only its last line: what TestMain prints could hold the address of a database.
@@ -28,6 +33,13 @@ export async function goResults(stream, log = console.log) {
       good = false
       log(`ไม่มีการทดสอบใดได้รันใน ${e.Package}`)
     } else if (skipped.length) log(`ข้าม ${skipped.length} ข้อใน ${e.Package}: ${skipped.join(', ')}`)
+    if (e.Elapsed > half || said.some(([, text]) => text.startsWith('panic: test timed out'))) {
+      // The parts of a test run at the same time and wait for each other, so only the whole test says where the time went.
+      const slowest = [...began].filter(([name]) => !name.includes('/'))
+        .map(([name, time]) => took.has(name) ? { name, seconds: took.get(name), end: '' } : { name, seconds: (Date.parse(e.Time) - Date.parse(time)) / 1000, end: ' (ยังไม่จบ)' })
+        .sort((a, b) => b.seconds - a.seconds).slice(0, 5)
+      log(`ช้า ${e.Package} ใช้ ${Math.round(e.Elapsed)} วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: ${slowest.map((one) => `${one.name} ${one.seconds.toFixed(1)}${one.end}`).join(', ')}`)
+    }
     packages.delete(e.Package)
   }
   return good

@@ -272,7 +272,7 @@ const real = {
     const lines = (await run(root, process.execPath, ['tools/test.mjs', name, ...(some === 'all' ? [] : some.map((p) => `./${p}`))])).split(/\r?\n/)
     const packages = lines.filter((l) => /^ok\s/.test(l))
     const kept = packages.filter((l) => l.endsWith('(cached)')).length
-    return [`${some === 'all' ? 'ทุกแพ็กเกจ' : `เฉพาะที่งานนี้กระทบ: ${some.join(', ')}`}`, `รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`, ...lines.filter((l) => l.startsWith('ข้าม '))].join('\n')
+    return [`${some === 'all' ? 'ทุกแพ็กเกจ' : `เฉพาะที่งานนี้กระทบ: ${some.join(', ')}`}`, `รัน ${packages.length - kept} แพ็กเกจ · ใช้ผลเดิม ${kept} แพ็กเกจ`, ...lines.filter((l) => /^(ข้าม|ช้า) /.test(l))].join('\n')
   },
   build: async (root) => { await run(root, 'make', ['build']) },
 }
