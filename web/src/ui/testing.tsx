@@ -76,10 +76,13 @@ type Key = {
   at?: number
   repeat?: boolean
   shift?: boolean
+  alt?: boolean
+  /** The key itself, whatever letter comes of it. */
+  code?: string
 }
 
-function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false }: Key) {
-  const event = new KeyboardEvent(type, { key, repeat, shiftKey: shift, bubbles: true, cancelable: true })
+function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false, alt = false, code = '' }: Key) {
+  const event = new KeyboardEvent(type, { key, code, repeat, shiftKey: shift, altKey: alt, bubbles: true, cancelable: true })
   Object.defineProperty(event, 'timeStamp', { value: time })
   return (document.activeElement ?? document.body).dispatchEvent(event)
 }
@@ -95,7 +98,7 @@ export async function press(key: string, options: Key = {}) {
   await act(async () => {
     const down = send('keydown', key, clock, options)
     // A letter goes to where the focus is after the page saw the key.
-    if (down) whatTheBrowserDoes(key, key.length === 1 ? document.activeElement : target, shift)
+    if (down && !options.alt) whatTheBrowserDoes(key, key.length === 1 ? document.activeElement : target, shift)
     // A button acts when Space comes up again.
     const up = send('keyup', key, clock, options)
     if (down && up && key === ' ' && target instanceof HTMLButtonElement) target.click()

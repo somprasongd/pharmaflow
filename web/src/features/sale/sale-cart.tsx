@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { openOf } from '@/local/approve'
 import { asksFor } from '@/local/give'
+import type { SaleKeys } from '@/local/sale-keys'
 import { withDigits } from '@/ui/answers'
-import { Button, IconButton } from '@/ui/button'
+import { Button, IconButton, Key } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Input } from '@/ui/input'
 import { NativeSelect } from '@/ui/native-select'
@@ -15,15 +16,15 @@ import { PriceDialog } from './price-dialog'
 import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
-/** onDone: the next thing is a scan or a search again. search: where that is. */
-interface SaleCartProps { sale: Sale; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string }
+/** onDone: the next thing is a scan or a search again. search: where that is. chosen: the line that the keys are for. */
+interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string }
 export function SaleCart({ sale, ...rest }: SaleCartProps) {
   const { lines } = sale.cart
   if (!lines.length) return <Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty>
   return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }
 
-function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartProps & { line: CartLine; i: number }) {
+function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName }: SaleCartProps & { line: CartLine; i: number }) {
   const { key, productId, unitId, quantity, given } = line
   const [isPricing, setPricing] = useState(false)
   const { around, run, said, result } = sale
@@ -56,7 +57,8 @@ function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartPr
 
   const row = useRef<HTMLLIElement>(null)
   const isLast = said?.line === key
-  useEffect(() => { if (said?.line === key) row.current?.scrollIntoView({ block: 'nearest' }) }, [said, key])
+  const isChosen = chosen === key
+  useEffect(() => { if (said?.line === key || isChosen) row.current?.scrollIntoView({ block: 'nearest' }) }, [said, key, isChosen])
 
   const remove = () => {
     onRemove()
@@ -65,25 +67,28 @@ function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartPr
   /** From the cart as it is then: two presses may come before the page is drawn again. */
   const more = (by: number) => run(name, (cart, now) => setQuantity(cart, now, key, (cart.lines.find((l) => l.key === key)?.quantity ?? NaN) + by))
   return (
-    <li ref={row} className={`flex flex-col gap-2 border-b border-border px-3 py-3 ${isLast ? 'bg-secondary' : ''}`}>
+    <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
+        {isChosen && <span className="ml-auto shrink-0 rounded-sm bg-primary px-1.5 text-sm text-primary-foreground">เลือกอยู่</span>}
         <span className="shrink-0 text-lg font-semibold tabular-nums">{amountOf(charged?.totalSatang)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {units.length > 1
-          ? <NativeSelect className="w-auto! max-w-[12rem]" aria-label={`หน่วยของ ${name}`} value={unitId} onChange={(event) => { const to = Number(event.target.value); run(name, (cart, now) => setUnit(cart, now, key, to), ({ into }) => ({ text: into === null ? `เปลี่ยนหน่วยของ ${name} แล้ว` : `รวม ${name} กับบรรทัดที่มีหน่วยนี้อยู่แล้ว`, line: into ?? key })) }}>
+          ? <NativeSelect className="w-auto! max-w-[12rem]" aria-label={`หน่วยของ ${name}`} value={unitId} onKeyDown={(event) => { if (event.key === 'Enter' && !event.isDefaultPrevented()) { event.preventDefault(); onDone() } }} onChange={(event) => { onRemove(); const to = Number(event.target.value); run(name, (cart, now) => setUnit(cart, now, key, to), ({ into }) => ({ text: into === null ? `เปลี่ยนหน่วยของ ${name} แล้ว` : `รวม ${name} กับบรรทัดที่มีหน่วยนี้อยู่แล้ว`, line: into ?? key })) }}>
               {units.map(({ id, name: each }) => <option key={id} value={id}>{each}</option>)}
             </NativeSelect>
           : <span className="px-1 wrap-anywhere">{unitName}</span>}
+        {isChosen && units.length > 1 && <Key name={keys.unit} />}
         <span className="flex items-center gap-1">
           <IconButton label={`ลด ${name}`} onClick={() => (quantity > 1 ? more(-1) : remove())}><Minus className="size-5" /></IconButton>
           <Quantity label={`จำนวน ${name}`} value={quantity} onDone={onDone} onSet={(to, typed) => run(`พิมพ์ "${cut(typed)}" ยังเป็น ${quantity.toLocaleString('en-US')} ${unitName} · ${name}`, (cart, now) => setQuantity(cart, now, key, to), () => ({ text: `เปลี่ยนจำนวน ${name} เป็น ${to.toLocaleString('en-US')} ${unitName}`, line: key }), undefined, '', name)} />
           <IconButton label={`เพิ่ม ${name}`} onClick={() => more(1)}><Plus className="size-5" /></IconButton>
+          {isChosen && <Key name={keys.quantity} />}
         </span>
         <span className="text-sm text-muted-foreground tabular-nums">{charged && priceWords(charged.normal, unitName)}</span>
-        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
-        <IconButton label={`เอา ${name} ออก`} onClick={remove}><X className="size-5" /></IconButton>
+        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
+        <IconButton label={`เอา ${name} ออก`} data-does="remove" shortcut={isChosen ? keys.remove : undefined} onClick={remove}><X className="size-5" /></IconButton>
       </div>
       {given && (
         <div className="flex flex-wrap items-center gap-2 text-sm">

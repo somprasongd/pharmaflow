@@ -33,6 +33,9 @@ type ButtonProps = Omit<ButtonPrimitive.Props, 'disabled' | 'focusableWhenDisabl
   busy?: boolean
 }
 
+/** A key, at the end of what it presses. Not where nobody has a keyboard, or no room. Drawn by the style, so that it is no part of the words of the button. */
+export const Key = ({ name }: { name: string }) => <kbd data-key={name} className="before:content-[attr(data-key)] shrink-0 rounded-sm border border-current/40 px-1.5 font-mono text-xs font-normal max-md:hidden pointer-coarse:hidden" />
+
 export function Button({ variant = 'default', size = variant === 'action' ? 'lg' : 'default', shortcut, disabledReason, busy = false, className = '', 'aria-describedby': described, children, ...rest }: ButtonProps) {
   const reason = useId()
   return (
@@ -46,19 +49,19 @@ export function Button({ variant = 'default', size = variant === 'action' ? 'lg'
         className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md border font-semibold whitespace-nowrap transition-colors data-disabled:cursor-not-allowed data-disabled:border-border data-disabled:bg-muted data-disabled:text-muted-foreground ${variants[variant]} ${sizes[size]} ${className}`}
       >
         {children}
-        {shortcut && <kbd className="rounded-sm border border-current/40 px-1.5 font-mono text-xs font-normal">{shortcut}</kbd>}
+        {shortcut && <Key name={shortcut} />}
       </ButtonPrimitive>
       {disabledReason && <span id={reason} className="text-sm text-muted-foreground">{disabledReason}</span>}
     </>
   )
 }
 
-type IconButtonProps = Omit<ButtonProps, 'aria-label' | 'title' | 'variant' | 'size' | 'shortcut' | 'disabledReason'> & {
+type IconButtonProps = Omit<ButtonProps, 'aria-label' | 'title' | 'variant' | 'size' | 'disabledReason'> & {
   label: string
   /** On the bar and the menu. */
   onBar?: boolean
 }
 
-export function IconButton({ label, onBar, className = '', ...rest }: IconButtonProps) {
-  return <Button {...rest} variant={onBar ? 'bar' : 'ghost'} size={onBar ? 'icon-sm' : 'icon'} aria-label={label} title={label} className={onBar ? className : `text-muted-foreground ${className}`} />
+export function IconButton({ label, onBar, shortcut, className = '', ...rest }: IconButtonProps) {
+  return <Button {...rest} variant={onBar ? 'bar' : 'ghost'} size={onBar ? 'icon-sm' : 'icon'} shortcut={shortcut} aria-label={label} title={shortcut ? `${label} (${shortcut})` : label} className={`${onBar ? '' : 'text-muted-foreground'} ${shortcut ? 'w-auto! min-w-control px-2' : ''} ${className}`} />
 }
