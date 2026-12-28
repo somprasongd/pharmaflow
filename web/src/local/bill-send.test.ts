@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
-import { first, keepSending } from './bill-send'
+import { first, keepSending, look, rest } from './bill-send'
 import { billStore, type Queue } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
@@ -166,6 +166,41 @@ test('OFF-01/S147 also when the server fails from now on with one that it took b
   await through(page, 30)
   expect([has(), (await page.queue()).stuck.map((b) => b.no.slice(-1))]).toEqual([[1, 4].map(uuid), ['2', '3']])
 })
+/** Moves the clock that nobody can set, and lets it look. */
+function resting() {
+  const clock = vi.spyOn(performance, 'now')
+  let at = 0
+  clock.mockImplementation(() => at)
+  onTestFinished(() => clock.mockRestore())
+  return async (ms: number) => { at += ms; vi.advanceTimersByTime(look); await settled() }
+}
+test('OFF-01/S157 when the server records no new bill for a while, those that were set apart go by themselves after that, and it is asked now and then only', async () => {
+  const pass = resting()
+  const page = await ready()
+  await page.sell(1)
+  page.start()
+  await page.shows({ waiting: 0 })
+  server.says = (event) => (server.bills.has(event) ? undefined : broken())
+  for (const n of [2, 3, 4]) await page.sell(n)
+  await settled()
+  await through(page, 30)
+  const told = (await page.queue()).stuck
+  expect(told).toHaveLength(3)
+  server.asked = []
+  for (let n = 1; n <= 6; n++) {
+    await pass(rest - 1)
+    expect(events()).toHaveLength(n - 1)
+    await pass(1)
+    await until(() => expect(events()).toHaveLength(n))
+    await settled()
+    expect(await page.queue()).toMatchObject({ waiting: 0, stuck: told, because: null })
+  }
+  expect(events()).toEqual([2, 3, 4, 2, 3, 4].map(uuid)) // each has its turn
+  server.says = (event) => (event === uuid(3) ? broken() : undefined)
+  await pass(rest)
+  await page.shows({ waiting: 0, stuck: [told[1]!] })
+  expect(has()).toEqual([1, 2, 4].map(uuid))
+})
 test('OFF-01/S147 while the server is down it is asked twice at most each time, no bill is set apart, and then all go in their order', async () => {
   const page = await ready()
   for (let n = 1; n <= 6; n++) await page.sell(n)
@@ -324,6 +359,59 @@ test('OFF-01/S152 what the server said before the restore does not count after i
   await page.pull({ epoch: 'b' })
   expect([await page.bills.mark(here, uuid(1), 'sent', noon, { epoch: bill.epoch }), await page.bills.isNext(bill), await page.states()]).toEqual([{ is: 'refused', because: 'other_server' }, false, ['waiting']])
   expect((await page.queue()).stuck).toEqual([])
+})
+test('OFF-01/S152 a bill that the server could not record is told again after a restore, also when somebody said that they know', async () => {
+  const page = await ready()
+  await page.sell(1)
+  server.says = async () => answer({ result: 'kept', billId: null, checks: 1 })
+  page.start()
+  await page.shows({ stuck: [{ no: 'RX-2569-12-A-000001', why: 'kept', isSeen: false }] })
+  await page.bills.see()
+  await page.shows({ stuck: [{ no: 'RX-2569-12-A-000001', why: 'kept', isSeen: true }], needsPeople: false })
+  await page.pull({ epoch: 'b' })
+  await page.shows({ stuck: [], needsPeople: false })
+  await page.number('A')
+  await page.shows({ stuck: [{ no: 'RX-2569-12-A-000001', why: 'kept', isSeen: false }], needsPeople: true })
+  expect(events()).toEqual([1, 1].map(uuid))
+})
+test('OFF-01/S152 a bill that goes after a restore and whose answer is lost stays off the lots until a set that knows it', async () => {
+  const page = await ready()
+  await page.sell(1)
+  page.start()
+  await page.shows({ waiting: 0 })
+  await page.pull({ sellable: 999, serverTime: noon + 1 })
+  server.bills.clear()
+  let isLost = false
+  server.says = (event) => { if (isLost) return undefined; isLost = true; server.bills.set(event, { total: 1200 }); return down() }
+  await page.pull({ epoch: 'b', sellable: 1000 })
+  await page.number('A')
+  await page.shows({ because: 'no_answer' })
+  await later()
+  await page.shows({ waiting: 0 })
+  expect([await page.states(), await page.left()]).toEqual([['sent'], 999])
+  await page.pull({ epoch: 'b', sellable: 999 })
+  expect([await page.states(), await page.left()]).toEqual([['settled'], 999])
+})
+test('OFF-01/S152 also when the server was restored before this device knows it: the bill that it is asked with is recorded there once, and is off the lots once', async () => {
+  const page = await ready()
+  await page.sell(1)
+  page.start()
+  await page.shows({ waiting: 0 })
+  await page.pull({ sellable: 999, serverTime: noon + 1 })
+  server.bills.clear()
+  server.says = (event) => (event === uuid(2) ? broken() : undefined)
+  await page.sell(2)
+  await page.shows({ because: 'server_error' })
+  await through(page, 10)
+  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000002', why: 'server_error', isSeen: false }] })
+  expect([has(), await page.states()]).toEqual([[uuid(1)], ['sent', 'stuck']])
+  server.says = undefined
+  await page.pull({ epoch: 'b', sellable: 1000 }) // it was asked for before
+  expect(await page.left()).toBe(997)
+  await page.number('A')
+  await until(() => expect(has()).toEqual([1, 2].map(uuid)))
+  await page.shows({ waiting: 0, stuck: [] })
+  expect([await page.states(), await page.left()]).toEqual([['sent', 'sent'], 997])
 })
 test('OFF-01/S153 fifty bills while the server is down, with the browser closed in between, are all there once and with the right money', async () => {
   let page = await ready()

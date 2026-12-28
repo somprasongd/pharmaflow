@@ -158,13 +158,14 @@ export function billStore({ db, inOne, watch }: Store) {
 
     /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. settled: sent, and it was off the lots there
      *  before. Bills that were sent more than 30 days before at go now, and no others ever do. at: by the clock of the server. here: by that of
-     *  this device. Either may be wrong once, so with both a bill only goes when both say so. epoch: when it is not of that one any more, what is told here was said by the server before. */
+     *  this device. Either may be wrong once, so with both a bill only goes when both say so. epoch: when it is not of that one any more, what is told here was said by the server before.
+     *  One that is stuck again after it was not has to be told again. */
     mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch, here }: { why?: Stuck; epoch?: string | undefined; here?: number } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
-      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' || state === 'settled' ? at : null, sentHere: here })
+      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' || state === 'settled' ? at : null, sentHere: here, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
       await bills.where('state').equals('settled').filter(({ sentAt, sentHere }) => isWhole(sentAt, 0) && at - sentAt > longest && (here === undefined || sentHere === undefined || here - sentHere > longest)).delete()
       return { is: 'marked' }
     }),
