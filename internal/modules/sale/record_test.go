@@ -42,15 +42,13 @@ type shop struct {
 }
 
 // known is what the server knows of the time of every sale here: one of each unit costs 10 baht, for whoever buys it.
+// 1 unlocked both devices of shop 1 before all of them, and still uses them.
 const known = `update catalog.product set kind = 'household', needs_pharmacist = false, kind_by = 1, kind_at = '2026-01-01Z', updated_at = '2026-01-01Z'; update org.staff set created_at = '2026-01-01Z', updated_at = '2026-01-01Z';
 	insert into catalog.shop_product (shop_id, product_id, created_at, updated_at) select s, p, '2026-01-01Z', '2026-01-01Z' from generate_series(1, 2) s, generate_series(1, 2) p; update org.staff_shop set updated_at = '2026-01-01Z';
 	insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select s, u, 'retail', 1, 1000, '2026-01-01Z', '2026-01-01Z', s from generate_series(1, 2) s, generate_series(1, 3) u;
-	insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by, created_at) select shop_id, id, 1, code, gen_random_uuid(), 'made up', 1, '2026-01-01Z' from org.device where shop_id = 1;
-	insert into org.device_session (shop_id, device_id, staff_id, token_hash) select shop_id, id, 1, sha256('made up') from org.device where shop_id = 1;` + unlockedByOne
-
-// unlockedByOne: 1 unlocked both devices of shop 1 before all that is sold here, and still uses them.
-const unlockedByOne = `
-	insert into org.staff_unlock (shop_id, device_id, session_id, staff_id, unlocked_at, active_at) select shop_id, device_id, id, 1, '2026-01-01Z', '2026-01-01Z' from org.device_session`
+	insert into org.device_session (shop_id, device_id, staff_id, token_hash) select shop_id, id, 1, sha256('made up') from org.device where shop_id = 1;
+	insert into org.staff_unlock (shop_id, device_id, session_id, staff_id, unlocked_at, active_at) select shop_id, device_id, id, 1, '2026-01-01Z', '2026-01-01Z' from org.device_session;
+	insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by, created_at) select shop_id, id, 1, code, gen_random_uuid(), 'made up', 1, '2026-01-01Z' from org.device where shop_id = 1`
 
 // isUsedBy makes somebody else the one who unlocked device 1.
 func (s shop) isUsedBy(t *testing.T, staff int64) {

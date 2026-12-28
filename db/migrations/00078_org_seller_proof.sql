@@ -3,8 +3,6 @@
 create index staff_unlock_of_device on org.staff_unlock (shop_id, device_id, unlocked_at);
 create index device_event_screen on org.device_event (shop_id, device_id, device_seq) where kind in ('unlock', 'lock');
 create index device_event_screen_at on org.device_event (shop_id, device_id, happened_at) where kind in ('unlock', 'lock');
--- Whether anything between two numbers of a series did not come yet.
-create index sale_sent_numbers on sale.sale_sent (shop_id, device_id, series, device_seq);
 
 -- +goose Down
-drop index sale.sale_sent_numbers, org.device_event_screen_at, org.device_event_screen, org.staff_unlock_of_device;
+drop index org.device_event_screen_at, org.device_event_screen, org.staff_unlock_of_device;
