@@ -12,9 +12,9 @@ import (
 )
 
 const addBill = `-- name: AddBill :one
-insert into sale.sale (event_id, content, parties, has_all_parties, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-  $13, $14, $15, $16, $17, $18)
+insert into sale.sale (event_id, content, parties, has_all_parties, bill_no, sold_at, seller_id, total, rounding, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+  $14, $15, $16, $17, $18, $19)
 on conflict (shop_id, event_id) do nothing
 returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used
 `
@@ -28,6 +28,7 @@ type AddBillParams struct {
 	SoldAt        pgtype.Timestamptz
 	Seller        *int64
 	Total         *int64
+	Rounding      *int64
 	ShopName      *string
 	LegalName     *string
 	AddressShort  *string
@@ -56,6 +57,7 @@ func (q *Queries) AddBill(ctx context.Context, arg AddBillParams) (AddBillRow, e
 		arg.SoldAt,
 		arg.Seller,
 		arg.Total,
+		arg.Rounding,
 		arg.ShopName,
 		arg.LegalName,
 		arg.AddressShort,
@@ -70,27 +72,6 @@ func (q *Queries) AddBill(ctx context.Context, arg AddBillParams) (AddBillRow, e
 	var i AddBillRow
 	err := row.Scan(&i.ID, &i.IsNumberUsed)
 	return i, err
-}
-
-const addCash = `-- name: AddCash :exec
-insert into sale.sale_payment (sale_id, amount, tendered, change) values ($1, $2, $3, $4)
-`
-
-type AddCashParams struct {
-	Sale     int64
-	Amount   *int64
-	Tendered *int64
-	Change   *int64
-}
-
-func (q *Queries) AddCash(ctx context.Context, arg AddCashParams) error {
-	_, err := q.db.Exec(ctx, addCash,
-		arg.Sale,
-		arg.Amount,
-		arg.Tendered,
-		arg.Change,
-	)
-	return err
 }
 
 const addChecks = `-- name: AddChecks :exec
@@ -224,6 +205,36 @@ func (q *Queries) AddOther(ctx context.Context, arg AddOtherParams) error {
 		arg.Content,
 		arg.Parties,
 		arg.HasAllParties,
+	)
+	return err
+}
+
+const addPayment = `-- name: AddPayment :exec
+insert into sale.sale_payment (sale_id, method, channel, amount, reference, confirmed_by, tendered, change)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type AddPaymentParams struct {
+	Sale        int64
+	Method      *string
+	Channel     *string
+	Amount      *int64
+	Reference   *string
+	ConfirmedBy *int64
+	Tendered    *int64
+	Change      *int64
+}
+
+func (q *Queries) AddPayment(ctx context.Context, arg AddPaymentParams) error {
+	_, err := q.db.Exec(ctx, addPayment,
+		arg.Sale,
+		arg.Method,
+		arg.Channel,
+		arg.Amount,
+		arg.Reference,
+		arg.ConfirmedBy,
+		arg.Tendered,
+		arg.Change,
 	)
 	return err
 }

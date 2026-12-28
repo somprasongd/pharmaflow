@@ -202,6 +202,8 @@ var (
 		65: `with picture as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('e', 64), 'image/png', 1) returning id)
 			insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, seen_file_id, outcome, ended_at, ended_by, created_by) select 1, p.id, picture.id, gen_random_uuid(), 1, p.picture_file_id, 'declined', now(), 1, 1 from picture, catalog.product p where p.picture_file_id is not null;`,
 		66: `update catalog.product set named_version = 2;`,
+		69: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, rounding) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up', -25 from sale.sale limit 1;
+			insert into sale.sale_payment (shop_id, sale_id, method, channel, amount, reference, confirmed_by) select 1, max(id), 'transfer', 'made up', 1, 'made up', 1 from sale.sale;`,
 	}
 )
 

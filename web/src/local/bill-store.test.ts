@@ -360,7 +360,7 @@ test('OFF-01/S95 a bill is just as the one that the server takes, with no reason
 test('OFF-01/S95 just enough money, lots that the rule chose, who set a price, a box in hand, and too few', async () => {
   const page = await ready()
   const many = await soldBill(page, 1, (cart, around) => ok(setPrice(ok(addProduct(ok(addProduct(cart, around, 2, 3, 4)), around, 1, 1, 1)), around, 1, { price: 8000 })))
-  expect(many.content).toMatchObject({ discount: null, total: 33_000, cash: { amount: 33_000, tendered: 33_000, change: 0 }, lines: [
+  expect(many.content).toMatchObject({ discount: null, total: 33_000, rounding: 0, payments: [{ method: 'cash', amount: 33_000, tendered: 33_000, change: 0 }], lines: [
     { product: 2, unitName: 'กล่อง', factor: 10, qty: 4, from: 'override', normal: 36_000, override: 8000, overrideBy: 1, total: 32_000, discount: null, picked: [{ lot: 2, qty: 30 }, { lot: 3, qty: 10 }], onBox: null },
     { product: 1, from: 'retail', normal: 1000, override: null, overrideBy: null, total: 1000, picked: [{ lot: 1, qty: 1 }] }] })
   expect((await soldBill(page, 2, (cart, around) => ok(setBoxDay(things(1)(cart, around), around, 1, '2098-01-31')))).content.lines).toMatchObject([{ picked: null, onBox: '2098-01-31' }])
