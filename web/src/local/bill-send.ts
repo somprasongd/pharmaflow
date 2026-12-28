@@ -239,12 +239,12 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   return stop
 }
 
-/** For a page that shows it: at the beginning, and whenever it is not the same. Gives what stops it. */
-export function watchQueue(opened: ReturnType<typeof openStore>, tell: (queue: Queue) => void) {
+/** For a page that shows it: at the beginning, and whenever it is not the same. unread: what was told last may not hold any more. Gives what stops it. */
+export function watchQueue(opened: ReturnType<typeof openStore>, tell: (queue: Queue) => void, unread?: () => void) {
   const store = billStore(opened)
   let last = 0
   return store.watch(() => {
     const its = ++last
-    void store.queue().then((queue) => { if (its === last && !('is' in queue)) tell(queue) })
+    void store.queue().then((queue) => { if (its !== last) return; if ('is' in queue) unread?.(); else tell(queue) })
   })
 }

@@ -472,3 +472,71 @@ test('PAY-03/S73 before this browser leaves the shop what happened to the shifts
   await page.shifts.seeLeft()
   expect([await page.shifts.unsent(), (await page.rows()).length]).toEqual([{ all: 1, left: 0 }, 3])
 })
+
+test('PAY-03/S80 PAY-03/S82 PAY-03/S84 a shift is closed only with the sums that whoever closes it saw, and with a reason when the cash is off', async () => {
+  const page = await ready()
+  await page.does(10, { kind: 'open', amountSatang: 50_000 })
+  await page.sell(1)
+  const { id: shiftId } = await page.open()
+  const before = await viewOf(page)
+  expect(before).toMatchObject({ netSatang: 1200, expectedSatang: 51_200, unsent: 1 })
+  const right = { kind: 'close' as const, amountSatang: 51_200, reason: null, removedSatang: null, shownExpectedSatang: 51_200, shownCashSatang: 1200 }
+  const close = (its: Partial<typeof right> | object = {}, more = {}) => page.shifts.add({ till: here, id: uuid(20), shiftId, staffId: 3, at: noon, seesExpected: true, mark: before.mark, what: { ...right, ...its }, ...more })
+  const hidden = await viewOf(page, false)
+  expect([hidden.mark, JSON.stringify(hidden).includes('1200'), 'netSatang' in hidden]).toEqual([before.mark, false, false])
+  for (const its of [{ amountSatang: 51_100 }, { amountSatang: 51_100, reason: ' ' }, { removedSatang: 51_201 }, { removedSatang: -1 }, { removedSatang: 0.5 }]) expect(await close(its)).toEqual(refused('wrong'))
+  expect([await close({ shownExpectedSatang: 51_100 }), await close({ shownCashSatang: null })]).toEqual([refused('changed'), refused('changed')])
+  // Also when what came is no cash.
+  await page.sell(2, { others: card, tendered: 0 })
+  const none = { shownExpectedSatang: null, shownCashSatang: null }
+  expect([await close(), await close(none, { seesExpected: false })]).toEqual([refused('changed'), refused('changed')])
+  expect((await page.rows()).map((r) => r.kind)).toEqual(['open'])
+  // A bill of it is gone: nobody knows, so nobody is asked why, and nothing is shown as 0.
+  await page.db.table('bills').delete(uuid(1))
+  const gone = await viewOf(page)
+  expect(gone).toMatchObject({ netSatang: null, expectedSatang: null, because: 'gap' })
+  expect(await close({ shownExpectedSatang: 0, shownCashSatang: 0 }, { mark: gone.mark })).toEqual(refused('changed'))
+  expect(await close(none, { mark: gone.mark })).toEqual({ is: 'added', shiftId })
+  expect(await viewOf(page)).toMatchObject({ seen: { is: 'none' }, unsent: 2 })
+})
+test('PAY-03/S85 a bill that is being kept goes into the shift first, and closing it waits for whoever closes it to see that', async () => {
+  const [page, seller] = [await ready(), tab()]
+  await page.does(10, { kind: 'open', amountSatang: 0 })
+  const [bill, { id: shiftId }, seen] = [await seller.toSell(1), await page.open(), await viewOf(page)]
+  const close = (at: typeof seen) => page.shifts.add({ till: here, id: uuid(20), shiftId, staffId: 3, at: noon, seesExpected: true, mark: at.mark, what: { kind: 'close', amountSatang: 1200, reason: 'สมมติ', shownExpectedSatang: at.expectedSatang ?? null, shownCashSatang: at.netSatang ?? null } })
+  const [sold, closed] = await Promise.all([seller.store.sell(bill), close(seen)])
+  expect([sold.is, closed]).toEqual(['sold', refused('changed')])
+  expect(await close(await viewOf(page))).toMatchObject(added)
+  expect((await page.rows()).map((r) => [r.kind, r.seq])).toEqual([['open', 1], ['close', 3]])
+})
+test('PAY-03/S87 a shift that cannot be read is not closed', async () => {
+  const page = await ready()
+  await page.does(10, { kind: 'open', amountSatang: 0 })
+  const [{ id }, row] = [await page.open(), (await page.rows())[0]!]
+  await page.db.table('shifts').add({ ...row, id: uuid(30), seq: 90, kind: 'made-up' })
+  expect(await page.does(11, { kind: 'close', amountSatang: 0 }, id)).toEqual(refused('not_open'))
+  expect(await page.now()).toEqual({ is: 'unread' })
+  // It goes to the server as well, so it counts as what waits.
+  expect([(await viewOf(page)).unsent, await page.shifts.toSend()]).toEqual([2, expect.objectContaining({ length: 2 })])
+})
+test('PAY-03/S86 PAY-03/S88 what was noted of bills without a shift goes once none needs it, and after closing nobody is told that no shift could be opened', async () => {
+  const page = await ready()
+  const noted = async () => (await page.db.table<{ key: string }, string>('server').where('key').startsWith('apart ').primaryKeys()).map((key) => key.replace('apart ', ''))
+  const without = async (n: number) => { breaks('shifts', 'UnknownError', 'put'); await page.sell(n) }
+  await page.db.table('server').put({ ...here, key: 'apart made-up', id: 'made-up', deviceId: 8, series: 'A', seq: 1 })
+  breaks('shifts', 'UnknownError')
+  await page.sell(1)
+  expect([await page.now(), await noted()]).toEqual([{ is: 'left_out' }, [uuid(1), 'made-up']])
+  await page.sell(2)
+  expect(await noted()).toEqual(['made-up'])
+  await without(3)
+  await page.does(10, { kind: 'count', amountSatang: 5 })
+  expect([await noted(), await page.net()]).toEqual([[uuid(3), 'made-up'], 2400])
+  await page.does(11, { kind: 'close', amountSatang: 0 })
+  expect([await noted(), await page.now(), await tab().now()]).toEqual([['made-up'], { is: 'none' }, { is: 'none' }])
+  breaks('shifts', 'UnknownError')
+  await page.sell(4)
+  expect(await page.now()).toEqual({ is: 'left_out' })
+  await page.sell(5)
+  expect(await page.net()).toBe(1200)
+})
