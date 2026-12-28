@@ -9,14 +9,14 @@ import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice, StatusBadge } from '@/ui/notice'
-import { productName, UNKNOWN } from '@/ui/unknown'
+import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
-import { amountOf, formOf, whyNot } from './sale-words'
+import { amountOf, formOf, nameInSale, whyNot } from './sale-words'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
 
@@ -221,7 +221,7 @@ function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPic
       <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={choices && (
         <ul className="flex flex-col items-start gap-2">
           {choices.places.map((place) => {
-            const words = `${productName(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
+            const words = `${nameInSale(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
             return <li key={place.unit.id} className="wrap-anywhere">{place.because.length ? <>{words}: เลือกไม่ได้ {whyNot(place.product, place.because)}</>
               : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
           })}

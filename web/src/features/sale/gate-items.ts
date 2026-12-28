@@ -7,7 +7,7 @@ import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 import { gapWords, nextOfHeld, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
-import { howWords } from './sale-words'
+import { howWords, isNoDrug } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number; finding?: Finding }
@@ -152,8 +152,6 @@ const fieldNames: Record<Field, string> = {
   kind: 'ชนิดสินค้า', legalClass: 'ประเภทตามกฎหมาย', isForSale: 'ร้านเปิดขาย', needsPharmacist: 'รอเภสัชกรตรวจ', namedLikeDrug: 'ชื่อ เลขทะเบียน หรือ Barcode ตรงกับฐานยา',
   isInfantFormula: 'เป็นนมผงทารก', hasIngredient: 'มีตัวยา', drugBulkPrice: 'ร้านเปิดราคาซื้อมากของยา', drugItemDiscount: 'ร้านเปิดส่วนลดรายการของยา', drugBillDiscount: 'ร้านเปิดส่วนลดท้ายบิลของยา',
 }
-/** Only of what is surely no drug it is not unknown (features/catalog/words.ts). */
-const isNoDrug = ({ kind, needsPharmacist, namedLikeDrug }: Partial<ProductToSell>) => kind !== 'drug' && kinds.some(([code]) => code === kind) && needsPharmacist === false && namedLikeDrug === false
 function valueOf(field: string, value: unknown, product: Partial<ProductToSell>) {
   if (typeof value === 'boolean') return value ? 'ใช่' : 'ไม่ใช่'
   if (typeof value !== 'string') return field === 'legalClass' && isNoDrug(product) ? 'ไม่ระบุ' : UNKNOWN
