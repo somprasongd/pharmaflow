@@ -493,6 +493,8 @@ test('OFF-01/S98 a bill that was sent long ago stays while the lots still have w
   const page = await ready()
   for (const n of [1, 2]) await soldBill(page, n)
   await page.bills.mark(here, uuid(1), 'sent', noon)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * day) // so that nothing else keeps the bill
+  onTestFinished(() => clock.mockRestore())
   await page.bills.mark(here, uuid(2), 'sent', noon + 60 * day)
   expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)], [2, no(2)]], [10, 28, 70]])
 })
