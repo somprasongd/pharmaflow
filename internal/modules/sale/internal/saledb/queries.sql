@@ -48,8 +48,12 @@ select coalesce(l.position, 0)::integer as line, c.why from sale.sale_check c le
 where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) order by c.id;
 
 -- name: AddSent :exec
--- Sent again it is there already. With a body it is something that people have to look at.
-insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties) values (sqlc.narg(series), sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body), sqlc.arg(parties), sqlc.arg(has_all_parties)) on conflict do nothing;
+-- Sent again it is there already. With a body it is something that people have to look at. An earlier version said other_fields of everything
+-- that is other_content now, and that is there already too, or what somebody closed would wait again.
+insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties)
+select sqlc.narg(series), sqlc.narg(seq), sqlc.narg(event), sqlc.narg(why), sqlc.narg(body), sqlc.arg(parties)::bigint[], sqlc.arg(has_all_parties)::boolean
+where sqlc.narg(why)::text is distinct from 'other_content' or not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)::bigint
+  and t.event_id = sqlc.narg(event) and t.why = 'other_fields' and t.body = sqlc.narg(body)) on conflict do nothing;
 
 -- name: SentBefore :one
 -- Whether the device used its number in order for something else, and all of what
@@ -130,17 +134,26 @@ select s.id, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id, s.tot
 from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = any (sqlc.arg(bills)::bigint[]);
 
+-- name: QueueReasonCounts :many
+-- Every reason of a bill that nobody closed, once, with how many lines have it. of_bill: the whole bill has it.
+select c.sale_id, c.why, count(distinct c.line_id) as lines, bool_or(c.line_id is null)::boolean as of_bill
+from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
+  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) group by c.sale_id, c.why order by min(c.id);
+
 -- name: QueueChecks :many
--- Each reason that nobody closed, with its line when it is about one. Of each bill only the first lines that have a reason, and line_count
--- is how many have one: a bill may have thousands.
-select x.sale_id, x.why, x.position, x.printed_name, x.unit_name, x.qty, x.total, x.discount, x.server_total, x.server_discount, x.line_count::bigint as line_count from (
-  select w.*, coalesce(max(w.nth) filter (where w.position is not null) over (partition by w.sale_id), 0) as line_count from (
-    select c.id, c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount,
-      dense_rank() over (partition by c.sale_id, l.position is null order by l.position) as nth
-    from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
-    where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
-      and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) w) x
-where x.position is null or x.nth <= sqlc.arg(most)::integer order by x.id;
+-- Each of them, with its line when it is about one. A bill may have thousands, so of each only some lines, those with the reason that the
+-- fewest lines have first. line_count is how many have one. Hidden reasons count for none of this.
+with waits as materialized (
+  select c.id, c.sale_id, c.line_id, c.why from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
+    and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)),
+kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits w group by w.sale_id, w.why),
+ranked as (
+  select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
+  from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count
+from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_line l on l.shop_id = sqlc.arg(shop)::bigint and l.id = w.line_id
+  left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
 
 -- name: QueueKept :many
 -- What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both

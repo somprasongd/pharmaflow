@@ -254,7 +254,10 @@ func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
 }
 
 const addSent = `-- name: AddSent :exec
-insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing
+insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties)
+select $1, $2, $3, $4, $5, $6::bigint[], $7::boolean
+where $4::text is distinct from 'other_content' or not exists (select from sale.sale_sent t where t.shop_id = $8::bigint and t.device_id = $9::bigint
+  and t.event_id = $3 and t.why = 'other_fields' and t.body = $5) on conflict do nothing
 `
 
 type AddSentParams struct {
@@ -265,9 +268,12 @@ type AddSentParams struct {
 	Body          []byte
 	Parties       []int64
 	HasAllParties bool
+	Shop          int64
+	Device        int64
 }
 
-// Sent again it is there already. With a body it is something that people have to look at.
+// Sent again it is there already. With a body it is something that people have to look at. An earlier version said other_fields of everything
+// that is other_content now, and that is there already too, or what somebody closed would wait again.
 func (q *Queries) AddSent(ctx context.Context, arg AddSentParams) error {
 	_, err := q.db.Exec(ctx, addSent,
 		arg.Series,
@@ -277,6 +283,8 @@ func (q *Queries) AddSent(ctx context.Context, arg AddSentParams) error {
 		arg.Body,
 		arg.Parties,
 		arg.HasAllParties,
+		arg.Shop,
+		arg.Device,
 	)
 	return err
 }
@@ -717,14 +725,17 @@ func (q *Queries) QueueBills(ctx context.Context, arg QueueBillsParams) ([]Queue
 }
 
 const queueChecks = `-- name: QueueChecks :many
-select x.sale_id, x.why, x.position, x.printed_name, x.unit_name, x.qty, x.total, x.discount, x.server_total, x.server_discount, x.line_count::bigint as line_count from (
-  select w.id, w.sale_id, w.why, w.position, w.printed_name, w.unit_name, w.qty, w.total, w.discount, w.server_total, w.server_discount, w.nth, coalesce(max(w.nth) filter (where w.position is not null) over (partition by w.sale_id), 0) as line_count from (
-    select c.id, c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount,
-      dense_rank() over (partition by c.sale_id, l.position is null order by l.position) as nth
-    from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
-    where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
-      and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) w) x
-where x.position is null or x.nth <= $4::integer order by x.id
+with waits as materialized (
+  select c.id, c.sale_id, c.line_id, c.why from sale.sale_check c where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
+    and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)),
+kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits w group by w.sale_id, w.why),
+ranked as (
+  select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
+  from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count
+from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_line l on l.shop_id = $1::bigint and l.id = w.line_id
+  left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where w.line_id is null or r.nth <= $4::integer order by w.id
 `
 
 type QueueChecksParams struct {
@@ -748,8 +759,8 @@ type QueueChecksRow struct {
 	LineCount      int64
 }
 
-// Each reason that nobody closed, with its line when it is about one. Of each bill only the first lines that have a reason, and line_count
-// is how many have one: a bill may have thousands.
+// Each of them, with its line when it is about one. A bill may have thousands, so of each only some lines, those with the reason that the
+// fewest lines have first. line_count is how many have one. Hidden reasons count for none of this.
 func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]QueueChecksRow, error) {
 	rows, err := q.db.Query(ctx, queueChecks,
 		arg.Shop,
@@ -889,6 +900,51 @@ func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKe
 			&i.DeviceSeq,
 			&i.Bytes,
 			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queueReasonCounts = `-- name: QueueReasonCounts :many
+select c.sale_id, c.why, count(distinct c.line_id) as lines, bool_or(c.line_id is null)::boolean as of_bill
+from sale.sale_check c where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
+  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) group by c.sale_id, c.why order by min(c.id)
+`
+
+type QueueReasonCountsParams struct {
+	Shop   int64
+	Bills  []int64
+	Hidden []string
+}
+
+type QueueReasonCountsRow struct {
+	SaleID int64
+	Why    string
+	Lines  int64
+	OfBill bool
+}
+
+// Every reason of a bill that nobody closed, once, with how many lines have it. of_bill: the whole bill has it.
+func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsParams) ([]QueueReasonCountsRow, error) {
+	rows, err := q.db.Query(ctx, queueReasonCounts, arg.Shop, arg.Bills, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueueReasonCountsRow
+	for rows.Next() {
+		var i QueueReasonCountsRow
+		if err := rows.Scan(
+			&i.SaleID,
+			&i.Why,
+			&i.Lines,
+			&i.OfBill,
 		); err != nil {
 			return nil, err
 		}

@@ -169,12 +169,15 @@ type BillQueueEntry struct {
 	// LastClosing The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told
 	LastClosing *BillQueueClosing `json:"lastClosing"`
 
-	// LineCount How many lines something waits about. More than lines has: the bill is too large for a list, and what waits about the others is not here
+	// LineCount How many lines something waits about. More than lines has: the bill is too large for a list, and of the others there is only what reasonCounts says
 	LineCount int64 `json:"lineCount"`
 
-	// Lines Those that something waits about, and only the first 100 of them
+	// Lines Those that something waits about. At most 100 of them, first those with the reason that the fewest lines have, and in the order of the bill
 	Lines []BillQueueLine `json:"lines"`
 	No    *string         `json:"no"`
+
+	// ReasonCounts Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them
+	ReasonCounts []BillQueueReasonCount `json:"reasonCounts"`
 
 	// Reasons In the order in which they were found: those of the whole bill, and those of lines
 	Reasons []BillQueueReason `json:"reasons"`
@@ -264,6 +267,18 @@ type BillQueueReason struct {
 	Line *int32 `json:"line,omitempty"`
 
 	// Why A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too
+	Why string `json:"why"`
+}
+
+// BillQueueReasonCount defines model for BillQueueReasonCount.
+type BillQueueReasonCount struct {
+	// IsOfBill The whole bill has it
+	IsOfBill bool `json:"isOfBill"`
+
+	// Lines How many lines have it. 0: none, it is only about the whole bill
+	Lines int64 `json:"lines"`
+
+	// Why As in BillQueueReason
 	Why string `json:"why"`
 }
 
