@@ -17,7 +17,7 @@ import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { ShiftDetails } from './shift-details'
-import { atClose, count, differenceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, searchOf, type Filters } from './shift-words'
+import { atClose, count, differenceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
@@ -116,12 +116,12 @@ function ShiftList({ asked: typed, rights, onSeen, onWrong, onNoRight, onOpen }:
   return (
     <>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
-        {!rows && !error ? 'กำลังโหลด…' : first && rows && `รอบที่เริ่ม ${formatDate(first.from)} ถึง ${formatDate(first.to)} · โหลดแล้ว ${count(rows.length)} รอบ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
+        {!rows && !error ? 'กำลังโหลด…' : first && rows && `รอบที่เริ่ม ${formatDate(first.from)} ถึง ${formatDate(first.to)} · โหลดแล้ว ${count(rows.length)} รอบ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}${typed.closed && !typed.from && rows.length ? ' · รอบเก่ากว่าช่วงนี้ให้เลือกวัน' : ''}`}
       </p>
       {first && <Elsewhere kept={first.kept} outside={rows?.length && !isSeen ? undefined : first.outside} />}
       {rows?.length === 0 && !error && (
         <Empty>
-          <p className="font-semibold">{typed.closed ? 'ไม่มีรอบที่ยังไม่ปิดในช่วงวันที่ที่กำลังดู' : 'ไม่มีรอบขายในช่วงวันที่ที่กำลังดู'}</p>
+          <p className="font-semibold">{typed.closed ? 'ไม่มีรอบที่ยังไม่ปิด' : 'ไม่มีรอบขาย'}{typed.deviceId && 'ของเครื่องที่เลือก'}ในช่วงวันที่ที่กำลังดู</p>
           <p>รอบเก่ากว่าช่วงนี้ให้เลือกวัน · รายการที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้</p>
         </Empty>
       )}
@@ -146,7 +146,7 @@ function Elsewhere({ kept, outside }: { kept: ShiftPage['kept']; outside: ShiftP
         <Notice kind="warn" title={`มีบิลที่ไม่อยู่ในรอบใด ${count(outside.billCount)} ใบในช่วงวันที่ที่กำลังดู`}>
           {outside.unknownCount < outside.billCount && <p>เงินสดรวม {satang(outside.cashSatang)}{outside.unknownCount > 0 && ' ไม่รวมใบที่ไม่ทราบเงินสด'}</p>}
           {outside.unknownCount > 0 && <p>{UNKNOWN}ว่าเป็นเงินสดเท่าไร {count(outside.unknownCount)} ใบ</p>}
-          <p>ขายตอนไม่มีรอบเปิดอยู่ หรือนาฬิกาของเครื่องผิด จึงไม่รวมในยอดของรอบใด</p>
+          <p>รายการเปิดรอบอาจยังมาไม่ถึง ให้ต่อเน็ตเครื่องนั้นแล้วรอให้ส่งครบ · หรือขายตอนไม่มีรอบเปิดอยู่ หรือนาฬิกาของเครื่องผิด · จึงยังไม่รวมในยอดของรอบใด</p>
         </Notice>
       )}
     </>
@@ -170,7 +170,7 @@ const shown = [
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}
     </span>
   ) }),
-  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{atClose(original, original.countedSatang)}{original.isClosed && <Under>นำออก {satang(original.removedSatang)}</Under>}</> }),
+  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{atClose(original, original.countedSatang)}{original.isClosed && <Under>นำออก {removedWords(original)}</Under>}</> }),
 ]
 const columns = column.columns(shown)
 const withCash = column.columns([...shown,

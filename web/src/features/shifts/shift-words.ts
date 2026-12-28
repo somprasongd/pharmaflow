@@ -71,6 +71,8 @@ export const floatWords = ({ floatSatang, openedAt, cash }: Shift) =>
 
 /** What was only known when somebody closed it. An open one is not unknown. */
 export const atClose = ({ isClosed }: Shift, n: number | null) => (isClosed ? satang(n) : 'ยังไม่ปิด')
+/** Whoever closes it may leave this empty, so null is what they did and not something that went missing. */
+export const removedWords = (shift: Shift) => (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
 
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
 export function differenceOf({ isClosed }: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
@@ -81,17 +83,20 @@ export function differenceOf({ isClosed }: Shift, { differenceSatang: n, unsure:
   return n === 0 ? { kind: 'done', words: 'ตรง' } : { kind: 'warn', words }
 }
 
-/** What the device showed when it was closed and the server works out otherwise now. Null was not shown, so there is nothing to compare. */
+/** What the device showed when it was closed and the server works out otherwise now. With null on either side there is nothing to compare. */
 export const changedSince = ({ expectedSatang, netSatang, shownExpectedSatang, shownCashSatang }: NonNullable<Shift['cash']>) =>
   ([['เงินที่ควรมี', shownExpectedSatang, expectedSatang], ['เงินสดสุทธิ', shownCashSatang, netSatang]] as const)
-    .flatMap(([name, shown, now]) => (shown === null || shown === now ? [] : [`${name} ตอนปิดเครื่องแสดง ${satang(shown)} ตอนนี้คิดได้ ${satang(now)}`]))
+    .flatMap(([name, shown, now]) => (shown === null || now === null || shown === now ? [] : [`${name} ตอนปิดเครื่องแสดง ${satang(shown)} ตอนนี้คิดได้ ${satang(now)}`]))
+
+/** The server uses no count without an opening, or of another series. */
+export const countHelps = ({ isClosed, cash }: Shift) => !isClosed && !cash?.unsure.some(({ why }) => why === 'not_opened' || why === 'by_time')
 
 const kinds: Record<string, string> = { open: 'เปิดรอบ', count: 'นับเงินระหว่างรอบ', cash_in: 'เงินเข้า', cash_out: 'เงินออก', close: 'ปิดรอบ' }
 export const kindOf = ({ kind }: ShiftEvent) => its(kinds, kind) ?? `${UNKNOWN}ว่าเป็นรายการใด (${called(kind)})`
 export const notesOf = ({ kind, reason, pieces, shown, checks }: ShiftEvent) => [
   ...(reason === null ? [] : [`เหตุผล: ${called(reason)}`]),
   ...(pieces ? [`นับเป็น ${pieces.map(({ valueSatang, qty }) => `${satang(valueSatang)} × ${count(qty)}`).join(' · ') || UNKNOWN}`] : []),
-  ...(kind === 'close' && shown ? [shown.expectedSatang === null ? 'เครื่องไม่ได้บอกเงินที่ควรมี' : `เครื่องแสดงว่าควรมี ${satang(shown.expectedSatang)}`, ...(shown.reason === null ? [] : [`เหตุผลของผลต่าง: ${called(shown.reason)}`])] : []),
+  ...(kind === 'close' && shown ? [shown.expectedSatang === null ? 'เครื่องไม่ได้บอกเงินที่ควรมี' : `เครื่องแสดงว่าควรมี ${satang(shown.expectedSatang)}`, ...(shown.reason === null ? [] : [`${shown.expectedSatang === null ? 'หมายเหตุตอนปิด' : 'เหตุผลของผลต่าง'}: ${called(shown.reason)}`])] : []),
   ...checks.map((why) => lookWords(why).join(' · ')),
 ]
 

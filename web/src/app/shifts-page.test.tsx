@@ -162,15 +162,15 @@ test('PAY-03/S105 the sums go when the next page comes without them', async () =
 test('PAY-03/S106 PAY-03/S107 nothing that nobody knows is told as 0, and a true 0 is', async () => {
   me.rights = ['view-expected-cash']
   const nothing = shift(1, { deviceName: '', openedAt: null, openedById: null, openedByName: null, isByProgram: null, floatSatang: null, closedAt: null, closedById: null, closedByName: null, countedSatang: null, removedSatang: null, checks: ['not_opened'],
-    cash: cash({ billCount: null, billsSatang: null, inSatang: 0, outSatang: 0, netSatang: null, floatSatang: null, expectedSatang: null, differenceSatang: null, shownExpectedSatang: null, shownCashSatang: null, unsure: [{ why: 'not_opened', count: 0 }] }) })
+    cash: cash({ billCount: null, billsSatang: null, inSatang: 0, outSatang: 0, netSatang: null, floatSatang: null, expectedSatang: null, differenceSatang: null, unsure: [{ why: 'not_opened', count: 0 }] }) })
   list = () => of([nothing, shift(2, { countedSatang: 0, removedSatang: 0, cash: cash() })])
-  one = () => ({ shift: nothing, events: [event('open', { at: null, staffId: null, staffName: null, amountSatang: null }), event('close', { staffName: null, shown: { expectedSatang: null, cashSatang: null, reason: null } })] })
+  one = () => ({ shift: nothing, events: [event('open', { at: null, staffId: null, staffName: null, amountSatang: null }), event('close', { staffName: null, shown: { expectedSatang: null, cashSatang: null, reason: 'ฝากกุญแจสมมติ' } })] })
   await open()
-  expect(rows()[0]).toEqual(['ไม่ทราบชื่อเครื่อง · ไม่ทราบเวลาเปิด รายการแรก 28 ธ.ค. 2569 09:00', 'ยังไม่ได้รับรายการเปิดรอบ', 'ปิดแล้ว ไม่ทราบไม่ทราบยังไม่รู้เงินเริ่มต้นยอดยังไม่แน่', 'ไม่ทราบนำออก ไม่ทราบ', 'ไม่ทราบเงินสดสุทธิ ไม่ทราบ', 'ไม่ทราบ'])
+  expect(rows()[0]).toEqual(['ไม่ทราบชื่อเครื่อง · ไม่ทราบเวลาเปิด รายการแรก 28 ธ.ค. 2569 09:00', 'ยังไม่ได้รับรายการเปิดรอบ', 'ปิดแล้ว ไม่ทราบไม่ทราบยังไม่รู้เงินเริ่มต้นยอดยังไม่แน่', 'ไม่ทราบนำออก ไม่ได้ใส่', 'ไม่ทราบเงินสดสุทธิ ไม่ทราบ', 'ไม่ทราบ'])
   expect(rows()[1]![3]).toBe('0.00นำออก 0.00')
   await openRow(0)
-  for (const words of ['เงินเริ่มต้นไม่ทราบ', 'เงินสดจากบิลไม่ทราบ (ไม่ทราบว่ากี่ใบ)', 'เงินเข้า0.00', 'เงินสดสุทธิไม่ทราบ', 'ไม่ทราบ ถึงเซิร์ฟเวอร์ 28 ธ.ค. 2569 09:01', 'ไม่ทราบชื่อ (เลข 2)', 'เครื่องไม่ได้บอกเงินที่ควรมี']) expect(dialog()).toContain(words)
-  expect(dialog()).not.toContain('ไม่เท่ากับที่เครื่องแสดง')
+  for (const words of ['เงินเริ่มต้นไม่ทราบ', 'เงินสดจากบิลไม่ทราบ (ไม่ทราบว่ากี่ใบ)', 'เงินเข้า0.00', 'เงินสดสุทธิไม่ทราบ', 'ไม่ทราบ ถึงเซิร์ฟเวอร์ 28 ธ.ค. 2569 09:01', 'ไม่ทราบชื่อ (เลข 2)', 'เงินที่นำออกตอนปิดไม่ได้ใส่', 'เครื่องไม่ได้บอกเงินที่ควรมีหมายเหตุตอนปิด: ฝากกุญแจสมมติ']) expect(dialog()).toContain(words)
+  expect(dialog()).not.toMatch(/ไม่เท่ากับที่เครื่องแสดง|เหตุผลของผลต่าง/)
 })
 
 test.each<[string, Partial<Shift>, ShiftCash | undefined, string, string]>([
@@ -205,7 +205,7 @@ test('PAY-03/S109 what is in no shift is told apart from the shifts, and what no
   const kept = ['unreadable', 'other_content'].map((why, i) => ({ deviceId: 7 + i, deviceName: `เครื่องสมมติ ${i}`, why, count: i + 2, lastAt: '2026-12-27T03:00:00Z' }))
   list = () => of([shift(1, { cash: cash() })], { kept, outside: { billCount: 5, unknownCount: 2, cashSatang: 30000 } })
   await open()
-  for (const words of ['เครื่องสมมติ 0: อ่านไม่ได้ 2 รายการ ล่าสุดมาถึง 27 ธ.ค. 2569 10:00', 'เครื่องสมมติ 1: ซ้ำกับรายการเดิมแต่เนื้อหาไม่ตรงกัน 3 รายการ', 'ยังกดปิดรายการเหล่านี้ไม่ได้', 'ไม่อยู่ในรอบใด 5 ใบ', 'เงินสดรวม 300.00 ไม่รวมใบที่ไม่ทราบเงินสด', 'ไม่ทราบว่าเป็นเงินสดเท่าไร 2 ใบ']) expect(main()).toContain(words)
+  for (const words of ['เครื่องสมมติ 0: อ่านไม่ได้ 2 รายการ ล่าสุดมาถึง 27 ธ.ค. 2569 10:00', 'เครื่องสมมติ 1: ซ้ำกับรายการเดิมแต่เนื้อหาไม่ตรงกัน 3 รายการ', 'ยังกดปิดรายการเหล่านี้ไม่ได้', 'ไม่อยู่ในรอบใด 5 ใบ', 'เงินสดรวม 300.00 ไม่รวมใบที่ไม่ทราบเงินสด', 'ไม่ทราบว่าเป็นเงินสดเท่าไร 2 ใบ', 'รายการเปิดรอบอาจยังมาไม่ถึง']) expect(main()).toContain(words)
   expect(rows()[0]![2]).toBe('ปิดแล้ว 28 ธ.ค. 2569 18:00สมมติ สาม')
   list = () => of([], { outside: { billCount: 2, unknownCount: 2, cashSatang: 0 } })
   await click(control('เฉพาะที่ยังไม่ปิด'))
@@ -251,6 +251,20 @@ test('PAY-03/S111 what the device showed is set beside what is worked out now, a
   for (const words of ['เงินที่ควรมี ตอนปิดเครื่องแสดง 1,500.00 ตอนนี้คิดได้ 1,620.00', 'เงินสดสุทธิ ตอนปิดเครื่องแสดง 500.00 ตอนนี้คิดได้ 620.00', 'ไม่ได้แปลว่าคนปิดนับผิด']) expect(dialog()).toContain(words)
 })
 
+test('PAY-03/S111 a sum that the device did not show, though it is known now, is no difference', async () => {
+  me.rights = ['view-expected-cash']
+  one = (id) => ({ shift: shift(id, { cash: cash({ shownExpectedSatang: null, shownCashSatang: null }) }), events: [] })
+  await open('/sale/shifts?shift=1')
+  expect([dialog().includes('ผลต่างตรง'), dialog().includes('ตอนปิดเครื่องแสดง')]).toEqual([true, false])
+})
+
+test.each([['missing', true], ['not_opened', false], ['by_time', false]] as const)('PAY-03/S107 to count is told only where it makes the float known: %s', async (why, isTold) => {
+  me.rights = ['view-expected-cash']
+  one = (id) => ({ shift: shift(id, { ...opened, floatSatang: null, cash: cash({ floatSatang: null, expectedSatang: null, differenceSatang: null, unsure: [{ why, count: 0 }] }) }), events: [] })
+  await open('/sale/shifts?shift=1')
+  expect([dialog().includes('จึงบอกไม่ได้ว่าควรมี'), dialog().includes('นับเงินที่เครื่องขายก่อนปิดรอบ')]).toEqual([true, isTold])
+})
+
 test.each([[['sell'], true], [['manage-cash'], true], [['view-expected-cash'], true], [['view-sales-report', 'refund', 'manage-shop'], false]])('PAY-03/S112 with %s the page opens: %s', async (rights, isOpen) => {
   me.rights = rights
   await open()
@@ -273,6 +287,17 @@ test('PAY-03/S113 that there is no shift and that nobody knows are told apart', 
   await click(control('เฉพาะที่ยังไม่ปิด'))
   await settle()
   expect(main()).toContain('ไม่มีรอบที่ยังไม่ปิดในช่วงวันที่')
+})
+
+test('PAY-03/S113 no shift of the device that was chosen does not say that the shop has none', async () => {
+  list = () => of([])
+  await open('/sale/shifts?deviceId=7')
+  expect(main()).toContain('ไม่มีรอบขายของเครื่องที่เลือกในช่วงวันที่')
+})
+
+test.each([['?closed=false', true], ['?closed=false&from=2026-12-01', false], ['', false]])('PAY-03/S101 that older ones are left out is told with those that are not closed: %s', async (search, isTold) => {
+  await open(`/sale/shifts${search}`)
+  expect([rows().length, main().includes('รอบเก่ากว่าช่วงนี้ให้เลือกวัน')]).toEqual([2, isTold])
 })
 
 test.each([['another person', 2, ['view-expected-cash']], ['the same person without the right', 1, ['sell']]])('PAY-03/S114 nothing of before stays before the new comes: %s', async (_, id, rights) => {
