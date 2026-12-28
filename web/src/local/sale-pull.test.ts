@@ -114,7 +114,7 @@ test('OFF-01/S54 a device that was revoked forgets, in every tab, and one that s
   dispatchEvent(new Event('online'))
   await one.see(null, { is: 'revoked', left: null })
   await other.see(null, { is: 'revoked', left: null })
-  expect(await Promise.all(one.db.tables.map((each) => each.count()))).toEqual([0, 0, 0, 0, 0])
+  expect(await Promise.all(one.db.tables.map((each) => each.count()))).toEqual([0, 0, 0, 0, 0, 0, 0])
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online')) // the first tab asks as the old device

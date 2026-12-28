@@ -9,6 +9,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { sale: 'key', products: 'id', lots: 'id' },
   { bills: 'id, state, &[shopId+deviceId+seq], &[shopId+deviceId+no]' },
   { drugs: 'key' },
+  // A bill from before has no series, so it is not in the first of these, and stays.
+  { bills: 'id, state, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]', series: 'key', numbers: '[shopId+deviceId+series]' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
@@ -78,8 +80,15 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
   }
   return {
     db, inOne,
-    /** When a newer page needs the store. */
-    onLetGo(tell: () => void) { listeners.add(tell); return () => { listeners.delete(tell) } },
+    /** Tells once at the beginning, and whenever a tab changed something in these tables, or a newer page took the store. Then read again. */
+    watch(tables: readonly string[], tell: () => void) {
+      // Not liveQuery: that one hears nothing more when the store could not be opened at first.
+      const hear = (parts: object) => { if (Object.keys(parts).some((part) => part === 'all' || tables.some((its) => part.startsWith(`idb://${name}/${its}/`)))) tell() }
+      Dexie.on('storagemutated', hear)
+      queueMicrotask(tell)
+      listeners.add(tell)
+      return () => { Dexie.on('storagemutated').unsubscribe(hear); listeners.delete(tell) }
+    },
   }
 }
 export type Store = ReturnType<typeof openStore>

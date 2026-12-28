@@ -29,8 +29,9 @@ export interface BillContent {
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. */
 export const states = ['waiting', 'sent', 'settled', 'stuck'] as const
-/** id: the event_id. seq: the device_seq. */
-export interface KeptBill extends Till { id: string; seq: number; no: string; state: (typeof states)[number]; content: BillContent; took: PickedLot[]; sentAt: number | null }
+/** id: the event_id. seq: the device_seq, which counts within the series. series: what the bill is sent with. Missing: made before 28 Dec 2026,
+ *  and then it is sent without one. */
+export interface KeptBill extends Till { id: string; series?: string; seq: number; no: string; state: (typeof states)[number]; content: BillContent; took: PickedLot[]; sentAt: number | null }
 
 /** What a page sells from. */
 export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }> }
@@ -97,31 +98,27 @@ export async function soldFrom(bills: Table<KeptBill, string>, shopId: number) {
 export function isBill(x: unknown): x is KeptBill {
   if (!isObject(x) || !isObject(x.content) || typeof x.no !== 'string') return false
   const { no, total, lines } = x.content
+  if (x.series !== undefined && x.series !== readNumber(x.no)?.series) return false
   return typeof x.id === 'string' && tillIn(x) !== null && isWhole(x.seq, 1) && readNumber(x.no) !== null && no === x.no && (states as readonly unknown[]).includes(x.state) && isTook(x.took) && isWhole(total, 0) && Array.isArray(lines) && lines.length > 0 && lines.every(isObject)
 }
 
-/** The number that was given last. period: the Buddhist year and the month. n begins anew with each, seq never does. */
-export interface LastNumber { code: string; seq: number; period: string; n: number }
+/** The number that was given last in a series, such as A2. period: the Buddhist year and the month, or '' when none was given yet. n begins
+ *  anew with each, seq never does. */
+export interface LastNumber { series: string; seq: number; period: string; n: number }
 /** A clock that went back does not bring back a month: its numbers would come twice, or before the last one. */
-export function nextNumber({ code, seq, period, n }: LastNumber, at: number): LastNumber {
+export function nextNumber({ series, seq, period, n }: LastNumber, at: number): LastNumber {
   const day = thaiDay(at)
   const now = `${Number(day.slice(0, 4)) + 543}-${day.slice(5, 7)}`
-  return { code, seq: seq + 1, ...(now > period ? { period: now, n: 1 } : { period, n: n + 1 }) }
+  return { series, seq: seq + 1, ...(now > period ? { period: now, n: 1 } : { period, n: n + 1 }) }
 }
-export const numberOf = ({ code, period, n }: LastNumber) => `RX-${period}-${code}-${String(n).padStart(6, '0')}`
+export const numberOf = ({ series, period, n }: LastNumber) => `RX-${period}-${series}-${String(n).padStart(6, '0')}`
+/** The first series of a device has no number, and none is called 1. */
+const name = '([A-Z]+)(?:[2-9]|[1-9]\\d{1,9})?'
 export function readNumber(no: unknown): Omit<LastNumber, 'seq'> | null {
-  const [, period, code, n] = (typeof no === 'string' && /^RX-(\d{4}-\d\d)-([A-Z]+)-(\d{6,15})$/.exec(no)) || []
-  return period && code && n ? { period, code, n: Number(n) } : null
+  const its = typeof no === 'string' && new RegExp(`^RX-(\\d{4}-\\d\\d)-(${name})-(\\d{6,15})$`).exec(no)
+  return its ? { period: its[1]!, series: its[2]!, n: Number(its[4]) } : null
 }
-type Place = Pick<LastNumber, 'period' | 'n'>
-const isAfter = (a: Place, b: Place) => a.period > b.period || (a.period === b.period && a.n > b.n)
-/** Of each the later one. */
-export const laterOf = (a: LastNumber, b: LastNumber): LastNumber => ({ ...(isAfter(b, a) ? b : a), seq: Math.max(a.seq, b.seq) })
-/** The last number after those of these bills, of which some may be damaged. A bill has its number twice, and one with only its seq gone
- *  comes right after the one before it. null: one of them may be later than all that is known, so the next number could be there already. */
-export function lastOf(bills: readonly KeptBill[], known: LastNumber): LastNumber | null {
-  const all = bills.map(({ seq, no, content }) => ({ seq: isWhole(seq, 1) ? seq : null, no: readNumber(no) ?? readNumber(isObject(content) ? content.no : null) }))
-  const read = all.flatMap(({ seq, no }) => (no?.code === known.code ? [{ ...no, seq }] : []))
-  const last = read.toSorted((a, b) => (isAfter(a, b) ? 1 : -1)).reduce<LastNumber>((l, its) => laterOf(l, { ...its, seq: its.seq ?? (isAfter(its, l) ? l.seq + 1 : 0) }), known)
-  return all.some(({ seq, no }) => no?.code !== known.code && (seq ?? Infinity) > last.seq) ? null : last
-}
+/** The code of the device that a series is of. Null: it is no series. */
+export const codeOf = (series: unknown) => (typeof series === 'string' && new RegExp(`^${name}$`).exec(series)?.[1]) || null
+export const isLastNumber = (x: unknown): x is LastNumber =>
+  isObject(x) && codeOf(x.series) !== null && isWhole(x.seq, 0) && isWhole(x.n, 0) && (x.seq === 0 ? x.period === '' && x.n === 0 : x.n > 0 && typeof x.period === 'string' && /^\d{4}-\d\d$/.test(x.period))
