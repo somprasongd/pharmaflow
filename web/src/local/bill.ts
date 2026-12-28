@@ -27,15 +27,19 @@ export interface BillContent {
   lines: LineOfSale[]
 }
 
-/** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. */
-export const states = ['waiting', 'sent', 'settled', 'stuck'] as const
+/** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
+ *  it was settled, and the server was restored since. It has to be sent once more, and most of those are off the lots there already. */
+export const states = ['waiting', 'sent', 'settled', 'stuck', 'again'] as const
 /** kept: the server has it, and could not read or record it. other: it has another bill with this event. not_kept: it did not take it. server_error:
  *  it fails with this one each time, and not with those after it. */
 export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
 /** id: the event_id. seq: the device_seq, which counts within the series. series: what the bill is sent with. Missing: made before 28 Dec 2026,
  *  and then it is sent without one. epoch: the database of the server that it was sold with. Missing: made before that was kept. isSeen: somebody was told that
- *  the server could not record it, and the server has it and tells too. */
-export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null }
+ *  the server could not record it, and the server has it and tells too. sentHere: as sentAt, by the clock of this device. tries: how often it was sent
+ *  since it is again. installation, deviceAddedAt: of the server and the device that it was sold with. Missing: those in origin.ts, while that
+ *  has its epoch too, and else nobody knows. isLeft: somebody was told that it stays here, as it is of another installation, or was sent as
+ *  another device before a restore. */
+export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 /** What a page sells from. */
 export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }> }
@@ -96,7 +100,7 @@ export const isOf = (bill: KeptBill, epoch: string) => (bill.epoch ?? epoch) ===
 const isTook = (x: unknown): x is PickedLot[] => Array.isArray(x) && x.every((p) => isObject(p) && isWhole(p.lotId, 1) && isWhole(p.quantity, 1))
 /** What the bills here took of the lots of a shop, and the server did not know when it gave them. Those of another database are of other lots. */
 export async function soldFrom(bills: Table<KeptBill, string>, shopId: number, epoch: string) {
-  const open = await bills.where('state').notEqual('settled').filter((b) => b.shopId === shopId && isOf(b, epoch) && isTook(b.took)).toArray()
+  const open = await bills.where('state').noneOf(['settled', 'again']).filter((b) => b.shopId === shopId && isOf(b, epoch) && isTook(b.took)).toArray()
   return sumOf(open.flatMap((b) => b.took))
 }
 
@@ -104,7 +108,7 @@ export function isBill(x: unknown): x is KeptBill {
   if (!isObject(x) || !isObject(x.content) || typeof x.no !== 'string') return false
   const { no, total, lines } = x.content
   if (x.series !== undefined && x.series !== readNumber(x.no)?.series) return false
-  if (x.epoch !== undefined && typeof x.epoch !== 'string') return false
+  if ([x.epoch, x.installation].some((each) => each !== undefined && typeof each !== 'string')) return false
   return typeof x.id === 'string' && tillIn(x) !== null && isWhole(x.seq, 1) && readNumber(x.no) !== null && no === x.no && (states as readonly unknown[]).includes(x.state) && isTook(x.took) && isWhole(total, 0) && Array.isArray(lines) && lines.length > 0 && lines.every(isObject)
 }
 

@@ -55,6 +55,10 @@ export interface Held {
   isLasting: boolean | null
 }
 
+let keepers = 0
+/** How many keep it in this tab now. */
+export const keeping = () => keepers
+
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
  *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it. */
 export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
@@ -190,8 +194,11 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     soon ??= setTimeout(() => void turn(), left)
   }
 
+  keepers++
   say({})
   const stopWatching = store.watch(() => void look())
+  // What was asked for before the server had a bill may have it taken off twice.
+  const stopSent = store.watchSent(back)
   void turn()
   const timer = setInterval(() => void turn(), every)
   addEventListener('online', back, { signal })
@@ -201,5 +208,5 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
-  return () => { stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching() }
+  return () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent() }
 }

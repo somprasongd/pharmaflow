@@ -1,5 +1,5 @@
-import { checkSale, leftOf, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
+import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
+import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -21,7 +21,7 @@ export type Change =
 export interface CheckedCart {
   /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted, and no answers that are too old. */
   cart: Cart
-  /** What is to be sold, also with who gave which discount. An approval holds for that too. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
+  /** What is to be sold, also with who gave which discount. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
   bill: SaleBill
   checked: CheckedSale
   /** Gates that are not approved. */
@@ -38,6 +38,10 @@ export interface CheckedCart {
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
+  /** Of which whoever sells may say that what is in hand has not expired (sayInDate). Empty: nothing waits for that, or somebody else sells. */
+  inHand: InDateItem[]
+  /** Nothing else stops the bill, so that the same press may go on to the payment. */
+  mayPayInDate: boolean
 }
 
 export function checkCart(was: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
@@ -55,9 +59,12 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
     const isMore = its?.totalSatang && its.normal.totalSatang !== null && its.totalSatang > its.normal.totalSatang
     return given && isMore && ![given.by, given.okBy].some((who) => maySetPrice(who, around))
   }).map((l) => l.key)
+  const isElseRight = isTheirs && !changes.length && !raised.length
+  const inHand = isTheirs ? mayBeSaid(bill, checked.findings) : []
+  const isLast = () => !leftOf({ ...bill, inDate: sayInDate(cart, around, inHand).cart.inDate }, facts, approvals).stops.length
   return {
     cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
-    isSeller: isTheirs, mayPay: isTheirs && !stops.length && !changes.length && !raised.length,
+    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }
 
@@ -72,9 +79,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
-type LineOfCart = SaleLine & { givenBy: number | null }
-
-function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { discountBy: number | null } {
+function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
   const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)
@@ -83,15 +88,15 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { dis
     return { line, isHere, its, price: toPrice(its, line) }
   })
   const normal = priceLines(all.map((one) => one.price))
-  const lines = all.map(({ line, isHere, its, price }, i): LineOfCart => {
+  const lines = all.map(({ line, isHere, its, price }, i): SaleLine => {
     return {
       productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
       baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, normal[i]!, line.quantity), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
   })
-  const { receiver, buyer, isForAnother, answers } = cart
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  const { receiver, buyer, isForAnother, answers, inDate } = cart
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, inDate, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

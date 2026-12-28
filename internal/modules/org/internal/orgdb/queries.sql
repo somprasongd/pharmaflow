@@ -124,7 +124,7 @@ from org.device d where d.shop_id = org.shop() and d.revoked_at is null order by
 select count(*) from org.device d where d.shop_id = org.shop();
 
 -- name: ReadDevice :one
-select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) and d.revoked_at is null;
+select d.id, d.code, d.name, d.created_at from org.device d where d.shop_id = org.shop() and d.id = sqlc.arg(device) and d.revoked_at is null;
 
 -- name: AddDevice :one
 insert into org.device (shop_id, code, name, created_by, epoch) values (org.shop(), sqlc.arg(code), sqlc.arg(name), sqlc.arg(by), sqlc.arg(epoch)::text) returning id;

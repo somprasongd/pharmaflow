@@ -115,14 +115,14 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPag
 }
 
 /** The page hears it from what is kept, as do the other tabs. */
-function seen() {
+function seen(what: 'see' | 'seeLeft' | 'seeSent') {
   const opened = openStore()
-  void billStore(opened).see().finally(() => opened.db.close())
+  void billStore(opened)[what]().finally(() => opened.db.close())
 }
 
 function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ' }[can]}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen: () => seen('see'), left: () => seen('seeLeft'), sent: () => seen('seeSent') }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ', left: 'รับทราบ', sent: 'รับทราบ' }[can]}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )

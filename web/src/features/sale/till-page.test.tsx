@@ -449,3 +449,27 @@ test('OFF-01/S146 the page says when somebody has to look at a bill, and nothing
   await db.table('bills').add(bill(6, 'stuck', { why: 'other' }))
   await see('มีบิล 1 ใบที่เซิร์ฟเวอร์บันทึกไม่ได้')
 })
+test('OFF-01/S160 the page says once how many bills are of another installation, and sells all the time', async () => {
+  await mount(page())
+  await shows(() => expect(canSell()).toBe(true))
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  const of = { epoch: 'made-up', installation: 'before', deviceAddedAt: 1 }
+  await db.table('bills').bulkAdd([bill(1, 'waiting', of), bill(2, 'sent', of), bill(3, 'waiting', of), bill(4, 'stuck', { why: 'kept' })])
+  await see('มีบิล 3 ใบของระบบที่ติดตั้งไว้เดิม')
+  expect([canSell(), text().includes('ในนั้นมี 2 ใบที่ระบบเดิมยังไม่ได้รับ'), text().includes('จากฐานข้อมูลเดิม'), text().includes('ขายต่อได้ อย่าล้างข้อมูลของเบราว์เซอร์')]).toEqual([true, true, false, true])
+  await click([...document.querySelectorAll('button')].filter((b) => b.textContent === 'รับทราบ').at(-1)!)
+  await shows(() => expect(text()).not.toContain('ของระบบที่ติดตั้งไว้เดิม'))
+  expect([canSell(), text().includes('มีบิล 1 ใบที่เซิร์ฟเวอร์บันทึกไม่ได้'), await db.table('bills').count()]).toEqual([true, true, 4]) // the other one is not taken for told
+})
+test('OFF-01/S166 the page says of bills that another device sent before a restore, until somebody knows', async () => {
+  await mount(page())
+  await shows(() => expect(canSell()).toBe(true))
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await db.table('bills').bulkAdd([bill(1, 'again', { deviceId: 99 }), bill(2, 'waiting', { deviceId: 99 }), bill(3, 'again', { deviceId: 99 })])
+  await see('มีบิล 2 ใบของเครื่องหรือสาขาอื่นที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์')
+  await click(button('รับทราบ')!)
+  await shows(() => expect(text()).not.toContain('ที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์'))
+  expect(text()).toContain('มีบิล 1 ใบของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง')
+})

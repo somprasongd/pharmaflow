@@ -1,16 +1,16 @@
-import type { BillLine, Finding, PricedLine, ProductToSell, SaleFacts, TakenLots } from '@pharmaflow/rules'
-import { isObject, isWhole, unitOf, type Given, type LineDiscount, type topicNames } from '@/local/cart'
+import { isToSee, type BillLine, type Finding, type PricedLine, type ProductToSell, type SaleFacts, type TakenLots } from '@pharmaflow/rules'
+import { isObject, isWhole, unitOf, type Cart, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
-import { openOf } from '@/local/approve'
+import { isIn, openOf } from '@/local/approve'
 import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, nextOfHeld, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords } from './sale-words'
 
-/** One thing that the panel says. count: how many gates it stands for. */
-export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number }
+/** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. */
+export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number; finding?: Finding }
 export interface Names { productName: (id: number) => string; staffName: (id: number) => string }
 
 const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.why === 'short' ? of.short.reduce((n, s) => n + (line === undefined || s.line === line ? s.missing : 0), 0) : 0)
@@ -27,9 +27,38 @@ const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof type
 const saidIn = ({ said = [] }: Finding) => [...said.filter((words) => words !== null).map((words) => `ลูกค้าบอกว่า: ${words}`), ...(said.includes(null) ? ['มีคำตอบที่เครื่องนี้ไม่รู้จักหรืออ่านไม่ได้ ถามชื่อยาที่แพ้อีกครั้ง'] : [])]
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
+/** Nobody has to press anything for it, so it may be folded. What stops the bill never is. */
+export const isLight = ({ stops }: CheckedCart, { group, finding }: Item) => (group === 'warning' || group === 'unknown') && !(finding && (isToSee(finding) || isIn(stops, finding)))
+
+const groupNames: Record<Group, string> = { blocked: 'กั้น', changed: 'ข้อมูลเปลี่ยน', waits: 'รอคนอนุญาต', unknown: 'ตรวจไม่ได้', warning: 'เตือน' }
+/** In the order in which they matter. */
+export const byGroup = (items: readonly Item[]) => (Object.keys(groupNames) as Group[]).flatMap((group) => {
+  const all = items.filter((item) => item.group === group)
+  return all.length ? [{ group, title: groupNames[group], all, count: all.reduce((n, { count }) => n + count, 0) }] : []
+})
+export const countsOf = (items: readonly Item[]) => byGroup(items).map(({ title, count }) => `${title} ${count}`).join(' · ')
+
+/** What the discounts of a bill come to, for who confirms them. Of prices alone: who sells may not know a cost, and sees this screen. */
+export function discountsOf({ cart, checked: { priced } }: CheckedCart, productName: Names['productName']): string[] {
+  if (!priced) return []
+  const share = priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0)
+  const ofLines = priced.lines.flatMap(({ normal, totalSatang }, i) => {
+    const [from, line] = [normal.totalSatang, cart.lines[i]]
+    if (!line || (from === null ? !line.given : totalSatang === null || totalSatang >= from)) return []
+    return [`${productName(line.productId)} ${line.quantity.toLocaleString('en-US')} ${unitNameIn(cart, line.productId, line.unitId)}: ลด ${from === null || totalSatang === null ? UNKNOWN : `${bahtOf(from - totalSatang)} จาก ${bahtOf(from)}`}`]
+  })
+  return [...ofLines, ...(share ? [`ส่วนลดท้ายบิล ${bahtOf(share)}`] : []), `เหลือยอด ${priced.totalSatang === null ? UNKNOWN : bahtOf(priced.totalSatang)}`]
+}
+
+const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
+
+/** What one press says of the goods in hand: each product, and all that the bill has of it. */
+export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['productName']) => inHand.map(({ productId }) =>
+  `${productName(productId)} ${cart.lines.filter((l) => l.productId === productId).map((l) => `${l.quantity.toLocaleString('en-US')} ${unitNameIn(cart, productId, l.unitId)}`).join(' และ ')}`)
+
 /** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller }: CheckedCart, { productName, staffName }: Names): Item[] {
-  const unitName = (productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
+export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand }: CheckedCart, { productName, staffName }: Names): Item[] {
+  const unitName = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
   const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
 
@@ -44,20 +73,24 @@ export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stop
   const unbuilt = findings.filter(isUnbuilt)
   const sorts = [...new Set(unbuilt.map(together))].map((sort) => unbuilt.filter((f) => together(f) === sort))
   /** The rules say why there is no amount, for each line. */
-  function causesOf(f: Finding): { cause?: Cause; lines: number[]; more?: string }[] {
+  function causesOf(f: Finding): { cause?: Cause; lines: number[]; more?: string; next?: string }[] {
     const { gate, because, lines } = f
     if (because === 'wrong_input') return [{ cause: gate !== null ? 'day_or_lots_unreadable' : cart.lines.length ? 'bill_unreadable' : 'empty', lines }]
     if (isUnbuilt(f) && gate === 13) return [{ cause: 'on_credit', lines }]
+    if (gate === 12 && f.outcome === 'blocked' && isSeller && because.startsWith('short_some_')) {
+      const [may, not] = [true, false].map((is) => lines.filter((i) => inHand.some((its) => its.productId === cart.lines[i]!.productId) === is))
+      return [{ lines: may! }, { lines: not!, next: nextOfHeld }].filter((its) => its.lines.length)
+    }
     if (because !== 'no_total' || !priced || priced.totalSatang !== null) return [{ lines }]
     if (priced.why === 'discount_too_large') return [priced.mostSatang ? { cause: 'too_large', lines, more: `ลดได้มากสุด ${bahtOf(priced.mostSatang)}` } : { cause: 'nothing_to_lower', lines }]
     if (priced.why === 'wrong_input') return [{ cause: priced.lines.length ? 'total_too_large' : 'ceiling_unreadable', lines }]
     const causes = lines.map((i) => causeOf(priced.lines[i]!, bill.lines[i]!.overrideSatang))
     return [...new Set(causes)].map((cause) => ({ cause, lines: lines.filter((_, n) => causes[n] === cause) }))
   }
-  const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more }): Item => {
+  const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more, next }): Item => {
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    return { ...wordsOf(f, isOpen(f), cause), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length }
+    return { ...wordsOf(f, isOpen(f), cause), ...(next && { next }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')

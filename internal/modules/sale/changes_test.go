@@ -48,7 +48,7 @@ func put(kept saleapi.SaleSet, c saleapi.SaleSetChanges) saleapi.SaleSet {
 	}
 	products := slices.DeleteFunc(slices.Clone(kept.Products), func(p saleapi.ProductInSet) bool { return isOut[p.Id] })
 	lots := slices.DeleteFunc(slices.Clone(kept.Lots), func(l saleapi.LotInSet) bool { return isOut[l.ProductId] })
-	return saleapi.SaleSet{ShopId: c.ShopId, DeviceId: c.DeviceId, Epoch: c.Epoch, Position: c.Position, ServerTime: c.ServerTime, ProductCount: c.ProductCount, LotCount: c.LotCount,
+	return saleapi.SaleSet{ShopId: c.ShopId, DeviceId: c.DeviceId, Epoch: c.Epoch, Installation: c.Installation, DeviceAddedAt: c.DeviceAddedAt, Position: c.Position, ServerTime: c.ServerTime, ProductCount: c.ProductCount, LotCount: c.LotCount,
 		Settings: c.Settings, Shop: c.Shop, Products: append(products, c.Products...), Lots: append(lots, c.Lots...)}
 }
 

@@ -1,11 +1,12 @@
-import { priceLine, type Approval } from '@pharmaflow/rules'
+import { isPharmacistHere, priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
-import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
+import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
+import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
@@ -16,7 +17,7 @@ import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
 export interface SaleInput {
   /** As it was kept (sale-store.ts). Give a new one whenever something in it changed. */
   set: Pick<SaleSet, 'shopId' | 'deviceId' | 'settings' | 'products' | 'lots' | 'serverTime' | 'drugs'>
-  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts' | 'blocksOverCeiling'>
+  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts' | 'blocksOverCeiling' | 'asksPinAgain'>
   /** Who is at this device now, with their rights. */
   person: Around['person']
   /** One for the whole program, which hears from the server. */
@@ -42,10 +43,11 @@ interface State {
   cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number
   /** Of the products in the bill, as they were known last. */
   names: ReadonlyMap<number, string>
-  /** Of this bill as it is now, with the lots of then. They have the answers about health in them: never keep or log them. */
-  approvals: readonly (Approval & Pick<CheckedCart['checked'], 'taken'>)[]
-  /** Why the last ones do not count any more. */
-  lost: Lost | null
+  /** Those that hold for this bill as it is now. They have the answers about health in them: never keep or log them. */
+  approvals: readonly Approval[]
+  lost: Losses
+  /** Warnings that whoever sells took note of. Of health too: never keep or log them. */
+  noted: Noted
   /** Pharmacists who went on duty here with a PIN. It ends with this page: nothing keeps it yet. */
   onDuty: readonly number[]
   /** When each person last gave a PIN here for a bill of their own. It ends with this page too. */
@@ -62,22 +64,21 @@ const withLotsOf = <Its extends Around>(its: Its, { lines }: Cart, adds: number[
   ({ ...its, lots: lotsFor(its.lots, new Set([...adds, ...lines.map((l) => l.productId)]), lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? [])) })
 
 /**
- * The lots that are shown now are seen, so that it is told when they get worse. A bill with nothing in it is anybody's.
- * An approval goes as soon as the bill is not what was approved, and does not come back when it is so again.
+ * The lots that are shown now are seen, so that it is told when they get worse. A bill with nothing in it is anybody's, so nothing is noted of it.
+ * An approval goes as soon as it does not hold for the bill (whyLost), and does not come back when the bill is as it was again.
  */
-function settle(now: State, its: Now, isEdit = false): State {
+function settle(now: State, its: Now): State {
   const isEmpty = !now.cart.lines.length
   const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
   const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
-  const approvals = isEmpty ? [] : now.approvals.filter((a) => a.seal === checked.seal)
-  const gone = now.approvals.find((a) => !approvals.includes(a))
-  const lost = isEmpty ? null : gone ? (isEdit ? 'bill' : lostBy(gone.taken, checked.taken)) : now.lost
+  const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(now.approvals, checked.seal, now.lost)
+  const noted = isEmpty ? nothingNoted : stillNoted(now.noted, checked.seal)
   const news = next.lines.flatMap(({ productId }) => {
     const product = its.products.get(productId)
     return product && now.names.get(productId) !== productName(product) ? [[productId, productName(product)] as const] : []
   })
-  if (next === now.cart && !gone && lost === now.lost && !news.length) return now
-  return { ...now, cart: next, approvals: gone ? approvals : now.approvals, lost, names: news.length ? new Map([...now.names, ...news]) : now.names }
+  if (next === now.cart && approvals === now.approvals && lost === now.lost && noted === now.noted && !news.length) return now
+  return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
 }
 
 /** What this device knows on that day, and the products of the set that nobody can read. Those are not sold, and all others are. */
@@ -90,7 +91,7 @@ function readDay(set: SaleInput['set'], today: string) {
 
 /** A new page: with the bill that was open here, if there is one. */
 function begin({ bills, set, billId }: SaleInput, its: Now): State {
-  const [kept, empty] = [bills?.of(set) ?? null, { cart: newCart(billId, its), names: new Map(), said: null, troubles: [], nextId: 1, approvals: [], lost: null, onDuty: [], pins: {} }]
+  const [kept, empty] = [bills?.of(set) ?? null, { cart: newCart(billId, its), names: new Map(), said: null, troubles: [], nextId: 1, approvals: [], lost: noLosses, noted: nothingNoted, onDuty: [], pins: {} }]
   if (kept && 'wrong' in kept) return tell(empty, { kind: 'block', title: 'เปิดบิลที่ค้างไว้ไม่ได้ จึงเริ่มบิลใหม่', text: `ใส่สินค้าใหม่ทั้งหมด · ข้อมูลของบิลผิดที่ ${cut(kept.wrong)}` })
   return settle({ ...empty, ...kept }, its)
 }
@@ -139,7 +140,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     act((before) => {
       const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
       if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
-      const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its, true)
+      const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
       const after = did.cleared.length ? tell(next, { kind: 'warn', title: clearedWords(did.cleared), text: [whatWent, wasWords(did.cleared)].filter(Boolean).join(' · ') }) : next
       return note ? tell(after, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : after
     })
@@ -199,13 +200,17 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!refused) run('', (its, now) => acceptChanges(its, now, shown))
     return refused
   }
-  /** The PIN of this person was right, for what the panel showed when they began with it. */
-  function approve(staffId: number, shown: CheckedCart): Approved {
+  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. */
+  function approve(staffId: number, shown: CheckedCart, reason?: string): Approved {
     const its = present()
-    const did = approveAs(cart, forBill(its), staffId, shown, approvals)
+    const did = approveAs(cart, forBill(its), staffId, shown, approvals, reason)
     const { goesOnDuty, approval, refused } = did
+    const isOwn = staffId === cart.sellerId
+    // Then gate 4 waits for nobody else.
+    const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
+    const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: null, pins: staffId === cart.sellerId ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.gates.length ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
+      ...before, lost: { drugs: isOwnDrug || gates.includes(4) || gates.includes(6) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
     }, its))
     return did
   }
@@ -214,10 +219,24 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const its = forBill(present())
     return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals) }
   }
+  /** Whoever sells says that what is in hand has not expired, of what the panel showed. The bill after it. null: it is not as it was shown, and nothing was said. */
+  function confirmInDate(shown: CheckedCart): ToPay | null {
+    if (bills.stateOf(cart.id)) return null
+    const { set: till, around: its, checked } = checkNow()
+    if (contentOf(checked) !== contentOf(shown)) return null
+    const { cart: said, refused } = sayInDate(cart, its, shown.inHand)
+    if (refused) return null
+    act((before) => settle({ ...before, cart: sayInDate(before.cart, its, shown.inHand).cart }, its))
+    return { set: till, around: its, checked: checkCart(said, its, approvals) }
+  }
+  /** Whoever sells took note of the warnings of this result, with the button to pay. */
+  const note = (shown: CheckedCart) => act((now) => ({ ...now, noted: withNoted(shown, now.noted) }))
+  /** Those that they have to take note of first. */
+  const newOf = (its: CheckedCart) => newIn(its, state.noted)
   /** Whoever is at the device now sells on. What the one before gave has to be accepted then. */
   function takeOver() {
     const its = present()
-    act((before) => settle({ ...before, cart: sellAs(before.cart, its), said: { text: 'รับช่วงบิลนี้แล้ว', line: null } }, its, true))
+    act((before) => settle({ ...before, cart: sellAs(before.cart, its), said: { text: 'รับช่วงบิลนี้แล้ว', line: null } }, its))
   }
   /** What a price or discount would make of a line, before anybody takes it. */
   const tryOn = (key: number, how: LineDiscount) => tryPrice(cart, forBill(around), key, how)
@@ -235,6 +254,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, takeOver }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, note, newOf }
 }
 export type Sale = ReturnType<typeof useSale>

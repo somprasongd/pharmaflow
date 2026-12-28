@@ -1,4 +1,4 @@
-import { isPharmacistHere, sealOf, type Approval, type Finding } from '@pharmaflow/rules'
+import { isPharmacistHere, wholeOf, whyLost, type Approval, type Finding, type Lost, type Seal } from '@pharmaflow/rules'
 import type { Around, Cart } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 
@@ -9,14 +9,14 @@ import { checkCart, type CheckedCart } from './cart-check'
 export type PinAnswer = 'right' | 'wrong' | 'cannot' | { pausedSeconds: number }
 export type CheckPin = (staffId: number, pin: string, signal: AbortSignal) => Promise<PinAnswer>
 
-/** All of a result that is shown or acted on. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
-export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay }: CheckedCart) => JSON.stringify([seal, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay])
+/** All of a result that is shown or acted on, and what is in the drugs. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
+export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate }: CheckedCart) => JSON.stringify([seal?.whole, seal?.drugs, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay, inHand, mayPayInDate])
 
 /** Everything that somebody may still approve, whether it stops the bill or not. */
 export const openOf = ({ stops, listed }: Pick<CheckedCart, 'stops' | 'listed'>) => [...stops, ...listed]
 /** Those of these gates that somebody can release. A discount without an amount is for nobody. */
 export const waiting = (stops: readonly Finding[], ...gates: number[]) => stops.filter((f) => f.by !== 'nobody' && gates.includes(f.gate ?? 0))
-const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.stringify(each) === JSON.stringify(f))
+export const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.stringify(each) === JSON.stringify(f))
 
 export const withDuty = <Its extends Around>(around: Its, ids: readonly number[]): Its =>
   ids.length ? { ...around, onDuty: [...new Set([...(Array.isArray(around.onDuty) ? (around.onDuty as number[]) : []), ...ids])] } : around
@@ -30,8 +30,11 @@ export function withPins<Its extends Around>(around: Its, pins: Readonly<Record<
   return { ...around, person: { ...person, sellerPinAt: mine } }
 }
 
+/** The same as in the rules (isText): not only spaces. Of health too: it stays with the approval, and is never kept or logged. */
+export const isReason = (words: string) => /[^\s\p{C}]/u.test(words)
+
 /** What comes of the PIN of this person. approval null: the bill would not be as it was seen. */
-function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, approvals: readonly Approval[]) {
+function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, approvals: readonly Approval[], reason: string) {
   const { bill, checked: { priced, taken, findings } } = was
   const isOwn = staffId === cart.sellerId
   const pinned = isOwn ? withPins(around, { [staffId]: around.at }) : around
@@ -40,18 +43,20 @@ function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, ap
   const now = goesOnDuty ? onDuty : pinned
   const { checked: { seal, findings: left } } = now === around ? was : checkCart(cart, now)
   // Gate 4 may go as well when it only waited for the PIN of whoever sells.
-  const isAsSeen = seal === was.checked.seal || (priced && taken && seal === sealOf(bill, priced, taken, findings.filter((f) => f.gate !== 3 && !(isOwn && f.gate === 4))))
-  // A pharmacist on duty confirms the drugs and the discounts. Anybody else a discount alone.
-  const gates = isPharmacistHere(staffId, now) ? [4, 15].filter((gate) => waiting(left, gate).length) : [15]
-  const approval: Approval | null = isAsSeen && seal !== null ? { seal, staffId, gates } : null
-  const after = checkCart(cart, now, approval ? [...approvals, approval] : approvals)
-  return { goesOnDuty, approval, mayPay: after.mayPay, confirms: openOf(was).filter((f) => !isIn(openOf(after), f)) }
+  const isAsSeen = seal?.whole === was.checked.seal?.whole || (priced && taken && seal?.whole === wholeOf(bill, priced, taken, findings.filter((f) => f.gate !== 3 && !(isOwn && f.gate === 4))))
+  const all: Approval | null = isAsSeen && seal ? { seal, staffId, gates: [4, 6, 15], reason } : null
+  const after = checkCart(cart, now, all ? [...approvals, all] : approvals)
+  const confirms = openOf(was).filter((f) => !isIn(openOf(after), f))
+  // Only what this PIN releases, which is what the panel says: not what somebody else confirmed, nor what this person may not.
+  const gates = all?.gates.filter((gate) => waiting(left, gate).length && waiting(confirms, gate).length) ?? []
+  const approval: Approval | null = all && { seal: all.seal, staffId, gates, ...(gates.includes(6) && { reason }) }
+  return { goesOnDuty, approval, mayPay: after.mayPay, confirms }
 }
 
 export interface Approver {
   staffId: number
   goesOnDuty: boolean
-  /** What does not stop the bill any more after it, and the discounts that the owner does not have to see then. */
+  /** What does not stop the bill any more after it, with a reason where one is needed, and the discounts that the owner does not have to see then. */
   confirms: readonly Finding[]
   /** One PIN is not enough: the pharmacist goes on duty with it, and then has to see what changed. */
   isTwice: boolean
@@ -61,25 +66,47 @@ export interface Approver {
 
 /** Who can release something that waits for a person, by what this device knows now. was: of this cart, with these approvals. */
 export function approversOf(cart: Cart, around: Around, was: CheckedCart, approvals: readonly Approval[] = []): Approver[] {
-  if (!was.isSeller || !waiting(openOf(was), 3, 4, 15).length || !Array.isArray(around.staff)) return []
+  if (!was.isSeller || !waiting(openOf(was), 3, 4, 6, 15).length || !Array.isArray(around.staff)) return []
   return [...new Set((around.staff as Around['staff']).map((s) => s?.id))].filter((id) => typeof id === 'number').flatMap((staffId) => {
-    const { goesOnDuty, approval, mayPay, confirms } = tryAs(cart, around, staffId, was, approvals)
-    return waiting(confirms, 3, 4, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []
+    const { goesOnDuty, approval, mayPay, confirms } = tryAs(cart, around, staffId, was, approvals, 'any')
+    return waiting(confirms, 3, 4, 6, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []
   })
 }
 
-export interface Approved { refused: 'changed' | 'not_allowed' | null; goesOnDuty: boolean; approval: Approval | null }
+export interface Approved { refused: 'changed' | 'not_allowed' | 'no_reason' | null; goesOnDuty: boolean; approval: Approval | null }
 
-/** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. */
-export function approveAs(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = []): Approved {
+/** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. reason: gate 6 needs one. */
+export function approveAs(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = [], reason = ''): Approved {
   const now = checkCart(cart, around, approvals)
   const refuse = (refused: Approved['refused']) => ({ refused, goesOnDuty: false, approval: null })
   if (contentOf(now) !== contentOf(shown)) return refuse('changed')
-  if (!approversOf(cart, around, now, approvals).some((a) => a.staffId === staffId)) return refuse('not_allowed')
-  const { goesOnDuty, approval } = tryAs(cart, around, staffId, now, approvals)
+  const its = approversOf(cart, around, now, approvals).find((a) => a.staffId === staffId)
+  if (!its) return refuse('not_allowed')
+  if (waiting(its.confirms, 6).length && !isReason(reason)) return refuse('no_reason')
+  const { goesOnDuty, approval } = tryAs(cart, around, staffId, now, approvals, reason.trim())
   return { refused: null, goesOnDuty, approval }
 }
 
-/** Why an approval does not count any more. around: something else than the lots, such as a price, the day or who is on duty. */
-export type Lost = 'bill' | 'lots' | 'around'
-export const lostBy = (was: CheckedCart['checked']['taken'], is: CheckedCart['checked']['taken']): Lost => (JSON.stringify(was) === JSON.stringify(is) ? 'around' : 'lots')
+/** Why the last approval of each does not hold any more. The two are lost one without the other. null: it was not lost. unsure: it does not count, and
+ *  not because of the bill. */
+export interface Losses { drugs: Lost | 'unsure' | null; discount: Lost | 'unsure' | null }
+export const noLosses: Losses = { drugs: null, discount: null }
+
+/** The approvals without the gates that they do not hold for any more. The same ones, when that is none. */
+export function stillHeld(approvals: readonly Approval[], now: Seal | null, before: Losses): { approvals: readonly Approval[]; lost: Losses } {
+  const gone = approvals.flatMap(({ seal, gates }) => gates.flatMap((gate) => { const why = whyLost(seal, now, gate); return why ? [{ why, isDiscount: gate === 15 }] : [] }))
+  if (!gone.length) return { approvals, lost: before }
+  const held = approvals.map((a) => ({ ...a, gates: a.gates.filter((gate) => whyLost(a.seal, now, gate) === null) })).filter((a) => a.gates.length)
+  // While that of somebody else holds, nothing is lost.
+  const last = (isDiscount: boolean, was: Losses['drugs']) => (has(held, isDiscount) ? null : gone.findLast((g) => g.isDiscount === isDiscount)?.why ?? was)
+  return { approvals: held, lost: { drugs: last(false, before.drugs), discount: last(true, before.discount) } }
+}
+const has = (approvals: readonly Approval[], isDiscount: boolean) => approvals.some((a) => a.gates.some((gate) => (gate === 15) === isDiscount))
+
+/** For a gate that waits although there is an approval that holds for the bill: whoever gave it may not any more, such as when their post ended. */
+export const lossesNow = (approvals: readonly Approval[], { drugs, discount }: Losses): Losses =>
+  ({ drugs: drugs ?? (has(approvals, false) ? 'unsure' : null), discount: discount ?? (has(approvals, true) ? 'unsure' : null) })
+
+/** What changed while somebody gave a PIN. around: something else than the lots, such as a price, the day or who is on duty. */
+export type Changed = 'lots' | 'around'
+export const changedBy = (was: CheckedCart['checked']['taken'], is: CheckedCart['checked']['taken']): Changed => (JSON.stringify(was) === JSON.stringify(is) ? 'around' : 'lots')

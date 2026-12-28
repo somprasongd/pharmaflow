@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -141,6 +142,13 @@ func DeviceCode(ctx context.Context, r db.Reader) (string, error) {
 		return "", errSignedOut
 	}
 	return row.Code, err
+}
+
+// DeviceAddedAt is when the device that asked was added. A server that was restored gives the numbers of devices that were added
+// after the backup once more, and this tells the two apart.
+func DeviceAddedAt(ctx context.Context, r db.Reader) (time.Time, error) {
+	row, err := orgdb.New(r).ReadDevice(ctx, r.Actor().Device)
+	return row.CreatedAt.Time, err
 }
 
 // HasDevicesFromBefore reports whether this shop has a device that another database added, so that this one was restored from a

@@ -572,6 +572,9 @@ test('OFF-01/S110 OFF-01/S118 after a whole set it asks for only what changed, k
   expect(changes.mock.calls[0]).toMatchObject(['/api/sale-set/changes', { method: 'POST', cache: 'no-store' }])
   await seeDrugs(its, 'v1', saved)
   const { is: _, drugs: __, ...kept } = { is: 0, ...its.told.at(-1)!.set! }
+  // These two are kept apart, as they stay when the rest is cleared (origin.ts).
+  const { installation, deviceAddedAt } = (await its.db.table('server').get('origin')) as SaleSet
+  Object.assign(kept, { installation, deviceAddedAt })
   expect(kept).toEqual(readSent(next()).data)
   changes.mockImplementation(async () => answer(changed(next(7, { settings: { ...file.set.settings, needsShift: true } }))))
   online()

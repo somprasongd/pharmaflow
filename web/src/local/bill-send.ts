@@ -16,22 +16,28 @@ export const [first, longest] = [5_000, 5 * 60_000]
 const patience = 30_000
 /** After so many times that the same bill did not get through it finds out whether that is the bill or the server. */
 const tries = 3
+/** How long until one of those that were set apart is tried again, as the server may only have failed to record any new bill for a while. And how
+ *  often it looks whether that is over. */
+export const [rest, look] = [10 * 60_000, 60_000]
 /** Only the tab that has this sends. The browser gives it to the next one when that tab goes, however it goes. */
 const lock = 'pharmaflow-send-bills'
 
-type Answer = { is: 'sent' } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
+/** isThere: the server had it already. */
+type Answer = { is: 'sent'; isThere: boolean } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
 async function send({ id, series, seq, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
   const { status, data } = await sendBill(new Blob([JSON.stringify(content)]), { event: id, seq: `${seq}`, ...(series !== undefined && { series }) }, { cache: 'no-store', signal }).catch(unread)
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
-  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent' }
+  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same' }
   if (status === 200 && (result === 'kept' || result === 'other')) return { is: 'stuck', why: result }
   if (status === 409 && code === 'bill_not_kept') return { is: 'stuck', why: 'not_kept' }
   if (status === 401 && (code === 'signed_out' || code === 'device_revoked')) return trouble(code === 'signed_out' ? 'signed_out' : 'revoked')
   return trouble(status ? 'server_error' : 'no_answer')
 }
 
+/** Set apart here. One that the server refused only goes again when this begins, as somebody has to do something about it. */
+const isApart = ({ state, why }: KeptBill) => state === 'stuck' && why === 'server_error'
 /** It is nothing about the bill. */
 const isForAll = (is: Trouble) => is === 'signed_out' || is === 'revoked' || is === 'storage'
 
@@ -47,6 +53,9 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   let taken: KeptBill | undefined
   /** The last time it did not get through either. Then it is the turn of one that waits, in case the server only fails with that one now. */
   let isDoubted = false
+  /** When one that was set apart was tried last, by a clock that nobody sets, and how often each of them was. */
+  let restedAt = performance.now()
+  const turns = new Map<string, number>()
   /** How many rounds in a row nothing got through. */
   let failures = 0
 
@@ -61,9 +70,11 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     // Once more the next time that this begins, when somebody may have looked at it.
     if (its.is === 'stuck') retried.add(bill.id)
     else taken = bill
-    const epoch = { epoch: bill.epoch }
-    const kept = await (its.is === 'stuck' ? store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...epoch }) : store.mark(bill, bill.id, 'sent', at, epoch))
-    if (kept.is === 'failed') return 'storage'
+    const { epoch } = bill
+    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, epoch })
+      // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
+      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch })
+    if (kept.is === 'failed') { miss(bill); return 'storage' }
     failed.delete(bill.id)
     failures = 0
     return 'done'
@@ -75,6 +86,8 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     if (taken && !(isDoubted && others.length)) {
       const its = await send(taken, AbortSignal.any([signal, AbortSignal.timeout(within)]))
       isDoubted = its.is === 'trouble'
+      // The server was restored, which the set here does not say yet, and it has this one only from now.
+      if (its.is === 'sent' && !its.isThere) await store.mark(taken, taken.id, 'waiting', at, { epoch: taken.epoch })
       return its.is === 'trouble' ? its.because : true
     }
     isDoubted = false
@@ -87,8 +100,30 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     return is
   }
 
+  /** Those that were set apart, now and then. One of them, and the others only when that got through, until the server seems to be away again.
+   *  Those that are left are the first ones the next time. They stay stuck meanwhile, so nobody is told again. */
+  async function sweep(apart: KeptBill[], at: number): Promise<Trouble | null> {
+    if (!apart.length || performance.now() - restedAt < rest) return null
+    restedAt = performance.now()
+    let [isPassed, missed] = [false, 0]
+    for (const bill of apart.toSorted((a, b) => (turns.get(a.id) ?? 0) - (turns.get(b.id) ?? 0))) {
+      if (signal.aborted) return null
+      turns.set(bill.id, (turns.get(bill.id) ?? 0) + 1)
+      const is = await give(bill, at)
+      if (is === 'done') missed = 0
+      else if (is !== 'moved') {
+        if (isForAll(is)) return is
+        if (is === 'no_answer' || ++missed === 2) return null
+      }
+      isPassed ||= taken === bill
+      if (!isPassed) return null
+    }
+    return null
+  }
+
   /** While the server is away this asks it once or twice, however many bills wait. Gives why it has to be tried again later. Null: there is nothing left that can go now. */
   async function round({ ready, at }: Queue): Promise<Trouble | null> {
+    const apart = ready.filter((b) => isApart(b) && retried.has(b.id))
     for (const [i, bill] of ready.entries()) {
       if (signal.aborted) return null
       const isStuck = bill.state === 'stuck'
@@ -110,12 +145,14 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
       }
       retried.add(bill.id)
     }
-    return null
+    return sweep(apart, at)
   }
 
   /** isBack: the net came back since the last bill was tried. */
   let [isGoing, isWanted, isBack] = [false, false, false]
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Only while something is set apart. */
+  let looking: ReturnType<typeof setInterval> | undefined
   /** One after the other, and not before the time that it waits is over. */
   async function turn() {
     isWanted = true
@@ -128,10 +165,17 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
         const isLost = 'is' in queue
         // This page is old. A newer one can do it.
         if (isLost && queue.because === 'newer_page') return stop()
+        if (signal.aborted) return
+        clearInterval(looking)
         const because = isLost ? 'storage' : await round(queue)
         if (signal.aborted) return
         if (because || (!isLost && queue.ready.length)) await store.note(because)
-        if (!because) { failures = 0; continue }
+        if (signal.aborted) return
+        if (!because) {
+          failures = 0
+          if (!isLost && queue.ready.some(isApart)) looking = setInterval(() => void turn(), look)
+          continue
+        }
         if (isBack) { isWanted = true; continue }
         timer = setTimeout(() => { timer = undefined; void turn() }, Math.min(first * 2 ** failures++, longest))
         return
@@ -144,7 +188,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     stopWatching = store.watch(() => void turn())
     addEventListener('online', () => { clearTimeout(timer); timer = undefined; isBack = true; void turn() }, { signal })
   }
-  function stop() { stopped.abort(); clearTimeout(timer); stopWatching?.(); opened.db.close() }
+  function stop() { stopped.abort(); clearTimeout(timer); clearInterval(looking); stopWatching?.(); opened.db.close() }
   // Without HTTPS there is none. Then two tabs may send the same bill, and the server keeps it once.
   const { locks } = navigator as { locks?: LockManager }
   if (!locks) begin()

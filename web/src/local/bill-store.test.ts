@@ -388,14 +388,18 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
     return ok(setAnswer(ok(setAnswer(allergic, around, 'pregnancy', { is: 'yes' })), around, 'age', { is: 'yes', years: 77, months: null }))
   })
   expect(it.checked).toMatchObject({ mayPay: true, bill: { answers: { pregnancy: { is: 'yes' } } } })
-  const checked: CheckedCart = { ...it.checked, costs: [{ costSatang: 777, profitSatang: 1 }] }
+  // No drug can be sold yet, so what an approval has of one is put in.
+  const seal = { ...it.checked.checked.seal!, drugs: { 'ยาในการยืนยันสมมติ': 1 }, warnings: ['คำเตือนในการยืนยันสมมติ'] }
+  const checked: CheckedCart = { ...it.checked, checked: { ...it.checked.checked, seal }, costs: [{ costSatang: 777, profitSatang: 1 }] }
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
   expect(names(content)).toEqual(names(file.bill))
   expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), epoch: 'a', state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
-  expect(all).not.toContain(JSON.stringify(it.checked.checked.seal).slice(1, -1))
+  const parts = Object.values(seal).flatMap((part) => (typeof part === 'string' ? [part] : Array.isArray(part) ? part : Object.keys(part ?? {}))).filter((part) => part.length > 4)
+  expect(parts).toEqual(expect.arrayContaining([seal.whole, seal.answers, 'ยาในการยืนยันสมมติ', 'คำเตือนในการยืนยันสมมติ']))
+  for (const part of parts) expect(all).not.toContain(JSON.stringify(part).slice(1, -1))
 })
 
 test('OFF-01/S97 what was sold stays off the lots until a set that was asked for after the server had the bill', async () => {
@@ -474,6 +478,8 @@ test('OFF-01/S98 a bill stays with its till and is not deleted before it was sen
   await page.bills.mark(here, uuid(1), 'sent', noon)
   await page.bills.mark(here, uuid(2), 'stuck', noon)
   await page.take({ position: 6 })
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * day) // it has to be over for this device too
+  onTestFinished(() => clock.mockRestore())
   const events = async () => (await list(page)).bills.map((b) => b.id)
   await page.bills.mark(here, uuid(3), 'sent', noon + 30 * day)
   expect(await events()).toEqual([1, 2, 3, 4].map(uuid))
@@ -487,6 +493,8 @@ test('OFF-01/S98 a bill that was sent long ago stays while the lots still have w
   const page = await ready()
   for (const n of [1, 2]) await soldBill(page, n)
   await page.bills.mark(here, uuid(1), 'sent', noon)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * day) // so that nothing else keeps the bill
+  onTestFinished(() => clock.mockRestore())
   await page.bills.mark(here, uuid(2), 'sent', noon + 60 * day)
   expect([await numbers(page), await page.left()]).toEqual([[[1, no(1)], [2, no(2)]], [10, 28, 70]])
 })

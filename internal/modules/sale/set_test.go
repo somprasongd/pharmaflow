@@ -82,6 +82,9 @@ func TestSaleSet(t *testing.T) {
 	for _, each := range []string{"epoch", "position", "serverTime"} { // another one each time
 		got[each] = want[each]
 	}
+	// Random digits and a time, which may have any of the numbers in them that are looked for below.
+	rest := strings.NewReplacer(fmt.Sprintf("%q", got["installation"]), "", fmt.Sprintf(`"deviceAddedAt":%v`, got["deviceAddedAt"]), "").Replace(string(plain))
+	got["installation"], got["deviceAddedAt"] = want["installation"], want["deviceAddedAt"]
 	prints, wants := got["products"].([]any), want["products"].([]any)
 	seen := map[any]bool{}
 	for i := range min(len(prints), len(wants)) {
@@ -96,7 +99,7 @@ func TestSaleSet(t *testing.T) {
 		t.Errorf("OFF-01/S44 OFF-01/S45 not as in the file:\n%s", plain)
 	}
 	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ"} {
-		if strings.Contains(string(plain), never) {
+		if strings.Contains(rest, never) {
 			t.Errorf("OFF-01/S45 %q is sent", never)
 		}
 	}
@@ -190,6 +193,36 @@ func TestSaleSetOfACopy(t *testing.T) {
 	one, two := of(dbtest.Copy(t, d)), of(dbtest.Copy(t, d))
 	if first == one || first == two || one == two {
 		t.Errorf("OFF-01/S47 a database is %s, and two copies of it %s and %s", first, one, two)
+	}
+}
+
+func TestInstallationOfARestoredServer(t *testing.T) {
+	d := dbtest.New(t)
+	of := func(d dbtest.DB) shop {
+		at := db.New(d.App)
+		return shop{New(at, stock.New(at)), at, d.Owner, d.App}
+	}
+	was := of(d)
+	was.run(t, people)
+	restored := of(dbtest.Copy(t, d)) // devices that either of them adds from here on are only in that one
+	for _, s := range []shop{was, restored} {
+		s.run(t, "insert into org.device (shop_id, code, name, created_by) values (1, 'C', 'เครื่องใหม่', 1)")
+	}
+	added := db.Actor{Shop: 1, Device: 4}
+	before, after := was.set(t, till), restored.set(t, till)
+	equal(t, "OFF-01/S158 the number of the installation", after.Installation, dbtest.Rows(t, d.Owner, "select id from platform.installation"))
+	if len(before.Installation) != 36 || after.Installation != before.Installation || after.Epoch == before.Epoch || after.DeviceAddedAt != before.DeviceAddedAt || before.DeviceAddedAt == 0 {
+		t.Errorf("OFF-01/S158 it is %s, added %d, epoch %s, and restored %s, added %d, epoch %s", before.Installation, before.DeviceAddedAt, before.Epoch, after.Installation, after.DeviceAddedAt, after.Epoch)
+	}
+	if one, other := was.set(t, added), restored.set(t, added); one.DeviceId != other.DeviceId || one.DeviceAddedAt == other.DeviceAddedAt {
+		t.Errorf("OFF-01/S158 device %d added %d has the number of device %d added %d", one.DeviceId, one.DeviceAddedAt, other.DeviceId, other.DeviceAddedAt)
+	}
+	changed := restored.changed(t, added, nil)
+	equal(t, "OFF-01/S158 what changed says both too", fmt.Sprint(changed.Installation, changed.DeviceAddedAt), fmt.Sprint(after.Installation, restored.set(t, added).DeviceAddedAt))
+	for _, never := range []string{"update platform.installation set id = gen_random_uuid()", "delete from platform.installation", "insert into platform.installation (only_one) values (true)"} {
+		if err := dbtest.Exec(t, d.App, never); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("OFF-01/S158 %s: %v", never, err)
+		}
 	}
 }
 
