@@ -90,7 +90,7 @@ test('BIL-01/S90 without the right there is no page and no question', async () =
   expect([main().includes('ไม่มีสิทธิ์เปิดหน้านี้'), asked]).toEqual([true, []])
 })
 
-test('BIL-01/S91 S93 S96 what is wrong stands apart from what nobody looked at, and nothing unknown is told as known', async () => {
+test('BIL-01/S91 BIL-01/S93 BIL-01/S96 what is wrong stands apart from what nobody looked at, and nothing unknown is told as known', async () => {
   pages = [[bill(1), bill(2, { serverTotalSatang: -9000, reasonCounts: [inLines('history_unchecked', 1), whole('total_other')] }), noBill, bill(4, { reasonCounts: [whole('made_up_why')] }), bill(5), bill(6, { kept: [kept('made_up_kept')] })], []]
   await open()
   expect(shown()).toEqual([['A1-2', 'ไม่ทราบเลข', 'A1-4', 'A1-6'], ['A1-1', 'A1-5']])
