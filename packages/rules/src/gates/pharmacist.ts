@@ -28,7 +28,7 @@ export function mayDo(id: number, staff: SaleFacts['staff'], right: 'mayDispense
 export function pharmacistGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const lines = linesOf(bill, mayBeControlled)
   if (!lines.length) return []
-  const { onDuty, posts, at, sellerPinAt } = facts
+  const { onDuty, posts, at, sellerPinAt, asksPinAgain } = facts
   const duty = !Array.isArray(onDuty) ? say('unknown', 'duty_unknown', 'pharmacist')
     : !onDuty.length ? say('blocked', 'nobody_on_duty', 'pharmacist')
     : !Array.isArray(posts) ? say('unknown', 'posts_unknown', 'pharmacist')
@@ -36,7 +36,7 @@ export function pharmacistGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     : say('blocked', 'nobody_in_charge_on_duty', 'pharmacist')
   const isPinNew = sellerPinAt !== null && isWhole(sellerPinAt, 0) && isWhole(at, sellerPinAt) && at - sellerPinAt <= halfHour
   const seller = !isPharmacistHere(bill.sellerId, facts) ? say('blocked', 'needs_pharmacist', 'pharmacist')
-    : isPinNew ? null
+    : asksPinAgain !== true || isPinNew ? null
     : say('blocked', 'pin_too_old', 'pharmacist')
   return [...(duty ? [{ gate: 3, ...duty, lines }] : []), ...(seller ? [{ gate: 4, ...seller, lines }] : [])]
 }

@@ -326,18 +326,23 @@ async function givePin() {
 }
 test('POS-01/S39 a PIN and being on duty do not outlast the lock, also for whoever gave them', async () => {
   const their = { shop: pharmacy, set: withDrug(), person: { ...people[0]!, id: 3 }, checkPin: async () => 'right' as const }
+  const asks = { ...pharmacy, asksPinAgain: true }
   // On duty by the data of the shop, or only by the PIN.
   for (const [onDuty, isOff] of [[[3], false], [[], true]] as const) {
     const bills = openBills()
-    const show = await mount(page({ bills, ...their, shop: { ...pharmacy, onDuty } }))
+    const show = await mount(page({ bills, ...their, shop: { ...asks, onDuty } }))
     await scan(codeOf(10))
     expect(await says()).toEqual([true, isOff])
     await givePin()
     expect(await says()).toEqual([false, false])
     await show(null)
-    await show(page({ bills, ...their, shop: { ...pharmacy, onDuty } }))
+    await show(page({ bills, ...their, shop: { ...asks, onDuty } }))
     expect(quantities()).toEqual(['1'])
     expect(await says()).toEqual([true, isOff])
+    // POS-02/S107: whoever is on duty is not asked where the shop does not want it.
+    await show(null)
+    await show(page({ bills, ...their, shop: { ...pharmacy, onDuty } }))
+    expect(await says()).toEqual([isOff, isOff])
     await show(null)
   }
   // What the owner allowed of a discount hangs on neither.

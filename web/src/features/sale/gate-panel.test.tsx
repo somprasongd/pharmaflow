@@ -57,7 +57,8 @@ test('POS-02/S52 only what the rules take an approval for waits for somebody, an
 })
 
 test('POS-02/S53 every reason in the rules has words here, and no others do', () => {
-  const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts'], { query: '?raw', import: 'default', eager: true })
+  // seal.ts finds nothing. Why an approval is lost has its words in lostWords, which has to have them all by its type.
+  const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts', '!/../packages/rules/src/gates/seal.ts'], { query: '?raw', import: 'default', eager: true })
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal in_charge line lots mayDispense mayExceedDiscount nobody nothing_found
     number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning`.split(/\s+/)
