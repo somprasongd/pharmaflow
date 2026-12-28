@@ -1,7 +1,7 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
-import { addProduct, newCart, sellAs, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
+import { addProduct, newCart, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
 import { acceptChanges, checkCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { CheckboxField } from '@/ui/form-fields'
@@ -20,21 +20,45 @@ const names = new Map([[1, 'Demo Gauze (สมมติ)'], [2, 'Demo Drug A (�
 export const productName = (id: number) => names.get(id) ?? `สินค้าสมมติ ${id}`
 export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
 
+const itsOwn = (id: number) => ({ id, nameEn: `Sample ${id}`, isGroup: false })
+/** A product that has an ingredient has one that nothing else has, and there is nothing to say about any of them. */
+const drugsOf = (products: Around['products']): NonNullable<Around['drugs']> => ({
+  ingredient: itsOwn, ofTopic: () => ({ warnings: [], gaps: [] }),
+  inProduct: (id) => {
+    const has = products.get(id)?.product.hasIngredient
+    return { known: has ? 'complete' : has === false ? 'none' : 'unknown', ingredients: has ? [itsOwn(id + 1_000)] : [], isConfirmed: true }
+  },
+})
 /** People: 1 helps, 2 owns the shop and sees costs, 3 is a pharmacist. */
 export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Around, 'person' | 'products'>> & { goods?: ProductForSale[]; person?: number } = {}): Around {
+  const products = new Map([thing(1), thing(2, { kind: 'drug', legalClass: 'dangerous' }), thing(3, { kind: null }), thing(4), ...goods].map((p) => [p.id, p]))
   return {
-    products: new Map([thing(1), thing(2, { kind: 'drug', legalClass: 'dangerous' }), thing(3, { kind: null }), thing(4), ...goods].map((p) => [p.id, p])),
+    products,
     lots: [lot(11, 1), lot(21, 2, { expiresOn: '2026-01-31' }), lot(31, 3), lot(41, 4, { sellable: 2 })], today: '2026-06-15', at: 1_000, needsShift: true, isShiftOpen: true, isOnCredit: false, onDuty: [], posts: [],
-    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, drugs: drugsOf(products),
     person: { id: person, seesCost: person === 2, ceiling: person === 1 ? 0 : 'unlimited', sellerPinAt: null }, ...more,
   }
 }
 export const cartOf = (around: Around, lines: [product: number, quantity: number][]) => lines.reduce((cart, [id, n]) => addProduct(cart, around, id, 1, n).cart, newCart('demo-bill', around))
 
+/** 5 has all of it, 6 has an ingredient of 5 too, and nobody knows what is in 7. Of the topic, only what is said of 3 was checked. */
+const inThem: Record<number, number[]> = { 5: [1, 2, 3], 6: [2] }
+const ingredient = (id: number) => ({ id, nameEn: `Demo Ingredient ${id} (สมมติ)`, isGroup: false })
+const allergic: Parameters<typeof shopWith>[0] = {
+  goods: [5, 6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: inThem[id] ? true : null })), lots: [5, 6, 7].map((id) => lot(id, id)),
+  codes: { ingredients: new Set([1, 2, 3]), groups: new Set(['demo_topic']), conditions: new Set() },
+  drugs: {
+    ingredient, inProduct: (id) => ({ known: inThem[id] ? 'complete' : 'unknown', ingredients: (inThem[id] ?? []).map(ingredient), isConfirmed: true }),
+    ofTopic: () => ({ warnings: [2, 3].map((id) => ({ warning: { isChecked: id === 3 }, ingredientId: id })), gaps: [] }),
+  },
+}
+const answer = (cart: Cart, around: Around) => setAnswer(cart, around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }, { group: 'demo_topic' }, { text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
+
 const dearer = [thing(1, {}, 12_000), thing(4, { isForSale: false })]
 const cases: [title: string, lines: [number, number][], before: Partial<Around>, now: Parameters<typeof shopWith>[0], act?: (cart: Cart, before: Around) => Cart][] = [
   ['ด่าน: ติดหลายข้อ', [[1, 1], [2, 3], [3, 1], [4, 5]], {}, { isShiftOpen: false }],
   ['ด่าน: ไม่พบคำเตือน', [[1, 1]], {}, {}],
+  ['ด่าน: แพ้ยาและยาซ้ำ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic, answer],
   ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
   ['ด่าน: ขายต่อจากคนก่อนที่ให้ส่วนลด', [[1, 2], [4, 1]], {}, {}, (cart, before) => setBillDiscount(setPrice(cart, before, 1, { price: 9_000 }).cart, before, { share: 500 }).cart],
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],

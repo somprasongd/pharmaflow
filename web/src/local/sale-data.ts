@@ -2,7 +2,7 @@ import { takeLots, type LotInShop, type ProductToSell, type ShopPrice } from '@p
 import { CannotSell } from '@/api/api.gen.schemas'
 import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
 import { isTime } from './clock'
-import { codesOf, type Drugs } from './drug-data'
+import { codesOf, lookIn, type Drugs } from './drug-data'
 import { isRefused, type SaleProduct, type SaleUnit } from './products'
 import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
 
@@ -170,7 +170,7 @@ export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settin
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
     today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
-    ...(drugs && { codes: codesOf(drugs.data) }),
+    ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),
     products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
       try { product(p) } catch { return [] }
       const isKnown = p.cannotSellBecause.every(isReason) && (p.product.kind === null || Object.hasOwn(kinds, p.product.kind))
