@@ -112,6 +112,13 @@ test('chores/S1 another version, the libraries, and Git settings of the caller',
   await assert.rejects(trial(r.root, { ...quiet, tree: '--all' }, () => assert.fail('ran')), /--all/)
 })
 
+test('gate/S60 a trial runs in the time zone of GitHub', async (t) => {
+  const zone = process.env.TZ
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
+  process.env.TZ = 'Asia/Bangkok'
+  await trial(repo(t).root, quiet, async ({ run }) => assert.equal((await run(process.execPath, ['-p', 'process.env.TZ'])).stdout, 'UTC\n'))
+})
+
 test('chores/S1 links among the libraries lead to the copy, however they are written', async (t) => {
   const r = repo(t)
   r.write('.gitignore', '/.verify/\nnode_modules\n')

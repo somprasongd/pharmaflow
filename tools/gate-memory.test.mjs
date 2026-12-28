@@ -246,6 +246,40 @@ test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
   assert.deepEqual(scripts.test.split(' '), ['vitest', ...vitestRun().slice(1)])
 })
 
+test('gate/S60 the tests run in the time zone of GitHub, whatever this machine has', async (t) => {
+  const zone = process.env.TZ
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
+  process.env.TZ = 'Asia/Bangkok'
+  const inUTC = "expect([process.env.TZ, new Date(0).getHours()]).toEqual(['UTC', 0])"
+  const r = vitestRepo(t, { 'web/src/a.test.ts': `import { expect, test } from 'vitest'\ntest('a', () => { ${inUTC} })\n` })
+  copyTools(r.root)
+  assert.deepEqual([...(await realVitest(r.root, ['web/src/a.test.ts'])).results], [['web/src/a.test.ts', true]])
+  // syscall: Go notices when a test reads a setting through os, but not when the clock does. See S61.
+  const go = (zone) => r.write('a_test.go', `package a\n\nimport ("syscall"; "testing")\n\nfunc TestA(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "${zone}" { t.Fatal("ran in " + tz) } }\n`)
+  const env = { ...process.env, ...sameForAll, TZ: 'Asia/Bangkok', PF_DEV_DATABASE_URL: 'postgres://nowhere' }
+  delete env.NODE_TEST_CONTEXT
+  const run = (file, ...args) => { const { status, stdout, stderr } = spawnSync(file, args, { cwd: r.root, encoding: 'utf8', env }); return { status, text: stdout + stderr } }
+  go('UTC')
+  const all = run(process.execPath, 'tools/test.mjs')
+  assert.ok(all.status === 0 && /Test Files +1 passed/.test(all.text), all.text)
+
+  go('Asia/Bangkok')
+  const before = () => run('go', 'test', '-json', './...') // as make test did
+  assert.equal(before().status, 0)
+  assert.match(before().text, /\(cached\)/)
+  const again = run(process.execPath, 'tools/test.mjs')
+  assert.ok(again.status !== 0 && /ran in UTC/.test(again.text), `gate/S61 ${again.text}`)
+
+  r.write('tools/a.test.mjs', "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('a', () => assert.equal(process.env.TZ, 'UTC'))\n")
+  r.write('tools/b_test.go', 'package a\n\nimport ("syscall"; "testing")\n\nfunc TestB(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "UTC" { t.Fatal(tz) } }\n')
+  const context = process.env.NODE_TEST_CONTEXT
+  delete process.env.NODE_TEST_CONTEXT
+  try { for (const name of ['tools/a.test.mjs', 'ขอบเขตส่วนงาน']) await checks(r.root).find((c) => c.name === name).run() } finally { if (context) process.env.NODE_TEST_CONTEXT = context }
+
+  const dev = run(process.execPath, '--input-type=module', '-e', "import { together } from './tools/run.mjs'; await together([[process.execPath, ['-p', 'process.env.TZ']]])")
+  assert.equal(dev.text, 'Asia/Bangkok\n', 'what make dev starts')
+})
+
 test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {
   const r = vitestRepo(t, { 'web/src/a.ts': 'export const a = 1\n', 'web/src/b.ts': 'export const a = 1\n' })
   const skipped = /ข้ามทั้งไฟล์.*: web\/src\/a\.test\.ts$/m

@@ -2,11 +2,12 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { goResults } from './go-results.mjs'
-import { root, testDatabase, together } from './run.mjs'
+import { root, testDatabase, testZone, together } from './run.mjs'
 import { vitestRun } from './web-tests.mjs'
 
 // make verify gives a name and the packages to test, and runs only the Go tests. Go keeps results apart for each -skip, so a
 // new name starts from nothing and the same name goes on with what has not passed yet. No test has this name.
+// make test gives none, and then it is the time zone: Go does not notice that it changed, and would take results of another one.
 const [name, ...some] = process.argv.slice(2)
 // go test fails on a package that it gets by name when every file in it is for another system. Of ./... it leaves those out.
 const nothingHere = '{{if not (or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles .InvalidGoFiles)}}{{join .IgnoredGoFiles ", "}}{{end}}'
@@ -20,8 +21,8 @@ const packages = !some.length ? ['./...'] : elsewhere.length ? found.filter(([, 
 const { from, address } = testDatabase()
 if (packages.length) console.log(`ฐานข้อมูลของการทดสอบ Go: ${from}`)
 await together([
-  ...(packages.length ? [['go', ['test', '-json', ...(name ? [`-skip=^${name}$`] : []), ...packages], { env: { ...process.env, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
-  ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web') }]]),
+  ...(packages.length ? [['go', ['test', '-json', `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
+  ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web'), env: { ...process.env, ...testZone } }]]),
 ])
 // go test says nothing about these, or that the package has no tests.
 const { stdout } = spawnSync('go', ['list', '-f', '{{if .IgnoredGoFiles}}{{.ImportPath}}: {{join .IgnoredGoFiles ", "}}{{end}}', ...packages], { cwd: root, encoding: 'utf8' })

@@ -12,6 +12,10 @@ const take = (name) => { const value = process.env[name]; delete process.env[nam
 export const given = Object.fromEntries(['CMD', 'TREE', 'FILE', 'ISSUE', 'COMMENT', 'DIR', 'DB', 'WORKERS'].map((name) => [name, take(name)]))
 for (const name of ['MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'MAKEOVERRIDES']) take(name)
 
+// Every test runs in the time zone of GitHub, so that one that only passes in Thai time does not pass here either
+// (gate/S60). Only for what a tool starts: the tools themselves tell the day of this machine, and make dev keeps its zone.
+export const testZone = { TZ: 'UTC' }
+
 // Path of a command that an npm package installs, to run with node and no shell.
 export function bin(pkg, name = pkg) {
   for (const base of ['web', '.']) {
