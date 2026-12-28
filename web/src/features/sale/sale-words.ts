@@ -49,17 +49,17 @@ export const clearedWords = (all: readonly Cleared[]) => `ถูกล้าง�
 export const howWords = (how: LineDiscount | NonNullable<Cart['discount']>['how'], unit = 'หน่วยเดิม') =>
   ('share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unit}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`)
 /** What a price or a discount was before it went, for whoever gives it again. */
-export const wasWords = (all: readonly Cleared[]) => all.flatMap((each) => ((each.what === 'given' || each.what === 'discount') && each.was ? [`เดิม${howWords((each.was as NonNullable<Cart['discount']>).how)}`] : [])).join(' · ')
+export const wasWords = (all: readonly Cleared[]) => all.flatMap((each) => ((each.what === 'given' || each.what === 'discount') && each.was ? [`เดิม${howWords((each.was as NonNullable<Cart['discount']>).how)}${each.what === 'discount' ? ' ท้ายบิล' : ''}`] : [])).join(' · ')
 
 /** Of a line, or of the whole bill. */
 export type Amount = 'price' | 'off' | 'share'
-/** What somebody typed there, as the rules take it: satang, or hundredths of a percent. Nothing is guessed. wrong null: nothing was typed. */
-export function readAmount(typed: string, as: Amount): { n: number } | { wrong: string | null } {
+/** What somebody typed there, as the rules take it: satang, or hundredths of a percent. Nothing is guessed. wrong null: nothing was typed. ofBill: all of it can go. */
+export function readAmount(typed: string, as: Amount, ofBill = false): { n: number } | { wrong: string | null } {
   if (isLikeBarcode(withDigits(typed))) return { wrong: 'เหมือนเลข Barcode จึงไม่ใช้เป็นตัวเงิน และยังไม่ได้ใส่สินค้านี้ในบิล' }
   const n = satangOf(typed)
   if (n === null) return { wrong: null }
   if (n === undefined) return { wrong: 'ใส่เป็นตัวเลข ทศนิยมไม่เกินสองตำแหน่ง' }
-  return n < 1 ? { wrong: 'ต้องมากกว่า 0' } : as === 'share' && n > 9_999 ? { wrong: 'ร้อยละต้องน้อยกว่า 100' } : { n }
+  return n < 1 ? { wrong: 'ต้องมากกว่า 0' } : as === 'share' && n > (ofBill ? 10_000 : 9_999) ? { wrong: ofBill ? 'ร้อยละต้องไม่เกิน 100' : 'ร้อยละต้องน้อยกว่า 100' } : { n }
 }
 
 /** How much whoever sells gives alone. */
@@ -68,15 +68,23 @@ export const ceilingWords = (ceiling: number | 'unlimited' | null | undefined) =
 /** Why somebody else has to approve it. */
 export const overWords = (ceiling: number | 'unlimited' | null | undefined) => (ceiling === null || ceiling === undefined ? `${UNKNOWN}ว่าคุณลดเองได้เท่าไร` : 'เกินที่คุณลดเองได้')
 
+const whoOpens = (topic: string) => `เจ้าของเปิด "${topic}" ได้ที่ ตั้งค่า > ร้าน เครื่อง และระบบ > เรื่องที่ยังไม่มีคนยืนยัน`
 /** Why nobody can lower the price of a line, and who can change that where. isOpen: what the device knows of the shop. */
 export function noDiscountWords(because: NoDiscount, { kind }: Partial<ProductToSell>, isOpen: boolean | undefined): [title: string, text: string] {
   if (because === 'infant_formula') return ['นมผงทารกลดราคาไม่ได้', 'ไม่มีใครเปิดให้ลดได้']
   if (because === 'infant_formula_unknown') return ['ลดราคาไม่ได้ เพราะไม่ทราบว่าเป็นนมผงทารกหรือไม่', 'โปรแกรมรุ่นนี้ยังไม่มีที่ให้ระบุ จึงลดไม่ได้ไปก่อน']
   return [
     isOpen === false ? 'ลดราคาไม่ได้ เพราะร้านปิดการลดราคายาไว้' : 'ลดราคาไม่ได้ เพราะไม่ทราบว่าร้านเปิดให้ลดราคายาหรือไม่',
-    `${kind === 'drug' ? '' : 'สินค้านี้คิดราคาแบบยา เพราะยังไม่แน่ว่าไม่ใช่ยา · '}เจ้าของเปิด "ลดราคายาทีละรายการ" ได้ที่ ตั้งค่า > ร้าน เครื่อง และระบบ > เรื่องที่ยังไม่มีคนยืนยัน`,
+    `${kind === 'drug' ? '' : 'สินค้านี้คิดราคาแบบยา เพราะยังไม่แน่ว่าไม่ใช่ยา · '}${whoOpens('ลดราคายาทีละรายการ')}`,
   ]
 }
+
+/** The same of the discount at the end of the bill. */
+export const noShareWords = (because: NoDiscount, isOpen: boolean | undefined) => ({
+  infant_formula: 'นมผงทารกลดราคาไม่ได้',
+  infant_formula_unknown: 'ไม่ทราบว่าเป็นนมผงทารกหรือไม่',
+  drug: `ยา หรือสินค้าที่ยังไม่แน่ว่าไม่ใช่ยา ${isOpen === false ? 'ร้านปิดส่วนลดท้ายบิลไว้' : 'ไม่ทราบว่าร้านเปิดส่วนลดท้ายบิลหรือไม่'} · ${whoOpens('ส่วนลดท้ายบิลรวมค่ายา')}`,
+})[because]
 
 /** What PricedLine and the line of a bill have in common. */
 type Priced = { totalSatang: number; priceSatang: number; per: ShopPrice['minQty']; from: string } | { totalSatang: null }
