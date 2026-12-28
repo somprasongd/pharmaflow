@@ -4,8 +4,10 @@ import { askServer, bill as sentAs } from './ask'
 import type { KeptBill, Stuck } from './bill'
 import { billStore, type Queue } from './bill-store'
 import { isObject } from './cart'
+import { give as giveEvents, screenUrl } from './event-give'
 import type { Trouble } from './origin'
 import { openStore } from './store'
+import { unlockStore } from './unlock-store'
 
 // Sends the bills that wait on this device to the server, one after the other (test/scenarios/OFF-01.md, from S144 on). Nobody has to press
 // anything, and no sale waits for it. Nothing here goes into a log: it says what somebody bought.
@@ -19,6 +21,9 @@ const tries = 3
 /** How long until one of those that were set apart is tried again, as the server may only have failed to record any new bill for a while. And how
  *  often it looks whether that is over. */
 export const [rest, look] = [10 * 60_000, 60_000]
+/** What was approved in a bill goes before it, or people would have to look at a bill that is right. For one answer, and between two tries. After those the bill goes without:
+ *  no sale waits for it, and no bill for longer. */
+export const [forApproval, between] = [3_000, 1_000]
 /** Only the tab that has this sends. The browser gives it to the next one when that tab goes, however it goes. */
 const lock = 'pharmaflow-send-bills'
 
@@ -36,6 +41,9 @@ async function send({ id, series, seq, soldWith, content }: KeptBill, signal: Ab
   return trouble(status ? 'server_error' : 'no_answer')
 }
 
+/** What the server has to know before this bill. It comes from the store, where anything may be. */
+const eventsIn = ({ content: { approvals } }: KeptBill): unknown[] => (Array.isArray(approvals) ? approvals.map((a: unknown) => isObject(a) && a.event) : [])
+
 /** Set apart here. One that the server refused only goes again when this begins, as somebody has to do something about it. */
 const isApart = ({ state, why }: KeptBill) => state === 'stuck' && why === 'server_error'
 /** It is nothing about the bill. */
@@ -43,7 +51,7 @@ const isForAll = (is: Trouble) => is === 'signed_out' || is === 'revoked' || is 
 
 /** For as long as this browser is signed in as a device, whatever page is shown and also when it is locked. Gives what stops it. */
 export function keepSending({ opened = openStore(), within = patience }: { opened?: ReturnType<typeof openStore>; within?: number } = {}) {
-  const store = billStore(opened)
+  const [store, events] = [billStore(opened), unlockStore(opened)]
   const stopped = new AbortController()
   const { signal } = stopped
   /** How often a bill did not get through, and which stuck ones had their turn since this began. */
@@ -61,14 +69,36 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
 
   /** Whether the server answered the last time that it was asked in this round, whatever it said. */
   let isHeard = false
+  /** Until then no bill waits: the server took another one, and said nothing at all of what was approved. */
+  let isSilentUntil = 0
   async function ask(bill: KeptBill) {
     const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
     isHeard = its.is !== 'trouble' || its.because !== 'no_answer'
+    if (!isHeard) isSilentUntil = 0
     return its
+  }
+
+  /** What was approved in these, and the server did not get yet. */
+  async function unproven(bills: readonly KeptBill[]) {
+    const ids = new Set(bills.flatMap(eventsIn))
+    const its = ids.size ? await events.toSend() : []
+    return 'is' in its ? [] : its.filter(({ id }) => ids.has(id))
+  }
+  /** Not left to event-send.ts, which may wait for its next turn while the server is back. Both may send the same event, and it counts once. */
+  async function prove(bill: KeptBill) {
+    for (const isLast of [false, true]) {
+      if (signal.aborted || performance.now() < isSilentUntil) return
+      const its = await unproven([bill])
+      const is = its.length ? await giveEvents(screenUrl, events, its, AbortSignal.any([signal, AbortSignal.timeout(Math.min(within, forApproval))])) : []
+      if (typeof is !== 'string') return
+      if (!isLast) await new Promise((done) => setTimeout(done, between))
+      else if (is === 'later' && isHeard) isSilentUntil = performance.now() + look
+    }
   }
 
   /** done: the server said what became of it. moved: something else happened to it here, so it is not this one's turn. */
   async function give(bill: KeptBill, at: number): Promise<'done' | 'moved' | Trouble> {
+    await prove(bill)
     const isNext = await store.isNext(bill)
     if (signal.aborted || isNext === false) return 'moved'
     if (isNext !== true) return 'storage'
@@ -130,7 +160,11 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   }
 
   /** While the server is away this asks it once or twice, however many bills wait. Gives why it has to be tried again later. Null: there is nothing left that can go now. */
-  async function round({ ready, at }: Queue): Promise<Trouble | null> {
+  async function round({ ready: all, at }: Queue): Promise<Trouble | null> {
+    // Whatever waits for nothing goes first.
+    const late = new Set((await unproven(all)).map(({ id }) => id as unknown))
+    const placeOf = (b: KeptBill) => (b.state === 'stuck' ? 2 : Number(eventsIn(b).some((id) => late.has(id))))
+    const ready = all.toSorted((a, b) => placeOf(a) - placeOf(b))
     const apart = ready.filter((b) => isApart(b) && retried.has(b.id))
     for (const [i, bill] of ready.entries()) {
       if (signal.aborted) return null

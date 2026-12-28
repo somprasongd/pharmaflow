@@ -1,11 +1,12 @@
 import type { OfflineUnlock } from '@/api/api.gen.schemas'
+import type { Proof, ToApprove } from './approval'
 import { codeOf, inOrder } from './bill'
 import { elapsing, thaiDay, thaiTime } from './clock'
 import { dropSeals, eventsOf, type EventRow } from './event'
 import { hasToGo } from './forget'
 import { newKey } from './new-key'
 import { isSameHere, originOf, originTables, type Here } from './origin'
-import { mayBePin, sealPin } from './pin'
+import { hashOf, mayBePin, sealPin, toBase64 } from './pin'
 import { formKey, type SetInfo } from './sale-data'
 import type { TillRow } from './sale-store'
 import { dropSeries, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
@@ -15,6 +16,7 @@ import { personOn, readUnlock, type Person } from './unlock'
 // Unlocks this device while it has no server, and keeps for the server that it did (test/scenarios/OFF-01.md, from S220 on). It says who uses
 // the device, and stops nobody who tries hard: only the server knows whether a PIN is right (docs/adr/0031). A PIN is nowhere here but
 // in its seal, and neither is ever in a log, in an error or in what a function gives to a screen.
+// It takes the PIN of an approval too, also with a server (from S279 on).
 
 /** So many wrong ones in a row, and then so long without a try. */
 export const [most, pause] = [5, 5 * 60_000]
@@ -38,7 +40,10 @@ export interface Unsent { waiting: number; notKept: number; lost: (Pick<EventRow
 /** Whoever has the screen now, with what they may do today. */
 export type Now = { is: 'open'; person: Person } | Shut
 /** Only open unlocks. left: how many tries before a pause. until: by the clock of this device, as it is now. */
-export type Tried = Now | { is: 'wrong'; left: number } | { is: 'paused'; until: number } | { is: 'no_series' }
+export type Tried = Now | NotYet
+type NotYet = { is: 'wrong'; left: number } | { is: 'paused'; until: number } | { is: 'no_series' }
+/** Only approved counts. That the PIN is right only the server knows, as when somebody unlocks. */
+export type TriedToApprove = { is: 'approved'; proof: Proof } | Shut | NotYet
 const cannot = (because: Failed['because'] | 'crypto') => ({ is: 'cannot' as const, because })
 const orCannot = <T extends { is: string }>(its: T | Failed) => ('because' in its && its.is === 'failed' ? cannot(its.because) : its as Exclude<T, Failed>)
 const hereOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here): Here => ({ shopId, deviceId, installation, deviceAddedAt })
@@ -94,16 +99,15 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   type Looked = Awaited<ReturnType<typeof look>>
 
   /** Keeps an event in the next place of the order that the bills have too. The place is in the seal, and nothing can be sealed in a transaction. So
-   *  that is done before, and once more when another tab took the place meanwhile. may: asked in the transaction that keeps it. */
-  async function record<T extends { is: string }>(staffId: number | null, more: (id: string, seq: number) => Promise<object>, may: () => PromiseLike<T & { here?: Here }>) {
-    const id = newKey()
+   *  that is done before, and once more when another tab took the place meanwhile. may: asked in the transaction that keeps it. when: missing, now. */
+  async function record<T extends { is: string }>(id: string, staffId: number | null, more: (seq: number) => Promise<object>, may: () => PromiseLike<T & { here?: Here }>, when?: number) {
     for (let left = 20; left; left--) {
       const next = await inOne('rw', all, async () => { const till = await sale.get('till'); return till ? lastNumberOf(numbers, till) : null })
       if (!next) return { is: 'no_series' as const }
       if ('is' in next) return next
       const [series, seq] = [next.series, next.seq + 1]
-      const at = thaiTime(device())
-      const text = JSON.stringify({ eventId: id, series, seq, at, ...(await more(id, seq)) })
+      const at = thaiTime(when ?? device())
+      const text = JSON.stringify({ eventId: id, series, seq, at, ...(await more(seq)) })
       const done = await inOne('rw', all, async () => {
         const is = await may()
         if (!is.here) return is
@@ -123,8 +127,8 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   /** Nothing was wrong with the PIN. Another tab may have counted since. */
   const giveBack = (staffId: number) => inOne('rw', [rows], () => rows.where('key').equals(keyOf(staffId)).modify((row) => { (row as PersonRow).tries-- }))
 
-  /** Null: once more, as other data came meanwhile. */
-  async function tryOnce(staffId: number, pin: string): Promise<Tried | null> {
+  /** what: missing, to unlock. Both count the same tries. Null: once more, as other data came meanwhile. event: the one that was kept. */
+  async function tryOnce(staffId: number, pin: string, what?: ToApprove): Promise<{ is: 'open'; person: Person; event: string } | Shut | NotYet | null> {
     if (!(globalThis.crypto as Crypto | undefined)?.subtle) return cannot('crypto')
     const begun = await inOne('rw', all, async () => {
       const is = await look(staffId)
@@ -149,8 +153,14 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     const { key, pinCheck, got, here: { deviceId }, tries, clock } = begun
     try {
       if (!/^\d{6}$/.test(pin) || !(await mayBePin(pinCheck, pin))) return tries < most ? { is: 'wrong', left: most - tries } : { is: 'paused', until: clock + pause }
-      const done = orCannot(await record(staffId, async (eventId, deviceSeq) => ({ kind: 'unlock', staffId, keyId: key.id, sealedPin: await sealPin(key, { kind: 'unlock', deviceId, eventId, deviceSeq }, pin) }), (): Promise<Looked> => look(staffId, got)))
-      if (done.is === 'open') return { is: 'open', person: done.person }
+      const event = newKey()
+      const contentHash = what && await hashOf(what.content)
+      const more = async (deviceSeq: number) => ({
+        kind: what ? 'approve' : 'unlock', staffId, keyId: key.id, ...(contentHash && { contentHash: toBase64(contentHash) }),
+        sealedPin: await sealPin(key, { deviceId, eventId: event, ...(contentHash ? { kind: 'approve', contentHash } : { kind: 'unlock', deviceSeq }) }, pin),
+      })
+      const done = orCannot(await record(event, staffId, more, (): Promise<Looked> => look(staffId, got), what?.at))
+      if (done.is === 'open') return { is: 'open', person: done.person, event }
       await giveBack(staffId)
       return done.is === 'changed' ? null : done
     } catch { // not what it says, as nobody knows what is in it
@@ -159,11 +169,22 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     }
   }
 
+  async function enter(staffId: number, pin: string, what?: ToApprove) {
+    for (;;) { const is = await tryOnce(staffId, pin, what); if (is) return is }
+  }
+
   return {
     /** Of a PIN that somebody entered. It counts before it is looked at, so closing the page meanwhile gives no try back. Only when
      *  this device cannot do it, or does not let that person in any more, it does not count. */
     async unlock(staffId: number, pin: string): Promise<Tried> {
-      for (;;) { const is = await tryOnce(staffId, pin); if (is) return is }
+      const is = await enter(staffId, pin)
+      return is.is === 'open' ? { is: 'open', person: is.person } : is
+    },
+    /** This person approves a bill with their PIN, whether there is a server or not. It counts as in unlock, and with it, but nobody has the screen
+     *  after it who had not before. */
+    async approve(staffId: number, pin: string, its: ToApprove): Promise<TriedToApprove> {
+      const is = await enter(staffId, pin, its)
+      return is.is === 'open' ? { is: 'approved', proof: { event: is.event, content: its.content } } : is
     },
     /** For the screen that is open: ask now and then, as a role or a right may be over. */
     async now(staffId: number): Promise<Now> {
@@ -172,7 +193,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       return is.is === 'open' ? { is: 'open', person: is.person } : is
     },
     /** The screen was locked without the server. Never wait for it: the screen is locked whatever this says. False: it is not kept. */
-    noteLock: () => record(null, async () => ({ kind: 'lock' }), () => whose().then((here) => (here ? { is: 'kept', here: hereOf(here) } : { is: 'no_data' }))).then(({ is }) => is === 'kept', () => false),
+    noteLock: () => record(newKey(), null, async () => ({ kind: 'lock' }), () => whose().then((here) => (here ? { is: 'kept', here: hereOf(here) } : { is: 'no_data' }))).then(({ is }) => is === 'kept', () => false),
     /** This person just unlocked with the server, which looked at the PIN. */
     unlockedOnline: (staffId: number) => inOne('rw', all, async () => {
       const [set, mark] = [await setRow(), await rows.get(onlineKey(staffId))]

@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sealed-pin.json'
-import { mayBePin, sealPin, type SealedFor } from './pin'
+import bills from '../../../test/cases/sent-bill.json'
+import { hashOf, mayBePin, sealPin, type SealedFor } from './pin'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -34,4 +35,15 @@ test.each([
 
 test.each(file.checks)('OFF-01/S177 whether $pin may be the PIN: $fits', async ({ salt, value, pin, fits }) => {
   expect(await mayBePin({ salt, value }, pin)).toBe(fits)
+})
+
+test('OFF-01/S279 an approval is sealed for the hash that the server makes of its text, and never for a place in the order', async () => {
+  const { content } = bills.approvals[0]!
+  expect(Buffer.from(await hashOf(content)).toString('hex')).toBe(bills.contentHashes[0])
+  const its = { kind: 'approve' as const, deviceId: 12, eventId: file.seals[1]!.use.eventId, contentHash: await hashOf(content) }
+  // @ts-expect-error The server would say that the PIN is wrong.
+  const wrong: SealedFor = { ...its, deviceSeq: 7 }
+  const [right, bound] = [its satisfies SealedFor, vi.spyOn(crypto.subtle, 'encrypt')]
+  for (const use of [right, wrong]) await sealPin(file.key, use, '271604')
+  expect(bound.mock.calls.map(([how]) => Buffer.from((how as AesGcmParams).additionalData as Uint8Array).toString().split('\n').slice(3))).toEqual([['', bills.contentHashes[0]], ['7', bills.contentHashes[0]]])
 })

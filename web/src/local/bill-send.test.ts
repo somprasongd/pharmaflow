@@ -1,17 +1,20 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import pins from '../../../test/cases/sealed-pin.json'
 import file from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
-import { first, keepSending, look, rest } from './bill-send'
+import { between, first, forApproval, keepSending, look, rest } from './bill-send'
 import { billStore, type Queue } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { onDay } from './sale-data'
+import { keepSendingEvents } from './event-send'
 import { keepSaleData } from './sale-pull'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
 import { openStore } from './store'
+import { unlockStore } from './unlock-store'
 
 // Every name and number is made up.
 const day = 86_400_000
@@ -25,13 +28,14 @@ const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body
 const down = async (): Promise<Response> => { throw new TypeError('net') }
 
 /** The server of the shop: it keeps each event once. says: in place of that, for one bill. */
-let server: { bills: Map<string, { total: number }>; asked: { event: string; seq: string; series: string | null }[]; most: number; says?: ((event: string) => Promise<Response> | undefined) | undefined }
+let server: { bills: Map<string, { total: number }>; asked: { event: string; seq: string; series: string | null }[]; most: number; says?: ((event: string) => Promise<Response> | undefined) | undefined; hears?: ((ids: string[]) => Promise<Response>) | undefined; order?: string[] }
 const events = () => server.asked.map((a) => a.event)
 const has = () => [...server.bills.keys()]
 let now = 0
 async function take(url: string, init: RequestInit) {
   const query = new URL(url, 'http://made.up').searchParams
   const event = query.get('event')!
+  server.order?.push(event)
   server.asked.push({ event, seq: query.get('seq')!, series: query.get('series') })
   server.most = Math.max(server.most, ++now)
   try {
@@ -42,6 +46,13 @@ async function take(url: string, init: RequestInit) {
     if (result === 'recorded') server.bills.set(event, content)
     return answer({ result, billId: 1, checks: 0 })
   } finally { now-- }
+}
+/** What was approved, when the test says what becomes of it. */
+async function hear({ body, signal }: RequestInit) {
+  const ids = (JSON.parse(body as string) as { events: string[] }).events.map((text) => (JSON.parse(text) as { eventId: string }).eventId)
+  const said = await Promise.race([server.hears!(ids), new Promise<never>((_, no) => signal!.addEventListener('abort', () => no(signal!.reason)))])
+  server.order!.push(...ids)
+  return said
 }
 /** As the browser has it: one at a time, and the next one when that is over. */
 function madeLocks() {
@@ -59,7 +70,7 @@ beforeEach(() => {
   last++
   localStorage.clear()
   server = { bills: new Map(), asked: [], most: 0 }
-  vi.stubGlobal('fetch', (url: string, init: RequestInit) => (url.startsWith('/api/bills?') ? take(url, init) : down()))
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => (url.startsWith('/api/bills?') ? take(url, init) : url === '/api/device/events' && server.hears ? hear(init) : down()))
   Object.defineProperty(navigator, 'locks', { value: madeLocks(), configurable: true })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
 })
@@ -73,13 +84,13 @@ function tab() {
   stops.push(() => opened.db.close())
   const pull = async (more = {}) => expect(await sale.take(set(more), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
   const number = async (its = 'A', who = here) => { const me = { shopId: who.shopId, code: its.charAt(0) }; expect(await series.take({ ...who, series: its, isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
-  async function sell(n: number) {
+  async function sell(n: number, proof?: { event: string; content: string }) {
     const its = await sale.read({ shopId: here.shopId })
     if (its.is !== 'ready') throw new Error(its.is)
     const around = { ...onDay(its, '2026-12-01'), at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [], onDuty: [], posts: [], isOnCredit: false }
     const { cart } = addProduct(newCart(uuid(n), around), around, 2, 2, n)
     const checked = checkCart(cart, around)
-    expect(await bills.sell({ set: its, code: 'A', around, checked, tendered: 1200 * n })).toMatchObject({ is: 'sold' })
+    expect(await bills.sell({ set: its, code: 'A', around, checked, tendered: 1200 * n, ...(proof && { approvals: [{ seal: checked.checked.seal!, staffId: 2, gates: [15], proof }] }) })).toMatchObject({ is: 'sold' })
   }
   const queue = async () => { const its = await bills.queue(); if ('is' in its) throw new Error(its.is); return its }
   const start = () => { const stop = keepSending({ opened: openStore({ name: `send${last}` }) }); stops.push(stop); return stop }
@@ -821,4 +832,117 @@ test.each([['another device', { deviceId: 8 }, 'B'], ['a new device with its num
   await page.number()
   await until(() => expect(has().toSorted()).toEqual((code === 'A' ? [1, 2, 3] : [1, 2]).map(uuid)))
   await page.shows({ waiting: 0, elsewhere: 0, needsPeople: false })
+})
+
+/** The server is there, and hears of nothing by itself: event-send.ts waits for its next turn. */
+async function withApprover() {
+  const page = await ready()
+  const store = unlockStore(openStore({ name: `send${last}` }))
+  const { salt, value, pin } = pins.checks.find((c) => c.fits)!
+  const person = { id: 2, name: 'คนสมมติ', roles: [{ role: 'owner', validUntil: null }], rights: [], idleSeconds: 120, pinCheck: { salt, value } }
+  expect(await store.take({ deviceId: here.deviceId, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + day).toISOString(), key: pins.key, people: [person] }, (await store.asking()) as Parameters<typeof store.take>[1])).toBe('kept')
+  const approve = async () => { const is = await store.approve(2, pin, { content: 'เนื้อหาสมมติ', at: noon }); if (is.is !== 'approved') throw new Error(is.is); return is.proof }
+  /** Gives the event of the approval. */
+  const sellApproved = async (n: number) => { const proof = await approve(); await page.sell(n, proof); return proof.event }
+  server.order = []
+  const kept = async (n: number) => ((await page.db.table('bills').get(uuid(n))) as { content: object }).content
+  return { ...page, approve, sellApproved, kept, seals: async () => (await page.db.table('events').toArray()).filter((e: { text?: string }) => e.text).length }
+}
+const all = (is: string) => async (ids: string[]) => answer({ results: ids.map(() => is) })
+/** Its time is that of the test. */
+const madeTimeouts = () => { const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { const late = new AbortController(); setTimeout(() => late.abort(), ms); return late.signal }); onTestFinished(() => spy.mockRestore()) }
+
+test('OFF-01/S286 a bill from before there were approvals goes byte for byte as it was kept, and waits for nothing', async () => {
+  const page = await withApprover()
+  await page.sellApproved(1)
+  await page.db.table('bills').update(uuid(1), ({ content }: { content: Record<string, unknown> }) => { delete content.approvals })
+  const before = JSON.stringify(await page.kept(1))
+  server.hears = () => new Promise(() => {})
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(1)]))
+  expect([JSON.stringify(server.bills.get(uuid(1))), before.includes('approvals'), server.order]).toEqual([before, false, [uuid(1)]])
+})
+test('OFF-01/S287 what was approved is on the server before its bill, also when only the bill has its turn, and is not sent twice', async () => {
+  const page = await withApprover()
+  const event = await page.sellApproved(1)
+  server.says = down
+  page.start()
+  await until(async () => { await later(); expect(events()).toHaveLength(1) })
+  ;[server.says, server.hears, server.order] = [undefined, all('ok'), []]
+  await later()
+  await until(() => expect(server.order).toEqual([event, uuid(1)]))
+  expect([await page.seals(), server.bills.get(uuid(1))]).toEqual([0, await page.kept(1)])
+  // The server is busy, and once more it is not.
+  let isBusy = true
+  server.hears = (ids) => { const is = isBusy; isBusy = false; return is ? Promise.resolve(answer({ code: 'busy' }, 503)) : all('later')(ids) }
+  const second = await page.sellApproved(2)
+  await until(async () => { await later(); expect(server.order!.slice(2)).toEqual([second, second, uuid(2)]) })
+})
+test('OFF-01/S287 when the net comes back for both at once the bill still waits for the answer', async () => {
+  Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }) // each kind has its own, and here there is one for all
+  const page = await withApprover()
+  const event = await page.sellApproved(1)
+  const waits: (() => void)[] = []
+  server.hears = async (ids) => { await new Promise<void>((done) => { waits.push(done) }); return all('ok')(ids) }
+  stops.push(keepSendingEvents({ opened: openStore({ name: `send${last}` }) }))
+  page.start()
+  await until(() => expect(waits).toHaveLength(2))
+  await settled()
+  expect(events()).toEqual([])
+  for (const done of waits) done()
+  await until(() => expect(server.order).toEqual([event, event, uuid(1)]))
+})
+test.each([['an error', async () => answer({}, 500)], ['not kept', all('not_kept')], ['nothing that is known', all('?')]] as const)('OFF-01/S288 a bill goes also when what was approved does not get through (%s)', async (_, hears) => {
+  const page = await withApprover()
+  await page.sellApproved(1)
+  server.hears = hears
+  page.start()
+  await until(async () => { vi.advanceTimersByTime(between); await settled(); expect(has()).toEqual([uuid(1)]) })
+  expect([await page.seals(), server.order!.length <= 3]).toEqual([1, true])
+})
+const step = async (ms: number) => { await settled(); vi.advanceTimersByTime(ms); await settled() }
+test('OFF-01/S288 with no answer at all a bill waits seven seconds, the next ones do not, and one that nobody approved goes first', async () => {
+  madeTimeouts()
+  const page = await withApprover()
+  for (const n of [1, 2, 3]) await page.sellApproved(n)
+  await page.sell(4)
+  server.hears = () => new Promise(() => {})
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(4)]))
+  await step(forApproval)
+  await step(between)
+  await step(forApproval - 1)
+  expect([has(), 2 * forApproval + between]).toEqual([[uuid(4)], 7_000])
+  await step(1)
+  await until(() => expect(has()).toEqual([4, 1, 2, 3].map(uuid)))
+  // That is over once the server itself was away.
+  ;[server.says, server.hears, server.order] = [down, all('ok'), []]
+  const event = await page.sellApproved(5)
+  await until(() => expect(events().at(-1)).toBe(uuid(5)))
+  await settled()
+  server.says = undefined
+  await until(async () => { await later(); expect(has()).toContain(uuid(5)) })
+  expect(server.order!.slice(-2)).toEqual([event, uuid(5)])
+})
+test('OFF-01/S289 a PIN that did not fit changes nothing of the bill that was sold', async () => {
+  const page = await withApprover()
+  await page.sellApproved(1)
+  const before = await page.kept(1)
+  server.hears = all('enter_pin')
+  page.start()
+  await page.shows({ waiting: 0, stuck: [] })
+  expect([server.bills.get(uuid(1)), await page.kept(1)]).toEqual([before, before])
+  await expect(page.approve()).rejects.toThrow('go_online')
+})
+const revoked = async () => answer({ code: 'device_revoked' }, 401)
+test('OFF-01/S290 when the device was revoked the seal goes and the bill stays, and it can go without', async () => {
+  const page = await withApprover()
+  await page.sellApproved(1)
+  ;[server.hears, server.says] = [revoked, revoked]
+  page.start()
+  await until(async () => { await later(); expect(await page.queue()).toMatchObject({ waiting: 1, because: 'revoked' }) })
+  expect(await page.seals()).toBe(0)
+  ;[server.hears, server.says] = [() => new Promise(() => {}), undefined]
+  await until(async () => { await later(); expect(has()).toEqual([uuid(1)]) })
+  expect(server.bills.get(uuid(1))).toMatchObject({ approvals: [{ staff: 2, gates: [15], content: 'เนื้อหาสมมติ' }] })
 })

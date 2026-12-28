@@ -14,11 +14,16 @@ export async function mayBePin(check: PinCheck, pin: string) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', join(bytes(check.salt), text(pin))))[0] === check.value
 }
 
-/** The one thing that a sealed PIN is good for. deviceSeq is null for an approval: its bill gets one later. */
-export type SealedFor = { deviceId: number; eventId: string; deviceSeq: number | null } & (
-  | { kind: 'unlock' | 'duty' | 'clock'; contentHash?: undefined }
-  /** contentHash is SHA-256 of the very bytes that were approved. With other bytes the seal does not open. */
-  | { kind: 'approve'; contentHash: Bytes }
+/** SHA-256 of what was approved, as the server makes it of the text in the bill. */
+export const hashOf = async (content: string): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest('SHA-256', text(content)))
+export const toBase64 = (from: Bytes) => btoa(String.fromCharCode(...from))
+
+/** The one thing that a sealed PIN is good for. */
+export type SealedFor = { deviceId: number; eventId: string } & (
+  | { kind: 'unlock' | 'duty' | 'clock'; deviceSeq: number; contentHash?: undefined }
+  /** contentHash is SHA-256 of the very bytes that were approved. With other bytes the seal does not open, nor with the place in the order: the server knows of none
+   *  when it opens it, and would say that the PIN is wrong. */
+  | { kind: 'approve'; deviceSeq?: null; contentHash: Bytes }
 )
 
 // HPKE (RFC 9180) in base mode for one message, with these three: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM.
@@ -57,5 +62,5 @@ export async function sealPin(key: PinKey, use: SealedFor, pin: string) {
   if (use.contentHash) boundTo.push(Array.from(use.contentHash, (b) => b.toString(16).padStart(2, '0')).join(''))
   const additionalData = text(boundTo.join('\n'))
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, lock, text(pin)))
-  return btoa(String.fromCharCode(...point, ...sealed))
+  return toBase64(join(point, sealed))
 }
