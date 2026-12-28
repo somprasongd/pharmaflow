@@ -300,7 +300,7 @@ func TestWhoConfirmedAPayment(t *testing.T) {
 	soon := time.Now().Add(time.Minute).Format(time.RFC3339) // after the new person came
 	equal(t, "BIL-01/S77 a number that is of somebody else now, twice and apart", of(1, before, soon, 3, 3, 1, 3), "{1} f -,-,1,- confirmer_not_here")
 	equal(t, "BIL-01/S77 that nobody has", of(2, before, soon, 1, 4), "{1} f 1,- confirmer_not_here")
-	equal(t, "BIL-01/S73 nobody knows when", of(3, before, "x", 1, 3), "{1} f 1,- sold_at_wrong confirmer_not_here")
+	equal(t, "BIL-01/S77 nobody knows when", of(3, before, "x", 1, 3), "{1} f 1,- sold_at_wrong confirmer_not_here")
 	equal(t, "BIL-01/S77 the same person", of(4, before, soon, 1), "{1} t 1")
 	equal(t, "BIL-01/S77 of now", of(5, SoldWith{}, soon, 3), "{1,3} t 3")
 
