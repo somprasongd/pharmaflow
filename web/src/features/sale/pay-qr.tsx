@@ -20,6 +20,8 @@ function QrCode({ text, label }: { text: string; label: string }) {
   return <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-full"><rect width={size} height={size} fill="white" /><path d={dots} fill="black" /></svg>
 }
 
+const right = (id: string | null | undefined) => (id && isPromptPayId(id) ? id : null)
+
 interface PromptPayQrProps {
   /** As it was when the page to pay on was opened. */
   channel: PayChannel
@@ -36,7 +38,6 @@ interface PromptPayQrProps {
 }
 /** To whom the money of one way to pay goes. It never becomes another code by itself, as the buyer may be scanning it: whoever sells hears of it first. */
 export function PromptPayQr({ channel: { name, method, promptpayId: before }, now, satang, isShown, isPressed, mayManageShop, onShow }: PromptPayQrProps) {
-  const right = (id: string | null | undefined) => (id && isPromptPayId(id) ? id : null)
   const channel = now.find((each) => each.name === name && each.method === method)
   const known = right(channel?.promptpayId)
   /** The number that the code is of. */

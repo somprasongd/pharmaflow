@@ -181,13 +181,13 @@ test.each([['ended', [other], false], ['got another name', [way(first, 'ชื�
 test('PAY-02/S28 after the press to take the money nobody can scan again, while it is being kept and when no answer came', async () => {
   await paying([way(first)])
   await alt(1)
-  let fail = () => {}
-  slow.after = () => new Promise((_, no) => { fail = () => no(new Error('made up')) })
+  let fail: ((why: Error) => void) | undefined
+  slow.after = () => new Promise((_, no) => { fail = no })
   await press('Enter')
   const hidden = [[], true]
   expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
   await act(settled)
-  await act(async () => fail())
+  await act(async () => fail!(new Error('made up')))
   await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
   expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
 })
