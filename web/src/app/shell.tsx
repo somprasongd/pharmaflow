@@ -92,7 +92,7 @@ function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObje
 }
 
 // The pages with a button of their own at the bottom of a small screen, and the short name there.
-const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้', '/tasks': 'งานค้าง', '/sale': 'ขายยา', '/catalog/products': 'สินค้า' }
+const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้', '/tasks': 'งานค้าง', '/sale': 'ขาย', '/catalog/products': 'สินค้า' }
 const bottomItem = 'flex h-control-lg flex-col items-center justify-center gap-0.5 border-y-3 border-transparent font-display text-xs font-semibold -outline-offset-2 hover:text-bar-foreground aria-[current=page]:border-t-current'
 
 /** tasks: how many kinds of work wait. Null when nobody knows, undefined while it is asked. */

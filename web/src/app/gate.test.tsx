@@ -662,3 +662,17 @@ test('SYS-05/S19 a device that revokes itself, and the list does not load either
   expect([title(), dialog()]).toEqual(['เข้าใช้ร้าน', undefined])
   expect(document.body.textContent).toMatch(/ไม่ทราบว่าสำเร็จหรือไม่.*หมวดเครื่องขาย/)
 })
+
+test.each([[['sell'], '/sale'], [[], '/']])('SYS-03/S106 with the rights %s, begun at %s, the menu of the person opens the state of the system', async (rights, begun) => {
+  history.replaceState(null, '', '/')
+  replies['/api/me'] = is(me({ rights }))
+  await mount(<Program />)
+  await expect.poll(() => document.querySelector('[aria-label="บัญชีของ สมมติ หนึ่ง"]')).not.toBeNull()
+  expect(location.pathname).toBe(begun)
+  await push('บัญชีของ สมมติ หนึ่ง')
+  await push('สถานะระบบ')
+  await settle()
+  expect([location.pathname, find('main h1').textContent, document.querySelector('[role=dialog]')]).toEqual(['/settings/system', 'สถานะระบบ', null])
+  await expect.poll(() => document.activeElement).toBe(find('main'))
+  history.replaceState(null, '', '/')
+})

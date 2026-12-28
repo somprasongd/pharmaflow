@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, ProductPrice, UnitPrices } from '@/api/api.gen.schemas'
-import { cancelProductPrice, getGetProductQueryKey, getListProductPricesQueryKey, listProductPrices, setProductPrice } from '@/api/catalog'
+import { cancelProductPrice, getGetProductQueryKey, setProductPrice } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
@@ -9,19 +9,23 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { PriceForm, refusedBecause, StillToCome, WhatChanged, type SeenUnit } from './price-form'
 import { PriceHistory } from './price-history'
-import { amountOf, baseOf, nameOf, same, whoAndSince, whoSet, type Which } from './price-words'
+import { amountOf, baseOf, isUsedBy, nameOf, same, whoAndSince, whoSet, type Which } from './price-words'
 import { Part } from './product-facts'
-import { inTime, loaded, problemOf, resultOf, unitWords } from './words'
+import { usePrices } from './queries'
+import { inTime, problemOf, resultOf, unitWords } from './words'
 
 type Ask = { form: 'set'; which: Pick<Which, 'priceType'> & { minQty?: number }; before?: SeenUnit } | { form: 'stop' | 'cancel'; price: ProductPrice }
 /** What came of the last thing that was sent. It stands at its unit. Without a title it is done. */
 type Said = { unitId: number; text?: string; title?: string; isUnsure?: boolean; /** What was asked for. */ what?: string; /** From what, when that is not so any more. */ before?: SeenUnit }
 
+/** mustLook: nobody knows what the server has now, so nothing else is sent until it was loaded. */
+type PricesProps = { productId: number; mustLook: boolean; onMustLook: (mustLook: boolean) => void }
+
 /** The prices of a product in this shop. mayPrice: without it nothing is asked. */
-export function PricesPart({ productId, mayPrice }: { productId: number; mayPrice: boolean }) {
+export function PricesPart({ mayPrice, ...rest }: PricesProps & { mayPrice: boolean }) {
   const [couldPrice] = useState(mayPrice)
   if (!mayPrice && !couldPrice) return null
-  return <Part title="ราคาขายในสาขานี้">{mayPrice ? <Prices productId={productId} /> : <RightIsGone />}</Part>
+  return <Part title="ราคาขายในสาขานี้">{mayPrice ? <Prices {...rest} /> : <RightIsGone />}</Part>
 }
 
 function RightIsGone() {
@@ -31,20 +35,11 @@ function RightIsGone() {
   return <p ref={words} role="status" tabIndex={-1} className="rounded-sm">สิทธิ์แก้ราคาขายของคุณถูกถอนแล้ว ถ้าเพิ่งกดบันทึกราคา ให้คนที่มีสิทธิ์ดูว่าบันทึกแล้วหรือยัง</p>
 }
 
-function Prices({ productId }: { productId: number }) {
+function Prices({ productId, mustLook, onMustLook }: PricesProps) {
   const client = useQueryClient()
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: getListProductPricesQueryKey(productId),
-    queryFn: ({ signal }) => loaded(listProductPrices(productId, { signal: AbortSignal.any([signal, inTime()]) })),
-    retry: false,
-    networkMode: 'always',
-    refetchOnWindowFocus: false,
-    gcTime: 0,
-  })
+  const { data, error, isFetching, refetch } = usePrices(productId)
   const [asking, setAsking] = useState<Ask & SeenUnit>()
   const [said, setSaid] = useState<Said>()
-  /** Nobody knows what the server has now, so nothing else is sent until it was loaded. */
-  const [mustLook, setMustLook] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const status = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(status)
@@ -63,7 +58,7 @@ function Prices({ productId }: { productId: number }) {
   async function look() {
     if (isGone.current) return undefined
     const { isSuccess, data: now } = await refetch()
-    if (isSuccess) setMustLook(false)
+    if (isSuccess) onMustLook(false)
     return isSuccess ? now.units : undefined
   }
 
@@ -83,7 +78,7 @@ function Prices({ productId }: { productId: number }) {
         setAsking({ ...asked, unit, baseUnit: baseOf(now), before })
         return undefined
       }
-    } else if (isUnsure) setMustLook(true)
+    } else if (isUnsure) onMustLook(true)
     else void look()
     setSaid(isDone ? { unitId, text: done } : {
       unitId, isUnsure, what, before,
@@ -138,7 +133,7 @@ function Prices({ productId }: { productId: number }) {
           {units.map((unit) => (
             <li key={unit.id} className="flex flex-col gap-3 rounded-md border border-border px-3 py-2.5">
               <p className="font-semibold wrap-anywhere">{unitWords(unit, baseUnit)}</p>
-              <PricesNow unit={unit} isUsed={({ priceType, minQty }) => (priceType === 'member' ? data.usesMember : minQty === 1 || data.usesQuantity)} isBusy={isBusy} onAsk={(what) => ask(unit, what)} />
+              <PricesNow unit={unit} isUsed={isUsedBy(data)} isBusy={isBusy} onAsk={(what) => ask(unit, what)} />
               {unit.later.length > 0 && <PricesLater unit={unit} isBusy={isBusy} onAsk={(what) => ask(unit, what)} />}
               {answer(unit)}
             </li>

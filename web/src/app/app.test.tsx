@@ -17,7 +17,7 @@ const accountant: Right[] = ['view-cost', 'pay-suppliers', 'view-sales-report', 
 
 const everything = [
   ['วันนี้', 'Dashboard', 'งานค้าง'],
-  ['ขาย', 'ขายยา', 'บิล', 'รอบขาย'],
+  ['ขาย', 'ขาย', 'บิล', 'รอบขาย'],
   ['สินค้า', 'รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
   ['คลังและซื้อ', 'รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
   ['ลูกค้า', 'ลูกค้าและสมาชิก'],
@@ -129,7 +129,7 @@ test('menu/S11 only a plain click stays in the app', () => {
 const bottom = (rights: Iterable<Right>) => [...navOf(show('/', rights), 'Menu ล่าง').matchAll(/<(?:a href="([^"]*)"|button)[^>]*>.*?<\/svg>(?:<span[^>]*>)?([^<]*)/g)].map(([, path, name]) => [name, path])
 
 test('menu/S13 the bar at the bottom has only pages this person may open, and the whole menu', () => {
-  expect(bottom(allRights)).toEqual([['วันนี้', '/dashboard'], ['งานค้าง', '/tasks'], ['ขายยา', '/sale'], ['สินค้า', '/catalog/products'], ['Menu', undefined]])
+  expect(bottom(allRights)).toEqual([['วันนี้', '/dashboard'], ['งานค้าง', '/tasks'], ['ขาย', '/sale'], ['สินค้า', '/catalog/products'], ['Menu', undefined]])
   expect(bottom(accountant).map(([name]) => name)).toEqual(['วันนี้', 'งานค้าง', 'Menu'])
 })
 
@@ -204,7 +204,7 @@ test('menu/S13 going back in the browser closes the whole menu, and the focus go
 
 // Every right and the pages where it does its work. The type check stops when one is missing.
 const pagesOf: Record<Right, string[]> = {
-  sell: ['ขายยา', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'],
+  sell: ['ขาย', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'],
   refund: ['บิล'],
   'manage-cash': ['รอบขาย'],
   'edit-products': ['รายการสินค้า', 'เครื่องมือข้อมูล'],
@@ -224,4 +224,13 @@ const pagesOf: Record<Right, string[]> = {
 }
 test.each([...allRights])('menu/S14 the right %s is enough for every page where it does its work', (right) => {
   expect(pagesFor([right])).toEqual(['Dashboard', 'งานค้าง', ...pagesOf[right]])
+})
+
+test.each<[string, Right[], string]>([['/', ['sell'], '/sale'], ['/', ['receive-goods'], '/'], ['/tasks', ['sell'], '/tasks'], ['/stock/receive?draft=1', ['sell', 'receive-goods'], '/stock/receive?draft=1']])('SYS-03/S105 opened at %s with %s, it shows %s', async (typed, rights, shown) => {
+  history.replaceState(null, '', typed)
+  const before = history.length
+  await mount(<QueryClientProvider client={new QueryClient()}><App rights={new Set(rights)} /></QueryClientProvider>)
+  expect([location.pathname + location.search, history.length]).toEqual([shown, before])
+  expect(document.querySelector('a[href="/sale"][aria-current="page"]') !== null).toBe(shown === '/sale')
+  expect(find('main').textContent.includes('สถานะระบบ')).toBe(shown === '/')
 })
