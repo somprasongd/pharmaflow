@@ -52,6 +52,34 @@ select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.ver
 update catalog.product p set picture_file_id = nullif(sqlc.arg(file)::bigint, 0), picture_to_check = sqlc.arg(to_check)::boolean
 where p.id = sqlc.arg(id);
 
+-- name: FindSentPicture :one
+-- The one that this person sent with this event.
+select s.file_id, (s.outcome is null)::boolean as is_waiting from catalog.sent_picture s
+where s.product_id = sqlc.arg(product) and s.created_by = sqlc.arg(by) and s.event_id = sqlc.arg(event);
+
+-- name: ReadSentPicture :one
+select s.id, s.outcome from catalog.sent_picture s where s.product_id = sqlc.arg(product) and s.file_id = sqlc.arg(file);
+
+-- name: ReplaceWaiting :one
+-- The one that waits gives its place to another. No row: none waits.
+update catalog.sent_picture s set outcome = 'replaced', ended_at = now(), ended_by = sqlc.arg(by)::bigint
+where s.product_id = sqlc.arg(product) and s.outcome is null returning s.file_id;
+
+-- name: AddSentPicture :exec
+insert into catalog.sent_picture (product_id, file_id, event_id, seen_file_id, created_by)
+values (sqlc.arg(product), sqlc.arg(file), sqlc.arg(event), nullif(sqlc.arg(seen)::bigint, 0), sqlc.arg(by));
+
+-- name: EndSentPicture :exec
+update catalog.sent_picture s set outcome = sqlc.arg(outcome)::text, ended_at = now(), ended_by = sqlc.arg(by)::bigint where s.id = sqlc.arg(id);
+
+-- name: RenameWaiting :exec
+update catalog.sent_picture s set is_renamed = true where s.product_id = sqlc.arg(product) and s.outcome is null and not s.is_renamed;
+
+-- name: IsPictureFor :one
+-- Whether somebody who may not edit products sees this file: a product has it, or it waits and they sent it.
+select (exists (select from catalog.product p where p.picture_file_id = sqlc.arg(file)::bigint)
+  or exists (select from catalog.sent_picture s where s.file_id = sqlc.arg(file)::bigint and s.outcome is null and s.created_by = sqlc.arg(by)::bigint))::boolean;
+
 -- name: RemoveIngredients :exec
 delete from catalog.product_ingredient i where i.product_id = sqlc.arg(product);
 
