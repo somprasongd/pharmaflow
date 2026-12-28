@@ -50,8 +50,7 @@ func (s shop) shiftsNow(t *testing.T, p saleapi.ListShiftsParams) string {
 
 func TestShifts(t *testing.T) {
 	s := setup(t)
-	s.takes(t, till, ofShift(1, 1, "open", `,"amountSatang":null`), ofShift(1, 2, "close", `,"amountSatang":500`), ofShift(2, 3, "open", `,"amountSatang":0`),
-		strings.Replace(ofShift(3, 1, "open", ``), "2026-08-01", "2399-08-01", 1), "not an event")
+	s.takes(t, till, ofShift(1, 1, "open", `,"amountSatang":null`), ofShift(1, 2, "close", `,"amountSatang":500`), ofShift(2, 3, "open", `,"amountSatang":0`), "not an event")
 	s.takes(t, second, strings.Replace(ofShift(4, 5, "open", `,"amountSatang":7`), "2026-08-01", "2026-08-02", 1))
 	days := saleapi.ListShiftsParams{From: new("2026-08-01"), To: new("2026-08-02")}
 	equal(t, "PAY-03/S14", s.shiftsNow(t, days), "10:05 7 null, 10:03 0 null, 10:01 null 500")
@@ -70,6 +69,12 @@ func TestShifts(t *testing.T) {
 		if _, err := s.shifts(t.Context(), till, october, p); !isProblem(err, "") {
 			t.Errorf("PAY-03/S14 %s: %v", body(p), err)
 		}
+	}
+
+	s.takes(t, till, strings.Replace(ofShift(3, 9, "open", `,"amountSatang":9`), "2026-08-01", "2399-08-01", 1))
+	today := time.Now().In(thai).Format(time.DateOnly)
+	if came := s.shiftPage(t, saleapi.ListShiftsParams{From: &today, To: &today}).Shifts; len(came) != 1 || *came[0].FloatSatang != 9 {
+		t.Errorf("PAY-03/S14 a clock that is years ahead: %s", body(came))
 	}
 
 	page := s.shiftPage(t, days)
@@ -106,6 +111,9 @@ func TestWhatIsOddAboutAShift(t *testing.T) {
 	days := saleapi.ListShiftsParams{From: new("2026-08-01"), To: new("2026-08-01")}
 	open := func(n, seq int) string { return ofShift(n, seq, "open", `,"amountSatang":1`) }
 	close := func(n, seq int) string { return ofShift(n, seq, "close", fmt.Sprintf(`,"amountSatang":%d`, seq)) }
+	out := func(n, seq int) string { return ofShift(n, seq, "cash_out", `,"amountSatang":5,"reason":"x"`) }
+	old := func(text string) string { return strings.Replace(text, "2026-08-01", "2020-01-01", 1) }
+	s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid()), (1, 1, 13, 'A13', gen_random_uuid())")
 	for _, one := range []struct {
 		scenario string
 		events   []string
@@ -114,18 +122,33 @@ func TestWhatIsOddAboutAShift(t *testing.T) {
 		{"PAY-03/S15 one after the other", []string{open(1, 1), close(1, 2), open(2, 3), close(2, 4)}, "10:03 1 4, 10:01 1 2"},
 		{"PAY-03/S15 while the first is open", []string{open(1, 1), open(2, 2), close(1, 3), close(2, 4)}, "10:02 1 4 overlap, 10:01 1 3 overlap"},
 		{"PAY-03/S15 nobody closed the first", []string{open(1, 1), open(2, 2), close(2, 3)}, "10:02 1 3 overlap, 10:01 1 null overlap"},
+		{"PAY-03/S15 three, and the first stays open", []string{open(1, 1), open(2, 2), close(2, 3), open(3, 4)}, "10:04 1 null, 10:02 1 3 overlap, 10:01 1 null overlap"},
+		{"PAY-03/S15 three, and the second stays open", []string{open(1, 1), open(2, 2), close(1, 3), open(3, 4)}, "10:04 1 null overlap, 10:02 1 null overlap, 10:01 1 3 overlap"},
 		{"PAY-03/S16 nobody opened it", []string{ofShift(1, 1, "count", `,"amountSatang":5`), ofShift(1, 2, "cash_in", `,"amountSatang":5,"reason":"x"`), close(1, 3)}, "10:01 null 3 not_opened"},
-		{"PAY-03/S17", []string{open(1, 1), close(1, 2), ofShift(1, 3, "cash_out", `,"amountSatang":5,"reason":"x"`)}, "10:01 1 2 after_close"},
-		{"PAY-03/S17 closed twice", []string{open(1, 1), close(1, 2), close(1, 3)}, "10:01 1 2 after_close"},
-		{"PAY-03/S17 opened again", []string{open(1, 1), close(1, 2), open(1, 3)}, "10:01 1 2 after_close"},
+		{"PAY-03/S17", []string{open(1, 1), close(1, 2), out(1, 3)}, "10:01 1 2 after_close"},
+		{"PAY-03/S17 before it was opened", []string{out(1, 1), open(1, 2), close(1, 3)}, "10:02 1 3 before_open"},
+		{"PAY-03/S17 closed twice", []string{open(1, 1), close(1, 2), close(1, 3)}, "10:01 1 2 closed_again+after_close"},
+		{"PAY-03/S17 opened again", []string{open(1, 1), close(1, 2), open(1, 3)}, "10:01 1 2 opened_again+after_close"},
+		{"PAY-03/S17 opened and closed again in a series that the device never got", []string{open(1, 1), close(1, 2), fromSeries("0", open(1, 3)), fromSeries("0", close(1, 4))}, "10:01 1 2 opened_again+closed_again"},
+		{"PAY-03/S17 closed again in a third series", []string{open(1, 1), fromSeries("A2", close(1, 2)), fromSeries("0", close(1, 3))}, "10:01 1 2 closed_again"},
+		{"PAY-03/S17 money in another series than the close", []string{open(1, 1), close(1, 2), fromSeries("A2", out(1, 3))}, "10:01 1 2 order_unknown"},
+		{"PAY-03/S14 one event with an old clock", []string{open(1, 1), old(out(1, 2)), close(1, 3)}, "10:01 1 3 staff_not_here"},
+		{"PAY-03/S14 one event with an old clock, and nobody opened it", []string{close(1, 1), old(out(1, 2))}, "10:01 null 1 not_opened+staff_not_here+after_close"},
 		{"PAY-03/S18 closed in another series", []string{open(1, 1), fromSeries("B", close(1, 2)), fromSeries("B", open(2, 3))}, "10:03 1 null, 10:01 1 2"},
-		{"PAY-03/S18 left open in another series", []string{open(1, 1), fromSeries("B", open(2, 2)), fromSeries("B", close(2, 3))}, "10:02 1 3, 10:01 1 null overlap"},
+		{"PAY-03/S18 left open in another series", []string{open(1, 1), fromSeries("B", open(2, 2)), fromSeries("B", close(2, 3))}, "10:02 1 3 overlap, 10:01 1 null overlap"},
 	} {
 		for _, events := range orders(one.events) {
 			s.run(t, "truncate sale.shift_event cascade")
 			s.takes(t, till, events...)
 			equal(t, one.scenario, s.shiftsNow(t, days), one.want)
 		}
+	}
+
+	s.run(t, "truncate sale.shift_event cascade")
+	s.takes(t, till, fromSeries("A13", close(1, 3)), fromSeries("A2", open(1, 1)))
+	one, err := s.shift(t.Context(), till, false, s.shiftPage(t, days).Shifts[0].Id)
+	if err != nil || one.Events[0].Kind != shiftOpened {
+		t.Errorf("PAY-03/S19 a series after the other: %v %s", err, body(one.Events))
 	}
 
 	s.run(t, "truncate sale.shift_event cascade")
@@ -161,6 +184,9 @@ func TestOneShift(t *testing.T) {
 		out, err := s.shift(t.Context(), till, seesShown, id)
 		if err != nil {
 			return err.Error()
+		}
+		for _, e := range out.Events {
+			*e.At = e.At.In(thai)
 		}
 		return regexp.MustCompile(`"receivedAt":"[^"]*",`).ReplaceAllString(body(out.Events), "")
 	}
