@@ -12,7 +12,6 @@ import type { OtherPaid } from './paid'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
-import { shiftStore } from './shift-store'
 import { openStore, versions } from './store'
 import { unlockStore } from './unlock-store'
 
@@ -72,13 +71,6 @@ const ok = ({ cart, refused }: Did) => { expect(refused).toBeNull(); return cart
 const things = (n: number) => (cart: Cart, around: Around) => ok(addProduct(cart, around, 2, 2, n))
 /** The first bill of a page has the place after that of its shift (PAY-03/S41). */
 const placeOf = (n: number) => n + 1
-/** The shift that the bills until now are of. */
-async function closeShift(page: Page) {
-  const shifts = shiftStore(openStore({ name: page.name }))
-  const is = await shifts.now()
-  if (is.is !== 'open') throw new Error(is.is)
-  expect(await shifts.add({ till: here, id: uuid(900), shiftId: is.shift.id, staffId: 1, at: noon, what: { kind: 'close', amountSatang: 0 } })).toMatchObject({ is: 'added' })
-}
 /** As a page does it: what it holds, a cart, what was checked and approved, and the money. */
 async function ready2pay(page: Page, event: number, fill = things(1), at = noon) {
   const its = await page.kept()
@@ -515,7 +507,6 @@ test('OFF-01/S98 a bill stays with its till and is not deleted before it was sen
   const page = await ready()
   const old = await ready2pay(page, 9)
   for (const n of [1, 2, 3, 4]) await soldBill(page, n)
-  await closeShift(page)
   await page.bills.mark(here, uuid(1), 'sent', noon)
   await page.bills.mark(here, uuid(2), 'stuck', noon)
   await page.take({ position: 6 })

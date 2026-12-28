@@ -204,18 +204,24 @@ test('PAY-03/S48 the first count says what was in the drawer at first when nobod
   await page.does(13, { kind: 'count', amountSatang: 1 })
   expect([(await page.open()).floatSatang, await page.net()]).toEqual([50_000, 2400])
 })
-test('PAY-03/S49 bills that were sent long ago stay as long as nobody closed their shift', async () => {
+test.each(['a bill of the shift', 'a bill that no shift counted'])('PAY-03/S49 bills that were sent long ago go also when nobody closed their shift, and its cash is not known from then on (%s)', async (which) => {
   const page = await ready()
-  for (const n of [1, 2]) await page.sell(n)
+  const isCounted = which === 'a bill of the shift'
+  await page.does(10, { kind: 'open', amountSatang: 500 })
+  if (!isCounted) breaks('bills', 'UnknownError')
+  await page.sell(1)
+  await page.sell(2)
+  expect([await page.net(), await page.db.table('bills').filter((b: { isNoShift?: true }) => !!b.isNoShift).count()]).toEqual([2400, isCounted ? 0 : 1])
   await page.store.mark(here, uuid(1), 'sent', noon)
   await page.pull({ position: 6 })
-  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * day)
-  const left = () => page.db.table('bills').toCollection().primaryKeys()
-  await page.store.mark(here, uuid(2), 'sent', noon + 60 * day)
-  expect([await left(), await page.net()]).toEqual([[uuid(1), uuid(2)], 2400])
-  await page.does(10, { kind: 'close', amountSatang: 0 })
-  await page.store.mark(here, uuid(2), 'sent', noon + 60 * day)
-  expect(await left()).toEqual([uuid(2)])
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * day)
+  await page.store.mark(here, uuid(2), 'sent', noon + 31 * day)
+  expect(await page.db.table('bills').toCollection().primaryKeys()).toEqual([uuid(2)])
+  expect([await page.net(), (await page.open()).floatSatang]).toEqual([null, 500])
+  // What the next shift has is all there.
+  await page.does(11, { kind: 'close', amountSatang: 0 })
+  await page.sell(3)
+  expect(await page.net()).toBe(1200)
 })
 
 /** openapi.yaml says these in words. */

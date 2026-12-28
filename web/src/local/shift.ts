@@ -59,17 +59,16 @@ function cashOf({ content: { payments, cash } }: KeptBill) {
   const all: unknown[] = Array.isArray(payments) ? payments.filter((p: unknown) => !isObject(p) || p.method === 'cash').map((p: unknown) => isObject(p) && p.amount) : [cash?.amount]
   return all.every((n) => isWhole(n, 0)) ? all.reduce((sum: number, n) => sum + n, 0) : null
 }
-/** The cash of an open shift without the float. Null: something of it is gone or cannot be read, so nobody knows. */
+const goneOf = (db: Dexie) => db.table<Here & Pick<KeptBill, 'series' | 'seq'> & { key: string }, string>('server')
+/** Of the bills that are deleted now, as they are old: those that no shift counted would be missed by nobody. The table is that of origin.ts. */
+export const noteGone = (db: Dexie, bills: readonly KeptBill[]) =>
+  goneOf(db).bulkPut(bills.filter((b) => b.isNoShift).map(({ id, shopId, deviceId, installation, deviceAddedAt, series, seq }) => ({ key: `gone ${id}`, shopId, deviceId, installation, deviceAddedAt, series, seq })))
+/** The cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. */
 export async function netOf(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   const bills = await db.table<KeptBill, string>('bills').filter((b) => isBill(b) && isSameHere(b, open) && inOrder(open, b) < 0).toArray()
   const moved = rows.filter((r) => r.shiftId === open.shiftId && r.id !== open.id)
   if (bills.filter((b) => !b.isNoShift).length + moved.length !== open.has) return null
+  if (await goneOf(db).where('key').startsWith('gone ').filter((b) => isSameHere(b, open) && inOrder(open, b) < 0).count()) return null
   const all = [...bills.map(cashOf), ...moved.map(({ kind, amountSatang }) => (kind === 'cash_in' ? amountSatang : kind === 'cash_out' ? -amountSatang! : 0))]
   return all.reduce((sum, n) => (sum === null || n === null ? null : sum + n), 0)
 }
-/** Whether a bill is of a shift that nobody closed, of any device that this browser was. */
-export const unclosed = (db: Dexie) => shiftsOf(db).toArray().then((all) => {
-  const closed = new Set(all.flatMap((r) => (r.kind === 'close' ? [r.shiftId] : [])))
-  const open = all.filter((r) => isRow(r) && r.kind === 'open' && !closed.has(r.shiftId))
-  return (bill: KeptBill) => open.some((o) => isSameHere(o, bill) && inOrder(o, bill) < 0)
-})

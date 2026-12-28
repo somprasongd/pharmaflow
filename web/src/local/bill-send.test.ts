@@ -11,7 +11,6 @@ import { onDay } from './sale-data'
 import { keepSaleData } from './sale-pull'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
-import { shiftStore } from './shift-store'
 import { openStore } from './store'
 
 // Every name and number is made up.
@@ -82,19 +81,12 @@ function tab() {
     const checked = checkCart(cart, around)
     expect(await bills.sell({ set: its, code: 'A', around, checked, tendered: 1200 * n })).toMatchObject({ is: 'sold' })
   }
-  /** The shift that the bills until now are of. */
-  async function closeShift() {
-    const shifts = shiftStore(opened)
-    const is = await shifts.now()
-    if (is.is !== 'open') throw new Error(is.is)
-    expect(await shifts.add({ till: here, id: uuid(900), shiftId: is.shift.id, staffId: 1, at: noon, what: { kind: 'close', amountSatang: 0 } })).toMatchObject({ is: 'added' })
-  }
   const queue = async () => { const its = await bills.queue(); if ('is' in its) throw new Error(its.is); return its }
   const start = () => { const stop = keepSending({ opened: openStore({ name: `send${last}` }) }); stops.push(stop); return stop }
   const states = async () => ((await opened.db.table('bills').toArray()) as { state: string }[]).map((b) => b.state)
   const left = async () => { const its = await sale.read({ shopId: here.shopId }); return its.is === 'ready' ? its.lots[0]!.sellable : null }
   const shows = (want: Partial<Queue>) => until(async () => expect(await queue()).toMatchObject(want))
-  return { db: opened.db, sale, bills, series, pull, number, sell, closeShift, queue, start, states, left, shows }
+  return { db: opened.db, sale, bills, series, pull, number, sell, queue, start, states, left, shows }
 }
 async function ready() { const page = tab(); await page.pull(); await page.number(); return page }
 /** The next try, however long it waits. Not longer, as the store does not wait for ever either. */
@@ -577,7 +569,6 @@ test.each([['server was behind', [-400, 0], [1, 1]], ['server is ahead', [0, 0],
     clock.mockReturnValue(noon + byDevice * day)
     await page.pull({ serverTime: noon + byServer * day })
     await page.sell(++n)
-    if (n === 1) await page.closeShift()
     await page.shows({ waiting: 0 })
     await page.pull({ serverTime: noon + byServer * day })
     return has().length === n && !!(await page.db.table('bills').get(uuid(1)))
@@ -771,7 +762,6 @@ test('OFF-01/S161 what another installation had goes when both clocks say that 3
   const clock = vi.spyOn(Date, 'now').mockReturnValue(noon)
   onTestFinished(() => clock.mockRestore())
   for (const n of [1, 2, 3, 4, 5]) await page.sell(n)
-  await page.closeShift()
   for (const n of [1, 3]) await page.bills.mark(here, uuid(n), 'sent', noon)
   await page.bills.mark(here, uuid(4), 'stuck', noon, { why: 'kept' })
   let n = 5

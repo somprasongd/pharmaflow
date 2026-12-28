@@ -7,7 +7,7 @@ import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type O
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
-import { join, openOf, rowFrom, rowsOf, shiftsOf, unclosed } from './shift'
+import { join, noteGone, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -105,12 +105,6 @@ export function billStore({ db, inOne, watch }: Store) {
 
   type Whose = Awaited<ReturnType<typeof whose>>
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
-
-  /** Bills that were sent more than 30 days before, but none of a shift that is not closed. By itself, as what became of a bill is kept whatever is wrong with the shifts. */
-  const dropOld = (at: number) => inOne('rw', [bills, origin.server, shiftsOf(db)], async () => {
-    const [here, from, isNeeded] = [Date.now(), await originOf(origin), await unclosed(db)]
-    if (from && !from.isOut) await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here) && !isNeeded(b)).delete()
-  })
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. When no shift is open that is one more of these, and goes just before the bill. */
@@ -222,19 +216,23 @@ export function billStore({ db, inOne, watch }: Store) {
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
 
     /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. settled: sent, and it was off the lots there
-     *  before, unless it was tried more than once since a restore, as then the server may have it only from one of those. Old ones go now (dropOld), and no others ever do. at: by the clock of the server. Either clock may be wrong once, so that of this
+     *  before, unless it was tried more than once since a restore, as then the server may have it only from one of those. Bills that were sent
+     *  more than 30 days before go now, and no others ever do. at: by the clock of the server. Either clock may be wrong once, so that of this
      *  device, which nobody has to give, has to say so too. Those of another database than the one of now stay, as nobody knows whether the
      *  server has them. But what another installation had goes too, settled or not, as no set of that one comes any more. epoch: when it is not of that one any more, what is told here was said by the server before.
      *  One that is stuck again after it was not has to be told again. */
-    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
+    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills, origin.server], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
-      const [here, isSent] = [Date.now(), state === 'sent' || state === 'settled']
+      const [here, from, isSent] = [Date.now(), await originOf(origin), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
       if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
+      const gone = from && !from.isOut ? await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).toArray() : []
+      await noteGone(db, gone)
+      await bills.bulkDelete(gone.map((b) => b.id))
       return { is: 'marked' }
-    }).then(async (is) => { if (is.is === 'marked') await dropOld(at); return is }),
+    }),
   }
 }

@@ -41,8 +41,10 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
 
 /** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once. */
 export function TillStatus({ away, isAsked, waiting, shift, at }: { away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
+  // What went wrong with it comes before what a narrow page may cut.
+  const [isOpen, ofShift] = [shift?.is === 'open', shiftWords(shift)]
   const words = [
-    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, shiftWords(shift),
+    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, !isOpen && ofShift, `ข้อมูลขายล่าสุด ${timeOf(at)}`, isOpen && ofShift,
     away?.text,
   ].filter(Boolean).join(' · ')
   // Always as high, and only its end is cut when the page is narrow.

@@ -176,7 +176,7 @@ test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counte
   for (const key of ['F4', 'Enter']) await press(key)
   await isSold()
   broken.mockRestore()
-  await shows(() => expect(line()).toBe(uncounted.replace('รอบขาย ยังไม่นับเงิน', 'เปิดรอบขายไม่ได้ ขายต่อได้')))
+  await shows(() => expect(line()).toBe(quiet.replace(' · ข้อมูลขาย', ' · เปิดรอบขายไม่ได้ ขายต่อได้ · ข้อมูลขาย')))
 })
 test('PAY-01/S2 PAY-01/S3 the change is there at once, too little says how much is missing, and what is no such amount sells nothing', async () => {
   const { kept } = await paying()
