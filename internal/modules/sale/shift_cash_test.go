@@ -76,7 +76,8 @@ func TestCashOfAShift(t *testing.T) {
 	noAmount := coins(1)
 	noAmount.Amount = nil
 	unread := func(seq int) ofBill { return ofBill{seq, "A", "{"} }
-	more := forCash(2, 1000)
+	more, oddly := forCash(2, 1000), forCash(2, 1000)
+	oddly.body = body(pays(sold(soaps(1, 1000)), -3, coins(997)))
 	more.body = strings.Replace(more.body, "{", `{"more":1,`, 1)
 	soldAt := func(at string) ofBill {
 		b := forCash(1, 1000)
@@ -103,6 +104,7 @@ func TestCashOfAShift(t *testing.T) {
 		{"PAY-03/S30 a bill came again as something else", []any{open(1, 1, "500"), forCash(2, 1000), forCash(2, 100), close(1, 3, 600)}, "1 1000 500 1500 -900 unread:1"},
 		{"PAY-03/S30 a bill came again with more", []any{open(1, 1, "500"), forCash(2, 1000), more, close(1, 3, 1500)}, "1 1000 500 1500 0 unread:1"},
 		{"PAY-03/S30 a bill that was not paid in full", []any{open(1, 1, "500"), paying(2, coins(100)), close(1, 3, 600)}, "1 100 500 600 0 unread:1"},
+		{"PAY-03/S30 a bill rounded as no shop can", []any{open(1, 1, "500"), oddly, close(1, 3, 1497)}, "1 997 500 1497 0 unread:1"},
 		{"PAY-03/S31 a bill and an event", []any{open(1, 1, "500"), moves(1, 2, "cash_in", 5), forCash(2, 1000), close(1, 3, 1505)}, "1 1005 500 1505 0 clash:1"},
 		{"PAY-03/S31 a bill and the opening", []any{open(1, 1, "500"), forCash(1, 1000), close(1, 2, 500)}, "0 0 500 500 0 clash:1, outside 1 0 1000"},
 		{"PAY-03/S31 a bill and the end", []any{open(1, 1, "500"), close(1, 2, 500), forCash(2, 1000)}, "1 1000 500 1500 -1000 clash:1"},
@@ -116,6 +118,8 @@ func TestCashOfAShift(t *testing.T) {
 		{"PAY-03/S34 a bill of the new series by a fast clock", []any{open(1, 1, "500"), in("A2", soldAt("2399-08-01T10:00"))}, "0 0 500 500 null by_time:0"},
 		{"PAY-03/S34 a bill of the new series by a slow clock", []any{open(1, 1, "500"), in("A2", soldAt("2026-08-01T09:00"))}, "0 0 500 500 null by_time:0, outside 1 0 1000"},
 		{"PAY-03/S34 a bill that nobody can read, of a series that the device never got", []any{open(1, 1, "500"), in("Z", unread(1))}, "0 0 500 500 null by_time:0"},
+		{"PAY-03/S34 a bill without a number that can be one", []any{open(1, 1, "500"), unread(0)}, "0 0 500 500 null by_time:0"},
+		{"PAY-03/S34 an event that nobody can read", []any{open(1, 1, "500"), "{"}, "0 0 500 500 null by_time:0"},
 		{"PAY-03/S33 more went out than there is", []any{open(1, 1, "500"), moves(1, 2, "cash_out", 1e12+1), close(1, 3, 500)}, "0 0 500 500 0 cash_unknown:1"},
 		{"PAY-03/S35 never opened", []any{forCash(1, 1000), close(1, 2, 1500)}, "null null null null null not_opened:0, outside 1 0 1000"},
 		{"PAY-03/S35 while another was open", []any{open(1, 1, "500"), forCash(2, 1000), open(2, 3, "0"), forCash(4, 10)}, "1 10 0 10 null overlap:0, 1 1000 500 1500 null overlap:0"},

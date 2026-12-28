@@ -324,7 +324,7 @@ group by x.place;
 
 -- name: NumbersOfShifts :many
 -- Of the numbers from each seq to until, or to the last that came (0). missing: how many the server has nothing of. unread: how many things came that are only kept for people. clashes: how many numbers went to more than one thing.
--- unread too, though it has a bill: one that came again as something else, from whatever device, that is of another device, or whose payments are not what it comes to. is_elsewhere: nothing closed the shift
+-- unread too, though it has a bill: one that came again as something else, from whatever device, that is of another device, or whose payments or rounding cannot be right. is_elsewhere: nothing closed the shift
 -- by these numbers, and the device got another series since, or something came since its opening (begins) that these numbers do not cover. So they do not prove that nothing is missing.
 -- offset 0 here and in BillsOfShifts: search for each shift, and do not read every bill of the shop. others: those that something else than sale used, each with the place of its shift in the lists. They bring no cash, so one that nobody could read is as good as any.
 with x as materialized (select i as at, (sqlc.arg(devices)::bigint[])[i] as device, (sqlc.arg(series)::text[])[i] as series, (sqlc.arg(seqs)::bigint[])[i] as seq, coalesce(nullif((sqlc.arg(untils)::bigint[])[i], 0), 9007199254740991) as until, (sqlc.arg(untils)::bigint[])[i] = 0 as is_open, (sqlc.arg(begins)::bigint[])[i] as begin
@@ -333,7 +333,7 @@ used as (
   select x.at, t.n, t.thing, t.unread from x cross join lateral (
     select t.device_seq as n, t.event_id::text as thing, case when coalesce((select b.device_id <> t.device_id or exists (select from sale.sale_other o where o.shop_id = b.shop_id and o.sale_id = b.id)
         or exists (select from sale.sale_sent s where s.shop_id = b.shop_id and s.event_id = b.event_id and s.why in ('other_content', 'other_fields'))
-        or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
+        or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'rounding_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
       from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id), t.why is not null) then coalesce(t.event_id::text, t.id::text) end as unread
     from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
     union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until offset 0) t
